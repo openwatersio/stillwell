@@ -1,4 +1,5 @@
 {
+ "classed": "spectra",
  "engine": "@slackwater/engine@1.0.0-beta.16",
  "node_corrections": "schureman",
  "basis": "43428ba283e7",
@@ -1017,6 +1018,119 @@
      }
     }
    ],
+   "ranking": [
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "kept": 75,
+     "gauges": 56,
+     "mean": -12.819,
+     "se": 1.8355,
+     "from_best": 0,
+     "from_best_se": 0,
+     "worse": 2,
+     "tied": true
+    },
+    {
+     "arm": "79, 0.9 of the separation",
+     "kept": 43,
+     "gauges": 56,
+     "mean": -9.8003,
+     "se": 1.4473,
+     "from_best": 3.0185,
+     "from_best_se": 0.70419,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "138 named",
+     "kept": 66,
+     "gauges": 56,
+     "mean": -3.7187,
+     "se": 0.74967,
+     "from_best": 9.1001,
+     "from_best_se": 1.4754,
+     "worse": 2,
+     "tied": false
+    },
+    {
+     "arm": "79 named",
+     "kept": 36,
+     "gauges": 56,
+     "mean": -2.3502,
+     "se": 0.31335,
+     "from_best": 10.469,
+     "from_best_se": 1.688,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "catalog, 7.7",
+     "kept": 54,
+     "gauges": 56,
+     "mean": -1.8942,
+     "se": 0.7363,
+     "from_best": 10.925,
+     "from_best_se": 1.8166,
+     "worse": 12,
+     "tied": false
+    },
+    {
+     "arm": "catalog, 2",
+     "kept": 95,
+     "gauges": 56,
+     "mean": -1.7644,
+     "se": 0.76263,
+     "from_best": 11.054,
+     "from_best_se": 1.764,
+     "worse": 16,
+     "tied": false
+    },
+    {
+     "arm": "catalog, 12",
+     "kept": 43,
+     "gauges": 56,
+     "mean": -1.644,
+     "se": 0.69655,
+     "from_best": 11.175,
+     "from_best_se": 1.8295,
+     "worse": 12,
+     "tied": false
+    },
+    {
+     "arm": "catalog, no cut",
+     "kept": 207,
+     "gauges": 56,
+     "mean": -1.4547,
+     "se": 0.75659,
+     "from_best": 11.364,
+     "from_best_se": 1.7545,
+     "worse": 20,
+     "tied": false
+    },
+    {
+     "arm": "138",
+     "kept": 65,
+     "gauges": 56,
+     "mean": -1.1803,
+     "se": 0.46652,
+     "from_best": 11.638,
+     "from_best_se": 1.5919,
+     "worse": 8,
+     "tied": false
+    },
+    {
+     "arm": "79",
+     "kept": 35,
+     "gauges": 56,
+     "mean": 0,
+     "se": 0,
+     "from_best": 12.819,
+     "from_best_se": 1.8355,
+     "worse": 0,
+     "tied": false
+    }
+   ],
+   "choice": "catalog, 7.7, 0.9 of the separation",
    "trigger": null,
    "decoys": {
     "fitted": 15645,
@@ -1395,6 +1509,119 @@
      }
     }
    ],
+   "ranking": [
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "kept": 121,
+     "gauges": 56,
+     "mean": -7.3931,
+     "se": 1.7204,
+     "from_best": 0,
+     "from_best_se": 0,
+     "worse": 3,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 12",
+     "kept": 88,
+     "gauges": 56,
+     "mean": -5.6836,
+     "se": 1.5845,
+     "from_best": 1.7096,
+     "from_best_se": 0.20126,
+     "worse": 3,
+     "tied": false
+    },
+    {
+     "arm": "catalog, 7.7",
+     "kept": 108,
+     "gauges": 56,
+     "mean": -5.6409,
+     "se": 1.5843,
+     "from_best": 1.7523,
+     "from_best_se": 0.20196,
+     "worse": 3,
+     "tied": false
+    },
+    {
+     "arm": "catalog, 2",
+     "kept": 176,
+     "gauges": 56,
+     "mean": -5.4158,
+     "se": 1.5798,
+     "from_best": 1.9774,
+     "from_best_se": 0.21191,
+     "worse": 5,
+     "tied": false
+    },
+    {
+     "arm": "catalog, no cut",
+     "kept": 237,
+     "gauges": 56,
+     "mean": -5.3305,
+     "se": 1.5808,
+     "from_best": 2.0626,
+     "from_best_se": 0.21301,
+     "worse": 5,
+     "tied": false
+    },
+    {
+     "arm": "138 named",
+     "kept": 106,
+     "gauges": 56,
+     "mean": -5.1957,
+     "se": 1.4509,
+     "from_best": 2.1974,
+     "from_best_se": 0.30794,
+     "worse": 4,
+     "tied": false
+    },
+    {
+     "arm": "138",
+     "kept": 106,
+     "gauges": 56,
+     "mean": -3.1119,
+     "se": 0.94892,
+     "from_best": 4.2813,
+     "from_best_se": 0.82556,
+     "worse": 2,
+     "tied": false
+    },
+    {
+     "arm": "79 named",
+     "kept": 56,
+     "gauges": 56,
+     "mean": -1.7964,
+     "se": 0.46314,
+     "from_best": 5.5968,
+     "from_best_se": 1.3006,
+     "worse": 1,
+     "tied": false
+    },
+    {
+     "arm": "79, 0.9 of the separation",
+     "kept": 62,
+     "gauges": 56,
+     "mean": -1.5805,
+     "se": 0.16262,
+     "from_best": 5.8126,
+     "from_best_se": 1.633,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "79",
+     "kept": 56,
+     "gauges": 56,
+     "mean": 0,
+     "se": 0,
+     "from_best": 7.3931,
+     "from_best_se": 1.7204,
+     "worse": 0,
+     "tied": false
+    }
+   ],
+   "choice": "catalog, 7.7, 0.9 of the separation",
    "trigger": null,
    "decoys": {
     "fitted": 25297,
@@ -1813,6 +2040,130 @@
      }
     }
    ],
+   "ranking": [
+    {
+     "arm": "catalog, 7.7",
+     "kept": 111,
+     "gauges": 56,
+     "mean": -5.7241,
+     "se": 1.601,
+     "from_best": 0,
+     "from_best_se": 0,
+     "worse": 2,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "kept": 111,
+     "gauges": 56,
+     "mean": -5.7241,
+     "se": 1.601,
+     "from_best": 0,
+     "from_best_se": 0,
+     "worse": 2,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 2",
+     "kept": 185,
+     "gauges": 56,
+     "mean": -5.6891,
+     "se": 1.6039,
+     "from_best": 0.035047,
+     "from_best_se": 0.014385,
+     "worse": 2,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 12",
+     "kept": 92,
+     "gauges": 56,
+     "mean": -5.6676,
+     "se": 1.5966,
+     "from_best": 0.056579,
+     "from_best_se": 0.0086315,
+     "worse": 2,
+     "tied": true
+    },
+    {
+     "arm": "catalog, no cut",
+     "kept": 272,
+     "gauges": 56,
+     "mean": -5.6174,
+     "se": 1.6047,
+     "from_best": 0.10677,
+     "from_best_se": 0.019238,
+     "worse": 2,
+     "tied": false
+    },
+    {
+     "arm": "triggered",
+     "kept": 63.5,
+     "gauges": 56,
+     "mean": -5.5992,
+     "se": 1.6084,
+     "from_best": 0.12495,
+     "from_best_se": 0.032681,
+     "worse": 1,
+     "tied": false
+    },
+    {
+     "arm": "138 named",
+     "kept": 108,
+     "gauges": 56,
+     "mean": -5.186,
+     "se": 1.4284,
+     "from_best": 0.53813,
+     "from_best_se": 0.18033,
+     "worse": 2,
+     "tied": false
+    },
+    {
+     "arm": "138",
+     "kept": 108,
+     "gauges": 56,
+     "mean": -3.4717,
+     "se": 1.0094,
+     "from_best": 2.2524,
+     "from_best_se": 0.61405,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "79 named",
+     "kept": 60,
+     "gauges": 56,
+     "mean": -1.4572,
+     "se": 0.3754,
+     "from_best": 4.2669,
+     "from_best_se": 1.2657,
+     "worse": 1,
+     "tied": false
+    },
+    {
+     "arm": "79",
+     "kept": 60,
+     "gauges": 56,
+     "mean": 0,
+     "se": 0,
+     "from_best": 5.7241,
+     "from_best_se": 1.601,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "79, 0.9 of the separation",
+     "kept": 60,
+     "gauges": 56,
+     "mean": 0,
+     "se": 0,
+     "from_best": 5.7241,
+     "from_best_se": 1.601,
+     "worse": 0,
+     "tied": false
+    }
+   ],
+   "choice": "catalog, 12",
    "trigger": {
     "gain": [
      222,
@@ -2346,6 +2697,141 @@
      }
     }
    ],
+   "ranking": [
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "kept": 155,
+     "gauges": 56,
+     "mean": -6.1403,
+     "se": 1.7042,
+     "from_best": 0,
+     "from_best_se": 0,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 2",
+     "kept": 233,
+     "gauges": 56,
+     "mean": -6.139,
+     "se": 1.7096,
+     "from_best": 0.0013586,
+     "from_best_se": 0.017138,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 7.7",
+     "kept": 155,
+     "gauges": 56,
+     "mean": -6.1254,
+     "se": 1.7041,
+     "from_best": 0.014955,
+     "from_best_se": 0.013895,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "catalog, no cut",
+     "kept": 312,
+     "gauges": 56,
+     "mean": -6.1191,
+     "se": 1.7107,
+     "from_best": 0.02121,
+     "from_best_se": 0.018502,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 12",
+     "kept": 132,
+     "gauges": 56,
+     "mean": -6.0862,
+     "se": 1.702,
+     "from_best": 0.054151,
+     "from_best_se": 0.015383,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "triggered",
+     "kept": 69,
+     "gauges": 56,
+     "mean": -5.8834,
+     "se": 1.7181,
+     "from_best": 0.2569,
+     "from_best_se": 0.045732,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "catalog, 7.7, steady",
+     "kept": 135,
+     "gauges": 56,
+     "mean": -5.7974,
+     "se": 1.5995,
+     "from_best": 0.34294,
+     "from_best_se": 0.11372,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "138 named",
+     "kept": 118,
+     "gauges": 56,
+     "mean": -5.1395,
+     "se": 1.4124,
+     "from_best": 1.0008,
+     "from_best_se": 0.29768,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "138",
+     "kept": 115,
+     "gauges": 56,
+     "mean": -3.8376,
+     "se": 1.083,
+     "from_best": 2.3027,
+     "from_best_se": 0.63077,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "79 named",
+     "kept": 66,
+     "gauges": 56,
+     "mean": -1.1118,
+     "se": 0.27772,
+     "from_best": 5.0286,
+     "from_best_se": 1.4448,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "79",
+     "kept": 64,
+     "gauges": 56,
+     "mean": 0,
+     "se": 0,
+     "from_best": 6.1403,
+     "from_best_se": 1.7042,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "79, 0.9 of the separation",
+     "kept": 64,
+     "gauges": 56,
+     "mean": 0,
+     "se": 0,
+     "from_best": 6.1403,
+     "from_best_se": 1.7042,
+     "worse": 0,
+     "tied": false
+    }
+   ],
+   "choice": "catalog, 12",
    "trigger": {
     "gain": [
      135,
@@ -2879,6 +3365,141 @@
      }
     }
    ],
+   "ranking": [
+    {
+     "arm": "catalog, 2",
+     "kept": 262,
+     "gauges": 52,
+     "mean": -6.2113,
+     "se": 1.7752,
+     "from_best": 0,
+     "from_best_se": 0,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "catalog, no cut",
+     "kept": 319,
+     "gauges": 52,
+     "mean": -6.2096,
+     "se": 1.7753,
+     "from_best": 0.0017707,
+     "from_best_se": 0.00067851,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 7.7",
+     "kept": 208,
+     "gauges": 52,
+     "mean": -6.1803,
+     "se": 1.7715,
+     "from_best": 0.031073,
+     "from_best_se": 0.01059,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "kept": 208,
+     "gauges": 52,
+     "mean": -6.1803,
+     "se": 1.7715,
+     "from_best": 0.031073,
+     "from_best_se": 0.01059,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "catalog, 12",
+     "kept": 186,
+     "gauges": 52,
+     "mean": -6.1594,
+     "se": 1.7706,
+     "from_best": 0.051926,
+     "from_best_se": 0.013181,
+     "worse": 0,
+     "tied": true
+    },
+    {
+     "arm": "triggered",
+     "kept": 74,
+     "gauges": 52,
+     "mean": -5.7972,
+     "se": 1.7922,
+     "from_best": 0.41417,
+     "from_best_se": 0.05643,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "catalog, 7.7, steady",
+     "kept": 134,
+     "gauges": 52,
+     "mean": -5.5646,
+     "se": 1.6061,
+     "from_best": 0.64677,
+     "from_best_se": 0.17699,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "138 named",
+     "kept": 126,
+     "gauges": 52,
+     "mean": -4.9924,
+     "se": 1.4289,
+     "from_best": 1.2189,
+     "from_best_se": 0.35097,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "138",
+     "kept": 124,
+     "gauges": 52,
+     "mean": -3.4755,
+     "se": 1.0848,
+     "from_best": 2.7358,
+     "from_best_se": 0.71844,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "79 named",
+     "kept": 73,
+     "gauges": 52,
+     "mean": -1.2993,
+     "se": 0.32167,
+     "from_best": 4.912,
+     "from_best_se": 1.5069,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "79",
+     "kept": 71,
+     "gauges": 52,
+     "mean": 0,
+     "se": 0,
+     "from_best": 6.2113,
+     "from_best_se": 1.7752,
+     "worse": 0,
+     "tied": false
+    },
+    {
+     "arm": "79, 0.9 of the separation",
+     "kept": 71,
+     "gauges": 52,
+     "mean": 0,
+     "se": 0,
+     "from_best": 6.2113,
+     "from_best_se": 1.7752,
+     "worse": 0,
+     "tied": false
+    }
+   ],
+   "choice": "catalog, 12",
    "trigger": {
     "gain": [
      36,
@@ -2907,6 +3528,7 @@
    "id": "coops/1612340",
    "name": "Honolulu",
    "gains": false,
+   "years": 19,
    "baseline": 21.949,
    "arms": {
     "138": 0.017102,
@@ -2940,6 +3562,7 @@
    "id": "coops/1820000",
    "name": "Kwajalein, Marshall Islands",
    "gains": false,
+   "years": 19,
    "baseline": 25.656,
    "arms": {
     "138": -0.018332,
@@ -2973,6 +3596,7 @@
    "id": "coops/1770000",
    "name": "Pago Pago, American Samoa",
    "gains": false,
+   "years": 19,
    "baseline": 19.583,
    "arms": {
     "138": -0.0058208,
@@ -3006,6 +3630,7 @@
    "id": "coops/8410140",
    "name": "Eastport",
    "gains": true,
+   "years": 19,
    "baseline": 78.861,
    "arms": {
     "138": -2.2386,
@@ -3039,6 +3664,7 @@
    "id": "coops/8443970",
    "name": "Boston",
    "gains": true,
+   "years": 19,
    "baseline": 62.09,
    "arms": {
     "138": -1.2231,
@@ -3072,6 +3698,7 @@
    "id": "coops/8518750",
    "name": "The Battery",
    "gains": false,
+   "years": 19,
    "baseline": 72.763,
    "arms": {
     "138": -0.58714,
@@ -3105,6 +3732,7 @@
    "id": "coops/8545240",
    "name": "Philadelphia",
    "gains": true,
+   "years": 19,
    "baseline": 104.71,
    "arms": {
     "138": -4.859,
@@ -3138,6 +3766,7 @@
    "id": "coops/8574680",
    "name": "Baltimore",
    "gains": false,
+   "years": 19,
    "baseline": 79.654,
    "arms": {
     "138": -0.030766,
@@ -3171,6 +3800,7 @@
    "id": "coops/8638610",
    "name": "Sewells Point",
    "gains": false,
+   "years": 19,
    "baseline": 46.117,
    "arms": {
     "138": -0.044597,
@@ -3204,6 +3834,7 @@
    "id": "coops/8665530",
    "name": "Charleston",
    "gains": false,
+   "years": 19,
    "baseline": 58.306,
    "arms": {
     "138": -0.60546,
@@ -3237,6 +3868,7 @@
    "id": "coops/8724580",
    "name": "Key West",
    "gains": false,
+   "years": 19,
    "baseline": 20.518,
    "arms": {
     "138": -0.17688,
@@ -3270,6 +3902,7 @@
    "id": "coops/8729840",
    "name": "Pensacola",
    "gains": false,
+   "years": 19,
    "baseline": 30.523,
    "arms": {
     "138": -0.10938,
@@ -3303,6 +3936,7 @@
    "id": "coops/8761724",
    "name": "Grand Isle",
    "gains": false,
+   "years": 19,
    "baseline": 28.805,
    "arms": {
     "138": -0.010478,
@@ -3336,6 +3970,7 @@
    "id": "coops/8771450",
    "name": "Galveston Pier 21",
    "gains": false,
+   "years": 19,
    "baseline": 49.605,
    "arms": {
     "138": -0.094473,
@@ -3369,6 +4004,7 @@
    "id": "coops/9410170",
    "name": "San Diego",
    "gains": false,
+   "years": 19,
    "baseline": 18.198,
    "arms": {
     "138": -0.34712,
@@ -3402,6 +4038,7 @@
    "id": "coops/9435380",
    "name": "South Beach",
    "gains": false,
+   "years": 19,
    "baseline": 31.57,
    "arms": {
     "138": -0.7051,
@@ -3435,6 +4072,7 @@
    "id": "coops/9449880",
    "name": "Friday Harbor",
    "gains": false,
+   "years": 19,
    "baseline": 42.873,
    "arms": {
     "138": -0.74825,
@@ -3468,6 +4106,7 @@
    "id": "coops/9455920",
    "name": "Anchorage",
    "gains": true,
+   "years": 19,
    "baseline": 200.22,
    "arms": {
     "138": -47.447,
@@ -3501,6 +4140,7 @@
    "id": "coops/9462620",
    "name": "Unalaska",
    "gains": false,
+   "years": 19,
    "baseline": 33.655,
    "arms": {
     "138": -0.10831,
@@ -3534,6 +4174,7 @@
    "id": "coops/9751639",
    "name": "Charlotte Amalie",
    "gains": false,
+   "years": 19,
    "baseline": 16.475,
    "arms": {
     "138": -0.036374,
@@ -3567,6 +4208,7 @@
    "id": "kartverket/AES",
    "name": "Ålesund",
    "gains": false,
+   "years": 19,
    "baseline": 47.244,
    "arms": {
     "138": -0.30409,
@@ -3600,6 +4242,7 @@
    "id": "kartverket/ANX",
    "name": "Andenes",
    "gains": false,
+   "years": 19,
    "baseline": 32.268,
    "arms": {
     "138": -0.056881,
@@ -3633,6 +4276,7 @@
    "id": "kartverket/BGO",
    "name": "Bergen",
    "gains": false,
+   "years": 19,
    "baseline": 37.591,
    "arms": {
     "138": -0.56083,
@@ -3666,6 +4310,7 @@
    "id": "kartverket/BOO",
    "name": "Bodø",
    "gains": false,
+   "years": 19,
    "baseline": 47.862,
    "arms": {
     "138": -0.28529,
@@ -3699,6 +4344,7 @@
    "id": "kartverket/HAR",
    "name": "Harstad",
    "gains": false,
+   "years": 19,
    "baseline": 31.449,
    "arms": {
     "138": -0.37674,
@@ -3732,6 +4378,7 @@
    "id": "kartverket/HEI",
    "name": "Heimsjøen",
    "gains": false,
+   "years": 19,
    "baseline": 39.157,
    "arms": {
     "138": -0.28276,
@@ -3765,6 +4412,7 @@
    "id": "kartverket/HFT",
    "name": "Hammerfest",
    "gains": false,
+   "years": 19,
    "baseline": 32.975,
    "arms": {
     "138": -0.25974,
@@ -3798,6 +4446,7 @@
    "id": "kartverket/HRO",
    "name": "Helgeroa",
    "gains": false,
+   "years": 19,
    "baseline": 62.449,
    "arms": {
     "138": -0.27912,
@@ -3831,6 +4480,7 @@
    "id": "kartverket/HVG",
    "name": "Honningsvåg",
    "gains": false,
+   "years": 19,
    "baseline": 32.082,
    "arms": {
     "138": -0.18038,
@@ -3864,6 +4514,7 @@
    "id": "kartverket/KAB",
    "name": "Kabelvåg",
    "gains": false,
+   "years": 19,
    "baseline": 51.73,
    "arms": {
     "138": -0.454,
@@ -3897,6 +4548,7 @@
    "id": "kartverket/KSU",
    "name": "Kristiansund",
    "gains": false,
+   "years": 19,
    "baseline": 39.709,
    "arms": {
     "138": -0.16518,
@@ -3930,6 +4582,7 @@
    "id": "kartverket/MAY",
    "name": "Måløy",
    "gains": false,
+   "years": 19,
    "baseline": 41.189,
    "arms": {
     "138": -0.15247,
@@ -3960,9 +4613,44 @@
    }
   },
   {
+   "id": "kartverket/MSU",
+   "name": "Mausund",
+   "gains": false,
+   "years": 5,
+   "baseline": 37.113,
+   "arms": {
+    "138": -0.13585,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.0117,
+    "138 named": -0.14609,
+    "catalog, no cut": -0.21679,
+    "catalog, 2": -0.23722,
+    "catalog, 7.7": -0.23522,
+    "catalog, 12": -0.22044,
+    "catalog, 7.7, 0.9 of the separation": -0.23522,
+    "catalog, 7.7, steady": -0.22833,
+    "triggered": -0.0117
+   },
+   "kept": {
+    "79": 65.5,
+    "138": 119,
+    "79, 0.9 of the separation": 65.5,
+    "79 named": 67,
+    "138 named": 120,
+    "catalog, no cut": 312,
+    "catalog, 2": 247.5,
+    "catalog, 7.7": 164.5,
+    "catalog, 12": 139.5,
+    "catalog, 7.7, 0.9 of the separation": 164.5,
+    "catalog, 7.7, steady": 143.5,
+    "triggered": 67
+   }
+  },
+  {
    "id": "kartverket/NVK",
    "name": "Narvik",
    "gains": true,
+   "years": 19,
    "baseline": 56.322,
    "arms": {
     "138": -1.2813,
@@ -3996,6 +4684,7 @@
    "id": "kartverket/NYA",
    "name": "Ny-Ålesund",
    "gains": false,
+   "years": 19,
    "baseline": 25.202,
    "arms": {
     "138": -0.049032,
@@ -4029,6 +4718,7 @@
    "id": "kartverket/OSC",
    "name": "Oscarsborg",
    "gains": false,
+   "years": 19,
    "baseline": 69.79,
    "arms": {
     "138": -0.48445,
@@ -4059,9 +4749,44 @@
    }
   },
   {
+   "id": "kartverket/OSL",
+   "name": "Oslo",
+   "gains": false,
+   "years": 5,
+   "baseline": 75.484,
+   "arms": {
+    "138": -0.62224,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.22733,
+    "138 named": -0.86052,
+    "catalog, no cut": -0.87512,
+    "catalog, 2": -0.95115,
+    "catalog, 7.7": -1.0951,
+    "catalog, 12": -1.0524,
+    "catalog, 7.7, 0.9 of the separation": -1.1417,
+    "catalog, 7.7, steady": -0.9399,
+    "triggered": -0.22733
+   },
+   "kept": {
+    "79": 57.5,
+    "138": 107.5,
+    "79, 0.9 of the separation": 57.5,
+    "79 named": 59.5,
+    "138 named": 109.5,
+    "catalog, no cut": 312,
+    "catalog, 2": 212,
+    "catalog, 7.7": 125.5,
+    "catalog, 12": 105,
+    "catalog, 7.7, 0.9 of the separation": 133.5,
+    "catalog, 7.7, steady": 110.5,
+    "triggered": 59.5
+   }
+  },
+  {
    "id": "kartverket/RVK",
    "name": "Rørvik",
    "gains": false,
+   "years": 19,
    "baseline": 41.674,
    "arms": {
     "138": -0.25419,
@@ -4095,6 +4820,7 @@
    "id": "kartverket/SVG",
    "name": "Stavanger",
    "gains": true,
+   "years": 19,
    "baseline": 43.578,
    "arms": {
     "138": -1.5151,
@@ -4128,6 +4854,7 @@
    "id": "kartverket/TOS",
    "name": "Tromsø",
    "gains": false,
+   "years": 19,
    "baseline": 33.34,
    "arms": {
     "138": -1.0245,
@@ -4161,6 +4888,7 @@
    "id": "kartverket/TRD",
    "name": "Trondheim",
    "gains": false,
+   "years": 19,
    "baseline": 44.56,
    "arms": {
     "138": -0.77321,
@@ -4194,6 +4922,7 @@
    "id": "kartverket/TRG",
    "name": "Tregde",
    "gains": false,
+   "years": 19,
    "baseline": 53.697,
    "arms": {
     "138": -0.16221,
@@ -4227,6 +4956,7 @@
    "id": "kartverket/VAW",
    "name": "Vardø",
    "gains": false,
+   "years": 19,
    "baseline": 35.841,
    "arms": {
     "138": -0.19563,
@@ -4260,6 +4990,7 @@
    "id": "kartverket/VIK",
    "name": "Viker",
    "gains": false,
+   "years": 19,
    "baseline": 63.433,
    "arms": {
     "138": -0.37339,
@@ -4293,6 +5024,7 @@
    "id": "rws/vlissingen",
    "name": "Vlissingen",
    "gains": true,
+   "years": 19,
    "baseline": 157.27,
    "arms": {
     "138": -17.278,
@@ -4323,9 +5055,44 @@
    }
   },
   {
+   "id": "rws/rilland.bath",
+   "name": "Rilland, Bath",
+   "gains": true,
+   "years": 5,
+   "baseline": 197.06,
+   "arms": {
+    "138": -21.411,
+    "79, 0.9 of the separation": 0,
+    "79 named": -6.6135,
+    "138 named": -28.938,
+    "catalog, no cut": -33.233,
+    "catalog, 2": -33.154,
+    "catalog, 7.7": -32.916,
+    "catalog, 12": -32.919,
+    "catalog, 7.7, 0.9 of the separation": -32.916,
+    "catalog, 7.7, steady": -30.807,
+    "triggered": -32.916
+   },
+   "kept": {
+    "79": 60.5,
+    "138": 116.5,
+    "79, 0.9 of the separation": 60.5,
+    "79 named": 62,
+    "138 named": 118.5,
+    "catalog, no cut": 312,
+    "catalog, 2": 270.5,
+    "catalog, 7.7": 225.5,
+    "catalog, 12": 202.5,
+    "catalog, 7.7, 0.9 of the separation": 225.5,
+    "catalog, 7.7, steady": 200,
+    "triggered": 225.5
+   }
+  },
+  {
    "id": "rws/hoekvanholland",
    "name": "Hoek van Holland",
    "gains": true,
+   "years": 19,
    "baseline": 139.19,
    "arms": {
     "138": -13.811,
@@ -4359,6 +5126,7 @@
    "id": "rws/ijmuiden.buitenhaven",
    "name": "IJmuiden, buitenhaven",
    "gains": true,
+   "years": 19,
    "baseline": 144.63,
    "arms": {
     "138": -14.34,
@@ -4392,6 +5160,7 @@
    "id": "rws/denhelder.marsdiep",
    "name": "Den Helder, Marsdiep",
    "gains": true,
+   "years": 19,
    "baseline": 128.31,
    "arms": {
     "138": -9.757,
@@ -4425,6 +5194,7 @@
    "id": "rws/harlingen.waddenzee",
    "name": "Harlingen, Waddenzee",
    "gains": true,
+   "years": 19,
    "baseline": 142.31,
    "arms": {
     "138": -8.7611,
@@ -4455,9 +5225,44 @@
    }
   },
   {
+   "id": "rws/delfzijl",
+   "name": "Delfzijl",
+   "gains": true,
+   "years": 5,
+   "baseline": 181.24,
+   "arms": {
+    "138": -13.377,
+    "79, 0.9 of the separation": 0,
+    "79 named": -3.4303,
+    "138 named": -17.347,
+    "catalog, no cut": -21.606,
+    "catalog, 2": -21.622,
+    "catalog, 7.7": -21.683,
+    "catalog, 12": -21.528,
+    "catalog, 7.7, 0.9 of the separation": -21.683,
+    "catalog, 7.7, steady": -20.777,
+    "triggered": -21.683
+   },
+   "kept": {
+    "79": 61,
+    "138": 115,
+    "79, 0.9 of the separation": 61,
+    "79 named": 63,
+    "138 named": 118.5,
+    "catalog, no cut": 312,
+    "catalog, 2": 267.5,
+    "catalog, 7.7": 217,
+    "catalog, 12": 199,
+    "catalog, 7.7, 0.9 of the separation": 217,
+    "catalog, 7.7, steady": 193,
+    "triggered": 217
+   }
+  },
+  {
    "id": "pegelonline/9340020",
    "name": "BORKUM FISCHERBALJE",
    "gains": true,
+   "years": 19,
    "baseline": 141.09,
    "arms": {
     "138": -5.8901,
@@ -4491,6 +5296,7 @@
    "id": "pegelonline/9510070",
    "name": "HELGOLAND BINNENHAFEN",
    "gains": true,
+   "years": 19,
    "baseline": 137.37,
    "arms": {
     "138": -3.5926,
@@ -4524,6 +5330,7 @@
    "id": "pegelonline/5990020",
    "name": "CUXHAVEN STEUBENHÖFT",
    "gains": true,
+   "years": 19,
    "baseline": 178.03,
    "arms": {
     "138": -8.4435,
@@ -4557,6 +5364,7 @@
    "id": "pegelonline/9530020",
    "name": "HUSUM",
    "gains": true,
+   "years": 19,
    "baseline": 218.88,
    "arms": {
     "138": -11.641,
@@ -4590,6 +5398,7 @@
    "id": "pegelonline/5952050",
    "name": "HAMBURG ST. PAULI",
    "gains": true,
+   "years": 19,
    "baseline": 286.42,
    "arms": {
     "138": -18.364,

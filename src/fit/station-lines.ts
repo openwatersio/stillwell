@@ -174,6 +174,8 @@ export interface StationLines {
   free: FreeLine[];
   /** What the free lines do together and by size: the final fit without those under each amplitude, mm, on the years after, less the final fit. */
   free_effect: { under: number; lines: number; outside: number }[];
+  /** The lab's decoys, frequencies with no tide expected, and how many a free line was fitted on. */
+  decoys: { lines: number; fitted: number };
   /** Lines over the bar in the final fit's residual. */
   remaining: Found[];
   names: NameTrial[];
@@ -262,6 +264,8 @@ export function findLines(
   bar: number,
   rates: readonly number[],
   freeClear = 1,
+  /** Years after the window that are scored, and whether to leave out the name trials and each line's own effect. */
+  { horizon = GAPS, lite = false }: { horizon?: number; lite?: boolean } = {},
 ): { result: StationLines; drawings: { standard: Drawing; catalog: Drawing; final: Drawing } } {
   const { lines } = lab.basis;
   const series = lab.series(id);
@@ -296,7 +300,7 @@ export function findLines(
   };
   const noFree = (model: Model) => ({ model, free: [], freeBeta: new Float64Array(0) });
   const scoresOf = (fit: Pick<Whole, "model" | "free" | "freeBeta">): (YearScore | null)[] =>
-    Array.from({ length: GAPS }, (_, gap) => {
+    Array.from({ length: horizon }, (_, gap) => {
       const observed = years.of(span.scored + gap);
       if (!observed) return null;
       const score = scoreOn(observed, series, predict(fit, observed.from, observed.to));
@@ -343,6 +347,7 @@ export function findLines(
   for (const l of [...baseLines(lab, "138"), ...catalogList(lab)])
     if (!order.has(l)) order.set(l, order.size);
   const catalog = lines.flatMap((line, l) => (line.kind === "catalog" ? [l] : []));
+  const decoys = lines.flatMap((line, l) => (line.kind === "decoy" ? [l] : []));
   const rank = (l: number) => order.get(l) ?? Infinity;
 
   const spectrumOf = (fit: Pick<Whole, "model" | "free" | "freeBeta" | "lines">) => {
@@ -620,7 +625,7 @@ export function findLines(
   const names: NameTrial[] = [];
   const outside = catalogScored.outside;
   const base = plain(fit.lines);
-  for (const l of fit.lines) {
+  for (const l of lite ? [] : fit.lines) {
     const twins = catalog.filter(
       (t) => t !== l && Math.abs(speed(t) - speed(l)) < SAME_SPEED && !fit.lines.includes(t),
     );
@@ -660,7 +665,7 @@ export function findLines(
     .filter((l) => !kept.has(l))
     .map((l) => {
       const { amplitude, phase } = constantIn(catalogFit.model, l);
-      const without = plain(catalogFit.lines.filter((x) => x !== l));
+      const without = lite ? null : plain(catalogFit.lines.filter((x) => x !== l));
       return {
         name: name(l),
         speed: speed(l),
@@ -668,7 +673,7 @@ export function findLines(
         amplitude: mm(amplitude),
         phase,
         ratio: catalogFit.ratios.get(l) ?? NaN,
-        alone: outsideOf(noFree(without.model)) - outside,
+        alone: without ? outsideOf(noFree(without.model)) - outside : NaN,
       };
     })
     .sort((a, b) => b.amplitude - a.amplitude);
@@ -735,18 +740,19 @@ export function findLines(
     });
     found = sorted(shown.peaks).map((p) => match(p, fit, tried).found);
   }
-  const free_effect = last
-    ? [1, 2, 5, Infinity].map((under) => {
-        const amplitude = (j: number) =>
-          mm(Math.hypot(fit.freeBeta[2 * j]!, fit.freeBeta[2 * j + 1]!));
-        const small = fit.free.filter((_, j) => amplitude(j) < under);
-        return {
-          under,
-          lines: small.length,
-          outside: outsideOf(last!.without((f) => small.includes(f))) - scored.outside,
-        };
-      })
-    : [];
+  const free_effect =
+    last && !lite
+      ? [1, 2, 5, Infinity].map((under) => {
+          const amplitude = (j: number) =>
+            mm(Math.hypot(fit.freeBeta[2 * j]!, fit.freeBeta[2 * j + 1]!));
+          const small = fit.free.filter((_, j) => amplitude(j) < under);
+          return {
+            under,
+            lines: small.length,
+            outside: outsideOf(last!.without((f) => small.includes(f))) - scored.outside,
+          };
+        })
+      : [];
   const freeSeconds = (performance.now() - startedFree) / 1000;
 
   // Every catalog line the record separates, in one pass, under the naming rules.
@@ -902,6 +908,10 @@ export function findLines(
         }))
         .sort((a, b) => b.amplitude - a.amplitude),
       free_effect,
+      decoys: {
+        lines: decoys.length,
+        fitted: decoys.filter((d) => fit.free.some((f) => cycles(f.speed, speed(d)) < 1)).length,
+      },
       agency: agencyOut,
       catalog: catalogArms,
       seconds: {
