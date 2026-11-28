@@ -65,7 +65,7 @@ The [docs site](https://stillwell.openwaters.io/docs/) has the file layout, ever
 - [Using the data](https://stillwell.openwaters.io/docs/): the store's files, columns and example queries.
 - [Station lists](docs/stations.md), for contributors: how the store keeps and refreshes each source's stations, opens datum epochs and links stations across sources. The [Stations](https://stillwell.openwaters.io/docs/guides/stations/) and [Datums](https://stillwell.openwaters.io/docs/guides/datums/) guides cover the same for readers.
 - [Quality control notes](docs/qc/README.md): an evaluation of the checks against published practice. The [Quality control](https://stillwell.openwaters.io/docs/guides/quality-control/) guide describes the checks for readers.
-- [TICON inventory](https://stillwell.openwaters.io/reports/ticon-inventory/): the store series for each TICON record's originator, where there is one. The site writes it, and the [GESLA coverage](https://stillwell.openwaters.io/reports/gesla-coverage/) report, when it builds.
+- [TICON inventory](https://stillwell.openwaters.io/reports/ticon-inventory/): the store series for each TICON record's originator, where there is one. The Reports workflow writes it, and the [GESLA coverage](https://stillwell.openwaters.io/reports/gesla-coverage/) report, each night.
 - [Plans](docs/plans/plan.md): the roadmap and the API design.
 
 ## Contributing

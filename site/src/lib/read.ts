@@ -14,6 +14,13 @@ const present = (metadata: Awaited<ReturnType<typeof parquetMetadataAsync>>, col
   return columns.filter((c) => names.has(c));
 };
 
+/**
+ * Whether `error` is a missing file, which reads as no rows. Not for a read pinned to a copy the caller saw with
+ * `If-Match` (src/lib/live.ts): that file existed, so a 404 there fails the read rather than reading as empty.
+ */
+const missing = (error: unknown, requestInit?: RequestInit) =>
+  String(error).includes("404") && !new Headers(requestInit?.headers).has("If-Match");
+
 /** Some columns of a whole file, or [] when it doesn't exist. */
 export async function readFile(
   url: string,
@@ -30,7 +37,7 @@ export async function readFile(
       compressors,
     });
   } catch (error) {
-    if (String(error).includes("404")) return [];
+    if (missing(error, requestInit)) return [];
     throw error;
   }
 }
@@ -58,7 +65,7 @@ export async function readStations(
     file = await asyncBufferFromUrl({ url, requestInit });
   } catch (error) {
     // A day with no values has no file.
-    if (String(error).includes("404")) return [];
+    if (missing(error, requestInit)) return [];
     throw error;
   }
   const metadata = await parquetMetadataAsync(file);

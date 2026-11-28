@@ -9,7 +9,7 @@ export function getStaticPaths() {
 
 const { name } = Astro.params as { name: string };
 const { title, command } = REPORTS[name]!;
-const r = report(name);
+const r = await report(name);
 ---
 
 <StarlightPage
@@ -26,8 +26,8 @@ const r = report(name);
     </>
   ) : (
     <p>
-      This build didn't write the report. Run <code>{command}</code> from the repository's root
-      before building the site.
+      The Reports workflow hasn't published this report. To see it locally, run <code>{command}</code>{" "}
+      from the repository's root, then build the site with <code>STILLWELL_REPORTS=reports</code>.
     </p>
   )}
 </StarlightPage>

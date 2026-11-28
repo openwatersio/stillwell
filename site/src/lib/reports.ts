@@ -1,13 +1,14 @@
-// The work-planning reports the repository's scripts write to reports/ before the site builds, rendered for their pages.
+// The work-planning reports the Reports workflow publishes to the store each night, rendered for their pages.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import markdownit from "markdown-it";
+import { STORE, USER_AGENT } from "./paths";
 import type { Heading } from "./readme";
 import { slug } from "./readme-text";
 
 const REPO = "https://github.com/openwatersio/stillwell/blob/main/";
-// Builds run in site/, so the repository's root is its parent.
-const DIR = resolve(process.cwd(), "..", process.env.STILLWELL_REPORTS ?? "reports");
+// To preview a report change, STILLWELL_REPORTS names the directory its script wrote to, from the repository's root.
+const LOCAL = process.env.STILLWELL_REPORTS;
 
 /** Each report's name in its file names and path, with its title and the command that writes it. */
 export const REPORTS: Record<string, { title: string; command: string }> = {
@@ -15,25 +16,54 @@ export const REPORTS: Record<string, { title: string; command: string }> = {
   "gesla-coverage": { title: "GESLA coverage", command: "npm run gesla:coverage" },
 };
 
-const file = (name: string, ext: string) => resolve(DIR, `${name}.${ext}`);
+type Published = { md: string; csv: string; written: Date };
+const cache = new Map<string, Promise<Published | undefined>>();
 
-/** Whether this build wrote both of the report's files, so a run that stopped between them shows neither. */
-const written = (name: string) => existsSync(file(name, "md")) && existsSync(file(name, "csv"));
+/** The report from LOCAL, where both its files are, or from the store; undefined where neither has it. */
+function load(name: string): Promise<Published | undefined> {
+  if (!cache.has(name)) cache.set(name, LOCAL ? local(name) : published(name));
+  return cache.get(name)!;
+}
 
-/** The report's CSV, or undefined where this build didn't write the report. */
-export function reportCsv(name: string): string | undefined {
-  return written(name) ? readFileSync(file(name, "csv"), "utf8") : undefined;
+async function local(name: string): Promise<Published | undefined> {
+  // Builds run in site/, so the repository's root is its parent.
+  const file = (ext: string) => resolve(process.cwd(), "..", LOCAL!, `${name}.${ext}`);
+  // Both, so a run that stopped between them shows neither.
+  if (!existsSync(file("md")) || !existsSync(file("csv"))) return undefined;
+  return {
+    md: readFileSync(file("md"), "utf8"),
+    csv: readFileSync(file("csv"), "utf8"),
+    written: statSync(file("md")).mtime,
+  };
+}
+
+/** The report as scripts/publish-reports.ts writes it to site/reports/<name>.json. */
+async function published(name: string): Promise<Published | undefined> {
+  const url = `${STORE}/site/reports/${name}.json`;
+  const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+  if (res.status === 404) return undefined;
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  const { md, csv, written } = (await res.json()) as Record<string, unknown>;
+  const date = new Date(String(written));
+  if (typeof md !== "string" || typeof csv !== "string" || isNaN(date.getTime()))
+    throw new Error(`${url}: not a report as scripts/publish-reports.ts writes it`);
+  return { md, csv, written: date };
+}
+
+/** The report's CSV, or undefined where it hasn't been published. */
+export async function reportCsv(name: string): Promise<string | undefined> {
+  return (await load(name))?.csv;
 }
 
 /**
  * The report's summary rendered without its title, with its headings for the table of contents and when it was
- * written, or undefined where this build didn't write it. A root-relative link goes to the file on GitHub.
+ * written, or undefined where it hasn't been published. A root-relative link goes to the file on GitHub.
  */
-export function report(
+export async function report(
   name: string,
-): { html: string; headings: Heading[]; written: Date } | undefined {
-  if (!written(name)) return undefined;
-  const path = file(name, "md");
+): Promise<{ html: string; headings: Heading[]; written: Date } | undefined> {
+  const r = await load(name);
+  if (!r) return undefined;
   // html: false escapes any raw HTML in the text.
   const md = markdownit({ html: false, linkify: true });
   const headings: Heading[] = [];
@@ -59,6 +89,6 @@ export function report(
     headings.push({ depth: Number(tokens[i]!.tag.slice(1)), slug: anchor, text });
     return self.renderToken(tokens, i, options);
   };
-  const text = readFileSync(path, "utf8").replace(/^# .*\n/, "");
-  return { html: md.render(text), headings, written: statSync(path).mtime };
+  const text = r.md.replace(/^# .*\n/, "");
+  return { html: md.render(text), headings, written: r.written };
 }

@@ -6,7 +6,9 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check:routes": "node scripts/check-routes.mjs"
+    "check": "npm run check:routes && npm run check:render",
+    "check:routes": "node scripts/check-routes.mjs",
+    "check:render": "node scripts/check-render.mjs"
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.4.9",

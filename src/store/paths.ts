@@ -30,6 +30,7 @@ import type { Product } from "../schema.ts";
  *   extremes/<source>/<station>/<year>.parquet          the source's observed high and low waters
  *   predictions/<source>/<station>/<year>.parquet       the source's predicted curve
  *   predicted-extremes/<source>/<station>/<year>.parquet the source's predicted high and low waters
+ *   site/reports/<name>.json                            a work-planning report for the site's page, each night (scripts/publish-reports.ts)
  *
  * `<station>` is the station's `source_id`, which `isUrlSafe` keeps to
  * characters a key and a URL both hold as they are. Each datum epoch has
@@ -223,4 +224,9 @@ export function sourcesPath(root: string): string {
 
 export function errataPath(root: string): string {
   return `${root}/errata.json`;
+}
+
+/** A work-planning report the Reports workflow publishes for the site's page, outside the paths the site's Worker routes. */
+export function siteReportPath(root: string, name: string): string {
+  return `${root}/site/reports/${name}.json`;
 }

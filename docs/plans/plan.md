@@ -124,7 +124,7 @@ Estimate: 4 days.
 
 Estimate: 2 days.
 
-The [TICON inventory](https://stillwell.openwaters.io/reports/ticon-inventory/) gives the store source for the originator of each of slackwater-database's TICON records, where there is one, written by `npm run ticon:inventory` when the site builds, with one row per record in its CSV, and orders the work by accepted records per source.
+The [TICON inventory](https://stillwell.openwaters.io/reports/ticon-inventory/) gives the store source for the originator of each of slackwater-database's TICON records, where there is one, written by `npm run ticon:inventory` each night, with one row per record in its CSV, and orders the work by accepted records per source.
 
 - [x] Generate the inventory from slackwater-database's own provenance rules ([`sources/ticon/provenance.ts`](https://github.com/openwatersio/slackwater-database/blob/main/sources/ticon/provenance.ts)), the codes TICON ids carry, position and name matches against the store's station lists (never by name alone), and slackwater-database's station files, which group records of the same gauge.
 - [x] Order the work by accepted records per source.
