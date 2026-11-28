@@ -78,7 +78,8 @@
  * the tidal datums of each fit whose datums are due, into fits/datums/<source>.parquet
  * (src/fit/datums.ts); `--all` fits every station again, station IDs or `--shard` limit the run,
  * and `--budget` starts stations, and then datums, only for that many minutes, the largest tides
- * first, leaving the rest due.
+ * first, leaving the rest due; the datums of the stations a run fitted are reduced in it whatever
+ * the budget.
  *
  * A station the source now reports against another reference opens a datum
  * epoch, whose values go to files of their own (docs/stations.md). `backfill`
@@ -1302,7 +1303,7 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
   const unknown = (ids ? only! : []).filter((id) => !list.some((s) => s.id === id));
   if (unknown.length) throw new Error(`${sourceId} lists no ${unknown.join(", ")}`);
   // A millisecond short, so a budget of 0 is already past when the run looks. The datums step
-  // shares it, so a budget bounds the whole run.
+  // shares it, but for the stations this run fits, whose datums it always reduces.
   const until =
     values.budget !== undefined ? { until: Date.now() + Number(values.budget) * 60_000 - 1 } : {};
   const report = await fitSource(store, source, list, {
@@ -1335,6 +1336,7 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     all: values.all,
     ...(only ? { only } : {}),
     ...until,
+    fitted: report.fitted,
     concurrency: positive("concurrency"),
     log: (line) => console.log(line),
   });

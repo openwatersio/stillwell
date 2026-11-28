@@ -413,6 +413,55 @@ describe("datumsSource", () => {
     assert.deepEqual([...(await readFitDatums(store, "test")).keys()], ["test/a"]);
   });
 
+  it("reduces the run's own fits first and past its deadline, then the others without a row", async () => {
+    const other = mkdtempSync(join(tmpdir(), "stillwell-datums-order-"));
+    try {
+      await writeYears(other, "test", [
+        { id: "test/a", epoch: 1, year: 2024, hours: 1, flags: [1, 0, 0, 0, 0], version: "x" },
+      ]);
+      const ids = ["a", "b", "c", "d"];
+      await writeFits(
+        other,
+        "test",
+        ids.map((id) => fitOf(id)),
+        ids.map((id) => candidate(`test/${id}`, "v1", "M2")),
+      );
+      // a has a current row; b and c have none; d has none and was fitted by this run.
+      const seed = () => writeFitDatums(other, "test", [stored("test/a")]);
+      const run = async (options: { until?: number; clock?: () => number }) => {
+        await seed();
+        const order: string[] = [];
+        const report = await datumsSource(
+          other,
+          source,
+          ids.map((id) => station(id)),
+          {
+            now: NOW,
+            errata: [],
+            all: true,
+            fitted: ["test/d"],
+            ...options,
+            reduce: async (s) => {
+              order.push(s.id);
+              return stored(s.id);
+            },
+          },
+        );
+        return { order, report, rows: [...(await readFitDatums(other, "test")).keys()] };
+      };
+      const whole = await run({});
+      assert.deepEqual(whole.order, ["test/d", "test/b", "test/c", "test/a"]);
+      assert.equal(whole.report.left, 0);
+      // Past the deadline from the start: d alone, and the rest stay due.
+      const late = await run({ until: 1000, clock: () => 1001 });
+      assert.deepEqual(late.order, ["test/d"]);
+      assert.equal(late.report.left, 3);
+      assert.deepEqual(late.rows, ["test/a", "test/d"]);
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
   it("starts nothing past its deadline, leaves the due stations, and still drops stale rows", async () => {
     const other = mkdtempSync(join(tmpdir(), "stillwell-datums-until-"));
     try {

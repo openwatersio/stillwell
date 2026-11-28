@@ -82,6 +82,12 @@ export async function datumsSource(
     concurrency?: number;
     /** When to stop starting batches, in milliseconds since the epoch. */
     until?: number;
+    /**
+     * Stations the run has just fitted, by `id`, which are reduced first and whatever `until`
+     * says. Their fit put their rows out of date, and a save drops such a row, so a run that left
+     * them for the next would publish them without datums until then. Datums are seconds a station.
+     */
+    fitted?: string[];
     /** The clock `until` is read against. */
     clock?: () => number;
     /** Reduces one station: on a worker thread, unless a caller gives another way. */
@@ -138,6 +144,11 @@ export async function datumsSource(
     }
     todo.push({ station, fit });
   }
+  // The run's own fits first, then the others without a row, so a run short of time reduces what
+  // the file lacks before it reduces again what the file has.
+  const owed = new Set(options.fitted ?? []);
+  const rank = (id: string) => (owed.has(id) ? 0 : rows.has(id) ? 2 : 1);
+  todo.sort((a, b) => rank(a.station.id) - rank(b.station.id));
   const save = () =>
     writeFitDatums(
       store,
@@ -160,12 +171,16 @@ export async function datumsSource(
   const until = options.until ?? Infinity;
   const clock = options.clock ?? Date.now;
   let saved = false;
-  for (let i = 0; i < todo.length; i += BATCH) {
-    if (clock() > until) {
+  for (let i = 0; i < todo.length;) {
+    // Past the deadline only the run's own fits go on. They sort first, so they are the batch's start.
+    const late = clock() > until;
+    const batch = todo.slice(i, i + BATCH).filter((t) => !late || owed.has(t.station.id));
+    if (!batch.length) {
       report.left = todo.length - i;
       break;
     }
-    await pool(todo.slice(i, i + BATCH), workers, async ({ station, fit }) => {
+    i += batch.length;
+    await pool(batch, workers, async ({ station, fit }) => {
       const constants = constantsOf(candidates.get(station.id) ?? [], fit.version!);
       try {
         const row = await reduce(station, fit, constants, context);
