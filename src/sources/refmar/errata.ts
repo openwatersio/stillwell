@@ -264,7 +264,7 @@ export default {
       response:
         "The record splits into a datum epoch at each change of zero, and the store keeps the values as served. The store holds no independent record of the gauge to measure the offsets, so the epochs before March 2023 have none and stay out of the combined series, readable on their own zeros; nothing is flagged. The last epoch starts on 10 March 2023, so the two values at 23:20 and 23:40 UTC on 9 March, already on the new zero, sit at the end of the epoch before; an erratum flags whole days, and flagging the 9th would mark 24 good values to catch two.",
       evidence:
-        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`) over every record the store lists as coastal; the store's only other record of the gauge, UHSLC's (`uhslc/189`), equals this one to the millimeter from 2008 to February 2023, so it is a copy rather than a check, and this rests on the record's own medians. Monthly medians are about 1.1 m in early 1996 and from December 1997 to February 2000, 5.9 to 6.1 m from March to October 1997 and from March 2000 to 2005, 5.0 to 5.3 m from 2006 to 2022, and 1.2 to 1.3 m from March 2023 on. GESLA's REFMAR copy holds the same values.",
+        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`) over every record the store lists as coastal; UHSLC's record of the gauge (`uhslc/189`) equals this one to the millimeter from 2008 to February 2023, so it is a copy rather than a check, and this rests on the record's own medians. Monthly medians are about 1.1 m in early 1996 and from December 1997 to February 2000, 5.9 to 6.1 m from March to October 1997 and from March 2000 to 2005, 5.0 to 5.3 m from 2006 to 2022, and 1.2 to 1.3 m from March 2023 on. GESLA's REFMAR copy holds the same values.",
       check: async (store, e) => {
         const id = e.stations![0]!;
         const epochs = (await station(store, id)).epochs;
@@ -286,6 +286,37 @@ export default {
       },
     },
     {
+      id: "refmar-dumont-durville-january-2024-instrument",
+      stations: [
+        "refmar/108",
+        "cmems/DumontDUrvilleTG",
+        "gesla/dumont_d_urville-108-fra-refmar",
+        "gesla/dumontdurvilletg_60minute-dum-fra-cmems",
+      ],
+      since: "2024-01-03",
+      until: "2024-01-13",
+      handling: "kept",
+      error:
+        "SHOM's validated Dumont d'Urville values from 3 to 12 January 2024 are for days when the station's cabled pressure gauge was off its cable or out of the water, and SHOM doesn't say what measured them.",
+      response:
+        "The values stay as served, as validated values. They follow the station's tide with no time offset and sit at its level to within the spread of its own 10-day means, but nothing confirms their instrument, clock or zero beyond that.",
+      evidence:
+        "LEGOS, which runs the gauge, reports that it stopped transmitting on 3 January 2024, was found torn from its cable on 4 January and was reinstalled on 12 January (https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/Kerebel_Brachet_Nivmer24_DDU_R2_2024v6.pdf). SHOM's raw series reads a constant -3.8 m on 8 to 10 January, while its validated series holds 3,091 values with a tide from 3 to 12 January, mostly 5 minutes apart. Against a tide of 11 constituents fitted to the station's raw values from 10 March 2023 to November 2026, leaving out those more than 0.3 m off it, they have a mean of 2.6 cm and a standard deviation of 7.1 cm, with the best lag 0 in 5-minute steps up to 6 hours either way. The means of 92 other 10-day stretches of the same station are within 4.7 cm of that tide at the median and 13 cm at the 95th percentile. CMEMS's record and GESLA's copies of REFMAR's and CMEMS's hold the same values at all 237 times each shares with SHOM's, on 10 of the span's 10 days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        const [id, ...copies] = e.stations!;
+        const rows = await levels(store, id!, "2024-01-09");
+        const flagged = rows.filter((o) => o.flag >= Flag.suspect).length;
+        if (flagged > rows.length / 2)
+          throw new Error(`${flagged} of ${rows.length} ${id} levels on 2024-01-09 are flagged`);
+        for (const copy of copies) {
+          const off = (await paired(store, id!, copy, "2024-01-09")).filter((d) => d !== 0).length;
+          if (off) throw new Error(`${copy} differs from ${id} at ${off} times on 2024-01-09`);
+        }
+      },
+    },
+    {
       id: "refmar-dumont-durville-2024-station-fault",
       stations: ["refmar/108"],
       since: "2024-01-16",
@@ -294,14 +325,26 @@ export default {
       error:
         "SHOM's raw Dumont d'Urville levels from the evening of 15 January 2024 to early January 2025 hold single values and short blocks that read off the tide, mostly about 1 m high, and some about 1 or 2 m low or several meters off. The times can also be up to about 5 minutes early.",
       response:
-        "16 January 2024 to 7 January 2025 is flagged `suspect` whole, keeping SHOM's own flag as `source_flag`, since the wrong values can't all be told from the rest. 15 January stays as it is: its validated values run to 22:46, and QC flags the two wrong raw values after them. The values stay as served, on SHOM's times.",
+        "16 January 2024 to 7 January 2025 is flagged `suspect` whole, keeping SHOM's own flag as `source_flag`, since the wrong values can't all be told from the rest. 15 January stays outside: its validated values run to 22:46, and QC flags the two wrong raw values at 23:20 and 23:40. The values stay as served, on SHOM's times. Validated values from SHOM for the span would be flagged too, so they call for this entry to be looked at again.",
       evidence:
-        "The span holds 23,076 values 20 minutes apart, all raw. 2,910 times, on 300 of its 346 days with values, one differs from the value 20 minutes before by more than 0.5 m, where a tide fitted to the station's values since 10 March 2023 moves at most 0.13 m in that time. The same happens 29 times in 17,364 raw values from 10 March 2023 to 14 January 2024, and 153 times in 46,612 from 8 January 2025 to 31 October 2026. 2,773 of the span's values are more than 0.4 m off that tide and the 24-hour median of its residual, and QC had left 413 of them preliminary. LEGOS, which runs the gauge, reports that its January 2024 mission put the cabled pressure gauge back after ice carried it off, that about 10 to 12% of its pressure values then weren't transmitted and were recorded as zero, probably from a pin of the transmission cable (https://www.legos.obs-mip.fr/soa/rosame/rapports/ipev-taaf-mission-terrain/Bilan_Kerebel_Nivmer24_DDU_R2_2024v4.pdf and https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/Kerebel_Brachet_Nivmer24_DDU_R2_2024v6.pdf), and that its January 2025 mission replaced the gauge on 7 January 2025 and found the station's clock, unset since 8 January 2024, 5 minutes 15 seconds slow on 1 January 2025 (https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/guillot_calzas_nivmer25_DDU_R2_2025v2.pdf). The store's other records of the gauge (CMEMS's, UHSLC's and GESLA's) end on or before 15 January 2024, so none holds these values.",
+        "The span holds 23,076 values 20 minutes apart, all raw. 2,910 times, on 300 of its 346 days with values, one differs from the value 20 minutes before by more than 0.5 m, where a tide fitted to the station's values since 10 March 2023 moves at most 0.13 m in that time. The same happens 29 times in 17,364 raw values from 10 March 2023 to 14 January 2024, and 153 times in 46,612 from 8 January 2025 to 31 October 2026. 2,773 of the span's values are more than 0.4 m off that tide and the 24-hour median of its residual, and QC had left 413 of them preliminary. LEGOS, which runs the gauge, reports that its January 2024 mission put the cabled pressure gauge back after ice carried it off, that about 10 to 12% of its pressure values then weren't transmitted and were recorded as zero, probably from a pin of the transmission cable (https://www.legos.obs-mip.fr/soa/rosame/rapports/ipev-taaf-mission-terrain/Bilan_Kerebel_Nivmer24_DDU_R2_2024v4.pdf and https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/Kerebel_Brachet_Nivmer24_DDU_R2_2024v6.pdf), and that its January 2025 mission replaced the gauge on 7 January 2025 and found the station's clock 5 minutes 15 seconds slow on 1 January 2025, estimated it hadn't been set since 8 January 2024 because its GPS was in the wrong connector, and saw it set daily again once reconnected (https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/guillot_calzas_nivmer25_DDU_R2_2025v2.pdf). The store's other records of the gauge (CMEMS's, UHSLC's and GESLA's) end on or before 15 January 2024, so none holds these values.",
       reported: null,
       report: null,
       check: async (store, e) => {
         await flaggedSpan(store, e);
         const id = e.stations![0]!;
+        const onset = (await levels(store, id, "2024-01-15")).filter(
+          (o) => o.time >= Date.parse("2024-01-15T23:20Z") && o.flag >= Flag.suspect,
+        );
+        if (onset.length !== 2)
+          throw new Error(
+            `${onset.length} of ${id}'s two values from 23:20 on 15 January are flagged`,
+          );
+        // The entry is about SHOM's raw values, so validated ones in the span call for another look.
+        const validated = (await levels(store, id, e.since!, e.until!)).filter(
+          (o) => o.source_flag === Flag.good,
+        ).length;
+        if (validated) throw new Error(`${validated} of ${id}'s values in the span are validated`);
         const rows = await levels(store, id, "2024-03-07");
         const steps = rows.filter((o, i) => i && Math.abs(o.level - rows[i - 1]!.level) > 0.5);
         if (steps.length < 5)
@@ -346,17 +389,4 @@ export default {
     },
   ],
   retired: [],
-  questions: [
-    {
-      id: "refmar-dumont-durville-january-2024-validated",
-      stations: ["refmar/108"],
-      question:
-        "Which instrument measured your validated Dumont d'Urville values from 3 to 12 January 2024? LEGOS reports that the cabled pressure gauge was torn from its cable on 3 January and reinstalled on 12 January, and your raw series reads a constant -3.8 m on 8 to 10 January.",
-      why: "Values from another instrument may sit on another datum or clock than the gauge's, which the store would have to record.",
-      meanwhile:
-        "The store keeps them as validated values of the gauge: they follow the tide fitted to its own values at no time offset, within 7 cm standard deviation.",
-      asked: null,
-      answer: null,
-    },
-  ],
 } satisfies ErrataFile;
