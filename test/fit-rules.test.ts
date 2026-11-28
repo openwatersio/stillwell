@@ -586,7 +586,7 @@ test("the long list takes the candidates first and leaves out the other forms of
   assert.equal(short.options!.fixed!.size, 4);
 });
 
-test("lines held as always are outside the Rayleigh test, as Sa and Ssa are in the store's fit", () => {
+test("lines held as always aren't tested by Rayleigh, and under two years aren't predicted with", () => {
   const lines = [line("Sa", 0.0410686), line("Ssa", 0.0821373), line("M2", 28.9841042)];
   // A common year is a few hours short of a cycle between Sa and Ssa.
   const { basis, normal, residualOf, hours } = made(lines, 24 * 365, [0.1, 0.05, 1], 0.05);
@@ -597,14 +597,23 @@ test("lines held as always are outside the Rayleigh test, as Sa and Ssa are in t
   });
   assert.deepEqual([...held.lines].sort(), [0, 1, 2]);
   assert.ok(held.listed.every((l) => l.kept));
-  // Nothing is tested against a held line either.
+  // Under two years a held line is fitted and left out of the model, as the store leaves Sa and Ssa.
+  assert.ok(held.solution.beta.slice(1, 5).some((b) => Math.abs(b) > 0.01));
+  assert.ok(constantIn(held.model, 0).amplitude === 0 && constantIn(held.model, 1).amplitude === 0);
+  assert.ok(constantIn(held.model, 2).amplitude > 0.9);
+  const long = made(lines, 24 * 365 * 2, [0.1, 0.05, 1], 0.05);
+  const two = fitList(long.basis, long.normal, long.hours - 1, [0, 1, 2], long.residualOf, {
+    always: new Set([0, 1]),
+  });
+  assert.ok(Math.abs(constantIn(two.model, 0).amplitude - 0.1) < 0.01);
+  // A line with no comparison of its own is still tested against a held one.
   const beside = [line("Sa", 0.0410686), line("near", 0.05), line("M2", 28.9841042)];
   const other = made(beside, 24 * 365, [0.1, 0.05, 1], 0.05);
   const fit = fitList(other.basis, other.normal, other.hours - 1, [0, 1, 2], other.residualOf, {
     minRatio: 0,
     always: new Set([0]),
   });
-  assert.ok(fit.listed[1]!.kept);
+  assert.deepEqual(fit.listed[1], { line: 1, kept: false, reason: "rayleigh", conflict: 0 });
 });
 
 test("the candidates a list fit keeps are the ones the engine's selection keeps", () => {

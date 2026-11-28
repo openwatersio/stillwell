@@ -254,7 +254,11 @@ export interface ListOptions {
   minRatio?: number;
   /** Drop the weakest failing line and solve again, until none fails, rather than every failing line at once. */
   stepwise?: boolean;
-  /** Lines kept whatever their ratio. */
+  /**
+   * Lines fitted whatever their ratio and outside the Rayleigh test, as the
+   * store's fit has Sa and Ssa. Over a window under two years they are fitted
+   * and left out of the model.
+   */
   always?: ReadonlySet<number>;
   /**
    * The line the Rayleigh criterion tests a candidate against, as the fit's
@@ -297,6 +301,9 @@ export function spanOf(series: Float32Array, from: number, to: number) {
     }
   return { hours: first < 0 ? 0 : last - first, count };
 }
+
+/** The span under which a line held as always is fitted and not predicted with: a year and a half. */
+const SEASONAL_HOURS = 1.5 * 365.25 * 24;
 
 /** How many frequencies of a band the engine reads its noise level from. */
 const BAND_FREQUENCIES = 100;
@@ -390,9 +397,10 @@ export function fitList(
   const listed: Listed[] = [];
   let lines: number[] = [];
   for (const line of candidates) {
-    // A line always kept is outside the test, as Sa and Ssa are in the store's fit: nothing is
-    // compared with it and it is compared with nothing.
+    // A line always kept isn't tested, as Sa and Ssa aren't in the store's fit. A candidate with
+    // no comparison of its own is still tested against it.
     if (always?.has(line)) {
+      lines.push(line);
       listed.push({ line, kept: true });
       continue;
     }
@@ -409,7 +417,6 @@ export function fitList(
         : { line, kept: false, reason: "rayleigh", conflict },
     );
   }
-  lines.push(...candidates.filter((line) => always?.has(line)));
   const entry = new Map(listed.map((l) => [l.line, l]));
   const system = fixed?.size ? withFixed(normal, fixed) : normal;
   // A line with either column dependent goes whole, and the rest are solved again, as the engine does.
@@ -427,6 +434,17 @@ export function fitList(
     columns: [...solution.columns, ...(fixed?.keys() ?? [])],
     beta: Float64Array.from([...solution.beta, ...(fixed?.values() ?? [])]),
   });
+  // Under two years the store's fit has no yearly spread to judge Sa and Ssa by: it fits them and
+  // leaves them out of the constants.
+  const silent = spanHours < SEASONAL_HOURS && always?.size ? always : undefined;
+  const predicted = (solution: Solution): Model => {
+    const model = modelOf(solution);
+    if (silent)
+      model.columns.forEach((c, i) => {
+        if (c > 0 && silent.has((c - 1) >> 1)) model.beta[i] = 0;
+      });
+    return model;
+  };
   let solved = solveLines(lines);
   lines = solved.lines;
   const condition = solved.solution.condition;
@@ -463,7 +481,7 @@ export function fitList(
     listed,
     lines,
     solution: solved.solution,
-    model: modelOf(solved.solution),
+    model: predicted(solved.solution),
     ratios,
     levels,
     condition,
