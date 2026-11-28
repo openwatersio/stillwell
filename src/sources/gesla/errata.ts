@@ -1472,7 +1472,8 @@ export default {
         "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay; QC's own rules flag some of them worse.",
       evidence:
         "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files.",
-      check: (store, e) => flaggedSpan(store, e),
+      // `linz-scott-base-unreliable-2021` flags the days before it.
+      check: (store, e) => flaggedSpan(store, e, undefined, { sinceDay: false }),
     },
     {
       id: "gesla-scott-base-ttw-failed-2022",
