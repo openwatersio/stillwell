@@ -7,6 +7,37 @@
   "free": 8,
   "decoy": 72
  },
+ "credits": {
+  "sources": {
+   "coops": {
+    "name": "NOAA Center for Operational Oceanographic Products and Services (CO-OPS)",
+    "attribution": "NOAA National Ocean Service, CO-OPS",
+    "license": "U.S. Government work, public domain",
+    "license_url": "https://tidesandcurrents.noaa.gov/disclaimers.html"
+   },
+   "kartverket": {
+    "name": "Kartverket (Norwegian Mapping Authority), Hydrographic Service",
+    "attribution": "Norwegian Mapping Authority, Hydrographic Service",
+    "license": "Creative Commons Attribution 4.0 International",
+    "license_url": "https://kartverket.no/en/api-and-data/tides-and-water-level-data"
+   },
+   "rws": {
+    "name": "Rijkswaterstaat",
+    "attribution": "Rijkswaterstaat",
+    "license": "CC0 1.0",
+    "license_url": "https://rijkswaterstaatdata.nl/waterdata/"
+   },
+   "pegelonline": {
+    "name": "PEGELONLINE (Wasserstraßen- und Schifffahrtsverwaltung des Bundes)",
+    "attribution": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE",
+    "license": "Datenlizenz Deutschland – Zero – Version 2.0",
+    "license_url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen"
+   }
+  },
+  "gauges": {
+   "pegelonline/5952050": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE; Hamburg Port Authority, via Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+  }
+ },
  "gauges": [
   {
    "id": "coops/1612340",

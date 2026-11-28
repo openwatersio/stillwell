@@ -1,6 +1,6 @@
 # Choosing a fit's constituents: results
 
-Written by `scripts/fit-rules.ts`. 56 gauges, of which 18 gain 1 mm or more from the 59 compounds in the [residual spectra](residual-spectra.md). Engine @slackwater/engine@1.0.0-beta.16, schureman nodal corrections. The fits, windows' two-thirds rule and scores are those of the [fit rules](fit-rules.md#method).
+Written by `scripts/fit-rules.ts`. 56 gauges, of which 18 gain 1 mm or more from the 59 compounds in the [residual spectra](residual-spectra.md); the rest don't or have no 19-year fit there. Engine @slackwater/engine@1.0.0-beta.16, schureman nodal corrections. The fits, windows' two-thirds rule and scores are those of the [fit rules](fit-rules.md#method).
 
 ## Arms
 
@@ -42,7 +42,7 @@ By years after the window, mean over the gaining gauges, and across a gauge's wi
 | catalog, 12 | −8.63 | −7.19 | −5.94 | −7.78 | −9.03 | 17% | 11.37 |
 | catalog, 7.7, 0.9 of the separation | −18.00 | −13.61 | −14.81 | −20.14 | −20.07 | 17% | 4.11 |
 
-16168 decoys fitted beside every catalog line: 52% have a ratio of 2 or more, 16% of 7.7 or more and 10% of 12 or more.
+15645 decoys fitted beside every catalog line: 49% have a ratio of 2 or more, 14% of 7.7 or more and 8% of 12 or more.
 
 ## 1 year
 
@@ -91,7 +91,7 @@ By years after the window, mean over the gaining gauges, and across a gauge's wi
 | catalog, 7.7 | 764 | 112 | −17.29 | −14.31 | −66.1 to −1.0 | 18 | 0 | −0.26 | −0.13 | −2.3 to +1.3 | 11 | 2 | −4.14 | −7.59 | −3.47 | −0.99 |
 | catalog, 12 | 764 | 92 | −17.20 | −14.35 | −65.7 to −1.0 | 18 | 0 | −0.21 | −0.10 | −2.1 to +1.3 | 10 | 2 | −4.10 | −7.47 | −3.97 | −0.98 |
 | catalog, 7.7, 0.9 of the separation | 764 | 112 | −17.29 | −14.31 | −66.1 to −1.0 | 18 | 0 | −0.26 | −0.13 | −2.3 to +1.3 | 11 | 2 | −4.14 | −7.59 | −3.47 | −0.99 |
-| triggered | 764 | 64 | −17.25 | −14.31 | −66.1 to −1.0 | 18 | 0 | −0.07 | −0.01 | −1.6 to +1.3 | 3 | 1 | −4.16 | −7.05 | −3.54 | −0.89 |
+| triggered | 758 | 64 | −17.28 | −14.31 | −66.1 to −1.0 | 18 | 0 | −0.07 | −0.01 | −1.6 to +1.3 | 3 | 1 | −4.16 | −7.08 | −3.55 | −0.90 |
 
 By years after the window, mean over the gaining gauges, and across a gauge's windows: the share of the lines any window kept that every window kept, and the standard deviation of the RMS on the first year after.
 
@@ -106,7 +106,7 @@ By years after the window, mean over the gaining gauges, and across a gauge's wi
 | catalog, 7.7 | −18.87 | −19.19 | −16.78 | −14.86 | −16.71 | 31% | 4.03 |
 | catalog, 12 | −18.77 | −19.21 | −16.66 | −14.73 | −16.63 | 33% | 4.00 |
 | catalog, 7.7, 0.9 of the separation | −18.87 | −19.19 | −16.78 | −14.86 | −16.71 | 31% | 4.03 |
-| triggered | −18.84 | −19.14 | −16.77 | −14.81 | −16.66 | 52% | 4.02 |
+| triggered | −18.88 | −19.19 | −16.77 | −14.85 | −16.71 | 52% | 4.02 |
 
 The trigger took the long list for 222 of 223 windows at the gaining gauges and 27 of 535 at the rest.
 
@@ -128,7 +128,7 @@ The trigger took the long list for 222 of 223 windows at the gaining gauges and 
 | catalog, 12 | 465 | 130 | −18.02 | −14.66 | −73.6 to −1.5 | 18 | 0 | −0.43 | −0.31 | −2.5 to +0.3 | 11 | 0 | −4.63 | −8.35 | −3.29 | −1.22 |
 | catalog, 7.7, 0.9 of the separation | 465 | 154 | −18.14 | −14.72 | −73.8 to −1.6 | 18 | 0 | −0.45 | −0.34 | −2.6 to +0.3 | 11 | 0 | −4.68 | −8.40 | −3.05 | −1.22 |
 | catalog, 7.7, steady | 465 | 134 | −17.14 | −14.11 | −68.7 to −1.6 | 18 | 0 | −0.44 | −0.32 | −2.5 to +0.2 | 13 | 0 | −3.89 | −8.29 | −3.17 | −1.19 |
-| triggered | 465 | 69 | −18.04 | −14.72 | −73.8 to −1.6 | 18 | 0 | −0.10 | −0.02 | −1.5 to +0.4 | 2 | 0 | −4.48 | −7.72 | −3.29 | −1.03 |
+| triggered | 462 | 69 | −18.10 | −14.72 | −73.8 to −1.6 | 18 | 0 | −0.10 | −0.02 | −1.5 to +0.4 | 2 | 0 | −4.48 | −7.76 | −3.29 | −1.05 |
 
 By years after the window, mean over the gaining gauges, and across a gauge's windows: the share of the lines any window kept that every window kept, and the standard deviation of the RMS on the first year after.
 
@@ -144,7 +144,7 @@ By years after the window, mean over the gaining gauges, and across a gauge's wi
 | catalog, 12 | −18.28 | −18.65 | −18.27 | −17.42 | −17.48 | 49% | 3.43 |
 | catalog, 7.7, 0.9 of the separation | −18.43 | −18.71 | −18.38 | −17.59 | −17.62 | 45% | 3.43 |
 | catalog, 7.7, steady | −17.45 | −17.70 | −17.35 | −16.58 | −16.59 | 43% | 3.44 |
-| triggered | −18.31 | −18.57 | −18.35 | −17.47 | −17.50 | 71% | 3.46 |
+| triggered | −18.39 | −18.65 | −18.35 | −17.54 | −17.58 | 71% | 3.46 |
 
 What the residual holds over the 3 years after the window: line energy in the third-diurnal and higher species, and lines beside no fitted constituent. Medians.
 
@@ -164,7 +164,7 @@ What the residual holds over the 3 years after the window: line energy in the th
 
 The trigger took the long list for 135 of 135 windows at the gaining gauges and 5 of 327 at the rest.
 
-27435 decoys fitted beside every catalog line: 48% have a ratio of 2 or more, 11% of 7.7 or more and 6% of 12 or more. Of those at 7.7 or more, the steadiness filter keeps 66%.
+27435 decoys fitted beside every catalog line: 48% have a ratio of 2 or more, 11% of 7.7 or more and 6% of 12 or more. Of those at 7.7 or more, a yearly fit holds 1894, of which the steadiness filter keeps 46%; the other 1138 can't be judged by their yearly phases.
 
 ## 19 years
 
@@ -182,7 +182,7 @@ The trigger took the long list for 135 of 135 windows at the gaining gauges and 
 | catalog, 12 | 144 | 185 | −18.36 | −14.25 | −75.8 to −1.9 | 16 | 0 | −0.72 | −0.61 | −3.1 to −0.1 | 20 | 0 | −5.13 | −7.69 | −3.51 | −1.21 |
 | catalog, 7.7, 0.9 of the separation | 144 | 206 | −18.42 | −14.33 | −75.8 to −1.9 | 16 | 0 | −0.73 | −0.61 | −3.1 to −0.1 | 20 | 0 | −5.15 | −7.69 | −3.55 | −1.22 |
 | catalog, 7.7, steady | 144 | 134 | −16.82 | −13.34 | −67.4 to −1.8 | 16 | 0 | −0.55 | −0.42 | −3.0 to +0.3 | 16 | 0 | −4.13 | −7.43 | −2.80 | −1.11 |
-| triggered | 144 | 74 | −18.05 | −13.85 | −75.8 to −1.9 | 16 | 0 | −0.19 | −0.06 | −1.7 to −0.0 | 3 | 0 | −4.81 | −6.76 | −3.48 | −0.93 |
+| triggered | 142 | 74 | −18.39 | −14.05 | −75.8 to −1.9 | 16 | 0 | −0.19 | −0.06 | −1.7 to −0.0 | 3 | 0 | −4.79 | −6.99 | −3.48 | −1.01 |
 
 By years after the window, mean over the gaining gauges, and across a gauge's windows: the share of the lines any window kept that every window kept, and the standard deviation of the RMS on the first year after.
 
@@ -198,7 +198,7 @@ By years after the window, mean over the gaining gauges, and across a gauge's wi
 | catalog, 12 | −17.56 | −18.39 | −18.29 | −18.78 | −18.70 | 85% | 5.01 |
 | catalog, 7.7, 0.9 of the separation | −17.60 | −18.46 | −18.34 | −18.89 | −18.75 | 84% | 5.02 |
 | catalog, 7.7, steady | −16.00 | −16.85 | −16.94 | −17.26 | −17.00 | 83% | 5.04 |
-| triggered | −17.29 | −18.05 | −18.34 | −18.46 | −18.05 | 93% | 4.96 |
+| triggered | −17.57 | −18.39 | −18.34 | −18.82 | −19.07 | 93% | 4.96 |
 
 What the residual holds over the 3 years after the window: line energy in the third-diurnal and higher species, and lines beside no fitted constituent. Medians.
 
@@ -218,7 +218,7 @@ What the residual holds over the 3 years after the window: line energy in the th
 
 The trigger took the long list for 36 of 36 windows at the gaining gauges and 1 of 106 at the rest.
 
-10224 decoys fitted beside every catalog line: 51% have a ratio of 2 or more, 15% of 7.7 or more and 9% of 12 or more. Of those at 7.7 or more, the steadiness filter keeps 53%.
+10224 decoys fitted beside every catalog line: 51% have a ratio of 2 or more, 15% of 7.7 or more and 9% of 12 or more. Of those at 7.7 or more, a yearly fit holds 803, of which the steadiness filter keeps 11%; the other 733 can't be judged by their yearly phases.
 
 ## Each gauge, 19 years
 
@@ -228,7 +228,7 @@ The baseline's RMS on the years after its 19-year windows, each arm's difference
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Honolulu (`coops/1612340`) |  | 21.9 | 0.00 | −0.07 | +0.02 | −0.06 | −0.09 | −0.10 | −0.10 | −0.08 | −0.10 | +0.27 | −0.07 | 71 | 71 | 73 | 105 | 108 | 319 | 191 | 99 | 79 | 99 | 49 | 73 |
 | Kwajalein, Marshall Islands (`coops/1820000`) |  | 25.7 | 0.00 | −0.04 | −0.02 | −0.06 | −0.08 | −0.09 | −0.08 | −0.09 | −0.08 | +0.20 | −0.04 | 71 | 71 | 73 | 102 | 103 | 319 | 188 | 90 | 72 | 90 | 48 | 73 |
-| Pago Pago, American Samoa (`coops/1770000`) |  | 19.6 | 0.00 | −0.02 | −0.01 | −0.03 | −0.13 | −0.14 | −0.14 | −0.14 | −0.14 | +0.04 | −0.02 | 68 | 68 | 69 | 100 | 100 | 319 | 180 | 95 | 78 | 95 | 54 | 69 |
+| Pago Pago, American Samoa (`coops/1770000`) |  | 19.6 | 0.00 | −0.02 | −0.01 | −0.03 | −0.13 | −0.14 | −0.14 | −0.14 | −0.14 | +0.04 | −0.01 | 68 | 68 | 69 | 100 | 100 | 319 | 180 | 95 | 78 | 95 | 54 | 70 |
 | Eastport (`coops/8410140`) | yes | 78.9 | 0.00 | −5.52 | −2.24 | −7.95 | −8.84 | −8.84 | −8.81 | −8.79 | −8.81 | −8.19 | −8.81 | 74 | 74 | 76 | 127 | 129 | 319 | 278 | 234 | 218 | 234 | 166 | 234 |
 | Boston (`coops/8443970`) | yes | 62.1 | 0.00 | −1.17 | −1.22 | −2.44 | −2.83 | −2.83 | −2.82 | −2.77 | −2.82 | −2.55 | −2.82 | 72 | 72 | 74 | 125 | 128 | 319 | 266 | 211 | 185 | 211 | 146 | 211 |
 | The Battery (`coops/8518750`) |  | 72.8 | 0.00 | −0.02 | −0.59 | −0.61 | −1.02 | −1.02 | −0.98 | −0.95 | −0.98 | −0.79 | −0.37 | 71 | 71 | 73 | 124 | 126 | 319 | 270 | 214 | 184 | 214 | 135 | 73 |
@@ -271,10 +271,51 @@ The baseline's RMS on the years after its 19-year windows, each arm's difference
 | Vlissingen (`rws/vlissingen`) | yes | 157.3 | 0.00 | −4.83 | −17.29 | −23.00 | −26.88 | −26.89 | −26.84 | −26.83 | −26.84 | −24.19 | −26.84 | 65 | 65 | 69 | 121 | 125 | 319 | 286 | 265 | 254 | 265 | 218 | 265 |
 | Hoek van Holland (`rws/hoekvanholland`) | yes | 139.2 | 0.00 | −1.86 | −13.81 | −16.06 | −19.35 | −19.36 | −19.29 | −19.28 | −19.29 | −18.59 | −19.29 | 66 | 66 | 69 | 121 | 125 | 319 | 286 | 259 | 244 | 259 | 208 | 259 |
 | IJmuiden, buitenhaven (`rws/ijmuiden.buitenhaven`) | yes | 144.6 | 0.00 | −1.77 | −14.35 | −16.47 | −19.67 | −19.67 | −19.63 | −19.60 | −19.63 | −18.98 | −19.63 | 65 | 65 | 69 | 123 | 126 | 319 | 284 | 252 | 239 | 252 | 199 | 252 |
-| Den Helder, Marsdiep (`rws/denhelder.marsdiep`) | yes | 128.3 | 0.00 | −1.60 | −9.75 | −11.60 | −13.88 | −13.88 | −13.85 | −13.77 | −13.85 | −13.00 | −7.85 | 67 | 67 | 70 | 123 | 127 | 319 | 284 | 255 | 240 | 255 | 203 | 163 |
+| Den Helder, Marsdiep (`rws/denhelder.marsdiep`) | yes | 128.3 | 0.00 | −1.60 | −9.75 | −11.60 | −13.88 | −13.88 | −13.85 | −13.77 | −13.85 | −13.00 | −13.29 | 67 | 67 | 70 | 123 | 127 | 319 | 284 | 255 | 240 | 255 | 203 | 256 |
 | Harlingen, Waddenzee (`rws/harlingen.waddenzee`) | yes | 142.3 | 0.00 | −2.74 | −8.75 | −12.00 | −14.89 | −14.90 | −14.81 | −14.74 | −14.81 | −13.68 | −14.81 | 68 | 68 | 71 | 124 | 127 | 319 | 289 | 258 | 241 | 258 | 200 | 258 |
 | BORKUM FISCHERBALJE (`pegelonline/9340020`) | yes | 141.1 | 0.00 | −4.34 | −5.89 | −10.83 | −12.93 | −12.95 | −12.89 | −12.72 | −12.89 | −11.25 | −12.89 | 67 | 67 | 69 | 124 | 126 | 319 | 288 | 258 | 241 | 258 | 196 | 258 |
 | HELGOLAND BINNENHAFEN (`pegelonline/9510070`) | yes | 137.4 | 0.00 | −4.39 | −3.59 | −8.40 | −9.72 | −9.73 | −9.66 | −9.53 | −9.66 | −8.32 | −9.66 | 69 | 69 | 71 | 126 | 128 | 319 | 293 | 247 | 225 | 247 | 187 | 247 |
 | CUXHAVEN STEUBENHÖFT (`pegelonline/5990020`) | yes | 177.9 | 0.00 | −5.95 | −8.28 | −15.17 | −18.33 | −18.32 | −18.03 | −17.93 | −18.03 | −16.39 | −18.03 | 68 | 68 | 71 | 125 | 129 | 319 | 297 | 254 | 235 | 254 | 195 | 254 |
 | HUSUM (`pegelonline/9530020`) | yes | 218.8 | 0.00 | −7.39 | −11.60 | −20.26 | −24.75 | −24.72 | −24.30 | −24.24 | −24.30 | −22.40 | −24.30 | 70 | 70 | 73 | 125 | 129 | 319 | 294 | 242 | 222 | 242 | 167 | 242 |
 | HAMBURG ST. PAULI (`pegelonline/5952050`) | yes | 286.4 | 0.00 | −8.58 | −18.34 | −28.65 | −36.06 | −36.06 | −35.89 | −35.75 | −35.89 | −33.58 | −35.89 | 65 | 65 | 70 | 122 | 128 | 319 | 289 | 262 | 248 | 262 | 205 | 262 |
+
+## Robust weights
+
+The lines two arms keep over a gauge's latest 19-year window, fitted again by the engine with robust weights, as the store's fit does after choosing its lines. The plain fit's RMS on the five years after, the robust fit's less it, and the largest difference of any constant between the two. Millimeters.
+
+| Gauge | Gains | Arm | Kept | Plain | Robust less plain | Largest constant difference |
+| --- | --- | --- | --- | --- | --- | --- |
+| Honolulu (`coops/1612340`) |  | 79 | 71 | 21.9 | +0.08 | 1.3 |
+| Honolulu (`coops/1612340`) |  | catalog, 7.7 | 97 | 21.8 | +0.09 | 1.3 |
+| Eastport (`coops/8410140`) | yes | 79 | 73 | 80.6 | −0.19 | 2.4 |
+| Eastport (`coops/8410140`) | yes | catalog, 7.7 | 234 | 70.0 | −0.29 | 2.5 |
+| Philadelphia (`coops/8545240`) | yes | 79 | 70 | 106.5 | −1.36 | 9.8 |
+| Philadelphia (`coops/8545240`) | yes | catalog, 7.7 | 243 | 97.9 | −1.62 | 10.4 |
+| Charleston (`coops/8665530`) |  | 79 | 72 | 57.8 | −0.13 | 4.3 |
+| Charleston (`coops/8665530`) |  | catalog, 7.7 | 202 | 56.4 | −0.20 | 4.4 |
+| Galveston Pier 21 (`coops/8771450`) |  | 79 | 68 | 49.0 | −0.02 | 8.9 |
+| Galveston Pier 21 (`coops/8771450`) |  | catalog, 7.7 | 103 | 48.6 | −0.03 | 8.6 |
+| San Diego (`coops/9410170`) |  | 79 | 72 | 18.7 | +0.02 | 2.0 |
+| San Diego (`coops/9410170`) |  | catalog, 7.7 | 174 | 17.3 | +0.02 | 2.0 |
+| Anchorage (`coops/9455920`) | yes | 79 | 77 | 209.3 | +1.04 | 7.1 |
+| Anchorage (`coops/9455920`) | yes | catalog, 7.7 | 288 | 131.1 | +0.61 | 4.2 |
+| Bergen (`kartverket/BGO`) |  | 79 | 66 | 38.5 | +0.00 | 6.3 |
+| Bergen (`kartverket/BGO`) |  | catalog, 7.7 | 231 | 37.7 | −0.00 | 6.3 |
+| Tromsø (`kartverket/TOS`) |  | 79 | 70 | 34.5 | +0.00 | 3.7 |
+| Tromsø (`kartverket/TOS`) |  | catalog, 7.7 | 261 | 32.7 | +0.01 | 3.8 |
+| Vlissingen (`rws/vlissingen`) | yes | 79 | 65 | 162.5 | +0.09 | 15.4 |
+| Vlissingen (`rws/vlissingen`) | yes | catalog, 7.7 | 261 | 133.4 | +0.22 | 18.1 |
+| CUXHAVEN STEUBENHÖFT (`pegelonline/5990020`) | yes | 79 | 68 | 177.9 | +0.12 | 16.2 |
+| CUXHAVEN STEUBENHÖFT (`pegelonline/5990020`) | yes | catalog, 7.7 | 254 | 159.8 | +0.19 | 17.1 |
+| HAMBURG ST. PAULI (`pegelonline/5952050`) | yes | 79 | 65 | 286.4 | +0.55 | 13.4 |
+| HAMBURG ST. PAULI (`pegelonline/5952050`) | yes | catalog, 7.7 | 262 | 250.5 | +0.44 | 14.9 |
+
+## Sources
+
+The levels are the store's hourly final values of these sources.
+
+- **NOAA Center for Operational Oceanographic Products and Services (CO-OPS)** (`coops`): NOAA National Ocean Service, CO-OPS. [U.S. Government work, public domain](https://tidesandcurrents.noaa.gov/disclaimers.html).
+- **Kartverket (Norwegian Mapping Authority), Hydrographic Service** (`kartverket`): Norwegian Mapping Authority, Hydrographic Service. [Creative Commons Attribution 4.0 International](https://kartverket.no/en/api-and-data/tides-and-water-level-data).
+- **Rijkswaterstaat** (`rws`): Rijkswaterstaat. [CC0 1.0](https://rijkswaterstaatdata.nl/waterdata/).
+- **PEGELONLINE (Wasserstraßen- und Schifffahrtsverwaltung des Bundes)** (`pegelonline`): Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE. [Datenlizenz Deutschland – Zero – Version 2.0](https://www.pegelonline.wsv.de/gast/nutzungsbedingungen).
+- `pegelonline/5952050`: Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE; Hamburg Port Authority, via Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de.

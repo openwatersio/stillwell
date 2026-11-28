@@ -15,7 +15,7 @@ Mean difference over the gaining gauges, with the rest in brackets.
 | The same under the naming rules          | −9.4 (−1.0) | −16.0 (−0.1) | −15.7 (−0.2) | −15.3 (−0.3) | −15.1 (−0.5) |
 | Every catalog line the window separates  | −7.8 (+0.6) | −17.2 (−0.2) | −17.3 (−0.3) | −18.1 (−0.5) | −18.4 (−0.7) |
 | The same without lines of unsteady phase |             |              |              | −17.1 (−0.4) | −16.8 (−0.6) |
-| The residual's spectrum chooses the list |             |              | −17.3 (−0.1) | −18.0 (−0.1) | −18.1 (−0.2) |
+| The residual's spectrum chooses the list |             |              | −17.3 (−0.1) | −18.1 (−0.1) | −18.4 (−0.2) |
 
 - **The longest list predicts best from a year of data upward.** Every line of the engine's catalog that the window separates, 382 names of which a 19-year window keeps a median 206 at a ratio of 7.7, beats every shorter list at every length from one year. Over 19 years it is better than the 79 at all 52 gauges with a window and worse at none: by 75.8 mm at Anchorage, whose residual is 200.2 mm, 35.9 at Hamburg, 26.8 at Vlissingen, and by 0.1 to 3.1 mm at the rest, 20 of which improve by half a millimeter or more.
 - **It costs the open coast little down to a year.** Over 5 and 19 years none of the rest is worse by half a millimeter. Over two years 2 are, by up to 1.3 mm, with 11 better, and over one year 3 are, by up to 1.5 mm, with 7 better; the mean change over one year is −0.15 mm. The 59 compounds alone, the list an agency derived for one estuary, give up 3 to 8 mm of the long list's gain at the gaining gauges at every length.
@@ -27,7 +27,7 @@ Mean difference over the gaining gauges, with the rest in brackets.
 
 - **The cut doesn't matter to the score.** With every catalog line, no cut and cuts of 2, 7.7 and 12 are within 0.5 mm of each other at the gaining gauges and 0.3 mm at the rest for every length from one year. The cut sets how many lines a fit carries: over 19 years a median 319 with none, 260 at 2, 206 at 7.7 and 185 at 12.
 - **Decoys.** Fitted beside every catalog line, decoys at frequencies with no tide expected pass a ratio of 2 in 44 to 60% of cases by length, 7.7 in 8 to 17% and 12 in 3 to 10%.
-- **Year-to-year phase as the test.** Dropping lines whose yearly phases scatter by more than 45°, the test [Rijkswaterstaat (1984)](https://open.rijkswaterstaat.nl/publish/pages/83835/760086.pdf) used and [Parker (2007)](https://tidesandcurrents.noaa.gov/publications/Tidal_Analysis_and_Predictions.pdf) prefers, makes predictions worse: by 1.6 mm at the gaining gauges over 19 years and 1.0 over 5, and by 0.2 mm at the rest over 19. It keeps 53% of the decoys that pass 7.7 over 19 years and 66% over 5, so it does not tell noise from tide either. A line can't be judged this way unless a single year separates it, which leaves out the lines a long record adds.
+- **Year-to-year phase as the test.** Dropping lines whose yearly phases scatter by more than 45°, the test [Rijkswaterstaat (1984)](https://open.rijkswaterstaat.nl/publish/pages/83835/760086.pdf) used and [Parker (2007)](https://tidesandcurrents.noaa.gov/publications/Tidal_Analysis_and_Predictions.pdf) prefers, makes predictions worse: by 1.6 mm at the gaining gauges over 19 years and 1.0 over 5, and by 0.2 mm at the rest over 19. A line can't be judged this way unless a single year separates it, which leaves out the lines a long record adds and about half the decoys: of the 1,536 that pass 7.7 over 19 years, yearly fits hold 803, and of the 3,032 over 5 years, 1,894. Of the ones it can judge, the test keeps 11% over 19 years and 46% over 5, so it removes most of the noise a long record lets through and much less of a shorter one's.
 - **The residual's spectrum as a trigger.** The residual spectra's measure, read from the window's last year, picks the gaining gauges almost without error on these gauges, which are the ones its cut and the gaining class were both set on: 36 of 36 windows over 19 years with 1 of 106 at the rest, and 222 of 223 over 2 years with 27 of 535. But the long list is also better at the rest (−0.7 mm over 19 years against −0.2 for the short one), so choosing per gauge gives up accuracy at the gauges it spares and saves only their lines.
 - **What the residual still holds.** Over the three years after a 19-year window, the gaining gauges' residual has a median 36.1 mm of line energy in the third-diurnal and higher species and 50 lines beside no fitted constituent under the 79, 14.3 mm and 25 under the 138, and 7.7 mm and 8 under the catalog. The rest go from 15 lines to 1. The catalog is not the end of the lines at the gaining gauges.
 
@@ -54,10 +54,14 @@ A half year of the calendar is 181 to 184 days and the lines half a year apart, 
 
 The fits above are ordinary least squares. The store's fit chooses its lines in such a fit and then fits them again with robust weights. For twelve gauges, the lines two arms keep over the latest 19-year window were fitted again by the engine with robust weights; the results table has each gauge.
 
+- **The score moves little.** On the five years after the window the robust fit differs from the plain one by −1.6 to +1.0 mm. Nine of the twelve are within 0.3 mm under both lists. Philadelphia is better by 1.4 and 1.6 mm, and Anchorage and Hamburg are worse by 0.4 to 1.0.
+- **The lists compare the same way.** The long list's gain over the 79 is 78.2 mm plain and 78.6 robust at Anchorage, 35.9 and 36.0 at Hamburg, 29.1 and 29.0 at Vlissingen, and within 0.3 mm of each other at the other nine.
+- **Constants move more than scores.** The largest change in any constant between the two fits is 1.3 to 18.1 mm by gauge, and about the same under both lists.
+
 ## What 56 gauges settle
 
 - That the 79 leave out lines every large-tide gauge here has, that the two naming rules matter, and that a list as long as the catalog makes no open-coast gauge here worse by half a millimeter over 5 or 19 years, and three of them worse by up to 1.5 mm over one.
-- That neither the ratio's cut nor year-to-year phase improves predictions once the Rayleigh test has been applied, and that both let noise through at rates far above their nominal ones.
+- That neither the ratio's cut nor year-to-year phase improves predictions once the Rayleigh test has been applied, and that the cut lets noise through at rates far above its nominal one.
 - That a per-gauge trigger sorts these gauges, on which it was set, and isn't needed for accuracy.
 
 ## What they don't

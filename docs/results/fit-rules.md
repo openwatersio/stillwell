@@ -1,6 +1,6 @@
 # Fit rules: results
 
-Written by `scripts/fit-rules.ts`. 56 gauges, of which 18 gain 1 mm or more from the 59 compounds in the [residual spectra](residual-spectra.md) and 38 don't. Engine @slackwater/engine@1.0.0-beta.16, schureman nodal corrections. The basis holds 382 catalog lines, 8 lines with no nodal correction and 72 decoys.
+Written by `scripts/fit-rules.ts`. 56 gauges, of which 18 gain 1 mm or more from the 59 compounds in the [residual spectra](residual-spectra.md) and 38 don't or have no 19-year fit there. Engine @slackwater/engine@1.0.0-beta.16, schureman nodal corrections. The basis holds 382 catalog lines, 8 lines with no nodal correction and 72 decoys.
 
 ## Method
 
@@ -9,7 +9,7 @@ Written by `scripts/fit-rules.ts`. 56 gauges, of which 18 gain 1 mm or more from
 - **Scores.** Each fit predicts the 5 years after its window. A year with half its hours is scored: the RMS of observed minus predicted after a Godin filter, the same within the semidiurnal band, and the RMS differences in height and time of high and low waters. A difference is an arm's score less the baseline's on the same year, averaged over a gauge's windows and years, so each gauge counts once. Negative is better.
 - **Baseline.** The 79 candidates as the fit has them, with L2 under its own name and 2N2 alone. "138" adds the 59 compounds after the 79.
 - **Inferred.** L2 and 2N2 held at the size and lag M2 and N2 imply, with the response linear in frequency across the lines and Schureman's mean coefficients (Special Publication 98, Table 2 and ¶232), and the compound of the same speed (2MN2) or two turns of the perigee below (2MK2) fitted to what is left.
-- **Decoys.** Lines 3, 5 and 7 cycles a year either side of O1, K1, M2, S2, M4, MS4, M6 and M8 ("between"), and 5 and 8 nodal cycles either side of six of them ("beside", inside the rise around the line, which only a 19-year window resolves). A decoy is fitted where the window puts it 1.5 cycles or more from every candidate and every other decoy.
+- **Decoys.** Lines 3, 5 and 7 cycles a year either side of O1, K1, M2, S2, M4, MS4, M6 and M8 ("between"), and 5 and 8 nodal cycles either side of six of them ("beside", inside the rise around the line, which windows of 5 and 19 years resolve). A decoy is fitted where the window puts it 1.5 cycles or more from every candidate and every other decoy.
 
 ## Names
 
@@ -816,3 +816,13 @@ The engine's catalog holds 51 groups of names with the same Doodson numbers and 
 | 172.8887 | 7MS12 | 4M2NKS12 |
 | 174.4490 | 4ML12* | 4MNK12 |
 | 175.4649 | 6MSN12 | 3MNKS12 |
+
+## Sources
+
+The levels are the store's hourly final values of these sources.
+
+- **NOAA Center for Operational Oceanographic Products and Services (CO-OPS)** (`coops`): NOAA National Ocean Service, CO-OPS. [U.S. Government work, public domain](https://tidesandcurrents.noaa.gov/disclaimers.html).
+- **Kartverket (Norwegian Mapping Authority), Hydrographic Service** (`kartverket`): Norwegian Mapping Authority, Hydrographic Service. [Creative Commons Attribution 4.0 International](https://kartverket.no/en/api-and-data/tides-and-water-level-data).
+- **Rijkswaterstaat** (`rws`): Rijkswaterstaat. [CC0 1.0](https://rijkswaterstaatdata.nl/waterdata/).
+- **PEGELONLINE (Wasserstraßen- und Schifffahrtsverwaltung des Bundes)** (`pegelonline`): Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE. [Datenlizenz Deutschland – Zero – Version 2.0](https://www.pegelonline.wsv.de/gast/nutzungsbedingungen).
+- `pegelonline/5952050`: Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE; Hamburg Port Authority, via Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de.

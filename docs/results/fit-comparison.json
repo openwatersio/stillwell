@@ -2,6 +2,37 @@
  "engine": "@slackwater/engine@1.0.0-beta.16",
  "node_corrections": "schureman",
  "basis": "43428ba283e7",
+ "credits": {
+  "sources": {
+   "coops": {
+    "name": "NOAA Center for Operational Oceanographic Products and Services (CO-OPS)",
+    "attribution": "NOAA National Ocean Service, CO-OPS",
+    "license": "U.S. Government work, public domain",
+    "license_url": "https://tidesandcurrents.noaa.gov/disclaimers.html"
+   },
+   "kartverket": {
+    "name": "Kartverket (Norwegian Mapping Authority), Hydrographic Service",
+    "attribution": "Norwegian Mapping Authority, Hydrographic Service",
+    "license": "Creative Commons Attribution 4.0 International",
+    "license_url": "https://kartverket.no/en/api-and-data/tides-and-water-level-data"
+   },
+   "rws": {
+    "name": "Rijkswaterstaat",
+    "attribution": "Rijkswaterstaat",
+    "license": "CC0 1.0",
+    "license_url": "https://rijkswaterstaatdata.nl/waterdata/"
+   },
+   "pegelonline": {
+    "name": "PEGELONLINE (Wasserstraßen- und Schifffahrtsverwaltung des Bundes)",
+    "attribution": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE",
+    "license": "Datenlizenz Deutschland – Zero – Version 2.0",
+    "license_url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen"
+   }
+  },
+  "gauges": {
+   "pegelonline/5952050": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes (WSV), PEGELONLINE; Hamburg Port Authority, via Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+  }
+ },
  "gauges": [
   {
    "id": "coops/1612340",
@@ -988,13 +1019,15 @@
    ],
    "trigger": null,
    "decoys": {
-    "fitted": 16168,
+    "fitted": 15645,
     "over": [
-     0.52177,
-     0.15976,
-     0.095312
+     0.49313,
+     0.13653,
+     0.078492
     ],
-    "steady": null
+    "steady": null,
+    "judged": 0,
+    "unjudged": 2136
    }
   },
   {
@@ -1370,7 +1403,9 @@
      0.1733,
      0.076056
     ],
-    "steady": null
+    "steady": null,
+    "judged": 0,
+    "unjudged": 4384
    }
   },
   {
@@ -1739,11 +1774,11 @@
     },
     {
      "arm": "triggered",
-     "windows": 764,
+     "windows": 758,
      "kept": 64,
      "gain": {
       "gauges": 18,
-      "mean": -17.248,
+      "mean": -17.284,
       "median": -14.312,
       "min": -66.091,
       "max": -1.0334,
@@ -1752,23 +1787,23 @@
      },
      "rest": {
       "gauges": 38,
-      "mean": -0.067341,
+      "mean": -0.068513,
       "median": -0.0075935,
       "min": -1.6445,
       "max": 1.2554,
       "better": 3,
       "worse": 1
      },
-     "semidiurnal": -4.1633,
-     "higher": -7.0544,
-     "height": -3.5431,
-     "time": -0.88974,
+     "semidiurnal": -4.1649,
+     "higher": -7.0796,
+     "height": -3.5466,
+     "time": -0.89659,
      "by_gap": [
-      -18.835,
-      -19.145,
+      -18.877,
+      -19.19,
       -16.772,
-      -14.806,
-      -16.661
+      -14.854,
+      -16.705
      ],
      "shared": 0.51949,
      "rms_sd": 4.0228,
@@ -1795,7 +1830,9 @@
      0.078061,
      0.030634
     ],
-    "steady": null
+    "steady": null,
+    "judged": 0,
+    "unjudged": 2803
    }
   },
   {
@@ -2264,11 +2301,11 @@
     },
     {
      "arm": "triggered",
-     "windows": 465,
+     "windows": 462,
      "kept": 69,
      "gain": {
       "gauges": 18,
-      "mean": -18.036,
+      "mean": -18.1,
       "median": -14.723,
       "min": -73.813,
       "max": -1.5622,
@@ -2277,23 +2314,23 @@
      },
      "rest": {
       "gauges": 38,
-      "mean": -0.096616,
+      "mean": -0.095304,
       "median": -0.019016,
       "min": -1.5156,
       "max": 0.35412,
       "better": 2,
       "worse": 0
      },
-     "semidiurnal": -4.475,
-     "higher": -7.7186,
-     "height": -3.2901,
-     "time": -1.0338,
+     "semidiurnal": -4.4792,
+     "higher": -7.7613,
+     "height": -3.2927,
+     "time": -1.0468,
      "by_gap": [
-      -18.311,
-      -18.567,
+      -18.39,
+      -18.649,
       -18.348,
-      -17.47,
-      -17.502
+      -17.537,
+      -17.576
      ],
      "shared": 0.71429,
      "rms_sd": 3.457,
@@ -2303,7 +2340,7 @@
        11
       ],
       "rest": [
-       3.1961,
+       3.2209,
        13
       ]
      }
@@ -2326,7 +2363,9 @@
      0.11052,
      0.05595
     ],
-    "steady": 0.66095
+    "steady": 0.45723,
+    "judged": 1894,
+    "unjudged": 1138
    }
   },
   {
@@ -2795,12 +2834,12 @@
     },
     {
      "arm": "triggered",
-     "windows": 144,
+     "windows": 142,
      "kept": 74,
      "gain": {
       "gauges": 16,
-      "mean": -18.048,
-      "median": -13.846,
+      "mean": -18.388,
+      "median": -14.051,
       "min": -75.836,
       "max": -1.8741,
       "better": 16,
@@ -2808,23 +2847,23 @@
      },
      "rest": {
       "gauges": 36,
-      "mean": -0.19345,
+      "mean": -0.19311,
       "median": -0.061653,
       "min": -1.6624,
       "max": -0.011722,
       "better": 3,
       "worse": 0
      },
-     "semidiurnal": -4.8098,
-     "higher": -6.7587,
-     "height": -3.4751,
-     "time": -0.93494,
+     "semidiurnal": -4.7931,
+     "higher": -6.9933,
+     "height": -3.4756,
+     "time": -1.0127,
      "by_gap": [
-      -17.29,
-      -18.046,
+      -17.569,
+      -18.394,
       -18.336,
-      -18.458,
-      -18.047
+      -18.822,
+      -19.073
      ],
      "shared": 0.93421,
      "rms_sd": 4.9578,
@@ -2834,7 +2873,7 @@
        8
       ],
       "rest": [
-       3.1914,
+       3.2133,
        15
       ]
      }
@@ -2857,7 +2896,9 @@
      0.15023,
      0.08529
     ],
-    "steady": 0.5332
+    "steady": 0.1071,
+    "judged": 803,
+    "unjudged": 733
    }
   }
  ],
@@ -2944,7 +2985,7 @@
     "catalog, 12": -0.14256,
     "catalog, 7.7, 0.9 of the separation": -0.13699,
     "catalog, 7.7, steady": 0.039532,
-    "triggered": -0.024359
+    "triggered": -0.012087
    },
    "kept": {
     "79": 68,
@@ -2958,7 +2999,7 @@
     "catalog, 12": 78,
     "catalog, 7.7, 0.9 of the separation": 95,
     "catalog, 7.7, steady": 54,
-    "triggered": 69
+    "triggered": 70
    }
   },
   {
@@ -4363,7 +4404,7 @@
     "catalog, 12": -13.769,
     "catalog, 7.7, 0.9 of the separation": -13.848,
     "catalog, 7.7, steady": -13.005,
-    "triggered": -7.8469
+    "triggered": -13.294
    },
    "kept": {
     "79": 67,
@@ -4377,7 +4418,7 @@
     "catalog, 12": 239.5,
     "catalog, 7.7, 0.9 of the separation": 255,
     "catalog, 7.7, steady": 203,
-    "triggered": 163
+    "triggered": 256
    }
   },
   {
@@ -4577,6 +4618,248 @@
     "catalog, 7.7, steady": 205,
     "triggered": 262
    }
+  }
+ ],
+ "robust": [
+  {
+   "id": "coops/1612340",
+   "name": "Honolulu",
+   "gains": false,
+   "arm": "79",
+   "kept": 71,
+   "plain": 21.945,
+   "difference": 0.082784,
+   "largest": 1.2878
+  },
+  {
+   "id": "coops/1612340",
+   "name": "Honolulu",
+   "gains": false,
+   "arm": "catalog, 7.7",
+   "kept": 97,
+   "plain": 21.849,
+   "difference": 0.085566,
+   "largest": 1.2612
+  },
+  {
+   "id": "coops/8410140",
+   "name": "Eastport",
+   "gains": true,
+   "arm": "79",
+   "kept": 73,
+   "plain": 80.605,
+   "difference": -0.19391,
+   "largest": 2.4195
+  },
+  {
+   "id": "coops/8410140",
+   "name": "Eastport",
+   "gains": true,
+   "arm": "catalog, 7.7",
+   "kept": 234,
+   "plain": 69.96,
+   "difference": -0.29004,
+   "largest": 2.4984
+  },
+  {
+   "id": "coops/8545240",
+   "name": "Philadelphia",
+   "gains": true,
+   "arm": "79",
+   "kept": 70,
+   "plain": 106.47,
+   "difference": -1.3555,
+   "largest": 9.7895
+  },
+  {
+   "id": "coops/8545240",
+   "name": "Philadelphia",
+   "gains": true,
+   "arm": "catalog, 7.7",
+   "kept": 243,
+   "plain": 97.934,
+   "difference": -1.622,
+   "largest": 10.394
+  },
+  {
+   "id": "coops/8665530",
+   "name": "Charleston",
+   "gains": false,
+   "arm": "79",
+   "kept": 72,
+   "plain": 57.808,
+   "difference": -0.13053,
+   "largest": 4.2647
+  },
+  {
+   "id": "coops/8665530",
+   "name": "Charleston",
+   "gains": false,
+   "arm": "catalog, 7.7",
+   "kept": 202,
+   "plain": 56.402,
+   "difference": -0.1954,
+   "largest": 4.3717
+  },
+  {
+   "id": "coops/8771450",
+   "name": "Galveston Pier 21",
+   "gains": false,
+   "arm": "79",
+   "kept": 68,
+   "plain": 49.015,
+   "difference": -0.023656,
+   "largest": 8.9109
+  },
+  {
+   "id": "coops/8771450",
+   "name": "Galveston Pier 21",
+   "gains": false,
+   "arm": "catalog, 7.7",
+   "kept": 103,
+   "plain": 48.624,
+   "difference": -0.03241,
+   "largest": 8.5983
+  },
+  {
+   "id": "coops/9410170",
+   "name": "San Diego",
+   "gains": false,
+   "arm": "79",
+   "kept": 72,
+   "plain": 18.693,
+   "difference": 0.023627,
+   "largest": 2.0363
+  },
+  {
+   "id": "coops/9410170",
+   "name": "San Diego",
+   "gains": false,
+   "arm": "catalog, 7.7",
+   "kept": 174,
+   "plain": 17.285,
+   "difference": 0.021724,
+   "largest": 2.0212
+  },
+  {
+   "id": "coops/9455920",
+   "name": "Anchorage",
+   "gains": true,
+   "arm": "79",
+   "kept": 77,
+   "plain": 209.32,
+   "difference": 1.0413,
+   "largest": 7.0645
+  },
+  {
+   "id": "coops/9455920",
+   "name": "Anchorage",
+   "gains": true,
+   "arm": "catalog, 7.7",
+   "kept": 288,
+   "plain": 131.08,
+   "difference": 0.61216,
+   "largest": 4.2236
+  },
+  {
+   "id": "kartverket/BGO",
+   "name": "Bergen",
+   "gains": false,
+   "arm": "79",
+   "kept": 66,
+   "plain": 38.526,
+   "difference": 0.00057378,
+   "largest": 6.2721
+  },
+  {
+   "id": "kartverket/BGO",
+   "name": "Bergen",
+   "gains": false,
+   "arm": "catalog, 7.7",
+   "kept": 231,
+   "plain": 37.724,
+   "difference": -0.0010257,
+   "largest": 6.3219
+  },
+  {
+   "id": "kartverket/TOS",
+   "name": "Tromsø",
+   "gains": false,
+   "arm": "79",
+   "kept": 70,
+   "plain": 34.498,
+   "difference": 0.0013936,
+   "largest": 3.721
+  },
+  {
+   "id": "kartverket/TOS",
+   "name": "Tromsø",
+   "gains": false,
+   "arm": "catalog, 7.7",
+   "kept": 261,
+   "plain": 32.662,
+   "difference": 0.0091075,
+   "largest": 3.7883
+  },
+  {
+   "id": "rws/vlissingen",
+   "name": "Vlissingen",
+   "gains": true,
+   "arm": "79",
+   "kept": 65,
+   "plain": 162.46,
+   "difference": 0.09348,
+   "largest": 15.396
+  },
+  {
+   "id": "rws/vlissingen",
+   "name": "Vlissingen",
+   "gains": true,
+   "arm": "catalog, 7.7",
+   "kept": 261,
+   "plain": 133.41,
+   "difference": 0.22066,
+   "largest": 18.087
+  },
+  {
+   "id": "pegelonline/5990020",
+   "name": "CUXHAVEN STEUBENHÖFT",
+   "gains": true,
+   "arm": "79",
+   "kept": 68,
+   "plain": 177.87,
+   "difference": 0.12299,
+   "largest": 16.198
+  },
+  {
+   "id": "pegelonline/5990020",
+   "name": "CUXHAVEN STEUBENHÖFT",
+   "gains": true,
+   "arm": "catalog, 7.7",
+   "kept": 254,
+   "plain": 159.84,
+   "difference": 0.19346,
+   "largest": 17.094
+  },
+  {
+   "id": "pegelonline/5952050",
+   "name": "HAMBURG ST. PAULI",
+   "gains": true,
+   "arm": "79",
+   "kept": 65,
+   "plain": 286.42,
+   "difference": 0.55236,
+   "largest": 13.423
+  },
+  {
+   "id": "pegelonline/5952050",
+   "name": "HAMBURG ST. PAULI",
+   "gains": true,
+   "arm": "catalog, 7.7",
+   "kept": 262,
+   "plain": 250.52,
+   "difference": 0.44403,
+   "largest": 14.87
   }
  ]
 }
