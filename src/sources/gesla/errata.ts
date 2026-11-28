@@ -1352,11 +1352,11 @@ export default {
       until: "2016-03-30",
       handling: "flagged",
       error:
-        "From 06:00 UTC on 2 March to 00:00 on 29 March 2016 the Toitū Te Whenua record of Scott Base holds one value for all 643 hours, the last before the gauge failed, where LINZ's files have no levels. These aren't measurements: a tide at Scott Base changes by up to 0.05 m an hour, and the record is flagged good throughout.",
+        "From 06:00 UTC on 2 March to 00:00 on 29 March 2016 the Toitū Te Whenua record of Scott Base holds one value for all 643 hours, the last before the gauge failed, where LINZ's files have no levels. These aren't measurements: a tide at Scott Base changes by up to 0.05 m an hour, and GESLA flags them all wrong and not to be used.",
       response:
-        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay. The `linz` source's Scott Base series is the measured record and has no values in these gaps.",
+        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay, `bad` as GESLA's own flag has them. The `linz` source's Scott Base series is the measured record and has no values in these gaps.",
       evidence:
-        "The store's 2016 file, November 2026: all 643 hourly steps are 0.000 m; the `linz` source's Scott Base has no level from 3 March to 29 March.",
+        "The store's 2016 file, November 2026: all 643 hourly steps are 0.000 m, and GESLA's file flags each of those levels QC 4, use 0; the `linz` source's Scott Base has no level from 3 March to 29 March.",
       // `gesla-scott-base-ttw-failed-2016` flags the days before it.
       check: (store, e) => flaggedSpan(store, { ...e, since: "2016-02-28" }),
     },
@@ -1410,11 +1410,11 @@ export default {
       until: "2016-03-02",
       handling: "flagged",
       error:
-        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (0.01 to 0.4 m from 23:00 UTC on 28 February), as levels flagged correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2016`).",
+        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (0.01 to 0.4 m from 23:00 UTC on 28 February), some of which GESLA flags wrong and the rest correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2016`).",
       response:
-        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay; QC's own rules flag some of them worse.",
+        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay. The levels GESLA flags wrong stay `bad`.",
       evidence:
-        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files.",
+        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files. Of the 72 levels on the span's days, GESLA's file flags 48 wrong and not to be used (QC 4, use 0) and 24 correct and usable (QC 1, use 1).",
       // `gesla-scott-base-ttw-held-2016` flags the days after it.
       check: (store, e) => flaggedSpan(store, { ...e, until: "2016-03-30" }),
     },
@@ -1425,11 +1425,11 @@ export default {
       until: "2018-12-19",
       handling: "flagged",
       error:
-        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (spikes to 0.02 m and a constant 2.10 m from 09:35 UTC on 13 December to 19:55 on 18 December), as levels flagged correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-stuck-2018-12`).",
+        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (spikes to 0.02 m and a constant 2.10 m from 09:35 UTC on 13 December to 19:55 on 18 December), some of which GESLA flags wrong and the rest correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-stuck-2018-12`).",
       response:
-        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay; QC's own rules flag some of them worse.",
+        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay. The levels GESLA flags wrong stay `bad`.",
       evidence:
-        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files.",
+        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files. Of the 144 levels on the span's days, GESLA's file flags 9 wrong and not to be used (QC 4, use 0) and 135 correct and usable (QC 1, use 1).",
       check: (store, e) => flaggedSpan(store, e),
     },
     {
@@ -1439,11 +1439,11 @@ export default {
       until: "2019-11-04",
       handling: "flagged",
       error:
-        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (0.01 m, with spells of 7.999 m, from about 12:00 UTC on 24 February to 01:00 UTC on 3 November), as levels flagged correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2019`).",
+        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (0.01 m, with spells of 7.999 m, from about 12:00 UTC on 24 February to 01:00 UTC on 3 November), some of which GESLA flags wrong and the rest correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2019`).",
       response:
-        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay; QC's own rules flag some of them worse.",
+        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay. The levels GESLA flags wrong stay `bad`.",
       evidence:
-        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files.",
+        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files. Of the 6,072 levels on the span's days, GESLA's file flags 5,955 wrong and not to be used (QC 4, use 0) and 117 correct and usable (QC 1, use 1).",
       check: (store, e) => flaggedSpan(store, e),
     },
     {
@@ -1453,11 +1453,11 @@ export default {
       until: "2020-05-13",
       handling: "flagged",
       error:
-        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (0.27, 0.03, 0.000 and 0.01 m from 06:40 UTC on 25 January to 04:05 UTC on 12 May), as levels flagged correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2020`).",
+        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (0.27, 0.03, 0.000 and 0.01 m from 06:40 UTC on 25 January to 04:05 UTC on 12 May), some of which GESLA flags wrong and the rest correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2020`).",
       response:
-        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay; QC's own rules flag some of them worse.",
+        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay. The levels GESLA flags wrong stay `bad`.",
       evidence:
-        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files.",
+        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files. Of the 1,590 levels on the span's days, GESLA's file flags 1,564 wrong and not to be used (QC 4, use 0) and 26 correct and usable (QC 1, use 1).",
       check: (store, e) => flaggedSpan(store, e),
     },
     {
@@ -1467,11 +1467,11 @@ export default {
       until: "2021-11-18",
       handling: "flagged",
       error:
-        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (a drift from 1.5 to 0.1 m with a shrunken tide, from 19:45 UTC on 16 March to 01:45 UTC on 17 November), as levels flagged correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2021`).",
+        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (a drift from 1.5 to 0.1 m with a shrunken tide, from 19:45 UTC on 16 March to 01:45 UTC on 17 November), some of which GESLA flags wrong and the rest correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2021`).",
       response:
-        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay; QC's own rules flag some of them worse.",
+        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay. The levels GESLA flags wrong stay `bad`.",
       evidence:
-        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files.",
+        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files. Of the 5,928 levels on the span's days, GESLA's file flags 5,000 wrong and not to be used (QC 4, use 0) and 928 correct and usable (QC 1, use 1).",
       // `linz-scott-base-unreliable-2021` flags the days before it.
       check: (store, e) => flaggedSpan(store, e, undefined, { sinceDay: false }),
     },
@@ -1482,11 +1482,11 @@ export default {
       until: "2022-03-09",
       handling: "flagged",
       error:
-        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (0.01 to 0.04 m and a spell of 8.0 m from 08:15 UTC on 6 March to 01:45 on the 8th), as levels flagged correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2022`).",
+        "The Toitū Te Whenua record of Scott Base holds the gauge's failed readings as LINZ's file does (0.01 to 0.04 m and a spell of 8.0 m from 08:15 UTC on 6 March to 01:45 on the 8th), some of which GESLA flags wrong and the rest correct and usable, where the `linz` source leaves them out (erratum `linz-scott-base-step-2022`).",
       response:
-        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay; QC's own rules flag some of them worse.",
+        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. The GESLA adapter can't drop a span, so the values stay. The levels GESLA flags wrong stay `bad`.",
       evidence:
-        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files.",
+        "November 2026. The record's hourly values in the span equal the `linz` source's raw levels at the same hour, every hour both hold, in the store's 2016 to 2022 files. Of the 72 levels on the span's days, GESLA's file flags 43 wrong and not to be used (QC 4, use 0) and 29 correct and usable (QC 1, use 1).",
       // `gesla-scott-base-ttw-held-2022` flags the days after it, and GESLA flags 31 October's afternoon bad.
       check: (store, e) => flaggedSpan(store, { ...e, until: "2022-10-31" }),
     },
