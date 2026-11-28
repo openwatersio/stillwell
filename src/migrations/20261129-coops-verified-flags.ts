@@ -172,6 +172,7 @@ export default {
       ingest: `backfill coops ${stations} ${year} ${year + 1} --refetch`,
       timeout: 240,
     })),
+    { ingest: "publish" },
     {
       check:
         "four verified months hold no value suspect at the source, two hold the values CO-OPS inferred as interpolated, and the preliminary offset errata's spans are flagged",

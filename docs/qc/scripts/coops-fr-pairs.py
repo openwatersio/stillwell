@@ -1,6 +1,6 @@
-"""How far CO-OPS verified 6-minute values that carry the flat (F) or
+"""How far CO-OPS verified, not inferred, 6-minute values that carry the flat (F) or
 rate-of-change (R) flag, and unflagged ones, sit from another agency's record of
-the same gauge, for the station pairs and months in coops-fr-pairs.csv. The
+the same or a neighboring gauge, for the station pairs and months in coops-fr-pairs.csv. The
 pairs are from stations/matches.parquet (hourly RMS under 3 cm, 6 months or
 more), leaving out UHSLC's records and GESLA's copies of NOAA's and UHSLC's, and
 the months are up to four a pair where the store held values suspect at the
@@ -54,7 +54,8 @@ for row in rows:
     times = [t for t, _ in other]
     differences = []
     for x in answer(row["coops"], year, month):
-        if x["q"] != "v" or not x["v"]:
+        # Values CO-OPS inferred (the first flag) are left out: the store never keeps one as good.
+        if x["q"] != "v" or not x["v"] or x["f"].split(",")[0] != "0":
             continue
         t = int(datetime.datetime.strptime(x["t"], "%Y-%m-%d %H:%M").replace(tzinfo=datetime.timezone.utc).timestamp())
         k = bisect.bisect_left(times, t)
