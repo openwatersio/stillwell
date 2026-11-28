@@ -607,6 +607,36 @@ describe("qc", () => {
       );
     });
 
+    it("leaves the water between two spikes that a weather residual holds off the tide", () => {
+      // As at Petten meetraai 03 on 19 and 20 December 2012: a surge-like set-down of
+      // 0.45 m for a day, and two spikes of 0.55 m, whose steps up are just under the bar
+      // and steps down just over it.
+      const rows = year().map((r, k) => {
+        const h = (k - 3000) / 6;
+        return { ...r, level: r.level - 0.45 * Math.exp(-((h / 30) ** 4)) };
+      });
+      for (const [i, up] of [
+        [2950, 0.48],
+        [3020, 0.54],
+      ] as const) {
+        rows[i]!.level = rows[i - 1]!.level + up;
+        // The tide rises or falls a little under each, as it does under any value.
+        rows[i + 1]!.level = rows[i]!.level - 0.57;
+      }
+      const on = qc(rows, { jumps: true }).map((r) => r.flag);
+      const off = qc(rows).map((r) => r.flag);
+      assert.deepEqual(on, off);
+    });
+
+    it("judges a run broken by a single value on the tide as one run", () => {
+      // Four hours 1 m above the tide, with one good value in the middle.
+      const rows = year();
+      for (let i = 3000; i < 3024; i++) if (i !== 3012) rows[i]!.level += 1;
+      const on = qc(rows, { jumps: true }).map((r) => r.flag);
+      const off = qc(rows).map((r) => r.flag);
+      for (let i = 3000; i < 3024; i++) assert.equal(on[i], i === 3012 ? off[i] : Flag.suspect);
+    });
+
     it("leaves a jump before an outage of more than a day", () => {
       // A gauge that reads a tsunami's first wave and fails, or one wrong value, can't be told apart.
       const rows = year();

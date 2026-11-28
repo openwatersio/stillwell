@@ -247,12 +247,13 @@ describe("RULES and JUDGE", () => {
     const names = RULES_HISTORY.map((v) => v.rules);
     assert.equal(new Set(names).size, names.length, "A version name is used twice");
     // Rows in the store carry these; a version is only ever added at the end, and its rule never changes.
-    assert.deepEqual(RULES_HISTORY.slice(0, 5), [
+    assert.deepEqual(RULES_HISTORY.slice(0, 6), [
       { rules: "tidal-1", rule: null },
       { rules: "held-1", rule: null },
       { rules: "jumps-1", rule: null },
       { rules: "span-1", rule: null },
       { rules: "outliers-1", rule: "outliers" },
+      { rules: "jumps-2", rule: "jumps" },
     ]);
   });
 
