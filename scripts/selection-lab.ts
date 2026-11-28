@@ -41,7 +41,8 @@ import {
 } from "../src/fit/lab.ts";
 import { accumulate, emptyNormal, triangle } from "../src/fit/normal.ts";
 import type { Credits } from "../src/fit/rules-report.ts";
-import { COMPOUNDS, GAUGES } from "../src/fit/residual-spectrum.ts";
+import { LAB_GAUGES } from "../src/fit/lab-gauges.ts";
+import { COMPOUNDS } from "../src/fit/residual-spectrum.ts";
 import { NODE_CORRECTIONS } from "../src/fit/scores.ts";
 import { emptyInputs, finalYear, METHOD, readSeries } from "../src/fit/series.ts";
 import { DUCKDB_MB } from "../src/fit/workers.ts";
@@ -437,7 +438,7 @@ async function readGauges(dir: string): Promise<void> {
   const kept: LabGauge[] = existsSync(`${dir}/gauges.json`)
     ? JSON.parse(await readFile(`${dir}/gauges.json`, "utf8"))
     : [];
-  for (const source of [...new Set(GAUGES.map((id) => id.split("/")[0]!))]) {
+  for (const source of [...new Set(LAB_GAUGES.map((id) => id.split("/")[0]!))]) {
     const from = sourceOf(source);
     const list = await listOf(STORE, from);
     const all = await readYears(STORE, source);
@@ -457,7 +458,7 @@ async function readGauges(dir: string): Promise<void> {
     };
     if (finalYear(from.metadata, all, now, qcStarts) !== final)
       throw new Error(`${source}'s last year of final values depends on stations being written`);
-    for (const id of GAUGES.filter((g) => g.startsWith(`${source}/`))) {
+    for (const id of LAB_GAUGES.filter((g) => g.startsWith(`${source}/`))) {
       const station = list.find((s) => s.id === id);
       if (!station) throw new Error(`${STORE} lists no ${id}`);
       await checkCopy(STORE, station, all);

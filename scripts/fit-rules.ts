@@ -18,7 +18,12 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { fit as engineFit } from "@slackwater/engine";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { measureComparison, renderComparison } from "../src/fit/comparison-report.ts";
+import {
+  compoundGain,
+  GAIN_MM,
+  measureComparison,
+  renderComparison,
+} from "../src/fit/comparison-report.ts";
 import {
   ARM_NAMES,
   compareGauge,
@@ -32,6 +37,7 @@ import {
 } from "../src/fit/comparison.ts";
 import { CUTS, cutsOf, CUTS_VERSION, type GaugeCuts } from "../src/fit/cuts.ts";
 import { engineVersion } from "../src/fit/fit.ts";
+import { LAB_GAUGES, WIDER } from "../src/fit/lab-gauges.ts";
 import { blockStamp, Lab, stampOf } from "../src/fit/lab.ts";
 import { GAUGES } from "../src/fit/residual-spectrum.ts";
 import { measureRules, renderRules, type Credits } from "../src/fit/rules-report.ts";
@@ -43,6 +49,8 @@ const JSON_PATH = "docs/results/fit-rules.json";
 const REPORT_PATH = "docs/results/fit-rules.md";
 const COMPARISON_JSON = "docs/results/fit-comparison.json";
 const COMPARISON_PATH = "docs/results/fit-comparison.md";
+const WIDER_JSON = "docs/results/fit-comparison-wider.json";
+const WIDER_PATH = "docs/results/fit-comparison-wider.md";
 const SPECTRA_PATH = "docs/results/residual-spectra.json";
 
 interface LabGauge {
@@ -138,11 +146,29 @@ async function main(): Promise<void> {
   const lab = new Lab(values.lab);
   const gauges = JSON.parse(await readFile(`${values.lab}/gauges.json`, "utf8")) as LabGauge[];
   // A lab filled partway lists some of the gauges, and a report of those would read as the whole.
-  if (gauges.map((g) => g.id).join() !== GAUGES.join())
+  if ([...gauges.map((g) => g.id)].sort().join() !== [...LAB_GAUGES].sort().join())
     throw new Error(
-      `${values.lab}/gauges.json doesn't list the ${GAUGES.length} gauges; run scripts/selection-lab.ts to its end`,
+      `${values.lab}/gauges.json doesn't list the ${LAB_GAUGES.length} gauges; run scripts/selection-lab.ts to its end`,
     );
+  // The residual spectra's gauges, which every experiment runs on; the added ones are compared only.
+  const core = gauges.filter((g) => GAUGES.includes(g.id));
+  const wider = gauges.filter((g) => WIDER.includes(g.id));
+  const run = (kind: Kind) =>
+    kind === "compare"
+      ? gauges
+      : kind === "robust"
+        ? gauges.filter((g) => ROBUST_GAUGES.includes(g.id))
+        : core;
   const credits = JSON.parse(await readFile(`${values.lab}/credits.json`, "utf8")) as Credits;
+  // A report credits the sources of its own gauges.
+  const creditsOf = (of: readonly LabGauge[]): Credits => ({
+    sources: Object.fromEntries(
+      Object.entries(credits.sources).filter(([source]) => of.some((g) => g.source === source)),
+    ),
+    gauges: Object.fromEntries(
+      Object.entries(credits.gauges).filter(([id]) => of.some((g) => g.id === id)),
+    ),
+  });
   // The robust refit runs the installed engine, and the report names the basis's.
   if (lab.basis.engine !== engineVersion())
     throw new Error(
@@ -208,7 +234,7 @@ async function main(): Promise<void> {
   if (!values.report) {
     const queue: Job[] = [];
     for (const kind of kinds)
-      for (const gauge of gauges.filter((g) => kind !== "robust" || ROBUST_GAUGES.includes(g.id)))
+      for (const gauge of run(kind))
         if (!(await kept(kind, gauge)))
           queue.push({ kind, gauge, path: pathOf(kind, gauge), key: keyOf(kind, gauge) });
     const failed: string[] = [];
@@ -267,7 +293,7 @@ async function main(): Promise<void> {
   const rounded = (_: string, value: unknown) =>
     typeof value === "number" && !Number.isInteger(value) ? Number(value.toPrecision(5)) : value;
   // Every gauge's kept results of a kind; with `--only`, a report whose other kind isn't there yet is left for a later run.
-  const all = async <T>(kind: Kind, of: readonly LabGauge[] = gauges): Promise<T[] | undefined> => {
+  const all = async <T>(kind: Kind, of: readonly LabGauge[] = core): Promise<T[] | undefined> => {
     const results: T[] = [];
     for (const gauge of of) {
       const r = await kept<T>(kind, gauge);
@@ -286,7 +312,7 @@ async function main(): Promise<void> {
     const names = await all<GaugeRules>("names");
     const cuts = await all<GaugeCuts>("cuts");
     if (names && cuts) {
-      const report = measureRules(lab.basis, gauges, gains, names, cuts, credits);
+      const report = measureRules(lab.basis, core, gains, names, cuts, creditsOf(core));
       await put(JSON_PATH, JSON.stringify(report, rounded, 1) + "\n");
       await put(REPORT_PATH, renderRules(report));
       console.error(`wrote ${JSON_PATH} and ${REPORT_PATH}`);
@@ -294,16 +320,32 @@ async function main(): Promise<void> {
   }
   if (kinds.includes("compare") || kinds.includes("robust")) {
     const results = await all<GaugeComparison>("compare");
-    const robust = await all<RobustResult>(
-      "robust",
-      gauges.filter((g) => ROBUST_GAUGES.includes(g.id)),
-    );
+    const robust = await all<RobustResult>("robust", run("robust"));
     if (results && robust) {
-      const report = measureComparison(lab.basis, gauges, gains, results, robust, credits);
+      const report = measureComparison(lab.basis, core, gains, results, robust, creditsOf(core));
       await put(COMPARISON_JSON, JSON.stringify(report, rounded, 1) + "\n");
       await put(COMPARISON_PATH, renderComparison(report));
       console.error(`wrote ${COMPARISON_JSON} and ${COMPARISON_PATH}`);
     } else console.error(`${COMPARISON_PATH} waits for the other of compare and robust`);
+    // The added gauges, which the residual spectra don't class: these fits' own gain from the 59 does.
+    const added = await all<GaugeComparison>("compare", wider);
+    if (added) {
+      const gaining = new Set(
+        added.filter((g) => (compoundGain(g) ?? 0) >= GAIN_MM).map((g) => g.id),
+      );
+      const report = measureComparison(
+        lab.basis,
+        wider,
+        gaining,
+        added,
+        [],
+        creditsOf(wider),
+        "lab",
+      );
+      await put(WIDER_JSON, JSON.stringify(report, rounded, 1) + "\n");
+      await put(WIDER_PATH, renderComparison(report));
+      console.error(`wrote ${WIDER_JSON} and ${WIDER_PATH}`);
+    }
   }
   process.exit(0);
 }

@@ -153,12 +153,16 @@ export interface CompareGauge {
   id: string;
   name: string;
   gains: boolean;
+  /** The length of the windows the row is of, the gauge's longest, in years. */
+  years: number;
   baseline: number;
   arms: Record<string, number | null>;
   kept: Record<string, number | null>;
 }
 
 export interface ComparisonReport {
+  /** Where the gaining class is from: the residual spectra's 19-year fits, or these fits' own difference between the 138 and the 79. */
+  classed: "spectra" | "lab";
   engine: string;
   node_corrections: string;
   basis: string;
@@ -185,6 +189,29 @@ export interface RobustRow {
 
 const BARS = [2, T_TIDE, 12];
 
+/** A gauge's windows of its longest length. */
+function longest(g: GaugeComparison): SpanResult[] {
+  const halves = Math.max(0, ...g.spans.map((s) => s.to - s.from));
+  return g.spans.filter((s) => s.to - s.from === halves);
+}
+
+/** The bar a gauge's gain from the 59 compounds must reach for the gaining class, mm. */
+export const GAIN_MM = 1;
+
+/**
+ * What the 59 compounds take off a gauge's RMS over its longest windows, in
+ * millimeters: the class of a gauge the residual spectra don't hold.
+ */
+export function compoundGain(g: GaugeComparison): number | null {
+  const pairs = longest(g).flatMap((span) => {
+    const a = span.arms.find((x) => x.arm === "138");
+    const b = span.arms.find((x) => x.arm === BASELINE);
+    return a && b ? [{ a: a.scores, b: b.scores }] : [];
+  });
+  const d = paired(pairs, RMS);
+  return d === null ? null : -d;
+}
+
 export function measureComparison(
   basis: Basis,
   gauges: readonly GaugeInfo[],
@@ -192,6 +219,7 @@ export function measureComparison(
   results: readonly GaugeComparison[],
   robust: readonly RobustResult[] = [],
   credits: Credits = { sources: {}, gauges: {} },
+  classed: ComparisonReport["classed"] = "spectra",
 ): ComparisonReport {
   const info = new Map(gauges.map((g) => [g.id, g]));
   const tables: CompareTable[] = [];
@@ -313,7 +341,7 @@ export function measureComparison(
   }
   const by_gauge: CompareGauge[] = [];
   for (const g of results) {
-    const spans = g.spans.filter((s) => s.to - s.from === 38);
+    const spans = longest(g);
     const pairs = (arm: string) =>
       spans.flatMap((span) => {
         const a = span.arms.find((x) => x.arm === arm);
@@ -330,6 +358,7 @@ export function measureComparison(
       id: g.id,
       name: info.get(g.id)?.name ?? g.id,
       gains: gains.has(g.id),
+      years: (spans[0]!.to - spans[0]!.from) / 2,
       baseline: mean(base),
       arms: Object.fromEntries(
         ARM_NAMES.filter((a) => a !== BASELINE).map((arm) => [
@@ -352,6 +381,7 @@ export function measureComparison(
     });
   }
   return {
+    classed,
     engine: basis.engine,
     node_corrections: basis.node_corrections,
     basis: basis.digest.slice(0, 12),
@@ -388,9 +418,9 @@ export function renderComparison(report: ComparisonReport): string {
   const gaining = report.gauges.filter((g) => g.gains).length;
   const shown = ARM_NAMES.filter((a) => a !== BASELINE);
   const out: string[] = [
-    "# Choosing a fit's constituents: results",
+    `# Choosing a fit's constituents: results${report.classed === "lab" ? " at the added gauges" : ""}`,
     "",
-    `Written by \`scripts/fit-rules.ts\`. ${report.gauges.length} gauges, of which ${gaining} gain 1 mm or more from the 59 compounds in the [residual spectra](residual-spectra.md); the rest don't or have no 19-year fit there. Engine ${report.engine}, ${report.node_corrections} nodal corrections. The fits, windows' two-thirds rule and scores are those of the [fit rules](fit-rules.md#method).`,
+    `Written by \`scripts/fit-rules.ts\`. ${report.gauges.length} gauges, of which ${gaining} gain ${GAIN_MM} mm or more from the 59 compounds ${report.classed === "spectra" ? "in the [residual spectra](residual-spectra.md); the rest don't or have no 19-year fit there" : "in these fits, over each gauge's longest windows; the rest don't"}. Engine ${report.engine}, ${report.node_corrections} nodal corrections. The fits, windows' two-thirds rule and scores are those of the [fit rules](fit-rules.md#method).`,
     "",
     "## Arms",
     "",
@@ -504,15 +534,16 @@ export function renderComparison(report: ComparisonReport): string {
       );
   }
   out.push(
-    "## Each gauge, 19 years",
+    "## Each gauge",
     "",
-    "The baseline's RMS on the years after its 19-year windows, each arm's difference, in millimeters, and the lines each arm keeps.",
+    "The baseline's RMS on the years after a gauge's longest windows, each arm's difference, in millimeters, and the lines each arm keeps.",
     "",
     table(
-      ["Gauge", "Gains", "79", ...shown, ...ARM_NAMES.map((a) => `Kept: ${a}`)],
+      ["Gauge", "Gains", "Years", "79", ...shown, ...ARM_NAMES.map((a) => `Kept: ${a}`)],
       report.by_gauge.map((g) => [
         `${g.name} (\`${g.id}\`)`,
         g.gains ? "yes" : "",
+        f(g.years, g.years < 1 ? 1 : 0),
         f(g.baseline, 1),
         ...shown.map((a) => signed(g.arms[a])),
         ...ARM_NAMES.map((a) => f(g.kept[a], 0)),
