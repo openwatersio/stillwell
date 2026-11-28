@@ -76,12 +76,21 @@ const QC_SERIES: Record<string, () => Observation[]> = {
     rows[4000]!.level = 0;
     return rows.filter((_, i) => i <= 4000 || i > 4006);
   },
-  "40 days with lone values, two side by side and two spikes round a set-down, 10 min": () => {
+  "40 days with a set-down between two spikes, lone and paired values, 10 min": () => {
     const rows = series(40 * 144, 10 * MIN, tide(1.6));
-    // A day 0.45 m under the tide, between steps up of 0.48 m and 0.54 m.
-    for (let i = 3000; i < 3072; i++) rows[i]!.level -= 0.45;
-    rows[3000]!.level += 0.48;
-    rows[3071]!.level += 0.54;
+    // A set-down of 0.45 m for a day, and two spikes whose steps up are just under the
+    // jump rule's bar and steps down just over it.
+    for (let i = 0; i < rows.length; i++)
+      rows[i]!.level -= 0.45 * Math.exp(-(((i - 3000) / 180) ** 4));
+    for (const [i, up] of [
+      [2950, 0.48],
+      [3020, 0.54],
+    ] as const) {
+      // Each step on top of the tide's own.
+      const move = (k: number) => tide(1.6)(k / 6) - tide(1.6)((k - 1) / 6);
+      rows[i]!.level = rows[i - 1]!.level + move(i) + up;
+      rows[i + 1]!.level = rows[i]!.level + move(i + 1) - 0.57;
+    }
     rows[1000]!.level += 1;
     set(rows, 2000, 2002, (i) => rows[i]!.level + 1);
     // Four hours 1 m up, with one value on the tide.
