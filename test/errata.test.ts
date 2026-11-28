@@ -131,6 +131,47 @@ describe("parseErrata", () => {
     ]);
   });
 
+  it("reads runs of days, with since and until at their ends", () => {
+    const days = [
+      ["2020-01-01", "2020-01-03"],
+      ["2020-02-10", "2020-02-11"],
+    ];
+    const [e] = parseErrata(
+      "uhslc",
+      file([entry({ handling: "flagged", since: undefined, until: undefined, days })]),
+    ).errata;
+    assert.deepEqual([e!.since, e!.until, e!.days], ["2020-01-01", "2020-02-11", days]);
+    // Only the runs are flagged, not what's between them.
+    const at = (day: string) => Date.parse(`${day}T00:00:00Z`);
+    assert.deepEqual(spans({ id: "uhslc/329" }, [e!]), [
+      [at("2020-01-01"), at("2020-01-03")],
+      [at("2020-02-10"), at("2020-02-11")],
+    ]);
+  });
+
+  it("refuses runs of days that are out of order, touching, empty, or beside a span", () => {
+    const refused = (days: unknown, fields: Record<string, unknown> = {}) =>
+      assert.throws(() =>
+        parseErrata(
+          "uhslc",
+          file([entry({ since: undefined, until: undefined, days, ...fields })]),
+        ),
+      );
+    refused([]);
+    refused([["2020-01-01"]]);
+    refused([["2020-01-01", "2020-01-01"]]);
+    refused([["2020-01-01", "2020-02-30"]]);
+    refused([
+      ["2020-01-01", "2020-01-03"],
+      ["2020-01-03", "2020-01-04"],
+    ]);
+    refused([
+      ["2020-02-01", "2020-02-03"],
+      ["2020-01-01", "2020-01-03"],
+    ]);
+    refused([["2020-01-01", "2020-01-03"]], { since: "2020-01-01" });
+  });
+
   it("reads every station, and open ends", () => {
     const [e] = parseErrata(
       "uhslc",
@@ -595,6 +636,34 @@ describe("flaggedSpan", () => {
       ],
     }) as unknown as StoreReader;
   const e = { id: "x", stations: ["a/b"], since: "2020-01-01", until: "2020-01-10" };
+
+  it("judges only the runs of days, reading each year once", async () => {
+    const days: [string, string][] = [
+      ["2020-01-01", "2020-01-03"],
+      ["2020-02-01", "2020-02-02"],
+    ];
+    const entry = { ...e, until: "2020-02-02", days };
+    // Good between the runs and either side of them; `flag` is what the second run holds.
+    const asked: string[] = [];
+    const reader = (flag: number) =>
+      ({
+        levels: async (_id: string, since: string, until: string) => {
+          asked.push(since);
+          return ["2019-12-31", "2020-01-01", "2020-01-20", "2020-02-01", "2020-02-02"]
+            .filter((d) => d >= since && d < until)
+            .map((d) => ({
+              time: DAY(d),
+              level: 1,
+              flag: d === "2020-01-01" ? Flag.suspect : d === "2020-02-01" ? flag : Flag.good,
+              source_flag: Flag.good,
+              epoch: 1,
+            }));
+        },
+      }) as unknown as StoreReader;
+    await flaggedSpan(reader(Flag.suspect), entry);
+    assert.deepEqual(asked, ["2020-01-01", "2019-12-31", "2020-02-02"]);
+    await assert.rejects(flaggedSpan(reader(Flag.good), entry), /1 of a\/b's 2 levels/);
+  });
 
   it("fails on suspect levels the days either side of the span", async () => {
     await assert.rejects(flaggedSpan(flagged(Flag.suspect), e), /outside the span, are suspect/);

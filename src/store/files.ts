@@ -1587,6 +1587,12 @@ export const ERRATA_SCHEMA: JsonSchema = {
         description:
           "The UTC day after the last day of values the error is in; null for an open end or none.",
       },
+      days: {
+        type: nullable("array"),
+        items: { type: "array", items: { type: "string", format: "date" } },
+        description:
+          "For an error that comes and goes, the runs of UTC days it's in, each the first day and the day after the last: `since` and `until` are the ends of the first and last run, and values between runs aren't affected. Null for any other erratum.",
+      },
       error: { type: "string", description: "What the source publishes wrong." },
       handling: {
         type: "string",
