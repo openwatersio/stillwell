@@ -1,6 +1,8 @@
 import { Flag } from "../schema.ts";
 import { seriesPath } from "../store/paths.ts";
 import { readObservations } from "../store/parquet.ts";
+import { errata } from "../sources/index.ts";
+import { errataReader } from "../store/errata-reader.ts";
 import type { Migration } from "../jobs/migrations.ts";
 
 // A verified CO-OPS 6-minute value isn't `suspect` for its flat (F) or rate-of-change (R) flag, and one CO-OPS
@@ -8,7 +10,13 @@ import type { Migration } from "../jobs/migrations.ts";
 // the station-years from 1994, when the 6-minute record starts, that have a year file of levels: 10,213 at 1,351
 // stations, one step a year, each with the stations that have such a file. A year is up to 16 requests a station at a
 // second apiece, so a step is under two hours and the whole run about 40 hours of `store-coops`. A station held for a
-// datum decision is skipped.
+// datum decision is skipped. A requalify then flags the two spans of errata `coops-st-helens-2002-offset` and
+// `coops-harvest-2004-offset`.
+//
+// Before the run, the check's first four months hold 332, 161, 157 and 303 values suspect at the source, and the last
+// two hold none interpolated at the source.
+const OFFSETS = ["coops-st-helens-2002-offset", "coops-harvest-2004-offset"];
+
 const YEARS: [year: number, stations: string][] = [
   [
     1994,
@@ -151,9 +159,11 @@ export default {
       ingest: `backfill coops ${stations} ${year} ${year + 1} --refetch`,
       timeout: 240,
     })),
+    { ingest: "requalify coops 9439201 2002 2003" },
+    { ingest: "requalify coops 9411406 2004 2005" },
     {
       check:
-        "four verified months hold no value suspect at the source, and two hold the values CO-OPS inferred as interpolated",
+        "four verified months hold no value suspect at the source, two hold the values CO-OPS inferred as interpolated, and two errata spans are flagged",
       async verify(store) {
         const month = async (id: string, year: number, month: number) => {
           const rows = await readObservations(seriesPath(store, "levels", "coops", id, year));
@@ -182,6 +192,12 @@ export default {
         ] as const) {
           if (!(await month(id, year, m)).some((r) => r.source_flag === Flag.interpolated))
             throw new Error(`coops/${id} ${year}-${m}: no level interpolated at the source`);
+        }
+        const reader = errataReader(() => store, store);
+        for (const id of OFFSETS) {
+          const erratum = errata.find((e) => e.id === id);
+          if (!erratum?.check) throw new Error(`no erratum ${id} with a check`);
+          await erratum.check(reader, erratum);
         }
       },
     },
