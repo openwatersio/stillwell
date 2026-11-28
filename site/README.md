@@ -48,3 +48,9 @@ These steps change Cloudflare and the repository's settings, so they need a main
 Then `curl -A "my-app/1.0 (you@example.org)" https://stillwell.openwaters.io/` returns the home page, and `https://stillwell.openwaters.io/stations.parquet` the store's file.
 
 To take the site down, delete the `stillwell-site` Worker: its routes go with it, and R2 answers every path again. Reverting this site's code alone leaves the last deployed Worker answering its routes.
+
+## Design
+
+The Open Waters theme lives in `src/styles/custom.css`, including light and dark colors for charts. `SiteHeader.astro` and `SiteFooter.astro` retain Starlight’s search, theme control, and documentation pagination. Typography uses Starlight’s default system fonts.
+
+The homepage’s `Home.astro` reads its coverage summary from the published store. It shows coverage statistics and a query example, with a link to the getting-started guide. `LevelChart.astro` displays records on station pages. That component loads when visible, redraws on resize, and provides a paginated table of observed values. Check the homepage, a source, a station, and the query editor at desktop and mobile widths in both themes when changing shared styles.
