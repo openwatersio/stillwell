@@ -1,15 +1,50 @@
 # Site
 
-`site/` is the site for people using the data, an [Astro](https://astro.build) project with its own `package.json`. Its docs are Markdown in `site/src/content/docs/docs/`. The queries shown with their results run against the public store when the site builds, and the schema tables come from the store's `datapackage.json`, so a build fails where one of those queries breaks or a live file's columns differ from its definition. The code on the Tools and Notebooks pages doesn't run. Each source gets a page, in `site/src/pages/`. Station pages build only for the sources `STATIONS` names, or for every source with `STATIONS=all`, since all of them come to about 1.3 GB, more than GitHub Pages serves.
+`site/` is the site for people using the data, an [Astro](https://astro.build) project with its own `package.json`, served at <https://stillwell.openwaters.io/> beside the store's files. Its docs are Markdown in `site/src/content/docs/docs/`. The queries shown with their results run against the public store when the site builds, and the schema tables come from the store's `datapackage.json`, so a build fails where one of those queries breaks or a live file's columns differ from its definition. The code on the Tools and Notebooks pages doesn't run. Each source gets a page, in `site/src/pages/`, and each station a page under its source's, such as `/sources/rws/hoekvanholland/`.
 
 ```bash
 cd site && npm ci
-npm run dev                    # preview with live reload
-STATIONS=rws npm run dev       # with these sources' station pages
-npm run build                  # as the Site workflow deploys it, without station pages
-STATIONS=bsh,marine-institute npm run build   # as it builds a pull request
+npm run dev                    # preview with live reload, station pages included
+npm run build                  # as the Site workflow builds it
+npm run preview                # the build, in the Worker's runtime
 ```
 
-The Site workflow builds it on pull requests that touch `site/`, a source's README, which its source page shows, or a report's script, with two sources' station pages. Pushes to `main` build and deploy it, without station pages, to GitHub Pages at <https://openwatersio.github.io/stillwell/>, and so does a daily run, which is when a change to the store's files reaches it, since the build reads the published store. Only `main` deploys, and the repository's Pages source is GitHub Actions. Pages serves it under `/stillwell`, the `base` in [`site/astro.config.mjs`](astro.config.mjs): links in the docs' Markdown get it at build time, and links in code go through `sitePath()` in [`site/src/lib/paths.ts`](src/lib/paths.ts). The workflow fails a build where a root path in the built HTML lacks it or has it twice; paths built in scripts aren't checked.
+## Hosting
 
-The pages under `/reports/` are for planning which sources and stations to add, and the docs don't link them. Each shows a report the repository's scripts write to `reports/` at the repository's root: `npm run ticon:inventory` the TICON inventory, from a slackwater-database checkout, and `npm run gesla:coverage` the GESLA coverage, from the store. The Site workflow runs both before every build, so the pages follow the store day by day. A report that fails, or a step it needs, fails the build and nothing deploys until one passes, so the deployed site keeps the last good reports. Run the scripts from the repository's root before `npm run build` to see the pages locally.
+stillwell.openwaters.io is the R2 bucket's custom domain. The `stillwell-site` Worker, configured in [`wrangler.jsonc`](wrangler.jsonc), has a route for each of the site's top-level paths, such as `/docs*` and `/sources/*`, and every other path goes to R2, so the store's files are served by R2 as they would be without the site. A route without a wildcard matches its path only without a query string: `/` is the home page, and `/?ref=x` goes to R2, which answers 404. `npm run check:routes` fails where a top-level path in `dist/client` has no route; the Site workflow runs it after every build.
+
+Every page but the station pages is built ahead of time and served from the Worker's static assets. The docs' pages render in Node at build time (`prerenderEnvironment: "node"` in [`astro.config.mjs`](astro.config.mjs)), since they read the store through DuckDB. The Worker's bundle still holds their modules, so the `stillwell:build-only` plugin there gives DuckDB, jsdom and satteri stand-ins that throw if called.
+
+## Station pages
+
+A station page renders when it's asked for, in the Worker, from [`src/lib/live.ts`](src/lib/live.ts): the station's row and its linked stations' rows from `stations.parquet`, its years list, `errata.json` and the store's station ids, read over HTTPS with hyparquet. The whole of `stations.parquet` parses to about 460 MB, more than a Worker's 128 MB, so each read takes only the row group holding the station. Cloudflare keeps a rendered page for an hour (`routeRules` in [`astro.config.mjs`](astro.config.mjs)). The chart of values per year by flag is drawn in the browser, since the Worker has no DOM for Plot; source pages draw the same chart at build time.
+
+## Deploys
+
+The Site workflow builds the site on pull requests and pushes that touch `site/`, or a source's README, which its source page shows. It runs `npm run check` on the build: the routes check, then three station pages rendered in the Worker's runtime with `astro preview`, since the build renders none. Its `deploy` job then deploys the built site, the only job that sees a Cloudflare token:
+
+- A push to `main` deploys with `wrangler deploy`, as does the run that follows each Reports run, so a change to the store's files reaches the built pages within a day. A daily schedule is that run's backup.
+- A pull request from a branch in this repository uploads a version with `wrangler versions upload`, with a URL on workers.dev kept across its pushes by the alias `pr-<number>`, and links it as the pull request's deployment, on each push by a maintainer. A preview reads the live store, and only the site's own pages are on its URL.
+- A run a bot started, such as for a push from Dependabot or Copilot, only builds, and so does a pull request from a fork, which gets no secrets. A pull request a bot opened deploys only when a maintainer adds the `preview` label, once its changes look right, not when one pushes to it or reopens it; the run that starts is the maintainer's, so it gets the token. After the bot pushes again, remove the label and add it again.
+
+The job installs with `--ignore-scripts` and runs only Wrangler, on the site the build job built without a token. A pull request's workflow runs from its own branch, though, so whoever can push a branch here decides what runs with the preview token. Only the repository's maintainers can push a branch here. The preview token is limited to the site's Worker, but on that Worker it can deploy as well as upload, so the worst a bad branch could do is replace the production site until the next deploy from `main`.
+
+The site doesn't use Workers Builds: it sets its token as `CLOUDFLARE_API_TOKEN` for every step of a build, dependencies' install scripts included, and builds every branch it's given, Dependabot's included.
+
+The Pages redirect workflow publishes a page to GitHub Pages that sends each URL under `openwatersio.github.io/stillwell/` to the same page here.
+
+## Reports
+
+The pages under `/reports/` are for planning which sources and stations to add, and the docs don't link them. Each shows a report the repository's scripts write: `npm run ticon:inventory` the TICON inventory, from a slackwater-database checkout, and `npm run gesla:coverage` the GESLA coverage, from the store. The Reports workflow runs both each night and publishes each to the store as `site/reports/<name>.json` with `scripts/publish-reports.ts`, then the Site workflow rebuilds and deploys the site, which reads them over HTTPS. A report that fails isn't published, so the store and the site keep the last good one. To see a report change locally, run its script from the repository's root, then build with `STILLWELL_REPORTS=reports`.
+
+## Setup
+
+These steps change Cloudflare and the repository's settings, so they need a maintainer with access to the Cloudflare account that holds `openwaters.io`. Do the first before the first deploy. The WAF rule that refuses requests to stillwell.openwaters.io without a project's User-Agent lets browsers through, so the site's pages need no exemption from it.
+
+1. **The tokens.** Create the Worker `stillwell-site` in the Cloudflare dashboard from any starter, so that tokens can be limited to it, and turn on its Preview URLs (Settings, Domains & Routes), which a preview's upload doesn't change; the first deploy replaces its code. Then create two Cloudflare API tokens, each with the Workers role Editor limited to `stillwell-site`, not the legacy Workers Scripts permission. Production's also has Zone, Workers Routes, Write and Zone, Zone, Read for the `openwaters.io` zone: adding the routes needs the first, and Wrangler reads the zone's ID by the name in `wrangler.jsonc`; put it in a GitHub environment `site`, limited to `main`, as `CLOUDFLARE_API_TOKEN`. The preview token has no zone permission, so a pull request can't change the zone's routes; put it in an environment `site-preview`, with no branch limit, since a pull request's run is on its merge ref, as `CLOUDFLARE_API_TOKEN`. The account's ID is the repository variable `CLOUDFLARE_ACCOUNT_ID` that CI's Worker deploys use. Until an environment holds a token, its deploy is skipped.
+2. **The first deploy.** With the tokens in place, the merge of the site's change to `main` deploys it and adds the routes in `wrangler.jsonc`. Then run the Reports workflow, which publishes the reports; the Site run after it deploys the site with them.
+3. **The old address.** Run the Pages redirect workflow once the site answers at stillwell.openwaters.io.
+
+Then `curl -A "my-app/1.0 (you@example.org)" https://stillwell.openwaters.io/` returns the home page, and `https://stillwell.openwaters.io/stations.parquet` the store's file.
+
+To take the site down, delete the `stillwell-site` Worker: its routes go with it, and R2 answers every path again. Reverting this site's code alone leaves the last deployed Worker answering its routes.

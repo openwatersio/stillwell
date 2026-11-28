@@ -1,8 +1,9 @@
-// Retrying the build's reads of store files the store rewrote mid-read.
+// Retrying reads of store files the store rewrote mid-read, at build time and in the Worker.
 
 // DuckDB sends each range request with If-Match on the ETag it opened the file with, so a file replaced mid-read, at
-// any size, fails the query with this.
-const REWRITTEN = /ETag on reading file .* changed after it was opened/;
+// any size, fails the query with the first message. The Worker's hyparquet reads do the same (live.ts) and fail with
+// HTTP 412.
+const REWRITTEN = /ETag on reading file .* changed after it was opened|failed 412\b/;
 
 /**
  * Run a read again when the store replaced a file while it was being read. The store replaces a file whole, so the

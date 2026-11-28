@@ -21,6 +21,19 @@ test("retryRewrite reads again after a rewrite mid-read", async () => {
   assert.equal(r.calls(), 3);
 });
 
+test("retryRewrite reads again after hyparquet's pinned read is refused", async () => {
+  // As hyparquet reports a range request whose If-Match no longer matches, in the Worker's reads (site/src/lib/live.ts).
+  for (const message of [
+    "fetch with range failed 412",
+    "fetch head failed 412",
+    "fetch failed 412",
+  ]) {
+    const r = counted(1, message);
+    assert.equal(await retryRewrite(r.read, 4, 0), "rows");
+    assert.equal(r.calls(), 2);
+  }
+});
+
 test("retryRewrite gives up after its tries", async () => {
   const r = counted(9, 'ETag on reading file "x" changed after it was opened');
   await assert.rejects(retryRewrite(r.read, 4, 0), /ETag/);
@@ -32,6 +45,7 @@ test("retryRewrite throws other errors at once", async () => {
     "HTTP Error: HTTP HEAD error on 'https://stillwell.openwaters.io/obs/uhslc/416/1990.parquet' (HTTP 404 Not Found)",
     'Binder Error: Referenced column "ETag" not found in FROM clause!',
     "Conversion Error: Could not convert string '416' to INT32",
+    "fetch with range failed 404",
   ]) {
     const r = counted(9, message);
     await assert.rejects(retryRewrite(r.read, 4, 0));

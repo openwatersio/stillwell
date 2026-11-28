@@ -1,5 +1,5 @@
 ---
-import { currentEpoch } from "../lib/store";
+import { currentEpoch } from "../lib/stations";
 // A station's levels over a date range in any of its datums, read in the browser when the chart scrolls into view.
 
 interface Props {
@@ -121,8 +121,8 @@ const config = {
             (!e.until || d.time < new Date(e.until))
           );
         };
-        // The page lists the year files that existed when it was built; the current epoch's file for this
-        // year may have appeared since, and a missing one reads as empty.
+        // The page lists the year files that existed when it rendered, up to an hour ago; the current epoch's file
+        // for this year may have appeared since, and a missing one reads as empty.
         const thisYear = new Date().getUTCFullYear();
         const pairs: number[][] = c.files.some(
           ([e, y]: number[]) => e === c.current && y === thisYear,
