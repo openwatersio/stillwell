@@ -621,6 +621,74 @@ describe("flaggedSpan", () => {
     );
   });
 
+  it("reads every level of a span with no end, in each year through this one", async () => {
+    const thisYear = new Date().getUTCFullYear();
+    // One value a year later than the span's start lost its flag, away from any day sampled.
+    for (const lost of [`2021-03-09`, `${thisYear}-01-01`]) {
+      const reader = {
+        levels: async (_id: string, since: string, until: string) =>
+          [`2020-01-01`, lost]
+            .filter((d) => d >= since && d < until)
+            .map((d) => ({
+              time: DAY(d),
+              level: 1,
+              flag: d === lost ? Flag.good : Flag.suspect,
+              source_flag: Flag.good,
+              epoch: 1,
+            })),
+      } as unknown as StoreReader;
+      await assert.rejects(
+        flaggedSpan(reader, { ...e, until: null }),
+        new RegExp(`the first on ${lost}, aren't suspect`),
+      );
+    }
+  });
+
+  it("reads a span with no start from the station's first year", async () => {
+    const read: string[] = [];
+    const reader = {
+      rows: async (path: string) => {
+        assert.equal(path, "stations/years/a.parquet");
+        return [
+          { id: "a/other", year: 1990 },
+          { id: "a/b", year: null },
+          { id: "a/b", year: 2017 },
+          { id: "a/b", year: 2019 },
+        ];
+      },
+      levels: async (_id: string, since: string, until: string) => {
+        read.push(`${since} ${until}`);
+        // The day the span ends, read for spill, holds a good value.
+        const flag = since < "2020-01-01" ? Flag.suspect : Flag.good;
+        return [{ time: DAY(since), level: 1, flag, source_flag: Flag.good, epoch: 1 }];
+      },
+    } as unknown as StoreReader;
+    await flaggedSpan(reader, { ...e, since: null, until: "2020-01-01" });
+    assert.deepEqual(read, [
+      "2017-01-01 2018-01-01",
+      "2018-01-01 2019-01-01",
+      "2019-01-01 2020-01-01",
+      "2020-01-01 2020-01-02",
+    ]);
+  });
+
+  it("leaves the day before the span unjudged when asked", async () => {
+    // Suspect from before the span starts to its end.
+    const before = {
+      levels: async (_id: string, since: string) => [
+        {
+          time: DAY(since),
+          level: 1,
+          flag: since < "2020-01-10" ? Flag.suspect : Flag.good,
+          source_flag: Flag.good,
+          epoch: 1,
+        },
+      ],
+    } as unknown as StoreReader;
+    await flaggedSpan(before, e, ["a/b"], { sinceDay: false });
+    await assert.rejects(flaggedSpan(before, e), /levels on 2019-12-31, outside the span/);
+  });
+
   it("still requires the span itself to be suspect", async () => {
     await assert.rejects(
       flaggedSpan(flagged(Flag.good), e, ["a/b"], { untilDay: false }),

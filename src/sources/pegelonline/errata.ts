@@ -305,13 +305,9 @@ export default {
       check: async (store, e) => {
         const [station, since] = [e.stations![0]!, e.since!];
         await flaggedSpan(store, e);
-        // The span has no end, so days of its later years too, before the poller's last week.
+        // Each record has to reach the later years, which its gone files wouldn't show.
         for (const id of e.stations!)
-          for (const day of ["2025-06-15", "2026-06-15"]) {
-            const open = (await levels(store, id, day)).filter((o) => o.flag < Flag.suspect);
-            if (open.length)
-              throw new Error(`${open.length} ${id} values on ${day} aren't suspect`);
-          }
+          for (const day of ["2025-06-15", "2026-06-15"]) await levels(store, id, day);
         const windows = [
           ["2024-08-01", dayAfter(since, -7)],
           [dayAfter(since, 4), dayAfter(since, 29)],
