@@ -63,11 +63,80 @@ export interface CompareRow {
   left: { gain: [number, number] | null; rest: [number, number] | null };
 }
 
+/** An arm ranked by the decision rule: its difference from the 79 and from the best arm, over every gauge. */
+export interface RankRow {
+  arm: string;
+  /** Median lines fitted. */
+  kept: number;
+  gauges: number;
+  /** Mean over gauges of the paired difference from the 79, mm, and its standard error. */
+  mean: number;
+  se: number;
+  /** The same from the arm of the lowest mean, over the gauges both have. */
+  from_best: number;
+  from_best_se: number;
+  /** Gauges worse than the 79 by half a millimeter or more. */
+  worse: number;
+  /** Whether the rule can't tell the arm from the best. */
+  tied: boolean;
+}
+
+/** A difference from the best arm is real when it is over this many standard errors and over the floor, mm. */
+export const RULE = { errors: 2, floor: 0.1 } as const;
+
+/** Mean and standard error of the mean, with gauges as the unit. */
+function meanSe(xs: readonly number[]): { mean: number; se: number } {
+  const m = mean(xs);
+  const n = xs.length;
+  return {
+    mean: m,
+    se: n > 1 ? Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (n - 1) / n) : NaN,
+  };
+}
+
+/**
+ * Rank a length's arms: the best has the lowest mean difference from the 79
+ * over every gauge, an arm is tied with it unless its paired difference from
+ * it is real by `RULE`, and the choice is the tied arm of the fewest lines.
+ */
+export function rank(
+  arms: readonly { arm: string; kept: number; by_id: ReadonlyMap<string, number> }[],
+): { ranking: RankRow[]; choice: string | null } {
+  const full = Math.max(0, ...arms.map((a) => a.by_id.size));
+  // An arm fitted at a part of the gauges isn't compared with the others.
+  const whole = arms.filter((a) => a.by_id.size === full && full > 1);
+  if (!whole.length) return { ranking: [], choice: null };
+  const stat = (a: (typeof whole)[number]) => meanSe([...a.by_id.values()]);
+  const best = whole.reduce((x, y) => (stat(y).mean < stat(x).mean ? y : x));
+  const ranking = whole.map((a) => {
+    const diffs = [...a.by_id].flatMap(([id, v]) =>
+      best.by_id.has(id) ? [v - best.by_id.get(id)!] : [],
+    );
+    const from = a === best ? { mean: 0, se: 0 } : meanSe(diffs);
+    return {
+      arm: a.arm,
+      kept: a.kept,
+      gauges: a.by_id.size,
+      ...stat(a),
+      from_best: from.mean,
+      from_best_se: from.se,
+      worse: [...a.by_id.values()].filter((v) => v >= 0.5).length,
+      tied: !(from.mean > RULE.errors * from.se && from.mean > RULE.floor),
+    };
+  });
+  const tied = ranking.filter((r) => r.tied);
+  const choice = tied.reduce((x, y) => (y.kept < x.kept ? y : x));
+  return { ranking: ranking.sort((a, b) => a.mean - b.mean), choice: choice.arm };
+}
+
 export interface CompareTable {
   /** Length of window in years. */
   years: number;
   windows: number;
   arms: CompareRow[];
+  /** The arms fitted at every gauge, best first, and the arm the decision rule takes. */
+  ranking: RankRow[];
+  choice: string | null;
   /** The triggered arm: windows that took the long list, of those read, at the gaining gauges and at the rest. */
   trigger: { gain: [number, number]; rest: [number, number] } | null;
   /** Decoys fitted beside every catalog line: how many, the share with a ratio of at least 2, 7.7 and 12, and, of those at 7.7 or more that a yearly fit holds, the share the steadiness filter keeps, with how many it judged and how many no yearly fit holds. */
@@ -133,6 +202,7 @@ export function measureComparison(
     const find = (span: SpanResult, arm: string): ArmOutcome | undefined =>
       span.arms.find((a) => a.arm === arm);
     const arms: CompareRow[] = [];
+    const ranked: { arm: string; kept: number; by_id: Map<string, number> }[] = [];
     for (const arm of ARM_NAMES) {
       if (arm === BASELINE) continue;
       const held = all.flatMap(({ span }) => {
@@ -173,6 +243,16 @@ export function measureComparison(
           ? [1000 * median(ls.map((l) => l.lines3)), median(ls.map((l) => l.beside_none))]
           : null;
       };
+      ranked.push({
+        arm,
+        kept: median(held.map((a) => a.kept.length)),
+        by_id: new Map(
+          perGauge.flatMap((g) => {
+            const d = paired(g.pairs, RMS);
+            return d === null || !Number.isFinite(d) ? [] : [[g.id, d] as const];
+          }),
+        ),
+      });
       arms.push({
         arm,
         windows: held.length,
@@ -191,6 +271,15 @@ export function measureComparison(
         left: { gain: left((id) => gains.has(id)), rest: left((id) => !gains.has(id)) },
       });
     }
+    // The 79 are zero at every gauge any arm was scored at.
+    const baseKept = all.flatMap(({ span }) => find(span, BASELINE)?.kept.length ?? []);
+    const scored = new Set(ranked.flatMap((r) => [...r.by_id.keys()]));
+    if (baseKept.length && scored.size)
+      ranked.unshift({
+        arm: BASELINE,
+        kept: median(baseKept),
+        by_id: new Map([...scored].map((id) => [id, 0])),
+      });
     const triggered = all.flatMap(({ id, span }) => {
       const t = find(span, "triggered")?.trigger;
       return t ? [{ id, long: t.long }] : [];
@@ -207,6 +296,7 @@ export function measureComparison(
       years: halves / 2,
       windows: all.length,
       arms,
+      ...rank(ranked),
       trigger: triggered.length
         ? { gain: count((id) => gains.has(id)), rest: count((id) => !gains.has(id)) }
         : null,
@@ -362,6 +452,36 @@ export function renderComparison(report: ComparisonReport): string {
       ),
       "",
     );
+    if (t.ranking.length)
+      out.push(
+        `Ranked by the decision rule over every gauge: each arm's mean difference from the 79 with its standard error, gauges being the unit, and its paired difference from the best arm. An arm is tied with the best unless that difference is over ${RULE.errors} standard errors and over ${RULE.floor} mm. The rule takes the tied arm of the fewest lines: **${t.choice}**.`,
+        "",
+        table(
+          [
+            "Arm",
+            "Kept",
+            "Gauges",
+            "From the 79",
+            "SE",
+            "From the best",
+            "SE",
+            "Worse by 0.5",
+            "Tied",
+          ],
+          t.ranking.map((r) => [
+            r.arm,
+            f(r.kept, 0),
+            `${r.gauges}`,
+            signed(r.mean),
+            f(r.se),
+            signed(r.from_best),
+            f(r.from_best_se),
+            `${r.worse}`,
+            r.tied ? "yes" : "",
+          ]),
+        ),
+        "",
+      );
     if (t.arms.some((a) => a.left.gain || a.left.rest))
       out.push(
         `What the residual holds over the ${SPECTRUM_YEARS} years after the window: line energy in the third-diurnal and higher species, and lines beside no fitted constituent. Medians.`,

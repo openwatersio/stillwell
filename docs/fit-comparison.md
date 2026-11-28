@@ -4,6 +4,16 @@ Which constituents a fit starts from and which it keeps, compared on years the f
 
 Twelve ways of choosing are fitted at 56 gauges over windows of half a year, 1, 2, 5 and 19 years, cut from across each record since 1990: 1,043 half-year windows, 791 of a year, 764 of two, 465 of five and 144 of nineteen. Each fit predicts the five years after its window. A difference is an arm's residual RMS less that of the 79 candidates as the fit has them, on the same years, averaged per gauge, in millimeters; negative is better. "Gaining" gauges are the 18 the 59 compounds improve by 1 mm or more in the [residual spectra](residual-spectra.md); the other 38 are "the rest", Mausund among them, which has no 19-year fit there to say. The fits and scores are those of [names and cuts in a fit](fit-rules.md).
 
+## The rule the lists are judged by
+
+- **Arms.** The 79 as the fit has them; the 79 under the naming rules; the 79 with NOAA's 59 compounds, plain and under the naming rules; every catalog line the window separates, with no cut and at ratios of 2, 7.7 and 12; that list at 7.7 without lines of unsteady yearly phase; the residual's spectrum choosing between the short list and the long one; and the 79 and the long list asking for 0.9 of a cycle of separation. Each length of window is judged on its own, so a list for each length of record is a possible outcome.
+- **Metric.** The residual RMS on the five years after a window, which the fit didn't read, as a paired difference from the 79 on the same years. A gauge's value is its mean over its windows, which are cut from across the record since 1990 and so from across the nodal cycle. An arm's score for a length is the mean of those values over every gauge.
+- **A real difference.** Gauges are the unit. Two arms differ when their paired difference over the gauges is more than 2 standard errors of its mean and more than 0.1 mm. Neighboring gauges share weather and a tidal regime, so the standard error is a floor.
+- **The tie.** The best arm has the lowest score. Of the arms the rule can't tell from it, the one that fits the fewest lines is taken.
+- **Harm.** An arm that leaves any gauge worse than the 79 by half a millimeter or more is reported with those gauges, whatever its mean.
+
+The rule was written after two runs of these arms on the 56 gauges had been read, so on them it describes a result more than it tests one. The [results](results/fit-comparison.md) apply it by length.
+
 ## What each list scores
 
 Mean difference over the gaining gauges, with the rest in brackets.

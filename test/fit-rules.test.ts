@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createTidePredictor, selectConstituents } from "@slackwater/engine";
 import { CANDIDATES } from "../src/fit/candidates.ts";
-import { measureComparison, renderComparison } from "../src/fit/comparison-report.ts";
+import { measureComparison, rank, renderComparison } from "../src/fit/comparison-report.ts";
 import { catalogList, named, spansOf, type GaugeComparison } from "../src/fit/comparison.ts";
 import { CUTS, T_TIDE, type GaugeCuts } from "../src/fit/cuts.ts";
 import {
@@ -683,4 +683,37 @@ test("the candidates a list fit keeps are the ones the engine's selection keeps"
     assert.equal(listed.kept, s.kept, s.name);
     if (s.reason === "rayleigh") assert.equal(lines[listed.conflict!]!.name, s.conflict, s.name);
   }
+});
+
+test("the decision rule takes the shortest list it can't tell from the best", () => {
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  const arm = (name: string, kept: number, values: number[]) => ({
+    arm: name,
+    kept,
+    by_id: new Map(ids.map((id, i) => [id, values[i]!] as const)),
+  });
+  const { ranking, choice } = rank([
+    arm("79", 70, [0, 0, 0, 0, 0, 0]),
+    arm("138", 120, [-5, -4, -6, -5, -4, -6]),
+    // Better than the 138 by a steady 2 mm: a real difference.
+    arm("long, no cut", 320, [-7, -6, -8, -7, -6, -8]),
+    // The same to within its scatter, with fewer lines.
+    arm("long, 7.7", 200, [-7.02, -5.97, -8.01, -6.99, -6.02, -7.98]),
+    // Scored at a part of the gauges, so not ranked.
+    { arm: "partial", kept: 10, by_id: new Map([["a", -50]]) },
+  ]);
+  assert.deepEqual(
+    ranking.map((r) => [r.arm, r.tied]),
+    [
+      ["long, no cut", true],
+      ["long, 7.7", true],
+      ["138", false],
+      ["79", false],
+    ],
+  );
+  assert.equal(choice, "long, 7.7");
+  const row = ranking.find((r) => r.arm === "138")!;
+  assert.ok(Math.abs(row.from_best - 2) < 1e-9 && row.from_best_se < 1e-9);
+  assert.ok(Math.abs(row.se - Math.sqrt(0.8 / 6)) < 1e-9);
+  assert.deepEqual(rank([]), { ranking: [], choice: null });
 });
