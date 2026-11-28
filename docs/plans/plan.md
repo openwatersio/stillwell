@@ -8,7 +8,7 @@ It also becomes slackwater-database's source of harmonic constants and tidal dat
 
 - Adapters for the 19 sources the [README](../../README.md#sources) lists, writing to the store on R2, with each source's station list, datum epochs and links between sources in the store ([stations.md](../stations.md)).
 - A poller on Cloudflare writing live values to D1 and the daily files under `recent/`, and scheduled jobs in GitHub Actions: a nightly fold into the year files, a monthly refresh of station lists and refetch of values sources finalize, and a weekly canary. [Operations](../contributing/operations.md) covers them.
-- Offsets to MSL, LAT and chart datum from slackwater-database or a linked series of the gauge ([where offsets come from](https://openwatersio.github.io/stillwell/docs/guides/datums/#where-offsets-come-from)).
+- Offsets to MSL, LAT and chart datum from slackwater-database or a linked series of the gauge ([where offsets come from](https://stillwell.openwaters.io/docs/guides/datums/#where-offsets-come-from)).
 - QC with per-station tidal analysis and errata per source ([qc/](../qc/README.md)).
 - An HRoI implementation and evaluation against BSH predictions and RWS observations ([hroi-evaluation.md](../hroi-evaluation.md)).
 - No API yet.
@@ -81,7 +81,7 @@ Adapters run in Node, in Actions and on the Stillwell server. Adapter code uses 
 
 ## Data layout
 
-[Files reference](https://openwatersio.github.io/stillwell/docs/reference/files/) has the store's layout and columns. The plan adds:
+[Files reference](https://stillwell.openwaters.io/docs/reference/files/) has the store's layout and columns. The plan adds:
 
 ```
 fits/<source>.parquet                            a row per fit: its window, the year files read and its scores (phase 6)
@@ -124,7 +124,7 @@ Estimate: 4 days.
 
 Estimate: 2 days.
 
-The [TICON inventory](https://openwatersio.github.io/stillwell/reports/ticon-inventory/) gives the store source for the originator of each of slackwater-database's TICON records, where there is one, written by `npm run ticon:inventory` when the site builds, with one row per record in its CSV, and orders the work by accepted records per source.
+The [TICON inventory](https://stillwell.openwaters.io/reports/ticon-inventory/) gives the store source for the originator of each of slackwater-database's TICON records, where there is one, written by `npm run ticon:inventory` when the site builds, with one row per record in its CSV, and orders the work by accepted records per source.
 
 - [x] Generate the inventory from slackwater-database's own provenance rules ([`sources/ticon/provenance.ts`](https://github.com/openwatersio/slackwater-database/blob/main/sources/ticon/provenance.ts)), the codes TICON ids carry, position and name matches against the store's station lists (never by name alone), and slackwater-database's station files, which group records of the same gauge.
 - [x] Order the work by accepted records per source.
@@ -159,7 +159,7 @@ In the order phase 2 sets. Every adapter backfills the whole record its originat
 - [x] Adapters, backfilled through the Ingest workflow: [UHSLC](../../src/sources/uhslc/README.md), [Kartverket](../../src/sources/kartverket/README.md), [SMHI](../../src/sources/smhi/README.md), the [Marine Institute](../../src/sources/marine-institute/README.md), [REFMAR](../../src/sources/refmar/README.md), the [Environment Agency](../../src/sources/ea/README.md), [BODC](../../src/sources/bodc/README.md), [SFWMD](../../src/sources/sfwmd/README.md), [California DWR](../../src/sources/dwr/README.md), [CDEC](../../src/sources/cdec/README.md), [CRMS](../../src/sources/crms/README.md), [JMA](../../src/sources/jma/README.md), [PEGELONLINE](../../src/sources/pegelonline/README.md)'s raw-data download, and [GESLA 4.1](../../src/sources/gesla/README.md) as a fallback for the years and gauges no originator covers.
 - [x] Deduplicate across sources with `same_as` and `preferred` ([stations.md](../stations.md#gauges-in-more-than-one-source)).
 - [ ] **RWS** history at the 52 stations with no year files, and a `--refetch` of year files before 2026 in each NAP station's current epoch, so values from before the 2005 NAP revision sit in their own epoch ([RWS README](../../src/sources/rws/README.md)).
-- [ ] **DMI** (`dmi`): refresh its list and backfill it ([its README](../../src/sources/dmi/README.md)), then check its records in the [TICON inventory](https://openwatersio.github.io/stillwell/reports/ticon-inventory/).
+- [ ] **DMI** (`dmi`): refresh its list and backfill it ([its README](../../src/sources/dmi/README.md)), then check its records in the [TICON inventory](https://stillwell.openwaters.io/reports/ticon-inventory/).
 - [ ] **CRMS** 2026: `backfill crms all 2026 2027` after CPRA's 15 November export.
 - [ ] **GESLA**: confirm its backfill covers every record, and refetch its 40 CRMS records that are an hour early (erratum `gesla-crms-hour-early`), so the store holds them on CPRA's clock: `backfill gesla <the 40 IDs> 2006 2027 --refetch`, since `--skip-written` skips their written years.
 - [ ] New sources, tracked as [issues labeled `source`](https://github.com/openwatersio/stillwell/issues?q=is%3Aissue%20state%3Aopen%20label%3Asource), each with what has to be settled before it can be built.

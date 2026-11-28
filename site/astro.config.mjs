@@ -1,37 +1,95 @@
 // The public site for people using Stillwell's data; contributor docs stay in docs/.
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
-import { satteri } from "@astrojs/markdown-satteri";
+import cloudflare from "@astrojs/cloudflare";
+import { cacheCloudflare } from "@astrojs/cloudflare/cache";
 
-// GitHub Pages serves the site under the repository's name.
-const base = "/stillwell";
-
-// Root-relative links in the docs' Markdown, such as /docs/getting-started/, get the base path.
-const rooted = (url) =>
-  url.startsWith("/") && !url.startsWith("//") && url !== base && !url.startsWith(`${base}/`);
-const baseLinks = {
-  name: "base-links",
-  link(node, ctx) {
-    if (rooted(node.url)) ctx.setProperty(node, "url", base + node.url);
+// Packages that run only at build time, in Node: DuckDB, jsdom, and satteri, through which Starlight renders Markdown.
+// The adapter turns off Vite's externals in its server environments, so the prerender environment marks DuckDB and
+// jsdom external itself, to load from node_modules rather than be bundled. The Worker's bundle includes every page's
+// modules, the docs' MDX among them, though it runs only the station pages, which use none of these; it gets
+// stand-ins that throw if called. Some of satteri runs as Starlight's modules load: its define functions pass their
+// plugin through, and htmlToHast, which parses the heading-link icon for Markdown, returns an empty tree.
+const fail = (name) =>
+  `const fail = () => { throw new Error("${name} runs only at build time"); };`;
+const STAND_INS = {
+  "@duckdb/node-api": `${fail("DuckDB")} export const DuckDBInstance = { create: fail };`,
+  jsdom: `${fail("jsdom")} export class JSDOM { constructor() { fail(); } }`,
+  satteri: `${fail("satteri")}
+    export const defineHastPlugin = (p) => p, defineMdastPlugin = (p) => p;
+    export const htmlToHast = () => ({ type: "root", children: [] });
+    export const markdownToHtml = fail, markdownToHast = fail, hastToHtml = fail, markdownToJs = fail, mdxToJs = fail;`,
+};
+const buildOnly = {
+  name: "stillwell:build-only",
+  enforce: "pre",
+  applyToEnvironment: (environment) => ["ssr", "prerender"].includes(environment.name),
+  resolveId(id) {
+    if (!(id in STAND_INS)) return;
+    if (this.environment.name === "ssr") return `\0build-only:${id}`;
+    if (id !== "satteri") return { id, external: true };
   },
-  definition(node, ctx) {
-    if (rooted(node.url)) ctx.setProperty(node, "url", base + node.url);
+  load(id) {
+    if (id.startsWith("\0build-only:")) return STAND_INS[id.slice("\0build-only:".length)];
+  },
+};
+
+// Workers serves no static asset over 25 MiB, and DuckDB-WASM's builds are 33 and 38 MiB, so each .wasm is stored
+// gzipped, about 8 MiB, and the query page unzips it in the browser (src/lib/duckdb.ts).
+const gzipWasm = {
+  name: "stillwell:gzip-wasm",
+  hooks: {
+    "astro:build:done": async ({ dir }) => {
+      const { readdir, readFile, writeFile, rm } = await import("node:fs/promises");
+      const { gzipSync } = await import("node:zlib");
+      const assets = new URL("_astro/", dir);
+      for (const name of await readdir(assets)) {
+        if (!name.endsWith(".wasm")) continue;
+        const file = new URL(name, assets);
+        await writeFile(
+          new URL(`${name}.gz`, assets),
+          gzipSync(await readFile(file), { level: 9 }),
+        );
+        await rm(file);
+      }
+    },
   },
 };
 
 export default defineConfig({
-  site: "https://openwatersio.github.io",
-  base,
-  markdown: { processor: satteri({ mdastPlugins: [baseLinks] }) },
-  // Astro puts a redirect's page under the base path but doesn't add it to the target.
+  site: "https://stillwell.openwaters.io",
+  // Pages are built ahead of time except station pages, which render per request in the Worker (wrangler.jsonc).
+  // The built pages render in Node, since they read the store through DuckDB.
+  output: "static",
+  adapter: cloudflare({ prerenderEnvironment: "node", imageService: "passthrough" }),
+  session: false,
+  // Cloudflare keeps each station page for an hour, as the store's own files change at most hourly.
+  cache: { provider: cacheCloudflare() },
+  routeRules: { "/sources/[source]/[id]": { maxAge: 3600, swr: 600 } },
   redirects: {
-    "/docs/guides/quality-flags/": `${base}/docs/guides/quality-control/`,
-    "/docs/guides/gauges/": `${base}/docs/guides/stations/`,
+    "/docs/guides/quality-flags/": "/docs/guides/quality-control/",
+    "/docs/guides/gauges/": "/docs/guides/stations/",
   },
   integrations: [
+    gzipWasm,
     starlight({
       title: "Stillwell",
+      // Shiki's default engine compiles WebAssembly as it loads, which a Worker can't, and station pages render
+      // their code block in the Worker.
+      expressiveCode: { shiki: { engine: "javascript" } },
       customCss: ["./src/styles/custom.css"],
+      // Plausible counts visits without cookies.
+      head: [
+        {
+          tag: "script",
+          attrs: { async: true, src: "https://plausible.io/js/pa-o_7BnC88p_l676saf1k4d.js" },
+        },
+        {
+          tag: "script",
+          content:
+            "window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};plausible.init()",
+        },
+      ],
       social: [
         { icon: "github", label: "GitHub", href: "https://github.com/openwatersio/stillwell" },
       ],
@@ -76,6 +134,7 @@ export default defineConfig({
     }),
   ],
   vite: {
+    plugins: [buildOnly],
     // DuckDB-WASM ships its own workers and wasm, which Vite's prebundling breaks.
     optimizeDeps: { exclude: ["@duckdb/duckdb-wasm"] },
   },

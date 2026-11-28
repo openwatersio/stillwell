@@ -2,7 +2,6 @@
 // A work-planning report: which sources and stations to add next. Not linked from the docs.
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import { REPORTS, report } from "../../lib/reports";
-import { sitePath } from "../../lib/paths";
 
 export function getStaticPaths() {
   return Object.keys(REPORTS).map((name) => ({ params: { name } }));
@@ -21,7 +20,7 @@ const r = report(name);
     <>
       <p>
         Written {r.written.toISOString().slice(0, 10)} ·{" "}
-        <a href={sitePath(`/reports/${name}.csv`)}>{name}.csv</a>
+        <a href={`/reports/${name}.csv`}>{name}.csv</a>
       </p>
       <Fragment set:html={r.html} />
     </>

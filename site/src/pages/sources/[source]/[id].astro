@@ -1,33 +1,34 @@
 ---
-// One page per station, built from stations.parquet, the years lists and errata.json.
+// One page per station, rendered per request in the Worker from stations.parquet, the years lists and errata.json.
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import { Code } from "@astrojs/starlight/components";
 import LevelChart from "../../../components/LevelChart.astro";
+import FlagChart from "../../../components/FlagChart.astro";
 import Erratum from "../../../components/Erratum.astro";
-import {
-  stations,
-  stationsById,
-  years,
-  json,
-  currentEpoch,
-  shiftBetween,
-  stationLink,
-  hasPage,
-} from "../../../lib/store";
-import { flagChart } from "../../../lib/render";
-import { seriesUrl, queryPath, sitePath } from "../../../lib/paths";
+import { station, stationsById, stationIds, years, json } from "../../../lib/live";
+import { currentEpoch, shiftBetween } from "../../../lib/stations";
+import { seriesUrl, queryPath, stationPath } from "../../../lib/paths";
 
-export async function getStaticPaths() {
-  return (await stations())
-    .filter((s) => hasPage(s.source))
-    .map((s) => ({ params: { source: s.source, id: s.source_id }, props: { station: s } }));
+export const prerender = false;
+
+const { source, id: sourceId } = Astro.params;
+const s = await station(`${source}/${sourceId}`);
+if (!s) {
+  // Astro can't rewrite to a prerendered page here, so the built 404 page comes from the Worker's assets. It isn't
+  // cached, so a station the store lists next has its page at once.
+  Astro.cache.set(false);
+  const { env } = await import("cloudflare:workers");
+  const page = await env.ASSETS.fetch(new URL("/404", Astro.url));
+  return new Response(page.body, { status: 404, headers: page.headers });
 }
-
-const { station: s } = Astro.props;
-const byId = await stationsById();
-const yearRows = (await years(s.source)).get(s.id) ?? [];
+const [known, yearRows, allErrata, byId] = await Promise.all([
+  stationIds(),
+  years(s.source, s.id),
+  json("errata.json"),
+  stationsById(s.same_as),
+]);
 // The store lists each station's errata, with source-wide ones expanded to every station of the source.
-const errata = (await json("errata.json")).filter((e: any) => s.errata?.includes(e.id));
+const errata = allErrata.filter((e: any) => s.errata.includes(e.id));
 const linked = s.same_as.map((id: string) => byId.get(id)).filter(Boolean);
 // Predictions from this station, or from a linked one that shares a reference with it, such as BSH's for a
 // PEGELONLINE gauge through NHN. They're read from the predictor's current epoch, in its `datum`. A linked
@@ -66,7 +67,7 @@ ORDER BY time DESC LIMIT 10`
   ].map(([slug, text]) => ({ depth: 2, slug, text }))}
 >
   <p>
-    <code>{s.id}</code> · <a href={sitePath(`/sources/${s.source}/`)}>{s.source}</a> ·{" "}
+    <code>{s.id}</code> · <a href={`/sources/${s.source}/`}>{s.source}</a> ·{" "}
     {s.kind ?? "kind unknown"} · {s.country_code} · {s.status}
     {s.live && ", polled hourly"}
     {s.source_url && (
@@ -136,7 +137,7 @@ ORDER BY time DESC LIMIT 10`
   )}
 
   <h2 id="years">Years in the store</h2>
-  {yearRows.length ? <Fragment set:html={flagChart(yearRows)} /> : <p>No year files yet.</p>}
+  {yearRows.length ? <FlagChart years={yearRows} /> : <p>No year files yet.</p>}
   {yearRows.length > 0 && (
     <p>
       {yearRows.length} year {yearRows.length === 1 ? "file" : "files"}
@@ -211,7 +212,7 @@ ORDER BY time DESC LIMIT 10`
         {linked.map((d: any) => (
           <tr>
             <td>
-              {stationLink(d.id) ? <a href={stationLink(d.id)}>{d.id}</a> : d.id}
+              <a href={stationPath(d.id)}>{d.id}</a>
               {d.id === s.preferred && " (preferred)"}
             </td>
             <td>{d.products.join(", ")}</td>
@@ -226,8 +227,8 @@ ORDER BY time DESC LIMIT 10`
         For the gauge's observed levels, use{" "}
         {s.preferred === s.id ? (
           "this station"
-        ) : byId.has(s.preferred) && stationLink(s.preferred) ? (
-          <a href={stationLink(s.preferred)}>{s.preferred}</a>
+        ) : known.has(s.preferred) ? (
+          <a href={stationPath(s.preferred)}>{s.preferred}</a>
         ) : (
           s.preferred
         )}
@@ -240,7 +241,7 @@ ORDER BY time DESC LIMIT 10`
 
   <h2 id="errata">Errata</h2>
   {errata.length ? (
-    errata.map((e) => <Erratum erratum={e} />)
+    errata.map((e) => <Erratum erratum={e} known={known} />)
   ) : (
     <p>No errata touch this station.</p>
   )}

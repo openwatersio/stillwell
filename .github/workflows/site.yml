@@ -1,10 +1,11 @@
 name: Site
 
-# Build the site in site/ and deploy it to GitHub Pages. The build runs the docs' result tables against the public
-# store and fails where a query breaks or a reference page's columns and the live files disagree. Before it, the
-# report scripts write the TICON inventory and GESLA coverage, which the site's report pages show. Pull requests that
-# change the site only build it. Pushes to main deploy it, and so does a daily run, which picks up the store's own
-# changes. Monthly keeps the schedule enabled.
+# Build the site in site/ and deploy it to the stillwell-site Worker, which serves it at stillwell.openwaters.io. The
+# build runs the docs' result tables against the public store and fails where a query breaks or a reference page's
+# columns and the live files disagree. Before it, the report scripts write the TICON inventory and GESLA coverage,
+# which the site's report pages show. A pull request uploads a version of the Worker with a preview URL, which the
+# pull request links as its deployment. Pushes to main deploy it, and so does a daily run, which picks up the store's
+# own changes. Monthly keeps the schedule enabled.
 on:
   pull_request:
     paths:
@@ -91,36 +92,83 @@ jobs:
         working-directory: .
         timeout-minutes: 8
         run: npm run gesla:coverage
-      # The deployed site has no station pages. A pull request builds two small sources' pages, to render the
-      # station page and bundle its chart: BSH's stations have predictions and no observations, and every Marine
-      # Institute station has errata.
       - run: npm run build
-        env:
-          STATIONS: ${{ github.event_name == 'pull_request' && 'bsh,marine-institute' || '' }}
-      # Pages serves the site under /stillwell, so a root path in any HTML attribute needs it, once.
-      - name: Check every root path in the HTML carries the base path
+      # stillwell.openwaters.io sends only the paths wrangler.jsonc routes to the Worker, and the rest to R2.
+      - name: Check every top-level path of the site has a route
+        run: npm run check:routes
+      # The build doesn't render station pages, so three render here in the Worker's runtime: BSH's stations have
+      # predictions and no observations, every Marine Institute station has errata, and an unknown one is a 404.
+      - name: Render station pages in the Worker
         run: |
-          if grep -rhoE "[a-z-]+=[\"']/[^\"']*" dist --include='*.html' | grep -vE "=[\"'](/stillwell([/#?]|$)|//)" | sort -u | head -20 | grep .; then
-            exit 1
-          fi
-          if grep -rlE '/stillwell/stillwell([/"#?]|$)' dist --include='*.html' | head -5 | grep .; then
-            exit 1
-          fi
-      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v5.0.0
+          npx astro preview --background --port 4399
+          trap 'npx astro preview stop' EXIT
+          for _ in $(seq 30); do curl -sf -o /dev/null http://localhost:4399/ && break; sleep 1; done
+          check() {
+            code=$(curl -s --max-time 60 -o page.html -w '%{http_code}' "http://localhost:4399$1" || true)
+            if [ "$code" != "$2" ] || ! grep -q "<title>$3" page.html; then
+              echo "::error::$1 answered $code, expected $2 with the title $3"
+              npx astro preview logs | tail -50
+              exit 1
+            fi
+          }
+          check /sources/bsh/506P/ 200 "Cuxhaven"
+          check /sources/marine-institute/aranmore-island-leabgarrow/ 200 "Aranmore"
+          check /sources/bsh/no-such-station/ 404 "404"
+      - uses: actions/upload-artifact@v7.0.2
         with:
+          name: site
           path: site/dist
+          include-hidden-files: true
+          retention-days: 3
 
+  # Only this job sees a Cloudflare token. Production's is in the `site` environment, which only main can use; a pull
+  # request's is in `site-preview` (site/README.md, Setup). A pull request from a fork or Dependabot gets no secrets,
+  # so it only builds. Until the environment holds a token, nothing deploys.
   deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
+    timeout-minutes: 10
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: ${{ github.event_name == 'pull_request' && 'site-preview' || 'site' }}
+      url: ${{ steps.deploy.outputs.url }}
+    defaults:
+      run:
+        working-directory: site
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v5.0.1
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: site
+          path: site/dist
+      # A pull request's preview keeps one URL across its pushes, through its alias.
+      # bash -eo pipefail, so a failed upload fails the step through tee.
+      - id: deploy
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN isn't set in this environment, so nothing deploys"
+            exit 0
+          fi
+          if [ -n "$PR" ]; then
+            npx wrangler versions upload --config dist/server/wrangler.json --preview-alias "pr-$PR" | tee out.txt
+            url=$(grep -oE 'https://pr-[0-9]+-[^ ]+\.workers\.dev' out.txt | head -1 || true)
+            [ -n "$url" ] || { echo "::error::wrangler printed no preview URL"; exit 1; }
+          else
+            npx wrangler deploy --config dist/server/wrangler.json
+            url=https://stillwell.openwaters.io/
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
