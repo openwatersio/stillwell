@@ -86,6 +86,13 @@ STILLWELL_STORE=<copy> npm run evaluate:residual-spectra -- --cache <dir>
 
 This one measures the spectra of fits' residuals on years the fits didn't read, for [residual spectra](../residual-spectra.md) and its [tables](../results/residual-spectra.md). It reads a local copy of the store that nothing is writing to, holding the gauges in `GAUGES` ([`src/fit/residual-spectrum.ts`](../../src/fit/residual-spectrum.ts)). It stops where a gauge's rows in the copy's years file don't describe the gauge's files, so copy a station's files and the years file together. The fits take about three hours on four workers. It writes `docs/results/residual-spectra.json`, the report and its figures. The fits are kept in the cache directory, and a run that finishes records there which files it rests on; `--report` writes again from those files without fitting or reading the store, and stops if one of them isn't the finished run's.
 
+```bash
+STILLWELL_STORE=<copy> npm run evaluate:selection-lab -- --lab <dir>
+npm run evaluate:fit-rules -- --lab <dir>
+```
+
+These two try rules for a fit's constituents on years the fits didn't read, for [names and cuts in a fit](../fit-rules.md) with its [tables](../results/fit-rules.md), and for the [comparison of ways to choose constituents](../results/fit-comparison.md). The first reads the same local copy of the store as the residual spectra and fills a directory with each gauge's hourly final levels since 1990, the hourly columns of every line of the engine's catalog, and each gauge's normal equations by half year: about 16 GB, in about a quarter of an hour on four workers. The second reads only that directory. It fits every rule over windows cut from each gauge's record ([`src/fit/rules.ts`](../../src/fit/rules.ts), [`src/fit/cuts.ts`](../../src/fit/cuts.ts), [`src/fit/comparison.ts`](../../src/fit/comparison.ts)), keeps each gauge's results there, and writes the reports and their JSON to `docs/results/`. `--only names`, `cuts` or `compare` runs one experiment, `--fit` fits without writing a report, and `--report` writes from what the directory holds. A change to the basis, the gauges' files or an experiment's arms makes the kept results due.
+
 ## Fit calibration
 
 ```bash

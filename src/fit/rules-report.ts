@@ -154,14 +154,14 @@ export interface RulesReport {
 
 const BASELINE = "L2";
 const HALF_MM = 0.5;
-const mean = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
-const median = (xs: readonly number[]) => {
+export const mean = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+export const median = (xs: readonly number[]) => {
   const sorted = [...xs].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 };
 
-function statOf(values: readonly number[]): Stat | null {
+export function statOf(values: readonly number[]): Stat | null {
   if (!values.length) return null;
   return {
     gauges: values.length,
@@ -174,14 +174,14 @@ function statOf(values: readonly number[]): Stat | null {
   };
 }
 
-type Pick = (score: YearScore) => number;
-const RMS: Pick = (s) => 1000 * s.rms;
-const SEMIDIURNAL: Pick = (s) => 1000 * s.species[1]!;
-const HEIGHT: Pick = (s) => 1000 * s.height_rms_m;
-const TIME: Pick = (s) => s.time_rms_min;
+export type Pick = (score: YearScore) => number;
+export const RMS: Pick = (s) => 1000 * s.rms;
+export const SEMIDIURNAL: Pick = (s) => 1000 * s.species[1]!;
+export const HEIGHT: Pick = (s) => 1000 * s.height_rms_m;
+export const TIME: Pick = (s) => s.time_rms_min;
 
 /** Each gauge's mean paired difference of `pick` between two sets of scores, over windows and years; `gap` keeps one year. */
-function paired(
+export function paired(
   windows: readonly { a: readonly (YearScore | null)[]; b: readonly (YearScore | null)[] }[],
   pick: Pick,
   gap?: number,
@@ -198,7 +198,8 @@ function paired(
   return ds.length ? mean(ds) : null;
 }
 
-const present = (xs: readonly (number | null)[]) => xs.filter((x): x is number => x !== null);
+export const present = (xs: readonly (number | null)[]) =>
+  xs.filter((x): x is number => x !== null);
 
 function nameTables(names: readonly GaugeRules[], gains: ReadonlySet<string>): NameTable[] {
   const tables: NameTable[] = [];
@@ -523,17 +524,17 @@ export function measureRules(
 // ---------------------------------------------------------------------------
 // Markdown
 
-const f = (x: number | null | undefined, digits = 2) =>
+export const f = (x: number | null | undefined, digits = 2) =>
   x === null || x === undefined || !Number.isFinite(x) ? "" : x.toFixed(digits).replace(/^-/, "−");
-const signed = (x: number | null | undefined, digits = 2) =>
+export const signed = (x: number | null | undefined, digits = 2) =>
   x === null || x === undefined || !Number.isFinite(x) ? "" : (x > 0 ? "+" : "") + f(x, digits);
-const table = (head: string[], rows: string[][]) =>
+export const table = (head: string[], rows: string[][]) =>
   [
     `| ${head.join(" | ")} |`,
     `| ${head.map(() => "---").join(" | ")} |`,
     ...rows.map((r) => `| ${r.join(" | ")} |`),
   ].join("\n");
-const statCells = (s: Stat | null) =>
+export const statCells = (s: Stat | null) =>
   s
     ? [
         signed(s.mean),

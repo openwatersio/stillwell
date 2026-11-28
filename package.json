@@ -20,6 +20,8 @@
     "evaluate:bsh": "node scripts/evaluate-bsh.ts",
     "evaluate:rws": "node scripts/evaluate-rws.ts",
     "evaluate:residual-spectra": "node scripts/residual-spectra.ts",
+    "evaluate:selection-lab": "node scripts/selection-lab.ts",
+    "evaluate:fit-rules": "node scripts/fit-rules.ts",
     "calibrate:fits": "node scripts/calibrate-fits.ts",
     "clock-check": "node scripts/clock-check.ts",
     "pair-check": "node scripts/pair-check.ts",

@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CUTS, T_TIDE } from "../src/fit/cuts.ts";
+import { spansOf } from "../src/fit/comparison.ts";
+import { CUTS, T_TIDE, type GaugeCuts } from "../src/fit/cuts.ts";
 import { constantIn, fitList, type Basis, type LabLine, type Model } from "../src/fit/lab.ts";
 import { accumulate, coefficientsOf, columnsOf, emptyNormal } from "../src/fit/normal.ts";
-import { ARMS, inferred, L2_PARENTS, windowsOf } from "../src/fit/rules.ts";
+import { measureRules, renderRules } from "../src/fit/rules-report.ts";
+import {
+  ARMS,
+  inferred,
+  L2_PARENTS,
+  windowsOf,
+  type ArmResult,
+  type GaugeRules,
+  type YearScore,
+} from "../src/fit/rules.ts";
 
 function noise(seed: number): () => number {
   let s = seed;
@@ -153,4 +163,206 @@ test("the arms and cuts are named once each, and every compound swapped has L2 i
   assert.equal(new Set(CUTS.map((c) => c.name)).size, CUTS.length);
   assert.ok(Math.abs(T_TIDE - 7.683) < 0.001);
   for (const name of Object.keys(L2_PARENTS)) assert.match(name, /L/);
+});
+
+test("the report pairs each arm with the baseline on the same years and counts each gauge once", () => {
+  const score = (year: number, rms: number): YearScore => ({
+    year,
+    hours: 8000,
+    rms,
+    species: [0, rms / 2, 0, 0, 0, 0, 0, 0],
+    time_rms_min: 10,
+    height_rms_m: rms,
+    turns: 700,
+  });
+  const arm = (
+    name: string,
+    rms: (number | null)[],
+    constants: ArmResult["constants"] = {},
+  ): ArmResult => ({
+    arm: name,
+    base: "79",
+    kept: 60,
+    condition: 1.2,
+    window_rms: 0.05,
+    constants,
+    scores: rms.map((r, i) => (r === null ? null : score(2020 + i, r))),
+  });
+  const gauge = (id: string, baseline: number, better: number): GaugeRules => ({
+    id,
+    windows: [19, 5, 5, 5].map((years, i) => ({
+      years,
+      end: 2020 - 3 * i,
+      hours: 1000,
+      arms: [
+        arm("L2", [baseline, baseline, null, baseline, baseline], { L2: [0.02, 100 + i, 50] }),
+        // A year the baseline lacks is not counted for the arm either.
+        arm(
+          "2MN2",
+          [baseline - better, baseline - better, 0.5, baseline - better, baseline - better],
+          {
+            "2MN2": [0.02 + 0.001 * i, 100, 50],
+          },
+        ),
+      ],
+    })),
+    sidelines: [
+      {
+        group: "L2",
+        main: 0.1,
+        lines: [
+          {
+            line: "free L2 +2p",
+            observed: [-0.03, 0],
+            ratio: 9,
+            named: { L2: [-0.25, 0], "2MN2": [0, 0] },
+          },
+        ],
+      },
+    ],
+  });
+  const cuts: GaugeCuts[] = ["a/1", "b/2"].map((id) => ({
+    id,
+    windows: [
+      {
+        years: 19,
+        end: 2020,
+        hours: 1000,
+        cuts: ["2", "12"].map((cut) => ({
+          cut,
+          base: "79" as const,
+          kept: cut === "2" ? 70 : 60,
+          unseparated: 2,
+          dropped: cut === "2" ? 7 : 17,
+          condition: 1.1,
+          scores: [score(2020, cut === "2" ? 0.05 : 0.0501), null, null, null, null],
+        })),
+        decoys: {
+          "79": [
+            {
+              name: "decoy M2 +5h",
+              kind: "between" as const,
+              ratio: 3,
+              se: 0.0002,
+              survives: [true, false] as [boolean, boolean],
+            },
+            {
+              name: "decoy M2 −5h",
+              kind: "between" as const,
+              ratio: 1,
+              se: 0.0002,
+              survives: [false, false] as [boolean, boolean],
+            },
+          ],
+          "138": [],
+        },
+      },
+    ],
+  }));
+  const lines = [
+    {
+      name: "L2",
+      speed: 29.5284789,
+      kind: "catalog",
+      doodson: [2, 1, 0, -1, 0, 0],
+      compound: false,
+      members: [],
+      same: [],
+    },
+    {
+      name: "2MN2",
+      speed: 29.5284789,
+      kind: "catalog",
+      doodson: [2, 1, 0, -1, 0, 0],
+      compound: true,
+      members: [],
+      same: [],
+    },
+    {
+      name: "NKM2",
+      speed: 29.5377626,
+      kind: "catalog",
+      doodson: [2, 1, 0, 1, 0, 0],
+      compound: true,
+      members: [],
+      same: [],
+    },
+    {
+      name: "decoy M2 +5h",
+      speed: 29.19,
+      kind: "decoy",
+      doodson: [2, 0, 5, 0, 0, 0],
+      compound: false,
+      members: [],
+      same: [],
+    },
+  ] as LabLine[];
+  const basis = {
+    digest: "0123456789abcdef",
+    engine: "1.0.0",
+    node_corrections: "schureman",
+    first: 1990,
+    last: 2025,
+    lines,
+  } as Basis;
+  const info = ["a/1", "b/2"].map((id) => ({
+    id,
+    name: id,
+    source: "a",
+    final_year: 2024,
+    years: [1990, 2024] as [number, number],
+  }));
+  const report = measureRules(
+    basis,
+    info,
+    new Set(["a/1"]),
+    [gauge("a/1", 0.1, 0.004), gauge("b/2", 0.02, -0.0002)],
+    cuts,
+  );
+  const table = report.names.find((t) => t.years === 5 && t.base === "79")!;
+  const row = table.arms.find((a) => a.arm === "2MN2")!;
+  assert.equal(table.windows, 6);
+  assert.equal(row.gain!.gauges, 1);
+  assert.ok(Math.abs(row.gain!.mean + 4) < 1e-9);
+  assert.equal(row.gain!.better, 1);
+  assert.ok(Math.abs(row.rest!.mean - 0.2) < 1e-9);
+  assert.equal(row.rest!.worse, 0);
+  assert.equal(row.by_gap[2], null);
+  assert.ok(Math.abs(row.semidiurnal! + 0.95) < 1e-9);
+  assert.equal(report.sidelines[0]!.nearest, "2MN2");
+  assert.deepEqual(report.same_frequency, [{ speed: 29.5284789, names: ["L2*", "2MN2"] }]);
+  assert.deepEqual(report.perigee_pairs, [
+    { speed: 29.5284789, lower: ["L2*", "2MN2"], upper: ["NKM2"] },
+  ]);
+  const cut = report.cuts[0]!;
+  assert.ok(Math.abs(cut.cuts.find((c) => c.cut === "12")!.all!.mean - 0.1) < 1e-9);
+  assert.deepEqual(cut.decoys[0]!.over, [0.5, 0, 0, 0]);
+  assert.deepEqual(cut.decoys[0]!.survive, [0.5, 0]);
+  // A line's steadiness needs three windows; the amplitude here grows a millimeter a window.
+  const steady = report.steadiness.find((s) => s.years === 5 && s.line === "2MN2")!;
+  assert.equal(steady.gauges, 2);
+  assert.ok(steady.amplitude_cv > 0.03 && steady.amplitude_cv < 0.05);
+  const text = renderRules(report);
+  assert.match(text, /\| 2MN2 \| −4\.00 \| −4\.00 \|/);
+  assert.match(text, /## Catalog lines two turns of the perigee apart/);
+  assert.ok(!/NaN|undefined/.test(text));
+});
+
+test("windows of half a year to 19 years end five years before the last year", () => {
+  const spans = spansOf(1990, 2025);
+  assert.ok(spans.every((s) => s.from >= 0 && s.scored + 4 <= 2025));
+  assert.deepEqual(
+    spans
+      .filter((s) => s.to - s.from === 38)
+      .map((s) => [1990 + s.from / 2, 1990 + s.to / 2, s.scored]),
+    [
+      [2002, 2021, 2021],
+      [1997, 2016, 2016],
+      [1992, 2011, 2011],
+    ],
+  );
+  // A half-year window that ends in July is scored from the next January.
+  const half = spans.filter((s) => s.to - s.from === 1);
+  assert.ok(half.some((s) => s.to % 2 === 1 && s.scored === 1990 + (s.to + 1) / 2));
+  assert.ok(half.some((s) => s.to % 2 === 0 && s.scored === 1990 + s.to / 2));
 });

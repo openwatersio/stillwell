@@ -8,7 +8,7 @@
  * It reads the lab directory and writes docs/results/fit-rules.json and
  * docs/results/fit-rules.md. It reads no store and changes no fit.
  *
- * Usage: node scripts/fit-rules.ts --lab dir [--concurrency n] [--fit | --report] [--only names|cuts]
+ * Usage: node scripts/fit-rules.ts --lab dir [--concurrency n] [--fit | --report] [--only names|cuts|compare]
  *
  * Each gauge's results are kept in the lab directory under the basis and the
  * code version they were made with, so a run that stopped can go on.
@@ -17,6 +17,14 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
+import { measureComparison, renderComparison } from "../src/fit/comparison-report.ts";
+import {
+  ARM_NAMES,
+  compareGauge,
+  COMPARISON_VERSION,
+  SPANS,
+  type GaugeComparison,
+} from "../src/fit/comparison.ts";
 import { CUTS, cutsOf, CUTS_VERSION, type GaugeCuts } from "../src/fit/cuts.ts";
 import { Lab } from "../src/fit/lab.ts";
 import { measureRules, renderRules } from "../src/fit/rules-report.ts";
@@ -25,6 +33,8 @@ import { pool } from "../src/store/recent.ts";
 
 const JSON_PATH = "docs/results/fit-rules.json";
 const REPORT_PATH = "docs/results/fit-rules.md";
+const COMPARISON_JSON = "docs/results/fit-comparison.json";
+const COMPARISON_PATH = "docs/results/fit-comparison.md";
 const SPECTRA_PATH = "docs/results/residual-spectra.json";
 
 interface LabGauge {
@@ -37,7 +47,7 @@ interface LabGauge {
   key: string;
 }
 
-type Kind = "names" | "cuts";
+type Kind = "names" | "cuts" | "compare";
 interface Job {
   kind: Kind;
   gauge: LabGauge;
@@ -60,7 +70,9 @@ function work(): void {
       const result =
         job.kind === "names"
           ? gaugeRules(lab, id, years[0], final_year)
-          : cutsOf(lab, id, years[0], final_year);
+          : job.kind === "cuts"
+            ? cutsOf(lab, id, years[0], final_year)
+            : compareGauge(lab, id, years[0], final_year);
       lab.release(id);
       await put(job.path, JSON.stringify({ key: job.key, result }));
       reply = { done: true };
@@ -87,10 +99,10 @@ async function main(): Promise<void> {
     throw new Error(`--concurrency takes 1 to 4, not ${values.concurrency}`);
   const lab = new Lab(values.lab);
   const gauges = JSON.parse(await readFile(`${values.lab}/gauges.json`, "utf8")) as LabGauge[];
-  const kinds: Kind[] = values.only ? [values.only as Kind] : ["names", "cuts"];
+  const kinds: Kind[] = values.only ? [values.only as Kind] : ["names", "cuts", "compare"];
   const out = `${values.lab}/rules-${lab.basis.digest.slice(0, 12)}`;
   await mkdir(out, { recursive: true });
-  const versions = { names: RULES_VERSION, cuts: CUTS_VERSION };
+  const versions = { names: RULES_VERSION, cuts: CUTS_VERSION, compare: COMPARISON_VERSION };
   const keyOf = (kind: Kind, gauge: LabGauge) =>
     createHash("sha256")
       .update(
@@ -99,7 +111,11 @@ async function main(): Promise<void> {
           versions[kind],
           lab.basis.digest,
           gauge.key,
-          kind === "names" ? ARMS.map((a) => a.name) : CUTS.map((c) => c.name),
+          kind === "names"
+            ? ARMS.map((a) => a.name)
+            : kind === "cuts"
+              ? CUTS.map((c) => c.name)
+              : [ARM_NAMES, SPANS],
           LENGTHS,
         ]),
       )
@@ -166,16 +182,6 @@ async function main(): Promise<void> {
     if (values.fit) process.exit(0);
   }
 
-  const names: GaugeRules[] = [];
-  const cuts: GaugeCuts[] = [];
-  for (const gauge of gauges) {
-    const n = await kept<GaugeRules>("names", gauge);
-    const c = await kept<GaugeCuts>("cuts", gauge);
-    if (!n || !c)
-      throw new Error(`${gauge.id} has no results for this basis and code; run without --report`);
-    names.push(n);
-    cuts.push(c);
-  }
   // The gauges the 59 compounds improve by the residual spectra's bar, over 19 years.
   const spectra = JSON.parse(await readFile(SPECTRA_PATH, "utf8")) as {
     gain_bar: number;
@@ -186,13 +192,38 @@ async function main(): Promise<void> {
       .filter((g) => (g.windows.find((w) => w.years === 19)?.gain ?? 0) >= spectra.gain_bar)
       .map((g) => g.id),
   );
-  const report = measureRules(lab.basis, gauges, gains, names, cuts);
   const rounded = (_: string, value: unknown) =>
     typeof value === "number" && !Number.isInteger(value) ? Number(value.toPrecision(5)) : value;
+  const missing = (gauge: LabGauge) =>
+    new Error(`${gauge.id} has no results for this basis and code; run without --report`);
   await mkdir("docs/results", { recursive: true });
-  await put(JSON_PATH, JSON.stringify(report, rounded, 1) + "\n");
-  await put(REPORT_PATH, renderRules(report));
-  console.error(`wrote ${JSON_PATH} and ${REPORT_PATH}`);
+  if (kinds.includes("names") || kinds.includes("cuts")) {
+    const names: GaugeRules[] = [];
+    const cuts: GaugeCuts[] = [];
+    for (const gauge of gauges) {
+      const n = await kept<GaugeRules>("names", gauge);
+      const c = await kept<GaugeCuts>("cuts", gauge);
+      if (!n || !c) throw missing(gauge);
+      names.push(n);
+      cuts.push(c);
+    }
+    const report = measureRules(lab.basis, gauges, gains, names, cuts);
+    await put(JSON_PATH, JSON.stringify(report, rounded, 1) + "\n");
+    await put(REPORT_PATH, renderRules(report));
+    console.error(`wrote ${JSON_PATH} and ${REPORT_PATH}`);
+  }
+  if (kinds.includes("compare")) {
+    const results: GaugeComparison[] = [];
+    for (const gauge of gauges) {
+      const r = await kept<GaugeComparison>("compare", gauge);
+      if (!r) throw missing(gauge);
+      results.push(r);
+    }
+    const report = measureComparison(lab.basis, gauges, gains, results);
+    await put(COMPARISON_JSON, JSON.stringify(report, rounded, 1) + "\n");
+    await put(COMPARISON_PATH, renderComparison(report));
+    console.error(`wrote ${COMPARISON_JSON} and ${COMPARISON_PATH}`);
+  }
   process.exit(0);
 }
 
