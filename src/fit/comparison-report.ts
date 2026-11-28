@@ -11,6 +11,7 @@ import {
   TRIGGER,
   type ArmOutcome,
   type GaugeComparison,
+  type RobustResult,
   type SpanResult,
 } from "./comparison.ts";
 import { T_TIDE } from "./cuts.ts";
@@ -86,6 +87,21 @@ export interface ComparisonReport {
   gauges: (GaugeInfo & { gains: boolean })[];
   tables: CompareTable[];
   by_gauge: CompareGauge[];
+  /** The engine's fit with robust weights against the plain fit of the same lines, over the latest 19-year window. */
+  robust: RobustRow[];
+}
+
+export interface RobustRow {
+  id: string;
+  name: string;
+  gains: boolean;
+  arm: string;
+  kept: number;
+  /** The plain fit's RMS on the years after the window, mm, and the robust fit's less it. */
+  plain: number;
+  difference: number | null;
+  /** The largest difference of a constant between the two, mm. */
+  largest: number;
 }
 
 const BARS = [2, T_TIDE, 12];
@@ -95,6 +111,7 @@ export function measureComparison(
   gauges: readonly GaugeInfo[],
   gains: ReadonlySet<string>,
   results: readonly GaugeComparison[],
+  robust: readonly RobustResult[] = [],
 ): ComparisonReport {
   const info = new Map(gauges.map((g) => [g.id, g]));
   const tables: CompareTable[] = [];
@@ -246,6 +263,18 @@ export function measureComparison(
     })),
     tables,
     by_gauge,
+    robust: robust.flatMap((r) =>
+      r.arms.map((a) => ({
+        id: r.id,
+        name: info.get(r.id)?.name ?? r.id,
+        gains: gains.has(r.id),
+        arm: a.arm,
+        kept: a.kept,
+        plain: mean(present(a.plain.map((x) => (x ? RMS(x) : null)))),
+        difference: paired([{ a: a.robust, b: a.plain }], RMS),
+        largest: 1000 * a.largest,
+      })),
+    ),
   };
 }
 
@@ -358,5 +387,33 @@ export function renderComparison(report: ComparisonReport): string {
     ),
     "",
   );
+  if (report.robust.length)
+    out.push(
+      "## Robust weights",
+      "",
+      "The lines two arms keep over a gauge's latest 19-year window, fitted again by the engine with robust weights, as the store's fit does after choosing its lines. The plain fit's RMS on the five years after, the robust fit's less it, and the largest difference of any constant between the two. Millimeters.",
+      "",
+      table(
+        [
+          "Gauge",
+          "Gains",
+          "Arm",
+          "Kept",
+          "Plain",
+          "Robust less plain",
+          "Largest constant difference",
+        ],
+        report.robust.map((r) => [
+          `${r.name} (\`${r.id}\`)`,
+          r.gains ? "yes" : "",
+          r.arm,
+          `${r.kept}`,
+          f(r.plain, 1),
+          signed(r.difference),
+          f(r.largest, 1),
+        ]),
+      ),
+      "",
+    );
   return out.join("\n");
 }

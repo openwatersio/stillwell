@@ -1,0 +1,4582 @@
+{
+ "engine": "@slackwater/engine@1.0.0-beta.16",
+ "node_corrections": "schureman",
+ "basis": "43428ba283e7",
+ "gauges": [
+  {
+   "id": "coops/1612340",
+   "name": "Honolulu",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/1820000",
+   "name": "Kwajalein, Marshall Islands",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/1770000",
+   "name": "Pago Pago, American Samoa",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/8410140",
+   "name": "Eastport",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": true
+  },
+  {
+   "id": "coops/8443970",
+   "name": "Boston",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": true
+  },
+  {
+   "id": "coops/8518750",
+   "name": "The Battery",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/8545240",
+   "name": "Philadelphia",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": true
+  },
+  {
+   "id": "coops/8574680",
+   "name": "Baltimore",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/8638610",
+   "name": "Sewells Point",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/8665530",
+   "name": "Charleston",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/8724580",
+   "name": "Key West",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/8729840",
+   "name": "Pensacola",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/8761724",
+   "name": "Grand Isle",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/8771450",
+   "name": "Galveston Pier 21",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/9410170",
+   "name": "San Diego",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/9435380",
+   "name": "South Beach",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/9449880",
+   "name": "Friday Harbor",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/9455920",
+   "name": "Anchorage",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": true
+  },
+  {
+   "id": "coops/9462620",
+   "name": "Unalaska",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "coops/9751639",
+   "name": "Charlotte Amalie",
+   "source": "coops",
+   "final_year": 2025,
+   "years": [
+    1990,
+    2025
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/AES",
+   "name": "Ålesund",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/ANX",
+   "name": "Andenes",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1991,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/BGO",
+   "name": "Bergen",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/BOO",
+   "name": "Bodø",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/HAR",
+   "name": "Harstad",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/HEI",
+   "name": "Heimsjøen",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/HFT",
+   "name": "Hammerfest",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/HRO",
+   "name": "Helgeroa",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/HVG",
+   "name": "Honningsvåg",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/KAB",
+   "name": "Kabelvåg",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/KSU",
+   "name": "Kristiansund",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/MAY",
+   "name": "Måløy",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/MSU",
+   "name": "Mausund",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    2010,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/NVK",
+   "name": "Narvik",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "kartverket/NYA",
+   "name": "Ny-Ålesund",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1992,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/OSC",
+   "name": "Oscarsborg",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/OSL",
+   "name": "Oslo",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    2006,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/RVK",
+   "name": "Rørvik",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/SVG",
+   "name": "Stavanger",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "kartverket/TOS",
+   "name": "Tromsø",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/TRD",
+   "name": "Trondheim",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/TRG",
+   "name": "Tregde",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/VAW",
+   "name": "Vardø",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "kartverket/VIK",
+   "name": "Viker",
+   "source": "kartverket",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": false
+  },
+  {
+   "id": "rws/vlissingen",
+   "name": "Vlissingen",
+   "source": "rws",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "rws/rilland.bath",
+   "name": "Rilland, Bath",
+   "source": "rws",
+   "final_year": 2024,
+   "years": [
+    2005,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "rws/hoekvanholland",
+   "name": "Hoek van Holland",
+   "source": "rws",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "rws/ijmuiden.buitenhaven",
+   "name": "IJmuiden, buitenhaven",
+   "source": "rws",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "rws/denhelder.marsdiep",
+   "name": "Den Helder, Marsdiep",
+   "source": "rws",
+   "final_year": 2024,
+   "years": [
+    1992,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "rws/harlingen.waddenzee",
+   "name": "Harlingen, Waddenzee",
+   "source": "rws",
+   "final_year": 2024,
+   "years": [
+    1990,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "rws/delfzijl",
+   "name": "Delfzijl",
+   "source": "rws",
+   "final_year": 2024,
+   "years": [
+    2005,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "pegelonline/9340020",
+   "name": "BORKUM FISCHERBALJE",
+   "source": "pegelonline",
+   "final_year": 2024,
+   "years": [
+    2000,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "pegelonline/9510070",
+   "name": "HELGOLAND BINNENHAFEN",
+   "source": "pegelonline",
+   "final_year": 2024,
+   "years": [
+    2000,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "pegelonline/5990020",
+   "name": "CUXHAVEN STEUBENHÖFT",
+   "source": "pegelonline",
+   "final_year": 2024,
+   "years": [
+    2000,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "pegelonline/9530020",
+   "name": "HUSUM",
+   "source": "pegelonline",
+   "final_year": 2024,
+   "years": [
+    2000,
+    2024
+   ],
+   "gains": true
+  },
+  {
+   "id": "pegelonline/5952050",
+   "name": "HAMBURG ST. PAULI",
+   "source": "pegelonline",
+   "final_year": 2024,
+   "years": [
+    1999,
+    2024
+   ],
+   "gains": true
+  }
+ ],
+ "tables": [
+  {
+   "years": 0.5,
+   "windows": 1043,
+   "arms": [
+    {
+     "arm": "79, 0.9 of the separation",
+     "windows": 1043,
+     "kept": 42,
+     "gain": {
+      "gauges": 18,
+      "mean": -9.7669,
+      "median": -6.8843,
+      "min": -49.171,
+      "max": -1.0075,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -9.8055,
+      "median": -7.9246,
+      "min": -56.697,
+      "max": 0.35904,
+      "better": 32,
+      "worse": 0
+     },
+     "semidiurnal": -8.5033,
+     "higher": -0.57587,
+     "height": -3.6117,
+     "time": -1.6173,
+     "by_gap": [
+      -9.722,
+      -9.2623,
+      -9.8563,
+      -9.8254,
+      -10.147
+     ],
+     "shared": 0.47744,
+     "rms_sd": 4.0381,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "79 named",
+     "windows": 1043,
+     "kept": 36,
+     "gain": {
+      "gauges": 18,
+      "mean": -4.6929,
+      "median": -4.0805,
+      "min": -9.3392,
+      "max": -0.075912,
+      "better": 17,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -1.2359,
+      "median": -1.1623,
+      "min": -3.4168,
+      "max": -0.046651,
+      "better": 26,
+      "worse": 0
+     },
+     "semidiurnal": -3.4035,
+     "higher": -0.009866,
+     "height": -0.13907,
+     "time": -0.46113,
+     "by_gap": [
+      -4.5437,
+      -6.3954,
+      -5.3109,
+      -3.4501,
+      -3.7377
+     ],
+     "shared": 0.36842,
+     "rms_sd": 11.24,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "138",
+     "windows": 1043,
+     "kept": 66,
+     "gain": {
+      "gauges": 18,
+      "mean": -4.1323,
+      "median": -1.9178,
+      "min": -17.826,
+      "max": 1.6753,
+      "better": 13,
+      "worse": 2
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": 0.2821,
+      "median": 0.18239,
+      "min": -0.032664,
+      "max": 1.2036,
+      "better": 0,
+      "worse": 6
+     },
+     "semidiurnal": 0.21529,
+     "higher": -2.8467,
+     "height": -0.87806,
+     "time": -0.092203,
+     "by_gap": [
+      -4.3629,
+      -3.722,
+      -3.7044,
+      -4.5641,
+      -4.3191
+     ],
+     "shared": 0.29185,
+     "rms_sd": 11.364,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "138 named",
+     "windows": 1043,
+     "kept": 67,
+     "gain": {
+      "gauges": 18,
+      "mean": -9.3789,
+      "median": -7.919,
+      "min": -28.006,
+      "max": -0.95677,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.9753,
+      "median": -1.1528,
+      "min": -2.9425,
+      "max": 0.99308,
+      "better": 23,
+      "worse": 2
+     },
+     "semidiurnal": -3.3218,
+     "higher": -3.0337,
+     "height": -1.0953,
+     "time": -0.57865,
+     "by_gap": [
+      -9.3701,
+      -10.996,
+      -9.6922,
+      -8.3077,
+      -8.5064
+     ],
+     "shared": 0.2817,
+     "rms_sd": 11.166,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, no cut",
+     "windows": 1043,
+     "kept": 207,
+     "gain": {
+      "gauges": 18,
+      "mean": -6.857,
+      "median": -5.2072,
+      "min": -20.097,
+      "max": -0.43337,
+      "better": 17,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": 1.1562,
+      "median": 0.73386,
+      "min": -1.6131,
+      "max": 14.319,
+      "better": 14,
+      "worse": 20
+     },
+     "semidiurnal": -2.5558,
+     "higher": -2.1409,
+     "height": 8.329,
+     "time": 0.04656,
+     "by_gap": [
+      -8.2313,
+      -6.3594,
+      -4.6719,
+      -6.8839,
+      -8.1334
+     ],
+     "shared": 0.56808,
+     "rms_sd": 11.329,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 2",
+     "windows": 1043,
+     "kept": 97,
+     "gain": {
+      "gauges": 18,
+      "mean": -7.2554,
+      "median": -5.7833,
+      "min": -20.326,
+      "max": -0.68538,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": 0.91902,
+      "median": 0.38381,
+      "min": -1.7698,
+      "max": 14.288,
+      "better": 16,
+      "worse": 18
+     },
+     "semidiurnal": -2.8328,
+     "higher": -2.1988,
+     "height": 4.3189,
+     "time": -0.073717,
+     "by_gap": [
+      -8.5708,
+      -6.7262,
+      -5.0987,
+      -7.2849,
+      -8.5902
+     ],
+     "shared": 0.14657,
+     "rms_sd": 11.344,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 7.7",
+     "windows": 1043,
+     "kept": 55,
+     "gain": {
+      "gauges": 18,
+      "mean": -7.7473,
+      "median": -6.2526,
+      "min": -19.76,
+      "max": -0.90115,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": 0.58888,
+      "median": -0.30408,
+      "min": -1.9307,
+      "max": 14.323,
+      "better": 17,
+      "worse": 12
+     },
+     "semidiurnal": -3.2063,
+     "higher": -2.2171,
+     "height": -0.12764,
+     "time": -0.26322,
+     "by_gap": [
+      -8.8195,
+      -7.1247,
+      -5.7575,
+      -7.8314,
+      -9.1949
+     ],
+     "shared": 0.13606,
+     "rms_sd": 11.443,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 12",
+     "windows": 1043,
+     "kept": 44,
+     "gain": {
+      "gauges": 18,
+      "mean": -7.7149,
+      "median": -6.1229,
+      "min": -19.878,
+      "max": -0.96873,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": 0.56641,
+      "median": -0.34184,
+      "min": -1.9433,
+      "max": 14.362,
+      "better": 17,
+      "worse": 12
+     },
+     "semidiurnal": -3.2442,
+     "higher": -2.1186,
+     "height": -1.202,
+     "time": -0.27102,
+     "by_gap": [
+      -8.6334,
+      -7.1854,
+      -5.9387,
+      -7.7762,
+      -9.0335
+     ],
+     "shared": 0.16523,
+     "rms_sd": 11.373,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "windows": 1043,
+     "kept": 75,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.323,
+      "median": -12.659,
+      "min": -76.916,
+      "max": -2.096,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -10.61,
+      "median": -8.8059,
+      "min": -58.102,
+      "max": 1.4395,
+      "better": 32,
+      "worse": 2
+     },
+     "semidiurnal": -11.588,
+     "higher": -1.9923,
+     "height": -0.77774,
+     "time": -1.7176,
+     "by_gap": [
+      -18.003,
+      -13.611,
+      -14.814,
+      -20.137,
+      -20.068
+     ],
+     "shared": 0.17414,
+     "rms_sd": 4.1137,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    }
+   ],
+   "trigger": null,
+   "decoys": {
+    "fitted": 16168,
+    "over": [
+     0.52177,
+     0.15976,
+     0.095312
+    ],
+    "steady": null
+   }
+  },
+  {
+   "years": 1,
+   "windows": 791,
+   "arms": [
+    {
+     "arm": "79, 0.9 of the separation",
+     "windows": 791,
+     "kept": 62,
+     "gain": {
+      "gauges": 18,
+      "mean": -2.407,
+      "median": -2.4208,
+      "min": -5.1463,
+      "max": -0.19325,
+      "better": 17,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -1.1904,
+      "median": -1.1373,
+      "min": -3.9199,
+      "max": 0.13594,
+      "better": 29,
+      "worse": 0
+     },
+     "semidiurnal": -3.5911,
+     "higher": -0.037071,
+     "height": 1.7412,
+     "time": -0.34334,
+     "by_gap": [
+      -2.7392,
+      -1.9829,
+      -2.6041,
+      -2.1241,
+      -2.5911
+     ],
+     "shared": 0.56156,
+     "rms_sd": 4.0283,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "79 named",
+     "windows": 791,
+     "kept": 55,
+     "gain": {
+      "gauges": 18,
+      "mean": -5.4915,
+      "median": -4.7747,
+      "min": -14.237,
+      "max": 0.17336,
+      "better": 15,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.048379,
+      "median": 0.050299,
+      "min": -1.5559,
+      "max": 1.3731,
+      "better": 3,
+      "worse": 1
+     },
+     "semidiurnal": -3.1841,
+     "higher": -0.0083826,
+     "height": -1.3317,
+     "time": -0.15631,
+     "by_gap": [
+      -5.076,
+      -10.374,
+      -7.6246,
+      -1.6512,
+      -2.7502
+     ],
+     "shared": 0.5625,
+     "rms_sd": 3.9557,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "138",
+     "windows": 791,
+     "kept": 104,
+     "gain": {
+      "gauges": 18,
+      "mean": -9.6234,
+      "median": -7.6517,
+      "min": -40.802,
+      "max": -0.46569,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.027722,
+      "median": 0.000023877,
+      "min": -0.72707,
+      "max": 0.75168,
+      "better": 1,
+      "worse": 2
+     },
+     "semidiurnal": -0.92103,
+     "higher": -6.1978,
+     "height": -1.9419,
+     "time": -0.59814,
+     "by_gap": [
+      -10.189,
+      -7.8363,
+      -8.6353,
+      -11.117,
+      -10.308
+     ],
+     "shared": 0.52842,
+     "rms_sd": 3.9873,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "138 named",
+     "windows": 791,
+     "kept": 104,
+     "gain": {
+      "gauges": 18,
+      "mean": -15.98,
+      "median": -13.12,
+      "min": -56.459,
+      "max": -0.74757,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.087237,
+      "median": -0.058269,
+      "min": -2.0506,
+      "max": 1.4383,
+      "better": 5,
+      "worse": 4
+     },
+     "semidiurnal": -4.459,
+     "higher": -6.3496,
+     "height": -3.3304,
+     "time": -0.79586,
+     "by_gap": [
+      -16.193,
+      -19.646,
+      -17.465,
+      -13.022,
+      -13.566
+     ],
+     "shared": 0.51726,
+     "rms_sd": 3.9676,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, no cut",
+     "windows": 791,
+     "kept": 237,
+     "gain": {
+      "gauges": 18,
+      "mean": -16.791,
+      "median": -13.558,
+      "min": -63.562,
+      "max": -0.57241,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": 0.099146,
+      "median": 0.079527,
+      "min": -2.2074,
+      "max": 1.5814,
+      "better": 2,
+      "worse": 5
+     },
+     "semidiurnal": -4.2661,
+     "higher": -6.9581,
+     "height": 1.5786,
+     "time": -0.68727,
+     "by_gap": [
+      -17.25,
+      -20.02,
+      -18.006,
+      -14.109,
+      -14.56
+     ],
+     "shared": 1,
+     "rms_sd": 3.9589,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 2",
+     "windows": 791,
+     "kept": 176,
+     "gain": {
+      "gauges": 18,
+      "mean": -16.872,
+      "median": -13.662,
+      "min": -63.559,
+      "max": -0.62296,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": 0.019209,
+      "median": 0.026428,
+      "min": -2.2328,
+      "max": 1.52,
+      "better": 3,
+      "worse": 5
+     },
+     "semidiurnal": -4.3176,
+     "higher": -6.9786,
+     "height": 0.084453,
+     "time": -0.73769,
+     "by_gap": [
+      -17.342,
+      -20.088,
+      -18.088,
+      -14.183,
+      -14.653
+     ],
+     "shared": 0.30438,
+     "rms_sd": 3.9614,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 7.7",
+     "windows": 791,
+     "kept": 108,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.213,
+      "median": -14.177,
+      "min": -63.279,
+      "max": -0.7607,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.15193,
+      "median": -0.1054,
+      "min": -2.1613,
+      "max": 1.4825,
+      "better": 7,
+      "worse": 3
+     },
+     "semidiurnal": -4.4919,
+     "higher": -7.0151,
+     "height": -3.594,
+     "time": -0.88005,
+     "by_gap": [
+      -17.648,
+      -20.404,
+      -18.431,
+      -14.521,
+      -15.051
+     ],
+     "shared": 0.25158,
+     "rms_sd": 3.9197,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 12",
+     "windows": 791,
+     "kept": 88,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.276,
+      "median": -14.322,
+      "min": -63.002,
+      "max": -0.73583,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.18405,
+      "median": -0.13302,
+      "min": -2.0648,
+      "max": 1.4894,
+      "better": 9,
+      "worse": 3
+     },
+     "semidiurnal": -4.5007,
+     "higher": -6.9695,
+     "height": -4.9738,
+     "time": -0.90751,
+     "by_gap": [
+      -17.614,
+      -20.461,
+      -18.545,
+      -14.588,
+      -15.166
+     ],
+     "shared": 0.25304,
+     "rms_sd": 3.9465,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "windows": 791,
+     "kept": 122,
+     "gain": {
+      "gauges": 18,
+      "mean": -20.114,
+      "median": -15.602,
+      "min": -68.606,
+      "max": -1.6793,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -1.3554,
+      "median": -1.3827,
+      "min": -5.4328,
+      "max": 1.0588,
+      "better": 30,
+      "worse": 3
+     },
+     "semidiurnal": -8.0895,
+     "higher": -7.2581,
+     "height": -1.9887,
+     "time": -1.2605,
+     "by_gap": [
+      -20.982,
+      -22.831,
+      -21.591,
+      -16.993,
+      -18.177
+     ],
+     "shared": 0.24838,
+     "rms_sd": 3.8959,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    }
+   ],
+   "trigger": null,
+   "decoys": {
+    "fitted": 25297,
+    "over": [
+     0.60015,
+     0.1733,
+     0.076056
+    ],
+    "steady": null
+   }
+  },
+  {
+   "years": 2,
+   "windows": 764,
+   "arms": [
+    {
+     "arm": "79, 0.9 of the separation",
+     "windows": 764,
+     "kept": 60,
+     "gain": {
+      "gauges": 18,
+      "mean": 0,
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "better": 0,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": 0,
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "better": 0,
+      "worse": 0
+     },
+     "semidiurnal": 0,
+     "higher": 0,
+     "height": 0,
+     "time": 0,
+     "by_gap": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "shared": 0.60137,
+     "rms_sd": 4.0735,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "79 named",
+     "windows": 764,
+     "kept": 60,
+     "gain": {
+      "gauges": 18,
+      "mean": -4.4451,
+      "median": -3.9373,
+      "min": -10.378,
+      "max": 0.12343,
+      "better": 15,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.041567,
+      "median": 0.02392,
+      "min": -1.6445,
+      "max": 1.2554,
+      "better": 2,
+      "worse": 1
+     },
+     "semidiurnal": -2.7126,
+     "higher": -0.0067093,
+     "height": -1.1051,
+     "time": -0.12294,
+     "by_gap": [
+      -6.1497,
+      -7.4275,
+      -3.4825,
+      -1.0382,
+      -4.1061
+     ],
+     "shared": 0.6,
+     "rms_sd": 4.0228,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "138",
+     "windows": 764,
+     "kept": 108,
+     "gain": {
+      "gauges": 18,
+      "mean": -10.427,
+      "median": -8.5281,
+      "min": -43.829,
+      "max": -0.88057,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.172,
+      "median": -0.1172,
+      "min": -0.86217,
+      "max": 0.22847,
+      "better": 3,
+      "worse": 0
+     },
+     "semidiurnal": -1.013,
+     "higher": -6.4285,
+     "height": -1.9893,
+     "time": -0.72805,
+     "by_gap": [
+      -9.914,
+      -9.4274,
+      -10.981,
+      -11.774,
+      -10.035
+     ],
+     "shared": 0.56197,
+     "rms_sd": 4.0958,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "138 named",
+     "windows": 764,
+     "kept": 108,
+     "gain": {
+      "gauges": 18,
+      "mean": -15.663,
+      "median": -13.068,
+      "min": -57.511,
+      "max": -0.98477,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.22008,
+      "median": -0.12112,
+      "min": -2.151,
+      "max": 1.2656,
+      "better": 10,
+      "worse": 2
+     },
+     "semidiurnal": -4.0741,
+     "higher": -6.5241,
+     "height": -3.1199,
+     "time": -0.87041,
+     "by_gap": [
+      -17.241,
+      -18.013,
+      -15.08,
+      -12.986,
+      -14.967
+     ],
+     "shared": 0.55983,
+     "rms_sd": 4.0537,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, no cut",
+     "windows": 764,
+     "kept": 272,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.137,
+      "median": -14.063,
+      "min": -66.452,
+      "max": -0.94336,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.15938,
+      "median": -0.10865,
+      "min": -2.4559,
+      "max": 1.3481,
+      "better": 7,
+      "worse": 2
+     },
+     "semidiurnal": -4.0377,
+     "higher": -7.6479,
+     "height": -0.051957,
+     "time": -0.88919,
+     "by_gap": [
+      -18.762,
+      -19.099,
+      -16.713,
+      -14.692,
+      -16.395
+     ],
+     "shared": 1,
+     "rms_sd": 4.0594,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 2",
+     "windows": 764,
+     "kept": 185,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.219,
+      "median": -14.181,
+      "min": -66.427,
+      "max": -0.99956,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.22582,
+      "median": -0.16541,
+      "min": -2.4748,
+      "max": 1.3027,
+      "better": 9,
+      "worse": 2
+     },
+     "semidiurnal": -4.0824,
+     "higher": -7.6544,
+     "height": -1.6582,
+     "time": -0.93554,
+     "by_gap": [
+      -18.825,
+      -19.148,
+      -16.794,
+      -14.795,
+      -16.513
+     ],
+     "shared": 0.32892,
+     "rms_sd": 4.0478,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 7.7",
+     "windows": 764,
+     "kept": 112,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.286,
+      "median": -14.312,
+      "min": -66.091,
+      "max": -1.0334,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.25737,
+      "median": -0.12862,
+      "min": -2.3084,
+      "max": 1.3082,
+      "better": 11,
+      "worse": 2
+     },
+     "semidiurnal": -4.1358,
+     "higher": -7.5885,
+     "height": -3.4691,
+     "time": -0.99259,
+     "by_gap": [
+      -18.873,
+      -19.194,
+      -16.776,
+      -14.859,
+      -16.705
+     ],
+     "shared": 0.30731,
+     "rms_sd": 4.0275,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 12",
+     "windows": 764,
+     "kept": 92,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.204,
+      "median": -14.349,
+      "min": -65.677,
+      "max": -0.96068,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.21292,
+      "median": -0.096073,
+      "min": -2.1415,
+      "max": 1.3445,
+      "better": 10,
+      "worse": 2
+     },
+     "semidiurnal": -4.1,
+     "higher": -7.4725,
+     "height": -3.9714,
+     "time": -0.98378,
+     "by_gap": [
+      -18.775,
+      -19.211,
+      -16.656,
+      -14.729,
+      -16.63
+     ],
+     "shared": 0.3303,
+     "rms_sd": 4.0018,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "windows": 764,
+     "kept": 112,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.286,
+      "median": -14.312,
+      "min": -66.091,
+      "max": -1.0334,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.25737,
+      "median": -0.12862,
+      "min": -2.3084,
+      "max": 1.3082,
+      "better": 11,
+      "worse": 2
+     },
+     "semidiurnal": -4.1358,
+     "higher": -7.5885,
+     "height": -3.4691,
+     "time": -0.99259,
+     "by_gap": [
+      -18.873,
+      -19.194,
+      -16.776,
+      -14.859,
+      -16.705
+     ],
+     "shared": 0.30731,
+     "rms_sd": 4.0275,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    },
+    {
+     "arm": "triggered",
+     "windows": 764,
+     "kept": 64,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.248,
+      "median": -14.312,
+      "min": -66.091,
+      "max": -1.0334,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.067341,
+      "median": -0.0075935,
+      "min": -1.6445,
+      "max": 1.2554,
+      "better": 3,
+      "worse": 1
+     },
+     "semidiurnal": -4.1633,
+     "higher": -7.0544,
+     "height": -3.5431,
+     "time": -0.88974,
+     "by_gap": [
+      -18.835,
+      -19.145,
+      -16.772,
+      -14.806,
+      -16.661
+     ],
+     "shared": 0.51949,
+     "rms_sd": 4.0228,
+     "left": {
+      "gain": null,
+      "rest": null
+     }
+    }
+   ],
+   "trigger": {
+    "gain": [
+     222,
+     223
+    ],
+    "rest": [
+     27,
+     535
+    ]
+   },
+   "decoys": {
+    "fitted": 35908,
+    "over": [
+     0.43748,
+     0.078061,
+     0.030634
+    ],
+    "steady": null
+   }
+  },
+  {
+   "years": 5,
+   "windows": 465,
+   "arms": [
+    {
+     "arm": "79, 0.9 of the separation",
+     "windows": 465,
+     "kept": 64,
+     "gain": {
+      "gauges": 18,
+      "mean": 0,
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "better": 0,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": 0,
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "better": 0,
+      "worse": 0
+     },
+     "semidiurnal": 0,
+     "higher": 0,
+     "height": 0,
+     "time": 0,
+     "by_gap": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "shared": 0.74648,
+     "rms_sd": 3.4885,
+     "left": {
+      "gain": [
+       45.118,
+       56.5
+      ],
+      "rest": [
+       3.2651,
+       14
+      ]
+     }
+    },
+    {
+     "arm": "79 named",
+     "windows": 465,
+     "kept": 66,
+     "gain": {
+      "gauges": 18,
+      "mean": -3.2781,
+      "median": -2.8477,
+      "min": -9.5534,
+      "max": 0.069363,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.084638,
+      "median": 0.00033538,
+      "min": -1.5156,
+      "max": 0.35412,
+      "better": 2,
+      "worse": 0
+     },
+     "semidiurnal": -2.2543,
+     "higher": -0.0056578,
+     "height": -0.84369,
+     "time": -0.10683,
+     "by_gap": [
+      -3.0622,
+      -3.6796,
+      -3.3735,
+      -3.0917,
+      -3.1907
+     ],
+     "shared": 0.73684,
+     "rms_sd": 3.457,
+     "left": {
+      "gain": [
+       45.108,
+       56
+      ],
+      "rest": [
+       3.2209,
+       14
+      ]
+     }
+    },
+    {
+     "arm": "138",
+     "windows": 465,
+     "kept": 115,
+     "gain": {
+      "gauges": 18,
+      "mean": -11.405,
+      "median": -9.2369,
+      "min": -46.711,
+      "max": -1.1059,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.25484,
+      "median": -0.19516,
+      "min": -1.0285,
+      "max": 0.13667,
+      "better": 7,
+      "worse": 0
+     },
+     "semidiurnal": -1.5639,
+     "higher": -6.6371,
+     "height": -2.1888,
+     "time": -0.80138,
+     "by_gap": [
+      -11.716,
+      -11.429,
+      -11.668,
+      -11.115,
+      -11.115
+     ],
+     "shared": 0.73485,
+     "rms_sd": 3.4953,
+     "left": {
+      "gain": [
+       16.09,
+       26
+      ],
+      "rest": [
+       1.1632,
+       2
+      ]
+     }
+    },
+    {
+     "arm": "138 named",
+     "windows": 465,
+     "kept": 117,
+     "gain": {
+      "gauges": 18,
+      "mean": -15.263,
+      "median": -12.447,
+      "min": -59.874,
+      "max": -1.1544,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.34454,
+      "median": -0.26622,
+      "min": -2.1988,
+      "max": 0.28743,
+      "better": 9,
+      "worse": 0
+     },
+     "semidiurnal": -4.1354,
+     "higher": -6.6903,
+     "height": -2.9854,
+     "time": -0.94094,
+     "by_gap": [
+      -15.396,
+      -15.743,
+      -15.604,
+      -14.732,
+      -14.862
+     ],
+     "shared": 0.72932,
+     "rms_sd": 3.4661,
+     "left": {
+      "gain": [
+       15.504,
+       26
+      ],
+      "rest": [
+       1.1632,
+       2
+      ]
+     }
+    },
+    {
+     "arm": "catalog, no cut",
+     "windows": 465,
+     "kept": 312,
+     "gain": {
+      "gauges": 18,
+      "mean": -18.15,
+      "median": -14.742,
+      "min": -73.979,
+      "max": -1.5885,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.41959,
+      "median": -0.32071,
+      "min": -2.6322,
+      "max": 0.32453,
+      "better": 11,
+      "worse": 0
+     },
+     "semidiurnal": -4.609,
+     "higher": -8.4122,
+     "height": -1.7975,
+     "time": -1.1786,
+     "by_gap": [
+      -18.486,
+      -18.611,
+      -18.413,
+      -17.656,
+      -17.586
+     ],
+     "shared": 1,
+     "rms_sd": 3.4504,
+     "left": {
+      "gain": [
+       7.1763,
+       9
+      ],
+      "rest": [
+       0.98177,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 2",
+     "windows": 465,
+     "kept": 231,
+     "gain": {
+      "gauges": 18,
+      "mean": -18.16,
+      "median": -14.763,
+      "min": -73.982,
+      "max": -1.6105,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.44487,
+      "median": -0.34106,
+      "min": -2.6396,
+      "max": 0.28147,
+      "better": 11,
+      "worse": 0
+     },
+     "semidiurnal": -4.6256,
+     "higher": -8.4126,
+     "height": -2.4254,
+     "time": -1.1921,
+     "by_gap": [
+      -18.49,
+      -18.63,
+      -18.429,
+      -17.647,
+      -17.609
+     ],
+     "shared": 0.49818,
+     "rms_sd": 3.443,
+     "left": {
+      "gain": [
+       7.1281,
+       9
+      ],
+      "rest": [
+       0.99992,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 7.7",
+     "windows": 465,
+     "kept": 154,
+     "gain": {
+      "gauges": 18,
+      "mean": -18.101,
+      "median": -14.723,
+      "min": -73.813,
+      "max": -1.5622,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.45347,
+      "median": -0.34013,
+      "min": -2.6113,
+      "max": 0.25367,
+      "better": 11,
+      "worse": 0
+     },
+     "semidiurnal": -4.6507,
+     "higher": -8.3965,
+     "height": -3.046,
+     "time": -1.2205,
+     "by_gap": [
+      -18.376,
+      -18.652,
+      -18.348,
+      -17.556,
+      -17.575
+     ],
+     "shared": 0.45106,
+     "rms_sd": 3.4301,
+     "left": {
+      "gain": [
+       7.0813,
+       11
+      ],
+      "rest": [
+       0.92891,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 12",
+     "windows": 465,
+     "kept": 130,
+     "gain": {
+      "gauges": 18,
+      "mean": -18.02,
+      "median": -14.657,
+      "min": -73.631,
+      "max": -1.5173,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.43025,
+      "median": -0.3067,
+      "min": -2.5426,
+      "max": 0.28012,
+      "better": 11,
+      "worse": 0
+     },
+     "semidiurnal": -4.6307,
+     "higher": -8.3465,
+     "height": -3.29,
+     "time": -1.2164,
+     "by_gap": [
+      -18.282,
+      -18.647,
+      -18.274,
+      -17.423,
+      -17.477
+     ],
+     "shared": 0.49468,
+     "rms_sd": 3.4316,
+     "left": {
+      "gain": [
+       7.1157,
+       11
+      ],
+      "rest": [
+       0.92264,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "windows": 465,
+     "kept": 154,
+     "gain": {
+      "gauges": 18,
+      "mean": -18.145,
+      "median": -14.723,
+      "min": -73.813,
+      "max": -1.5622,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.4547,
+      "median": -0.34013,
+      "min": -2.6113,
+      "max": 0.25367,
+      "better": 11,
+      "worse": 0
+     },
+     "semidiurnal": -4.6829,
+     "higher": -8.3977,
+     "height": -3.0528,
+     "time": -1.2229,
+     "by_gap": [
+      -18.433,
+      -18.706,
+      -18.379,
+      -17.592,
+      -17.617
+     ],
+     "shared": 0.45106,
+     "rms_sd": 3.4301,
+     "left": {
+      "gain": [
+       7.0813,
+       11
+      ],
+      "rest": [
+       0.92891,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 7.7, steady",
+     "windows": 465,
+     "kept": 134,
+     "gain": {
+      "gauges": 18,
+      "mean": -17.136,
+      "median": -14.108,
+      "min": -68.711,
+      "max": -1.5739,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.43772,
+      "median": -0.31721,
+      "min": -2.5396,
+      "max": 0.22516,
+      "better": 13,
+      "worse": 0
+     },
+     "semidiurnal": -3.892,
+     "higher": -8.291,
+     "height": -3.1698,
+     "time": -1.1904,
+     "by_gap": [
+      -17.445,
+      -17.701,
+      -17.353,
+      -16.583,
+      -16.591
+     ],
+     "shared": 0.42723,
+     "rms_sd": 3.4443,
+     "left": {
+      "gain": [
+       7.8009,
+       12
+      ],
+      "rest": [
+       0.9454,
+       2
+      ]
+     }
+    },
+    {
+     "arm": "triggered",
+     "windows": 465,
+     "kept": 69,
+     "gain": {
+      "gauges": 18,
+      "mean": -18.036,
+      "median": -14.723,
+      "min": -73.813,
+      "max": -1.5622,
+      "better": 18,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 38,
+      "mean": -0.096616,
+      "median": -0.019016,
+      "min": -1.5156,
+      "max": 0.35412,
+      "better": 2,
+      "worse": 0
+     },
+     "semidiurnal": -4.475,
+     "higher": -7.7186,
+     "height": -3.2901,
+     "time": -1.0338,
+     "by_gap": [
+      -18.311,
+      -18.567,
+      -18.348,
+      -17.47,
+      -17.502
+     ],
+     "shared": 0.71429,
+     "rms_sd": 3.457,
+     "left": {
+      "gain": [
+       7.0813,
+       11
+      ],
+      "rest": [
+       3.1961,
+       13
+      ]
+     }
+    }
+   ],
+   "trigger": {
+    "gain": [
+     135,
+     135
+    ],
+    "rest": [
+     5,
+     327
+    ]
+   },
+   "decoys": {
+    "fitted": 27435,
+    "over": [
+     0.48303,
+     0.11052,
+     0.05595
+    ],
+    "steady": 0.66095
+   }
+  },
+  {
+   "years": 19,
+   "windows": 144,
+   "arms": [
+    {
+     "arm": "79, 0.9 of the separation",
+     "windows": 144,
+     "kept": 71,
+     "gain": {
+      "gauges": 16,
+      "mean": 0,
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "better": 0,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": 0,
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "better": 0,
+      "worse": 0
+     },
+     "semidiurnal": 0,
+     "higher": 0,
+     "height": 0,
+     "time": 0,
+     "by_gap": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "shared": 0.94521,
+     "rms_sd": 4.8809,
+     "left": {
+      "gain": [
+       36.103,
+       50
+      ],
+      "rest": [
+       3.1912,
+       15
+      ]
+     }
+    },
+    {
+     "arm": "79 named",
+     "windows": 144,
+     "kept": 73,
+     "gain": {
+      "gauges": 16,
+      "mean": -3.8076,
+      "median": -3.5375,
+      "min": -9.0256,
+      "max": -0.014387,
+      "better": 14,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.18378,
+      "median": -0.046518,
+      "min": -1.6624,
+      "max": -0.011722,
+      "better": 3,
+      "worse": 0
+     },
+     "semidiurnal": -2.7858,
+     "higher": -0.0012903,
+     "height": -0.87797,
+     "time": -0.13004,
+     "by_gap": [
+      -3.8828,
+      -3.5073,
+      -3.2204,
+      -3.8237,
+      -4.5451
+     ],
+     "shared": 0.94667,
+     "rms_sd": 4.896,
+     "left": {
+      "gain": [
+       36.103,
+       49.5
+      ],
+      "rest": [
+       3.1914,
+       15
+      ]
+     }
+    },
+    {
+     "arm": "138",
+     "windows": 144,
+     "kept": 123,
+     "gain": {
+      "gauges": 16,
+      "mean": -10.64,
+      "median": -8.5163,
+      "min": -47.456,
+      "max": -1.2237,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.2859,
+      "median": -0.22507,
+      "min": -1.0244,
+      "max": 0.017806,
+      "better": 7,
+      "worse": 0
+     },
+     "semidiurnal": -1.4037,
+     "higher": -5.7924,
+     "height": -2.1081,
+     "time": -0.69759,
+     "by_gap": [
+      -9.6319,
+      -10.803,
+      -11.616,
+      -11.139,
+      -10.066
+     ],
+     "shared": 0.92969,
+     "rms_sd": 4.9425,
+     "left": {
+      "gain": [
+       14.269,
+       24.5
+      ],
+      "rest": [
+       0.88368,
+       2
+      ]
+     }
+    },
+    {
+     "arm": "138 named",
+     "windows": 144,
+     "kept": 125.5,
+     "gain": {
+      "gauges": 16,
+      "mean": -15.142,
+      "median": -11.798,
+      "min": -59.855,
+      "max": -1.2985,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.47521,
+      "median": -0.3463,
+      "min": -2.4436,
+      "max": -0.032384,
+      "better": 11,
+      "worse": 0
+     },
+     "semidiurnal": -4.55,
+     "higher": -5.8617,
+     "height": -3.0433,
+     "time": -0.87983,
+     "by_gap": [
+      -14.176,
+      -15.189,
+      -15.227,
+      -15.539,
+      -15.573
+     ],
+     "shared": 0.93077,
+     "rms_sd": 4.9716,
+     "left": {
+      "gain": [
+       14.742,
+       25.5
+      ],
+      "rest": [
+       0.94106,
+       2
+      ]
+     }
+    },
+    {
+     "arm": "catalog, no cut",
+     "windows": 144,
+     "kept": 319,
+     "gain": {
+      "gauges": 16,
+      "mean": -18.512,
+      "median": -14.387,
+      "min": -75.839,
+      "max": -1.9075,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.73604,
+      "median": -0.61005,
+      "min": -3.0761,
+      "max": -0.084962,
+      "better": 20,
+      "worse": 0
+     },
+     "semidiurnal": -5.2011,
+     "higher": -7.6961,
+     "height": -3.4384,
+     "time": -1.2383,
+     "by_gap": [
+      -17.709,
+      -18.521,
+      -18.425,
+      -19.023,
+      -18.796
+     ],
+     "shared": 1,
+     "rms_sd": 5.0204,
+     "left": {
+      "gain": [
+       7.6605,
+       8
+      ],
+      "rest": [
+       0.61985,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 2",
+     "windows": 144,
+     "kept": 260,
+     "gain": {
+      "gauges": 16,
+      "mean": -18.513,
+      "median": -14.392,
+      "min": -75.834,
+      "max": -1.9098,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.73817,
+      "median": -0.6159,
+      "min": -3.0808,
+      "max": -0.085153,
+      "better": 20,
+      "worse": 0
+     },
+     "semidiurnal": -5.1947,
+     "higher": -7.696,
+     "height": -3.5446,
+     "time": -1.2343,
+     "by_gap": [
+      -17.694,
+      -18.524,
+      -18.429,
+      -19.028,
+      -18.804
+     ],
+     "shared": 0.83784,
+     "rms_sd": 5.0142,
+     "left": {
+      "gain": [
+       7.66,
+       8
+      ],
+      "rest": [
+       0.61984,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 7.7",
+     "windows": 144,
+     "kept": 206,
+     "gain": {
+      "gauges": 16,
+      "mean": -18.423,
+      "median": -14.327,
+      "min": -75.836,
+      "max": -1.8741,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.73023,
+      "median": -0.60627,
+      "min": -3.0797,
+      "max": -0.084393,
+      "better": 20,
+      "worse": 0
+     },
+     "semidiurnal": -5.1504,
+     "higher": -7.6916,
+     "height": -3.5524,
+     "time": -1.2157,
+     "by_gap": [
+      -17.598,
+      -18.457,
+      -18.336,
+      -18.888,
+      -18.75
+     ],
+     "shared": 0.84279,
+     "rms_sd": 5.0201,
+     "left": {
+      "gain": [
+       7.656,
+       8
+      ],
+      "rest": [
+       0.63111,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 12",
+     "windows": 144,
+     "kept": 184.5,
+     "gain": {
+      "gauges": 16,
+      "mean": -18.36,
+      "median": -14.255,
+      "min": -75.775,
+      "max": -1.8749,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.72031,
+      "median": -0.60852,
+      "min": -3.0728,
+      "max": -0.084558,
+      "better": 20,
+      "worse": 0
+     },
+     "semidiurnal": -5.1312,
+     "higher": -7.6858,
+     "height": -3.5108,
+     "time": -1.2084,
+     "by_gap": [
+      -17.561,
+      -18.391,
+      -18.289,
+      -18.777,
+      -18.697
+     ],
+     "shared": 0.85096,
+     "rms_sd": 5.0144,
+     "left": {
+      "gain": [
+       7.6573,
+       8
+      ],
+      "rest": [
+       0.63077,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 7.7, 0.9 of the separation",
+     "windows": 144,
+     "kept": 206,
+     "gain": {
+      "gauges": 16,
+      "mean": -18.423,
+      "median": -14.327,
+      "min": -75.836,
+      "max": -1.8741,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.73023,
+      "median": -0.60627,
+      "min": -3.0797,
+      "max": -0.084393,
+      "better": 20,
+      "worse": 0
+     },
+     "semidiurnal": -5.1504,
+     "higher": -7.6916,
+     "height": -3.5524,
+     "time": -1.2157,
+     "by_gap": [
+      -17.598,
+      -18.457,
+      -18.336,
+      -18.888,
+      -18.75
+     ],
+     "shared": 0.84279,
+     "rms_sd": 5.0201,
+     "left": {
+      "gain": [
+       7.656,
+       8
+      ],
+      "rest": [
+       0.63111,
+       1
+      ]
+     }
+    },
+    {
+     "arm": "catalog, 7.7, steady",
+     "windows": 144,
+     "kept": 134,
+     "gain": {
+      "gauges": 16,
+      "mean": -16.824,
+      "median": -13.341,
+      "min": -67.413,
+      "max": -1.8067,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.55355,
+      "median": -0.42344,
+      "min": -2.9964,
+      "max": 0.26767,
+      "better": 16,
+      "worse": 0
+     },
+     "semidiurnal": -4.1296,
+     "higher": -7.4281,
+     "height": -2.7963,
+     "time": -1.1114,
+     "by_gap": [
+      -16.004,
+      -16.85,
+      -16.94,
+      -17.256,
+      -17.004
+     ],
+     "shared": 0.82667,
+     "rms_sd": 5.0411,
+     "left": {
+      "gain": [
+       7.6699,
+       9
+      ],
+      "rest": [
+       0.73489,
+       2
+      ]
+     }
+    },
+    {
+     "arm": "triggered",
+     "windows": 144,
+     "kept": 74,
+     "gain": {
+      "gauges": 16,
+      "mean": -18.048,
+      "median": -13.846,
+      "min": -75.836,
+      "max": -1.8741,
+      "better": 16,
+      "worse": 0
+     },
+     "rest": {
+      "gauges": 36,
+      "mean": -0.19345,
+      "median": -0.061653,
+      "min": -1.6624,
+      "max": -0.011722,
+      "better": 3,
+      "worse": 0
+     },
+     "semidiurnal": -4.8098,
+     "higher": -6.7587,
+     "height": -3.4751,
+     "time": -0.93494,
+     "by_gap": [
+      -17.29,
+      -18.046,
+      -18.336,
+      -18.458,
+      -18.047
+     ],
+     "shared": 0.93421,
+     "rms_sd": 4.9578,
+     "left": {
+      "gain": [
+       7.656,
+       8
+      ],
+      "rest": [
+       3.1914,
+       15
+      ]
+     }
+    }
+   ],
+   "trigger": {
+    "gain": [
+     36,
+     36
+    ],
+    "rest": [
+     1,
+     106
+    ]
+   },
+   "decoys": {
+    "fitted": 10224,
+    "over": [
+     0.50968,
+     0.15023,
+     0.08529
+    ],
+    "steady": 0.5332
+   }
+  }
+ ],
+ "by_gauge": [
+  {
+   "id": "coops/1612340",
+   "name": "Honolulu",
+   "gains": false,
+   "baseline": 21.949,
+   "arms": {
+    "138": 0.017806,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.073918,
+    "138 named": -0.055298,
+    "catalog, no cut": -0.093812,
+    "catalog, 2": -0.096199,
+    "catalog, 7.7": -0.095725,
+    "catalog, 12": -0.084558,
+    "catalog, 7.7, 0.9 of the separation": -0.095725,
+    "catalog, 7.7, steady": 0.26767,
+    "triggered": -0.073918
+   },
+   "kept": {
+    "79": 71,
+    "138": 105,
+    "79, 0.9 of the separation": 71,
+    "79 named": 73,
+    "138 named": 108,
+    "catalog, no cut": 319,
+    "catalog, 2": 191,
+    "catalog, 7.7": 99,
+    "catalog, 12": 79,
+    "catalog, 7.7, 0.9 of the separation": 99,
+    "catalog, 7.7, steady": 49,
+    "triggered": 73
+   }
+  },
+  {
+   "id": "coops/1820000",
+   "name": "Kwajalein, Marshall Islands",
+   "gains": false,
+   "baseline": 25.655,
+   "arms": {
+    "138": -0.019091,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.037376,
+    "138 named": -0.058105,
+    "catalog, no cut": -0.084962,
+    "catalog, 2": -0.085153,
+    "catalog, 7.7": -0.084393,
+    "catalog, 12": -0.089916,
+    "catalog, 7.7, 0.9 of the separation": -0.084393,
+    "catalog, 7.7, steady": 0.19686,
+    "triggered": -0.037376
+   },
+   "kept": {
+    "79": 71,
+    "138": 102,
+    "79, 0.9 of the separation": 71,
+    "79 named": 73,
+    "138 named": 103,
+    "catalog, no cut": 319,
+    "catalog, 2": 188,
+    "catalog, 7.7": 90,
+    "catalog, 12": 72,
+    "catalog, 7.7, 0.9 of the separation": 90,
+    "catalog, 7.7, steady": 48,
+    "triggered": 73
+   }
+  },
+  {
+   "id": "coops/1770000",
+   "name": "Pago Pago, American Samoa",
+   "gains": false,
+   "baseline": 19.583,
+   "arms": {
+    "138": -0.0074175,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.024359,
+    "138 named": -0.032384,
+    "catalog, no cut": -0.13476,
+    "catalog, 2": -0.14324,
+    "catalog, 7.7": -0.13699,
+    "catalog, 12": -0.14256,
+    "catalog, 7.7, 0.9 of the separation": -0.13699,
+    "catalog, 7.7, steady": 0.039532,
+    "triggered": -0.024359
+   },
+   "kept": {
+    "79": 68,
+    "138": 100,
+    "79, 0.9 of the separation": 68,
+    "79 named": 69,
+    "138 named": 100,
+    "catalog, no cut": 319,
+    "catalog, 2": 180,
+    "catalog, 7.7": 95,
+    "catalog, 12": 78,
+    "catalog, 7.7, 0.9 of the separation": 95,
+    "catalog, 7.7, steady": 54,
+    "triggered": 69
+   }
+  },
+  {
+   "id": "coops/8410140",
+   "name": "Eastport",
+   "gains": true,
+   "baseline": 78.861,
+   "arms": {
+    "138": -2.2448,
+    "79, 0.9 of the separation": 0,
+    "79 named": -5.5227,
+    "138 named": -7.9499,
+    "catalog, no cut": -8.8387,
+    "catalog, 2": -8.8424,
+    "catalog, 7.7": -8.8083,
+    "catalog, 12": -8.7945,
+    "catalog, 7.7, 0.9 of the separation": -8.8083,
+    "catalog, 7.7, steady": -8.1858,
+    "triggered": -8.8083
+   },
+   "kept": {
+    "79": 74,
+    "138": 127,
+    "79, 0.9 of the separation": 74,
+    "79 named": 76,
+    "138 named": 129,
+    "catalog, no cut": 319,
+    "catalog, 2": 278,
+    "catalog, 7.7": 234,
+    "catalog, 12": 218,
+    "catalog, 7.7, 0.9 of the separation": 234,
+    "catalog, 7.7, steady": 166,
+    "triggered": 234
+   }
+  },
+  {
+   "id": "coops/8443970",
+   "name": "Boston",
+   "gains": true,
+   "baseline": 62.09,
+   "arms": {
+    "138": -1.2237,
+    "79, 0.9 of the separation": 0,
+    "79 named": -1.1739,
+    "138 named": -2.4413,
+    "catalog, no cut": -2.8275,
+    "catalog, 2": -2.8332,
+    "catalog, 7.7": -2.8169,
+    "catalog, 12": -2.7707,
+    "catalog, 7.7, 0.9 of the separation": -2.8169,
+    "catalog, 7.7, steady": -2.5527,
+    "triggered": -2.8169
+   },
+   "kept": {
+    "79": 72,
+    "138": 125,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 128,
+    "catalog, no cut": 319,
+    "catalog, 2": 266,
+    "catalog, 7.7": 211,
+    "catalog, 12": 185,
+    "catalog, 7.7, 0.9 of the separation": 211,
+    "catalog, 7.7, steady": 146,
+    "triggered": 211
+   }
+  },
+  {
+   "id": "coops/8518750",
+   "name": "The Battery",
+   "gains": false,
+   "baseline": 72.764,
+   "arms": {
+    "138": -0.58813,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.020195,
+    "138 named": -0.61063,
+    "catalog, no cut": -1.0151,
+    "catalog, 2": -1.0152,
+    "catalog, 7.7": -0.98449,
+    "catalog, 12": -0.9473,
+    "catalog, 7.7, 0.9 of the separation": -0.98449,
+    "catalog, 7.7, steady": -0.78562,
+    "triggered": -0.36839
+   },
+   "kept": {
+    "79": 71,
+    "138": 124,
+    "79, 0.9 of the separation": 71,
+    "79 named": 73,
+    "138 named": 126,
+    "catalog, no cut": 319,
+    "catalog, 2": 270,
+    "catalog, 7.7": 214,
+    "catalog, 12": 184,
+    "catalog, 7.7, 0.9 of the separation": 214,
+    "catalog, 7.7, steady": 135,
+    "triggered": 73
+   }
+  },
+  {
+   "id": "coops/8545240",
+   "name": "Philadelphia",
+   "gains": true,
+   "baseline": 104.71,
+   "arms": {
+    "138": -4.8686,
+    "79, 0.9 of the separation": 0,
+    "79 named": -1.6817,
+    "138 named": -6.7017,
+    "catalog, no cut": -8.1884,
+    "catalog, 2": -8.1866,
+    "catalog, 7.7": -8.1429,
+    "catalog, 12": -8.0832,
+    "catalog, 7.7, 0.9 of the separation": -8.1429,
+    "catalog, 7.7, steady": -7.0323,
+    "triggered": -8.1429
+   },
+   "kept": {
+    "79": 71,
+    "138": 127,
+    "79, 0.9 of the separation": 71,
+    "79 named": 73,
+    "138 named": 130,
+    "catalog, no cut": 319,
+    "catalog, 2": 280,
+    "catalog, 7.7": 238,
+    "catalog, 12": 216,
+    "catalog, 7.7, 0.9 of the separation": 238,
+    "catalog, 7.7, steady": 178,
+    "triggered": 238
+   }
+  },
+  {
+   "id": "coops/8574680",
+   "name": "Baltimore",
+   "gains": false,
+   "baseline": 79.655,
+   "arms": {
+    "138": -0.031352,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.015419,
+    "138 named": -0.047417,
+    "catalog, no cut": -0.13358,
+    "catalog, 2": -0.13494,
+    "catalog, 7.7": -0.097119,
+    "catalog, 12": -0.098292,
+    "catalog, 7.7, 0.9 of the separation": -0.097119,
+    "catalog, 7.7, steady": 0.022099,
+    "triggered": -0.015419
+   },
+   "kept": {
+    "79": 71,
+    "138": 110,
+    "79, 0.9 of the separation": 71,
+    "79 named": 73,
+    "138 named": 111,
+    "catalog, no cut": 319,
+    "catalog, 2": 214,
+    "catalog, 7.7": 133,
+    "catalog, 12": 106,
+    "catalog, 7.7, 0.9 of the separation": 133,
+    "catalog, 7.7, steady": 65,
+    "triggered": 73
+   }
+  },
+  {
+   "id": "coops/8638610",
+   "name": "Sewells Point",
+   "gains": false,
+   "baseline": 46.113,
+   "arms": {
+    "138": -0.045872,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.032392,
+    "138 named": -0.07878,
+    "catalog, no cut": -0.13243,
+    "catalog, 2": -0.13298,
+    "catalog, 7.7": -0.11854,
+    "catalog, 12": -0.12238,
+    "catalog, 7.7, 0.9 of the separation": -0.11854,
+    "catalog, 7.7, steady": 0.033322,
+    "triggered": -0.032392
+   },
+   "kept": {
+    "79": 68,
+    "138": 119,
+    "79, 0.9 of the separation": 68,
+    "79 named": 70,
+    "138 named": 121,
+    "catalog, no cut": 319,
+    "catalog, 2": 240,
+    "catalog, 7.7": 159,
+    "catalog, 12": 134,
+    "catalog, 7.7, 0.9 of the separation": 159,
+    "catalog, 7.7, steady": 88,
+    "triggered": 70
+   }
+  },
+  {
+   "id": "coops/8665530",
+   "name": "Charleston",
+   "gains": false,
+   "baseline": 58.306,
+   "arms": {
+    "138": -0.60695,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.28702,
+    "138 named": -0.90719,
+    "catalog, no cut": -1.3803,
+    "catalog, 2": -1.3885,
+    "catalog, 7.7": -1.3702,
+    "catalog, 12": -1.3472,
+    "catalog, 7.7, 0.9 of the separation": -1.3702,
+    "catalog, 7.7, steady": -0.91672,
+    "triggered": -0.28702
+   },
+   "kept": {
+    "79": 72,
+    "138": 127,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 129,
+    "catalog, no cut": 319,
+    "catalog, 2": 264,
+    "catalog, 7.7": 202,
+    "catalog, 12": 175,
+    "catalog, 7.7, 0.9 of the separation": 202,
+    "catalog, 7.7, steady": 113,
+    "triggered": 74
+   }
+  },
+  {
+   "id": "coops/8724580",
+   "name": "Key West",
+   "gains": false,
+   "baseline": 20.518,
+   "arms": {
+    "138": -0.17758,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.049388,
+    "138 named": -0.22964,
+    "catalog, no cut": -0.34229,
+    "catalog, 2": -0.34317,
+    "catalog, 7.7": -0.34622,
+    "catalog, 12": -0.34456,
+    "catalog, 7.7, 0.9 of the separation": -0.34622,
+    "catalog, 7.7, steady": -0.27092,
+    "triggered": -0.049388
+   },
+   "kept": {
+    "79": 74,
+    "138": 131,
+    "79, 0.9 of the separation": 74,
+    "79 named": 76,
+    "138 named": 134,
+    "catalog, no cut": 319,
+    "catalog, 2": 260,
+    "catalog, 7.7": 200,
+    "catalog, 12": 184,
+    "catalog, 7.7, 0.9 of the separation": 200,
+    "catalog, 7.7, steady": 134,
+    "triggered": 76
+   }
+  },
+  {
+   "id": "coops/8729840",
+   "name": "Pensacola",
+   "gains": false,
+   "baseline": 30.523,
+   "arms": {
+    "138": -0.10964,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.23867,
+    "138 named": -0.34949,
+    "catalog, no cut": -0.43142,
+    "catalog, 2": -0.43486,
+    "catalog, 7.7": -0.42909,
+    "catalog, 12": -0.42373,
+    "catalog, 7.7, 0.9 of the separation": -0.42909,
+    "catalog, 7.7, steady": -0.24061,
+    "triggered": -0.23867
+   },
+   "kept": {
+    "79": 72,
+    "138": 112,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 115,
+    "catalog, no cut": 319,
+    "catalog, 2": 213,
+    "catalog, 7.7": 115,
+    "catalog, 12": 94,
+    "catalog, 7.7, 0.9 of the separation": 115,
+    "catalog, 7.7, steady": 57,
+    "triggered": 74
+   }
+  },
+  {
+   "id": "coops/8761724",
+   "name": "Grand Isle",
+   "gains": false,
+   "baseline": 28.806,
+   "arms": {
+    "138": -0.01036,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.08909,
+    "138 named": -0.099416,
+    "catalog, no cut": -0.17938,
+    "catalog, 2": -0.18481,
+    "catalog, 7.7": -0.18319,
+    "catalog, 12": -0.17782,
+    "catalog, 7.7, 0.9 of the separation": -0.18319,
+    "catalog, 7.7, steady": -0.11719,
+    "triggered": -0.08909
+   },
+   "kept": {
+    "79": 67,
+    "138": 102,
+    "79, 0.9 of the separation": 67,
+    "79 named": 69,
+    "138 named": 105,
+    "catalog, no cut": 319,
+    "catalog, 2": 193,
+    "catalog, 7.7": 88,
+    "catalog, 12": 65,
+    "catalog, 7.7, 0.9 of the separation": 88,
+    "catalog, 7.7, steady": 42,
+    "triggered": 69
+   }
+  },
+  {
+   "id": "coops/8771450",
+   "name": "Galveston Pier 21",
+   "gains": false,
+   "baseline": 49.605,
+   "arms": {
+    "138": -0.095018,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.21656,
+    "138 named": -0.31272,
+    "catalog, no cut": -0.36436,
+    "catalog, 2": -0.37025,
+    "catalog, 7.7": -0.37073,
+    "catalog, 12": -0.34688,
+    "catalog, 7.7, 0.9 of the separation": -0.37073,
+    "catalog, 7.7, steady": -0.14639,
+    "triggered": -0.21656
+   },
+   "kept": {
+    "79": 67,
+    "138": 101,
+    "79, 0.9 of the separation": 67,
+    "79 named": 69,
+    "138 named": 104,
+    "catalog, no cut": 319,
+    "catalog, 2": 194,
+    "catalog, 7.7": 103,
+    "catalog, 12": 79,
+    "catalog, 7.7, 0.9 of the separation": 103,
+    "catalog, 7.7, steady": 48,
+    "triggered": 69
+   }
+  },
+  {
+   "id": "coops/9410170",
+   "name": "San Diego",
+   "gains": false,
+   "baseline": 18.198,
+   "arms": {
+    "138": -0.34709,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.60442,
+    "138 named": -0.96294,
+    "catalog, no cut": -1.1871,
+    "catalog, 2": -1.186,
+    "catalog, 7.7": -1.1836,
+    "catalog, 12": -1.1726,
+    "catalog, 7.7, 0.9 of the separation": -1.1836,
+    "catalog, 7.7, steady": -1.1162,
+    "triggered": -0.60442
+   },
+   "kept": {
+    "79": 72,
+    "138": 122,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 123,
+    "catalog, no cut": 319,
+    "catalog, 2": 233,
+    "catalog, 7.7": 173,
+    "catalog, 12": 148,
+    "catalog, 7.7, 0.9 of the separation": 173,
+    "catalog, 7.7, steady": 112,
+    "triggered": 74
+   }
+  },
+  {
+   "id": "coops/9435380",
+   "name": "South Beach",
+   "gains": false,
+   "baseline": 31.568,
+   "arms": {
+    "138": -0.70514,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.72933,
+    "138 named": -1.4478,
+    "catalog, no cut": -1.8064,
+    "catalog, 2": -1.8101,
+    "catalog, 7.7": -1.8035,
+    "catalog, 12": -1.7975,
+    "catalog, 7.7, 0.9 of the separation": -1.8035,
+    "catalog, 7.7, steady": -1.6219,
+    "triggered": -0.72933
+   },
+   "kept": {
+    "79": 71,
+    "138": 127,
+    "79, 0.9 of the separation": 71,
+    "79 named": 74,
+    "138 named": 130,
+    "catalog, no cut": 319,
+    "catalog, 2": 261,
+    "catalog, 7.7": 202,
+    "catalog, 12": 183,
+    "catalog, 7.7, 0.9 of the separation": 202,
+    "catalog, 7.7, steady": 141,
+    "triggered": 74
+   }
+  },
+  {
+   "id": "coops/9449880",
+   "name": "Friday Harbor",
+   "gains": false,
+   "baseline": 42.873,
+   "arms": {
+    "138": -0.7487,
+    "79, 0.9 of the separation": 0,
+    "79 named": -1.6624,
+    "138 named": -2.4436,
+    "catalog, no cut": -3.0761,
+    "catalog, 2": -3.0808,
+    "catalog, 7.7": -3.0797,
+    "catalog, 12": -3.0728,
+    "catalog, 7.7, 0.9 of the separation": -3.0797,
+    "catalog, 7.7, steady": -2.9964,
+    "triggered": -1.6624
+   },
+   "kept": {
+    "79": 74,
+    "138": 129,
+    "79, 0.9 of the separation": 74,
+    "79 named": 76,
+    "138 named": 132,
+    "catalog, no cut": 319,
+    "catalog, 2": 276,
+    "catalog, 7.7": 233,
+    "catalog, 12": 215,
+    "catalog, 7.7, 0.9 of the separation": 233,
+    "catalog, 7.7, steady": 184,
+    "triggered": 76
+   }
+  },
+  {
+   "id": "coops/9455920",
+   "name": "Anchorage",
+   "gains": true,
+   "baseline": 200.21,
+   "arms": {
+    "138": -47.456,
+    "79, 0.9 of the separation": 0,
+    "79 named": -9.0256,
+    "138 named": -59.855,
+    "catalog, no cut": -75.839,
+    "catalog, 2": -75.834,
+    "catalog, 7.7": -75.836,
+    "catalog, 12": -75.775,
+    "catalog, 7.7, 0.9 of the separation": -75.836,
+    "catalog, 7.7, steady": -67.413,
+    "triggered": -75.836
+   },
+   "kept": {
+    "79": 77,
+    "138": 133,
+    "79, 0.9 of the separation": 77,
+    "79 named": 79,
+    "138 named": 136,
+    "catalog, no cut": 319,
+    "catalog, 2": 303,
+    "catalog, 7.7": 288,
+    "catalog, 12": 278,
+    "catalog, 7.7, 0.9 of the separation": 288,
+    "catalog, 7.7, steady": 252,
+    "triggered": 288
+   }
+  },
+  {
+   "id": "coops/9462620",
+   "name": "Unalaska",
+   "gains": false,
+   "baseline": 33.655,
+   "arms": {
+    "138": -0.10779,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.22617,
+    "138 named": -0.33578,
+    "catalog, no cut": -0.46689,
+    "catalog, 2": -0.46892,
+    "catalog, 7.7": -0.46639,
+    "catalog, 12": -0.45358,
+    "catalog, 7.7, 0.9 of the separation": -0.46639,
+    "catalog, 7.7, steady": -0.28596,
+    "triggered": -0.22617
+   },
+   "kept": {
+    "79": 71,
+    "138": 119,
+    "79, 0.9 of the separation": 71,
+    "79 named": 73,
+    "138 named": 121,
+    "catalog, no cut": 319,
+    "catalog, 2": 223,
+    "catalog, 7.7": 151,
+    "catalog, 12": 136,
+    "catalog, 7.7, 0.9 of the separation": 151,
+    "catalog, 7.7, steady": 96,
+    "triggered": 73
+   }
+  },
+  {
+   "id": "coops/9751639",
+   "name": "Charlotte Amalie",
+   "gains": false,
+   "baseline": 16.476,
+   "arms": {
+    "138": -0.036554,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.040863,
+    "138 named": -0.077842,
+    "catalog, no cut": -0.15535,
+    "catalog, 2": -0.15494,
+    "catalog, 7.7": -0.16081,
+    "catalog, 12": -0.15814,
+    "catalog, 7.7, 0.9 of the separation": -0.16081,
+    "catalog, 7.7, steady": -0.081883,
+    "triggered": -0.040863
+   },
+   "kept": {
+    "79": 74,
+    "138": 107,
+    "79, 0.9 of the separation": 74,
+    "79 named": 76,
+    "138 named": 110,
+    "catalog, no cut": 319,
+    "catalog, 2": 192,
+    "catalog, 7.7": 97,
+    "catalog, 12": 77,
+    "catalog, 7.7, 0.9 of the separation": 97,
+    "catalog, 7.7, steady": 57,
+    "triggered": 76
+   }
+  },
+  {
+   "id": "kartverket/AES",
+   "name": "Ålesund",
+   "gains": false,
+   "baseline": 47.244,
+   "arms": {
+    "138": -0.30391,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.038929,
+    "138 named": -0.34311,
+    "catalog, no cut": -0.55422,
+    "catalog, 2": -0.56209,
+    "catalog, 7.7": -0.56051,
+    "catalog, 12": -0.55679,
+    "catalog, 7.7, 0.9 of the separation": -0.56051,
+    "catalog, 7.7, steady": -0.38108,
+    "triggered": -0.038929
+   },
+   "kept": {
+    "79": 69,
+    "138": 123,
+    "79, 0.9 of the separation": 69,
+    "79 named": 71,
+    "138 named": 126,
+    "catalog, no cut": 319,
+    "catalog, 2": 255,
+    "catalog, 7.7": 213,
+    "catalog, 12": 194,
+    "catalog, 7.7, 0.9 of the separation": 213,
+    "catalog, 7.7, steady": 138,
+    "triggered": 71
+   }
+  },
+  {
+   "id": "kartverket/ANX",
+   "name": "Andenes",
+   "gains": false,
+   "baseline": 32.268,
+   "arms": {
+    "138": -0.056928,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.03185,
+    "138 named": -0.089219,
+    "catalog, no cut": -0.33231,
+    "catalog, 2": -0.33413,
+    "catalog, 7.7": -0.33386,
+    "catalog, 12": -0.32638,
+    "catalog, 7.7, 0.9 of the separation": -0.33386,
+    "catalog, 7.7, steady": -0.24863,
+    "triggered": -0.03185
+   },
+   "kept": {
+    "79": 72,
+    "138": 122,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 124,
+    "catalog, no cut": 319,
+    "catalog, 2": 230,
+    "catalog, 7.7": 164,
+    "catalog, 12": 146,
+    "catalog, 7.7, 0.9 of the separation": 164,
+    "catalog, 7.7, steady": 108,
+    "triggered": 74
+   }
+  },
+  {
+   "id": "kartverket/BGO",
+   "name": "Bergen",
+   "gains": false,
+   "baseline": 37.59,
+   "arms": {
+    "138": -0.56088,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.021602,
+    "138 named": -0.60035,
+    "catalog, no cut": -0.84791,
+    "catalog, 2": -0.85024,
+    "catalog, 7.7": -0.83547,
+    "catalog, 12": -0.81355,
+    "catalog, 7.7, 0.9 of the separation": -0.83547,
+    "catalog, 7.7, steady": -0.68061,
+    "triggered": -0.021602
+   },
+   "kept": {
+    "79": 66,
+    "138": 121,
+    "79, 0.9 of the separation": 66,
+    "79 named": 68,
+    "138 named": 123,
+    "catalog, no cut": 319,
+    "catalog, 2": 264,
+    "catalog, 7.7": 226,
+    "catalog, 12": 210,
+    "catalog, 7.7, 0.9 of the separation": 226,
+    "catalog, 7.7, steady": 165,
+    "triggered": 68
+   }
+  },
+  {
+   "id": "kartverket/BOO",
+   "name": "Bodø",
+   "gains": false,
+   "baseline": 47.862,
+   "arms": {
+    "138": -0.28581,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.018723,
+    "138 named": -0.30733,
+    "catalog, no cut": -0.75919,
+    "catalog, 2": -0.75993,
+    "catalog, 7.7": -0.74482,
+    "catalog, 12": -0.72135,
+    "catalog, 7.7, 0.9 of the separation": -0.74482,
+    "catalog, 7.7, steady": -0.60325,
+    "triggered": -0.018723
+   },
+   "kept": {
+    "79": 72,
+    "138": 124,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 125,
+    "catalog, no cut": 319,
+    "catalog, 2": 255,
+    "catalog, 7.7": 175,
+    "catalog, 12": 147,
+    "catalog, 7.7, 0.9 of the separation": 175,
+    "catalog, 7.7, steady": 110,
+    "triggered": 74
+   }
+  },
+  {
+   "id": "kartverket/HAR",
+   "name": "Harstad",
+   "gains": false,
+   "baseline": 31.449,
+   "arms": {
+    "138": -0.37707,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.040132,
+    "138 named": -0.4184,
+    "catalog, no cut": -0.71307,
+    "catalog, 2": -0.71719,
+    "catalog, 7.7": -0.71605,
+    "catalog, 12": -0.70872,
+    "catalog, 7.7, 0.9 of the separation": -0.71605,
+    "catalog, 7.7, steady": -0.61444,
+    "triggered": -0.040132
+   },
+   "kept": {
+    "79": 73,
+    "138": 124,
+    "79, 0.9 of the separation": 73,
+    "79 named": 75,
+    "138 named": 126,
+    "catalog, no cut": 319,
+    "catalog, 2": 254,
+    "catalog, 7.7": 199,
+    "catalog, 12": 186,
+    "catalog, 7.7, 0.9 of the separation": 199,
+    "catalog, 7.7, steady": 133,
+    "triggered": 75
+   }
+  },
+  {
+   "id": "kartverket/HEI",
+   "name": "Heimsjøen",
+   "gains": false,
+   "baseline": 39.157,
+   "arms": {
+    "138": -0.28253,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.034321,
+    "138 named": -0.31529,
+    "catalog, no cut": -0.63784,
+    "catalog, 2": -0.64553,
+    "catalog, 7.7": -0.64498,
+    "catalog, 12": -0.64836,
+    "catalog, 7.7, 0.9 of the separation": -0.64498,
+    "catalog, 7.7, steady": -0.54322,
+    "triggered": -0.034321
+   },
+   "kept": {
+    "79": 71,
+    "138": 125,
+    "79, 0.9 of the separation": 71,
+    "79 named": 73,
+    "138 named": 127,
+    "catalog, no cut": 319,
+    "catalog, 2": 271,
+    "catalog, 7.7": 228,
+    "catalog, 12": 216,
+    "catalog, 7.7, 0.9 of the separation": 228,
+    "catalog, 7.7, steady": 154,
+    "triggered": 73
+   }
+  },
+  {
+   "id": "kartverket/HFT",
+   "name": "Hammerfest",
+   "gains": false,
+   "baseline": 32.975,
+   "arms": {
+    "138": -0.26014,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.14861,
+    "138 named": -0.41052,
+    "catalog, no cut": -0.84843,
+    "catalog, 2": -0.85099,
+    "catalog, 7.7": -0.85124,
+    "catalog, 12": -0.83651,
+    "catalog, 7.7, 0.9 of the separation": -0.85124,
+    "catalog, 7.7, steady": -0.71742,
+    "triggered": -0.14861
+   },
+   "kept": {
+    "79": 72,
+    "138": 124,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 126,
+    "catalog, no cut": 319,
+    "catalog, 2": 266,
+    "catalog, 7.7": 225,
+    "catalog, 12": 193,
+    "catalog, 7.7, 0.9 of the separation": 225,
+    "catalog, 7.7, steady": 147,
+    "triggered": 74
+   }
+  },
+  {
+   "id": "kartverket/HRO",
+   "name": "Helgeroa",
+   "gains": false,
+   "baseline": 62.448,
+   "arms": {
+    "138": -0.27922,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.26425,
+    "138 named": -0.55539,
+    "catalog, no cut": -0.66228,
+    "catalog, 2": -0.65871,
+    "catalog, 7.7": -0.62128,
+    "catalog, 12": -0.62005,
+    "catalog, 7.7, 0.9 of the separation": -0.62128,
+    "catalog, 7.7, steady": -0.34144,
+    "triggered": -0.26425
+   },
+   "kept": {
+    "79": 63,
+    "138": 117,
+    "79, 0.9 of the separation": 63,
+    "79 named": 65,
+    "138 named": 119,
+    "catalog, no cut": 319,
+    "catalog, 2": 245,
+    "catalog, 7.7": 169,
+    "catalog, 12": 142,
+    "catalog, 7.7, 0.9 of the separation": 169,
+    "catalog, 7.7, steady": 91,
+    "triggered": 65
+   }
+  },
+  {
+   "id": "kartverket/HVG",
+   "name": "Honningsvåg",
+   "gains": false,
+   "baseline": 32.082,
+   "arms": {
+    "138": -0.1802,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.19985,
+    "138 named": -0.38547,
+    "catalog, no cut": -0.8294,
+    "catalog, 2": -0.83109,
+    "catalog, 7.7": -0.82985,
+    "catalog, 12": -0.81656,
+    "catalog, 7.7, 0.9 of the separation": -0.82985,
+    "catalog, 7.7, steady": -0.67314,
+    "triggered": -0.19985
+   },
+   "kept": {
+    "79": 70,
+    "138": 121,
+    "79, 0.9 of the separation": 70,
+    "79 named": 72,
+    "138 named": 123,
+    "catalog, no cut": 319,
+    "catalog, 2": 259,
+    "catalog, 7.7": 214,
+    "catalog, 12": 193,
+    "catalog, 7.7, 0.9 of the separation": 214,
+    "catalog, 7.7, steady": 134,
+    "triggered": 72
+   }
+  },
+  {
+   "id": "kartverket/KAB",
+   "name": "Kabelvåg",
+   "gains": false,
+   "baseline": 51.73,
+   "arms": {
+    "138": -0.45378,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.019016,
+    "138 named": -0.4762,
+    "catalog, no cut": -1.0308,
+    "catalog, 2": -1.0314,
+    "catalog, 7.7": -1.0118,
+    "catalog, 12": -0.98956,
+    "catalog, 7.7, 0.9 of the separation": -1.0118,
+    "catalog, 7.7, steady": -0.82646,
+    "triggered": -0.019016
+   },
+   "kept": {
+    "79": 71,
+    "138": 125,
+    "79, 0.9 of the separation": 71,
+    "79 named": 73,
+    "138 named": 127,
+    "catalog, no cut": 319,
+    "catalog, 2": 273,
+    "catalog, 7.7": 221,
+    "catalog, 12": 198,
+    "catalog, 7.7, 0.9 of the separation": 221,
+    "catalog, 7.7, steady": 136,
+    "triggered": 73
+   }
+  },
+  {
+   "id": "kartverket/KSU",
+   "name": "Kristiansund",
+   "gains": false,
+   "baseline": 39.709,
+   "arms": {
+    "138": -0.16518,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.043648,
+    "138 named": -0.20852,
+    "catalog, no cut": -0.48091,
+    "catalog, 2": -0.48494,
+    "catalog, 7.7": -0.49131,
+    "catalog, 12": -0.48084,
+    "catalog, 7.7, 0.9 of the separation": -0.49131,
+    "catalog, 7.7, steady": -0.38471,
+    "triggered": -0.043648
+   },
+   "kept": {
+    "79": 73,
+    "138": 125,
+    "79, 0.9 of the separation": 73,
+    "79 named": 75,
+    "138 named": 127,
+    "catalog, no cut": 319,
+    "catalog, 2": 254,
+    "catalog, 7.7": 196,
+    "catalog, 12": 177,
+    "catalog, 7.7, 0.9 of the separation": 196,
+    "catalog, 7.7, steady": 128,
+    "triggered": 75
+   }
+  },
+  {
+   "id": "kartverket/MAY",
+   "name": "Måløy",
+   "gains": false,
+   "baseline": 41.189,
+   "arms": {
+    "138": -0.15259,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.036645,
+    "138 named": -0.19165,
+    "catalog, no cut": -0.36428,
+    "catalog, 2": -0.36491,
+    "catalog, 7.7": -0.37,
+    "catalog, 12": -0.36008,
+    "catalog, 7.7, 0.9 of the separation": -0.37,
+    "catalog, 7.7, steady": -0.17658,
+    "triggered": -0.036645
+   },
+   "kept": {
+    "79": 67,
+    "138": 120,
+    "79, 0.9 of the separation": 67,
+    "79 named": 69,
+    "138 named": 122,
+    "catalog, no cut": 319,
+    "catalog, 2": 256,
+    "catalog, 7.7": 202,
+    "catalog, 12": 181,
+    "catalog, 7.7, 0.9 of the separation": 202,
+    "catalog, 7.7, steady": 119,
+    "triggered": 69
+   }
+  },
+  {
+   "id": "kartverket/NVK",
+   "name": "Narvik",
+   "gains": true,
+   "baseline": 56.322,
+   "arms": {
+    "138": -1.2812,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.014387,
+    "138 named": -1.2985,
+    "catalog, no cut": -2.1138,
+    "catalog, 2": -2.1149,
+    "catalog, 7.7": -2.0999,
+    "catalog, 12": -2.0693,
+    "catalog, 7.7, 0.9 of the separation": -2.0999,
+    "catalog, 7.7, steady": -1.8189,
+    "triggered": -2.0999
+   },
+   "kept": {
+    "79": 72,
+    "138": 126,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 129,
+    "catalog, no cut": 319,
+    "catalog, 2": 283,
+    "catalog, 7.7": 239,
+    "catalog, 12": 218,
+    "catalog, 7.7, 0.9 of the separation": 239,
+    "catalog, 7.7, steady": 157,
+    "triggered": 239
+   }
+  },
+  {
+   "id": "kartverket/NYA",
+   "name": "Ny-Ålesund",
+   "gains": false,
+   "baseline": 25.202,
+   "arms": {
+    "138": -0.049155,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.011722,
+    "138 named": -0.061229,
+    "catalog, no cut": -0.30506,
+    "catalog, 2": -0.30536,
+    "catalog, 7.7": -0.29934,
+    "catalog, 12": -0.28854,
+    "catalog, 7.7, 0.9 of the separation": -0.29934,
+    "catalog, 7.7, steady": -0.20211,
+    "triggered": -0.011722
+   },
+   "kept": {
+    "79": 72.5,
+    "138": 122,
+    "79, 0.9 of the separation": 72.5,
+    "79 named": 74.5,
+    "138 named": 124,
+    "catalog, no cut": 319,
+    "catalog, 2": 257.5,
+    "catalog, 7.7": 189,
+    "catalog, 12": 165.5,
+    "catalog, 7.7, 0.9 of the separation": 189,
+    "catalog, 7.7, steady": 115,
+    "triggered": 74.5
+   }
+  },
+  {
+   "id": "kartverket/OSC",
+   "name": "Oscarsborg",
+   "gains": false,
+   "baseline": 69.791,
+   "arms": {
+    "138": -0.48107,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.34259,
+    "138 named": -0.85198,
+    "catalog, no cut": -1.0413,
+    "catalog, 2": -1.0392,
+    "catalog, 7.7": -0.99571,
+    "catalog, 12": -0.97237,
+    "catalog, 7.7, 0.9 of the separation": -0.99571,
+    "catalog, 7.7, steady": -0.59689,
+    "triggered": -0.34259
+   },
+   "kept": {
+    "79": 64,
+    "138": 117,
+    "79, 0.9 of the separation": 64,
+    "79 named": 66,
+    "138 named": 120,
+    "catalog, no cut": 319,
+    "catalog, 2": 240,
+    "catalog, 7.7": 165,
+    "catalog, 12": 140,
+    "catalog, 7.7, 0.9 of the separation": 165,
+    "catalog, 7.7, steady": 90,
+    "triggered": 66
+   }
+  },
+  {
+   "id": "kartverket/RVK",
+   "name": "Rørvik",
+   "gains": false,
+   "baseline": 41.674,
+   "arms": {
+    "138": -0.25419,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.036794,
+    "138 named": -0.28909,
+    "catalog, no cut": -0.58226,
+    "catalog, 2": -0.58628,
+    "catalog, 7.7": -0.59126,
+    "catalog, 12": -0.59699,
+    "catalog, 7.7, 0.9 of the separation": -0.59126,
+    "catalog, 7.7, steady": -0.48405,
+    "triggered": -0.036794
+   },
+   "kept": {
+    "79": 73,
+    "138": 125,
+    "79, 0.9 of the separation": 73,
+    "79 named": 75,
+    "138 named": 127,
+    "catalog, no cut": 319,
+    "catalog, 2": 270,
+    "catalog, 7.7": 223,
+    "catalog, 12": 201,
+    "catalog, 7.7, 0.9 of the separation": 223,
+    "catalog, 7.7, steady": 147,
+    "triggered": 75
+   }
+  },
+  {
+   "id": "kartverket/SVG",
+   "name": "Stavanger",
+   "gains": true,
+   "baseline": 43.578,
+   "arms": {
+    "138": -1.5153,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.066713,
+    "138 named": -1.5872,
+    "catalog, no cut": -1.9075,
+    "catalog, 2": -1.9098,
+    "catalog, 7.7": -1.8741,
+    "catalog, 12": -1.8749,
+    "catalog, 7.7, 0.9 of the separation": -1.8741,
+    "catalog, 7.7, steady": -1.8067,
+    "triggered": -1.8741
+   },
+   "kept": {
+    "79": 67,
+    "138": 123,
+    "79, 0.9 of the separation": 67,
+    "79 named": 70,
+    "138 named": 127,
+    "catalog, no cut": 319,
+    "catalog, 2": 277,
+    "catalog, 7.7": 224,
+    "catalog, 12": 210,
+    "catalog, 7.7, 0.9 of the separation": 224,
+    "catalog, 7.7, steady": 166,
+    "triggered": 224
+   }
+  },
+  {
+   "id": "kartverket/TOS",
+   "name": "Tromsø",
+   "gains": false,
+   "baseline": 33.34,
+   "arms": {
+    "138": -1.0244,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.19887,
+    "138 named": -1.2544,
+    "catalog, no cut": -1.8695,
+    "catalog, 2": -1.872,
+    "catalog, 7.7": -1.8689,
+    "catalog, 12": -1.8623,
+    "catalog, 7.7, 0.9 of the separation": -1.8689,
+    "catalog, 7.7, steady": -1.7141,
+    "triggered": -0.19887
+   },
+   "kept": {
+    "79": 71,
+    "138": 124,
+    "79, 0.9 of the separation": 71,
+    "79 named": 73,
+    "138 named": 128,
+    "catalog, no cut": 319,
+    "catalog, 2": 286,
+    "catalog, 7.7": 256,
+    "catalog, 12": 244,
+    "catalog, 7.7, 0.9 of the separation": 256,
+    "catalog, 7.7, steady": 187,
+    "triggered": 73
+   }
+  },
+  {
+   "id": "kartverket/TRD",
+   "name": "Trondheim",
+   "gains": false,
+   "baseline": 44.56,
+   "arms": {
+    "138": -0.77441,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.037453,
+    "138 named": -0.80169,
+    "catalog, no cut": -1.4248,
+    "catalog, 2": -1.4284,
+    "catalog, 7.7": -1.4334,
+    "catalog, 12": -1.4296,
+    "catalog, 7.7, 0.9 of the separation": -1.4334,
+    "catalog, 7.7, steady": -1.2738,
+    "triggered": -0.037453
+   },
+   "kept": {
+    "79": 72,
+    "138": 124,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 127,
+    "catalog, no cut": 319,
+    "catalog, 2": 275,
+    "catalog, 7.7": 221,
+    "catalog, 12": 195,
+    "catalog, 7.7, 0.9 of the separation": 221,
+    "catalog, 7.7, steady": 138,
+    "triggered": 74
+   }
+  },
+  {
+   "id": "kartverket/TRG",
+   "name": "Tregde",
+   "gains": false,
+   "baseline": 53.699,
+   "arms": {
+    "138": -0.16265,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.20645,
+    "138 named": -0.37489,
+    "catalog, no cut": -0.4296,
+    "catalog, 2": -0.42638,
+    "catalog, 7.7": -0.40571,
+    "catalog, 12": -0.37443,
+    "catalog, 7.7, 0.9 of the separation": -0.40571,
+    "catalog, 7.7, steady": -0.17997,
+    "triggered": -0.20645
+   },
+   "kept": {
+    "79": 62,
+    "138": 118,
+    "79, 0.9 of the separation": 62,
+    "79 named": 64,
+    "138 named": 121,
+    "catalog, no cut": 319,
+    "catalog, 2": 240,
+    "catalog, 7.7": 169,
+    "catalog, 12": 143,
+    "catalog, 7.7, 0.9 of the separation": 169,
+    "catalog, 7.7, steady": 87,
+    "triggered": 64
+   }
+  },
+  {
+   "id": "kartverket/VAW",
+   "name": "Vardø",
+   "gains": false,
+   "baseline": 35.842,
+   "arms": {
+    "138": -0.19594,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.25834,
+    "138 named": -0.45914,
+    "catalog, no cut": -1.0155,
+    "catalog, 2": -1.0154,
+    "catalog, 7.7": -1.0132,
+    "catalog, 12": -1.0048,
+    "catalog, 7.7, 0.9 of the separation": -1.0132,
+    "catalog, 7.7, steady": -0.80352,
+    "triggered": -0.25834
+   },
+   "kept": {
+    "79": 72,
+    "138": 124,
+    "79, 0.9 of the separation": 72,
+    "79 named": 74,
+    "138 named": 125,
+    "catalog, no cut": 319,
+    "catalog, 2": 249,
+    "catalog, 7.7": 182,
+    "catalog, 12": 153,
+    "catalog, 7.7, 0.9 of the separation": 182,
+    "catalog, 7.7, steady": 119,
+    "triggered": 74
+   }
+  },
+  {
+   "id": "kartverket/VIK",
+   "name": "Viker",
+   "gains": false,
+   "baseline": 63.432,
+   "arms": {
+    "138": -0.37356,
+    "79, 0.9 of the separation": 0,
+    "79 named": -0.27878,
+    "138 named": -0.66467,
+    "catalog, no cut": -0.78448,
+    "catalog, 2": -0.78008,
+    "catalog, 7.7": -0.75917,
+    "catalog, 12": -0.74352,
+    "catalog, 7.7, 0.9 of the separation": -0.75917,
+    "catalog, 7.7, steady": -0.46218,
+    "triggered": -0.27878
+   },
+   "kept": {
+    "79": 63,
+    "138": 116,
+    "79, 0.9 of the separation": 63,
+    "79 named": 65,
+    "138 named": 118,
+    "catalog, no cut": 319,
+    "catalog, 2": 248,
+    "catalog, 7.7": 179,
+    "catalog, 12": 146,
+    "catalog, 7.7, 0.9 of the separation": 179,
+    "catalog, 7.7, steady": 103,
+    "triggered": 65
+   }
+  },
+  {
+   "id": "rws/vlissingen",
+   "name": "Vlissingen",
+   "gains": true,
+   "baseline": 157.27,
+   "arms": {
+    "138": -17.29,
+    "79, 0.9 of the separation": 0,
+    "79 named": -4.8272,
+    "138 named": -23,
+    "catalog, no cut": -26.883,
+    "catalog, 2": -26.889,
+    "catalog, 7.7": -26.843,
+    "catalog, 12": -26.829,
+    "catalog, 7.7, 0.9 of the separation": -26.843,
+    "catalog, 7.7, steady": -24.192,
+    "triggered": -26.843
+   },
+   "kept": {
+    "79": 65,
+    "138": 121,
+    "79, 0.9 of the separation": 65,
+    "79 named": 69,
+    "138 named": 125,
+    "catalog, no cut": 319,
+    "catalog, 2": 286,
+    "catalog, 7.7": 265,
+    "catalog, 12": 254,
+    "catalog, 7.7, 0.9 of the separation": 265,
+    "catalog, 7.7, steady": 218,
+    "triggered": 265
+   }
+  },
+  {
+   "id": "rws/hoekvanholland",
+   "name": "Hoek van Holland",
+   "gains": true,
+   "baseline": 139.19,
+   "arms": {
+    "138": -13.809,
+    "79, 0.9 of the separation": 0,
+    "79 named": -1.8618,
+    "138 named": -16.064,
+    "catalog, no cut": -19.354,
+    "catalog, 2": -19.356,
+    "catalog, 7.7": -19.286,
+    "catalog, 12": -19.284,
+    "catalog, 7.7, 0.9 of the separation": -19.286,
+    "catalog, 7.7, steady": -18.588,
+    "triggered": -19.286
+   },
+   "kept": {
+    "79": 66,
+    "138": 121,
+    "79, 0.9 of the separation": 66,
+    "79 named": 69,
+    "138 named": 125,
+    "catalog, no cut": 319,
+    "catalog, 2": 286,
+    "catalog, 7.7": 259,
+    "catalog, 12": 244,
+    "catalog, 7.7, 0.9 of the separation": 259,
+    "catalog, 7.7, steady": 208,
+    "triggered": 259
+   }
+  },
+  {
+   "id": "rws/ijmuiden.buitenhaven",
+   "name": "IJmuiden, buitenhaven",
+   "gains": true,
+   "baseline": 144.64,
+   "arms": {
+    "138": -14.349,
+    "79, 0.9 of the separation": 0,
+    "79 named": -1.7663,
+    "138 named": -16.465,
+    "catalog, no cut": -19.673,
+    "catalog, 2": -19.666,
+    "catalog, 7.7": -19.626,
+    "catalog, 12": -19.596,
+    "catalog, 7.7, 0.9 of the separation": -19.626,
+    "catalog, 7.7, steady": -18.976,
+    "triggered": -19.626
+   },
+   "kept": {
+    "79": 65,
+    "138": 123,
+    "79, 0.9 of the separation": 65,
+    "79 named": 69,
+    "138 named": 126,
+    "catalog, no cut": 319,
+    "catalog, 2": 284,
+    "catalog, 7.7": 252,
+    "catalog, 12": 239,
+    "catalog, 7.7, 0.9 of the separation": 252,
+    "catalog, 7.7, steady": 199,
+    "triggered": 252
+   }
+  },
+  {
+   "id": "rws/denhelder.marsdiep",
+   "name": "Den Helder, Marsdiep",
+   "gains": true,
+   "baseline": 128.3,
+   "arms": {
+    "138": -9.7537,
+    "79, 0.9 of the separation": 0,
+    "79 named": -1.6026,
+    "138 named": -11.598,
+    "catalog, no cut": -13.884,
+    "catalog, 2": -13.879,
+    "catalog, 7.7": -13.848,
+    "catalog, 12": -13.769,
+    "catalog, 7.7, 0.9 of the separation": -13.848,
+    "catalog, 7.7, steady": -13.005,
+    "triggered": -7.8469
+   },
+   "kept": {
+    "79": 67,
+    "138": 123,
+    "79, 0.9 of the separation": 67,
+    "79 named": 69.5,
+    "138 named": 126.5,
+    "catalog, no cut": 319,
+    "catalog, 2": 283.5,
+    "catalog, 7.7": 255,
+    "catalog, 12": 239.5,
+    "catalog, 7.7, 0.9 of the separation": 255,
+    "catalog, 7.7, steady": 203,
+    "triggered": 163
+   }
+  },
+  {
+   "id": "rws/harlingen.waddenzee",
+   "name": "Harlingen, Waddenzee",
+   "gains": true,
+   "baseline": 142.3,
+   "arms": {
+    "138": -8.75,
+    "79, 0.9 of the separation": 0,
+    "79 named": -2.7377,
+    "138 named": -11.999,
+    "catalog, no cut": -14.89,
+    "catalog, 2": -14.905,
+    "catalog, 7.7": -14.807,
+    "catalog, 12": -14.74,
+    "catalog, 7.7, 0.9 of the separation": -14.807,
+    "catalog, 7.7, steady": -13.676,
+    "triggered": -14.807
+   },
+   "kept": {
+    "79": 68,
+    "138": 124,
+    "79, 0.9 of the separation": 68,
+    "79 named": 71,
+    "138 named": 127,
+    "catalog, no cut": 319,
+    "catalog, 2": 289,
+    "catalog, 7.7": 258,
+    "catalog, 12": 241,
+    "catalog, 7.7, 0.9 of the separation": 258,
+    "catalog, 7.7, steady": 200,
+    "triggered": 258
+   }
+  },
+  {
+   "id": "pegelonline/9340020",
+   "name": "BORKUM FISCHERBALJE",
+   "gains": true,
+   "baseline": 141.09,
+   "arms": {
+    "138": -5.8901,
+    "79, 0.9 of the separation": 0,
+    "79 named": -4.3373,
+    "138 named": -10.83,
+    "catalog, no cut": -12.932,
+    "catalog, 2": -12.949,
+    "catalog, 7.7": -12.886,
+    "catalog, 12": -12.718,
+    "catalog, 7.7, 0.9 of the separation": -12.886,
+    "catalog, 7.7, steady": -11.248,
+    "triggered": -12.886
+   },
+   "kept": {
+    "79": 67,
+    "138": 124,
+    "79, 0.9 of the separation": 67,
+    "79 named": 69,
+    "138 named": 126,
+    "catalog, no cut": 319,
+    "catalog, 2": 288,
+    "catalog, 7.7": 258,
+    "catalog, 12": 241,
+    "catalog, 7.7, 0.9 of the separation": 258,
+    "catalog, 7.7, steady": 196,
+    "triggered": 258
+   }
+  },
+  {
+   "id": "pegelonline/9510070",
+   "name": "HELGOLAND BINNENHAFEN",
+   "gains": true,
+   "baseline": 137.37,
+   "arms": {
+    "138": -3.5926,
+    "79, 0.9 of the separation": 0,
+    "79 named": -4.3869,
+    "138 named": -8.4044,
+    "catalog, no cut": -9.7229,
+    "catalog, 2": -9.7297,
+    "catalog, 7.7": -9.6648,
+    "catalog, 12": -9.5284,
+    "catalog, 7.7, 0.9 of the separation": -9.6648,
+    "catalog, 7.7, steady": -8.3165,
+    "triggered": -9.6648
+   },
+   "kept": {
+    "79": 69,
+    "138": 126,
+    "79, 0.9 of the separation": 69,
+    "79 named": 71,
+    "138 named": 128,
+    "catalog, no cut": 319,
+    "catalog, 2": 293,
+    "catalog, 7.7": 247,
+    "catalog, 12": 225,
+    "catalog, 7.7, 0.9 of the separation": 247,
+    "catalog, 7.7, steady": 187,
+    "triggered": 247
+   }
+  },
+  {
+   "id": "pegelonline/5990020",
+   "name": "CUXHAVEN STEUBENHÖFT",
+   "gains": true,
+   "baseline": 177.87,
+   "arms": {
+    "138": -8.2826,
+    "79, 0.9 of the separation": 0,
+    "79 named": -5.9481,
+    "138 named": -15.168,
+    "catalog, no cut": -18.326,
+    "catalog, 2": -18.324,
+    "catalog, 7.7": -18.029,
+    "catalog, 12": -17.933,
+    "catalog, 7.7, 0.9 of the separation": -18.029,
+    "catalog, 7.7, steady": -16.391,
+    "triggered": -18.029
+   },
+   "kept": {
+    "79": 68,
+    "138": 125,
+    "79, 0.9 of the separation": 68,
+    "79 named": 71,
+    "138 named": 129,
+    "catalog, no cut": 319,
+    "catalog, 2": 297,
+    "catalog, 7.7": 254,
+    "catalog, 12": 235,
+    "catalog, 7.7, 0.9 of the separation": 254,
+    "catalog, 7.7, steady": 195,
+    "triggered": 254
+   }
+  },
+  {
+   "id": "pegelonline/9530020",
+   "name": "HUSUM",
+   "gains": true,
+   "baseline": 218.85,
+   "arms": {
+    "138": -11.6,
+    "79, 0.9 of the separation": 0,
+    "79 named": -7.3931,
+    "138 named": -20.261,
+    "catalog, no cut": -24.746,
+    "catalog, 2": -24.724,
+    "catalog, 7.7": -24.304,
+    "catalog, 12": -24.24,
+    "catalog, 7.7, 0.9 of the separation": -24.304,
+    "catalog, 7.7, steady": -22.399,
+    "triggered": -24.304
+   },
+   "kept": {
+    "79": 70,
+    "138": 125,
+    "79, 0.9 of the separation": 70,
+    "79 named": 73,
+    "138 named": 129,
+    "catalog, no cut": 319,
+    "catalog, 2": 294,
+    "catalog, 7.7": 242,
+    "catalog, 12": 222,
+    "catalog, 7.7, 0.9 of the separation": 242,
+    "catalog, 7.7, steady": 167,
+    "triggered": 242
+   }
+  },
+  {
+   "id": "pegelonline/5952050",
+   "name": "HAMBURG ST. PAULI",
+   "gains": true,
+   "baseline": 286.42,
+   "arms": {
+    "138": -18.338,
+    "79, 0.9 of the separation": 0,
+    "79 named": -8.5755,
+    "138 named": -28.649,
+    "catalog, no cut": -36.063,
+    "catalog, 2": -36.057,
+    "catalog, 7.7": -35.893,
+    "catalog, 12": -35.751,
+    "catalog, 7.7, 0.9 of the separation": -35.893,
+    "catalog, 7.7, steady": -33.583,
+    "triggered": -35.893
+   },
+   "kept": {
+    "79": 65,
+    "138": 122,
+    "79, 0.9 of the separation": 65,
+    "79 named": 70,
+    "138 named": 128,
+    "catalog, no cut": 319,
+    "catalog, 2": 289,
+    "catalog, 7.7": 262,
+    "catalog, 12": 248,
+    "catalog, 7.7, 0.9 of the separation": 262,
+    "catalog, 7.7, steady": 205,
+    "triggered": 262
+   }
+  }
+ ]
+}

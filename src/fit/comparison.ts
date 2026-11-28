@@ -472,3 +472,109 @@ export function compareGauge(lab: Lab, id: string, first: number, final: number)
   }
   return { id, spans };
 }
+
+// ---------------------------------------------------------------------------
+// Robust weights
+
+/** The gauges the robust check is run on: six that gain and six of the rest. */
+export const ROBUST_GAUGES = [
+  "coops/9455920",
+  "pegelonline/5952050",
+  "rws/vlissingen",
+  "coops/8410140",
+  "coops/8545240",
+  "pegelonline/5990020",
+  "coops/1612340",
+  "coops/9410170",
+  "kartverket/BGO",
+  "coops/8665530",
+  "kartverket/TOS",
+  "coops/8771450",
+];
+
+export interface RobustResult {
+  id: string;
+  arms: {
+    arm: string;
+    kept: number;
+    /** Scores of the lab's plain fit and of the engine's fit of the same lines with robust weights. */
+    plain: (YearScore | null)[];
+    robust: (YearScore | null)[];
+    /** The largest difference of any constant between the two, meters. */
+    largest: number;
+  }[];
+}
+
+/**
+ * The lines two arms keep over a gauge's latest 19-year window, fitted again
+ * by `refit`, the engine with robust weights, and scored beside the plain
+ * fit. `refit` gives each name's amplitude and phase.
+ */
+export function robustCheck(
+  lab: Lab,
+  id: string,
+  first: number,
+  final: number,
+  refit: (
+    samples: { time: Date; value: number }[],
+    names: string[],
+  ) => { name: string; amplitude: number; phase: number; offset?: number }[] & { offset?: number },
+): RobustResult {
+  const span = spansOf(first, final).find((s) => s.to - s.from === 38);
+  const out: RobustResult = { id, arms: [] };
+  if (!span) return out;
+  const line = (name: string) => lab.line(name);
+  const series = lab.series(id);
+  const years = scorer(series);
+  const seventyNine = unique(CANDIDATES.map((c) => line(c.name)));
+  const plain = fitOver(lab, id, span.from, span.to, { candidates: seventyNine });
+  if (!plain) return out;
+  const context: Context = {
+    lab,
+    id,
+    span,
+    m2: constantIn(plain.model, line("M2")),
+    n2: constantIn(plain.model, line("N2")),
+  };
+  const all = named(context, catalogList(lab));
+  const fits: [string, ListFit | undefined][] = [
+    ["79", plain],
+    [
+      "catalog, 7.7",
+      fitOver(lab, id, span.from, span.to, {
+        ...all,
+        options: { ...all.options, minRatio: T_TIDE },
+      }),
+    ],
+  ];
+  const samples: { time: Date; value: number }[] = [];
+  const origin = Date.UTC(1990, 0, 1);
+  for (let h = halfHour(span.from); h < halfHour(span.to); h++)
+    if (Number.isFinite(series[h]!))
+      samples.push({ time: new Date(origin + h * 3_600_000), value: series[h]! });
+  for (const [arm, fit] of fits) {
+    if (!fit) continue;
+    const names = fit.lines.map((l) => lab.basis.lines[l]!.name);
+    const constants = refit(samples, names);
+    const columns = [0];
+    const beta = [constants.offset ?? 0];
+    let largest = 0;
+    for (const c of constants) {
+      const [cos, sin] = columnsOf(line(c.name));
+      const [x, y] = coefficientsOf(c.amplitude, c.phase);
+      columns.push(cos, sin);
+      beta.push(x, y);
+      const ours = constantIn(fit.model, line(c.name));
+      const [ox, oy] = coefficientsOf(ours.amplitude, ours.phase);
+      largest = Math.max(largest, Math.hypot(x - ox, y - oy));
+    }
+    out.arms.push({
+      arm,
+      kept: names.length,
+      plain: scoreYears(lab, id, years, fit.model, span.scored),
+      robust: scoreYears(lab, id, years, { columns, beta: Float64Array.from(beta) }, span.scored),
+      largest,
+    });
+  }
+  return out;
+}
