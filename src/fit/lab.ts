@@ -298,40 +298,71 @@ export function spanOf(series: Float32Array, from: number, to: number) {
   return { hours: first < 0 ? 0 : last - first, count };
 }
 
+/** How many frequencies of a band the engine reads its noise level from. */
+const BAND_FREQUENCIES = 100;
+
 /**
- * The level of an hourly residual's Hann periodogram in each noise band, over
- * white noise of the same variance. Bins within one of a fitted line are left
- * out, where the fit has taken the residual away.
+ * The level of an hourly residual in each noise band, as the engine takes it
+ * for a fit's ratios: the mean Hann periodogram over up to a hundred evenly
+ * spaced frequencies of the band, a whole number of cycles over the span from
+ * the first value to the last, over white noise of the same variance.
+ * Frequencies within one cycle over the span of a fitted line are left out,
+ * where the fit has taken the residual away.
  */
 export function noiseLevels(residual: Float32Array, speeds: readonly number[]): number[] {
-  const n = residual.length;
-  const tapered = new Float64Array(n);
-  let squares = 0;
-  let total = 0;
-  let count = 0;
-  for (let t = 0; t < n; t++) {
+  const hours: number[] = [];
+  const values: number[] = [];
+  for (let t = 0; t < residual.length; t++) {
     const r = residual[t]!;
     if (!Number.isFinite(r)) continue;
-    const w = 0.5 * (1 - Math.cos((2 * Math.PI * t) / n));
-    tapered[t] = w * r;
-    squares += w * w;
-    total += r * r;
-    count++;
+    hours.push(t);
+    values.push(r);
   }
-  if (!count || !total) return NOISE_BANDS.map(() => 1);
-  const { re, im } = dft(tapered);
-  const taken = new Uint8Array(Math.floor(n / 2) + 2);
-  for (const speed of speeds) {
-    const k = Math.round((speed / 360) * n);
-    for (const j of [k - 1, k, k + 1]) if (j >= 0 && j < taken.length) taken[j] = 1;
+  const count = hours.length;
+  if (count < 2) return NOISE_BANDS.map(() => 1);
+  const origin = hours[0]!;
+  const span = hours[count - 1]! - origin;
+  const fitted = speeds.map((speed) => speed / 360);
+  const tapered = new Float64Array(count);
+  const offsets = new Float64Array(count);
+  let squares = 0;
+  let total = 0;
+  for (let i = 0; i < count; i++) {
+    const t = hours[i]! - origin;
+    const h = Math.sin((Math.PI * t) / span) ** 2;
+    tapered[i] = h * values[i]!;
+    offsets[i] = t;
+    squares += h * h;
+    total += values[i]! * values[i]!;
   }
+  if (!total) return NOISE_BANDS.map(() => 1);
   const white = (squares * total) / count;
   return NOISE_BANDS.map(([lo, hi]) => {
+    const first = Math.ceil(lo * span);
+    const last = Math.floor(hi * span);
+    const stride = Math.max(1, Math.ceil((last - first + 1) / BAND_FREQUENCIES));
+    const steps = last >= first ? Math.floor((last - first) / stride) + 1 : 0;
+    const re = new Float64Array(steps);
+    const im = new Float64Array(steps);
+    // Each value turns through the band's frequencies by one rotation a step, as the engine's does.
+    for (let i = 0; i < count; i++) {
+      const v = tapered[i]!;
+      const start = (-2 * Math.PI * first * offsets[i]!) / span;
+      const step = (-2 * Math.PI * stride * offsets[i]!) / span;
+      let [zr, zi] = [Math.cos(start), Math.sin(start)];
+      const [sr, si] = [Math.cos(step), Math.sin(step)];
+      for (let m = 0; m < steps; m++) {
+        re[m]! += v * zr;
+        im[m]! += v * zi;
+        [zr, zi] = [zr * sr - zi * si, zr * si + zi * sr];
+      }
+    }
     let power = 0;
     let used = 0;
-    for (let k = Math.ceil(lo * n); k <= Math.min(Math.floor(hi * n), n >> 1); k++) {
-      if (taken[k]) continue;
-      power += re[k]! ** 2 + im[k]! ** 2;
+    for (let m = 0; m < steps; m++) {
+      const frequency = (first + m * stride) / span;
+      if (fitted.some((f) => Math.abs(f - frequency) * span < 1)) continue;
+      power += re[m]! ** 2 + im[m]! ** 2;
       used++;
     }
     return used ? power / used / white : 1;
@@ -359,6 +390,12 @@ export function fitList(
   const listed: Listed[] = [];
   let lines: number[] = [];
   for (const line of candidates) {
+    // A line always kept is outside the test, as Sa and Ssa are in the store's fit: nothing is
+    // compared with it and it is compared with nothing.
+    if (always?.has(line)) {
+      listed.push({ line, kept: true });
+      continue;
+    }
     const against = comparison?.(line);
     const conflict = (against === undefined ? lines : [against]).find(
       (other) =>
@@ -372,6 +409,7 @@ export function fitList(
         : { line, kept: false, reason: "rayleigh", conflict },
     );
   }
+  lines.push(...candidates.filter((line) => always?.has(line)));
   const entry = new Map(listed.map((l) => [l.line, l]));
   const system = fixed?.size ? withFixed(normal, fixed) : normal;
   // A line with either column dependent goes whole, and the rest are solved again, as the engine does.

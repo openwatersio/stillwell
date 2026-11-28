@@ -25,11 +25,13 @@ import {
   COMPARISON_VERSION,
   ROBUST_GAUGES,
   robustCheck,
+  ROBUST_OPTIONS,
   SPANS,
   type GaugeComparison,
   type RobustResult,
 } from "../src/fit/comparison.ts";
 import { CUTS, cutsOf, CUTS_VERSION, type GaugeCuts } from "../src/fit/cuts.ts";
+import { engineVersion } from "../src/fit/fit.ts";
 import { blockStamp, Lab, stampOf } from "../src/fit/lab.ts";
 import { GAUGES } from "../src/fit/residual-spectrum.ts";
 import { measureRules, renderRules, type Credits } from "../src/fit/rules-report.ts";
@@ -94,8 +96,7 @@ function work(): void {
               ? compareGauge(lab, id, years[0], final_year)
               : robustCheck(lab, id, years[0], final_year, (samples, names) => {
                   const fitted = engineFit(samples, names, {
-                    robust: true,
-                    dropDependent: true,
+                    ...ROBUST_OPTIONS,
                     nodeCorrections: NODE_CORRECTIONS,
                   });
                   return Object.assign(
@@ -142,6 +143,17 @@ async function main(): Promise<void> {
       `${values.lab}/gauges.json doesn't list the ${GAUGES.length} gauges; run scripts/selection-lab.ts to its end`,
     );
   const credits = JSON.parse(await readFile(`${values.lab}/credits.json`, "utf8")) as Credits;
+  // The robust refit runs the installed engine, and the report names the basis's.
+  if (lab.basis.engine !== engineVersion())
+    throw new Error(
+      `the lab's basis is of ${lab.basis.engine} and the engine here is ${engineVersion()}; run scripts/selection-lab.ts`,
+    );
+  // A year past the basis has no prediction, and would score as the whole tide.
+  for (const gauge of gauges)
+    if (gauge.final_year > lab.basis.last)
+      throw new Error(
+        `${gauge.id}'s series runs to ${gauge.final_year} and the basis to ${lab.basis.last}; run scripts/selection-lab.ts`,
+      );
   // Equations made from an earlier reading of a gauge's series would be solved against this one.
   const blocks = `${values.lab}/blocks-${lab.basis.digest.slice(0, 12)}`;
   for (const gauge of gauges)

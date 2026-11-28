@@ -239,3 +239,66 @@ test("a fit from the engine's own columns is the engine's plain fit", () => {
     assert.ok(lag * ours.amplitude * (Math.PI / 180) < 2e-5, `${c.name} phase`);
   });
 });
+
+test("a line's ratio is the engine's, over coloured noise with a gap", () => {
+  const names = ["M2", "S2", "N2", "K1", "O1", "M4"];
+  const speeds = [28.9841042, 30, 28.4397295, 15.0410686, 13.9430356, 57.9682085];
+  const start = Date.UTC(2015, 0, 1);
+  const hours = 24 * 200;
+  const options = { offset: false, nodeCorrections: "schureman" } as const;
+  const span = {
+    start: new Date(start),
+    end: new Date(start + hours * HOUR_MS),
+    timeFidelity: 3600,
+  };
+  const width = 2 * names.length;
+  const x = new Float64Array(hours * width);
+  names.forEach((name, l) => {
+    for (const [k, phase] of [0, 90].entries()) {
+      const points = createTidePredictor(
+        [{ name, amplitude: 1, phase }],
+        options,
+      ).getTimelinePrediction(span);
+      for (let t = 0; t < hours; t++) x[t * width + 2 * l + k] = points[t]!.level;
+    }
+  });
+  const random = noise(31);
+  const truth = [1.2, 0.4, 0.25, 0.3, 0.2, 0.01];
+  let red = 0;
+  const y = Float64Array.from({ length: hours }, (_, t) => {
+    red = 0.9 * red + 0.05 * random();
+    // The gap starts the series late and takes a stretch from the middle.
+    if (t < 30 || (t > 2000 && t < 2400)) return NaN;
+    let level = 2 + red;
+    names.forEach((_, l) => {
+      const [c, s] = coefficientsOf(truth[l]!, 40 * l);
+      level += c * x[t * width + 2 * l]! + s * x[t * width + 2 * l + 1]!;
+    });
+    return level;
+  });
+  const normal = emptyNormal(1 + width);
+  accumulate(normal, x, y);
+  const solution = solve(
+    normal,
+    Array.from({ length: 1 + width }, (_, i) => i),
+  );
+  const residual = Float32Array.from(y, (level, t) => {
+    let model = solution.beta[0]!;
+    for (let c = 0; c < width; c++) model += solution.beta[1 + c]! * x[t * width + c]!;
+    return level - model;
+  });
+  const levels = noiseLevels(residual, speeds);
+  const engine = engineFit(
+    [...y].flatMap((value, t) =>
+      Number.isFinite(value) ? [{ time: new Date(start + t * HOUR_MS), value }] : [],
+    ),
+    names,
+    { nodeCorrections: "schureman", confidence: true },
+  );
+  // Red noise stands well above white in the long-period band and below it higher up.
+  assert.ok(levels[0]! > 3 && levels[4]! < 0.5);
+  engine.constituents.forEach((c, l) => {
+    const ours = ratioOf(solution, 1 + 2 * l, levels[nearestBand(speeds[l]! / 360)]!);
+    assert.ok(Math.abs(ours / c.snr! - 1) < 1e-3, `${c.name}: ${ours} against ${c.snr}`);
+  });
+});

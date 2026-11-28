@@ -308,7 +308,7 @@ export function renderComparison(report: ComparisonReport): string {
     "- **0.9 of the separation.** The Rayleigh test asks for 0.9 of a cycle over the window, not a whole one.",
     "- **Named.** The naming rules: M1 for NO1; 2MN2 for L2, with NKM2 from 5 years; 2MK2 beside 2N2 from 5 years; under 5 years L2 and 2N2 held at what M2 and N2 imply, with 2MN2 and 2MK2 fitted to the rest; a compound with L2 as a parent under the catalog's name without it.",
     "- **138.** The 59 compounds after the 79.",
-    "- **Catalog.** Every line of the engine's catalog the window separates, under the naming rules, with no cut or a ratio of 2, 7.7 or 12. The Rayleigh test takes them in the order of the candidates, the 59, the other lines that aren't compounds, then the other compounds, those of the fewest waves first.",
+    "- **Catalog.** Every line of the engine's catalog the window separates, under the naming rules, with no cut or a ratio of 2, 7.7 or 12. M1A, M1B, O2 and NLK2 are left out, each being another name for a line the list has. The Rayleigh test takes them in the order of the candidates, the 59, the other lines that aren't compounds, then the other compounds, those of the fewest waves first.",
     `- **Steady.** The catalog at 7.7 without the lines whose phase, over fits of each year of the window, has a circular standard deviation over ${STEADY_PHASE}°. Windows of 5 years or more.`,
     `- **Triggered.** The named 79 are fitted without the window's last year; where that year's residual has ${f(1000 * TRIGGER, 1)} mm or more of line energy in the third-diurnal and higher species, the cut the residual spectra set on these gauges, the window gets the catalog at 7.7, and otherwise the named 79. Windows of 2 years or more.`,
     "",

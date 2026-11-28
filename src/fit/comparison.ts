@@ -478,6 +478,9 @@ export function compareGauge(lab: Lab, id: string, first: number, final: number)
 // ---------------------------------------------------------------------------
 // Robust weights
 
+/** What the robust check asks of the engine's fit beside the nodal corrections, as the store's fit does. */
+export const ROBUST_OPTIONS = { robust: true, dropDependent: true } as const;
+
 /** The gauges the robust check is run on: six that gain and six of the rest. */
 export const ROBUST_GAUGES = [
   "coops/9455920",

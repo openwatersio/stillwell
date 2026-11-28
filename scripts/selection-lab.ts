@@ -14,7 +14,7 @@
 import "./threadpool.ts";
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
@@ -513,6 +513,12 @@ async function readGauges(dir: string): Promise<void> {
           last = Math.max(last, year);
         }
       }
+      if (!hours)
+        throw new Error(`${id} has no final hourly values from ${FIRST_YEAR} to ${final}`);
+      // Equations of the series this one replaces must not outlive it, should the run stop here.
+      for (const entry of await readdir(dir))
+        if (entry.startsWith("blocks-"))
+          await rm(`${dir}/${entry}/${Lab.file(id)}.f64.key`, { force: true });
       await put(path, new Uint8Array(series.buffer));
       gauges.push({
         id,

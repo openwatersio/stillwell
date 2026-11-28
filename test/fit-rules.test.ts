@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createTidePredictor, selectConstituents } from "@slackwater/engine";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import { measureComparison, renderComparison } from "../src/fit/comparison-report.ts";
 import { catalogList, named, spansOf, type GaugeComparison } from "../src/fit/comparison.ts";
@@ -14,6 +15,7 @@ import {
 } from "../src/fit/lab.ts";
 import { accumulate, coefficientsOf, columnsOf, emptyNormal } from "../src/fit/normal.ts";
 import { COMPOUNDS } from "../src/fit/residual-spectrum.ts";
+import { comparable } from "../src/fit/window.ts";
 import { measureRules, paired, renderRules, RMS, TIME } from "../src/fit/rules-report.ts";
 import {
   ARMS,
@@ -582,4 +584,94 @@ test("the long list takes the candidates first and leaves out the other forms of
   assert.ok(!shortNames.includes("2N2") && shortNames.includes("2MK2"));
   assert.ok(shortNames.indexOf("2MN2") < shortNames.indexOf("NKM2"));
   assert.equal(short.options!.fixed!.size, 4);
+});
+
+test("lines held as always are outside the Rayleigh test, as Sa and Ssa are in the store's fit", () => {
+  const lines = [line("Sa", 0.0410686), line("Ssa", 0.0821373), line("M2", 28.9841042)];
+  // A common year is a few hours short of a cycle between Sa and Ssa.
+  const { basis, normal, residualOf, hours } = made(lines, 24 * 365, [0.1, 0.05, 1], 0.05);
+  const tested = fitList(basis, normal, hours - 1, [0, 1, 2], residualOf, { minRatio: 0 });
+  assert.deepEqual(tested.listed[1], { line: 1, kept: false, reason: "rayleigh", conflict: 0 });
+  const held = fitList(basis, normal, hours - 1, [0, 1, 2], residualOf, {
+    always: new Set([0, 1]),
+  });
+  assert.deepEqual([...held.lines].sort(), [0, 1, 2]);
+  assert.ok(held.listed.every((l) => l.kept));
+  // Nothing is tested against a held line either.
+  const beside = [line("Sa", 0.0410686), line("near", 0.05), line("M2", 28.9841042)];
+  const other = made(beside, 24 * 365, [0.1, 0.05, 1], 0.05);
+  const fit = fitList(other.basis, other.normal, other.hours - 1, [0, 1, 2], other.residualOf, {
+    minRatio: 0,
+    always: new Set([0]),
+  });
+  assert.ok(fit.listed[1]!.kept);
+});
+
+test("the candidates a list fit keeps are the ones the engine's selection keeps", () => {
+  const candidates = CANDIDATES.filter((c) => c.name !== "Sa" && c.name !== "Ssa");
+  const lines = candidates.map((c) => line(c.name, c.speed));
+  const index = new Map(candidates.map((c, l) => [c.name, l]));
+  const start = Date.UTC(2015, 0, 1);
+  const hours = 24 * 200;
+  const options = { offset: false, nodeCorrections: "schureman" } as const;
+  const span = {
+    start: new Date(start),
+    end: new Date(start + hours * 3_600_000),
+    timeFidelity: 3600,
+  };
+  const per = 2 * lines.length;
+  const x = new Float64Array(hours * per);
+  candidates.forEach(({ name }, l) => {
+    for (const [k, phase] of [0, 90].entries()) {
+      const points = createTidePredictor(
+        [{ name, amplitude: 1, phase }],
+        options,
+      ).getTimelinePrediction(span);
+      for (let t = 0; t < hours; t++) x[t * per + 2 * l + k] = points[t]!.level;
+    }
+  });
+  const random = noise(5);
+  // Every third candidate has a tide in it, smaller down the list.
+  const y = Float64Array.from({ length: hours }, (_, t) => {
+    let level = 1 + 0.03 * random();
+    for (let l = 0; l < lines.length; l += 3) level += (0.5 / (1 + l)) * x[t * per + 2 * l]!;
+    return level;
+  });
+  const normal = emptyNormal(1 + per);
+  accumulate(normal, x, y);
+  const residualOf = (model: Model) =>
+    Float32Array.from({ length: hours }, (_, t) => {
+      let p = 0;
+      model.columns.forEach((c, i) => (p += model.beta[i]! * (c === 0 ? 1 : x[t * per + c - 1]!)));
+      return y[t]! - p;
+    });
+  const times = Array.from({ length: hours }, (_, t) => start + t * 3_600_000);
+  const { selection } = selectConstituents(
+    times.map((time, t) => ({ time: new Date(time), value: y[t]! })),
+    { candidates: comparable(candidates, times), nodeCorrections: "schureman" },
+  );
+  const ours = fitList(
+    { lines } as Basis,
+    normal,
+    hours - 1,
+    lines.map((_, l) => l),
+    residualOf,
+    {
+      comparison: (l) => {
+        const name = candidates[l]!.comparison;
+        return name === undefined ? undefined : index.get(name);
+      },
+    },
+  );
+  const kept = selection.filter((s) => s.kept).map((s) => s.name);
+  assert.ok(kept.length > 20 && kept.length < candidates.length - 10);
+  assert.ok(
+    selection.some((s) => s.reason === "rayleigh") && selection.some((s) => s.reason === "snr"),
+  );
+  assert.deepEqual(ours.lines.map((l) => lines[l]!.name).sort(), [...kept].sort());
+  for (const s of selection) {
+    const listed = ours.listed[index.get(s.name)!]!;
+    assert.equal(listed.kept, s.kept, s.name);
+    if (s.reason === "rayleigh") assert.equal(lines[listed.conflict!]!.name, s.conflict, s.name);
+  }
 });
