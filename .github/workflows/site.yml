@@ -84,7 +84,8 @@ jobs:
   # request's is in `site-preview`, whose token can change only the site's Worker. A pull request's branch decides what
   # runs, so a preview deploys only from a branch in this repository, which only its maintainers can push, and only in
   # a run a maintainer started: by pushing, or by adding the `preview` label. A run a bot started, such as Dependabot's
-  # or Copilot's, only builds; Dependabot's get no secrets anyway. A fork's pull request gets none either
+  # or Copilot's, only builds; Dependabot's get no secrets anyway. A pull request a bot opened deploys only from the
+  # label, so a maintainer's push to its branch or reopening it doesn't deploy the bot's changes unreviewed. A fork's pull request gets none either
   # (site/README.md, Deploys). It installs with --ignore-scripts and runs only Wrangler on the built site. Until an
   # environment holds a token, nothing deploys.
   deploy:
@@ -93,7 +94,9 @@ jobs:
       (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
       !endsWith(github.actor, '[bot]') &&
-      !endsWith(github.triggering_actor, '[bot]') && github.actor != 'Copilot' && github.triggering_actor != 'Copilot')
+      !endsWith(github.triggering_actor, '[bot]') && github.actor != 'Copilot' && github.triggering_actor != 'Copilot' &&
+      (github.event.pull_request.user.type != 'Bot' && github.event.pull_request.user.login != 'Copilot' ||
+      github.event.action == 'labeled' && github.event.label.name == 'preview'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
