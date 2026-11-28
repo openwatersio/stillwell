@@ -2,7 +2,7 @@
 
 Two things a fit decides before any list of constituents can be judged: which name a line is fitted under where two names share it or lie closer than the record separates, and how large a fitted line must be to be kept. Both are measured here on 56 gauges, on years the fits didn't read. The tables and the method are in [results/fit-rules.md](results/fit-rules.md), which `scripts/fit-rules.ts` writes; every figure on this page is from those tables. This page states what they show. It changes no fit and proposes no default.
 
-Each rule is fitted over windows of 1, 2, 5 and 19 years cut from across a gauge's record since 1990, and each fit predicts the five years after its window. A difference is a rule's residual RMS less that of the fit as it stands, on the same years, averaged per gauge, in millimeters; negative is better. "Gaining" gauges are the 18 that the 59 compounds improve by 1 mm or more in the [residual spectra](residual-spectra.md), 16 of them with a 19-year window; the other 38 are "the rest". The fits are ordinary least squares with the engine's columns and the store's selection. The robust weights the store's fit adds afterwards are not in them.
+Each rule is fitted over windows of 1, 2, 5 and 19 years cut from across a gauge's record since 1990, and each fit predicts the five years after its window. A difference is a rule's residual RMS less that of the fit as it stands, on the same years, averaged per gauge, in millimeters; negative is better. "Gaining" gauges are the 18 that the 59 compounds improve by 1 mm or more in the [residual spectra](residual-spectra.md), 16 of them with a 19-year window; the other 38 are "the rest", Mausund among them, which has no 19-year fit there to say. The fits are ordinary least squares with the engine's columns and the store's selection. The robust weights the store's fit adds afterwards are not in them.
 
 ## L2 and 2MN2
 
@@ -63,8 +63,8 @@ The catalog holds 51 groups of names with the same Doodson numbers and different
 The fit drops a line whose ratio, its amplitude squared over the variance of its amplitude, is under 2. For a line with no signal in white noise that ratio exceeds 2 with probability e⁻¹, 37%. t_tide's cut of 2 is on another ratio and is 7.7 on this one.
 
 - **The score hardly depends on the cut.** With no cut, or cuts of 2, 4, 7.7 and 12, the mean difference over all gauges is within 0.06 mm for windows of 2, 5 and 19 years, for the 79 and for the 138. Over one year with the 138, cuts of 7.7 and 12 are better by 0.15 and 0.19 mm.
-- **Dropping the weakest line first** and fitting again, until none fails, gives the same score as dropping every failing line at once, to 0.01 mm. After the Rayleigh test the condition number of these fits is 1.1 to 1.6, so no line's ratio is lowered by a neighbor.
-- **Lines with no tide in them.** Decoys were fitted with the candidates at frequencies where no tide is expected. With the 79, a ratio of 2 keeps 33 to 47% of them by length of window, 7.7 keeps 4 to 10%, and 12 keeps 2 to 4%. Decoys inside the rise around a main line, which only 19 and 5-year windows resolve, pass more often: 45 to 50% at 2, 14% at 7.7 and 9% at 12. With the 138 every rate is higher, up to 58% at 2 over one year. So the ratio's noise estimate runs low, most of all beside the main lines, and no cut tried here keeps under 2% of null lines.
+- **Dropping the weakest line first** and fitting again, until none fails, gives the same score as dropping every failing line at once, to 0.01 mm. After the Rayleigh test the condition number of these fits has a median of 1.1 to 1.6 by length of window, and its largest is 77, in a one-year window, so few lines' ratios are lowered by a neighbor.
+- **Lines with no tide in them.** Decoys were fitted with the candidates at frequencies where no tide is expected. With the 79, a ratio of 2 keeps 33 to 47% of them by length of window, 7.7 keeps 4 to 10%, and 12 keeps 2 to 4%. Decoys inside the rise around a main line, which only 19 and 5-year windows resolve, pass more often: 45 to 50% at 2, 14% at 7.7 and 9% at 12. With the 138 every rate is higher, up to 58% at 2 over one year. So the ratio's noise estimate runs low, most of all beside the main lines, and the only cut here that keeps under 2% of null lines is 12 over two years, at 1.6%.
 - **What a kept null line costs.** Its amplitude has a standard error of 0.2 mm over 19 years and 0.6 mm over one, which is why the score doesn't move.
 
 ## The separation a year gives
@@ -77,10 +77,10 @@ Over a gauge's windows of one length, the RMS on the first year after each windo
 
 ## Not established
 
-- **Robust weights.** These fits have none. What they change in any figure here is not measured.
+- **Robust weights.** These fits have none. [Choosing a fit's constituents](fit-comparison.md#robust-weights) measures what they change at twelve gauges over 19 years, and nothing here was refitted with them.
 - **How much of a shallow gauge's L2 is astronomical.** The 19-year split, the inferred value and the equilibrium ratio disagree by a factor of three to five, and NKM2 shares the line the split rests on.
 - **A rule for short records that costs no gauge.** The inferred 2N2 costs three open-coast gauges a millimeter or more. A response fitted through more than two lines, or the inference applied only where a gauge shows shallow-water lines, was not tried.
 - **2MK2's phase against its parents'.** The name rests on the nodal sideline and on steadiness across windows, at five gauges and 24.
 - **The cut's false positives beside real lines.** Decoys stand 5 and 8 nodal cycles from a main line or whole cycles a year from one. Some may hold real energy, such as harmonics of a seasonal modulation, which would raise the rates.
 - **Other gauges.** 56 gauges, 18 of them gaining, on four coasts. The classes come from the residual spectra of the same gauges.
-- **Records before 1990**, and windows of half a year.
+- **Records before 1990.** Windows of half a year are in [choosing a fit's constituents](fit-comparison.md).

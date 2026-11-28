@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { spansOf } from "../src/fit/comparison.ts";
+import { CANDIDATES } from "../src/fit/candidates.ts";
+import { measureComparison, renderComparison } from "../src/fit/comparison-report.ts";
+import { catalogList, named, spansOf, type GaugeComparison } from "../src/fit/comparison.ts";
 import { CUTS, T_TIDE, type GaugeCuts } from "../src/fit/cuts.ts";
-import { constantIn, fitList, type Basis, type LabLine, type Model } from "../src/fit/lab.ts";
+import {
+  constantIn,
+  fitList,
+  type Basis,
+  type Lab,
+  type LabLine,
+  type Model,
+} from "../src/fit/lab.ts";
 import { accumulate, coefficientsOf, columnsOf, emptyNormal } from "../src/fit/normal.ts";
-import { measureRules, renderRules } from "../src/fit/rules-report.ts";
+import { COMPOUNDS } from "../src/fit/residual-spectrum.ts";
+import { measureRules, paired, renderRules, RMS, TIME } from "../src/fit/rules-report.ts";
 import {
   ARMS,
   inferred,
@@ -365,4 +375,211 @@ test("windows of half a year to 19 years end five years before the last year", (
   const half = spans.filter((s) => s.to - s.from === 1);
   assert.ok(half.some((s) => s.to % 2 === 1 && s.scored === 1990 + (s.to + 1) / 2));
   assert.ok(half.some((s) => s.to % 2 === 0 && s.scored === 1990 + s.to / 2));
+});
+
+test("a score a results file kept as null is missing, not zero", () => {
+  const score = (rms: number, time: number): YearScore => ({
+    year: 2020,
+    hours: 8000,
+    rms,
+    species: [0, rms, 0, 0, 0, 0, 0, 0],
+    time_rms_min: time,
+    height_rms_m: rms,
+    turns: 700,
+  });
+  // No predicted turn matched in the arm's second year, which JSON writes as null.
+  const kept = JSON.parse(
+    JSON.stringify({
+      a: [score(0.05, 10), score(0.05, NaN)],
+      b: [score(0.06, 12), score(0.06, 12)],
+    }),
+  ) as { a: YearScore[]; b: YearScore[] };
+  assert.equal(kept.a[1]!.time_rms_min, null);
+  assert.ok(Math.abs(paired([kept], TIME)! + 2) < 1e-9);
+  assert.ok(Math.abs(paired([kept], RMS)! + 10) < 1e-9);
+  assert.equal(paired([{ a: [null], b: [score(0.06, 12)] }], RMS), null);
+});
+
+test("a line with one dependent column goes whole, and the rest are solved again", () => {
+  const lines = [line("M2", 28.9841042), line("S2", 30), line("twin", 28.9841042)];
+  const { basis, normal, residualOf, hours } = made(lines, 24 * 60, [1, 0.4, 0], 0.01);
+  const fit = fitList(basis, normal, hours, [0, 1, 2], residualOf, { together: () => true });
+  assert.deepEqual(fit.lines, [0, 1]);
+  assert.equal(fit.listed[2]!.reason, "dependent");
+  assert.deepEqual(fit.solution.columns, [0, 1, 2, 3, 4]);
+  assert.deepEqual(fit.solution.dependent, []);
+});
+
+test("the comparison's report judges the steadiness filter only on decoys a yearly fit holds", () => {
+  const score = (rms: number): YearScore => ({
+    year: 2021,
+    hours: 8000,
+    rms,
+    species: [0, rms, rms, 0, 0, 0, 0, 0],
+    time_rms_min: 10,
+    height_rms_m: rms,
+    turns: 700,
+  });
+  const span = (id: string, catalog: number): GaugeComparison => ({
+    id,
+    spans: [
+      {
+        from: 24,
+        to: 62,
+        scored: 2021,
+        hours: 160000,
+        arms: [
+          { arm: "79", kept: [1, 2, 3], condition: 1.1, scores: [score(0.1)], left: null },
+          {
+            arm: "catalog, 7.7",
+            kept: [1, 2, 3, 4],
+            condition: 1.2,
+            scores: [score(catalog)],
+            left: { lines3: 0.007, lines: 9, beside_none: 8 },
+          },
+        ],
+        decoys: [
+          { name: "decoy M2 +5h", ratio: 9, steady: true },
+          { name: "decoy M2 −5h", ratio: 9, steady: false },
+          { name: "decoy M2 +5N", ratio: 20, steady: null },
+          { name: "decoy S2 +5h", ratio: 1, steady: true },
+        ],
+      },
+    ],
+  });
+  const basis = {
+    digest: "0123456789abcdef",
+    engine: "1.0.0",
+    node_corrections: "schureman",
+    lines: [],
+  } as unknown as Basis;
+  const info = ["a/1", "b/2"].map((id) => ({
+    id,
+    name: id,
+    source: "a",
+    final_year: 2025,
+    years: [1990, 2025] as [number, number],
+  }));
+  const credits = {
+    sources: {
+      a: {
+        name: "Agency",
+        attribution: "Agency of A",
+        license: "CC BY 4.0",
+        license_url: "https://example.org/by",
+      },
+    },
+    gauges: { "b/2": "Port of B" },
+  };
+  const report = measureComparison(
+    basis,
+    info,
+    new Set(["a/1"]),
+    [span("a/1", 0.08), span("b/2", 0.1001)],
+    [],
+    credits,
+  );
+  const table = report.tables.find((t) => t.years === 19)!;
+  assert.deepEqual(table.decoys, {
+    fitted: 8,
+    over: [0.75, 0.75, 0.25],
+    steady: 0.5,
+    judged: 4,
+    unjudged: 2,
+  });
+  const row = table.arms.find((a) => a.arm === "catalog, 7.7")!;
+  assert.ok(Math.abs(row.gain!.mean + 20) < 1e-9);
+  assert.ok(Math.abs(row.rest!.mean - 0.1) < 1e-9);
+  assert.deepEqual(row.left.gain, [7, 8]);
+  assert.equal(table.trigger, null);
+  const text = renderComparison(report);
+  assert.match(
+    text,
+    /a yearly fit holds 4, of which the steadiness filter keeps 50%; the other 2 can't be judged/,
+  );
+  assert.match(text, /\*\*Agency\*\* \(`a`\): Agency of A\. \[CC BY 4\.0\]/);
+  assert.match(text, /`b\/2`: Port of B\./);
+  assert.ok(!/NaN|undefined/.test(text));
+});
+
+test("the long list takes the candidates first and leaves out the other forms of lines they carry", () => {
+  const names = [
+    ...CANDIDATES.map((c) => c.name),
+    ...COMPOUNDS,
+    "2MN2",
+    "NKM2",
+    "2MK2",
+    "O2",
+    "NLK2",
+    "M1A",
+    "M1B",
+    "3M2S2",
+    "MnuS2",
+    "Mnu4",
+    "3MN4",
+    "2MSN4",
+    "3MNS6",
+    "4MS6",
+    "2Mnu6",
+    "4MN6",
+    "3MSN6",
+    "3Mnu8",
+    "KQ1x",
+  ];
+  const unique = [...new Set(names)];
+  const lines = unique.map((name, i): LabLine => ({
+    name,
+    speed: 10 + i * 0.5,
+    kind: "catalog",
+    doodson: null,
+    compound: name === "KQ1x" || name === "O2",
+    members:
+      name === "KQ1x"
+        ? [
+            ["K2", 1],
+            ["Q1", -1],
+          ]
+        : name === "ML4"
+          ? [
+              ["M2", 1],
+              ["L2", 1],
+            ]
+          : [],
+    same: [],
+  }));
+  const fake = {
+    basis: { lines },
+    line: (name: string) => {
+      const i = unique.indexOf(name);
+      if (i < 0) throw new Error(`no ${name}`);
+      return i;
+    },
+  } as unknown as Lab;
+  const list = catalogList(fake).map((i) => unique[i]!);
+  assert.deepEqual(
+    list.slice(0, CANDIDATES.length),
+    CANDIDATES.map((c) => c.name),
+  );
+  for (const out of ["M1A", "M1B", "O2", "NLK2"]) assert.ok(!list.includes(out), out);
+  assert.ok(list.includes("L2") && list.includes("NO1") && list.includes("KQ1x"));
+  const context = {
+    lab: fake,
+    id: "a/1",
+    m2: { amplitude: 1, phase: 100 },
+    n2: { amplitude: 0.2, phase: 80 },
+  };
+  const long = named({ ...context, span: { from: 0, to: 38, scored: 2009 } }, catalogList(fake));
+  const longNames = long.candidates.map((i) => unique[i]!);
+  for (const out of ["L2", "NO1", "ML4"]) assert.ok(!longNames.includes(out), out);
+  for (const name of ["2MN2", "NKM2", "2N2", "2MK2", "M1", "3MN4"])
+    assert.ok(longNames.includes(name), name);
+  assert.equal(new Set(long.candidates).size, long.candidates.length);
+  assert.equal(long.options?.fixed, undefined);
+  // A window too short to separate the pairs holds L2 and 2N2 fixed and fits the compounds.
+  const short = named({ ...context, span: { from: 0, to: 2, scored: 1991 } }, catalogList(fake));
+  const shortNames = short.candidates.map((i) => unique[i]!);
+  // NKM2 stays a candidate as a catalog line, for the Rayleigh test to leave out beside 2MN2.
+  assert.ok(!shortNames.includes("2N2") && shortNames.includes("2MK2"));
+  assert.ok(shortNames.indexOf("2MN2") < shortNames.indexOf("NKM2"));
+  assert.equal(short.options!.fixed!.size, 4);
 });

@@ -32,7 +32,7 @@ export const FIRST_YEAR = 1990;
 const ORIGIN = Date.UTC(FIRST_YEAR, 0, 1) / HOUR_MS;
 /** Hours from the grid's start to the start of a year. */
 export const yearHour = (year: number) => Date.UTC(year, 0, 1) / HOUR_MS - ORIGIN;
-/** Hours from the grid's start to the start of a half year: `half` 0 from January, 1 from July. */
+/** Hours from the grid's start to the start of a half year, counted from the grid's first: even ones start in January, odd ones in July. */
 export const halfHour = (index: number) =>
   Date.UTC(FIRST_YEAR + Math.floor(index / 2), index % 2 ? 6 : 0, 1) / HOUR_MS - ORIGIN;
 /** The half year that starts a year. */
@@ -155,7 +155,10 @@ export class Lab {
     return gauge.blocks;
   }
 
-  /** Forget a gauge's blocks, which are large. */
+  /**
+   * Forget a gauge's blocks, which are about 250 MB. The basis stays: every
+   * gauge reads the same years, about 32 MB each as held here, 1.2 GB for 36.
+   */
   release(id: string): void {
     this.gauges.delete(id);
   }
@@ -165,6 +168,11 @@ export class Lab {
     let held = this.years.get(year);
     if (!held) {
       const bytes = readFileSync(`${this.dir}/basis-${this.basis.digest.slice(0, 12)}/${year}.f64`);
+      const hours = yearHour(year + 1) - yearHour(year);
+      if (bytes.byteLength !== hours * (this.width - 1) * 8)
+        throw new Error(
+          `the basis file of ${year} isn't ${hours} hours of ${this.width - 1} columns`,
+        );
       held = Float32Array.from(
         new Float64Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 8),
       );
@@ -208,6 +216,19 @@ export class Lab {
     const out = this.predict(model, from, to);
     for (let h = from; h < to; h++) out[h - from] = (series[h] ?? NaN) - out[h - from]!;
     return out;
+  }
+}
+
+/** What a gauge's equations were made from: its series and the years the basis covers. */
+export const stampOf = (key: string, basis: Pick<Basis, "first" | "last">) =>
+  `${key} ${basis.first} ${basis.last}`;
+
+/** The stamp of a gauge's equations in a blocks directory; undefined where they have none. */
+export function blockStamp(blocks: string, id: string): string | undefined {
+  try {
+    return readFileSync(`${blocks}/${Lab.file(id)}.f64.key`, "utf8");
+  } catch {
+    return undefined;
   }
 }
 
@@ -353,12 +374,16 @@ export function fitList(
   }
   const entry = new Map(listed.map((l) => [l.line, l]));
   const system = fixed?.size ? withFixed(normal, fixed) : normal;
+  // A line with either column dependent goes whole, and the rest are solved again, as the engine does.
   const solveLines = (ls: readonly number[]) => {
-    const solution = solve(system, [0, ...ls.flatMap((l) => columnsOf(l))]);
-    if (solution.dependent.includes(0)) throw new Error("the constant is dependent");
-    const out = new Set(solution.dependent.map((c) => (c - 1) >> 1));
-    for (const l of out) Object.assign(entry.get(l)!, { kept: false, reason: "dependent" });
-    return { solution, lines: ls.filter((l) => !out.has(l)) };
+    for (let kept = [...ls]; ;) {
+      const solution = solve(system, [0, ...kept.flatMap((l) => columnsOf(l))]);
+      if (solution.dependent.includes(0)) throw new Error("the constant is dependent");
+      if (!solution.dependent.length) return { solution, lines: kept };
+      const out = new Set(solution.dependent.map((c) => (c - 1) >> 1));
+      for (const l of out) Object.assign(entry.get(l)!, { kept: false, reason: "dependent" });
+      kept = kept.filter((l) => !out.has(l));
+    }
   };
   const modelOf = (solution: Solution): Model => ({
     columns: [...solution.columns, ...(fixed?.keys() ?? [])],

@@ -55,7 +55,7 @@ export const CUTS: Cut[] = [
 ];
 
 /** Cycles over the window a decoy must lie from every candidate, and from every other decoy. */
-const DECOY_CLEAR = 1.5;
+export const DECOY_CLEAR = 1.5;
 
 export interface DecoyResult {
   name: string;

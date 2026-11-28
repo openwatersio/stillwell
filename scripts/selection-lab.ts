@@ -30,14 +30,17 @@ import { CANDIDATES } from "../src/fit/candidates.ts";
 import { engineVersion } from "../src/fit/fit.ts";
 import {
   FIRST_YEAR,
+  blockStamp,
   halfHour,
   HOUR_MS,
   Lab,
+  stampOf,
   yearHour,
   type Basis,
   type LabLine,
 } from "../src/fit/lab.ts";
 import { accumulate, emptyNormal, triangle } from "../src/fit/normal.ts";
+import type { Credits } from "../src/fit/rules-report.ts";
 import { COMPOUNDS, GAUGES } from "../src/fit/residual-spectrum.ts";
 import { NODE_CORRECTIONS } from "../src/fit/scores.ts";
 import { emptyInputs, finalYear, METHOD, readSeries } from "../src/fit/series.ts";
@@ -253,7 +256,7 @@ function linesOf(): LabLine[] {
 
 type Job =
   | { kind: "basis"; year: number; path: string; names: string[] }
-  | { kind: "blocks"; id: string; path: string };
+  | { kind: "blocks"; id: string; path: string; stamp: string };
 type Reply = { done: true } | { error: string };
 
 async function put(path: string, body: string | Uint8Array): Promise<void> {
@@ -276,7 +279,10 @@ async function basisYear({ year, path, names }: Extract<Job, { kind: "basis" }>)
   await put(path, new Uint8Array(out.buffer));
 }
 
-async function blocksOf({ id, path }: Extract<Job, { kind: "blocks" }>, lab: Lab): Promise<void> {
+async function blocksOf(
+  { id, path, stamp }: Extract<Job, { kind: "blocks" }>,
+  lab: Lab,
+): Promise<void> {
   const { width, basis } = lab;
   const series = lab.series(id);
   const size = 2 + width + triangle(width);
@@ -290,6 +296,9 @@ async function blocksOf({ id, path }: Extract<Job, { kind: "blocks" }>, lab: Lab
     for (let h = start; h < end && !any; h++) any = Number.isFinite(series[h]!);
     if (!any) continue;
     const bytes = await readFile(`${dir}/${year}.f64`);
+    // A file cut short would give the last hours the columns of the hour before.
+    if (bytes.byteLength !== (end - start) * (width - 1) * 8)
+      throw new Error(`${dir}/${year}.f64 isn't ${end - start} hours of ${width - 1} columns`);
     const columns = new Float64Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 8);
     const levels = series.subarray(start, end);
     for (const half of [0, 1]) {
@@ -303,6 +312,7 @@ async function blocksOf({ id, path }: Extract<Job, { kind: "blocks" }>, lab: Lab
     }
   }
   await put(path, new Uint8Array(out.buffer));
+  await put(`${path}.key`, stamp);
 }
 
 function work(): void {
@@ -423,6 +433,7 @@ async function readGauges(dir: string): Promise<void> {
   await mkdir(`${dir}/series`, { recursive: true });
   const now = new Date();
   const gauges: LabGauge[] = [];
+  const credits: Credits = { sources: {}, gauges: {} };
   const kept: LabGauge[] = existsSync(`${dir}/gauges.json`)
     ? JSON.parse(await readFile(`${dir}/gauges.json`, "utf8"))
     : [];
@@ -438,12 +449,21 @@ async function readGauges(dir: string): Promise<void> {
       ),
     );
     const final = finalYear(from.metadata, years, now, qcStarts);
+    credits.sources[source] = {
+      name: from.metadata.name,
+      attribution: from.metadata.attribution,
+      license: from.metadata.license.name,
+      license_url: from.metadata.license.url,
+    };
     if (finalYear(from.metadata, all, now, qcStarts) !== final)
       throw new Error(`${source}'s last year of final values depends on stations being written`);
     for (const id of GAUGES.filter((g) => g.startsWith(`${source}/`))) {
       const station = list.find((s) => s.id === id);
       if (!station) throw new Error(`${STORE} lists no ${id}`);
       await checkCopy(STORE, station, all);
+      // A gauge whose values carry a credit of their own, such as an archive's.
+      if (station.attribution !== from.metadata.attribution)
+        credits.gauges[id] = station.attribution;
       const key = createHash("sha256")
         .update(
           JSON.stringify([
@@ -515,6 +535,7 @@ async function readGauges(dir: string): Promise<void> {
       );
     }
   }
+  await put(`${dir}/credits.json`, JSON.stringify(credits, null, 1));
   await put(`${dir}/gauges.json`, JSON.stringify(gauges, null, 1));
 }
 
@@ -531,7 +552,10 @@ async function main(): Promise<void> {
   const lanes = Number(values.concurrency);
   if (!Number.isInteger(lanes) || lanes < 1 || lanes > 4)
     throw new Error(`--concurrency takes 1 to 4, not ${values.concurrency}`);
-  const stages = values.stage ? [values.stage] : ["series", "basis", "blocks"];
+  const STAGES = ["series", "basis", "blocks"];
+  if (values.stage && !STAGES.includes(values.stage))
+    throw new Error(`--stage takes ${STAGES.join(", ")}, not ${values.stage}`);
+  const stages = values.stage ? [values.stage] : STAGES;
   await mkdir(dir, { recursive: true });
 
   if (stages.includes("series")) await readGauges(dir);
@@ -574,17 +598,22 @@ async function main(): Promise<void> {
     const basis = JSON.parse(await readFile(`${dir}/basis.json`, "utf8")) as Basis;
     const out = `${dir}/blocks-${basis.digest.slice(0, 12)}`;
     await mkdir(out, { recursive: true });
-    const stamps: Record<string, string> = existsSync(`${out}/keys.json`)
-      ? JSON.parse(await readFile(`${out}/keys.json`, "utf8"))
-      : {};
-    const jobs: Job[] = gauges
-      .filter((g) => stamps[g.id] !== g.key || !existsSync(`${out}/${Lab.file(g.id)}.f64`))
-      .map((g) => ({ kind: "blocks", id: g.id, path: `${out}/${Lab.file(g.id)}.f64` }));
+    // A gauge's equations are stamped once written, with what they were made from, and are due
+    // where the stamp isn't the gauge's now. `fit-rules.ts` reads the same stamps.
+    const due = [];
+    for (const g of gauges)
+      if (
+        blockStamp(out, g.id) !== stampOf(g.key, basis) ||
+        !existsSync(`${out}/${Lab.file(g.id)}.f64`)
+      )
+        due.push(g);
+    const jobs: Job[] = due.map((g) => ({
+      kind: "blocks",
+      id: g.id,
+      path: `${out}/${Lab.file(g.id)}.f64`,
+      stamp: stampOf(g.key, basis),
+    }));
     await run(jobs, lanes, dir, (job) => `blocks ${(job as { id: string }).id}`);
-    await put(
-      `${out}/keys.json`,
-      JSON.stringify(Object.fromEntries(gauges.map((g) => [g.id, g.key]))),
-    );
   }
   process.exit(0);
 }

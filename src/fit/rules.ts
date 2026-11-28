@@ -110,11 +110,11 @@ export interface Arm {
   build: (context: Context) => Built;
 }
 
-const swap = (list: number[], out: number, lines: number[]) =>
+export const swap = (list: number[], out: number, lines: number[]) =>
   list.flatMap((l) => (l === out ? lines : [l]));
-const follow = (list: number[], after: number, lines: number[]) =>
+export const follow = (list: number[], after: number, lines: number[]) =>
   list.flatMap((l) => (l === after ? [l, ...lines] : [l]));
-const fixedOn = (line: number, constant: Constant) => {
+export const fixedOn = (line: number, constant: Constant) => {
   const [c, s] = columnsOf(line);
   const [x, y] = coefficientsOf(constant.amplitude, constant.phase);
   return [
@@ -303,7 +303,7 @@ export const OTHER_NAMES: [string, string][] = [
 /** From this length both names of a line are fitted together, told apart by their nodal modulation. */
 export const NODAL_YEARS = 19;
 
-const unique = (list: number[]) => [...new Set(list)];
+export const unique = (list: number[]) => [...new Set(list)];
 
 ARMS.push(
   ...OTHER_NAMES.flatMap(([kept, other]): Arm[] => [
@@ -442,6 +442,8 @@ export function scoreYears(
     const observed = years.of(end + gap);
     if (!observed) return null;
     const score = scoreOn(observed, series, lab.predict(model, observed.from, observed.to));
+    // A year whose hours the filter leaves none of has no score, though it has half its hours.
+    if (!(score.hours > 0) || !Number.isFinite(score.rms)) return null;
     return {
       year: end + gap,
       hours: score.hours,

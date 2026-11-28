@@ -135,11 +135,38 @@ export interface Group {
   names: string[];
 }
 
+/** Whose values the gauges' levels are, as the lab directory records them. */
+export interface Credits {
+  sources: Record<
+    string,
+    { name: string; attribution: string; license: string; license_url: string }
+  >;
+  /** The credit of each gauge whose values carry one other than its source's. */
+  gauges: Record<string, string>;
+}
+
+/** The credits as a section of a report. */
+export function renderCredits(credits: Credits): string[] {
+  return [
+    "## Sources",
+    "",
+    "The levels are the store's hourly final values of these sources.",
+    "",
+    ...Object.entries(credits.sources).map(
+      ([id, s]) =>
+        `- **${s.name}** (\`${id}\`): ${s.attribution}. [${s.license}](${s.license_url}).`,
+    ),
+    ...Object.entries(credits.gauges).map(([id, credit]) => `- \`${id}\`: ${credit}.`),
+    "",
+  ];
+}
+
 export interface RulesReport {
   engine: string;
   node_corrections: string;
   basis: string;
   lines: { catalog: number; free: number; decoy: number };
+  credits: Credits;
   gauges: (GaugeInfo & { gains: boolean })[];
   names: NameTable[];
   steadiness: Steadiness[];
@@ -175,10 +202,12 @@ export function statOf(values: readonly number[]): Stat | null {
 }
 
 export type Pick = (score: YearScore) => number;
-export const RMS: Pick = (s) => 1000 * s.rms;
-export const SEMIDIURNAL: Pick = (s) => 1000 * s.species[1]!;
-export const HEIGHT: Pick = (s) => 1000 * s.height_rms_m;
-export const TIME: Pick = (s) => s.time_rms_min;
+/** A value a results file may hold as null, which is how JSON keeps one that isn't a number. */
+const value = (x: number | null | undefined) => x ?? NaN;
+export const RMS: Pick = (s) => 1000 * value(s.rms);
+export const SEMIDIURNAL: Pick = (s) => 1000 * value(s.species[1]);
+export const HEIGHT: Pick = (s) => 1000 * value(s.height_rms_m);
+export const TIME: Pick = (s) => value(s.time_rms_min);
 
 /** Each gauge's mean paired difference of `pick` between two sets of scores, over windows and years; `gap` keeps one year. */
 export function paired(
@@ -191,8 +220,9 @@ export function paired(
     a.forEach((score, j) => {
       const other = b[j];
       if (score && other && (gap === undefined || gap === j)) {
-        const d = pick(score) - pick(other);
-        if (Number.isFinite(d)) ds.push(d);
+        // Both sides must have the score: a missing one is not a zero.
+        const [mine, theirs] = [pick(score), pick(other)];
+        if (Number.isFinite(mine) && Number.isFinite(theirs)) ds.push(mine - theirs);
       }
     });
   return ds.length ? mean(ds) : null;
@@ -455,7 +485,7 @@ function cutTables(cuts: readonly GaugeCuts[], gains: ReadonlySet<string>): CutT
             decoys: all.length,
             over: DECOY_BARS.map((bar) => share((d) => d.ratio >= bar)),
             survive: [share((d) => d.survives[0]), share((d) => d.survives[1])] as [number, number],
-            se_mm: 1000 * median(all.map((d) => d.se)),
+            se_mm: 1000 * median(all.map((d) => value(d.se)).filter((x) => Number.isFinite(x))),
           },
         ];
       });
@@ -493,6 +523,7 @@ export function measureRules(
   gains: ReadonlySet<string>,
   names: readonly GaugeRules[],
   cuts: readonly GaugeCuts[],
+  credits: Credits = { sources: {}, gauges: {} },
 ): RulesReport {
   const info = new Map(gauges.map((g) => [g.id, g]));
   const count = (kind: LabLine["kind"]) => basis.lines.filter((l) => l.kind === kind).length;
@@ -502,6 +533,7 @@ export function measureRules(
     node_corrections: basis.node_corrections,
     basis: basis.digest.slice(0, 12),
     lines: { catalog: count("catalog"), free: count("free"), decoy: count("decoy") },
+    credits,
     gauges: gauges.map(({ id, name, source, final_year, years }) => ({
       id,
       name,
@@ -552,7 +584,7 @@ export function renderRules(report: RulesReport): string {
   const out: string[] = [
     "# Fit rules: results",
     "",
-    `Written by \`scripts/fit-rules.ts\`. ${report.gauges.length} gauges, of which ${gaining} gain 1 mm or more from the 59 compounds in the [residual spectra](residual-spectra.md) and ${report.gauges.length - gaining} don't. Engine ${report.engine}, ${report.node_corrections} nodal corrections. The basis holds ${report.lines.catalog} catalog lines, ${report.lines.free} lines with no nodal correction and ${report.lines.decoy} decoys.`,
+    `Written by \`scripts/fit-rules.ts\`. ${report.gauges.length} gauges, of which ${gaining} gain 1 mm or more from the 59 compounds in the [residual spectra](residual-spectra.md) and ${report.gauges.length - gaining} don't or have no 19-year fit there. Engine ${report.engine}, ${report.node_corrections} nodal corrections. The basis holds ${report.lines.catalog} catalog lines, ${report.lines.free} lines with no nodal correction and ${report.lines.decoy} decoys.`,
     "",
     "## Method",
     "",
@@ -561,7 +593,7 @@ export function renderRules(report: RulesReport): string {
     `- **Scores.** Each fit predicts the ${GAPS} years after its window. A year with half its hours is scored: the RMS of observed minus predicted after a Godin filter, the same within the semidiurnal band, and the RMS differences in height and time of high and low waters. A difference is an arm's score less the baseline's on the same year, averaged over a gauge's windows and years, so each gauge counts once. Negative is better.`,
     '- **Baseline.** The 79 candidates as the fit has them, with L2 under its own name and 2N2 alone. "138" adds the 59 compounds after the 79.',
     "- **Inferred.** L2 and 2N2 held at the size and lag M2 and N2 imply, with the response linear in frequency across the lines and Schureman's mean coefficients (Special Publication 98, Table 2 and ¶232), and the compound of the same speed (2MN2) or two turns of the perigee below (2MK2) fitted to what is left.",
-    '- **Decoys.** Lines 3, 5 and 7 cycles a year either side of O1, K1, M2, S2, M4, MS4, M6 and M8 ("between"), and 5 and 8 nodal cycles either side of six of them ("beside", inside the rise around the line, which only a 19-year window resolves). A decoy is fitted where the window puts it 1.5 cycles or more from every candidate and every other decoy.',
+    '- **Decoys.** Lines 3, 5 and 7 cycles a year either side of O1, K1, M2, S2, M4, MS4, M6 and M8 ("between"), and 5 and 8 nodal cycles either side of six of them ("beside", inside the rise around the line, which windows of 5 and 19 years resolve). A decoy is fitted where the window puts it 1.5 cycles or more from every candidate and every other decoy.',
     "",
     "## Names",
     "",
@@ -761,6 +793,7 @@ export function renderRules(report: RulesReport): string {
     ),
     "",
   );
+  out.push(...renderCredits(report.credits));
   return out.join("\n");
 }
 

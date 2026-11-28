@@ -30,8 +30,9 @@ import {
   type RobustResult,
 } from "../src/fit/comparison.ts";
 import { CUTS, cutsOf, CUTS_VERSION, type GaugeCuts } from "../src/fit/cuts.ts";
-import { Lab } from "../src/fit/lab.ts";
-import { measureRules, renderRules } from "../src/fit/rules-report.ts";
+import { blockStamp, Lab, stampOf } from "../src/fit/lab.ts";
+import { GAUGES } from "../src/fit/residual-spectrum.ts";
+import { measureRules, renderRules, type Credits } from "../src/fit/rules-report.ts";
 import { ARMS, gaugeRules, LENGTHS, RULES_VERSION, type GaugeRules } from "../src/fit/rules.ts";
 import { NODE_CORRECTIONS } from "../src/fit/scores.ts";
 import { pool } from "../src/store/recent.ts";
@@ -52,7 +53,19 @@ interface LabGauge {
   key: string;
 }
 
-type Kind = "names" | "cuts" | "compare" | "robust";
+const KINDS = ["names", "cuts", "compare", "robust"] as const;
+type Kind = (typeof KINDS)[number];
+/** The files whose contents the kept results rest on. */
+const CODE = [
+  "src/fit/candidates.ts",
+  "src/fit/normal.ts",
+  "src/fit/lab.ts",
+  "src/fit/rules.ts",
+  "src/fit/cuts.ts",
+  "src/fit/comparison.ts",
+  "src/fit/residual-spectrum.ts",
+  "src/fit/scores.ts",
+];
 interface Job {
   kind: Kind;
   gauge: LabGauge;
@@ -118,11 +131,25 @@ async function main(): Promise<void> {
   const lanes = Number(values.concurrency);
   if (!Number.isInteger(lanes) || lanes < 1 || lanes > 4)
     throw new Error(`--concurrency takes 1 to 4, not ${values.concurrency}`);
+  if (values.fit && values.report) throw new Error("--fit and --report don't go together");
+  if (values.only && !KINDS.includes(values.only as Kind))
+    throw new Error(`--only takes ${KINDS.join(", ")}, not ${values.only}`);
   const lab = new Lab(values.lab);
   const gauges = JSON.parse(await readFile(`${values.lab}/gauges.json`, "utf8")) as LabGauge[];
-  const kinds: Kind[] = values.only
-    ? [values.only as Kind]
-    : ["names", "cuts", "compare", "robust"];
+  // A lab filled partway lists some of the gauges, and a report of those would read as the whole.
+  if (gauges.map((g) => g.id).join() !== GAUGES.join())
+    throw new Error(
+      `${values.lab}/gauges.json doesn't list the ${GAUGES.length} gauges; run scripts/selection-lab.ts to its end`,
+    );
+  const credits = JSON.parse(await readFile(`${values.lab}/credits.json`, "utf8")) as Credits;
+  // Equations made from an earlier reading of a gauge's series would be solved against this one.
+  const blocks = `${values.lab}/blocks-${lab.basis.digest.slice(0, 12)}`;
+  for (const gauge of gauges)
+    if (blockStamp(blocks, gauge.id) !== stampOf(gauge.key, lab.basis))
+      throw new Error(
+        `${gauge.id}'s equations aren't of its series as the lab has it; run scripts/selection-lab.ts --stage blocks`,
+      );
+  const kinds: Kind[] = values.only ? [values.only as Kind] : [...KINDS];
   const out = `${values.lab}/rules-${lab.basis.digest.slice(0, 12)}`;
   await mkdir(out, { recursive: true });
   const versions = {
@@ -131,6 +158,10 @@ async function main(): Promise<void> {
     compare: COMPARISON_VERSION,
     robust: COMPARISON_VERSION,
   };
+  // The experiments' code as it is, byte for byte: a rule or a constant changed in it makes every kept result due.
+  const code = createHash("sha256");
+  for (const file of CODE) code.update(await readFile(file));
+  const codeDigest = code.digest("hex");
   const keyOf = (kind: Kind, gauge: LabGauge) =>
     createHash("sha256")
       .update(
@@ -138,6 +169,7 @@ async function main(): Promise<void> {
           kind,
           versions[kind],
           lab.basis.digest,
+          codeDigest,
           gauge.key,
           kind === "names"
             ? ARMS.map((a) => a.name)
@@ -222,41 +254,44 @@ async function main(): Promise<void> {
   );
   const rounded = (_: string, value: unknown) =>
     typeof value === "number" && !Number.isInteger(value) ? Number(value.toPrecision(5)) : value;
-  const missing = (gauge: LabGauge) =>
-    new Error(`${gauge.id} has no results for this basis and code; run without --report`);
-  await mkdir("docs/results", { recursive: true });
-  if (kinds.includes("names") || kinds.includes("cuts")) {
-    const names: GaugeRules[] = [];
-    const cuts: GaugeCuts[] = [];
-    for (const gauge of gauges) {
-      const n = await kept<GaugeRules>("names", gauge);
-      const c = await kept<GaugeCuts>("cuts", gauge);
-      if (!n || !c) throw missing(gauge);
-      names.push(n);
-      cuts.push(c);
-    }
-    const report = measureRules(lab.basis, gauges, gains, names, cuts);
-    await put(JSON_PATH, JSON.stringify(report, rounded, 1) + "\n");
-    await put(REPORT_PATH, renderRules(report));
-    console.error(`wrote ${JSON_PATH} and ${REPORT_PATH}`);
-  }
-  if (kinds.includes("compare") || kinds.includes("robust")) {
-    const results: GaugeComparison[] = [];
-    for (const gauge of gauges) {
-      const r = await kept<GaugeComparison>("compare", gauge);
-      if (!r) throw missing(gauge);
+  // Every gauge's kept results of a kind; with `--only`, a report whose other kind isn't there yet is left for a later run.
+  const all = async <T>(kind: Kind, of: readonly LabGauge[] = gauges): Promise<T[] | undefined> => {
+    const results: T[] = [];
+    for (const gauge of of) {
+      const r = await kept<T>(kind, gauge);
+      if (!r) {
+        if (values.only && values.only !== kind) return undefined;
+        throw new Error(
+          `${gauge.id} has no ${kind} results for this basis and code; run without --report`,
+        );
+      }
       results.push(r);
     }
-    const robust: RobustResult[] = [];
-    for (const gauge of gauges.filter((g) => ROBUST_GAUGES.includes(g.id))) {
-      const r = await kept<RobustResult>("robust", gauge);
-      if (!r) throw missing(gauge);
-      robust.push(r);
-    }
-    const report = measureComparison(lab.basis, gauges, gains, results, robust);
-    await put(COMPARISON_JSON, JSON.stringify(report, rounded, 1) + "\n");
-    await put(COMPARISON_PATH, renderComparison(report));
-    console.error(`wrote ${COMPARISON_JSON} and ${COMPARISON_PATH}`);
+    return results;
+  };
+  await mkdir("docs/results", { recursive: true });
+  if (kinds.includes("names") || kinds.includes("cuts")) {
+    const names = await all<GaugeRules>("names");
+    const cuts = await all<GaugeCuts>("cuts");
+    if (names && cuts) {
+      const report = measureRules(lab.basis, gauges, gains, names, cuts, credits);
+      await put(JSON_PATH, JSON.stringify(report, rounded, 1) + "\n");
+      await put(REPORT_PATH, renderRules(report));
+      console.error(`wrote ${JSON_PATH} and ${REPORT_PATH}`);
+    } else console.error(`${REPORT_PATH} waits for the other of names and cuts`);
+  }
+  if (kinds.includes("compare") || kinds.includes("robust")) {
+    const results = await all<GaugeComparison>("compare");
+    const robust = await all<RobustResult>(
+      "robust",
+      gauges.filter((g) => ROBUST_GAUGES.includes(g.id)),
+    );
+    if (results && robust) {
+      const report = measureComparison(lab.basis, gauges, gains, results, robust, credits);
+      await put(COMPARISON_JSON, JSON.stringify(report, rounded, 1) + "\n");
+      await put(COMPARISON_PATH, renderComparison(report));
+      console.error(`wrote ${COMPARISON_JSON} and ${COMPARISON_PATH}`);
+    } else console.error(`${COMPARISON_PATH} waits for the other of compare and robust`);
   }
   process.exit(0);
 }

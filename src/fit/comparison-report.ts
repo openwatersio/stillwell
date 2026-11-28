@@ -23,6 +23,7 @@ import {
   median,
   paired,
   present,
+  renderCredits,
   RMS,
   SEMIDIURNAL,
   signed,
@@ -30,6 +31,7 @@ import {
   statOf,
   table,
   TIME,
+  type Credits,
   type GaugeInfo,
   type Pick,
   type Stat,
@@ -38,7 +40,8 @@ import { GAPS } from "./rules.ts";
 
 const BASELINE = "79";
 /** RMS over the third-diurnal and higher species, in millimeters. */
-const HIGHER: Pick = (s) => 1000 * Math.sqrt(s.species.slice(2).reduce((sum, x) => sum + x * x, 0));
+const HIGHER: Pick = (s) =>
+  1000 * Math.sqrt(s.species.slice(2).reduce((sum, x) => sum + (x ?? NaN) * (x ?? NaN), 0));
 
 export interface CompareRow {
   arm: string;
@@ -67,8 +70,14 @@ export interface CompareTable {
   arms: CompareRow[];
   /** The triggered arm: windows that took the long list, of those read, at the gaining gauges and at the rest. */
   trigger: { gain: [number, number]; rest: [number, number] } | null;
-  /** Decoys fitted beside every catalog line: how many, the share with a ratio of at least 2, 7.7 and 12, and the share of those at 7.7 or more that the steadiness filter keeps. */
-  decoys: { fitted: number; over: number[]; steady: number | null } | null;
+  /** Decoys fitted beside every catalog line: how many, the share with a ratio of at least 2, 7.7 and 12, and, of those at 7.7 or more that a yearly fit holds, the share the steadiness filter keeps, with how many it judged and how many no yearly fit holds. */
+  decoys: {
+    fitted: number;
+    over: number[];
+    steady: number | null;
+    judged: number;
+    unjudged: number;
+  } | null;
 }
 
 export interface CompareGauge {
@@ -84,6 +93,7 @@ export interface ComparisonReport {
   engine: string;
   node_corrections: string;
   basis: string;
+  credits: Credits;
   gauges: (GaugeInfo & { gains: boolean })[];
   tables: CompareTable[];
   by_gauge: CompareGauge[];
@@ -112,6 +122,7 @@ export function measureComparison(
   gains: ReadonlySet<string>,
   results: readonly GaugeComparison[],
   robust: readonly RobustResult[] = [],
+  credits: Credits = { sources: {}, gauges: {} },
 ): ComparisonReport {
   const info = new Map(gauges.map((g) => [g.id, g]));
   const tables: CompareTable[] = [];
@@ -190,6 +201,8 @@ export function measureComparison(
     };
     const decoys = all.flatMap(({ span }) => span.decoys);
     const strong = decoys.filter((d) => d.ratio >= T_TIDE);
+    // A decoy no yearly fit holds can't be judged by its yearly phases, and counts neither way.
+    const judged = strong.filter((d) => d.steady !== null && d.steady !== undefined);
     tables.push({
       years: halves / 2,
       windows: all.length,
@@ -201,10 +214,9 @@ export function measureComparison(
         ? {
             fitted: decoys.length,
             over: BARS.map((bar) => decoys.filter((d) => d.ratio >= bar).length / decoys.length),
-            steady:
-              halves >= 10 && strong.length
-                ? strong.filter((d) => d.steady).length / strong.length
-                : null,
+            steady: judged.length ? judged.filter((d) => d.steady).length / judged.length : null,
+            judged: judged.length,
+            unjudged: strong.length - judged.length,
           }
         : null,
     });
@@ -253,6 +265,7 @@ export function measureComparison(
     engine: basis.engine,
     node_corrections: basis.node_corrections,
     basis: basis.digest.slice(0, 12),
+    credits,
     gauges: gauges.map(({ id, name, source, final_year, years }) => ({
       id,
       name,
@@ -287,7 +300,7 @@ export function renderComparison(report: ComparisonReport): string {
   const out: string[] = [
     "# Choosing a fit's constituents: results",
     "",
-    `Written by \`scripts/fit-rules.ts\`. ${report.gauges.length} gauges, of which ${gaining} gain 1 mm or more from the 59 compounds in the [residual spectra](residual-spectra.md). Engine ${report.engine}, ${report.node_corrections} nodal corrections. The fits, windows' two-thirds rule and scores are those of the [fit rules](fit-rules.md#method).`,
+    `Written by \`scripts/fit-rules.ts\`. ${report.gauges.length} gauges, of which ${gaining} gain 1 mm or more from the 59 compounds in the [residual spectra](residual-spectra.md); the rest don't or have no 19-year fit there. Engine ${report.engine}, ${report.node_corrections} nodal corrections. The fits, windows' two-thirds rule and scores are those of the [fit rules](fit-rules.md#method).`,
     "",
     "## Arms",
     "",
@@ -366,7 +379,7 @@ export function renderComparison(report: ComparisonReport): string {
       );
     if (t.decoys)
       out.push(
-        `${t.decoys.fitted} decoys fitted beside every catalog line: ${pct(t.decoys.over[0]!)} have a ratio of 2 or more, ${pct(t.decoys.over[1]!)} of 7.7 or more and ${pct(t.decoys.over[2]!)} of 12 or more.${t.decoys.steady === null ? "" : ` Of those at 7.7 or more, the steadiness filter keeps ${pct(t.decoys.steady)}.`}`,
+        `${t.decoys.fitted} decoys fitted beside every catalog line: ${pct(t.decoys.over[0]!)} have a ratio of 2 or more, ${pct(t.decoys.over[1]!)} of 7.7 or more and ${pct(t.decoys.over[2]!)} of 12 or more.${t.decoys.steady === null ? "" : ` Of those at 7.7 or more, a yearly fit holds ${t.decoys.judged}, of which the steadiness filter keeps ${pct(t.decoys.steady)}; the other ${t.decoys.unjudged} can't be judged by their yearly phases.`}`,
         "",
       );
   }
@@ -415,5 +428,6 @@ export function renderComparison(report: ComparisonReport): string {
       ),
       "",
     );
+  out.push(...renderCredits(report.credits));
   return out.join("\n");
 }

@@ -9,12 +9,13 @@
  * score shows.
  */
 import { CANDIDATES } from "./candidates.ts";
-import { T_TIDE } from "./cuts.ts";
+import { DECOY_CLEAR, T_TIDE } from "./cuts.ts";
 import {
   constantIn,
   fitList,
   godin,
   halfHour,
+  FIRST_YEAR,
   halfOf,
   spanOf,
   yearHour,
@@ -36,17 +37,21 @@ import {
 } from "./residual-spectrum.ts";
 import {
   comparisons,
+  fixedOn,
+  follow,
   GAPS,
   inferred,
   L2_PARENTS,
   scoreYears,
   scorer,
+  swap,
+  unique,
   WINDOW_SHARE,
   type YearScore,
 } from "./rules.ts";
 
 /** Raised when what a gauge's results hold changes. */
-export const COMPARISON_VERSION = 1;
+export const COMPARISON_VERSION = 2;
 
 /** Lengths of window, in half years, and the half years between the starts of windows of each length. */
 export const SPANS: { halves: number; step: number }[] = [
@@ -87,7 +92,7 @@ export function spansOf(first: number, final: number): Span[] {
   for (const { halves, step } of SPANS)
     for (let to = last; to - halves >= halfOf(first); to -= step)
       // A window that ends mid-year is scored from the next January.
-      out.push({ from: to - halves, to, scored: 1990 + Math.ceil(to / 2) });
+      out.push({ from: to - halves, to, scored: FIRST_YEAR + Math.ceil(to / 2) });
   return out;
 }
 
@@ -104,20 +109,6 @@ interface Built {
   candidates: number[];
   options?: ListOptions;
 }
-
-const unique = (list: number[]) => [...new Set(list)];
-const swap = (list: number[], out: number, lines: number[]) =>
-  list.flatMap((l) => (l === out ? lines : [l]));
-const follow = (list: number[], after: number, lines: number[]) =>
-  list.flatMap((l) => (l === after ? [l, ...lines] : [l]));
-const fixedOn = (line: number, constant: { amplitude: number; phase: number }) => {
-  const [c, s] = columnsOf(line);
-  const [x, y] = coefficientsOf(constant.amplitude, constant.phase);
-  return [
-    [c, x],
-    [s, y],
-  ] as [number, number][];
-};
 
 /**
  * A list under the naming rules: M1 for NO1; 2MN2 for L2, with the line two
@@ -303,14 +294,14 @@ export interface ArmOutcome {
   /** The spectrum of the residual over the three years after the window; null where they lack hours. */
   left: Left | null;
   /** For the triggered arm: the measure it read, in meters, and whether it took the long list. */
-  trigger?: { lines3: number; long: boolean } | null;
+  trigger?: { lines3: number; long: boolean };
 }
 
 export interface SpanResult extends Span {
   hours: number;
   arms: ArmOutcome[];
-  /** Decoys fitted with every catalog line: each one's ratio and whether the steadiness filter keeps it. */
-  decoys: { name: string; ratio: number; steady: boolean }[];
+  /** Decoys fitted with every catalog line: each one's ratio, and whether the steadiness filter keeps it, null where no yearly fit holds the decoy to judge it. */
+  decoys: { name: string; ratio: number; steady: boolean | null }[];
 }
 
 export interface GaugeComparison {
@@ -332,8 +323,6 @@ export const ARM_NAMES = [
   "catalog, 7.7, steady",
   "triggered",
 ] as const;
-
-const DECOY_CLEAR = 1.5;
 
 export function compareGauge(lab: Lab, id: string, first: number, final: number): GaugeComparison {
   const series = lab.series(id);
@@ -417,22 +406,35 @@ export function compareGauge(lab: Lab, id: string, first: number, final: number)
       arms.push(outcome(arm, fit));
     }
     // The residual's spectrum chooses: the named candidates are fitted without the window's last
-    // year, and that year's line energy says whether the whole window gets the long list.
+    // year, M2 and N2 for the inferred lines included, and that year's line energy says whether
+    // the whole window gets the long list. A window whose last year can't be read has no such arm.
     if (halves >= 4 && span.to % 2 === 0) {
-      const before = fitOver(
-        lab,
-        id,
-        span.from,
-        span.to - 2,
-        named({ ...context, span: { ...span, to: span.to - 2 } }, seventyNine),
-      );
+      const earlier = { ...span, to: span.to - 2 };
+      const alone = fitOver(lab, id, earlier.from, earlier.to, { candidates: seventyNine });
+      const before =
+        alone &&
+        fitOver(
+          lab,
+          id,
+          earlier.from,
+          earlier.to,
+          named(
+            {
+              ...context,
+              span: earlier,
+              m2: constantIn(alone.model, line("M2")),
+              n2: constantIn(alone.model, line("N2")),
+            },
+            seventyNine,
+          ),
+        );
       const names = new Set((before?.lines ?? []).map((l) => lab.basis.lines[l]!.name));
       const read = before
         ? leftOver(lab, id, before.model, names, halfHour(span.to - 2), halfHour(span.to))
         : null;
-      const long = !!read && read.lines3 >= TRIGGER;
-      const fit = fits.get(long ? "catalog, 7.7" : "79 named");
-      if (fit) arms.push(outcome("triggered", fit, read ? { lines3: read.lines3, long } : null));
+      const fit = read && fits.get(read.lines3 >= TRIGGER ? "catalog, 7.7" : "79 named");
+      if (read && fit)
+        arms.push(outcome("triggered", fit, { lines3: read.lines3, long: read.lines3 >= TRIGGER }));
     }
     // Decoys beside every catalog line the window separates, and through the steadiness filter.
     const { hours } = spanOf(series, halfHour(span.from), halfHour(span.to));
@@ -443,7 +445,7 @@ export function compareGauge(lab: Lab, id: string, first: number, final: number)
       const valid: number[] = [];
       for (const d of decoyLines)
         if (
-          base.lines.every((c) => clear(d, c) >= DECOY_CLEAR) &&
+          all.candidates.every((c) => clear(d, c) >= DECOY_CLEAR) &&
           valid.every((v) => clear(d, v) >= DECOY_CLEAR)
         )
           valid.push(d);
@@ -463,7 +465,7 @@ export function compareGauge(lab: Lab, id: string, first: number, final: number)
             decoys.push({
               name: lab.basis.lines[d]!.name,
               ratio,
-              steady: !((phases?.get(d) ?? 0) > STEADY_PHASE),
+              steady: phases?.has(d) ? !(phases.get(d)! > STEADY_PHASE) : null,
             });
         }
       }
@@ -548,7 +550,7 @@ export function robustCheck(
     ],
   ];
   const samples: { time: Date; value: number }[] = [];
-  const origin = Date.UTC(1990, 0, 1);
+  const origin = Date.UTC(FIRST_YEAR, 0, 1);
   for (let h = halfHour(span.from); h < halfHour(span.to); h++)
     if (Number.isFinite(series[h]!))
       samples.push({ time: new Date(origin + h * 3_600_000), value: series[h]! });
