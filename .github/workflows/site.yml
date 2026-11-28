@@ -4,11 +4,14 @@ name: Site
 # stillwell.openwaters.io (site/README.md, Deploys). The build runs the docs' result tables against the public store and
 # fails where a query breaks or a reference page's columns and the live files disagree. Then it checks that every
 # top-level path has a route, and renders station pages in the Worker's runtime. A pull request from a branch in this
-# repository uploads a preview version of the Worker once a maintainer approves it. Pushes to main deploy, and so does
+# repository uploads a preview version of the Worker when a maintainer pushes to it, or when one adds the `preview` label
+# to one a bot opened, such as Dependabot's. Pushes to main deploy, and so does
 # the run after each Reports run, which picks up the night's reports and the store's own changes. The daily schedule is
 # its backup; Monthly keeps it enabled.
 on:
   pull_request:
+    # `labeled`, so a maintainer's `preview` label deploys a bot's pull request.
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "site/**"
       - ".mise.toml"
@@ -36,13 +39,16 @@ permissions:
 
 # Runs on main, the ones that deploy, go one at a time in the order they start, so a run that starts later deploys
 # later; a newer run replaces one still waiting. Every other ref has its own group, where a newer run cancels an older
-# one.
+# one. Adding any label but `preview` starts a run that does nothing, in a group of its own, so it cancels nothing.
 concurrency:
-  group: site-${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'deploy' || github.ref }}
+  group: >-
+    site-${{ github.event.action == 'labeled' && github.event.label.name != 'preview' && github.run_id ||
+    github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'deploy' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
+    if: github.event.action != 'labeled' || github.event.label.name == 'preview'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -72,20 +78,22 @@ jobs:
           name: site
           path: site/dist
           include-hidden-files: true
-          # A preview can wait for its approval.
-          retention-days: 30
+          retention-days: 7
 
   # Only this job sees a Cloudflare token. Production's is in the `site` environment, which only main can use; a pull
-  # request's is in `site-preview`, which waits for a maintainer's approval, since the pull request's branch decides
-  # what runs (site/README.md, Setup). It installs with --ignore-scripts and runs only Wrangler on the built site. A
-  # pull request from a fork or Dependabot gets no secrets, so it only builds. Until an environment holds a token,
-  # nothing deploys.
+  # request's is in `site-preview`, whose token can change only the site's Worker. A pull request's branch decides what
+  # runs, so a preview deploys only from a branch in this repository, which only its maintainers can push, and only in
+  # a run a maintainer started: by pushing, or by adding the `preview` label. A run a bot started, such as Dependabot's
+  # or Copilot's, only builds; Dependabot's get no secrets anyway. A fork's pull request gets none either
+  # (site/README.md, Deploys). It installs with --ignore-scripts and runs only Wrangler on the built site. Until an
+  # environment holds a token, nothing deploys.
   deploy:
     needs: build
     if: >-
       (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]')
+      !endsWith(github.actor, '[bot]') &&
+      !endsWith(github.triggering_actor, '[bot]') && github.actor != 'Copilot' && github.triggering_actor != 'Copilot')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -130,7 +138,7 @@ jobs:
           if [ -n "$PR" ]; then
             npx wrangler versions upload --config dist/server/wrangler.json --preview-alias "pr-$PR" | tee out.txt
             url=$(grep -oE 'https://pr-[0-9]+-[^ ]+\.workers\.dev' out.txt | head -1 || true)
-            [ -n "$url" ] || { echo "::error::wrangler printed no preview URL"; exit 1; }
+            [ -n "$url" ] || { echo "::error::wrangler printed no preview URL: turn on Preview URLs for the Worker (site/README.md, Setup)"; exit 1; }
           else
             npx wrangler deploy --config dist/server/wrangler.json
             url=https://stillwell.openwaters.io/
