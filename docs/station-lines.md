@@ -98,3 +98,28 @@ So the catalog part costs under a minute a station and the part beyond the catal
 - **Shorter records.** A 19-year spectrum resolves the node. A year's resolves 0.041°/h, where most of these lines merge with a neighbor.
 - **Other stations.** Anchorage has the largest shallow-water tide of the 56 gauges. Where the standard fit's residual has few lines, the procedure adds few.
 - **The free lines' frequencies.** Each is the simplest sum of the astronomical arguments within 0.15 of a bin. Another sum a little further off would drift from it by up to 22° over five years.
+
+## What a second reading found
+
+An independent reading of this example raised points that the results above support:
+
+- **Much of the error on the years after is M2 drifting.** The semidiurnal residual of the final fit rises through the five years: 52, 70, 64, 83 and 81 mm. A line list can't remove a constituent that changes.
+- **The search can't see both sidelines of a pair.** A peak within two bins of a stronger one isn't counted, and the sidelines one cycle of the node either side of M2 are 2.04 bins apart. So the second of a pair turns up a pass after the first, and the result under [nodal sidelines](#nodal-sidelines) doesn't separate "two sidelines" from "the second, found late". A trend in M2 over the record also puts energy at those sidelines.
+- **Lines above 90°/h are largely aliases.** Of the 260 unnamed lines there, 122 are within a bin of 360°/h less a sum of M2, S2, N2, K2, K1 and O1 of species 13 to 20, against 6% of random frequencies, and 12 of the 15 largest are. NOAA's hourly heights are the 6-minute value on the hour, so those harmonics fold back. A line fitted at the folded frequency is right on the hour and wrong between hours, and the scores here are taken on the hour.
+- **The bar lets noise through near large lines.** Six of the lab's 72 decoys, at frequencies with no tide expected, ended as free lines of 2.0 to 5.5 mm.
+- **The free lines' frequencies carry little.** Most frequencies have a sum of the astronomical arguments within 0.15 of a bin, so snapping to one tests nothing.
+- **For named lines the peak search adds nothing over fitting the catalog once** (129.6 against 131.1 mm). What it adds is the free lines, where the three points above apply.
+
+## The test across stations
+
+Written before any of these results were read. Each criterion is reported as passed or failed in [results/station-test.md](results/station-test.md).
+
+- **A. Arms at every gauge.** The standard 79; every catalog line in one pass; catalog names peak by peak; peak by peak with free lines. Reported: the RMS on the years after, overall and by species, each arm's paired difference per gauge, and the standard error across gauges.
+- **B. Horizon.** Where the record allows, a fit is scored 1 to 5 and 6 to 10 years after its window. Passes if an arm's gain over the standard at 6 to 10 years is at least half its gain at 1 to 5.
+- **C. Two windows.** At long records the procedure runs on two windows. Passes if at least 80% of the added amplitude squared is in lines both windows select.
+- **D. Kinds of station.** Open coast with a small tide passes with at most 10 lines added and a change on the years after within 0.3 mm. Over every gauge, including dredged estuaries, rivers and ice, passes if no gauge is worse than the one-pass catalog arm by more than 0.5 mm and at most 2% of decoys are fitted.
+- **E. Synthetic tide.** A known set of lines with the gauge's phase-randomized residual, made at 6 minutes with species 13 to 20 and read on the hour. Passes if added lines not in the truth are at most 10% by count and 1 mm in all, and no line at a folded frequency is kept.
+- **F. Aliasing on real data.** At gauges with 6-minute records: whether the lines above 90°/h are at true frequencies above 180°/h, with scores at 6-minute instants.
+- **G. Sidelines.** At about ten large-tide gauges: no treatment, the pair of sidelines, an empirical nodal factor, and the pair with a trend. Passes if one treatment is best at 8 of 10.
+- **H. Short records.** Windows of 1, 2 and 5 years of long records: choosing from the window itself against the station's long-record set cut down to what the window separates.
+- **I. NOAA's names.** NOAA's 120 names fitted over 2012 to 2016 and over 2002 to 2020, each constant compared with NOAA's, and both scored.
