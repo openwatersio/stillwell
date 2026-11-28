@@ -20,7 +20,7 @@ export default {
           "2012-12-21",
         );
         const between = rows.filter((o) => o.time >= BETWEEN[0] && o.time <= BETWEEN[1]);
-        if (between.length < 60)
+        if (between.length < 70)
           throw new Error(`only ${between.length} values between the spikes at ${STATION}`);
         const suspect = between.filter((o) => o.flag >= Flag.suspect).length;
         if (suspect) throw new Error(`${suspect} values between the spikes are still suspect`);

@@ -334,13 +334,14 @@ export function nearContext(
  * holds while the tide moves, and that median is more than half the opening
  * from the year's. A lone value, out from both neighbors the same way by more
  * than 0.25 m each and back to within half the smaller of those steps, is a
- * spike, so its edges neither open nor close a run: the residual steps are
- * taken as if it lay between its neighbors. It's still flagged where it jumps
- * off the tide by itself, and kept in a run only where it's off the tide too.
- * Lone values side by side, as from a sensor flapping between two levels, are
- * taken as they are. A surge rises over hours, its residual steps a few
- * centimeters, so it opens none, and a storm's waves or a harbor's seiche
- * raise the bar near them. Under 30 days' worth of hourly values to fit, or a
+ * spike, so its edges neither open nor close a run: the steps that do are
+ * taken as if it lay between its neighbors. The bars those steps must pass take
+ * every value as it is. A lone value is still flagged where the step into it
+ * jumps off the tide, and kept in a run only where it's off the tide too. Lone
+ * values side by side, as from a sensor flapping between two levels, are taken
+ * as they are. A surge rises over hours, its residual steps a few centimeters,
+ * so it opens none, and a storm's waves or a harbor's seiche raise the bar near
+ * them. Under 30 days' worth of hourly values to fit, or a
  * fit the sampling can't resolve, nothing is judged.
  */
 function residualJumps(rows: Observation[]): Observation[] {
@@ -372,15 +373,19 @@ function residualJumps(rows: Observation[]): Observation[] {
   // The residual with each lone value between its neighbors, so its edges are no steps.
   const res = off.map((x, i) => (lone.has(i) ? (off[i - 1]! + off[i + 1]!) / 2 : x));
   const typical = median(res)!;
-  const step = (i: number) => (t[i]! - t[i - 1]! <= gap ? res[i]! - res[i - 1]! : undefined);
+  const stepIn = (x: number[]) => (i: number) =>
+    t[i]! - t[i - 1]! <= gap ? x[i]! - x[i - 1]! : undefined;
+  const step = stepIn(res);
+  // The bars take every value as it is, so waves or a seiche that look like lone values still raise them.
+  const raw = stepIn(off);
   const steps: number[] = [];
-  for (let i = 1; i < t.length; i++) if (step(i) !== undefined) steps.push(step(i)!);
+  for (let i = 1; i < t.length; i++) if (raw(i) !== undefined) steps.push(raw(i)!);
   const jump = Math.max(JUMP_M, 10 * mad(steps));
   // The steps within 12 hours, so a storm's waves or a seiche, rough for hours, set their own bar.
   const near = (i: number) => {
     const around: number[] = [];
-    for (let k = i - 1; k >= 1 && t[i]! - t[k]! <= DAY_MS / 2; k--) around.push(step(k)!);
-    for (let k = i + 1; k < t.length && t[k]! - t[i]! <= DAY_MS / 2; k++) around.push(step(k)!);
+    for (let k = i - 1; k >= 1 && t[i]! - t[k]! <= DAY_MS / 2; k--) around.push(raw(k)!);
+    for (let k = i + 1; k < t.length && t[k]! - t[i]! <= DAY_MS / 2; k++) around.push(raw(k)!);
     return 10 * mad(around.filter((d) => d !== undefined));
   };
   const flagged: Observation[] = [];

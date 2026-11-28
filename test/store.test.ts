@@ -628,13 +628,39 @@ describe("qc", () => {
       assert.deepEqual(on, off);
     });
 
-    it("judges a run broken by a single value on the tide as one run", () => {
+    it("leaves a single value on the tide unflagged in a run off it", () => {
       // Four hours 1 m above the tide, with one good value in the middle.
       const rows = year();
       for (let i = 3000; i < 3024; i++) if (i !== 3012) rows[i]!.level += 1;
       const on = qc(rows, { jumps: true }).map((r) => r.flag);
       const off = qc(rows).map((r) => r.flag);
       for (let i = 3000; i < 3024; i++) assert.equal(on[i], i === 3012 ? off[i] : Flag.suspect);
+    });
+
+    it("leaves water that waves cross, though each crest is a lone value", () => {
+      // A crest of 0.4 m every third value for 55 hours, over an offset of 1 m for four
+      // hours: the crests raise the bar around them as any waves do.
+      const rows = year().map((r, i) => ({
+        ...r,
+        level:
+          r.level +
+          (i >= 2850 && i < 3180 && i % 3 === 1 ? 0.4 : 0) +
+          (i >= 3000 && i < 3024 ? 1 : 0),
+      }));
+      assert.deepEqual(
+        qc(rows, { jumps: true }).map((r) => r.flag),
+        qc(rows).map((r) => r.flag),
+      );
+    });
+
+    it("flags a single wrong value that the spike rule lets by", () => {
+      const rows = year();
+      rows[3000]!.level += 1;
+      const on = qc(rows, { jumps: true, spike_m: 5 }).map((r) => r.flag);
+      const off = qc(rows, { spike_m: 5 }).map((r) => r.flag);
+      assert.equal(off[3000], Flag.good);
+      assert.equal(on[3000], Flag.suspect);
+      assert.equal(on.filter((f, i) => f !== off[i]).length, 1);
     });
 
     it("leaves a jump before an outage of more than a day", () => {

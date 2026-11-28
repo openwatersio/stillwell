@@ -76,6 +76,18 @@ const QC_SERIES: Record<string, () => Observation[]> = {
     rows[4000]!.level = 0;
     return rows.filter((_, i) => i <= 4000 || i > 4006);
   },
+  "40 days with lone values, two side by side and two spikes round a set-down, 10 min": () => {
+    const rows = series(40 * 144, 10 * MIN, tide(1.6));
+    // A day 0.45 m under the tide, between steps up of 0.48 m and 0.54 m.
+    for (let i = 3000; i < 3072; i++) rows[i]!.level -= 0.45;
+    rows[3000]!.level += 0.48;
+    rows[3071]!.level += 0.54;
+    rows[1000]!.level += 1;
+    set(rows, 2000, 2002, (i) => rows[i]!.level + 1);
+    // Four hours 1 m up, with one value on the tide.
+    for (let i = 4000; i < 4024; i++) if (i !== 4012) rows[i]!.level += 1;
+    return rows;
+  },
   "lone 0 m before a 1 h gap, 15 min": () => {
     const rows = series(3 * 96, 15 * MIN, tide(3.4));
     rows[150]!.level = 0;
