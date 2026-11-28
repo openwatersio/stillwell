@@ -225,10 +225,9 @@ export default {
       check: async (store, e) => {
         const id = e.stations![0]!;
         // QC flags 3 to 21 July itself, so only the day after the span is read outside it.
-        await flaggedSpan(store, { ...e, since: null });
-        const first = await levels(store, id, e.since!);
-        if (first.some((o) => o.flag < Flag.suspect))
-          throw new Error(`Sligo's levels on ${e.since} aren't all suspect`);
+        await flaggedSpan(store, e, e.stations!, { sinceDay: false });
+        // The first day has to be there, flagged by the span.
+        await levels(store, id, e.since!);
         await offset(store, id, "2026-07-25", "2026-07-31", -3);
       },
     },

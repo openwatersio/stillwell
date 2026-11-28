@@ -333,3 +333,20 @@ describe("the stopped job", () => {
     assert.equal(await calls({ ID: "20261101-a" }), "");
   });
 });
+
+describe("migrations.ts list", () => {
+  it("fails on a store with no record, rather than call every migration not started", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "migrations-"));
+    try {
+      const run = spawnSync(process.execPath, ["scripts/migrations.ts", "list"], {
+        env: { ...process.env, STILLWELL_STORE: dir },
+        encoding: "utf8",
+      });
+      assert.notEqual(run.status, 0);
+      assert.match(run.stderr, /no record at .*set STILLWELL_STORE/);
+      assert.doesNotMatch(run.stdout, /not started/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

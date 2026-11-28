@@ -52,6 +52,8 @@ export const MAX_LAG_H = 2;
  * stretch where a copy's processing differs for a few months.
  */
 const MAX_YEARS = 3;
+/** Days of usable hours a year needs of each station to be compared: 15, as a month needs (`monthlyAgreement`). */
+const YEAR_HOURS = 360;
 /** Station-years of hourly values kept in memory, about 70 kB each. */
 const CACHE_YEARS = 8000;
 const HOUR_MS = 3_600_000;
@@ -154,23 +156,19 @@ export function compare(
 }
 
 /**
- * The years both stations' files hold at least 15 days in, by `hours` (`<id> <year>` to the
- * hours its files hold, every epoch together), latest first, at most `MAX_YEARS`.
+ * The years of both stations' records in which both have `YEAR_HOURS`, latest first, by
+ * `hours` (`<id> <year>` to the hours counted in its files, every epoch together).
  */
 export function yearsToCompare(
   a: StoredStation,
   b: StoredStation,
   hours: Map<string, number>,
 ): number[] {
-  const has = (s: StoredStation, y: number) => (hours.get(`${s.id} ${y}`) ?? 0) >= 360;
+  const has = (s: StoredStation, y: number) => (hours.get(`${s.id} ${y}`) ?? 0) >= YEAR_HOURS;
   const years = [];
   const from = Math.max(Date.parse(a.first!), Date.parse(b.first!));
   const to = Math.min(Date.parse(a.last!), Date.parse(b.last!));
-  for (
-    let y = new Date(to).getUTCFullYear();
-    y >= new Date(from).getUTCFullYear() && years.length < MAX_YEARS;
-    y--
-  )
+  for (let y = new Date(to).getUTCFullYear(); y >= new Date(from).getUTCFullYear(); y--)
     if (has(a, y) && has(b, y)) years.push(y);
   return years;
 }
@@ -186,11 +184,13 @@ export function tooManyStopped(stopped: number, agreed: number): boolean {
 
 /**
  * Compares every pair `pairsToCompare` finds, `concurrency` at a time, over
- * the years `yearsToCompare` gives. A `previous` row the run doesn't replace
+ * the latest `MAX_YEARS` years in which both stations have `YEAR_HOURS` of
+ * good or preliminary values, giving up after `MAX_YEARS` years read that
+ * don't. A `previous` row the run doesn't replace
  * is kept unless its pair's levels were read and no longer compare (under
  * `MIN_MONTHS` usable months), or its stations are listed but no longer a
  * pair: a missing list, bounds, years file or level file, a years file with
- * no year in common, a rewrite in progress (marked in the years file) or a
+ * no year in common or short of the last year the row compared, a rewrite in progress (marked in the years file) or a
  * failed read (`failed`) takes no row away.
  */
 export async function compareStations(
@@ -200,7 +200,8 @@ export async function compareStations(
   previous: DataMatch[] = [],
 ): Promise<{ rows: DataMatch[]; failed: number; pairs: number }> {
   const pairs = pairsToCompare(stations);
-  const hours = new Map<string, number>();
+  // Hours of any flag, and the most of them that can be good or preliminary (`usableHours`).
+  const [hours, usable] = [new Map<string, number>(), new Map<string, number>()];
   const epochs = new Map<string, number[]>();
   const marked = new Set<string>();
   const epochsOf = new Map(stations.map((s) => [s.id, s.epochs]));
@@ -221,9 +222,10 @@ export async function compareStations(
     for (const r of rows?.values() ?? [])
       if (r.year === null) marked.add(r.id);
       // Hours in a held epoch, or one the list doesn't have, aren't read, so they choose no year.
-      else if (usableHours(r) && epochWindow(epochsOf.get(r.id) ?? [], r.epoch ?? 1)) {
+      else if (r.hours && epochWindow(epochsOf.get(r.id) ?? [], r.epoch ?? 1)) {
         const key = `${r.id} ${r.year}`;
-        hours.set(key, (hours.get(key) ?? 0) + usableHours(r));
+        hours.set(key, (hours.get(key) ?? 0) + r.hours);
+        usable.set(key, (usable.get(key) ?? 0) + usableHours(r));
         epochs.set(key, [...(epochs.get(key) ?? []), r.epoch ?? 1]);
       }
   }
@@ -280,6 +282,27 @@ export async function compareStations(
     return { start, levels };
   };
 
+  /**
+   * The latest `MAX_YEARS` of `years` in which both have `YEAR_HOURS` of values to compare,
+   * latest first, or null when a file is gone. The years file counts values, so only these
+   * show how many hours are usable. It gives up after `MAX_YEARS` years without enough, so
+   * a series the counts overstate, such as one stamped off the hour, isn't read whole.
+   */
+  const comparedYears = async (a: StoredStation, b: StoredStation, years: number[]) => {
+    const enoughIn = (levels: Float64Array) =>
+      levels.reduce((n, v) => n + (Number.isNaN(v) ? 0 : 1), 0) >= YEAR_HOURS;
+    const out: number[] = [];
+    let short = 0;
+    for (const y of years) {
+      const [x, z] = [await year(a, y), await year(b, y)];
+      if (!x || !z) return null;
+      if (enoughIn(x) && enoughIn(z)) out.push(y);
+      else short++;
+      if (out.length === MAX_YEARS || short === MAX_YEARS) break;
+    }
+    return out;
+  };
+
   const before = new Map(previous.map((r) => [`${r.a} ${r.b}`, r]));
   const yearsOf = (r: DataMatch) => {
     const out = [];
@@ -308,23 +331,42 @@ export async function compareStations(
         keep.add(key);
         continue;
       }
-      const years = yearsToCompare(a, b, hours);
+      // By hours of any flag, so a year since flagged is not one the years file lost.
+      const held = yearsToCompare(a, b, hours);
       // Records that overlap with no year in common, or a year last month's window had gone
       // from within this one's: a years file short of rows.
       const last = before.get(key);
-      const lost = last && yearsOf(last).some((y) => y >= Math.min(...years) && !years.includes(y));
-      if (!years.length || lost) {
+      const from = Math.min(...held.slice(0, MAX_YEARS));
+      const lost = last && yearsOf(last).some((y) => y >= from && !held.includes(y));
+      // The window's last year was compared, so one gone from the years files keeps the row even
+      // when it's older than `from`, unless a later year compares.
+      const newest = last && yearsOf(last).at(-1)!;
+      const gone = newest !== undefined && !held.includes(newest);
+      if (!held.length || lost) {
         keep.add(key);
         continue;
       }
       try {
-        const [x, y] = [await series(a, years), await series(b, years)];
-        if (!x || !y) {
+        let candidates = yearsToCompare(a, b, usable);
+        // Where no year can have enough, the latest are still read, so the row goes on their values.
+        if (!candidates.length) candidates = held.slice(0, MAX_YEARS);
+        const years = await comparedYears(a, b, candidates);
+        if (years && gone && !years.some((y) => y > newest!)) {
+          keep.add(key);
+          continue;
+        }
+        // No year has enough: read, and nothing left to compare.
+        if (years && !years.length) continue;
+        const [x, y] = years ? [await series(a, years), await series(b, years)] : [null, null];
+        if (!years || !x || !y) {
           keep.add(key);
           continue;
         }
         const m = compare(x, y);
-        if (!m) continue;
+        if (!m) {
+          if (gone) keep.add(key);
+          continue;
+        }
         const [since, until] = [
           Date.UTC(Math.min(...years), 0, 1),
           Date.UTC(Math.max(...years) + 1, 0, 1),

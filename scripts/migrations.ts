@@ -111,22 +111,28 @@ switch (command) {
     await write(begin(migrations, id === "none" ? "" : id));
     break;
   }
-  case "list":
-    console.log(`baseline: ${record ? record.baseline || "none" : "no record"}`);
+  case "list": {
+    // Every migration would read as not started from a store with no record, such as the default `data`.
+    if (!record)
+      throw new Error(
+        `no record at ${path}: set STILLWELL_STORE to the store to list, such as https://stillwell.openwaters.io, or run \`node scripts/migrations.ts baseline <id|none>\` to begin a new one`,
+      );
+    console.log(`baseline: ${record.baseline || "none"}`);
     for (const [m] of migrations) {
-      const row = record?.migrations.find((r) => r.id === m);
+      const row = record.migrations.find((r) => r.id === m);
       const state = row
         ? `${row.state}, step ${row.step}${row.error ? `: ${row.error}` : ""}`
         : "not started";
       console.log(`${m}\t${state}`);
     }
     // Rows whose file is gone: a failed or unfinished one stops every migration until it's restored or skipped.
-    for (const row of record?.migrations ?? [])
+    for (const row of record.migrations)
       if (!migrations.some(([m]) => m === row.id))
         console.log(
           `${row.id}\t${row.state}, step ${row.step}, no file${row.error ? `: ${row.error}` : ""}`,
         );
     break;
+  }
   default:
     throw new Error(
       "usage: migrations.ts next | check <id> <step> | done|fail <id> <step> | retry|skip <id> | baseline <id|none> | list",

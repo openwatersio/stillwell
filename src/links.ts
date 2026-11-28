@@ -44,7 +44,7 @@ export const SPREAD_M = 0.01;
 const MONTH_HOURS = 240;
 /** Months a pair needs with `MONTH_HOURS`, so the spread can show a step. */
 const MIN_MONTHS = 2;
-/** Years tried, latest first, before a pair waits for next month. */
+/** Years with enough usable values to try, and years read that turn out short of them, before a pair waits for next month. */
 const MAX_TRIES = 3;
 
 const openEpoch = (s: StoredStation): Epoch | undefined =>
@@ -131,11 +131,10 @@ export function measure(
 }
 
 /**
- * The years to measure a pair in, one file each, latest first: those of
- * their overlap in which both files hold `MIN_HOURS` hours of any flag, by
- * `hours` (`<id> <epoch> <year>` to the hours its file holds, from the
- * sources' years files). Whether enough of them are shared and usable shows
- * only once they're read.
+ * The years of a pair's overlap in which both files have `MIN_HOURS`, one file
+ * each, latest first, by `hours` (`<id> <epoch> <year>` to the hours counted
+ * in its file, from the sources' years files). Whether enough of them are
+ * shared and usable shows only once they're read.
  */
 export function yearsToMeasure(
   a: StoredStation,
@@ -172,13 +171,19 @@ async function levels(
   }
 }
 
+/** The hours of `byMinute`'s values. */
+const hoursOf = (values: Map<number, number>) =>
+  new Set([...values.keys()].map((minute) => Math.floor(minute / 60))).size;
+
 /**
  * Measures every pair `pairsToMeasure` finds, `concurrency` at a time, in
- * the latest of the first `MAX_TRIES` years `yearsToMeasure` gives that
- * measures. Every `previous` row the run doesn't replace is kept, unless its
- * pair's values were read and didn't measure, a station it names has opened
- * another epoch since, or its listed stations are no longer linked: a missing list, years file or level file, a
- * rewrite in progress (marked in the years file) or a failed read
+ * the latest year that measures, of the first `MAX_TRIES` in which both
+ * series have `MIN_HOURS` of good or preliminary values, giving up after
+ * `MAX_TRIES` years read that don't. Every `previous` row
+ * the run doesn't replace is kept, unless its pair's values were read and
+ * didn't measure, a station it names has opened another epoch since, or its
+ * listed stations are no longer linked: a missing list, years file or level
+ * file, a rewrite in progress (marked in the years file) or a failed read
  * (`failed`) takes no offsets away.
  */
 export async function measureLinks(
@@ -188,12 +193,16 @@ export async function measureLinks(
   previous: LinkOffset[] = [],
 ): Promise<{ rows: LinkOffset[]; failed: number }> {
   const pairs = pairsToMeasure(stations);
-  const hours = new Map<string, number>();
+  // Hours of any flag, and the most of them that can be good or preliminary (`usableHours`).
+  const [hours, usable] = [new Map<string, number>(), new Map<string, number>()];
   const marked = new Set<string>();
   for (const source of new Set(pairs.flatMap((p) => [p.a.source, p.b.source])))
     for (const r of (await readYears(store, source))?.values() ?? [])
       if (r.year === null) marked.add(r.id);
-      else if (usableHours(r)) hours.set(`${r.id} ${r.epoch} ${r.year}`, usableHours(r));
+      else {
+        hours.set(`${r.id} ${r.epoch} ${r.year}`, r.hours ?? 0);
+        usable.set(`${r.id} ${r.epoch} ${r.year}`, usableHours(r));
+      }
   const fresh = new Map<string, LinkOffset>();
   const dropped = new Set<string>();
   let [next, failed] = [0, 0];
@@ -202,12 +211,13 @@ export async function measureLinks(
       const { a, b, ...overlap } = pairs[next++]!;
       const key = `${a.id} ${b.id}`;
       if (marked.has(a.id) || marked.has(b.id)) continue;
-      let read = false;
+      let [read, tries, short] = [false, 0, 0];
       try {
-        for (const year of yearsToMeasure(a, b, overlap.start, overlap.end, hours).slice(
-          0,
-          MAX_TRIES,
-        )) {
+        let years = yearsToMeasure(a, b, overlap.start, overlap.end, usable);
+        // Where no year can have enough, the latest is still read, so the row goes on its values.
+        if (!years.length)
+          years = yearsToMeasure(a, b, overlap.start, overlap.end, hours).slice(0, 1);
+        for (const year of years) {
           const start = Math.max(overlap.start, Date.UTC(year, 0, 1));
           const end = Math.min(overlap.end, Date.UTC(year + 1, 0, 1));
           const [x, y] = [
@@ -220,8 +230,16 @@ export async function measureLinks(
             break;
           }
           read = true;
+          // Short of usable hours, which only the values show: no try.
+          if (hoursOf(x) < MIN_HOURS || hoursOf(y) < MIN_HOURS) {
+            if (++short === MAX_TRIES) break;
+            continue;
+          }
           const m = measure(x, y);
-          if (!m) continue;
+          if (!m) {
+            if (++tries === MAX_TRIES) break;
+            continue;
+          }
           const [since, until] = [new Date(start).toISOString(), new Date(end).toISOString()];
           const [a_epoch, b_epoch] = [openEpoch(a)!.id, openEpoch(b)!.id];
           fresh.set(key, { a: a.id, b: b.id, a_epoch, b_epoch, since, until, ...m });
