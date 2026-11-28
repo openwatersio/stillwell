@@ -420,8 +420,8 @@ export async function extremes(
  * verified 6-minute values the first is inferred (I) instead, followed by F, R
  * and a limit (T). For hourly heights and extremes it is I and L.
  *
- * F, R and the limit are checks CO-OPS runs as the data arrives, and its
- * verification reviews them: a verified 6-minute value isn't suspect for any
+ * F, R and the limit are checks CO-OPS runs as the data arrives, before an
+ * analyst reviews each month: a verified 6-minute value isn't suspect for any
  * of them, and one it inferred is at least interpolated. Nor is an hourly
  * height suspect for L, which is left from limits that are stale at some
  * stations (erratum `coops-stale-limit-flag`). High and low waters keep L as

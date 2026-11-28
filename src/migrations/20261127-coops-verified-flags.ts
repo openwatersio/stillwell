@@ -9,13 +9,22 @@ import type { Migration } from "../jobs/migrations.ts";
 // inferred is `interpolated`, but a stored value keeps the `source_flag` it was written with until a refetch. These are
 // the station-years from 1994, when the 6-minute record starts, that have a year file of levels: 10,213 at 1,351
 // stations, one step a year, each with the stations that have such a file. A year is up to 16 requests a station at a
-// second apiece, so a step is under two hours and the whole run about 40 hours of `store-coops`. A station held for a
-// datum decision is skipped. A requalify then flags the two spans of errata `coops-st-helens-2002-offset` and
-// `coops-harvest-2004-offset`.
+// second apiece, so a step is under two hours and the whole run about 40 hours of `store-coops`. No station was held
+// for a datum decision when this was written; one held when its step runs is skipped, and needs its own `--refetch`
+// once released.
+//
+// The requalify steps come first: they flag the spans of the preliminary offset errata at once, without waiting for
+// the refetch, which keeps those flags.
 //
 // Before the run, the check's first four months hold 332, 161, 157 and 303 values suspect at the source, and the last
 // two hold none interpolated at the source.
-const OFFSETS = ["coops-st-helens-2002-offset", "coops-harvest-2004-offset"];
+const OFFSETS = [
+  "coops-st-helens-2002-offset",
+  "coops-harvest-2004-offset",
+  "coops-cypremort-point-2007-offset",
+  "coops-wachapreague-2009-winter-offset",
+  "coops-wachapreague-2009-april-offset",
+];
 
 const YEARS: [year: number, stations: string][] = [
   [
@@ -155,15 +164,17 @@ const YEARS: [year: number, stations: string][] = [
 export default {
   description: "Read CO-OPS's verified values again under its verified flags",
   steps: [
+    { ingest: "requalify coops 9439201 2002 2003" },
+    { ingest: "requalify coops 9411406 2004 2005" },
+    { ingest: "requalify coops 8765251 2007 2008" },
+    { ingest: "requalify coops 8631044 2009 2010" },
     ...YEARS.map(([year, stations]) => ({
       ingest: `backfill coops ${stations} ${year} ${year + 1} --refetch`,
       timeout: 240,
     })),
-    { ingest: "requalify coops 9439201 2002 2003" },
-    { ingest: "requalify coops 9411406 2004 2005" },
     {
       check:
-        "four verified months hold no value suspect at the source, two hold the values CO-OPS inferred as interpolated, and two errata spans are flagged",
+        "four verified months hold no value suspect at the source, two hold the values CO-OPS inferred as interpolated, and the preliminary offset errata's spans are flagged",
       async verify(store) {
         const month = async (id: string, year: number, month: number) => {
           const rows = await readObservations(seriesPath(store, "levels", "coops", id, year));
