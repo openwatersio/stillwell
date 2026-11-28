@@ -280,9 +280,34 @@ export default {
           throw new Error(
             `Dumont d'Urville's epochs aren't the entry's, with offsets only on the last: ${JSON.stringify(epochs)}`,
           );
-        for (const d of ["1997-06-15", "2008-06-15", "2024-06-15"]) await unflagged(store, id, d);
-        await offset(store, id, "1997-06-15", "2024-06-15", 3);
-        await offset(store, id, "2008-06-15", "2024-06-15", 3);
+        for (const d of ["1997-06-15", "2008-06-15", "2025-06-15"]) await unflagged(store, id, d);
+        await offset(store, id, "1997-06-15", "2025-06-15", 3);
+        await offset(store, id, "2008-06-15", "2025-06-15", 3);
+      },
+    },
+    {
+      id: "refmar-dumont-durville-2024-station-fault",
+      stations: ["refmar/108"],
+      since: "2024-01-16",
+      until: "2025-01-08",
+      handling: "flagged",
+      error:
+        "SHOM's raw Dumont d'Urville levels from the evening of 15 January 2024 to early January 2025 hold single values and short blocks that read off the tide, mostly about 1 m high, and some about 1 or 2 m low or several meters off. The times can also be up to about 5 minutes early.",
+      response:
+        "16 January 2024 to 7 January 2025 is flagged `suspect` whole, keeping SHOM's own flag as `source_flag`, since the wrong values can't all be told from the rest. 15 January stays as it is: its validated values run to 22:46, and QC flags the two wrong raw values after them. The values stay as served, on SHOM's times.",
+      evidence:
+        "The span holds 23,076 values 20 minutes apart, all raw. 2,910 times, on 300 of its 346 days with values, one differs from the value 20 minutes before by more than 0.5 m, where a tide fitted to the station's values since 10 March 2023 moves at most 0.13 m in that time. The same happens 29 times in 17,364 raw values from 10 March 2023 to 14 January 2024, and 153 times in 46,612 from 8 January 2025 to 31 October 2026. 2,773 of the span's values are more than 0.4 m off that tide and the 24-hour median of its residual, and QC had left 413 of them preliminary. LEGOS, which runs the gauge, reports that its January 2024 mission put the cabled pressure gauge back after ice carried it off, that about 10 to 12% of its pressure values then weren't transmitted and were recorded as zero, probably from a pin of the transmission cable (https://www.legos.obs-mip.fr/soa/rosame/rapports/ipev-taaf-mission-terrain/Bilan_Kerebel_Nivmer24_DDU_R2_2024v4.pdf and https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/Kerebel_Brachet_Nivmer24_DDU_R2_2024v6.pdf), and that its January 2025 mission replaced the gauge on 7 January 2025 and found the station's clock, unset since 8 January 2024, 5 minutes 15 seconds slow on 1 January 2025 (https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/guillot_calzas_nivmer25_DDU_R2_2025v2.pdf). The store's other records of the gauge (CMEMS's, UHSLC's and GESLA's) end on or before 15 January 2024, so none holds these values.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const id = e.stations![0]!;
+        const rows = await levels(store, id, "2024-03-07");
+        const steps = rows.filter((o, i) => i && Math.abs(o.level - rows[i - 1]!.level) > 0.5);
+        if (steps.length < 5)
+          throw new Error(
+            `${steps.length} of ${id}'s values on 2024-03-07 are over 0.5 m from the one before, not 5 or more`,
+          );
       },
     },
     {
@@ -321,4 +346,17 @@ export default {
     },
   ],
   retired: [],
+  questions: [
+    {
+      id: "refmar-dumont-durville-january-2024-validated",
+      stations: ["refmar/108"],
+      question:
+        "Which instrument measured your validated Dumont d'Urville values from 3 to 12 January 2024? LEGOS reports that the cabled pressure gauge was torn from its cable on 3 January and reinstalled on 12 January, and your raw series reads a constant -3.8 m on 8 to 10 January.",
+      why: "Values from another instrument may sit on another datum or clock than the gauge's, which the store would have to record.",
+      meanwhile:
+        "The store keeps them as validated values of the gauge: they follow the tide fitted to its own values at no time offset, within 7 cm standard deviation.",
+      asked: null,
+      answer: null,
+    },
+  ],
 } satisfies ErrataFile;
