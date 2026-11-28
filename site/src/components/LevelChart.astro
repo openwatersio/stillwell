@@ -5,13 +5,15 @@ import { currentEpoch } from "../lib/stations";
 interface Props {
   station: Record<string, any>;
   years: { epoch: number; year: number }[];
+  initialStart?: string;
+  initialEnd?: string;
   /**
    * The station that predicts this one's levels, itself or a linked one: the epoch its predictions are in, the
    * meters to add to them to refer them to this station's datum, and its credit.
    */
   predictor?: { id: string; shift: number; epoch: number; attribution: string };
 }
-const { station: s, years, predictor } = Astro.props;
+const { station: s, years, predictor, initialStart, initialEnd } = Astro.props;
 const datums = [s.datum, ...Object.keys(s.datums).filter((d) => d !== s.datum)];
 const config = {
   id: s.id,
@@ -28,6 +30,8 @@ const config = {
   // [epoch, year] pairs; the browser builds each file's URL, which keeps a long record's page small.
   files: years.map((y) => [y.epoch, y.year]),
   predictor,
+  initialStart,
+  initialEnd,
 };
 ---
 
@@ -53,7 +57,27 @@ const config = {
   <div class="chart" aria-live="polite">
     Levels load when you scroll here.
   </div>
-  <p class="summary"></p>
+  <p class="summary" role="status"></p>
+  <details>
+    <summary>View observed values as a table</summary>
+    <p class="table-note" role="status">
+      Load observations to view their values here.
+    </p>
+    <div class="data-table" tabindex="0" role="region" aria-label="Observed water levels"></div>
+    <button type="button" data-previous disabled>
+      Previous 100
+    </button>
+    <button type="button" data-next disabled>
+      Next 100
+    </button>
+  </details>
+  <p class="chart-key">
+    Flags: 0 good · 1 interpolated · 2 preliminary · 3 suspect · 4 bad. Times are UTC.
+  </p>
+  <noscript>
+    Enable JavaScript to load the interactive chart. The station page and documentation provide
+    links to the data files.
+  </noscript>
 </level-chart>
 
 <style>
@@ -73,7 +97,6 @@ const config = {
 </style>
 
 <script>
-  import * as Plot from "@observablehq/plot";
   import { readFile, readStation } from "../lib/read";
   import { recentUrls, seriesUrl } from "../lib/paths";
 
@@ -83,31 +106,106 @@ const config = {
   class LevelChart extends HTMLElement {
     config: any;
     form!: HTMLFormElement;
+    request = 0;
+    values: { time: Date; level: number; flag: number }[] = [];
+    page = 0;
+    datum = "";
+    observer?: IntersectionObserver;
+    resize?: ResizeObserver;
+    redraw?: () => void;
+    resizeFrame = 0;
 
     connectedCallback() {
       this.config = JSON.parse(this.dataset.config!);
       this.form = this.querySelector("form")!;
-      const end = this.config.live ? new Date() : new Date(this.config.last ?? Date.now());
-      this.form.start.value = iso(new Date(+end - 30 * DAY));
+      const end = this.config.initialEnd
+        ? new Date(this.config.initialEnd)
+        : this.config.live
+          ? new Date()
+          : new Date(this.config.last ?? Date.now());
+      this.form.start.value = this.config.initialStart ?? iso(new Date(+end - 30 * DAY));
       this.form.stop.value = iso(end);
       this.form.addEventListener("change", () => this.render());
-      new IntersectionObserver((entries, observer) => {
+      this.querySelector("details")!.addEventListener("toggle", () => this.drawTable());
+      this.querySelector("[data-previous]")!.addEventListener("click", () => {
+        this.page--;
+        this.drawTable();
+      });
+      this.querySelector("[data-next]")!.addEventListener("click", () => {
+        this.page++;
+        this.drawTable();
+      });
+      this.observer = new IntersectionObserver((entries, observer) => {
         if (entries.some((e) => e.isIntersecting)) {
           observer.disconnect();
           this.render();
         }
-      }).observe(this);
+      });
+      this.observer.observe(this);
+      let width = 0;
+      this.resize = new ResizeObserver(([entry]) => {
+        if (entry.contentRect.width !== width) {
+          width = entry.contentRect.width;
+          cancelAnimationFrame(this.resizeFrame);
+          this.resizeFrame = requestAnimationFrame(() => this.redraw?.());
+        }
+      });
+      this.resize.observe(this.querySelector(".chart")!);
+    }
+
+    disconnectedCallback() {
+      this.observer?.disconnect();
+      this.resize?.disconnect();
+      cancelAnimationFrame(this.resizeFrame);
+      this.request++;
+    }
+
+    drawTable() {
+      const previous = this.querySelector<HTMLButtonElement>("[data-previous]")!;
+      const next = this.querySelector<HTMLButtonElement>("[data-next]")!;
+      previous.disabled = this.page === 0;
+      next.disabled = (this.page + 1) * 100 >= this.values.length;
+      if (!this.querySelector<HTMLDetailsElement>("details")!.open) return;
+      const start = this.page * 100;
+      this.querySelector(".table-note")!.textContent = this.values.length
+        ? `Observations ${start + 1}–${Math.min(start + 100, this.values.length)} of ${this.values.length.toLocaleString("en-US")}. Levels in metres, ${this.datum}, displayed to 3 decimal places.`
+        : "No observations to display.";
+      const table = document.createElement("table");
+      const heading = table.createTHead().insertRow();
+      for (const label of ["Time (UTC)", `Level (m, ${this.datum})`, "Flag"])
+        heading.append(
+          Object.assign(document.createElement("th"), { textContent: label, scope: "col" }),
+        );
+      const body = table.createTBody();
+      for (const value of this.values.slice(start, start + 100)) {
+        const row = body.insertRow();
+        for (const text of [value.time.toISOString(), value.level.toFixed(3), String(value.flag)])
+          row.insertCell().textContent = text;
+      }
+      this.querySelector(".data-table")!.replaceChildren(table);
     }
 
     async render() {
+      const request = ++this.request;
       const c = this.config;
       const chart = this.querySelector(".chart")!;
       const summary = this.querySelector(".summary")!;
       const start = new Date(this.form.start.value);
       const until = new Date(+new Date(this.form.stop.value) + DAY);
       const datum = this.form.datum.value;
+      this.redraw = undefined;
+      this.values = [];
+      this.page = 0;
+      this.datum = datum;
+      this.drawTable();
+      summary.textContent = "";
+      if (!Number.isFinite(+start) || !Number.isFinite(+until) || +until <= +start) {
+        chart.textContent = "Choose a valid date range; the end must be on or after the start.";
+        return;
+      }
       chart.textContent = "Loading levels…";
       try {
+        const Plot = await import("@observablehq/plot");
         // Each epoch's levels convert to the current datum by its to_current; outside its since and until they aren't part of the series.
         const epochs = new Map(c.epochs.map((e: any) => [e.id, e]));
         const toDatum = datum === c.datum ? 0 : c.datums[datum];
@@ -188,49 +286,63 @@ const config = {
           time: d.time,
           level: d.level_m + c.predictor.shift + toDatum,
         }));
-        chart.replaceChildren(
-          levels.length || predictions.length
-            ? Plot.plot({
-                width: chart.clientWidth || 720,
-                height: 320,
-                x: { type: "utc", label: null },
-                y: { label: `Level (m, ${datum})`, grid: true },
-                color: {
-                  legend: true,
-                  domain: ["observed", "suspect or bad", "predicted"],
-                  range: ["#4e79a7", "#e15759", "#999"],
-                },
-                marks: [
-                  Plot.lineY(predictions, {
-                    x: "time",
-                    y: "level",
-                    stroke: () => "predicted",
-                    strokeDasharray: "3,2",
-                  }),
-                  Plot.lineY(
-                    breakGaps(levels, Math.max(3 * (c.interval_s ?? 3600) * 1000, 3 * 3600e3)),
-                    { x: "time", y: "level", stroke: () => "observed" },
-                  ),
-                  Plot.dot(
-                    levels.filter((d) => d.flag > 2),
-                    { x: "time", y: "level", r: 1.5, fill: () => "suspect or bad" },
-                  ),
-                  Plot.tip(
-                    levels,
-                    Plot.pointerX({
+        if (request !== this.request) return;
+        this.values = levels;
+        this.drawTable();
+        this.redraw = () =>
+          chart.replaceChildren(
+            levels.length || predictions.length
+              ? Plot.plot({
+                  width: chart.clientWidth || 720,
+                  height: 320,
+                  x: {
+                    type: "utc",
+                    label: null,
+                    ticks: Math.max(2, Math.floor(chart.clientWidth / 100)),
+                  },
+                  y: { label: `Level (m, ${datum})`, grid: true },
+                  color: {
+                    legend: true,
+                    domain: [
+                      "observed",
+                      "suspect or bad",
+                      ...(predictions.length ? ["predicted"] : []),
+                    ],
+                    range: ["var(--sw-observed)", "var(--sw-flagged)", "var(--sw-predicted)"],
+                  },
+                  marks: [
+                    Plot.lineY(predictions, {
                       x: "time",
                       y: "level",
-                      title: (d: any) =>
-                        `${d.time.toISOString().slice(0, 16).replace("T", " ")} UTC\n${d.level.toFixed(3)} m\nflag ${d.flag}`,
+                      stroke: () => "predicted",
+                      strokeDasharray: "3,2",
                     }),
-                  ),
-                ],
-              })
-            : document.createTextNode("No values in these dates."),
-        );
+                    Plot.lineY(
+                      breakGaps(levels, Math.max(3 * (c.interval_s ?? 3600) * 1000, 3 * 3600e3)),
+                      { x: "time", y: "level", stroke: () => "observed" },
+                    ),
+                    Plot.dot(
+                      levels.filter((d) => d.flag > 2),
+                      { x: "time", y: "level", r: 1.5, fill: () => "suspect or bad" },
+                    ),
+                    Plot.tip(
+                      levels,
+                      Plot.pointerX({
+                        x: "time",
+                        y: "level",
+                        title: (d: any) =>
+                          `${d.time.toISOString().slice(0, 16).replace("T", " ")} UTC\n${d.level.toFixed(3)} m\nflag ${d.flag}`,
+                      }),
+                    ),
+                  ],
+                })
+              : document.createTextNode("No values in these dates."),
+          );
+        this.redraw();
         const newest = levels.at(-1)?.time;
         summary.textContent = `${levels.length.toLocaleString("en-US")} observed values${predictions.length ? ` and ${predictions.length.toLocaleString("en-US")} predicted by ${c.predictor.id}${c.predictor.id === c.id ? "" : ` (${c.predictor.attribution})`}` : ""}, in ${datum}${toDatum ? `: ${c.datum} ${toDatum >= 0 ? "plus" : "minus"} ${Math.abs(toDatum)} m` : ""}.${unconverted ? ` ${unconverted.toLocaleString("en-US")} values in a datum epoch that doesn't convert to ${c.datum} aren't shown.` : ""}${newest ? ` The newest is from ${newest.toISOString().slice(0, 16).replace("T", " ")} UTC.` : ""}`;
       } catch (error) {
+        if (request !== this.request) return;
         chart.textContent = `Couldn't read the levels: ${error}`;
       }
     }

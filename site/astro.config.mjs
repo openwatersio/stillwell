@@ -77,6 +77,14 @@ export default defineConfig({
       // Shiki's default engine compiles WebAssembly as it loads, which a Worker can't, and station pages render
       // their code block in the Worker.
       expressiveCode: { shiki: { engine: "javascript" } },
+      favicon: "/_astro/favicon.svg",
+      credits: false,
+      components: {
+        Header: "./src/components/SiteHeader.astro",
+        Sidebar: "./src/components/SiteSidebar.astro",
+        MobileMenuFooter: "./src/components/MobileMenuFooter.astro",
+        Footer: "./src/components/SiteFooter.astro",
+      },
       customCss: ["./src/styles/custom.css"],
       // Plausible counts visits without cookies.
       head: [

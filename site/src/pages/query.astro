@@ -44,12 +44,12 @@ GROUP BY handling ORDER BY errata DESC`,
         ))}
       </select>
     </label>
-    <textarea rows="10" spellcheck="false"></textarea>
+    <textarea rows="10" spellcheck="false" aria-label="SQL query"></textarea>
     <p>
       <button type="button" data-run>
         Run
       </button>{" "}
-      <span data-status></span>
+      <span data-status role="status"></span>
     </p>
     <div data-result></div>
   </query-editor>

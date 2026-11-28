@@ -2,7 +2,7 @@
 import * as Plot from "@observablehq/plot";
 
 export const FLAGS = ["good", "interpolated", "preliminary", "suspect", "bad"];
-const FLAG_COLORS = ["#4e79a7", "#76b7b2", "#bab0ac", "#f28e2b", "#e15759"];
+const FLAG_COLORS = FLAGS.map((flag) => `var(--sw-${flag})`);
 
 /** Values per year stacked by flag, from years-list rows. */
 export function flagChartOptions(years: Record<string, any>[], width = 720): Plot.PlotOptions {
