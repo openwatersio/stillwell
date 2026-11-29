@@ -107,7 +107,7 @@ const LEAK_MARGIN = 4;
 export interface ResidualCheck {
   /** RMS of the tidal-band residual over the fitted years, in meters; NaN where no hour can be filtered. */
   rms: number;
-  /** Lines over the bar in the residual's spectrum. */
+  /** Lines over the bar in the residual's spectrum; NaN, as `linesRms` is, where the hours are too few to give a spectrum a continuum. */
   lines: number;
   /** What those lines amount to together: the root of half the sum of their amplitudes squared, in meters. */
   linesRms: number;
@@ -130,7 +130,7 @@ export interface ResidualCheck {
  * count of missing constituents.
  */
 export function residualCheck(residuals: ReadonlyMap<number, number>): ResidualCheck {
-  if (!residuals.size) return { rms: NaN, lines: 0, linesRms: 0 };
+  if (!residuals.size) return { rms: NaN, lines: NaN, linesRms: NaN };
   let [first, last] = [Infinity, -Infinity];
   let squares = 0;
   for (const [hour, value] of residuals) {
@@ -143,7 +143,9 @@ export function residualCheck(residuals: ReadonlyMap<number, number>): ResidualC
   const per = n / 24;
   const from = Math.ceil(LOWEST_CPD * per);
   const end = Math.floor(n / 2) - 1;
-  if (end - from < 2 * CONTINUUM_BINS) return { rms, lines: 0, linesRms: 0 };
+  // Under half the span's hours, the gaps' leakage is most of what a spectrum would show.
+  if (end - from < 2 * CONTINUUM_BINS || residuals.size < n / 2)
+    return { rms, lines: NaN, linesRms: NaN };
 
   const mean = [...residuals.values()].reduce((s, x) => s + x, 0) / residuals.size;
   const tapered = new Float64Array(n);

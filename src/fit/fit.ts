@@ -91,9 +91,9 @@ export interface Fit {
   held_out_hours: number | null;
   /** Tidal-band RMS of observed minus predicted over the held-out year, after a Godin filter. */
   held_out_rms_m: number | null;
-  /** One minus the residual's variance over the observed levels', both after the Godin filter. */
   /** `held_out_rms_m` over `fitted_rms_m`: well above one where the tide has changed since the fitted years. */
   held_out_ratio: number | null;
+  /** One minus the residual's variance over the observed levels', both after the Godin filter. */
   variance_explained: number | null;
   d1_rms_m: number | null;
   d2_rms_m: number | null;
@@ -348,7 +348,7 @@ export async function fitStation(
         z0_m: finite(fitted.z0),
         rms_m: finite(fitted.rms),
         fitted_rms_m: finite(check.rms),
-        residual_lines: check.lines,
+        residual_lines: finite(check.lines),
         residual_lines_rms_m: finite(check.linesRms),
         years: yearly.years,
         node_corrections: NODE_CORRECTIONS,

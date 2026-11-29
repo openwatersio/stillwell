@@ -21,7 +21,7 @@ The year after the window is held out. It is the latest year of final values in 
 
 One least-squares fit over the whole window, with each constituent's nodal factors and equilibrium argument evaluated at each sample's time inside the design matrix. [Foreman, Cherniawsky and Ballantyne (2009)](https://doi.org/10.1175/2008JTECHO615.1) introduced this for long records: holding the nodal factors constant over a 12-year analysis at Tofino put errors of about 8% in O1, 5% in K1, 2% in M2 and 15% in K2, which evaluating them in the matrix removed. UTide does the same ([Codiga 2011](https://www.po.gso.uri.edu/~codiga/utide/2011Codiga-UTide-Report.pdf), pp. 4 and 6).
 
-NOAA evaluates the factors once a year, at mid-year, for convenience ([Parker 2007](https://tidesandcurrents.noaa.gov/publications/Tidal_Analysis_and_Predictions.pdf), p. 148). Measured on two gauges, that mode makes the 19-year fit about 12 seconds faster of 100 and moves most constants by under 0.3 mm, but lambda2 by 2.1 mm at Cuxhaven. The fits evaluate at every sample.
+NOAA evaluates the factors once a year, at mid-year, for convenience ([Parker 2007](https://tidesandcurrents.noaa.gov/publications/Tidal_Analysis_and_Predictions.pdf), p. 148). Measured on two gauges, that mode makes a 19-year fit of the first three lists about 12 seconds faster of 100 and moves most constants by under 0.3 mm, but lambda2 by 2.1 mm at Cuxhaven. The fits evaluate at every sample.
 
 **Robust weights.** The fit is iteratively reweighted with Cauchy weights, so surges and spikes that QC passes don't pull it, as UTide does by default, after Leffler and Jay (2009) ([Codiga 2011](https://www.po.gso.uri.edu/~codiga/utide/2011Codiga-UTide-Report.pdf), pp. 5 and 20). It costs about four times a plain fit. On the held-out year it lowers the tidal-band RMS by 0.2 mm at Kungsvik and 1.3 mm at Cuxhaven. The [calibration](results/fit-calibration.md#where-the-differences-come-from) measures what the weights do to each constant and to the held-out score at its CO-OPS gauges.
 
@@ -52,9 +52,9 @@ The kept candidates are then fitted together with robust weights, and their publ
 
 - **L2's line is fitted as the compound 2MN2.** L2's correction carries a term in the lunar perigee that puts a second line 0.0093°/h above it, a quarter its size, and at gauges with a shallow-water tide the line has no such neighbor. Rijkswaterstaat's standard set holds 2MN2 and no L2 ([hatyan](https://github.com/Deltares/hatyan)), and the IHO's list splits the line into L2A and L2B, which are 2MN2 and NKM2 here. A record that separates lines two turns of the perigee apart, 4.4 years, also takes NKM2.
 - **The line 0.0093°/h below 2N2 is fitted as 2MK2**, beside 2N2, by a record of 4.4 years or more.
-- **A shorter record can't tell those pairs apart.** It holds L2 and 2N2 at what its M2 and N2 imply, takes their levels out, and fits 2MN2 and 2MK2 to the rest. The inference is Schureman's, from the equilibrium tide's mean coefficients ([Schureman 1958](https://tidesandcurrents.noaa.gov/publications/SpecialPubNo98.pdf), ¶232 and Table 2), with the response taken as linear in frequency through M2 and N2. Such a row is marked `inferred` and has no interval. A record that keeps no M2 or no N2 infers nothing.
+- **A shorter record can't tell those pairs apart.** It holds L2 and 2N2 at what its M2 and N2 imply, takes their levels out, and fits 2MN2 and 2MK2 to the rest. The inference follows Schureman's, from the equilibrium tide's mean coefficients ([Schureman 1958](https://tidesandcurrents.noaa.gov/publications/SpecialPubNo98.pdf), ¶232 and Table 2), and differs from it in the size: the response, in size as in lag, is taken as linear in frequency through M2 and N2. The inferred constants are tested only through the fit's prediction error, and aren't compared with an L2 or 2N2 fitted from a long record. Such a row is marked `inferred` and has no interval. A record that keeps no M2 or no N2 infers nothing.
 - **NO1's line is fitted as M1**, whose correction is the line's own.
-- **A compound the catalog builds with L2 as a parent** is fitted under the catalog's name for the same frequency without it, 3M2S2 for MLN2S2 and ten more.
+- **A compound the catalog builds with L2 as a parent** is fitted under the catalog's name for the same frequency without it, where the catalog has one: 3M2S2 for MLN2S2 and fourteen more, among them chi1 for LP1. MKL2S2, 2MSL8, 3ML8, 3MSL10, 2SML8 and MSKL8 have none, and are fitted under their own names with L2's correction.
 
 A line fitted under another name has a row that says so: `reason` is `named` and `conflict` is the name used.
 
@@ -77,8 +77,9 @@ What the rule doesn't do:
 - **Lines the catalog doesn't name.** At Anchorage several hundred stand in the residual. Fitted at their own frequencies they improved later years there and made 16 of 121 gauges worse.
 - **A tide that changes.** No list removes it. `held_out_ratio` shows it ([scores](#scores)).
 - **Harm at short records.** A gauge with little to gain can come out worse than under the first three lists cut at 2: by half a millimeter or more at 4 of 121 gauges over 5 years, 12 of 119 over 2 and 15 of 118 over 1, and by 2.8 mm at most. Bayonne, on the Adour, is worse by 2.6 mm over 5 years and 2.2 over 2. Over 19 years no gauge is worse by that much.
-- **Agencies' own constants.** NOAA's published constants, scored at 20 of its gauges on the same years, did worse than the rule's 19-year fit at 19 and better by 0.55 mm at Grand Isle, where the cut drops R2 and 2SM2, each 1 mm in NOAA's constants. At 6 of the 20 the cut drops a constituent NOAA holds at 5 mm or more: Mm, Mf or MSf at four, OO1 at Philadelphia and 2MS2K2 at Anchorage. The rule is untested against Rijkswaterstaat's and SHOM's constants, which no reference record holds.
-- **Hourly values.** A harmonic above twelve cycles a day folds back into the band, and a line fitted at the fold is right on the hour and wrong between hours.
+- **Agencies' own constants.** NOAA's published constants, scored at 20 of its gauges on the same years, did worse than the rule's 19-year fit at 19 and better by 0.55 mm at Grand Isle, which isn't explained: the cut drops R2 and 2SM2 there, each 1 mm in NOAA's constants, which is about 0.02 mm of the difference, and the first three lists cut at 2 are 0.67 mm above NOAA's. At 6 of the 20 the cut drops a constituent NOAA holds at 5 mm or more: Mm, Mf or MSf at four, OO1 at Philadelphia and 2MS2K2 at Anchorage. The rule is untested against Rijkswaterstaat's and SHOM's constants, which no reference record holds.
+- **Hourly values.** A harmonic above twelve cycles a day folds back into the band, and a line fitted at the fold is right on the hour and wrong between hours. The test scores predictions on the hour only, so what a fit gives between hours, in `mean_range_m`, the turn scores and the predicted datums, isn't checked under the rule.
+- **Records under a year, and windows with long gaps.** The test's records are 1, 2, 5 and 19 years with two thirds of their hours or more. A fit takes any window that spans half a year with half those hours, and neither a record of 6 to 12 months nor a long window of a few scattered months is scored.
 
 ## Nodal corrections
 
@@ -149,7 +150,7 @@ Prediction skill doesn't settle the choice: each family is measurably best somew
 - **It sits between the other two.** Schureman's and IHO's constants give curves 1.3 to 1.8 mm apart, and at every gauge Schureman's are closer to Foreman's than IHO's are.
 - **It doesn't depend on the gauge.** Foreman's third-degree satellites scale with latitude, and the factor is singular at the equator, where t_tide applies "a crude limiting" ([Pawlowicz, Beardsley and Lentz 2002](<https://doi.org/10.1016/S0098-3004(02)00013-4>), p. 932). One family for every gauge keeps fits comparable.
 - **It is what the largest sets to compare with use.** NOAA's constants and predictions use Schureman's factors, as the FES tide models do, so a fit can be compared with either without a term for the family. [Parker (2007)](https://tidesandcurrents.noaa.gov/publications/Tidal_Analysis_and_Predictions.pdf) gives NOAA's reasons for node factors over satellite sums on p. 149.
-- **Fitting costs the same.** The 19-year fit takes 24 to 31 seconds under Schureman's or IHO's corrections and 29 to 40 under Foreman's, and the residuals agree within 0.1 mm.
+- **Fitting costs the same.** A 19-year fit of the first three lists takes 24 to 31 seconds under Schureman's or IHO's corrections and 29 to 40 under Foreman's, and the residuals agree within 0.1 mm.
 
 ### What it costs
 
@@ -161,7 +162,7 @@ Prediction skill doesn't settle the choice: each family is measurably best somew
 
 ### Other families
 
-The fit's row names its corrections so that constants fitted under another family can be published beside these where a use calls for them, such as Foreman's for t_tide and UTide. The 19-year fit is about a third of a station's work, so a second family adds about that much.
+The fit's row names its corrections so that constants fitted under another family can be published beside these where a use calls for them, such as Foreman's for t_tide and UTide. A second family adds a second fit of the window to a station's work.
 
 ### What is still to measure
 
@@ -180,7 +181,7 @@ One year decides each score, so an unusual year can move it.
 
 Each fit also says what it leaves in the years it read:
 
-- **The same RMS over the fitted years** (`fitted_rms_m`), and the held-out year's over it (`held_out_ratio`). A fit predicts a later year a little worse than the years it read. A ratio well above one is a tide that changed between them: of 121 gauges fitted over 19 years the ratio was 1.00 to 1.07 at most and 1.26 at Hamburg, where the Elbe has been deepened.
+- **The same RMS over the fitted years** (`fitted_rms_m`), and the held-out year's over it (`held_out_ratio`). A fit predicts a later year a little worse than the years it read. A ratio well above one can be a tide that changed between them. Of 121 gauges fitted over 19 years, the ratio was between 1.00 and 1.07 at every gauge but Hamburg, where the Elbe has been deepened and it was 1.26. The held-out year's weather and a fault in its values raise the ratio too, so it marks a station to look at and doesn't say why.
 - **Lines left in the residual** (`residual_lines`, `residual_lines_rms_m`). The spectrum of the fitted years' tidal-band residual is read from 0.5 cycles a day up, and a line is a bin whose power is at least ln(bins / 0.05) times the running median around it, the level any bin of white noise reaches in 5% of spectra. Lines that stand are tide the constants don't hold: constituents the catalog doesn't name, or ones whose size or timing changed over the window. The noise near a large constituent rises above the median around it, so a few lines there aren't missing constituents.
 
 ### Reference scores
@@ -239,7 +240,7 @@ Each fit with constants has a row of tidal datums in `fits/datums/<source>.parqu
 
 ### What was measured
 
-Twenty CO-OPS gauges, fitted on 2006 through 2024 and held out on 2025, from Kwajalein and Honolulu to Anchorage and Eastport.
+Twenty CO-OPS gauges, fitted on 2006 through 2024 from the first three lists cut at a ratio of 2 and held out on 2025, from Kwajalein and Honolulu to Anchorage and Eastport.
 
 **Against NOAA on the same months.** NOAA publishes each month's MHHW, MHW, MSL, MTL, MLW and MLLW from its own tabulation of the same gauge. Averaged over each station's observed window, the reduction here agrees with them as follows, in millimeters (here minus NOAA):
 

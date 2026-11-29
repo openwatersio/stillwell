@@ -767,7 +767,7 @@ export const FILES = {
         nullable: true,
         optional: true,
         description:
-          "How many lines stand in the spectrum of the window's tidal-band residual: bins from 0.5 cycles a day up whose power is at least ln(bins / 0.05) times the running median around them, the level any bin of white noise reaches in 5% of spectra. They are tide the constants don't hold: constituents the fit's list lacks, or ones whose size or timing changed over the window. Noise rises near the large constituents, so a few lines there aren't missing constituents.",
+          "How many lines stand in the spectrum of the window's tidal-band residual: bins from 0.5 cycles a day up whose power is at least ln(bins / 0.05) times the continuum around them, which is the running median over ln 2; any bin of white noise reaches that level in 5% of spectra. Null, as `residual_lines_rms_m` is, where the window is too short for a spectrum or holds under half the hours from its first to its last. They are tide the constants don't hold: constituents the fit's list lacks, or ones whose size or timing changed over the window. Noise rises near the large constituents, so a few lines there aren't missing constituents.",
       },
       {
         name: "residual_lines_rms_m",
@@ -823,7 +823,7 @@ export const FILES = {
         nullable: true,
         optional: true,
         description:
-          "`held_out_rms_m` over `fitted_rms_m`. A fit predicts a later year a little worse than the years it read; a ratio well above one is a tide that changed between them, as dredging or a moved gauge changes it.",
+          "`held_out_rms_m` over `fitted_rms_m`. A fit predicts a later year a little worse than the years it read; a ratio well above one can be a tide that changed between them, as dredging or a moved gauge changes it, or weather or a fault in the held-out year.",
       },
       {
         name: "variance_explained",
@@ -1140,7 +1140,8 @@ export const FILES = {
       {
         name: "name",
         type: "VARCHAR",
-        description: "The constituent's name, as IHO's list spells it.",
+        description:
+          "The constituent's name, as the fitting engine's catalog spells it: IHO's spelling where IHO's list has the line. Two names can share Doodson numbers and differ in their nodal correction.",
       },
       {
         name: "rank",

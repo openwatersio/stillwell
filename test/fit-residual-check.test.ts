@@ -69,8 +69,27 @@ describe("residualCheck", () => {
     assert.equal(check.lines, 1);
   });
 
-  it("gives no lines for a residual of no hours or of too few to have a continuum", () => {
-    assert.deepEqual(residualCheck(new Map()), { rms: NaN, lines: 0, linesRms: 0 });
-    assert.equal(residualCheck(residuals(100, 0.05, [{ speed: 28.98, amplitude: 1 }], 1)).lines, 0);
+  it("gives no count for a residual of no hours or of too few to have a continuum", () => {
+    assert.deepEqual(residualCheck(new Map()), { rms: NaN, lines: NaN, linesRms: NaN });
+    // Not zero, which would read as a spectrum with nothing standing in it.
+    const few = residualCheck(residuals(100, 0.05, [{ speed: 28.98, amplitude: 1 }], 1));
+    assert.ok(few.rms > 0);
+    assert.deepEqual([few.lines, few.linesRms], [NaN, NaN]);
+  });
+
+  it("reads no spectrum of a window that holds under half its hours", () => {
+    // Two runs of 80 days, four years apart.
+    const check = residualCheck(
+      residuals(
+        hours,
+        0.05,
+        [{ speed: 28.9841042, amplitude: 0.05 }],
+        3,
+        (t) => t >= 1920 && t < hours - 1920,
+      ),
+    );
+    assert.ok(Math.abs(check.rms - 0.061) < 0.005);
+    assert.ok(Number.isNaN(check.lines));
+    assert.ok(Number.isNaN(check.linesRms));
   });
 });

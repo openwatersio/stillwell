@@ -130,7 +130,8 @@ export const CANDIDATES: Candidate[] = [
  * Not every name NOAA uses at Anchorage is here under that name:
  *
  * - MP1, MNS2, TK1, RP1, KP1 and KJ2 have the speed of a candidate already
- *   listed (tau1, eps2, pi1, psi1, phi1 and eta2) and aren't listed again.
+ *   listed (tau1, eps2, pi1, psi1, phi1 and eta2) and aren't in this list. The
+ *   rest of the catalog has some of them, and selection keeps the earlier name.
  *   RP1 and KJ2 are half a cycle from psi1 and eta2 in phase.
  * - NOAA's SIGMA1 is compared with `sigma1`, though fitted NOAA's way sigma1
  *   is 7.8 mm from NOAA's 47 mm constant there, which the calibration

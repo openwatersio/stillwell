@@ -11,7 +11,7 @@
  * one entry, with the other name among its `spellings`. Four catalog names
  * are left out as other forms of a line the list has: M1A and M1B, the two
  * parts of M1, and O2 and NLK2, which lie on the line 2MK2 is fitted on.
- * `test/fit.test.ts` holds the list to the catalog.
+ * `test/fit-names.test.ts` holds the list to the catalog.
  */
 import type { Candidate } from "./candidates.ts";
 

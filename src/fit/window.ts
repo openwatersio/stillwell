@@ -24,7 +24,7 @@ export const MIN_FIT_DAYS = 183;
  * How many standard errors of the yearly mean Sa's or Ssa's amplitude must
  * reach to be kept. Weather, steric change and river flow set their size, not
  * the record's resolution, so the test is whether the mean over the years is
- * significant (Parker 2007, §3.7.2), near the 95% level as SNR ≥ 2 is.
+ * significant (Parker 2007, §3.7.2), near the 95% level.
  */
 export const SEASONAL_SIGNIFICANCE = 2;
 /**
@@ -221,10 +221,11 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
   const names = new Set(kept.map((c) => c.name));
   const fittedNames = new Set(fitted.constituents.map((c) => c.name));
   const inferredNames = new Set(held.map((c) => c.name));
-  // A short record with no M2 or N2 infers nothing, and its L2 and 2N2 stand as 2MN2 and 2MK2.
+  // A short record with no M2 or N2 infers nothing. Its L2 stands as 2MN2, the same line, and its
+  // 2N2 as 2MK2, a line beside it the record can't separate it from.
+  const uninferred = !!rules?.inferred.length && !held.length;
   const replaced = (name: string) =>
-    rules?.renamed.get(name) ??
-    (rules?.inferred.length && !held.length ? { L2: "2MN2", "2N2": "2MK2" }[name] : undefined);
+    rules?.renamed.get(name) ?? (uninferred && name === "L2" ? "2MN2" : undefined);
   const none = { conflict: null, snr: null };
   return {
     hours: samples.length,
@@ -239,7 +240,7 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
       const other = replaced(name);
       if (other !== undefined)
         return { name, kept: false, reason: "named", conflict: other, snr: null };
-      const beside = crowded.get(name);
+      const beside = uninferred && name === "2N2" ? "2MK2" : crowded.get(name);
       if (beside !== undefined)
         return { name, kept: false, reason: "rayleigh", conflict: beside, snr: null };
       const verdict = verdicts.get(name);

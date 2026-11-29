@@ -105,6 +105,16 @@ describe("named", () => {
       }
     }
   });
+
+  it("names every compound with an L that shares its frequency with a line without one", () => {
+    const twins = LINES.filter(
+      (c) =>
+        c.name !== "L2" &&
+        c.name.includes("L") &&
+        LINES.some((o) => !o.name.includes("L") && Math.abs(o.speed - c.speed) < 1e-6),
+    ).map((c) => c.name);
+    assert.deepEqual(twins.sort(), Object.keys(L2_PARENTS).sort());
+  });
 });
 
 describe("inferred", () => {
@@ -189,6 +199,25 @@ describe("fitSamples under the naming rules", () => {
     );
     // Noise alone leaves no line of the catalog over the cut.
     assert.ok(fit.constituents.length < 20, `${fit.constituents.length} kept`);
+  });
+
+  it("infers nothing for a short record without N2, whose 2N2 can't be told from 2MK2", () => {
+    const fit = fitSamples(
+      levels(
+        TIDE.filter((c) => c.name !== "N2"),
+        400 * 24,
+      ),
+    );
+    assert.deepEqual(fit.inferred, []);
+    // L2 and 2MN2 are one line; 2N2 and 2MK2 are two this record can't separate.
+    assert.deepEqual(
+      fit.verdicts.find((v) => v.name === "L2"),
+      { name: "L2", kept: false, reason: "named", conflict: "2MN2", snr: null },
+    );
+    assert.deepEqual(
+      fit.verdicts.find((v) => v.name === "2N2"),
+      { name: "2N2", kept: false, reason: "rayleigh", conflict: "2MK2", snr: null },
+    );
   });
 
   it("drops under the cut a line the standard ratio of 2 keeps", () => {

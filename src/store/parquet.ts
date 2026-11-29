@@ -1,7 +1,7 @@
 import { Dropped, SPAN_M } from "../span.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
@@ -1311,6 +1311,9 @@ async function dropTable(table: string): Promise<void> {
   await (await connection()).run(`DROP TABLE ${table}`);
 }
 
+/** How many rows `viaJson` writes at a time. */
+const JSON_ROWS = 50_000;
+
 /** Write rows to a local NDJSON file, then let DuckDB select from it into `path`. */
 function viaJson(path: string, rows: object[], select: string, format: string): Promise<void> {
   return serial(() => viaJsonNow(path, rows, select, format));
@@ -1322,7 +1325,19 @@ async function viaJsonNow(path: string, rows: object[], select: string, format: 
   const dir = await mkdtemp(join(tmpdir(), "stillwell-"));
   try {
     const file = join(dir, "rows.json");
-    await writeFile(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    // In parts, since a source's constituents joined into one string pass the longest a string can be.
+    const out = await open(file, "w");
+    try {
+      for (let i = 0; i < rows.length || i === 0; i += JSON_ROWS)
+        await out.writeFile(
+          rows
+            .slice(i, i + JSON_ROWS)
+            .map((r) => JSON.stringify(r))
+            .join("\n") + "\n",
+        );
+    } finally {
+      await out.close();
+    }
     await db.run(`COPY (${select.replace("?", quote(file))}) TO ${quote(path)} (${format})`);
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -1,6 +1,13 @@
 [
  {
   "id": "coops/1612340",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Honolulu",
   "scored": [
    2021,
@@ -144,16 +151,22 @@
    "constants": 37,
    "outside": 22.864421190583098,
    "lacking": [
-    "lambda2",
-    "Mm",
+    "LAM2",
+    "MM",
     "R2",
-    "2SM2",
-    "L2"
+    "2SM2"
    ]
   }
  },
  {
   "id": "coops/1820000",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kwajalein, Marshall Islands",
   "scored": [
    2021,
@@ -296,14 +309,18 @@
   "agency": {
    "constants": 37,
    "outside": 26.611527914561066,
-   "lacking": [
-    "L2",
-    "2MK3"
-   ]
+   "lacking": []
   }
  },
  {
   "id": "coops/1770000",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Pago Pago, American Samoa",
   "scored": [
    2022,
@@ -317,12 +334,12 @@
     "rule": {
      "lines": 71,
      "outside": 17.935104541674345,
-     "seconds": 160.30724233400002
+     "seconds": 173.97385329199997
     },
     "standard": {
      "lines": 64,
      "outside": 18.114167587903907,
-     "seconds": 83.25908904200001
+     "seconds": 93.15897783300001
     }
    },
    {
@@ -330,12 +347,12 @@
     "rule": {
      "lines": 39,
      "outside": 19.066355635160043,
-     "seconds": 27.58696508299999
+     "seconds": 29.873778084000048
     },
     "standard": {
      "lines": 57,
      "outside": 18.854734565316228,
-     "seconds": 19.74869120900001
+     "seconds": 21.84440091700002
     }
    }
   ],
@@ -416,16 +433,22 @@
    "constants": 37,
    "outside": 18.923308555738956,
    "lacking": [
-    "Ssa",
-    "Sa",
+    "SSA",
+    "SA",
     "R2",
-    "2SM2",
-    "L2"
+    "2SM2"
    ]
   }
  },
  {
   "id": "coops/8410140",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Eastport",
   "scored": [
    2021,
@@ -715,14 +738,19 @@
    "constants": 37,
    "outside": 101.38570732616265,
    "lacking": [
-    "2Q1",
-    "L2",
-    "2MK3"
+    "2Q1"
    ]
   }
  },
  {
   "id": "coops/8443970",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Boston",
   "scored": [
    2021,
@@ -974,14 +1002,19 @@
    "constants": 37,
    "outside": 67.08825149309888,
    "lacking": [
-    "2Q1",
-    "L2",
-    "2MK3"
+    "2Q1"
    ]
   }
  },
  {
   "id": "coops/8518750",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "The Battery",
   "scored": [
    2021,
@@ -1234,14 +1267,19 @@
    "outside": 74.49011217932262,
    "lacking": [
     "2Q1",
-    "2SM2",
-    "L2",
-    "2MK3"
+    "2SM2"
    ]
   }
  },
  {
   "id": "coops/8545240",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Philadelphia",
   "scored": [
    2021,
@@ -1538,14 +1576,19 @@
     "OO1",
     "J1",
     "R2",
-    "2Q1",
-    "L2",
-    "2MK3"
+    "2Q1"
    ]
   }
  },
  {
   "id": "coops/8574680",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Baltimore",
   "scored": [
    2021,
@@ -1734,14 +1777,18 @@
   "agency": {
    "constants": 37,
    "outside": 78.23946413344164,
-   "lacking": [
-    "L2",
-    "2MK3"
-   ]
+   "lacking": []
   }
  },
  {
   "id": "coops/8638610",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Sewells Point",
   "scored": [
    2021,
@@ -1943,14 +1990,19 @@
    "constants": 37,
    "outside": 45.93637805351152,
    "lacking": [
-    "2SM2",
-    "L2",
-    "2MK3"
+    "2SM2"
    ]
   }
  },
  {
   "id": "coops/8665530",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Charleston",
   "scored": [
    2021,
@@ -2196,14 +2248,18 @@
   "agency": {
    "constants": 37,
    "outside": 63.80820210137083,
-   "lacking": [
-    "L2",
-    "2MK3"
-   ]
+   "lacking": []
   }
  },
  {
   "id": "coops/8724580",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Key West",
   "scored": [
    2021,
@@ -2464,14 +2520,19 @@
    "constants": 37,
    "outside": 21.239004554193848,
    "lacking": [
-    "Mf",
-    "L2",
-    "2MK3"
+    "MF"
    ]
   }
  },
  {
   "id": "coops/8729840",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Pensacola",
   "scored": [
    2021,
@@ -2637,14 +2698,18 @@
   "agency": {
    "constants": 37,
    "outside": 30.734030925581163,
-   "lacking": [
-    "L2",
-    "2MK3"
-   ]
+   "lacking": []
   }
  },
  {
   "id": "coops/8761724",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Grand Isle",
   "scored": [
    2021,
@@ -2785,13 +2850,19 @@
    "outside": 28.17102346323508,
    "lacking": [
     "R2",
-    "2SM2",
-    "2MK3"
+    "2SM2"
    ]
   }
  },
  {
   "id": "coops/8771450",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Galveston Pier 21",
   "scored": [
    2021,
@@ -2944,14 +3015,19 @@
    "constants": 37,
    "outside": 49.13227525327674,
    "lacking": [
-    "M3",
-    "L2",
-    "2MK3"
+    "M3"
    ]
   }
  },
  {
   "id": "coops/9410170",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "San Diego",
   "scored": [
    2021,
@@ -3172,14 +3248,18 @@
   "agency": {
    "constants": 37,
    "outside": 23.73853653862441,
-   "lacking": [
-    "L2",
-    "2MK3"
-   ]
+   "lacking": []
   }
  },
  {
   "id": "coops/9435380",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "South Beach",
   "scored": [
    2021,
@@ -3432,14 +3512,18 @@
   "agency": {
    "constants": 37,
    "outside": 36.97271014677424,
-   "lacking": [
-    "L2",
-    "2MK3"
-   ]
+   "lacking": []
   }
  },
  {
   "id": "coops/9449880",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Friday Harbor",
   "scored": [
    2021,
@@ -3721,14 +3805,19 @@
    "constants": 37,
    "outside": 55.32290338103594,
    "lacking": [
-    "MSf",
-    "L2",
-    "2MK3"
+    "MSF"
    ]
   }
  },
  {
   "id": "coops/9455920",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Anchorage",
   "scored": [
    2021,
@@ -4074,38 +4163,27 @@
   ],
   "agency": {
    "constants": 120,
-   "outside": 179.31843843659593,
+   "outside": 179.09153895520987,
    "lacking": [
-    "Ssa",
-    "L2",
-    "2MK3",
-    "MP1",
-    "MNS2",
-    "MLN2S2",
-    "2ML2S2",
+    "SSA",
     "2MS2K2",
     "MKL2S2",
-    "2SN(MK)2",
-    "2KM(SN)2",
-    "2MLS4",
-    "ML4",
-    "SL4",
-    "2NMLS6",
-    "MSL6",
-    "2ML6",
-    "2MLNS6",
-    "3MLS6",
-    "4MLS8",
+    "2SNMK2",
+    "2KMSN2",
     "4MSL12",
-    "TK1",
-    "RP1",
-    "KP1",
-    "KJ2"
+    "RP1"
    ]
   }
  },
  {
   "id": "coops/9462620",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Unalaska",
   "scored": [
    2021,
@@ -4310,15 +4388,20 @@
    "constants": 37,
    "outside": 37.46718238210858,
    "lacking": [
-    "Mm",
-    "MSf",
-    "L2",
-    "2MK3"
+    "MM",
+    "MSF"
    ]
   }
  },
  {
   "id": "coops/9751639",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Charlotte Amalie",
   "scored": [
    2021,
@@ -4460,13 +4543,18 @@
   "agency": {
    "constants": 37,
    "outside": 16.839208129680678,
-   "lacking": [
-    "L2"
-   ]
+   "lacking": []
   }
  },
  {
   "id": "kartverket/AES",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Ålesund",
   "scored": [
    2020,
@@ -4732,6 +4820,13 @@
  },
  {
   "id": "kartverket/ANX",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Andenes",
   "scored": [
    2020,
@@ -4970,6 +5065,13 @@
  },
  {
   "id": "kartverket/BGO",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Bergen",
   "scored": [
    2020,
@@ -5247,6 +5349,13 @@
  },
  {
   "id": "kartverket/BOO",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Bodø",
   "scored": [
    2020,
@@ -5493,6 +5602,13 @@
  },
  {
   "id": "kartverket/HAR",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Harstad",
   "scored": [
    2020,
@@ -5747,6 +5863,13 @@
  },
  {
   "id": "kartverket/HEI",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Heimsjøen",
   "scored": [
    2020,
@@ -6018,6 +6141,13 @@
  },
  {
   "id": "kartverket/HFT",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Hammerfest",
   "scored": [
    2020,
@@ -6283,6 +6413,13 @@
  },
  {
   "id": "kartverket/HRO",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Helgeroa",
   "scored": [
    2020,
@@ -6297,12 +6434,12 @@
     "rule": {
      "lines": 149,
      "outside": 63.75559544376665,
-     "seconds": 415.364538083
+     "seconds": 442.57817250000005
     },
     "standard": {
      "lines": 64,
      "outside": 64.66664463586162,
-     "seconds": 100.21530433299998
+     "seconds": 107.198664
     }
    },
    {
@@ -6310,12 +6447,12 @@
     "rule": {
      "lines": 95,
      "outside": 64.22825055121967,
-     "seconds": 67.07218233400008
+     "seconds": 69.73369012499997
     },
     "standard": {
      "lines": 59,
      "outside": 64.9512164434158,
-     "seconds": 25.845073042000063
+     "seconds": 26.339253666999983
     }
    },
    {
@@ -6323,12 +6460,12 @@
     "rule": {
      "lines": 62,
      "outside": 64.9977919065565,
-     "seconds": 19.56045562500006
+     "seconds": 19.839077249999974
     },
     "standard": {
      "lines": 54,
      "outside": 65.54764972088964,
-     "seconds": 9.902840834000031
+     "seconds": 10.048670874999953
     }
    },
    {
@@ -6336,12 +6473,12 @@
     "rule": {
      "lines": 59,
      "outside": 66.57429112286155,
-     "seconds": 9.285630750000012
+     "seconds": 9.461370125000016
     },
     "standard": {
      "lines": 46,
      "outside": 67.26316087919886,
-     "seconds": 4.53636237499991
+     "seconds": 4.616155957999989
     }
    }
   ],
@@ -6500,6 +6637,13 @@
  },
  {
   "id": "kartverket/HVG",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Honningsvåg",
   "scored": [
    2020,
@@ -6759,6 +6903,13 @@
  },
  {
   "id": "kartverket/KAB",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kabelvåg",
   "scored": [
    2020,
@@ -7026,6 +7177,13 @@
  },
  {
   "id": "kartverket/KSU",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kristiansund",
   "scored": [
    2020,
@@ -7287,6 +7445,13 @@
  },
  {
   "id": "kartverket/MAY",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Måløy",
   "scored": [
    2020,
@@ -7555,6 +7720,13 @@
  },
  {
   "id": "kartverket/NVK",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Narvik",
   "scored": [
    2020,
@@ -7837,6 +8009,13 @@
  },
  {
   "id": "kartverket/NYA",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Ny-Ålesund",
   "scored": [
    2020,
@@ -8069,6 +8248,13 @@
  },
  {
   "id": "kartverket/OSC",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Oscarsborg",
   "scored": [
    2020,
@@ -8284,6 +8470,13 @@
  },
  {
   "id": "kartverket/RVK",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Rørvik",
   "scored": [
    2020,
@@ -8551,6 +8744,13 @@
  },
  {
   "id": "kartverket/SVG",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Stavanger",
   "scored": [
    2020,
@@ -8822,6 +9022,13 @@
  },
  {
   "id": "kartverket/TOS",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Tromsø",
   "scored": [
    2020,
@@ -9134,6 +9341,13 @@
  },
  {
   "id": "kartverket/TRD",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Trondheim",
   "scored": [
    2020,
@@ -9403,6 +9617,13 @@
  },
  {
   "id": "kartverket/TRG",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Tregde",
   "scored": [
    2020,
@@ -9615,6 +9836,13 @@
  },
  {
   "id": "kartverket/VAW",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Vardø",
   "scored": [
    2020,
@@ -9886,6 +10114,13 @@
  },
  {
   "id": "kartverket/VIK",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Viker",
   "scored": [
    2020,
@@ -10115,6 +10350,13 @@
  },
  {
   "id": "rws/vlissingen",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Vlissingen",
   "scored": [
    2020,
@@ -10433,6 +10675,13 @@
  },
  {
   "id": "rws/hoekvanholland",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Hoek van Holland",
   "scored": [
    2020,
@@ -10743,6 +10992,13 @@
  },
  {
   "id": "rws/ijmuiden.buitenhaven",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "IJmuiden, buitenhaven",
   "scored": [
    2020,
@@ -11045,6 +11301,13 @@
  },
  {
   "id": "rws/denhelder.marsdiep",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Den Helder, Marsdiep",
   "scored": [
    2020,
@@ -11341,6 +11604,13 @@
  },
  {
   "id": "rws/harlingen.waddenzee",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Harlingen, Waddenzee",
   "scored": [
    2020,
@@ -11652,6 +11922,13 @@
  },
  {
   "id": "pegelonline/9340020",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "BORKUM FISCHERBALJE",
   "scored": [
    2020,
@@ -11958,6 +12235,13 @@
  },
  {
   "id": "pegelonline/9510070",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "HELGOLAND BINNENHAFEN",
   "scored": [
    2020,
@@ -12246,6 +12530,13 @@
  },
  {
   "id": "pegelonline/5990020",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "CUXHAVEN STEUBENHÖFT",
   "scored": [
    2020,
@@ -12546,6 +12837,13 @@
  },
  {
   "id": "pegelonline/9530020",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "HUSUM",
   "scored": [
    2020,
@@ -12838,6 +13136,13 @@
  },
  {
   "id": "pegelonline/5952050",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "HAMBURG ST. PAULI",
   "scored": [
    2020,
@@ -13154,6 +13459,13 @@
  },
  {
   "id": "uhslc/700",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Faraday",
   "scored": [
    2014,
@@ -13337,6 +13649,13 @@
  },
  {
   "id": "uhslc/071",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Wellington",
   "scored": [
    2017,
@@ -13548,6 +13867,13 @@
  },
  {
   "id": "uhslc/335",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Spring Bay",
   "scored": [
    2017,
@@ -13746,6 +14072,13 @@
  },
  {
   "id": "uhslc/333",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Fort Denison, Sydney",
   "scored": [
    2017,
@@ -13973,6 +14306,13 @@
  },
  {
   "id": "uhslc/331",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Brisbane",
   "scored": [
    2017,
@@ -14264,6 +14604,13 @@
  },
  {
   "id": "uhslc/175",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Fremantle",
   "scored": [
    2017,
@@ -14479,6 +14826,13 @@
  },
  {
   "id": "uhslc/168",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Darwin",
   "scored": [
    2017,
@@ -14805,6 +15159,13 @@
  },
  {
   "id": "uhslc/166",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Broome",
   "scored": [
    2017,
@@ -15124,6 +15485,13 @@
  },
  {
   "id": "uhslc/169",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Port Hedland",
   "scored": [
    2017,
@@ -15431,6 +15799,13 @@
  },
  {
   "id": "uhslc/334",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Townsville",
   "scored": [
    2017,
@@ -15711,6 +16086,13 @@
  },
  {
   "id": "uhslc/336",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Booby Island",
   "scored": [
    2017,
@@ -16012,6 +16394,13 @@
  },
  {
   "id": "uhslc/165a",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Wyndham",
   "scored": [
    2017,
@@ -16356,6 +16745,13 @@
  },
  {
   "id": "uhslc/081",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Valparaiso",
   "scored": [
    2014,
@@ -16506,6 +16902,13 @@
  },
  {
   "id": "uhslc/684",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Puerto Montt",
   "scored": [
    2014,
@@ -16777,6 +17180,13 @@
  },
  {
   "id": "uhslc/093",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Callao",
   "scored": [
    2017,
@@ -16921,6 +17331,13 @@
  },
  {
   "id": "uhslc/015",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Papeete",
   "scored": [
    2017,
@@ -17080,6 +17497,13 @@
  },
  {
   "id": "uhslc/023",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Rarotonga",
   "scored": [
    2017,
@@ -17240,6 +17664,13 @@
  },
  {
   "id": "uhslc/103",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Port Louis",
   "scored": [
    2017,
@@ -17380,6 +17811,13 @@
  },
  {
   "id": "uhslc/151",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Zanzibar",
   "scored": [
    2017,
@@ -17575,6 +18013,13 @@
  },
  {
   "id": "uhslc/149",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Lamu",
   "scored": [
    2017,
@@ -17870,6 +18315,13 @@
  },
  {
   "id": "uhslc/171",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Cocos",
   "scored": [
    2017,
@@ -18033,6 +18485,13 @@
  },
  {
   "id": "uhslc/370",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Manila",
   "scored": [
    2017,
@@ -18196,6 +18655,13 @@
  },
  {
   "id": "uhslc/328",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Ko Lak",
   "scored": [
    2015,
@@ -18371,6 +18837,13 @@
  },
  {
   "id": "uhslc/326a",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Geting",
   "scored": [
    2013,
@@ -18585,6 +19058,13 @@
  },
  {
   "id": "uhslc/322a",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kuantan",
   "scored": [
    2015,
@@ -18815,6 +19295,13 @@
  },
  {
   "id": "uhslc/140a",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kelang",
   "scored": [
    2017,
@@ -19103,6 +19590,13 @@
  },
  {
   "id": "uhslc/699",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Tanjong Pagar",
   "scored": [
    2017,
@@ -19414,6 +19908,13 @@
  },
  {
   "id": "uhslc/329",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Quarry Bay",
   "scored": [
    2017,
@@ -19674,6 +20175,13 @@
  },
  {
   "id": "uhslc/386a",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kota Kinabalu",
   "scored": [
    2017,
@@ -19854,6 +20362,13 @@
  },
  {
   "id": "uhslc/389a",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Sandakan",
   "scored": [
    2017,
@@ -20107,6 +20622,13 @@
  },
  {
   "id": "uhslc/355",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Naha",
   "scored": [
    2017,
@@ -20327,6 +20849,13 @@
  },
  {
   "id": "uhslc/362",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Nagasaki",
   "scored": [
    2017,
@@ -20573,6 +21102,13 @@
  },
  {
   "id": "uhslc/353",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kushimoto",
   "scored": [
    2017,
@@ -20756,6 +21292,13 @@
  },
  {
   "id": "uhslc/349",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Toyama",
   "scored": [
    2017,
@@ -20936,6 +21479,13 @@
  },
  {
   "id": "uhslc/364",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Hakodate",
   "scored": [
    2017,
@@ -21142,6 +21692,13 @@
  },
  {
   "id": "uhslc/360",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Wakkanai",
   "scored": [
    2017,
@@ -21357,6 +21914,13 @@
  },
  {
   "id": "uhslc/347",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Abashiri",
   "scored": [
    2017,
@@ -21565,6 +22129,13 @@
  },
  {
   "id": "uhslc/207",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Ceuta",
   "scored": [
    2013,
@@ -21770,6 +22341,13 @@
  },
  {
   "id": "uhslc/830",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "La Coruna",
   "scored": [
    2013,
@@ -21909,6 +22487,13 @@
  },
  {
   "id": "uhslc/211",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Ponta Delgada",
   "scored": [
    2017,
@@ -22094,6 +22679,13 @@
  },
  {
   "id": "uhslc/276",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "St. John's",
   "scored": [
    2014,
@@ -22259,6 +22851,13 @@
  },
  {
   "id": "uhslc/274",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Churchill",
   "scored": [
    2014,
@@ -22547,6 +23146,13 @@
  },
  {
   "id": "uhslc/579",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Prudhoe Bay",
   "scored": [
    2017,
@@ -22561,12 +23167,12 @@
     "rule": {
      "lines": 82,
      "outside": 44.086393210051384,
-     "seconds": 181.994846041
+     "seconds": 203.608220042
     },
     "standard": {
      "lines": 63,
      "outside": 44.144047086338404,
-     "seconds": 83.921435917
+     "seconds": 95.727681625
     }
    },
    {
@@ -22574,12 +23180,12 @@
     "rule": {
      "lines": 38,
      "outside": 44.276289379287746,
-     "seconds": 32.90209408299997
+     "seconds": 35.823688083000015
     },
     "standard": {
      "lines": 51,
      "outside": 44.27511111502329,
-     "seconds": 18.112290584000004
+     "seconds": 20.001602124999977
     }
    },
    {
@@ -22587,12 +23193,12 @@
     "rule": {
      "lines": 37,
      "outside": 44.428375627619765,
-     "seconds": 12.803245291
+     "seconds": 13.87828237500001
     },
     "standard": {
      "lines": 55,
      "outside": 44.413830450517416,
-     "seconds": 9.022768500000005
+     "seconds": 9.948388124999997
     }
    },
    {
@@ -22600,12 +23206,12 @@
     "rule": {
      "lines": 21,
      "outside": 44.476082249319475,
-     "seconds": 5.748030957999989
+     "seconds": 6.194837040999962
     },
     "standard": {
      "lines": 39,
      "outside": 44.68006445200845,
-     "seconds": 3.77149304099998
+     "seconds": 4.16881245800003
     }
    }
   ],
@@ -22697,6 +23303,13 @@
  },
  {
   "id": "uhslc/543a",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Victoria",
   "scored": [
    2014,
@@ -22965,6 +23578,13 @@
  },
  {
   "id": "uhslc/540",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Prince Rupert",
   "scored": [
    2014,
@@ -23249,6 +23869,13 @@
  },
  {
   "id": "uhslc/572a",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Astoria",
   "scored": [
    2017,
@@ -23571,6 +24198,13 @@
  },
  {
   "id": "uhslc/302",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Balboa",
   "scored": [
    2014,
@@ -23767,6 +24401,13 @@
  },
  {
   "id": "uhslc/245",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "San Juan",
   "scored": [
    2017,
@@ -23953,6 +24594,13 @@
  },
  {
   "id": "uhslc/055",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kwajalein",
   "scored": [
    2017,
@@ -24100,6 +24748,13 @@
  },
  {
   "id": "uhslc/750a",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Wilmington",
   "scored": [
    2017,
@@ -24408,6 +25063,13 @@
  },
  {
   "id": "refmar/3",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "BREST",
   "scored": [
    2016,
@@ -24695,6 +25357,13 @@
  },
  {
   "id": "refmar/410",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "SAINT-MALO",
   "scored": [
    2016,
@@ -24992,6 +25661,13 @@
  },
  {
   "id": "refmar/4",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "LE HAVRE",
   "scored": [
    2016,
@@ -25323,6 +25999,13 @@
  },
  {
   "id": "refmar/2",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "DUNKERQUE",
   "scored": [
    2016,
@@ -25637,6 +26320,13 @@
  },
  {
   "id": "refmar/37",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "SAINT-NAZAIRE",
   "scored": [
    2016,
@@ -25929,6 +26619,13 @@
  },
  {
   "id": "refmar/399",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "NANTES",
   "scored": [
    2016,
@@ -26239,6 +26936,13 @@
  },
  {
   "id": "refmar/397",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "CORDEMAIS",
   "scored": [
    2016,
@@ -26545,6 +27249,13 @@
  },
  {
   "id": "refmar/398",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "LE PELLERIN",
   "scored": [
    2016,
@@ -26855,6 +27566,13 @@
  },
  {
   "id": "refmar/94",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "BAYONNE BOUCAU",
   "scored": [
    2016,
@@ -27146,6 +27864,13 @@
  },
  {
   "id": "refmar/68",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "TOULON",
   "scored": [
    2018,
@@ -27274,6 +27999,13 @@
  },
  {
   "id": "refmar/300",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "AJACCIO",
   "scored": [
    2016,
@@ -27406,6 +28138,13 @@
  },
  {
   "id": "refmar/110",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "POINTE DES GALETS",
   "scored": [
    2016,
@@ -27541,6 +28280,13 @@
  },
  {
   "id": "smhi/2083",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Ölands Norra Udde",
   "scored": [
    2021,
@@ -27629,6 +28375,13 @@
  },
  {
   "id": "smhi/2069",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Stockholm-Skeppsholmen",
   "scored": [
    2021,
@@ -27718,6 +28471,13 @@
  },
  {
   "id": "smhi/2088",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kungsholmsfort",
   "scored": [
    2021,
@@ -27810,6 +28570,13 @@
  },
  {
   "id": "smhi/2056",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Ratan",
   "scored": [
    2021,
@@ -27824,12 +28591,12 @@
     "rule": {
      "lines": 13,
      "outside": 42.444041227344684,
-     "seconds": 108.64823975
+     "seconds": 117.81768608300001
     },
     "standard": {
      "lines": 41,
      "outside": 42.45867813405456,
-     "seconds": 59.194240208000004
+     "seconds": 68.04675987500002
     }
    },
    {
@@ -27837,12 +28604,12 @@
     "rule": {
      "lines": 8,
      "outside": 42.45747836964765,
-     "seconds": 26.65725991600001
+     "seconds": 28.74236795799999
     },
     "standard": {
      "lines": 34,
      "outside": 42.53922047014115,
-     "seconds": 12.124457708000001
+     "seconds": 13.821010457999975
     }
    },
    {
@@ -27850,12 +28617,12 @@
     "rule": {
      "lines": 6,
      "outside": 42.546328489672945,
-     "seconds": 10.080626332999993
+     "seconds": 11.041190582999988
     },
     "standard": {
      "lines": 26,
      "outside": 42.65979077370203,
-     "seconds": 4.69779104099999
+     "seconds": 5.435191416999994
     }
    },
    {
@@ -27863,12 +28630,12 @@
     "rule": {
      "lines": 13,
      "outside": 42.948136539556806,
-     "seconds": 5.787966084000014
+     "seconds": 6.348064917000011
     },
     "standard": {
      "lines": 37,
      "outside": 43.60266636783133,
-     "seconds": 3.621045582999999
+     "seconds": 4.125563458999998
     }
    }
   ],
@@ -27891,6 +28658,13 @@
  },
  {
   "id": "smhi/2157",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Kalix-Storön",
   "scored": [
    2021,
@@ -27974,6 +28748,13 @@
  },
  {
   "id": "smhi/2111",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Smögen",
   "scored": [
    2021,
@@ -28180,6 +28961,13 @@
  },
  {
   "id": "smhi/2110",
+  "stamp": {
+   "engine": "@slackwater/engine@1.0.0-beta.16",
+   "method": 2,
+   "lines": 378,
+   "digest": "03ab51f43d635786",
+   "min_snr": 12
+  },
   "name": "Stenungsund",
   "scored": [
    2021,

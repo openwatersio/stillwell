@@ -426,6 +426,20 @@ describe("published file definitions", () => {
     assert.deepEqual(await readReferences(store, "test"), [REFERENCE]);
   });
 
+  it("writes more candidate rows than it sends DuckDB at a time", async () => {
+    // A source's rows are written in parts of 50,000, since joined they can pass a string's length.
+    const rows = Array.from({ length: 100_001 }, (_, i) => ({
+      ...CANDIDATE,
+      id: `test/${String(Math.floor(i / 400)).padStart(4, "0")}`,
+      rank: (i % 400) + 1,
+    }));
+    await writeFits(store, "test", [FIT], rows, []);
+    const back = await readConstituents(store, "test");
+    assert.equal(back.length, rows.length);
+    assert.deepEqual(back.at(-1), rows.at(-1));
+    assert.deepEqual(back[50_000], rows[50_000]);
+  });
+
   it("reads a fit's datums back as written", async () => {
     const none = {
       ...DATUMS,

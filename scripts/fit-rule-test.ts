@@ -5,7 +5,10 @@
  * years after.
  *
  * It reads a local copy of the store (STILLWELL_STORE) once, into `--cache`,
- * and fits from there. It never writes to the store.
+ * and fits from there. It never writes to the store. Each gauge's result
+ * records the engine, method, lines and cut it was fitted with, and the
+ * report refuses a cache that lacks a gauge or holds a result from another
+ * method. It exits nonzero where a criterion fails.
  *
  * Usage:
  *   STILLWELL_STORE=<copy> node scripts/fit-rule-test.ts --cache dir --extract   read each gauge's levels
@@ -14,15 +17,17 @@
  *   node scripts/fit-rule-test.ts --cache dir --gauge id --agency                score NOAA's constants again, from the stored fit
  *   node scripts/fit-rule-test.ts --cache dir --report                           write docs/results/fit-rule-test.{json,md}
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import type { Erratum } from "../src/errata.ts";
-import { candidateOf } from "../src/fit/calibration.ts";
+import { candidateOf, MISNAMED, noaaConstants } from "../src/fit/calibration.ts";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import { engineVersion } from "../src/fit/fit.ts";
+import { INFERRED, L2_PARENTS, LINES } from "../src/fit/names.ts";
 import { rmsOf, tidalResiduals } from "../src/fit/scores.ts";
-import { emptyInputs, readSeries } from "../src/fit/series.ts";
+import { emptyInputs, METHOD, readSeries } from "../src/fit/series.ts";
 import { fitSamples, MIN_SNR } from "../src/fit/window.ts";
 import { harmonicConstants } from "../src/sources/coops/index.ts";
 import { sourceOf } from "../src/sources/index.ts";
@@ -69,14 +74,37 @@ interface Window {
   rule: Arm;
   standard: Arm;
 }
+/** What a result was fitted with. */
+const STAMP = {
+  engine: engineVersion(),
+  method: METHOD,
+  lines: LINES.length,
+  /** The lines, their comparisons and the naming rules' tables, which a change of the same count would pass. */
+  digest: createHash("sha256")
+    .update(
+      JSON.stringify([
+        LINES.map((c) => [c.name, c.doodson, c.speed, c.comparison ?? null]),
+        L2_PARENTS,
+        INFERRED,
+      ]),
+    )
+    .digest("hex")
+    .slice(0, 16),
+  min_snr: MIN_SNR,
+};
 interface Result {
   id: string;
+  stamp: typeof STAMP;
   name: string;
   scored: number[];
   windows: Window[];
   /** The 19-year fit's kept names. */
   kept: string[];
-  /** NOAA's published constants scored on the same years, for a CO-OPS gauge. */
+  /**
+   * NOAA's published constants scored on the same years, for a CO-OPS gauge:
+   * how many it publishes, their error, and those above zero whose line the
+   * 19-year fit keeps under no name.
+   */
   agency: { constants: number; outside: number; lacking: string[] } | null;
 }
 
@@ -133,7 +161,13 @@ if (values.extract) {
       }
       if (!Number.isFinite(first)) throw new Error(`${id} has no final values on the hour`);
       await put(seriesPath(id), new Uint8Array(series.buffer));
-      metas.push({ id, name: station.name, final_year: copy.final, years: [first, last] });
+      const at = metas.findIndex((m) => m.id === id);
+      metas.splice(at < 0 ? metas.length : at, at < 0 ? 0 : 1, {
+        id,
+        name: station.name,
+        final_year: copy.final,
+        years: [first, last],
+      });
       await put(metaPath, JSON.stringify(metas, null, 1));
       console.error(`${id}: ${first} to ${last}`);
     }
@@ -166,7 +200,11 @@ if (values.gauge) {
   const scored = Math.min(meta.years[1], meta.final_year) - AFTER + 1;
   const after = Array.from({ length: AFTER }, (_, i) => scored + i)
     .map((year) => ({ year, samples: samplesOf(year, year + 1) }))
-    .filter(({ year, samples }) => samples.length >= SHARE * (yearHour(year + 1) - yearHour(year)));
+    .filter(({ year, samples }) => samples.length >= SHARE * (yearHour(year + 1) - yearHour(year)))
+    // A year whose gaps leave the filter no hour scores nothing, whatever the constants.
+    .filter(
+      ({ samples }) => tidalResiduals([{ name: "M2", amplitude: 0, phase: 0 }], samples).size,
+    );
   type Constant = { name: string; amplitude: number; phase: number };
   const outside = (constants: Constant[]) => {
     const scores = after
@@ -178,6 +216,8 @@ if (values.gauge) {
   const stored = values.agency
     ? (JSON.parse(await readFile(resultPath(meta.id), "utf8")) as Result)
     : null;
+  if (stored && JSON.stringify(stored.stamp) !== JSON.stringify(STAMP))
+    throw new Error(`${meta.id}'s stored fits are from another method; fit the gauge again`);
   const windows: Window[] = stored?.windows ?? [];
   let kept: string[] = stored?.kept ?? [];
   for (const length of stored ? [] : LENGTHS) {
@@ -204,25 +244,27 @@ if (values.gauge) {
   let agency: Result["agency"] = null;
   const [source, sourceId] = meta.id.split("/") as [string, string];
   if (source === "coops") {
-    const answer = await harmonicConstants(sourceId);
-    if (answer.units !== "meters" || !answer.HarmonicConstituents?.length)
-      throw new Error(`NOAA gave no constants in meters for ${sourceId}`);
-    const published = answer.HarmonicConstituents.map((c) => ({
-      name: candidateOf(c.name)?.name ?? c.name,
-      amplitude: c.amplitude,
-      phase: c.phase_GMT,
-    }));
+    const published = noaaConstants(meta.id, await harmonicConstants(sourceId)).constants;
+    // The engine reads a name in `MISNAMED` as another line, so it is left out, as the calibration leaves it.
+    const scoredConstants = published
+      .filter((c) => !MISNAMED.includes(c.name))
+      .map((c) => ({ ...c, name: candidateOf(c.name)?.name ?? c.name }));
+    // A line the fit holds under another name, as L2's under 2MN2, isn't lacking.
+    const speeds = kept.flatMap((name) => LINES.find((c) => c.name === name)?.speed ?? []);
+    const held = (name: string) => {
+      const speed = candidateOf(name)?.speed;
+      return speed !== undefined && speeds.some((x) => Math.abs(x - speed) < 1e-6);
+    };
     agency = {
       constants: published.length,
-      outside: outside(published),
-      lacking: published
-        .filter((c) => c.amplitude > 0 && !kept.includes(c.name))
-        .map((c) => c.name),
+      outside: outside(scoredConstants),
+      lacking: published.filter((c) => c.amplitude > 0 && !held(c.name)).map((c) => c.name),
     };
   }
   await mkdir(`${values.cache}/fit-rule-test`, { recursive: true });
   const result: Result = {
     id: meta.id,
+    stamp: STAMP,
     name: meta.name,
     scored: after.map((a) => a.year),
     windows,
@@ -245,9 +287,33 @@ const BEFORE: Record<number, { mean: number; se: number; worse: number }> = {
 const HARM = 0.5;
 const WORST = 10;
 const results: Result[] = [];
-for (const m of metas)
-  if (existsSync(resultPath(m.id)))
-    results.push(JSON.parse(await readFile(resultPath(m.id), "utf8")) as Result);
+for (const m of metas.filter(usable)) {
+  if (!existsSync(resultPath(m.id))) throw new Error(`${m.id} has no result; fit it first`);
+  const result = JSON.parse(await readFile(resultPath(m.id), "utf8")) as Result;
+  if (JSON.stringify(result.stamp) !== JSON.stringify(STAMP))
+    throw new Error(`${m.id}'s result is from another method; fit it again`);
+  results.push(result);
+}
+const extracted = new Set(metas.map((m) => m.id));
+const unread = GAUGES.filter((id) => !extracted.has(id));
+if (unread.length) throw new Error(`${unread.join(", ")} not extracted; run --extract first`);
+/** Gauges of the list without 19 years of final values and five after. */
+const short = metas.filter((m) => GAUGES.includes(m.id) && !usable(m));
+const yearsScored = (n: number) => results.filter((r) => r.scored.length === n).length;
+// Criterion 3 reads the reference database the store's reference records come from.
+const { loadStations } = await import("@slackwater/database");
+const publishers = [
+  ...new Set(
+    (await loadStations()).all
+      .filter((s) => s.kind === "tide" && s.type === "reference")
+      .map((s) => s.source.name),
+  ),
+].sort();
+const AGENCIES = /rijkswaterstaat|refmar|shom|service hydrographique/i;
+if (publishers.some((name) => AGENCIES.test(name)))
+  throw new Error(
+    "the reference database holds Rijkswaterstaat's or SHOM's constants; criterion 3 has gauges to score, which this script doesn't do yet",
+  );
 const f = (x: number, digits = 2) => x.toFixed(digits).replace("-", "−");
 const signed = (x: number, digits = 2) => (x > 0 ? "+" : "") + f(x, digits);
 const table = (head: string[], rows: string[][]) =>
@@ -256,11 +322,20 @@ const table = (head: string[], rows: string[][]) =>
     `| ${head.map(() => "---").join(" | ")} |`,
     ...rows.map((r) => `| ${r.join(" | ")} |`),
   ].join("\n");
-const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
+const median = (xs: number[]) => {
+  const sorted = [...xs].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+};
 const out: string[] = [
   "# The test of the fit's candidate rule: results",
   "",
-  `Written by \`scripts/fit-rule-test.ts\` with ${engineVersion()}. ${results.length} gauges. The criteria are in [the test](../fit-rule-test.md). The rule keeps a constituent at a ratio of ${MIN_SNR}; the 79 candidates are cut at ${STANDARD_SNR}. Errors are the RMS of the tidal-band residual on the five years after a record, in millimeters.`,
+  `Written by \`scripts/fit-rule-test.ts\` with ${engineVersion()} and method ${METHOD} of the fit. ${results.length} gauges${short.length ? `; ${short.length} more of the list have no 19 years of final values with five after (${short.map((m) => `\`${m.id}\``).join(", ")})` : ""}. The criteria are in [the test](../fit-rule-test.md). The rule keeps a constituent at a ratio of ${MIN_SNR}; the 79 candidates are cut at ${STANDARD_SNR}. Errors are the RMS of the tidal-band residual on the five years after a record, in millimeters. A year after with under two thirds of its hours isn't scored: ${[
+    5, 4, 3, 2, 1,
+  ]
+    .filter(yearsScored)
+    .map((n, i) => `${yearsScored(n)} ${i ? "" : "gauges are scored "}on ${n}`)
+    .join(", ")} years.`,
   "",
   "## 1. The gain",
   "",
@@ -334,7 +409,7 @@ out.push(
   "",
   "## 3. Against agencies' constants",
   "",
-  "Neither the store's reference records nor the reference database they come from hold constants published by Rijkswaterstaat or by SHOM for REFMAR's gauges, so the criterion has no gauge to fail at, and the rule is untested against those agencies' own constants.",
+  `The store's reference records come from @slackwater/database, whose tide records here are published by ${publishers.join("; ")}. None is Rijkswaterstaat or SHOM, so the criterion had no gauge to score and wasn't run: the rule is untested against those agencies' own constants.`,
   "",
   "## A further check: NOAA's constants",
   "",
@@ -376,8 +451,8 @@ out.push(
   "## Verdict",
   "",
   (passed
-    ? "The three criteria passed."
-    : `${verdicts.filter((v) => !v).length} of the criteria's ${verdicts.length} parts failed.`) +
+    ? "Criteria 1 and 2 passed. Criterion 3 had no gauge to score."
+    : `${verdicts.filter((v) => !v).length} of the ${verdicts.length} parts of criteria 1 and 2 failed.`) +
     ` The further check on NOAA's constants ${lost.length ? `failed at ${lost.length} of ${agencies.length} gauges` : "passed"}.`,
   "",
 );
@@ -385,5 +460,6 @@ await mkdir("docs/results", { recursive: true });
 await put("docs/results/fit-rule-test.md", out.join("\n"));
 await put("docs/results/fit-rule-test.json", JSON.stringify(results, null, 1) + "\n");
 console.error(
-  `wrote docs/results/fit-rule-test.md: the criteria ${passed ? "passed" : "failed"}, the check on NOAA's constants ${lost.length ? "failed" : "passed"}`,
+  `wrote docs/results/fit-rule-test.md: criteria 1 and 2 ${passed ? "passed" : "failed"}, the check on NOAA's constants ${lost.length ? "failed" : "passed"}`,
 );
+if (!passed) process.exit(1);

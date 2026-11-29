@@ -41,6 +41,10 @@ export const L2_PARENTS: Record<string, string> = {
   "2ML6": "4MN6",
   MSL6: "3MSN6",
   "4MLS8": "3Mnu8",
+  MNLK4: "3MK4",
+  MKL6: "3MKN6",
+  "4ML10": "6MN10",
+  LP1: "chi1",
 };
 
 /** The lines a short record takes from M2 and N2, not from its own levels. */
