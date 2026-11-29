@@ -135,6 +135,7 @@ const CANDIDATE: FittedCandidate = {
   doodson: [2, 0, 0, 0, 0, 0, 0],
   speed: 28.9841042,
   kept: true,
+  inferred: false,
   reason: null,
   conflict: null,
   amplitude_m: 1.02,

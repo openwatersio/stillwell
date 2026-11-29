@@ -1134,17 +1134,25 @@ export const FILES = {
           "Whether the constituent is one of the fit's constants. A prediction uses the kept rows.",
       },
       {
+        name: "inferred",
+        type: "BOOLEAN",
+        optional: true,
+        description:
+          "Whether the constants are what the fit's M2 and N2 imply and not fitted to the levels: L2 and 2N2 of a record under 4.4 years, which can't separate them from the compounds 2MN2 and 2MK2. An inferred row has no intervals and no signal-to-noise ratio.",
+      },
+      {
         name: "reason",
         type: "VARCHAR",
         nullable: true,
         description:
-          "Why a candidate isn't kept: `rayleigh`, the record can't separate it from `conflict`; `snr`, its signal-to-noise ratio is under 2 in a fit without robust weights, which is how candidates are tested; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from the other candidates it holds; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
+          "Why a candidate isn't kept: `rayleigh`, the record can't separate it from `conflict`; `snr`, its signal-to-noise ratio is under 12 in a fit without robust weights, which is how candidates are tested; `named`, its line is fitted under the name in `conflict`, whose nodal correction is the line's; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from the other candidates it holds; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
       },
       {
         name: "conflict",
         type: "VARCHAR",
         nullable: true,
-        description: "The constituent a `rayleigh` candidate couldn't be separated from.",
+        description:
+          "The constituent a `rayleigh` candidate couldn't be separated from, or the name a `named` candidate's line is fitted under.",
       },
       {
         name: "amplitude_m",

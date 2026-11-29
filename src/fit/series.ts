@@ -10,7 +10,7 @@ import {
 import { seriesPath } from "../store/paths.ts";
 import type { YearRow } from "../store/years.ts";
 import type { Sample } from "../types.ts";
-import { CANDIDATES } from "./candidates.ts";
+import { LINES } from "./names.ts";
 
 /**
  * The levels a harmonic fit or a tidal datum reads from a station's year
@@ -64,7 +64,7 @@ export const emptyInputs = (): Inputs => ({
  * The candidate list, with each candidate's Rayleigh comparison, is in the
  * digest itself, and needs no count.
  */
-export const METHOD = 1;
+export const METHOD = 2;
 
 /**
  * A digest of everything a station's fit depends on: its
@@ -100,7 +100,7 @@ export function inputsDigest(
         finalizes: metadata.finalizes,
         settles_after_months: metadata.settles_after_months ?? null,
         method: METHOD,
-        candidates: CANDIDATES.map((c) => [c.name, c.doodson, c.comparison ?? null]),
+        candidates: LINES.map((c) => [c.name, c.doodson, c.comparison ?? null]),
       }),
     )
     .digest("hex")

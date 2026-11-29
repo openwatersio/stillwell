@@ -27,8 +27,8 @@ export interface Candidate {
   doodson: number[];
   /** Degrees per hour. */
   speed: number;
-  /** The lists that have the line; `shallow` marks one of `SHALLOW`. */
-  from: ("foreman" | "noaa" | "ticon" | "shallow")[];
+  /** The lists that have the line; `shallow` marks one of `SHALLOW`, and `catalog` one the engine's catalog adds. */
+  from: ("foreman" | "noaa" | "ticon" | "shallow" | "catalog")[];
   /** The candidate the Rayleigh criterion tests this one against. Without one, every candidate kept before it. */
   comparison?: string;
   spellings?: string[];

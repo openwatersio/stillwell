@@ -93,6 +93,8 @@ export async function readConstituents(store: string, source: string): Promise<F
     doodson: (r.doodson as { items: unknown[] }).items.map(Number),
     speed: Number(r.speed),
     kept: Boolean(r.kept),
+    // A file written before the column has no inferred constants.
+    inferred: Boolean(r.inferred),
     reason: text(r.reason),
     conflict: text(r.conflict),
     amplitude_m: number(r.amplitude_m),

@@ -252,8 +252,10 @@ async function calibrate(task: Task): Promise<Result> {
   // candidates, and the standard window's two fits scored on a second year.
   const since = Date.parse(fit.since!);
   const longer = [...CANDIDATES, ...SHALLOW];
-  const withTier = fitSamples(await read({ start: since, end: Date.parse(fit.until!) }), longer);
-  const windowWithTier = fitSamples(samples, longer);
+  const withTier = fitSamples(await read({ start: since, end: Date.parse(fit.until!) }), {
+    list: longer,
+  });
+  const windowWithTier = fitSamples(samples, { list: longer });
   const yearBefore = new Date(since).getUTCFullYear() - 1;
   const before = await read(yearSpan(yearBefore));
   const half = (yearSpan(yearBefore).end - yearSpan(yearBefore).start) / 3_600_000 / 2;
