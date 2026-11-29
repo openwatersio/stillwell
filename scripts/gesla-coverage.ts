@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { USER_AGENT } from "../src/http.ts";
 import { isMissing } from "../src/store/parquet.ts";
+import { rereading } from "../src/store/rewrite.ts";
 import { stationListPath, stationsPath, yearsPath } from "../src/store/paths.ts";
 import { CONTRIBUTORS } from "../src/sources/gesla/contributors.ts";
 import { isDropped } from "../src/sources/gesla/dropped.ts";
@@ -62,9 +63,9 @@ const REACH: Record<string, { served?: boolean; note: string }> = {
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT = resolve(ROOT, process.env.STILLWELL_REPORTS ?? "reports");
 
-const db = await (
-  await DuckDBInstance.create(":memory:", { custom_user_agent: USER_AGENT })
-).connect();
+const db = rereading(
+  await (await DuckDBInstance.create(":memory:", { custom_user_agent: USER_AGENT })).connect(),
+);
 if (/^https?:\/\//.test(STORE)) await db.run("INSTALL httpfs; LOAD httpfs;");
 await db.run("SET TimeZone = 'UTC'");
 const quote = (s: string) => `'${s.replaceAll("'", "''")}'`;

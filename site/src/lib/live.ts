@@ -2,7 +2,7 @@
 // parsed, more than a Worker's 128 MB, so a page reads only the row groups holding the stations it shows.
 import { readFile, readStations } from "./read";
 import { url, USER_AGENT } from "./paths";
-import { retryRewrite } from "./retry";
+import { retryRewrite } from "../../../src/store/rewrite.ts";
 
 type Row = Record<string, any>;
 
@@ -63,7 +63,7 @@ function normalize(s: Row): Row {
 /**
  * A read of a store file pinned to the copy its first request sees: every request after carries that copy's ETag in
  * If-Match, so a file the store replaces mid-read fails with 412 and the read starts over on the new one, as the
- * build's DuckDB reads do (retry.ts). Undefined when the file doesn't exist.
+ * build's DuckDB reads do (src/store/rewrite.ts). Undefined when the file doesn't exist.
  */
 function pinned<T>(
   path: string,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { retryRewrite } from "../site/src/lib/retry.ts";
+import { retryRewrite } from "../src/store/rewrite.ts";
 
 const counted = (fail: number, message: string) => {
   let calls = 0;
@@ -22,7 +22,7 @@ test("retryRewrite reads again after a rewrite mid-read", async () => {
 });
 
 test("retryRewrite reads again after hyparquet's pinned read is refused", async () => {
-  // As hyparquet reports a range request whose If-Match no longer matches, in the Worker's reads (site/src/lib/live.ts).
+  // As hyparquet reports a range request whose If-Match no longer matches, in the site Worker's reads (site/src/lib/live.ts).
   for (const message of [
     "fetch with range failed 412",
     "fetch head failed 412",
