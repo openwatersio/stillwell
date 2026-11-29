@@ -540,7 +540,8 @@ export const FILES = {
       {
         name: "since",
         type: "TIMESTAMPTZ",
-        description: "The start of the window compared, in UTC: the first of the years compared.",
+        description:
+          "The start of the window compared, in UTC: the first of the years compared. A year inside the window with too few good or preliminary hours isn't compared.",
       },
       {
         name: "until",
@@ -959,7 +960,7 @@ export const FILES = {
         name: "link",
         type: "VARCHAR",
         description:
-          "Why the record counts as the station's gauge: `id`, it carries the station's own ID in its source and is within 10 km; `levels`, it carries the ID of `linked`, another series of the gauge whose hourly levels agree with the station's within 1 cm RMS with no lag in `stations/matches.parquet`, which compares the latest years both hold.",
+          "Why the record counts as the station's gauge: `id`, it carries the station's own ID in its source and is within 10 km; `levels`, it carries the ID of `linked`, another series of the gauge whose hourly levels agree with the station's within 1 cm RMS with no lag in `stations/matches.parquet`, which compares the latest years in which both have good or preliminary values.",
       },
       {
         name: "linked",

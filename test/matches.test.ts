@@ -368,6 +368,200 @@ describe("compareStations", () => {
     }
   });
 
+  it("passes over years since flagged to ones with values to compare", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      const [a, b] = pair().map((s) => ({ ...s, first: "2021-01-01T00:00:00Z" }));
+      // 2025 alone is usable. 2026 to 2028 are flagged: wholly by their counts, or, in 2026,
+      // all but 100 hours of six-minute values, which only reading them shows.
+      const long = { ...a!, last: "2028-12-31T00:00:00Z" };
+      const other = { ...b!, last: "2028-12-31T00:00:00Z" };
+      for (const s of [long, other]) {
+        const files = [];
+        for (const year of [2025, 2026, 2027, 2028]) {
+          const from = Date.UTC(year, 0, 1);
+          const six = year === 2026 && s.id === "b/1";
+          const rows: Observation[] = Array.from({ length: six ? 87600 : 8760 }, (_, i) => {
+            const time = from + i * (six ? 360_000 : HOUR_MS);
+            const usable = year === 2025 || s.id === "a/1" || (six && i < 1000);
+            return { time, level: tide(time / HOUR_MS), flag: usable ? Flag.good : Flag.suspect };
+          });
+          await writeObservations(
+            seriesPath(dir, "levels", s.source, s.source_id, year),
+            rows,
+            "ZERO",
+          );
+          const good = rows.filter((r) => r.flag === Flag.good).length;
+          const flags = [good, 0, 0, rows.length - good, 0];
+          files.push({ id: s.id, epoch: 1, year, hours: 8760, flags, version: "v" });
+        }
+        await writeYears(dir, s.source, files);
+      }
+      // Last month compared the years before they were flagged.
+      const previous = match("a/1", "b/1", {
+        since: "2026-01-01T00:00:00.000Z",
+        until: "2029-01-01T00:00:00.000Z",
+      });
+      const [row] = (await compareStations(dir, [long, other], 1, [previous])).rows;
+      assert.equal(row!.since, "2025-01-01T00:00:00.000Z");
+      assert.equal(row!.until, "2026-01-01T00:00:00.000Z");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  /** A year of hourly tide for each station, all flagged `suspect`, and the years files' rows for them. */
+  const suspect = async (dir: string, stations: StoredStation[], years: number[]) => {
+    for (const s of stations) {
+      for (const year of years) {
+        const from = Date.UTC(year, 0, 1);
+        const rows: Observation[] = Array.from({ length: 8760 }, (_, i) => ({
+          time: from + i * HOUR_MS,
+          level: tide(from / HOUR_MS + i),
+          flag: Flag.suspect,
+        }));
+        const path = seriesPath(dir, "levels", s.source, s.source_id, year);
+        await writeObservations(path, rows, "ZERO");
+      }
+      await writeYears(
+        dir,
+        s.source,
+        years.map((year) => ({
+          id: s.id,
+          epoch: 1,
+          year,
+          hours: 8760,
+          flags: [0, 0, 0, 8760, 0],
+          version: "v",
+        })),
+      );
+    }
+  };
+
+  it("keeps last month's row when its years are gone and the later ones are flagged", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      const [a, b] = pair().map((s) => ({
+        ...s,
+        first: "2020-01-01T00:00:00Z",
+        last: "2028-12-31T00:00:00Z",
+      }));
+      // The years file lost 2022, which last month compared; the three it holds since are all flagged.
+      await suspect(dir, [a!, b!], [2026, 2027, 2028]);
+      const previous = [
+        match("a/1", "b/1", {
+          since: "2022-01-01T00:00:00.000Z",
+          until: "2023-01-01T00:00:00.000Z",
+        }),
+      ];
+      assert.deepEqual((await compareStations(dir, [a!, b!], 1, previous)).rows, previous);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("drops last month's row when the counts leave no year to compare", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      const [a, b] = pair();
+      await suspect(dir, [a, b], [2025]);
+      assert.deepEqual((await compareStations(dir, [a, b], 1, [match("a/1", "b/1")])).rows, []);
+      // The row goes on the values, so with a file gone it stays.
+      await rm(seriesPath(dir, "levels", "b", "1", 2025));
+      const previous = [match("a/1", "b/1")];
+      assert.deepEqual((await compareStations(dir, [a, b], 1, previous)).rows, previous);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("compares later years again once one the row compared is gone", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      const [a, b] = pair().map((s) => ({ ...s, first: "2020-01-01T00:00:00Z" }));
+      await store(dir, [
+        [a!, 0],
+        [b!, 0],
+      ]);
+      // Last month compared 2022, which the years files no longer hold; 2025 compares now.
+      const previous = match("a/1", "b/1", {
+        since: "2022-01-01T00:00:00.000Z",
+        until: "2023-01-01T00:00:00.000Z",
+      });
+      const [row] = (await compareStations(dir, [a!, b!], 1, [previous])).rows;
+      assert.equal(row!.since, "2025-01-01T00:00:00.000Z");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a row whose last year is gone when the later years are too few to compare", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      const [a, b] = pair().map((s) => ({ ...s, first: "2020-01-01T00:00:00Z" }));
+      // Four months of 2025: enough hours to try, under MIN_MONTHS.
+      for (const s of [a!, b!]) {
+        const rows: Observation[] = Array.from({ length: 2880 }, (_, i) => ({
+          time: (START + i) * HOUR_MS,
+          level: tide(START + i),
+          flag: Flag.good,
+        }));
+        const path = seriesPath(dir, "levels", s.source, s.source_id, 2025);
+        await writeObservations(path, rows, "ZERO");
+        await writeYears(dir, s.source, [
+          { id: s.id, epoch: 1, year: 2025, hours: 2880, version: "v" },
+        ]);
+      }
+      const previous = [
+        match("a/1", "b/1", {
+          since: "2022-01-01T00:00:00.000Z",
+          until: "2023-01-01T00:00:00.000Z",
+        }),
+      ];
+      assert.deepEqual((await compareStations(dir, [a!, b!], 1, previous)).rows, previous);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives up after three years read that are short of usable hours", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      const [a, b] = pair().map((s) => ({
+        ...s,
+        first: "2022-01-01T00:00:00Z",
+        last: "2025-12-31T00:00:00Z",
+      }));
+      for (const s of [a!, b!]) {
+        // 2022 is good; the three years since hold values ten minutes off the hour, past the minute allowed.
+        for (const year of [2022, 2023, 2024, 2025]) {
+          const from = Date.UTC(year, 0, 1) + (year === 2022 ? 0 : 600_000);
+          const rows: Observation[] = Array.from({ length: 8000 }, (_, i) => ({
+            time: from + i * HOUR_MS,
+            level: tide(from / HOUR_MS + i),
+            flag: Flag.good,
+          }));
+          const path = seriesPath(dir, "levels", s.source, s.source_id, year);
+          await writeObservations(path, rows, "ZERO");
+        }
+        await writeYears(
+          dir,
+          s.source,
+          [2022, 2023, 2024, 2025].map((year) => ({
+            id: s.id,
+            epoch: 1,
+            year,
+            hours: 8000,
+            version: "v",
+          })),
+        );
+      }
+      assert.deepEqual((await compareStations(dir, [a!, b!], 1)).rows, []);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reads only values within a minute of the hour", async () => {
     const dir = await mkdtemp(join(tmpdir(), "matches-"));
     try {

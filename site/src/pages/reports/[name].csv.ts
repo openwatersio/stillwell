@@ -1,12 +1,14 @@
-// Each report's CSV, one row per record, where this build wrote it.
+// Each report's CSV, one row per record, where it's been published.
 import type { APIRoute } from "astro";
 import { REPORTS, reportCsv } from "../../lib/reports";
 
-export function getStaticPaths() {
-  return Object.keys(REPORTS)
-    .filter((name) => reportCsv(name) !== undefined)
-    .map((name) => ({ params: { name } }));
+export async function getStaticPaths() {
+  const names = Object.keys(REPORTS);
+  const csvs = await Promise.all(names.map(reportCsv));
+  return names.filter((_, i) => csvs[i] !== undefined).map((name) => ({ params: { name } }));
 }
 
-export const GET: APIRoute = ({ params }) =>
-  new Response(reportCsv(params.name!), { headers: { "Content-Type": "text/csv; charset=utf-8" } });
+export const GET: APIRoute = async ({ params }) =>
+  new Response(await reportCsv(params.name!), {
+    headers: { "Content-Type": "text/csv; charset=utf-8" },
+  });

@@ -106,7 +106,10 @@ describe("usableHours", () => {
   it("counts no hours for a year of nothing but bad values", async () => {
     const { usableHours } = await import("../src/store/years.ts");
     assert.equal(usableHours({ hours: 8760, flags: [0, 0, 0, 0, 8760] }), 0);
-    assert.equal(usableHours({ hours: 8760, flags: [8000, 0, 0, 0, 760] }), 8760);
+    assert.equal(usableHours({ hours: 8760, flags: [8000, 0, 0, 0, 760] }), 8000);
+    // Preliminary values count, interpolated and suspect ones don't, and a count of values never raises the hours.
+    assert.equal(usableHours({ hours: 8760, flags: [100, 5000, 200, 3460, 0] }), 300);
+    assert.equal(usableHours({ hours: 8760, flags: [87600, 0, 0, 100, 0] }), 8760);
     assert.equal(usableHours({ hours: 5 }), 5);
   });
 });

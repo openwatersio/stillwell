@@ -8,7 +8,7 @@ It also becomes slackwater-database's source of harmonic constants and tidal dat
 
 - Adapters for the 19 sources the [README](../../README.md#sources) lists, writing to the store on R2, with each source's station list, datum epochs and links between sources in the store ([stations.md](../stations.md)).
 - A poller on Cloudflare writing live values to D1 and the daily files under `recent/`, and scheduled jobs in GitHub Actions: a nightly fold into the year files, a monthly refresh of station lists and refetch of values sources finalize, and a weekly canary. [Operations](../contributing/operations.md) covers them.
-- Offsets to MSL, LAT and chart datum from slackwater-database or a linked series of the gauge ([where offsets come from](https://openwatersio.github.io/stillwell/docs/guides/datums/#where-offsets-come-from)).
+- Offsets to MSL, LAT and chart datum from slackwater-database or a linked series of the gauge ([where offsets come from](https://stillwell.openwaters.io/docs/guides/datums/#where-offsets-come-from)).
 - QC with per-station tidal analysis and errata per source ([qc/](../qc/README.md)).
 - An HRoI implementation and evaluation against BSH predictions and RWS observations ([hroi-evaluation.md](../hroi-evaluation.md)).
 - No API yet.
@@ -81,7 +81,7 @@ Adapters run in Node, in Actions and on the Stillwell server. Adapter code uses 
 
 ## Data layout
 
-[Files reference](https://openwatersio.github.io/stillwell/docs/reference/files/) has the store's layout and columns. The plan adds:
+[Files reference](https://stillwell.openwaters.io/docs/reference/files/) has the store's layout and columns. The plan adds:
 
 ```
 fits/<source>.parquet                            a row per fit: its window, the year files read and its scores (phase 6)
@@ -124,7 +124,7 @@ Estimate: 4 days.
 
 Estimate: 2 days.
 
-The [TICON inventory](https://openwatersio.github.io/stillwell/reports/ticon-inventory/) gives the store source for the originator of each of slackwater-database's TICON records, where there is one, written by `npm run ticon:inventory` when the site builds, with one row per record in its CSV, and orders the work by accepted records per source.
+The [TICON inventory](https://stillwell.openwaters.io/reports/ticon-inventory/) gives the store source for the originator of each of slackwater-database's TICON records, where there is one, written by `npm run ticon:inventory` each night, with one row per record in its CSV, and orders the work by accepted records per source.
 
 - [x] Generate the inventory from slackwater-database's own provenance rules ([`sources/ticon/provenance.ts`](https://github.com/openwatersio/slackwater-database/blob/main/sources/ticon/provenance.ts)), the codes TICON ids carry, position and name matches against the store's station lists (never by name alone), and slackwater-database's station files, which group records of the same gauge.
 - [x] Order the work by accepted records per source.
@@ -159,7 +159,7 @@ In the order phase 2 sets. Every adapter backfills the whole record its originat
 - [x] Adapters, backfilled through the Ingest workflow: [UHSLC](../../src/sources/uhslc/README.md), [Kartverket](../../src/sources/kartverket/README.md), [SMHI](../../src/sources/smhi/README.md), the [Marine Institute](../../src/sources/marine-institute/README.md), [REFMAR](../../src/sources/refmar/README.md), the [Environment Agency](../../src/sources/ea/README.md), [BODC](../../src/sources/bodc/README.md), [SFWMD](../../src/sources/sfwmd/README.md), [California DWR](../../src/sources/dwr/README.md), [CDEC](../../src/sources/cdec/README.md), [CRMS](../../src/sources/crms/README.md), [JMA](../../src/sources/jma/README.md), [PEGELONLINE](../../src/sources/pegelonline/README.md)'s raw-data download, and [GESLA 4.1](../../src/sources/gesla/README.md) as a fallback for the years and gauges no originator covers.
 - [x] Deduplicate across sources with `same_as` and `preferred` ([stations.md](../stations.md#gauges-in-more-than-one-source)).
 - [ ] **RWS** history at the 52 stations with no year files, and a `--refetch` of year files before 2026 in each NAP station's current epoch, so values from before the 2005 NAP revision sit in their own epoch ([RWS README](../../src/sources/rws/README.md)).
-- [ ] **DMI** (`dmi`): refresh its list and backfill it ([its README](../../src/sources/dmi/README.md)), then check its records in the [TICON inventory](https://openwatersio.github.io/stillwell/reports/ticon-inventory/).
+- [ ] **DMI** (`dmi`): refresh its list and backfill it ([its README](../../src/sources/dmi/README.md)), then check its records in the [TICON inventory](https://stillwell.openwaters.io/reports/ticon-inventory/).
 - [ ] **CRMS** 2026: `backfill crms all 2026 2027` after CPRA's 15 November export.
 - [ ] **GESLA**: confirm its backfill covers every record, and refetch its 40 CRMS records that are an hour early (erratum `gesla-crms-hour-early`), so the store holds them on CPRA's clock: `backfill gesla <the 40 IDs> 2006 2027 --refetch`, since `--skip-written` skips their written years.
 - [ ] New sources, tracked as [issues labeled `source`](https://github.com/openwatersio/stillwell/issues?q=is%3Aissue%20state%3Aopen%20label%3Asource), each with what has to be settled before it can be built.
@@ -219,7 +219,8 @@ What is published:
 - [ ] A fit from a restricted series stays in the restricted store until its operator agrees to the constants being published (decision 8), as a field the source declares. slackwater-database reads only the public store.
 - [ ] A page in the site's docs on reading the fits, and what each column means.
 - [x] Calibration against NOAA: CO-OPS reference stations over NOAA's own analysis years and over the standard window against NOAA's published constants, in the [fit calibration](../results/fit-calibration.md), which is checked in and rerun when the method changes ([Checks](../contributing/checks.md#fit-calibration)).
-- [ ] Calibration before any fit is published: the same against Kartverket's and JCG's constants, and RWS and PEGELONLINE against RWS's astronomical tide and BSH's tables, in the same report.
+- [x] Calibration against Kartverket: its gauges whose constants are from a period that ends with 2020 and starts before 2011, fitted its way over its period, against its published constants, and its constants scored on the held-out year beside the store's fit, in the [Kartverket calibration](../results/kartverket-calibration.md).
+- [ ] Calibration before any fit is published: the same against JCG's constants, and RWS and PEGELONLINE against RWS's astronomical tide and BSH's tables.
 - [ ] What the [calibration against NOAA](../results/fit-calibration.md#summary) found, settled before any fit is published: the candidate list predicts worse than NOAA's own constituents at Anchorage, a large shallow-water tide, and the calibration measures what offering every fit NOAA's shallow-water compounds would do: it lowers the 19-year fit's held-out RMS at most gauges and raises it at a few over a window of five years, where a test of each compound's stability between yearly fits, as Sa and Ssa have, is the rule to try; robust weights raise amplitudes without a consistent gain on the held-out year; the lines NOAA calls M1 and 2MK3 are held as NO1 and MO3, with those names' node factors; L2 depends on whether the years are fitted together, which a measure of 2MN2 at the shallow gauges would explain or rule out; NOAA's own method doesn't give NOAA's constants at Boston, and the calibration doesn't find why; and `@slackwater/engine`'s catalog reads NOAA's 4MSL12 as 6MSN12, half a cycle away, so that constituent is left out of what the calibration fits and predicts as NOAA's.
 - [ ] The same calibration series fitted with UTide, and the constants and held-out scores compared with `@slackwater/engine`'s. Where UTide fits better, the fit moves to it or the engine is fixed first. UTide is Python, so this check is a Python step beside the one decision 12 allows.
 - [ ] Each published fit's constants predicted over the held-out year with UTide and with XTide, from the fit files alone, and the difference from `@slackwater/engine`'s prediction reported per station. UTide predicts only the constituents in its own table, with Foreman's corrections, so its comparison covers the constituents it defines as the fit does, and the rest are listed by name with the fit and not counted as differences. XTide reads each constituent's speed, equilibrium arguments and node factors from a TCD file, so its comparison tests the tables built from the fit's definitions, within libtcd's limit of 255 constituents a file.

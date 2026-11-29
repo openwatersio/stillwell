@@ -6,7 +6,7 @@
 npm run ticon:inventory
 ```
 
-Reads a slackwater-database checkout (`TIDE_DATABASE`, default `../slackwater-database`) and the store's station lists (`STILLWELL_STORE`, default the public bucket over HTTPS, so a local store needs every public source refreshed; restricted sources are left out), and writes the TICON inventory to `reports/` (`STILLWELL_REPORTS`): the store series for each TICON record's originator, where there is one, for every record slackwater-database ships, and how far along each one is. The Site workflow writes it before each build, from slackwater-database at the version this repository installs, and the [inventory page](https://openwatersio.github.io/stillwell/reports/ticon-inventory/) shows it. Nothing in the store pipeline reads it.
+Reads a slackwater-database checkout (`TIDE_DATABASE`, default `../slackwater-database`) and the store's station lists (`STILLWELL_STORE`, default the public bucket over HTTPS, so a local store needs every public source refreshed; restricted sources are left out), and writes the TICON inventory to `reports/` (`STILLWELL_REPORTS`): the store series for each TICON record's originator, where there is one, for every record slackwater-database ships, and how far along each one is. The Reports workflow writes it each night, from slackwater-database at the version this repository installs, and the [inventory page](https://stillwell.openwaters.io/reports/ticon-inventory/) shows it. Nothing in the store pipeline reads it.
 
 ## Clock check
 
@@ -106,6 +106,14 @@ It reads a copy of the store in a local directory that `STILLWELL_STORE` names, 
 NOAA's constants come from the CO-OPS metadata API at each run, through the adapter's paced requests. Each station's entry pins NOAA's comment on its constants, which names the analysis years, and the run stops where the comment differs by a character, until the entry's years are set from the new one. It also stops on an answer that lacks one of NOAA's standard 37 constituents, names one twice, holds an amplitude under zero or a phase outside 0 to 360, or has another number of constituents than the station's entry expects, and where the store holds under two thirds of the hours of a year NOAA analyzed.
 
 One station takes about seven minutes on one core, on a worker thread with the heap and DuckDB limits the store's own fits have ([`src/fit/workers.ts`](../../src/fit/workers.ts)). `--concurrency` sets how many are fitted at once, four by default. Every run fits every station, so the report's stations share one engine, method and final year, and a run in which any station fails writes nothing. `--report` rewrites the Markdown from the JSON without fitting. A test fails while the JSON names another method, set of nodal corrections, candidate list, list of shallow-water compounds, spelling or pinned station than the code has, until the calibration is run again. It doesn't compare the engine's version, which the report names: after a release of the engine the report is of the earlier one until someone runs it again.
+
+### Kartverket
+
+```bash
+STILLWELL_STORE=<copy> npm run calibrate:kartverket
+```
+
+Fits Kartverket's gauges the way Kartverket analyzes them and compares the constants with the ones its tide API publishes, into the [Kartverket calibration](../results/kartverket-calibration.md) and its JSON. `GAUGES` in [`src/fit/kartverket-report.ts`](../../src/fit/kartverket-report.ts) holds the gauges. It reads a copy of the store as the calibration against NOAA does, with the same checks of the copy: `stations/kartverket.parquet`, `stations/years/kartverket.parquet` and each gauge's year files from 1991 on. Kartverket's constants come from its API at each run, and the run stops where a gauge's constants are from another period than the one its gauges were chosen by, or name a constituent the engine's catalog doesn't have at that speed. `--concurrency` and `--report` work as they do there, and a test holds the checked-in Markdown to what its JSON renders to. The JSON records a digest of what is this comparison's alone, byte for byte: the script, the parser and the filter, with the gauges, limits and candidate list (`kartverketDigest` in [`src/fit/kartverket-report.ts`](../../src/fit/kartverket-report.ts)). A test fails when it isn't the code's, and the remedy is a rerun, never a digest set by hand. Code shared with the fits isn't in it, and neither is the engine's version: the report names the engine and `METHOD` it ran with, and describes those until it is run again.
 
 ## Published files
 

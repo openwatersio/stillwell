@@ -1,0 +1,41 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+import ThemeToggle from "./ThemeToggle.astro";
+---
+
+<nav class="mobile-navigation" aria-label="Site navigation">
+  <a href="/docs/">Documentation</a>
+  <a href="/query/">Query</a>
+  <a
+    class="header-icon"
+    href="https://github.com/openwatersio/stillwell"
+    aria-label="GitHub"
+    title="GitHub"
+  >
+    <Icon name="github" size="1.25rem" />
+  </a>
+  <ThemeToggle />
+</nav>
+<style>
+  .mobile-navigation {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-block: 0.75rem;
+    border-bottom: 1px solid var(--sl-color-gray-5);
+    font-size: 0.875rem;
+  }
+  a {
+    color: var(--sl-color-text-accent);
+    text-decoration: none;
+  }
+  .mobile-navigation :global(.header-icon) {
+    color: var(--sl-color-text);
+  }
+  @media (min-width: 50rem) {
+    .mobile-navigation {
+      display: none;
+    }
+  }
+</style>

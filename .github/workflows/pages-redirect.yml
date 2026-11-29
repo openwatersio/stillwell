@@ -1,0 +1,45 @@
+name: Pages redirect
+
+# Publishes the redirect GitHub Pages serves at openwatersio.github.io/stillwell/, where the site used to live. Pages
+# can't send a redirect status, so every path gets one page that sends the browser to the same page at
+# stillwell.openwaters.io, with station pages under their source. Run it by hand; Pages keeps the last one published.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Write the redirect page
+        run: |
+          mkdir out
+          cat > out/index.html <<'HTML'
+          <!doctype html>
+          <meta charset="utf-8" />
+          <title>Stillwell</title>
+          <link rel="canonical" href="https://stillwell.openwaters.io/" />
+          <script>
+            // The home page's route matches only without a query string (site/README.md, Hosting), so its link drops one.
+            const path = location.pathname.replace(/^\/stillwell\/?/, "/").replace(/^\/stations\//, "/sources/");
+            location.replace(
+              "https://stillwell.openwaters.io" + path + (path === "/" ? "" : location.search) + location.hash,
+            );
+          </script>
+          <p>Stillwell's site is at <a href="https://stillwell.openwaters.io/">stillwell.openwaters.io</a>.</p>
+          HTML
+          cp out/index.html out/404.html
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: out
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1

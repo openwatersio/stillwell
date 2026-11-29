@@ -24,8 +24,9 @@ import {
  * - `levels`: the record carries the ID of another series of the gauge
  *   (`same_as`) whose hourly levels the store has compared with the
  *   station's and found within 1 cm RMS with no lag (`sameByData`). The
- *   comparison covers the latest years both series hold, so it shows the
- *   two are one series now, not over the years the record was analyzed.
+ *   comparison covers the latest years in which both series have good or
+ *   preliminary values, so it shows the two were one series over those
+ *   years, not over the years the record was analyzed.
  *
  * A record a link reaches without either, such as a `tide_station` taken from
  * a linked series nothing compared, isn't scored: its constants may describe

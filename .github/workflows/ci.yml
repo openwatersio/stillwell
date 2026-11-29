@@ -20,8 +20,9 @@ jobs:
       - run: npm ci
       - run: npm run check
 
-  # Runs the report scripts the Site workflow runs before each build, against the public store and slackwater-database
-  # at the version the repository installs, so a change that breaks one fails here rather than on main.
+  # Runs the report scripts the Reports workflow runs each night, against the public store and slackwater-database at
+  # the version the repository installs, so a change that breaks one fails here rather than on main. The site shows
+  # what the Reports workflow last published, so a change to a report reaches its page the night after it merges.
   reports:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
