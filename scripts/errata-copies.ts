@@ -54,9 +54,11 @@ const bounds = new Map(rows.map((r) => [r.id as string, [ms(r.first), ms(r.last)
  * The parts of `e`'s span read at `original`, `[from, to)` in ms: the span
  * where it's short, or `PIECES` of `PIECE_DAYS` spread evenly over it, an open
  * end taken at the record's own; and the reads, which add `MARGIN_DAYS` outside
- * each closed end to line the datums up.
+ * each closed end to line the datums up. An entry with `days` has every run
+ * compared, read a year at a time.
  */
 function windows(e: Erratum, original: string) {
+  if (e.days) return runWindows(e.days);
   const [first, last] = bounds.get(original) ?? [NaN, NaN];
   const lo = e.since ? utcDay(e.since) : Math.floor(first / DAY_MS) * DAY_MS;
   const hi = e.until ? utcDay(e.until) : Math.ceil((last + 1) / DAY_MS) * DAY_MS;
@@ -80,9 +82,33 @@ function windows(e: Erratum, original: string) {
     hi,
     pieces,
     reads,
+    keep: <T extends { time: number }>(rows: T[]) => rows,
     label: `${compared} of ${days}${e.since && e.until ? "" : " (open end at the record's)"}`,
   };
 }
+
+function runWindows(days: [string, string][]) {
+  const pieces = days.map(([a, b]): [number, number] => [utcDay(a), utcDay(b)]);
+  const [lo, hi] = [pieces[0]![0], pieces.at(-1)![1]];
+  const years = new Map<string, [number, number]>();
+  for (const [k, [a, b]] of pieces.entries()) {
+    const year = days[k]![0].slice(0, 4);
+    years.set(year, [years.get(year)?.[0] ?? a, b]);
+  }
+  const reads = [...years.values()];
+  reads[0]![0] -= MARGIN_DAYS * DAY_MS;
+  reads.at(-1)![1] += MARGIN_DAYS * DAY_MS;
+  const compared = pieces.reduce((s, [a, b]) => s + (b - a) / DAY_MS, 0);
+  // `compare` counts everything from `lo` to `hi` as inside, so what a read brought from between the runs is left out.
+  const keep = <T extends { time: number }>(rows: T[]) =>
+    rows.filter(
+      (o) => o.time < lo || o.time >= hi || pieces.some(([a, b]) => o.time >= a && o.time < b),
+    );
+  return { lo, hi, pieces, reads, keep, label: `${compared} of ${compared}` };
+}
+
+/** The runs of days an erratum is in: its `days`, or its one span, open ends and all. */
+const runsOf = (e: Erratum) => e.days ?? [[e.since, e.until] as const];
 
 /** Other flagged errata that list `id` over part of `e`'s span: a record with one has its own handling already. */
 const ownErrata = (e: Erratum, id: string) =>
@@ -92,8 +118,11 @@ const ownErrata = (e: Erratum, id: string) =>
         x !== e &&
         x.stations?.includes(id) &&
         (x.since !== null || x.until !== null) &&
-        (!x.until || !e.since || x.until > e.since) &&
-        (!x.since || !e.until || x.since < e.until),
+        runsOf(x).some(([from, to]) =>
+          runsOf(e).some(
+            ([since, until]) => (!to || !since || to > since) && (!from || !until || from < until),
+          ),
+        ),
     )
     .map((x) => x.id)
     .join(", ");
@@ -111,7 +140,14 @@ console.log("| --- | --- | --- | --- | --: | --: | --: | --: | --: | --: | --: |
 for (const e of chosen) {
   for (const original of e.stations!.filter((s) => s.startsWith(`${e.source}/`))) {
     // Listed copies too, so one that stops matching shows.
-    const listed = e.stations!.filter((id) => !id.startsWith(`${e.source}/`));
+    // One that `same_as` links to another of the entry's own stations is that gauge's copy, not this one's.
+    const originals = e.stations!.filter((s) => s.startsWith(`${e.source}/`));
+    const linked = (a: string, b: string) => links.get(a)?.includes(b) || links.get(b)?.includes(a);
+    const listed = e.stations!.filter(
+      (id) =>
+        !id.startsWith(`${e.source}/`) &&
+        (linked(original, id) || !originals.some((o) => linked(o, id))),
+    );
     const others = [
       ...listed,
       ...(links.get(original) ?? []).filter((id) => !e.stations!.includes(id)),
@@ -133,7 +169,7 @@ for (const e of chosen) {
     for (const other of others) {
       let row: string;
       try {
-        const c = compare(base, await read(other, w.reads), w.lo, w.hi, w.pieces);
+        const c = compare(w.keep(base), w.keep(await read(other, w.reads)), w.lo, w.hi, w.pieces);
         row = `${c.days} | ${c.inside} | ${c.unmatched} | ${c.outside} | ${cm(c.offset_m)} | ${cm(c.shift_m)} | ${cm(c.rms_m)} | ${c.verdict}`;
       } catch (error) {
         failed++;

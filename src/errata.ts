@@ -674,6 +674,10 @@ export function published(errata: Erratum[]): object[] {
   }));
 }
 
+/** A run of days as a reader says it: its day, or its first and last. */
+const dayRange = ([since, until]: [string, string]) =>
+  dayAfter(since, 1) === until ? since : `${since} to ${dayAfter(until, -1)}`;
+
 const between = (since: string | null, until: string | null) =>
   since && until
     ? `${since} to before ${until}`
@@ -718,7 +722,7 @@ export function draft(
       block([
         `### ${e.id}`,
         e.error,
-        `Stations: ${stations(e.stations)}${between(e.since, e.until) ? `; values ${between(e.since, e.until)}` : ""}${e.days ? `, in ${e.days.length} runs of days listed in the entry` : ""}.`,
+        `Stations: ${stations(e.stations)}${between(e.since, e.until) ? `; values ${between(e.since, e.until)}` : ""}${e.days ? `, only on ${e.days.map(dayRange).join(", ")}` : ""}.`,
         e.evidence ?? "",
         `What we do meanwhile: ${e.response}`,
       ]),

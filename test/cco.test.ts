@@ -401,7 +401,7 @@ describe("cco's repeated hour", () => {
   it("doubts both hours where one is empty, or two readings fall seconds apart", () => {
     assert.deepEqual(repeatedHours([at("00:00:00"), at("00:50:00"), at("02:00:00")]), span);
     assert.deepEqual(repeatedHours([at("01:00:00")]), span);
-    // Lymington's 2003: both hours' readings on 00:xx, seconds apart, with some at 01:xx too.
+    // Lymington's 2004: both hours' readings on 00:xx, seconds apart, with some at 01:xx too.
     assert.deepEqual(repeatedHours([at("00:01:04"), at("00:01:07"), at("01:01:00")]), span);
   });
 

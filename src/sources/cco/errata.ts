@@ -223,11 +223,11 @@ export default {
       stations: "every station",
       handling: "flagged",
       error:
-        "On the last Sunday of October, when UK clocks go back, CCO's unchecked readings can put both of the hours that read 01:00 to 01:59 local onto one UTC hour. Readings of 01:00 to 01:59 UTC are stamped 00:00 to 00:59 there, and take the place of that hour's own readings or alternate with them, and the other hour is empty. Arun Platform's 28 October 2012 had 4.033 m at 00:09:43 and 2.837 m at 00:09:44, where CCO's checked record has them at 00:10 and 01:10. Some years put the pairs at 01:00 to 01:59 instead. Spring's change isn't affected.",
+        "On the last Sunday of October, when UK clocks go back, CCO's unchecked readings can put both of the hours that read 01:00 to 01:59 local onto one UTC hour. Readings of 01:00 to 01:59 UTC are stamped 00:00 to 00:59 there, and take the place of that hour's own readings or alternate with them, and the other hour is empty. Arun Platform's 28 October 2012 had 4.033 m at 00:09:43 and 2.837 m at 00:09:44, where CCO's checked record has them at 00:10 and 01:10. Some years put the pairs at 01:00 to 01:59 instead. Spring's change repeats no hour and isn't judged.",
       response:
         "00:00 to 02:00 UTC on the day the clocks go back is flagged `suspect`, keeping CCO's own flag as `source_flag`, unless each of the two hours holds readings of its own: where only one does, or two readings fall less than a minute apart. The adapter flags what it fetches and requalify what the store holds, so a refetch that brings both hours clears the flags.",
       evidence:
-        "Every autumn change in the stored files of all 15 gauges, 1996 to 2026, read on 2026-11-28: of 250 with readings in the two hours, 235 hold them in only one hour, one holds them less than a minute apart in both (Lymington 2004), and 14 hold both. One request per station and year to CCO's API the same day, for the four hours ending 03:00 UTC: for the 185 station-years that hold only 00:00 to 00:59 and that CCO has since flagged and now has both hours of, the values the store holds at 00:xx are the ones CCO now has at 01:xx in 138, every other one in 33, and in 14, mostly Scarborough's and Arun Platform's, CCO's checked values differ. A harmonic fit of the hours around each change puts the unchecked 00:xx readings of West Bay Harbour from 2021 to 2025 and of Penarth from 2021, which CCO still sends there, an hour early too. GESLA's copies of Arun Platform, Lymington and West Bay Harbour hold both hours on 28 October 2012 and 27 October 2013, apart from the error.",
+        "Every autumn change in the stored files of all 15 gauges, 1996 to 2026, read on 2026-11-28: of 250 with readings in the two hours, 235 hold them in only one hour, one holds them less than a minute apart in both (Lymington 2004), and 14 hold both, with CCO's current values at every stamp. One request per station and year to CCO's API the same day, for the four hours ending 03:00 UTC: for the 185 station-years that hold only 00:00 to 00:59 and that CCO has since flagged and now has both hours of, the values the store holds at 00:xx are the ones CCO now has at 01:xx in 138, every other one in 33, and in 14, mostly Scarborough's and Arun Platform's, CCO's checked values differ. A harmonic fit of the hours around each change puts the unchecked 00:xx readings of West Bay Harbour from 2021 to 2025 and of Penarth from 2021, which CCO still sends there, an hour early too. GESLA's own records of CCO's gauges hold both hours where CCO's here hold one, apart from two partial days, Sandown Pier's in 2014 and Second Severn Crossing's in 2016, which CCO itself now has in the first hour alone. CMEMS's copies carry the error (erratum `cmems-cco-repeated-hour`).",
       check: async (store) => {
         // The two hours the clocks' change leaves in doubt, as the store holds them.
         const hours = async (id: string, year: number) => {
@@ -273,7 +273,7 @@ export default {
       response:
         "Each UTC day on which the fault shows is flagged `suspect` whole, keeping each record's own flag as `source_flag`, since the fall into the floor and the recovery read as tide. A day on which the fault shows only near low water, such as 9 or 10 February 2016, isn't picked, and its readings keep QC's flags.",
       evidence:
-        "The store's levels, read on 2026-11-28, against the standard set of constituents fitted to the gauge's hourly readings of 2021 to 2025: the days are those with at least three readings both under 0.3 m and more than 0.7 m below the fit. That is 149 days in 85 runs, none after February 2022. Spring low waters reach 0 m smoothly on days such as 11 March 2016, so a level alone can't tell the floor from the tide. A shallower threshold than 0.7 m picks days of 2023 to 2026, which read soundly. GESLA's copy holds 19,204 of the 19,252 readings the two share on 146 of the days.",
+        "The store's levels, read on 2026-11-28, against the standard set of constituents fitted to the gauge's hourly readings of 2021 to 2025: the days are those with at least three readings both under 0.3 m and more than 0.7 m below the fit. That is 149 days in 85 runs, none after February 2022. Spring low waters reach 0 m smoothly on days such as 11 March 2016, so a level alone can't tell the floor from the tide. A shallower threshold than 0.7 m picks days of 2023 to 2026, which read soundly. GESLA's copy holds 19,204 of the 19,252 readings the two share on 146 of the days. CMEMS's record of the gauge starts in 2024, after the last. At 380 of the readings that pick 94 of the days, West Bay reads a median 1.48 m below its fit while Weymouth, 25 km east (GESLA's copy of BODC's record), reads 0.08 m above a fit of its own, so no surge explains them; on 14 February 2013, 14 March 2014 and 1 February 2022 Weymouth reads low too, and a surge may account for part.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         for (const id of e.stations!) {
@@ -285,20 +285,27 @@ export default {
     },
     {
       id: "cco-lymington-sensor-failures",
-      stations: ["cco/87"],
+      stations: [
+        "cco/87",
+        "cmems/LymingtonTG",
+        "gesla/lymington-lym-gbr-cco",
+        "gesla/lymingtontg-lym-gbr-cmems",
+      ],
       days: LYMINGTON_FAILURES,
       handling: "flagged",
       error:
         "Between June 2013 and December 2015, Lymington's gauge failed for days to months at a time: it reads about 9.66, 8.76 or 11.26 m above chart datum with no tide, steps between whole values, drops to about −0.19 m, or sits about 2 m high, at a gauge whose sound years rarely pass 4.1 m. The store holds those years without CCO's flags, which CCO added after they were read.",
       response:
-        "Each UTC day of a failure is flagged `suspect` whole, keeping CCO's flag as `source_flag`, until a refetch brings CCO's own flags.",
+        "Each UTC day of a failure is flagged `suspect` whole, keeping each record's own flag as `source_flag`. A refetch keeps the days flagged. The entry stays while any record it lists lacks flags of its own for the failures: a refetch brings CCO's flags to `cco/87` only, not to the copies.",
       evidence:
-        "The store's levels and CCO's API answers for 2013 to 2015, read on 2026-11-28: the days are those on which CCO now flags at least half the stored readings 4, 7, 8 or 9, or the store holds a reading above 5 m. That is 162 days in 23 runs, with 18,495 of their 21,439 readings flagged by CCO. CCO flags another 2,918 readings of those years outside the runs, which the store lacks until it reads the years again. GESLA's record of the gauge, which holds the same values, already carries CCO's flags and so isn't listed.",
+        "The store's levels and CCO's API answers for 2013 to 2015, read on 2026-11-28: the days are those on which CCO now flags at least half the stored readings 4, 7, 8 or 9, or the store holds a reading above 5 m. That is 162 days in 23 runs, with 18,495 of their 21,439 readings flagged by CCO. CCO flags another 2,918 readings of those years outside the runs, which the store lacks until it reads the years again. GESLA's record of the gauge, and CMEMS's copy with GESLA's copy of that, hold the same values on 134 of the days, at every time they share: 17,008, 15,121 and 17,008 readings. Each leaves about 2,000 of them unflagged.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
-        const rows = await store.levels("cco/87", "2014-08-29", "2014-08-30");
-        if (!rows.some((o) => Math.abs(o.level - 11.26) < 0.001))
-          throw new Error("cco/87 no longer holds 11.26 m on 29 August 2014");
+        for (const id of e.stations!) {
+          const rows = await store.levels(id, "2014-08-29", "2014-08-30");
+          if (!rows.some((o) => Math.abs(o.level - 11.26) < 0.001))
+            throw new Error(`${id} no longer holds 11.26 m on 29 August 2014`);
+        }
       },
     },
   ],

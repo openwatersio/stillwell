@@ -56,7 +56,7 @@ WHERE s.id = 'pegelonline/5990020'
 ORDER BY e.id`}
 />
 
-Active stations with observed levels whose values are flagged by an erratum, with the erratum's span:
+Active stations with observed levels whose values are flagged by an erratum, with the erratum's span (an erratum with `days` flags only those runs within it):
 
 <QueryResult
   sql={`SELECT s.id, s.name, e.id AS erratum, e.since, e.until

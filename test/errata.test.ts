@@ -172,6 +172,19 @@ describe("parseErrata", () => {
     refused([["2020-01-01", "2020-01-03"]], { since: "2020-01-01" });
   });
 
+  it("lists an entry's runs of days in the report to the agency", () => {
+    const days = [
+      ["2020-01-01", "2020-01-02"],
+      ["2020-02-10", "2020-02-13"],
+    ];
+    const { errata: own } = parseErrata(
+      "uhslc",
+      file([entry({ since: undefined, until: undefined, days })]),
+    );
+    const { text } = draft("uhslc", { name: "UHSLC", contact: {} }, own, []);
+    assert.match(text!, /only on 2020-01-01, 2020-02-10 to 2020-02-12\./);
+  });
+
   it("reads every station, and open ends", () => {
     const [e] = parseErrata(
       "uhslc",

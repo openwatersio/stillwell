@@ -152,7 +152,7 @@ GROUP BY ALL ORDER BY source`}
 
 An erratum is an error found in what a source publishes: a clock running an hour off, a datum that moved without notice, a stretch of values from a failing gauge. Each one is recorded in [`errata.json`](/docs/reference/errata/) with its evidence and what the store does about it. Some are corrected in the adapter, some dropped, and some flagged.
 
-A `flagged` erratum with stations and a span marks those observed levels suspect, while `source_flag` keeps the source's flag. So across an erratum's span, `flag` can be worse than `source_flag` without any check having fired. A station's [`errata`](/docs/reference/stations/#column-errata) column lists the errata that touch it, and each source's page lists its errata in full.
+A `flagged` erratum with stations and a span marks those observed levels suspect, while `source_flag` keeps the source's flag. So across an erratum's span, `flag` can be worse than `source_flag` without any check having fired. An erratum with `days` flags only the runs of days it lists, not everything between its `since` and `until`, and some flags an adapter works out itself, from an erratum with no span. A station's [`errata`](/docs/reference/stations/#column-errata) column lists the errata that touch it, and each source's page lists its errata in full.
 
 <QueryResult
   sql={`SELECT id, since, until, len(stations) AS stations
