@@ -146,3 +146,19 @@ The search run at 121 gauges, those of the lab's 127 with the years for it (the 
 **M2 at Anchorage, checked in the lab.** The 79 fitted over 2002 to 2020 give M2 a phase of 105.01°, and over 2021 to 2025, 106.50°. By five-year fits it is 104.0° in 1995 to 1999 and 106.3° in 2020 to 2024.
 
 What this shows about the method beyond Anchorage: the catalog's lines carry the gain, at 1 to 5 years and at 6 to 10, whether they are found peak by peak or fitted at once. The free lines help where the tide is as nonlinear as Anchorage's and fail every criterion set for them elsewhere. A Vancouver, Washington gauge, a NOAA record of Wilmington or Prudhoe Bay, and a gauge with a documented datum or clock change aren't in this run: the store copy the lab reads can't take new NOAA gauges, so Wilmington, Astoria and Prudhoe Bay are UHSLC's records.
+
+## I. NOAA's names fitted here
+
+NOAA's 120 names for Anchorage fitted by plain least squares in the lab, scored on 2021 to 2025. Tables: [results/station-agency-anchorage.md](results/station-agency-anchorage.md).
+
+| Constants                                           | Years after | Diurnal | Semidiurnal |
+| --------------------------------------------------- | ----------- | ------- | ----------- |
+| NOAA's, as published                                | 179.3       | 63.2    | 122.3       |
+| NOAA's names fitted over NOAA's years, 2012 to 2016 | 176.5       | 59.5    | 120.5       |
+| NOAA's names fitted over 2002 to 2020               | 171.5       | 51.0    | 116.3       |
+| The store's 79 over 2002 to 2020                    | 209.3       | 51.5    | 114.1       |
+| Every catalog line over 2002 to 2020                | 131.1       |         |             |
+
+- **Convention accounts for 2.8 mm of NOAA's 179.3,** the record's length and years for another 5.0. The list accounts for the rest: NOAA's 120 names fitted over the same 19 years as the catalog's lines leave 171.5 mm against 131.1.
+- **Constants that differ.** Of NOAA's 112 constants of 5 mm or more, 21 are more than 5° or 5% from the fit over NOAA's own years. The largest are 4MSL12, half a cycle from the catalog's 6MSN12 at that speed (16 mm apart); M1, 28° (15 mm); Sa, Mm, Ssa and Mf, which NOAA takes from 20 years; and SIGMA1 and RP1, where NOAA's convention differs from the catalog's.
+- **The diurnal band.** NOAA's published diurnal error of 63.2 mm becomes 51.0 with the same names fitted here over 19 years, the same as the 79's 51.5.
