@@ -367,7 +367,7 @@ export type UsgsStation = ListedStation & {
   parameter_code: string;
   /** When the series began, so backfill doesn't ask for years before it. */
   series_begin: string | null;
-  /** When a series that stopped reporting ended; null while it's live, so the list doesn't change with every refresh. */
+  /** When a series that isn't live ended, as its metadata gives it, which for a discontinued series can keep advancing; null while it's live, so the list doesn't change with every refresh. */
   series_end: string | null;
   /** The site's altitude in meters where it gives no offsets, for the tidal judgment (`judge`). */
   ground_m?: number;
@@ -404,6 +404,25 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
   if (!tidal.size) throw new Error("USGS listed no daily tidal statistics");
   for (const s of series)
     if (TIDAL_PARAMETERS.has(s.parameter_code)) tidal.add(s.monitoring_location_id);
+  // A series USGS has ended can go on listing a recent end date, filled with empty rows qualified DISCONTINUED, so
+  // each series' newest row says whether it's over (erratum `usgs-discontinued-series-end`). An empty value for any other reason, such as a season or broken
+  // equipment, can be followed by readings, so it doesn't count.
+  const discontinued = new Set<string>();
+  for (const [parameter] of PARAMETERS) {
+    const latest = await items<Pick<Value, "value" | "qualifier"> & { time_series_id: string }>(
+      "latest-continuous",
+      new URLSearchParams({
+        parameter_code: parameter,
+        properties: "time_series_id,value,qualifier",
+      }),
+      { fresh: true },
+    );
+    if (!latest.length) throw new Error(`USGS returned no latest ${parameter} values`);
+    for (const v of latest)
+      if ((v.value === null || v.value === "") && qualifiers(v).includes("DISCONTINUED"))
+        discontinued.add(v.time_series_id);
+  }
+
   const chosen = choose(
     series,
     new Map(previous.map((p) => [p.id, (p as Partial<UsgsStation>).time_series_id])),
@@ -451,7 +470,10 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
       continue;
     }
     const kind = kindOf(location.properties, tidal.has(id));
-    out.push(toStation(location.properties, location.geometry.coordinates, s, kind, grounds));
+    const ended = discontinued.has(s.id);
+    out.push(
+      toStation(location.properties, location.geometry.coordinates, s, kind, grounds, ended),
+    );
   }
   // A reply that lost its dates would retire stations that had them, live ones included.
   const active = (id: string) => known.get(id)?.status === "active";
@@ -600,6 +622,8 @@ function toStation(
   series: ApiSeries,
   kind: Kind,
   grounds: Map<string, number | undefined> = new Map(),
+  /** USGS has ended the series, so it isn't live. */
+  discontinued = false,
 ): UsgsStation {
   const site = location.id.replace(/^USGS-/, "");
   const datum = DATUM_OF.get(series.parameter_code)!;
@@ -641,7 +665,7 @@ function toStation(
       : typeof location.altitude !== "number"
         ? (grounds.get(`usgs/${site}`) ?? null)
         : null;
-  const live = reporting(series);
+  const live = !discontinued && reporting(series);
   return {
     ...stationDefaults(metadata),
     id: `usgs/${site}`,
