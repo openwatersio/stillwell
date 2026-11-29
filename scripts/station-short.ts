@@ -31,7 +31,7 @@ const AFTER = 5;
 const SHARE = 2 / 3;
 const LENGTHS = [1, 2, 5];
 /** The store's cut of the ratio. */
-const CUT = 2;
+const CUT = Number(process.env.STATION_CUT ?? 2);
 const ARMS = ["79", "79, 0.9", "catalog", "catalog, 0.9", "long set", "long set, 0.9"] as const;
 type Arm = (typeof ARMS)[number];
 
@@ -55,7 +55,7 @@ const { values } = parseArgs({
   },
 });
 if (!values.lab) throw new Error("--lab is needed");
-const dir = `${values.lab}/short`;
+const dir = `${values.lab}/short${CUT === 2 ? "" : `-${CUT}`}`;
 const lab = new Lab(values.lab);
 const gauges = JSON.parse(await readFile(`${values.lab}/gauges.json`, "utf8")) as {
   id: string;
@@ -245,6 +245,7 @@ for (const length of LENGTHS) {
   }
 }
 await mkdir("docs/results", { recursive: true });
-await put("docs/results/station-short.md", out.join("\n"));
-await put("docs/results/station-short.json", JSON.stringify(results, null, 1) + "\n");
-console.error("wrote docs/results/station-short.md");
+const suffix = CUT === 2 ? "" : `-cut-${CUT}`;
+await put(`docs/results/station-short${suffix}.md`, out.join("\n"));
+await put(`docs/results/station-short${suffix}.json`, JSON.stringify(results, null, 1) + "\n");
+console.error(`wrote docs/results/station-short${suffix}.md`);
