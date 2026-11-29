@@ -123,3 +123,26 @@ Written before any of these results were read. Each criterion is reported as pas
 - **G. Sidelines.** At about ten large-tide gauges: no treatment, the pair of sidelines, an empirical nodal factor, and the pair with a trend. Passes if one treatment is best at 8 of 10.
 - **H. Short records.** Windows of 1, 2 and 5 years of long records: choosing from the window itself against the station's long-record set cut down to what the window separates.
 - **I. NOAA's names.** NOAA's 120 names fitted over 2012 to 2016 and over 2002 to 2020, each constant compared with NOAA's, and both scored.
+
+## Across stations: A, B and D
+
+The search run at 121 gauges: the 56 of the comparison and 65 added from UHSLC, REFMAR and SMHI, on each gauge's latest 19-year window with five years after it, and at 110 of them on a window five years earlier with ten years after it. Free lines are kept three cycles from every catalog line. Tables: [results/station-test.md](results/station-test.md). Differences are means over gauges with the standard error over gauges, in millimeters on the years after.
+
+| Arm                            | Lines (median) | Less the standard fit | SE   | Gauges better by 0.5 | worse by 0.5 |
+| ------------------------------ | -------------- | --------------------- | ---- | -------------------- | ------------ |
+| Every catalog line in one pass | 260            | −5.98                 | 1.08 | 74                   | 1            |
+| Catalog names, peak by peak    | 134            | −5.84                 | 1.07 | 73                   | 0            |
+| Peak by peak with free lines   | 173            | −6.03                 | 1.17 | 77                   | 8            |
+
+- **A.** Naming peaks from the catalog gives the one-pass fit's accuracy to 0.14 mm (SE 0.06, the peak search the worse) with about half the lines. Free lines add 0.20 mm (SE 0.18) over the catalog names: better at 25 gauges by half a millimeter or more, worse at 15. The gain is in the third-diurnal species and up (−0.68 mm) and the loss in the semidiurnal (+0.24).
+- **B. Passed, for every arm.** The gain over the standard fit 6 to 10 years after the window is 105% to 106% of the gain at 1 to 5 years: 5.5 mm against 5.2 for the one-pass fit, 5.8 against 5.5 with free lines. At Anchorage, fitted 1997 to 2015, the one-pass fit gains 73 mm in years 1 to 5 and 74 in years 6 to 10.
+- **C, from the same runs.** Catalog names: 96% of the added amplitude squared is in lines both windows select, and 101 of 105 gauges reach 80%. The four that don't add 2 to 15 lines each (Papeete, Toyama, Charlotte Amalie, St. John's). Free lines: 76%, and 72 of 107 gauges reach 80%. Passed for catalog names over all gauges together and failed at four of them; failed for free lines.
+- **D. Failed with free lines, on each count.**
+  - Small tide: Honolulu gets 4 catalog lines and 19 free ones and is 1.25 mm worse on the years after; Kwajalein gets 4 and 12 with no change. With catalog names alone both pass: 4 lines, no change.
+  - Worse than the one-pass fit by more than 0.5 mm: 16 of 121 gauges with free lines, the largest Nantes (+12.1 mm), Le Pellerin (+7.5), La Coruña (+6.4) and Balboa (+4.2). With catalog names alone, 10 gauges, the largest the three on the Loire (Nantes +4.7, Le Pellerin +4.0, Cordemais +1.5).
+  - Decoys: a free line was fitted on 200 of 8,712, 2.3%, against 2% allowed.
+- **Time.** A window takes a median 27 seconds on one core and 714 at most. All 231 windows took 3.0 core-hours.
+
+**M2 at Anchorage, checked in the lab.** The 79 fitted over 2002 to 2020 give M2 a phase of 105.01°, and over 2021 to 2025, 106.50°. By five-year fits it is 104.0° in 1995 to 1999 and 106.3° in 2020 to 2024.
+
+What this shows about the method beyond Anchorage: the catalog's lines carry the gain, at 1 to 5 years and at 6 to 10, whether they are found peak by peak or fitted at once. The free lines help where the tide is as nonlinear as Anchorage's and fail every criterion set for them elsewhere. A Vancouver, Washington gauge, a NOAA record of Wilmington or Prudhoe Bay, and a gauge with a documented datum or clock change aren't in this run: the store copy the lab reads can't take new NOAA gauges, so Wilmington, Astoria and Prudhoe Bay are UHSLC's records.

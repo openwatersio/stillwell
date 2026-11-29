@@ -16,6 +16,8 @@ export const WIDER: string[] = [
   ...["207", "830", "211", "276", "274", "579", "543a", "540", "572a", "302", "245"].map((id) => `uhslc/${id}`),
   // France: Brest, Saint-Malo, Le Havre, Dunkerque, the Loire from Saint-Nazaire to Nantes, the Adour, the Mediterranean and Réunion.
   ...["3", "410", "4", "2", "37", "399", "397", "398", "94", "524", "68", "339", "300", "110"].map((id) => `refmar/${id}`),
+  // Kwajalein, an open-ocean atoll with a small tide, and Wilmington, on the dredged Cape Fear River.
+  ...["055", "750a"].map((id) => `uhslc/${id}`),
   // Sweden, from the Skagerrak to the Bothnian Bay.
   ...["2083", "2069", "2088", "2056", "2157", "2111", "2110"].map((id) => `smhi/${id}`),
 ];
