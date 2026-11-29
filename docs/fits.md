@@ -70,13 +70,14 @@ Fits of 125 gauges were scored on the five years after each record, which no fit
 - **The cut.** No cut and ratios of 2, 7.7 and 12 scored within 0.12 mm of each other from two years up, so the cut is the one that keeps the fewest lines: a median 186 of the catalog over 19 years at 12, against 262 at 2. Fitted at frequencies where no tide is expected, a line passed 2 in 43 to 58% of fits, 7.7 in 8 to 17% and 12 in 3 to 10%.
 - **The names.** At 18 gauges with a large shallow-water tide, 2MN2 for L2 was worth 1.2 to 2.4 mm at every length of record, 2MK2 beside 2N2 2.2 to 3.5 mm, and the two together 4.7 mm over 19 years. M1 for NO1 was equal or better at every gauge.
 - **Short records.** Choosing lines from 1, 2 or 5 years alone did as well as knowing the set the gauge's 19 years keep, to within 0.2 mm.
-- **In the store's own code.** [The test](fit-rule-test.md) the rule passed before any stored fit was made under it, with its [results](results/fit-rule-test.md).
+- **In the store's own code.** On 121 of those gauges the fit as the store runs it gained 5.9 mm (1.1) over 19 years, 5.3 (1.1) over 5, 4.5 (0.9) over 2 and 4.3 (0.9) over 1, against the first three lists cut at 2. [The test](fit-rule-test.md) states what the rule had to meet before any stored fit was made under it, and its [results](results/fit-rule-test.md) have each gauge.
 
 What the rule doesn't do:
 
 - **Lines the catalog doesn't name.** At Anchorage several hundred stand in the residual. Fitted at their own frequencies they improved later years there and made 16 of 121 gauges worse.
 - **A tide that changes.** No list removes it. `held_out_ratio` shows it ([scores](#scores)).
-- **Harm at short records.** A gauge with little to gain can come out worse than under the shorter list: 4 of 121 gauges by half a millimeter or more over 5 years, 10 over 2 and 16 over 1, the largest Bayonne, on the Adour, by 2.5 to 4.9 mm.
+- **Harm at short records.** A gauge with little to gain can come out worse than under the first three lists cut at 2: by half a millimeter or more at 4 of 121 gauges over 5 years, 12 of 119 over 2 and 15 of 118 over 1, and by 2.8 mm at most. Bayonne, on the Adour, is worse by 2.6 mm over 5 years and 2.2 over 2. Over 19 years no gauge is worse by that much.
+- **Agencies' own constants.** NOAA's published constants, scored at 20 of its gauges on the same years, did worse than the rule's 19-year fit at 19 and better by 0.55 mm at Grand Isle, where the cut drops R2 and 2SM2, each 1 mm in NOAA's constants. At 6 of the 20 the cut drops a constituent NOAA holds at 5 mm or more: Mm, Mf or MSf at four, OO1 at Philadelphia and 2MS2K2 at Anchorage. The rule is untested against Rijkswaterstaat's and SHOM's constants, which no reference record holds.
 - **Hourly values.** A harmonic above twelve cycles a day folds back into the band, and a line fitted at the fold is right on the hour and wrong between hours.
 
 ## Nodal corrections
@@ -267,7 +268,7 @@ The [fit calibration](results/fit-calibration.md) fits NOAA CO-OPS reference sta
 
 The [Kartverket calibration](results/kartverket-calibration.md) does the same against the constants Kartverket publishes for its gauges, fitted Kartverket's way: Foreman's corrections at the gauge's latitude, without robust weights, over Kartverket's period. It is a second agency's constants and a second family of nodal corrections through the same engine.
 
-The calibration against NOAA also fits each gauge with the 59 shallow-water compounds NOAA publishes for Anchorage after the candidate list ([`SHALLOW`](../src/fit/candidates.ts)), which no fit starts from, and reports what they change on the held-out year and on a year neither fit read. A large tide in shallow water has energy on those lines that the candidates leave in the residual.
+The calibration against NOAA also fits each gauge from the first three lists alone ([`CANDIDATES`](../src/fit/candidates.ts)) at the same cut, and reports what the rest of the catalog changes on the held-out year and on a year neither fit read. A large tide in shallow water has energy on lines those three lists leave in the residual.
 
 ## What the IHO asks a publisher to state
 

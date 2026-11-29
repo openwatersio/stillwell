@@ -334,47 +334,56 @@ out.push(
   "",
   "## 3. Against agencies' constants",
   "",
-  "Neither the store's reference records nor the reference database they come from hold constants published by Rijkswaterstaat or by SHOM for REFMAR's gauges, so no such comparison can be made. NOAA's published constants are scored here for its gauges, on the same five years as the 19-year fit by the rule.",
+  "Neither the store's reference records nor the reference database they come from hold constants published by Rijkswaterstaat or by SHOM for REFMAR's gauges, so the criterion has no gauge to fail at, and the rule is untested against those agencies' own constants.",
+  "",
+  "## A further check: NOAA's constants",
+  "",
+  `The criteria don't include this check. NOAA's published constants are scored for its gauges on the same five years as the 19-year fits, and the check fails where the rule's error is above NOAA's by ${HARM} mm or more.`,
   "",
 );
+const passed = verdicts.every(Boolean);
 const agencies = results.flatMap((r) => {
   const w = r.windows.find((x) => x.years === LENGTHS[0]);
   return r.agency && w ? [{ r, w, d: w.rule.outside - r.agency.outside }] : [];
 });
 const lost = agencies.filter((x) => x.d >= HARM);
-verdicts.push(lost.length === 0);
 out.push(
   table(
     [
       "Gauge",
       "NOAA's constants",
       "NOAA's error",
+      "The 79's",
       "The rule's",
-      "Difference",
+      "The rule's less NOAA's",
       "NOAA's that the fit lacks",
     ],
     agencies.map(({ r, w, d }) => [
       `${r.name} (\`${r.id}\`)`,
       `${r.agency!.constants}`,
-      f(r.agency!.outside, 1),
-      f(w.rule.outside, 1),
-      signed(d, 1),
+      f(r.agency!.outside, 2),
+      f(w.standard.outside, 2),
+      f(w.rule.outside, 2),
+      signed(d, 2),
       d >= HARM ? r.agency!.lacking.join(", ") || "none" : `${r.agency!.lacking.length}`,
     ]),
   ),
   "",
-  `The rule's error is above NOAA's by ${HARM} mm or more at ${lost.length} of ${agencies.length} gauges: ${lost.length ? "failed" : "passed"}.`,
+  lost.length
+    ? `The rule's error is above NOAA's by ${HARM} mm or more at ${lost.length} of ${agencies.length} gauges: ${lost.map((x) => `${x.r.name} (${signed(x.d, 2)}, where the 79 are ${signed(x.w.standard.outside - x.r.agency!.outside, 2)})`).join(", ")}. The check failed.`
+    : `The rule's error is above NOAA's by ${HARM} mm or more at none of ${agencies.length} gauges. The check passed.`,
   "",
   "## Verdict",
   "",
-  verdicts.every(Boolean)
-    ? "Every criterion passed."
-    : `${verdicts.filter((v) => !v).length} of ${verdicts.length} criteria failed.`,
+  (passed
+    ? "The three criteria passed."
+    : `${verdicts.filter((v) => !v).length} of the criteria's ${verdicts.length} parts failed.`) +
+    ` The further check on NOAA's constants ${lost.length ? `failed at ${lost.length} of ${agencies.length} gauges` : "passed"}.`,
   "",
 );
 await mkdir("docs/results", { recursive: true });
 await put("docs/results/fit-rule-test.md", out.join("\n"));
 await put("docs/results/fit-rule-test.json", JSON.stringify(results, null, 1) + "\n");
 console.error(
-  `wrote docs/results/fit-rule-test.md: ${verdicts.every(Boolean) ? "passed" : "failed"}`,
+  `wrote docs/results/fit-rule-test.md: the criteria ${passed ? "passed" : "failed"}, the check on NOAA's constants ${lost.length ? "failed" : "passed"}`,
 );

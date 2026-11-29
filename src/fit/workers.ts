@@ -8,7 +8,7 @@ import type { ReferenceScore } from "./references.ts";
 import { Busy } from "./series.ts";
 
 /**
- * Fits on worker threads. A fit is two minutes of computation on one core, so
+ * Fits on worker threads. A fit is minutes of computation on one core, nine for 19 years at the median, so
  * a source's stations are fitted on as many threads as the run is given, each
  * taking one station at a time and sending its rows back. The main thread
  * keeps the files.
@@ -36,7 +36,7 @@ export type Reply = { id: number } & ({ result: Result } | { busy: string } | { 
 
 /** The memory each worker's DuckDB may use, in MB. */
 export const DUCKDB_MB = 512;
-/** A worker's heap, in MB: a 19-year fit peaks near 600 MB. */
+/** A worker's heap, in MB: a 19-year fit's memory peaks under 450 MB. */
 export const HEAP_MB = 2048;
 
 /**

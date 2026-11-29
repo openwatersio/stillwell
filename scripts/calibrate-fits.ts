@@ -339,7 +339,7 @@ async function calibrate(task: Task): Promise<Result> {
     scores: {
       standard: score(standard.constituents, false),
       window: score(window.constituents, seen),
-      // A name the candidate list doesn't have goes to the predictor as NOAA spells it.
+      // A name the fit's lines don't have goes to the predictor as NOAA spells it.
       noaa: score(
         noaa
           .filter((c) => !MISNAMED.includes(c.name))

@@ -877,7 +877,7 @@ function findings(report: Report, w: Stats, s: Stats): string {
       .join(
         ", ",
       )}. They are the largest of the four steps for ${largest("M2", 2)} and ${largest("M4", 2)}. On the held-out year they leave the tidal-band RMS ${tally(change(3))}. NOAA's analysis has no such weights.`,
-    ...["M1", "2MK3"].map((name) => {
+    ...["M1", "L2", "2MK3"].map((name) => {
       const as = heldAs(name);
       if (!as.length) return "";
       const again = results.flatMap((r) => {
@@ -889,7 +889,7 @@ function findings(report: Report, w: Stats, s: Stats): string {
       return `- **${name} is held as ${as.join(" or ")}.** The fit's lines have the line under both names, and selection keeps the earlier one or the one the naming rules give, with the node factor the engine gives that name and not NOAA's for ${name}. ${count(name)} of ${stations(name)} are outside, and the step to the store's own lines is the largest for ${largest(name, 3)}. That step changes the rest of the list too, so the fit of NOAA's years was run again with only the name changed back: as ${name}, ${outsideAgain} of ${again.length} are outside. ${outsideAgain * 2 < count(name) ? "The name accounts for most of the difference." : "The name alone doesn't account for the difference."}`;
     }),
     `- **Node factors at each sample.** K1's node factor changes within a year. Held at its mid-year value, as NOAA holds it, a K1 of 1 m alone leaves ${perMeter(k1.S1!)} in S1 and ${perMeter(k1.P1!)} in P1 in a one-year fit, depending on the year, and a K2 of 1 m leaves ${perMeter(k2.R2!)} in R2. With node factors at each sample the same fits leave at most ${mm(exact, 2)} mm.${leaks ? " A year fitted NOAA's way therefore puts that part of K1 and K2 into S1, P1 and R2." : ""} ${accounts(["S1", "P1", "R2"], 0)}`,
-    `- **One fit of all years.** Fitting the years together in place of averaging yearly fits is the largest step for ${l2.text}${l2.most ? ". L2 shares its frequency with 2MN2, whose node factor differs ([M1 and L2](../fits.md#what-it-costs)), and a line that doesn't follow L2's factor from year to year would give this. The report doesn't measure 2MN2, so that cause isn't shown." : ", half or fewer, so it doesn't account for L2's."}`,
+    `- **One fit of all years.** Fitting the years together in place of averaging yearly fits is the largest step for ${l2.text}${l2.most ? ". L2 shares its frequency with 2MN2, whose node factor differs ([M1 and L2](../fits.md#what-it-costs)), and a line that doesn't follow L2's factor from year to year would give this. The store's own lines hold it as 2MN2." : ", half or fewer, so it doesn't account for L2's."}`,
     `- **The standard fit reads other years.** ${s.outside} of ${s.compared} of its constants are outside the interval, which 19 years make narrow. [Constituents across stations](#constituents-across-stations) gives how far the standard fit is from the store's own fit of NOAA's years, which is what the two periods differ by under one method: M2 is a median ${mm(median(moved("M2")), 1)} mm from one period's fit to the other's and K1 ${mm(median(moved("K1")), 1)} mm.`,
     "- **Long-period constituents.** NOAA takes Sa, Ssa, Mm, Msf and Mf from other spans than its analysis years, as each station's comment says, or publishes zero for them. They are in each station's table and in no count.",
     over.length
@@ -903,7 +903,7 @@ function findings(report: Report, w: Stats, s: Stats): string {
         `- **Over NOAA's years the catalog's lines under the store's selection predict worse than NOAA's constituents at ${r.name}.** ${r.unlisted.length ? `NOAA publishes ${r.rows.length + r.unlisted.length} constituents there, ${r.unlisted.length} of which the catalog doesn't name. ` : ""}Fitted by the store's method with NOAA's constituents, NOAA's years predict the held-out year to ${mm(r.scores.steps.robust.rms)} mm RMS. With the catalog's lines they give ${mm(r.scores.window.rms)} mm, of ${r.window.kept} constituents kept. The standard fit, of 19 years, gives ${mm(r.scores.standard.rms)} mm, and NOAA's constants ${mm(r.scores.noaa.rms)} mm. From the first three lists alone the standard fit gives ${mm(r.tier.alone.held.rms)} mm.`,
     ),
     renames.length
-      ? `- **Lines held under another name take that name's node factor.** ${renames.map(([name, as]) => `${name} is fitted as ${as}`).join(" and ")}, under Schureman's corrections as the engine gives them for those names. With NOAA's names in their place and nothing else changed, the fit of NOAA's years scores the held-out year ${tally(renamedChange)}.`
+      ? `- **Lines held under another name take that name's node factor.** ${list(renames.map(([name, as]) => `${name} is fitted as ${as}`))}, under Schureman's corrections as the engine gives them for those names. With NOAA's names in their place and nothing else changed, the fit of NOAA's years scores the held-out year ${tally(renamedChange)}.`
       : "",
     short37.length
       ? ""

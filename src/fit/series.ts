@@ -61,8 +61,8 @@ export const emptyInputs = (): Inputs => ({
 /**
  * The fit's method, counted up whenever a change to `src/fit/` could change a
  * fit's constants or scores, so every stored fit comes due under the new one.
- * The candidate list, with each candidate's Rayleigh comparison, is in the
- * digest itself, and needs no count.
+ * The fit's lines, with each line's Rayleigh comparison, are in the digest
+ * itself, and need no count.
  */
 export const METHOD = 2;
 

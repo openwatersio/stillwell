@@ -32,9 +32,9 @@ export const SEASONAL_SIGNIFICANCE = 2;
  * is a line's amplitude squared over the variance of its amplitude, which for
  * a line with nothing in it exceeds 2 in 37% of fits of white noise, and the
  * residual's noise runs above the estimate near the large lines. Of lines
- * fitted where no tide is expected, 2 kept a third to a half, 7.7 (t_tide's
- * cut on this ratio) a tenth, and 12 one in twenty or fewer, at no cost to
- * predictions of later years (docs/fits.md).
+ * fitted where no tide is expected, 2 kept 43 to 58%, 7.7 (t_tide's cut on
+ * this ratio) 8 to 17%, and 12 3 to 10%, at no cost to predictions of later
+ * years (docs/fits.md).
  */
 export const MIN_SNR = 12;
 /** What the fit of the kept constituents, and each year's fit, is run with. */
