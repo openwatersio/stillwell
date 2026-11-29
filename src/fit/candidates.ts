@@ -1,5 +1,6 @@
 /**
- * The constituents every fit starts from. Foreman's 45 astronomical and 24
+ * The first of the lines every fit starts from (`LINES` in names.ts), which
+ * come before the rest of the engine's catalog. Foreman's 45 astronomical and 24
  * shallow-water constituents in order of frequency within the long-period
  * band and each species (Foreman 1977, Manual for Tidal Heights Analysis and
  * Prediction, Appendix 1), then the lines NOAA's 37 and TICON-4's 50 add, so
@@ -123,10 +124,8 @@ export const CANDIDATES: Candidate[] = [
  * The shallow-water compounds NOAA publishes for Anchorage (`coops/9455920`)
  * beyond its 37, on lines `CANDIDATES` doesn't have, largest at Anchorage
  * first. A large tide in shallow water puts energy on them: at Anchorage they
- * carry 123 mm RMS. No fit starts from them. The calibration fits each of its
- * gauges with them after `CANDIDATES` and reports what they change
- * (docs/results/fit-calibration.md), which is the evidence for whether fits
- * should.
+ * carry 123 mm RMS. A fit takes them after `CANDIDATES` and before the rest of
+ * the catalog (`LINES` in names.ts).
  *
  * Not every name NOAA uses at Anchorage is here under that name:
  *

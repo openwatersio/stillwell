@@ -10,12 +10,12 @@ The store's own fit code, `fitSamples`, on the hourly final levels of 121 gauges
 
 1. **The gain is the one measured beforehand.** The mean gain over the gauges is within one standard error of the figure the same lists gave by ordinary least squares on the same records, at each length. Those figures, with their standard errors over gauges:
 
-   | Record | Mean gain | SE |
-   | --- | --- | --- |
-   | 19 years | −5.92 | 1.08 |
-   | 5 years | −5.27 | 1.04 |
-   | 2 years | −4.53 | 0.93 |
-   | 1 year | −4.27 | 0.93 |
+   | Record   | Mean gain | SE   |
+   | -------- | --------- | ---- |
+   | 19 years | −5.92     | 1.08 |
+   | 5 years  | −5.27     | 1.04 |
+   | 2 years  | −4.53     | 0.93 |
+   | 1 year   | −4.27     | 0.93 |
 
 2. **Harm is no wider than measured beforehand.** The gauges the rule leaves worse than the 79 by half a millimeter or more are listed by name at each length. Beforehand they numbered none at 19 years, 4 at 5 years, 10 at 2 years and 16 at 1 year. The test fails at a length where they number more than half as many again (more than 1 at 19 years, 6 at 5, 15 at 2 and 24 at 1), or where any gauge is worse by 10 mm or more.
 

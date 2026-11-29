@@ -44,7 +44,7 @@ import {
   type FittedConstituent,
 } from "@slackwater/engine";
 import type { Erratum } from "../src/errata.ts";
-import { CANDIDATES, SHALLOW } from "../src/fit/candidates.ts";
+import { CANDIDATES } from "../src/fit/candidates.ts";
 import {
   candidateOf,
   difference,
@@ -248,14 +248,13 @@ async function calibrate(task: Task): Promise<Result> {
   });
   const seen = pinned.years.includes(fit.held_out);
 
-  // The standard window and NOAA's years again with the shallow-water compounds after the
-  // candidates, and the standard window's two fits scored on a second year.
+  // The standard window and NOAA's years again from the first three lists alone, at the same
+  // cut, and the standard window's two fits scored on a second year.
   const since = Date.parse(fit.since!);
-  const longer = [...CANDIDATES, ...SHALLOW];
-  const withTier = fitSamples(await read({ start: since, end: Date.parse(fit.until!) }), {
-    list: longer,
+  const alone = fitSamples(await read({ start: since, end: Date.parse(fit.until!) }), {
+    list: CANDIDATES,
   });
-  const windowWithTier = fitSamples(samples, { list: longer });
+  const windowAlone = fitSamples(samples, { list: CANDIDATES });
   const yearBefore = new Date(since).getUTCFullYear() - 1;
   const before = await read(yearSpan(yearBefore));
   const half = (yearSpan(yearBefore).end - yearSpan(yearBefore).start) / 3_600_000 / 2;
@@ -269,13 +268,13 @@ async function calibrate(task: Task): Promise<Result> {
       : null;
   const tier: Result["tier"] = {
     year_before: yearBefore,
-    without: { before: scoreBefore(standard.constituents) },
-    with: {
-      kept: withTier.constituents.length,
-      held: score(withTier.constituents, false),
-      before: scoreBefore(withTier.constituents),
-      window_kept: windowWithTier.constituents.length,
-      window: score(windowWithTier.constituents, seen),
+    rule: { before: scoreBefore(standard.constituents) },
+    alone: {
+      kept: alone.constituents.length,
+      held: score(alone.constituents, false),
+      before: scoreBefore(alone.constituents),
+      window_kept: windowAlone.constituents.length,
+      window: score(windowAlone.constituents, seen),
     },
   };
 

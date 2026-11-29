@@ -754,6 +754,30 @@ export const FILES = {
           "The RMS of the fit's residual over its window, in meters, under the fit's robust weights, which count surges and spikes for less.",
       },
       {
+        name: "fitted_rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "The RMS of the tidal-band residual over the fit's window, in meters: observed minus predicted on the hour, less its slow part by a Godin filter. It is `held_out_rms_m`'s measure on the years the fit read.",
+      },
+      {
+        name: "residual_lines",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description:
+          "How many lines stand in the spectrum of the window's tidal-band residual: bins from 0.5 cycles a day up whose power is at least ln(bins / 0.05) times the running median around them, the level any bin of white noise reaches in 5% of spectra. They are tide the constants don't hold: constituents the fit's list lacks, or ones whose size or timing changed over the window. Noise rises near the large constituents, so a few lines there aren't missing constituents.",
+      },
+      {
+        name: "residual_lines_rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "What the `residual_lines` amount to together, in meters: the root of half the sum of their amplitudes squared.",
+      },
+      {
         name: "years",
         type: "INTEGER",
         nullable: true,
@@ -792,6 +816,14 @@ export const FILES = {
         nullable: true,
         description:
           "The RMS of observed minus predicted levels over the held-out year in the tidal band, in meters: hourly, after a Godin filter (running means of 24, 24 and 25 hours) takes out the slower part.",
+      },
+      {
+        name: "held_out_ratio",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "`held_out_rms_m` over `fitted_rms_m`. A fit predicts a later year a little worse than the years it read; a ratio well above one is a tide that changed between them, as dredging or a moved gauge changes it.",
       },
       {
         name: "variance_explained",

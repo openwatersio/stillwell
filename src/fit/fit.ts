@@ -18,6 +18,7 @@ import {
   SEASONAL_SIGNIFICANCE,
   tooShort,
 } from "./window.ts";
+import { residualCheck } from "./residual-check.ts";
 import { NODE_CORRECTIONS, scoreHeldOut, tidalResiduals } from "./scores.ts";
 import {
   Busy,
@@ -76,6 +77,11 @@ export interface Fit {
   z0_m: number | null;
   /** RMS residual of the fit over its window, under the fit's robust weights. */
   rms_m: number | null;
+  /** Tidal-band RMS of observed minus predicted over the window, after a Godin filter: `held_out_rms_m`'s measure, on the years the fit read. */
+  fitted_rms_m: number | null;
+  /** Lines that stand over the continuum in the spectrum of the window's tidal-band residual, and what they amount to together (`residualCheck`). */
+  residual_lines: number | null;
+  residual_lines_rms_m: number | null;
   /** Calendar years of the window fitted on their own for the yearly scatter. */
   years: number | null;
   node_corrections: string | null;
@@ -86,6 +92,8 @@ export interface Fit {
   /** Tidal-band RMS of observed minus predicted over the held-out year, after a Godin filter. */
   held_out_rms_m: number | null;
   /** One minus the residual's variance over the observed levels', both after the Godin filter. */
+  /** `held_out_rms_m` over `fitted_rms_m`: well above one where the tide has changed since the fitted years. */
+  held_out_ratio: number | null;
   variance_explained: number | null;
   d1_rms_m: number | null;
   d2_rms_m: number | null;
@@ -157,12 +165,16 @@ const noFit = (id: string, context: FitContext, inputs: Inputs, reason: string):
   hours: null,
   z0_m: null,
   rms_m: null,
+  fitted_rms_m: null,
+  residual_lines: null,
+  residual_lines_rms_m: null,
   years: null,
   node_corrections: null,
   engine: context.engine,
   held_out: null,
   held_out_hours: null,
   held_out_rms_m: null,
+  held_out_ratio: null,
   variance_explained: null,
   d1_rms_m: null,
   d2_rms_m: null,
@@ -316,6 +328,7 @@ export async function fitStation(
       };
     });
 
+    const check = residualCheck(tidalResiduals(constants, samples));
     const span = year(heldOut);
     const references = context.references ?? [];
     const { fit: score, others } = scoreHeldOut(
@@ -334,12 +347,16 @@ export async function fitStation(
         hours: samples.length,
         z0_m: finite(fitted.z0),
         rms_m: finite(fitted.rms),
+        fitted_rms_m: finite(check.rms),
+        residual_lines: check.lines,
+        residual_lines_rms_m: finite(check.linesRms),
         years: yearly.years,
         node_corrections: NODE_CORRECTIONS,
         engine: context.engine,
         held_out: heldOut,
         held_out_hours: score.hours,
         held_out_rms_m: finite(score.rms),
+        held_out_ratio: finite(check.rms > 0 ? score.rms / check.rms : null),
         variance_explained: finite(varianceExplained(constants, heldSamples)),
         d1_rms_m: finite(score.bands.D1),
         d2_rms_m: finite(score.bands.D2),
