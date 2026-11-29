@@ -1,3 +1,4 @@
+import { clocksGoBack, repeatedHours } from "./clock.ts";
 import { firstOfMonth } from "../schedule.ts";
 import { getText } from "../../http.ts";
 import { inSpan } from "../../span.ts";
@@ -202,8 +203,13 @@ export async function levels(sourceId: string, start: Date, end: Date): Promise<
   const out = new Map<number, Observation>();
   // Fill values by time, so a reading both of two overlapping requests brought is one.
   const fill = new Map<number, { level: number; flag: Flag }>();
-  for (let cursor = end.getTime(); cursor > start.getTime();) {
-    const hours = Math.min(MAX_HOURS, Math.ceil((cursor - start.getTime()) / HOUR_MS));
+  // A window that starts inside the two hours the clocks' change leaves in doubt is read from their start,
+  // since one hour alone can't be judged (erratum `cco-repeated-hour`).
+  const change = clocksGoBack(start.getUTCFullYear());
+  const from =
+    start.getTime() > change && start.getTime() < change + 2 * HOUR_MS ? change : start.getTime();
+  for (let cursor = end.getTime(); cursor > from;) {
+    const hours = Math.min(MAX_HOURS, Math.ceil((cursor - from) / HOUR_MS));
     const features = await tides(
       new Date(cursor).toISOString().replace(/[-:T]|\.\d+Z/g, ""),
       `?sensor=${sourceId}&duration=${hours}`,
@@ -235,7 +241,7 @@ export async function levels(sourceId: string, start: Date, end: Date): Promise<
       out.set(time, { time, level, flag });
     }
     // Each request starts one reading inside the last, so a reading at the edge the API leaves out of a window isn't lost; the Map drops the repeat.
-    if (cursor - hours * HOUR_MS <= start.getTime()) break;
+    if (cursor - hours * HOUR_MS <= from) break;
     cursor -= hours * HOUR_MS - 600_000;
   }
   // `inSpan` counts the fill outside the span, such as 9999, in the run's tally of what a fetch left out,
@@ -256,7 +262,15 @@ export async function levels(sourceId: string, start: Date, end: Date): Promise<
       continue;
     kept.push(o);
   }
-  return kept.filter((o) => o.time >= start.getTime() && o.time < end.getTime());
+  // Judged on every reading the requests brought, before the window cuts any.
+  const doubtful = repeatedHours(kept);
+  return kept
+    .filter((o) => o.time >= start.getTime() && o.time < end.getTime())
+    .map((o) =>
+      doubtful.some(([a, b]) => o.time >= a && o.time < b)
+        ? { ...o, flag: Math.max(o.flag, Flag.suspect) as Flag, source_flag: o.flag }
+        : o,
+    );
 }
 
 /** A `YYYYMMDD#hhmmss` stamp, in UTC, as milliseconds; null where it isn't a real time. */
@@ -311,4 +325,10 @@ export const source: Source = {
   },
   stations,
   observations: (s: Station, start, end) => levels(s.source_id, start, end),
+  // The repeated hour of each autumn clock change (erratum `cco-repeated-hour`), so requalify flags it in stored values.
+  suspect: async (_station, record) => {
+    const spans: [number, number][] = [];
+    for await (const rows of record()) spans.push(...repeatedHours(rows));
+    return spans;
+  },
 };

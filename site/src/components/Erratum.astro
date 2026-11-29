@@ -18,7 +18,8 @@ const where = n
     : "stations not listed";
 const when =
   e.since || e.until
-    ? `, ${e.since?.slice(0, 10) ?? "…"} until ${e.until?.slice(0, 10) ?? "…"}`
+    ? `, ${e.since?.slice(0, 10) ?? "…"} until ${e.until?.slice(0, 10) ?? "…"}` +
+      (e.days ? `, on ${e.days.length} runs of days` : "")
     : "";
 ---
 

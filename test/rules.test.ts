@@ -76,6 +76,27 @@ const QC_SERIES: Record<string, () => Observation[]> = {
     rows[4000]!.level = 0;
     return rows.filter((_, i) => i <= 4000 || i > 4006);
   },
+  "40 days with a set-down between two spikes, lone and paired values, 10 min": () => {
+    const rows = series(40 * 144, 10 * MIN, tide(1.6));
+    // A set-down of 0.45 m for a day, and two spikes whose steps up are just under the
+    // jump rule's bar and steps down just over it.
+    for (let i = 0; i < rows.length; i++)
+      rows[i]!.level -= 0.45 * Math.exp(-(((i - 3000) / 180) ** 4));
+    for (const [i, up] of [
+      [2950, 0.48],
+      [3020, 0.54],
+    ] as const) {
+      // Each step on top of the tide's own.
+      const move = (k: number) => tide(1.6)(k / 6) - tide(1.6)((k - 1) / 6);
+      rows[i]!.level = rows[i - 1]!.level + move(i) + up;
+      rows[i + 1]!.level = rows[i]!.level + move(i + 1) - 0.57;
+    }
+    rows[1000]!.level += 1;
+    set(rows, 2000, 2002, (i) => rows[i]!.level + 1);
+    // Four hours 1 m up, with one value on the tide.
+    for (let i = 4000; i < 4024; i++) if (i !== 4012) rows[i]!.level += 1;
+    return rows;
+  },
   "lone 0 m before a 1 h gap, 15 min": () => {
     const rows = series(3 * 96, 15 * MIN, tide(3.4));
     rows[150]!.level = 0;
@@ -247,12 +268,13 @@ describe("RULES and JUDGE", () => {
     const names = RULES_HISTORY.map((v) => v.rules);
     assert.equal(new Set(names).size, names.length, "A version name is used twice");
     // Rows in the store carry these; a version is only ever added at the end, and its rule never changes.
-    assert.deepEqual(RULES_HISTORY.slice(0, 5), [
+    assert.deepEqual(RULES_HISTORY.slice(0, 6), [
       { rules: "tidal-1", rule: null },
       { rules: "held-1", rule: null },
       { rules: "jumps-1", rule: null },
       { rules: "span-1", rule: null },
       { rules: "outliers-1", rule: "outliers" },
+      { rules: "jumps-2", rule: "jumps" },
     ]);
   });
 

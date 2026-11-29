@@ -199,7 +199,7 @@ export default {
       error:
         "CO-OPS's verified 6-minute water levels and hourly heights carry the limit flag (L, an expected maximum or minimum height exceeded) on ordinary values at some stations, from an acquisition check against limits that are stale there. In March 2010 it is set on 4,142 of Annapolis's (8575512) 7,440 verified values and 2,210 of the Battery's (8518750), nearly all inside the month's own 1 to 99% range, and on none of Baltimore's (8574680), San Francisco's (9414290) or Key West's (8724580). On hourly heights it is set on every value at some stations, which left the store holding whole records as `suspect`: American Falls (9063010) 1960 to 1976, Black Rock Canal (9063017) 1970 to 1975, Barcelona (9063032) 1960 to 1969, Essexville (9075034) 1962 to 1969, Detour on Lake Huron (9075098) 1971 to 1976 and Bridgeport (8467150) in 1972.",
       response:
-        "On a verified 6-minute value or an hourly height L alone doesn't make it `suspect`; flat (F) and rate-of-change (R) still do, and L still does on preliminary values and on high and low waters. Years written before this rule keep these L values as `suspect` until a backfill with `--refetch` reads them again.",
+        "L doesn't make a verified 6-minute value or an hourly height `suspect`; it still does on preliminary values and on high and low waters. The year files that held `suspect` values from before the rule were read again with `--refetch`.",
       evidence:
         "Found November 2026 by crowd-depth's store reader, which saw Tolchester Beach (8573364) lose 212 days of 2012 to `suspect` at levels of −0.09 to +0.57 m MLLW, and confirmed by counting L in the verified values of March 2010, 2015 and 2020 at seven stations from CO-OPS's API with `datum=MLLW`: Tolchester Beach (8573364), Baltimore (8574680), Annapolis (8575512), Chesapeake Bay Bridge Tunnel (8638610), the Battery (8518750), San Francisco (9414290) and Key West (8724580). Where L is set, at Tolchester, Annapolis, the Battery and the Bridge Tunnel, nearly every flagged value sits inside the month's own 1 to 99% range, and the count changes from year to year (Annapolis 4,142 in March 2010, none in March 2020). The hourly heights were found the same month by the store's preferred-record check, which saw these records entirely `suspect`, and confirmed with one month a station from CO-OPS's API with `datum=STND`: at American Falls (June 1970), Black Rock Canal (June 1972), Barcelona (June 1965), Essexville (June 1965), Detour (June 1972) and Bridgeport (March 1972) L is set on every one of the 680 to 744 hourly values, and on none at Buffalo (9063020) or Harbor Beach (9075014) in the same months, or at the Battery, Annapolis, San Francisco or Key West in March 1982. The flagged values match unflagged ones: Detour's June 1972 median of 176.95 m against 176.93 m at Harbor Beach on the same lake, and Bridgeport's March 1972 range of 0.33 to 3.46 m (median 1.62 m) against −0.27 to 3.40 m (1.60 m) in March 1971 and 0.42 to 3.02 m (1.64 m) in March 1973, neither of which carries L. Where L marks only part of a month, it marks ordinary values too: at Bridgeport in 1978 it is set on 738 of March's 744 hourly values, which run from −0.19 to 3.18 m like April's unflagged −0.27 to 3.25 m, and on 114 of July's, with a median of 1.66 m against 1.72 m for the rest. None of the 478 high and low waters at the Battery, Annapolis, San Francisco and Key West in March 1982 carry L; CO-OPS publishes none for Bridgeport in 1972 to compare.",
       // L marks most of these months and is on no other flag, so only a few values stay suspect.
@@ -217,6 +217,76 @@ export default {
             );
         }
       },
+    },
+    {
+      id: "coops-wachapreague-2009-winter-offset",
+      stations: ["coops/8631044"],
+      since: "2009-01-17",
+      until: "2009-03-07",
+      handling: "flagged",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Wachapreague sit as much as 2 m above its verified hourly heights from 17 January to 6 March 2009.",
+      response:
+        "17 January to 6 March 2009 is flagged `suspect`, keeping CO-OPS's own flag as `source_flag`.",
+      evidence:
+        "Found November 2026 by pairing preliminary 6-minute values with CO-OPS's hourly heights at the same minute, from CO-OPS's API with `datum=STND`: the daily median difference runs from 0.1 to 1.4 m over the span, with single hours up to 2.0 m, and is 0 on every day from 1 to 16 January (9 January has 4 hours over 10 cm) and on 7 March. GESLA's record of the gauge (`gesla/wachapreague-8631044-usa-noaa`) holds values of its own over the span.",
+      check: (store, e) => flaggedSpan(store, e),
+    },
+    {
+      id: "coops-wachapreague-2009-april-offset",
+      stations: ["coops/8631044"],
+      since: "2009-04-16",
+      until: "2009-04-21",
+      handling: "flagged",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Wachapreague sit as much as 1.5 m above its verified hourly heights from 16 to 20 April 2009.",
+      response:
+        "16 to 20 April 2009 is flagged `suspect`, keeping CO-OPS's own flag as `source_flag`.",
+      evidence:
+        "Found November 2026 by pairing preliminary 6-minute values with CO-OPS's hourly heights at the same minute, from CO-OPS's API with `datum=STND`: the daily median difference is 0.67 to 1.1 m on the five days, and 0 on 15 April and every day from 21 to 30 April. GESLA's record of the gauge (`gesla/wachapreague-8631044-usa-noaa`) holds values of its own over the span.",
+      check: (store, e) => flaggedSpan(store, e),
+    },
+    {
+      id: "coops-cypremort-point-2007-offset",
+      stations: ["coops/8765251"],
+      since: "2007-01-18",
+      until: "2007-03-03",
+      handling: "flagged",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Cypremort Point sit 10 cm below its verified hourly heights from 18 January to 2 March 2007.",
+      response:
+        "18 January to 2 March 2007 is flagged `suspect`, keeping CO-OPS's own flag as `source_flag`.",
+      evidence:
+        "Found November 2026 by pairing preliminary 6-minute values with CO-OPS's hourly heights at the same minute, from CO-OPS's API with `datum=STND`: the difference is a constant -0.103 m on most hours of the span, February's median and 5th and 95th percentiles all -0.103 m, and the median of January and of March is 0. GESLA's record of the gauge (`gesla/cypremort_point-8765251-usa-noaa`) holds values of its own, 10 cm above these.",
+      check: (store, e) => flaggedSpan(store, e),
+    },
+    {
+      id: "coops-st-helens-2002-offset",
+      stations: ["coops/9439201"],
+      since: "2002-03-27",
+      until: "2002-04-01",
+      handling: "flagged",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at St. Helens sit about 1.35 m above its verified hourly heights from 27 to 31 March 2002.",
+      response:
+        "27 to 31 March 2002 is flagged `suspect`, keeping CO-OPS's own flag as `source_flag`.",
+      evidence:
+        "Found November 2026 by pairing preliminary 6-minute values with CO-OPS's hourly heights at the same minute, from CO-OPS's API with `datum=STND`: each day's median difference on the five days is 1.35 m, over 23 or 24 pairs a day, and 0 on every day of April, which is verified. CO-OPS's answer for 1 to 26 March holds rows with no value. GESLA's record of the gauge (`gesla/st_helens-9439201-usa-noaa`) holds values of its own, 1.35 m below these.",
+      check: (store, e) => flaggedSpan(store, e),
+    },
+    {
+      id: "coops-harvest-2004-offset",
+      stations: ["coops/9411406"],
+      since: "2004-09-01",
+      until: "2004-10-16",
+      handling: "flagged",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Oil Platform Harvest sit about 1.5 m above its verified hourly heights in September 2004, and climb a further 6 m by 15 October, where the record stops.",
+      response:
+        "1 September to 15 October 2004 is flagged `suspect`, keeping CO-OPS's own flag as `source_flag`.",
+      evidence:
+        "Found November 2026 by pairing preliminary 6-minute values with CO-OPS's hourly heights at the same minute, from CO-OPS's API with `datum=STND`: each day's median difference from 1 to 30 September is 1.27 to 1.90 m, over 20 to 24 pairs a day, and 0 on every day of August, which is verified. CO-OPS has no hourly heights for October, whose daily median levels rise from 16.3 to 22.9 m against August's 14.5 to 14.7 m. GESLA's and UHSLC's records of the gauge (`gesla/oil_platform_harvest-9411406-usa-noaa`, `uhslc/594a`) hold values of their own, 1.51 m below these on the 30 days they share.",
+      check: (store, e) => flaggedSpan(store, e),
     },
     {
       id: "coops-preliminary-offset-before-1997",

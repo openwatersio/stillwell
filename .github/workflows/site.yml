@@ -18,6 +18,8 @@ on:
       - ".github/workflows/site.yml"
       # Source pages render each adapter's README.
       - "src/sources/*/README.md"
+      # The retry of a rewritten file, which the build and the Worker import.
+      - "src/store/rewrite.ts"
   push:
     branches: [main]
     paths:
@@ -26,6 +28,8 @@ on:
       - ".github/workflows/site.yml"
       # Source pages render each adapter's README.
       - "src/sources/*/README.md"
+      # The retry of a rewritten file, which the build and the Worker import.
+      - "src/store/rewrite.ts"
   workflow_run:
     workflows: [Reports]
     types: [completed]

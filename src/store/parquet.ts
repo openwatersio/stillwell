@@ -17,6 +17,7 @@ import type { EventIndex } from "../types.ts";
 import type { OffsetRow } from "../datums.ts";
 import { FILES, IN_LIST_EXTRA, columnTypes, type Column, type ParquetFile } from "./files.ts";
 import { USER_AGENT } from "../http.ts";
+import { rereading } from "./rewrite.ts";
 // Refuses the store and cache variables under their old names.
 import "../cache.ts";
 
@@ -120,7 +121,7 @@ async function connect(): Promise<DuckDBConnection> {
     }
     return created;
   })();
-  const db = await (await instance).connect();
+  const db = rereading(await (await instance).connect());
   await db.run("SET TimeZone = 'UTC'");
   return db;
 }

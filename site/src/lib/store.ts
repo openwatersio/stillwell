@@ -3,7 +3,7 @@ import { DuckDBInstance } from "@duckdb/node-api";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { url, USER_AGENT } from "./paths";
-import { retryRewrite } from "./retry";
+import { retryRewrite } from "../../../src/store/rewrite.ts";
 
 const connection = await (
   await DuckDBInstance.create(":memory:", { custom_user_agent: USER_AGENT })
