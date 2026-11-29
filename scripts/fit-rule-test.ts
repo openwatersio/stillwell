@@ -11,6 +11,7 @@
  *   STILLWELL_STORE=<copy> node scripts/fit-rule-test.ts --cache dir --extract   read each gauge's levels
  *   node scripts/fit-rule-test.ts --cache dir --list                             print the gauges
  *   node scripts/fit-rule-test.ts --cache dir --gauge id                         fit one gauge
+ *   node scripts/fit-rule-test.ts --cache dir --gauge id --agency                score NOAA's constants again, from the stored fit
  *   node scripts/fit-rule-test.ts --cache dir --report                           write docs/results/fit-rule-test.{json,md}
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -86,6 +87,7 @@ const { values } = parseArgs({
     extract: { type: "boolean", default: false },
     list: { type: "boolean", default: false },
     report: { type: "boolean", default: false },
+    agency: { type: "boolean", default: false },
   },
 });
 if (!values.cache) throw new Error("--cache is needed");
@@ -172,9 +174,13 @@ if (values.gauge) {
       .filter((s) => s.hours > 0 && Number.isFinite(s.rms));
     return (1000 * scores.reduce((sum, s) => sum + s.rms, 0)) / scores.length;
   };
-  const windows: Window[] = [];
-  let kept: string[] = [];
-  for (const length of LENGTHS) {
+  // `--agency` takes the fits from the gauge's stored result and scores the agency's constants again.
+  const stored = values.agency
+    ? (JSON.parse(await readFile(resultPath(meta.id), "utf8")) as Result)
+    : null;
+  const windows: Window[] = stored?.windows ?? [];
+  let kept: string[] = stored?.kept ?? [];
+  for (const length of stored ? [] : LENGTHS) {
     const samples = samplesOf(scored - length, scored);
     if (samples.length < SHARE * (yearHour(scored) - yearHour(scored - length))) continue;
     const arm = (choices: Parameters<typeof fitSamples>[1]): Arm & { names: string[] } => {

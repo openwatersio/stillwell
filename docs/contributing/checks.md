@@ -94,6 +94,16 @@ NOAA's constants come from the CO-OPS metadata API at each run, through the adap
 
 One station takes about seven minutes on one core, on a worker thread with the heap and DuckDB limits the store's own fits have ([`src/fit/workers.ts`](../../src/fit/workers.ts)). `--concurrency` sets how many are fitted at once, four by default. Every run fits every station, so the report's stations share one engine, method and final year, and a run in which any station fails writes nothing. `--report` rewrites the Markdown from the JSON without fitting. A test fails while the JSON names another method, set of nodal corrections, candidate list, list of shallow-water compounds, spelling or pinned station than the code has, until the calibration is run again. It doesn't compare the engine's version, which the report names: after a release of the engine the report is of the earlier one until someone runs it again.
 
+### The candidate rule
+
+```bash
+STILLWELL_STORE=<copy> npm run evaluate:fit-rule -- --cache <dir> --extract
+npm run evaluate:fit-rule -- --cache <dir> --list | xargs -P 4 -n 1 npm run --silent evaluate:fit-rule -- --cache <dir> --gauge
+npm run evaluate:fit-rule -- --cache <dir> --report
+```
+
+Runs [the test of the fit's candidate rule](../fit-rule-test.md): the store's own `fitSamples` on 121 gauges' records of 19, 5, 2 and 1 years, by the rule and from the first three lists at a ratio of 2, each scored on the five years after, into [its results](../results/fit-rule-test.md) and their JSON. Run it again before a change to the lines a fit starts from, the naming rules or the cut is merged, and commit both files. The first command reads each gauge's hourly final levels from a local copy of the store into the cache directory, checking the copy as the calibration does. The second fits one gauge a process, four at a time, and keeps each gauge's result in the cache: a gauge takes 5 to 25 minutes on one core. The third writes the report from what the cache holds, and says whether every criterion passed. NOAA's constants for its gauges come from the CO-OPS metadata API.
+
 ### Kartverket
 
 ```bash

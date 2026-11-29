@@ -4,7 +4,7 @@ The fit starts from every constituent of the engine's catalog that a record sepa
 
 ## What is run
 
-The store's own fit code, `fitSamples`, on the hourly final levels of 121 gauges: 54 of NOAA's, Kartverket's, Rijkswaterstaat's and the German Bight's, and 67 of the University of Hawaii Sea Level Center's, REFMAR's and SMHI's. At each gauge the 19 years before its last five years of final values are fitted, and the last 5, 2 and 1 years of those 19 alone. Each record is fitted twice: by the rule, and from the 79 candidates at a ratio of 2. Every fit is scored on the five years after, which no fit reads: the RMS of the tidal-band residual, in millimeters. A gauge's gain is the rule's error less the 79's.
+The store's own fit code, `fitSamples`, on the hourly final levels of 121 gauges: 52 of NOAA's, Kartverket's, Rijkswaterstaat's and the German Bight's, and 69 of the University of Hawaii Sea Level Center's, REFMAR's and SMHI's. At each gauge the 19 years before its last five years of final values are fitted, and the last 5, 2 and 1 years of those 19 alone. Each record is fitted twice: by the rule, and from the 79 candidates at a ratio of 2. Every fit is scored on the five years after, which no fit reads: the RMS of the tidal-band residual, in millimeters. A gauge's gain is the rule's error less the 79's.
 
 ## Criteria
 
