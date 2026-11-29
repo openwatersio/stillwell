@@ -162,3 +162,48 @@ NOAA's 120 names for Anchorage fitted by plain least squares in the lab, scored 
 - **Convention accounts for 2.8 mm of NOAA's 179.3,** the record's length and years for another 5.0. The list accounts for the rest: NOAA's 120 names fitted over the same 19 years as the catalog's lines leave 171.5 mm against 131.1.
 - **Constants that differ.** Of NOAA's 112 constants of 5 mm or more, 21 are more than 5° or 5% from the fit over NOAA's own years. The largest are 4MSL12, half a cycle from the catalog's 6MSN12 at that speed (16 mm apart); M1, 28° (15 mm); Sa, Mm, Ssa and Mf, which NOAA takes from 20 years; and SIGMA1 and RP1, where NOAA's convention differs from the catalog's.
 - **The diurnal band.** NOAA's published diurnal error of 63.2 mm becomes 51.0 with the same names fitted here over 19 years, the same as the 79's 51.5.
+
+## H. Short records
+
+At the 121 gauges, the last 1, 2 and 5 years of the 19-year window fitted alone and scored on the same five years after. Two ways of choosing lines: from the short window itself, with every catalog line under the naming rules and a ratio of 2, and from the lines the 19 years keep, fitting those the short window separates. Tables: [results/station-short.md](results/station-short.md). Differences are from the 79 chosen from the same short window, with the standard error over gauges.
+
+| Window                 | Catalog, from the window | SE   | Worse by 0.5 | The 19 years' set | SE   | Worse by 0.5 | The set less the window's own | SE   |
+| ---------------------- | ------------------------ | ---- | ------------ | ----------------- | ---- | ------------ | ----------------------------- | ---- |
+| 1 year, 0.9 of a cycle | −5.72                    | 1.21 | 18           | −5.61             | 1.09 | 8            | +0.11                         | 0.23 |
+| 1 year, a whole cycle  | −3.97                    | 0.92 | 20           | −3.75             | 0.80 | 9            | +0.23                         | 0.19 |
+| 2 years                | −4.46                    | 0.93 | 14           | −4.26             | 0.83 | 3            | +0.20                         | 0.19 |
+| 5 years                | −5.26                    | 1.03 | 5            | −5.39             | 1.05 | 4            | −0.13                         | 0.03 |
+
+- **Choosing from the short window does as well as knowing the long record's set.** At 1 and 2 years the two differ by 0.1 to 0.2 mm, within a standard error. At 5 years the long record's set is better by 0.13 mm.
+- **The long record's set harms fewer gauges at 1 and 2 years** (8 and 3 against 18 and 14). So what a short window gets wrong is which small lines it keeps at a ratio of 2, at gauges with little to gain. The [comparison](fit-comparison.md#the-rule-applied) has higher cuts doing the same job: at two years 7 of 69 added gauges are worse at a ratio of 12 and 10 at a ratio of 2.
+- **A short record costs more than a short list.** Against the 19-year fit of the catalog, the same list fitted over 5 years is 1.3 mm worse on the years after, over 2 years 3.4 mm, and over 1 year 4.4 to 6.1 mm. The 79 are 6.5 to 10.1 mm worse.
+- **One outlier.** Balboa over one year at 0.9 of a cycle is 26.2 mm worse than the 79, where a whole cycle is 2.9 mm worse.
+
+## The Loire
+
+Nantes, Le Pellerin and Cordemais are where the peak search does worse than the one-pass fit, by 4.7, 4.0 and 1.5 mm.
+
+- **The loss is semidiurnal:** 4.0, 4.3 and 1.7 mm of it. The other species differ by under a millimeter.
+- **The two fits differ there in two things.** The one-pass fit holds 57 to 77 more lines, which stood under the bar in the residual. And it names the line at L2's frequency 2MN2 and fits 2MK2 beside 2N2, where the peak search starts from the 79's names and adds NKM2 or 2MK2 only if a peak calls for it. The [naming rules](fit-rules.md) are worth 1 to 5 mm at gauges like these. These runs don't separate the two, and the same pattern shows at a smaller size on the North Sea (Husum, IJmuiden and Vlissingen, 0.8 to 0.9 mm).
+- **No measure here flags them beforehand.** Their standard fit has 230 to 368 lines over the bar and the same error inside and outside the fitted years (ratio 1.00 to 1.01), which is what Philadelphia and Astoria show, where the two fits agree. The ratio does pick out Hamburg (1.26) and Bayonne (1.20), gauges whose tide changed between the fitted years and the years after.
+
+## The candidate rules
+
+What the results leave to choose between, with the gauges each harms. A gauge is harmed where its error on the years after is half a millimeter or more above the 79's. The lists are from the latest windows of the 121 gauges, at a ratio of 2.
+
+- **Every catalog line the record separates, under the naming rules, in one pass.**
+  - 19 years: −5.98 mm (SE 1.08). Harms Bayonne (+0.6).
+  - 5 years: −5.26 (1.03). Harms Bayonne (+2.9), Puerto Montt (+0.8), Wellington (+0.6), Townsville (+0.5) and Callao (+0.5).
+  - 2 years: −4.46 (0.93). Harms Bayonne (+3.1), Prince Rupert (+2.0), Zanzibar (+1.5), Port Louis (+1.5), Unalaska (+1.2), Townsville (+1.2), Balboa (+1.1), Wellington (+0.9), Callao (+0.9), Valparaiso (+0.7), Spring Bay (+0.7), Pointe des Galets (+0.7), La Coruña (+0.6) and Kwajalein (+0.5).
+- **The cut, by length of record.** The cut doesn't move the mean. It moves how many lines are carried and how many small-tide gauges are harmed under five years, so a higher cut for shorter records is the candidate: the comparison has 12 as the tied arm of the fewest lines from two years up.
+- **0.9 of a cycle of separation under two years.**
+  - 1 year with the catalog: −5.72 mm (SE 1.21) against −3.97 at a whole cycle. Harms 18 gauges: Balboa (+26.2), Zanzibar (+2.7), Townsville (+2.4), Port Louis (+2.0), Valparaiso (+1.6), Wellington (+1.5), Kwajalein (+1.4 and +1.1 in its two records), Unalaska (+1.3), Callao (+1.3), Spring Bay (+1.1), Papeete (+1.0), La Coruña (+1.0), Cocos (+1.0), Pointe des Galets (+0.8), Rarotonga (+0.7), Sydney (+0.6) and Honolulu (+0.5).
+  - 1 year with the 79 alone: −1.62 (0.46), better at 46 gauges and worse at one.
+  - Half a year is measured in the comparison only: −12.8 and −21.0 mm on its two sets of gauges.
+- **Not candidates:** lines beyond the catalog, the peak search in place of the one-pass fit, the yearly-phase filter, and a list chosen per gauge from the residual.
+
+## Follow-ups
+
+- **Nodal sidelines.** Whether a constituent's sidelines should be fitted as a pair, scaled by an empirical factor as Rijkswaterstaat's hatyan does, or fitted with a trend in the constituent, at about ten large-tide gauges, with the search's two-bin blind spot fixed first. This is a question about nodal corrections, not about the list.
+- **Aliasing.** Hourly records can't tell a harmonic above 12 cycles a day from its fold. The 6-minute records would show which of Anchorage's lines above 90°/h are folds.
+- **A synthetic tide** with a known set of lines would measure how many lines the bar adds that aren't there.
