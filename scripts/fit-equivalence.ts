@@ -13,25 +13,29 @@
  *    residual, is within 0.01 mm of the reference's.
  * Every other difference (each candidate's verdict, its SNR and intervals,
  * z0, the RMS, the yearly scatter) is reported with its largest size. A gauge
- * or length either run lacks, or a value that isn't a finite number where the
- * other run has one, fails the check, which exits nonzero.
+ * of the rule test's report or a length either run lacks, a fit at another
+ * cut, or a value anywhere that isn't a finite number where the other run has
+ * one, fails the check, which exits nonzero.
  *
  * Usage:
  *   node scripts/fit-equivalence.ts --cache dir --out dir --label name [--engine pkg] --run [--jobs n]
  *   node scripts/fit-equivalence.ts --cache dir --out dir --label name --gauge id
  *   node scripts/fit-equivalence.ts --cache dir --out dir --compare reference candidate
  *
- * `--cache` is the rule test's cache, whose `fit-rule-test/` results name the
- * gauges, the years after each record and the lengths fitted. `--run` fits
+ * The rule test's report (docs/results/fit-rule-test.json) names the gauges,
+ * the years after each record and the lengths fitted; `--cache` is the rule
+ * test's cache, which holds their hourly series and record years. `--run` fits
  * every gauge, one process each, into `<out>/<label>/`, with the engine
  * package in the directory `--engine` (its `dist/index.js`), or the installed
  * one without it, and keeps a gauge's result where that build fitted it at
- * the rule test's cut. `--compare` writes docs/results/fit-equivalence.md,
- * and refuses two runs that share a build.
+ * the rule test's cut with the same `src/fit/`. `--compare` writes
+ * docs/results/fit-equivalence.md, fails where the report's scored years
+ * aren't the five after the cache's cut, and refuses two runs that share a
+ * build or a run that holds more than one build or `src/fit/`.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -74,6 +78,8 @@ interface Result {
   cut?: number;
   /** What `fitSamples` let each fit keep of its rows, `ROW_CACHE_BYTES`. */
   rowCacheBytes?: number;
+  /** A digest of `src/fit/` when the gauge was fitted. */
+  code?: string;
   /** Peak resident memory of the process, MB. */
   peakMB: number;
   windows: Window[];
@@ -125,29 +131,43 @@ async function put(path: string, body: string): Promise<void> {
   await rename(`${path}.${process.pid}.tmp`, path);
 }
 
-/** The rule test's results: each gauge, the years after its records and the lengths fitted. */
-function ruleResults(cache: string) {
-  const dir = `${cache}/fit-rule-test`;
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
-    .map(
-      (f) =>
-        JSON.parse(readFileSync(`${dir}/${f}`, "utf8")) as {
-          id: string;
-          scored: number[];
-          windows: { years: number }[];
-        },
-    );
+/** A digest of the fit's code, so a change to it fits a gauge again. */
+const codeDigest = () => {
+  const dir = fileURLToPath(new URL("../src/fit/", import.meta.url));
+  const hash = createHash("sha256");
+  for (const f of readdirSync(dir)
+    .filter((f) => f.endsWith(".ts"))
+    .sort())
+    hash.update(f).update(readFileSync(`${dir}${f}`));
+  return hash.digest("hex").slice(0, 12);
+};
+
+interface RuleResult {
+  id: string;
+  scored: number[];
+  windows: { years: number }[];
 }
+/**
+ * Each gauge of the rule test's committed report, the years after its records
+ * and the lengths fitted, so a partial or changing cache can't shrink the check.
+ */
+const ruleResults = (): RuleResult[] =>
+  JSON.parse(
+    readFileSync(new URL("../docs/results/fit-rule-test.json", import.meta.url), "utf8"),
+  ) as RuleResult[];
 
 if (values.gauge) {
+  // Read before the fit's code loads, so a change made while it runs isn't recorded as what fitted.
+  // Two builds can carry one version, so the build's digest names it too.
+  const build = buildOf(fileURLToPath(import.meta.resolve("@slackwater/engine")));
+  const code = codeDigest();
   // Imported here, so `--run` and `--compare` load no engine: `--run`'s processes each load the one it names.
   const { engineVersion } = await import("../src/fit/fit.ts");
   const { rmsOf, tidalResiduals } = await import("../src/fit/scores.ts");
   const { fitSamples, ROW_CACHE_BYTES } = await import("../src/fit/window.ts");
   if (!values.cache || !values.out || !values.label)
     throw new Error("--cache, --out and --label are needed");
-  const rule = ruleResults(values.cache).find((r) => r.id === values.gauge);
+  const rule = ruleResults().find((r) => r.id === values.gauge);
   if (!rule) throw new Error(`the rule test fitted no ${values.gauge}`);
   const bytes = readFileSync(`${values.cache}/series/${seriesFile(rule.id)}.f32`);
   const series = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
@@ -196,14 +216,13 @@ if (values.gauge) {
   }
   const dir = `${values.out}/${values.label}`;
   await mkdir(dir, { recursive: true });
-  // Two builds can carry one version, so the build's digest names it too.
-  const build = buildOf(fileURLToPath(import.meta.resolve("@slackwater/engine")));
   const result: Result = {
     id: rule.id,
     engine: `${engineVersion()} (build ${build})`,
     build,
     cut: first,
     rowCacheBytes: ROW_CACHE_BYTES,
+    code,
     peakMB: Math.round(process.resourceUsage().maxRSS / 1024),
     windows,
   };
@@ -217,22 +236,25 @@ if (values.run) {
   const jobs = Number(values.jobs ?? Math.max(1, availableParallelism() >> 1));
   if (!Number.isInteger(jobs) || jobs < 1) throw new Error("--jobs is a whole number from 1");
   const build = buildOf(entryPoint());
-  // A gauge's result is kept only where this build fitted it at the rule test's cut.
+  const code = codeDigest();
+  // A gauge's result is kept only where this build fitted it at the rule test's cut, with this code.
   const current = (id: string) => {
     const path = `${values.out}/${values.label}/${resultFile(id)}`;
     if (!existsSync(path)) return false;
     const r = JSON.parse(readFileSync(path, "utf8")) as Result;
-    return r.build === build && r.cut === cutOf(values.cache!, id);
+    return r.build === build && r.cut === cutOf(values.cache!, id) && r.code === code;
   };
   const script = fileURLToPath(import.meta.url);
   const hook = fileURLToPath(new URL("./engine-hook.ts", import.meta.url));
-  const queue = ruleResults(values.cache)
+  const queue = ruleResults()
     .map((r) => r.id)
     .filter((id) => !current(id))
     .sort();
   let failed = 0;
   const worker = async () => {
     for (let id = queue.shift(); id; id = queue.shift()) {
+      // So a fit that fails leaves no earlier result for --compare to read.
+      rmSync(`${values.out}/${values.label}/${resultFile(id)}`, { force: true });
       const args = [
         ...(values.engine ? ["--import", hook] : []),
         script,
@@ -268,20 +290,34 @@ for (const label of positionals)
   if (!/^[\w.-]+$/.test(label) || label === "." || label === "..")
     throw new Error("labels are plain names");
 const [reference, candidate] = positionals as [string, string];
-const read = (label: string) =>
-  new Map(
-    readdirSync(`${values.out}/${label}`)
-      .filter((f) => f.endsWith(".json"))
-      .map((f) => {
-        const r = JSON.parse(readFileSync(`${values.out}/${label}/${f}`, "utf8")) as Result;
-        return [r.id, r] as const;
-      }),
-  );
+const read = (label: string) => {
+  const results = new Map<string, Result>();
+  for (const f of readdirSync(`${values.out}/${label}`).filter((f) => f.endsWith(".json"))) {
+    const r = JSON.parse(readFileSync(`${values.out}/${label}/${f}`, "utf8")) as Result;
+    if (results.has(r.id)) throw new Error(`${label} holds two results for ${r.id}`);
+    results.set(r.id, r);
+  }
+  return results;
+};
 const [before, after] = [read(reference), read(candidate)];
 // The rule test's gauges and lengths, which both runs must have fitted.
-const expected = ruleResults(values.cache);
+const expected = ruleResults();
 const buildsOf = (results: Map<string, Result>) =>
   new Set([...results.values()].map((r) => r.build ?? /\(build (\w+)\)/.exec(r.engine)?.[1]));
+for (const [label, results] of [
+  [reference, before],
+  [candidate, after],
+] as const)
+  if (buildsOf(results).size > 1)
+    throw new Error(`${label} holds fits by builds ${[...buildsOf(results)].join(", ")}`);
+// A run stopped partway after a change to the fit's code holds results of two versions of it.
+for (const [label, results] of [
+  [reference, before],
+  [candidate, after],
+] as const) {
+  const codes = new Set([...results.values()].map((r) => r.code));
+  if (codes.size > 1) throw new Error(`${label} holds fits by more than one src/fit/`);
+}
 const shared = [...buildsOf(before)].filter((b) => buildsOf(after).has(b));
 if (shared.length)
   throw new Error(`both runs hold fits by build ${shared.join(", ")}: compare two builds`);
@@ -347,10 +383,13 @@ for (const rule of expected) {
     continue;
   }
   const cut = cutOf(values.cache, id);
-  if (a.cut !== undefined && a.cut !== cut)
-    missing.push(`${id} (${reference} cut at ${a.cut}, not ${cut})`);
-  if (b.cut !== undefined && b.cut !== cut)
-    missing.push(`${id} (${candidate} cut at ${b.cut}, not ${cut})`);
+  if (a.cut !== cut)
+    missing.push(`${id} (${reference} cut at ${a.cut ?? "an unrecorded year"}, not ${cut})`);
+  if (b.cut !== cut)
+    missing.push(`${id} (${candidate} cut at ${b.cut ?? "an unrecorded year"}, not ${cut})`);
+  // The report's scored years are the five after the record, though some lack the hours to score.
+  if (rule.scored.some((year) => year < cut || year >= cut + 5))
+    missing.push(`${id} (scored on ${rule.scored.join(", ")}, not the five years from ${cut})`);
   for (const { years } of rule.windows) {
     const [wa, wb] = [
       a.windows.find((w) => w.years === years),
@@ -422,9 +461,16 @@ for (const id of [...before.keys(), ...after.keys()])
   if (!ids.has(id)) missing.push(`${id} (not a gauge of the rule test)`);
 
 const lengths = [...new Set(rows.map((r) => r.years))].sort((a, b) => b - a);
+/** Columns only reported, which fail where a value is lost or isn't finite. */
+const REPORTED = ["snr", "intervalMm", "phaseIntervalDeg", "z0Mm", "rmsMm", "yearly"] as const;
+const lost = (r: Row) => REPORTED.filter((k) => r[k] === Infinity);
 const failures = rows.filter(
   (r) =>
-    !r.sameKept || r.amplitudeMm > AMPLITUDE_MM || r.phaseDeg > PHASE_DEG || r.scoreMm > SCORE_MM,
+    !r.sameKept ||
+    r.amplitudeMm > AMPLITUDE_MM ||
+    r.phaseDeg > PHASE_DEG ||
+    r.scoreMm > SCORE_MM ||
+    lost(r).length > 0,
 );
 const passed = !failures.length && !missing.length;
 const peak = (results: Map<string, Result>) =>
@@ -497,7 +543,7 @@ const out = [
     ? [
         ...failures.map(
           (r) =>
-            `- \`${r.id}\` at ${r.years} years: ${r.sameKept ? "" : "other constituents kept; "}amplitude ${f(r.amplitudeMm)} mm, phase ${f(r.phaseDeg)}°, score ${f(r.scoreMm)} mm`,
+            `- \`${r.id}\` at ${r.years} years: ${r.sameKept ? "" : "other constituents kept; "}amplitude ${f(r.amplitudeMm)} mm, phase ${f(r.phaseDeg)}°, score ${f(r.scoreMm)} mm${lost(r).length ? `; no finite ${lost(r).join(", ")} on one side` : ""}`,
         ),
         ...missing.map((m) => `- ${m}`),
       ].join("\n")

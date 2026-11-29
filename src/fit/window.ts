@@ -39,9 +39,9 @@ export const SEASONAL_SIGNIFICANCE = 2;
 export const MIN_SNR = 12;
 /**
  * The most each fit keeps of its design rows between passes, in bytes: all of
- * a short record's, and most of a 19-year record's under the rule, which
- * makes such a fit two to three times as fast as keeping none. The rows are
- * held outside the heap, so a worker's memory counts them on their own
+ * a short record's, and most of a 19-year record's under the rule, so the
+ * engine doesn't build them again on each pass. The rows are held outside the
+ * heap, so a worker's memory counts them on their own
  * (`workers.ts`); docs/contributing/ingest.md has the measured times and peak.
  */
 export const ROW_CACHE_BYTES = 512 * 2 ** 20;
