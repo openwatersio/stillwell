@@ -126,7 +126,7 @@ Written before any of these results were read. Each criterion is reported as pas
 
 ## Across stations: A, B and D
 
-The search run at 121 gauges: the 56 of the comparison and 65 added from UHSLC, REFMAR and SMHI, on each gauge's latest 19-year window with five years after it, and at 110 of them on a window five years earlier with ten years after it. Free lines are kept three cycles from every catalog line. Tables: [results/station-test.md](results/station-test.md). Differences are means over gauges with the standard error over gauges, in millimeters on the years after.
+The search run at 121 gauges, those of the lab's 127 with the years for it (the comparison's 56 and 71 added from UHSLC, REFMAR and SMHI), on each gauge's latest 19-year window with five years after it, and at 110 of them on a window five years earlier with ten years after it. Free lines are kept three cycles from every catalog line. Tables: [results/station-test.md](results/station-test.md). Differences are means over gauges with the standard error over gauges, in millimeters on the years after.
 
 | Arm                            | Lines (median) | Less the standard fit | SE   | Gauges better by 0.5 | worse by 0.5 |
 | ------------------------------ | -------------- | --------------------- | ---- | -------------------- | ------------ |
@@ -135,7 +135,7 @@ The search run at 121 gauges: the 56 of the comparison and 65 added from UHSLC, 
 | Peak by peak with free lines   | 173            | −6.03                 | 1.17 | 77                   | 8            |
 
 - **A.** Naming peaks from the catalog gives the one-pass fit's accuracy to 0.14 mm (SE 0.06, the peak search the worse) with about half the lines. Free lines add 0.20 mm (SE 0.18) over the catalog names: better at 25 gauges by half a millimeter or more, worse at 15. The gain is in the third-diurnal species and up (−0.68 mm) and the loss in the semidiurnal (+0.24).
-- **B. Passed, for every arm.** The gain over the standard fit 6 to 10 years after the window is 105% to 106% of the gain at 1 to 5 years: 5.5 mm against 5.2 for the one-pass fit, 5.8 against 5.5 with free lines. At Anchorage, fitted 1997 to 2015, the one-pass fit gains 73 mm in years 1 to 5 and 74 in years 6 to 10.
+- **B. Passed, for every arm.** The gain over the standard fit 6 to 10 years after the window is 105% to 106% of the gain at 1 to 5 years: 5.5 mm against 5.2 for the one-pass fit, 5.8 against 5.5 with free lines. At Anchorage, fitted 1997 to 2015, the one-pass fit gains 75 mm in years 1 to 5 and 74 in years 6 to 10.
 - **C, from the same runs.** Catalog names: 96% of the added amplitude squared is in lines both windows select, and 101 of 105 gauges reach 80%. The four that don't add 2 to 15 lines each (Papeete, Toyama, Charlotte Amalie, St. John's). Free lines: 76%, and 72 of 107 gauges reach 80%. Passed for catalog names over all gauges together and failed at four of them; failed for free lines.
 - **D. Failed with free lines, on each count.**
   - Small tide: Honolulu gets 4 catalog lines and 19 free ones and is 1.25 mm worse on the years after; Kwajalein gets 4 and 12 with no change. With catalog names alone both pass: 4 lines, no change.
