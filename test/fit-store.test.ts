@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { createTidePredictor } from "@slackwater/engine";
+import { createTidePredictor, fitVersion } from "@slackwater/engine";
 import type { Erratum } from "../src/errata.ts";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import type { Fit, FittedCandidate } from "../src/fit/fit.ts";
@@ -22,7 +22,9 @@ import { Flag, type Source, type SourceMetadata, type StoredStation } from "../s
 import { readYearStats, writeObservations } from "../src/store/parquet.ts";
 import { seriesPath } from "../src/store/paths.ts";
 import { writeYears, type YearRow } from "../src/store/years.ts";
-import { fitInWorker, workerCount } from "../src/fit/workers.ts";
+import { totalmem } from "node:os";
+import { DUCKDB_MB, fitInWorker, HEAP_MB, WORKER_MB, workerCount } from "../src/fit/workers.ts";
+import { FIT_OPTIONS, ROW_CACHE_BYTES } from "../src/fit/window.ts";
 import { Busy } from "../src/fit/series.ts";
 
 const NOW = new Date("2026-11-25T00:00:00Z");
@@ -77,33 +79,52 @@ const fit = (fields: Partial<Fit> = {}): Fit =>
 const rows = (version: string) => [{ version }, { version }];
 
 describe("a fit is due", () => {
-  it("when the station has none, or another engine version fitted it", () => {
-    assert.equal(due(undefined, "d", ENGINE), true);
-    assert.equal(due(fit({ engine: "other@1" }), "d", ENGINE, rows("v")), true);
+  it("when the station has none", () => {
+    assert.equal(due(undefined, "d"), true);
+  });
+
+  it("when the engine's fit version changes, and not when only the release that fitted it differs", () => {
+    const a = station("a");
+    const context = {
+      metadata: FINALIZES,
+      years: yearsOf([row(2023, "a"), row(2024, "b")]),
+      errata: [] as Erratum[],
+      finalYear: 2024,
+    };
+    // Fitted under this release, whose package and fit version the row and digest record.
+    const fitted = fit({
+      engine: "@slackwater/engine@1.0.0",
+      inputs: JSON.stringify({ ...emptyInputs(), digest: inputsDigest(a, context) }),
+    });
+    // The next release, with another package version and the same fit version.
+    assert.equal(due(fitted, inputsDigest(a, context), rows("v")), false);
+    // A release that raises the fit version.
+    const raised = inputsDigest(a, { ...context, engineFit: fitVersion + 1 });
+    assert.equal(due(fitted, raised, rows("v")), true);
   });
 
   it("not while what it depends on is as it was", () => {
-    assert.equal(due(fit(), "d", ENGINE, rows("v")), false);
+    assert.equal(due(fit(), "d", rows("v")), false);
   });
 
   it("when what it depends on has changed", () => {
-    assert.equal(due(fit(), "d2", ENGINE, rows("v")), true);
+    assert.equal(due(fit(), "d2", rows("v")), true);
   });
 
   it("when its candidate rows are missing or another fit's, as a run stopped between the files leaves them", () => {
-    assert.equal(due(fit(), "d", ENGINE, []), true);
-    assert.equal(due(fit(), "d", ENGINE, rows("older")), true);
-    assert.equal(due(fit({ reason: "too short", version: null }), "d", ENGINE, rows("v")), true);
+    assert.equal(due(fit(), "d", []), true);
+    assert.equal(due(fit(), "d", rows("older")), true);
+    assert.equal(due(fit({ reason: "too short", version: null }), "d", rows("v")), true);
   });
 
   it("when the inputs it recorded can't be read", () => {
-    assert.equal(due(fit({ inputs: "not json" }), "d", ENGINE, rows("v")), true);
+    assert.equal(due(fit({ inputs: "not json" }), "d", rows("v")), true);
   });
 
   it("not for a station without constants until something changes", () => {
     const none = fit({ reason: "too short", version: null });
-    assert.equal(due(none, "d", ENGINE, []), false);
-    assert.equal(due(none, "d2", ENGINE, []), true);
+    assert.equal(due(none, "d", []), false);
+    assert.equal(due(none, "d2", []), true);
   });
 });
 
@@ -387,6 +408,13 @@ describe("a worker thread", () => {
     assert.equal(workerCount(1), 1);
     assert.equal(workerCount(0), 1);
     assert.ok(workerCount(10_000) < 10_000);
+  });
+
+  it("gives each worker memory for its heap, the rows a fit keeps outside it, and DuckDB", () => {
+    assert.equal(WORKER_MB, HEAP_MB + ROW_CACHE_BYTES / 2 ** 20 + DUCKDB_MB);
+    assert.ok(workerCount(10_000) <= Math.max(1, Math.floor(totalmem() / 2 ** 20 / WORKER_MB)));
+    // The fits keep that many rows: the robust fit, each year's fits and selection.
+    assert.equal(FIT_OPTIONS.rowCacheBytes, ROW_CACHE_BYTES);
   });
 });
 

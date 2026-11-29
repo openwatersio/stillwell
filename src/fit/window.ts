@@ -37,8 +37,20 @@ export const SEASONAL_SIGNIFICANCE = 2;
  * years (docs/fits.md).
  */
 export const MIN_SNR = 12;
+/**
+ * The most each fit keeps of its design rows between passes, in bytes: all of
+ * a short record's, and most of a 19-year record's under the rule, which
+ * makes such a fit two to three times as fast as keeping none. The rows are
+ * held outside the heap, so a worker's memory counts them on their own
+ * (`workers.ts`); docs/contributing/ingest.md has the measured times and peak.
+ */
+export const ROW_CACHE_BYTES = 512 * 2 ** 20;
 /** What the fit of the kept constituents, and each year's fit, is run with. */
-export const FIT_OPTIONS: FitOptions = { robust: true, nodeCorrections: NODE_CORRECTIONS };
+export const FIT_OPTIONS: FitOptions = {
+  robust: true,
+  nodeCorrections: NODE_CORRECTIONS,
+  rowCacheBytes: ROW_CACHE_BYTES,
+};
 
 /** What selection decided for one candidate of a fit. */
 export interface Verdict {
@@ -149,6 +161,7 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
       ),
       nodeCorrections: NODE_CORRECTIONS,
       minSnr,
+      rowCacheBytes: ROW_CACHE_BYTES,
     });
 
   // The inferred lines come from the standard candidates' own M2 and N2, and their levels leave

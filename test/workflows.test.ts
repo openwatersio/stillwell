@@ -111,12 +111,12 @@ describe("an Ingest fit's budget", () => {
   };
 
   it("gives a fit without one 120 minutes, or what the timeout leaves", () => {
-    assert.match(outputs("fit pegelonline"), /^budget=90$/m);
+    assert.match(outputs("fit pegelonline"), /^budget=120$/m);
     assert.match(outputs("fit pegelonline --concurrency 4", "360"), /^budget=120$/m);
-    assert.match(outputs("fit smhi 2130", "160"), /^budget=70$/m);
-    assert.match(outputs("fit smhi", "91"), /^budget=1$/m);
+    assert.match(outputs("fit smhi 2130", "100"), /^budget=70$/m);
+    assert.match(outputs("fit smhi", "31"), /^budget=1$/m);
     // After the terminator it is a station's name.
-    assert.match(outputs("fit smhi -- --budget"), /^budget=90$/m);
+    assert.match(outputs("fit smhi -- --budget"), /^budget=120$/m);
   });
 
   it("leaves a fit's own budget, a fit of every station, and every other command, alone", () => {
@@ -131,7 +131,7 @@ describe("an Ingest fit's budget", () => {
   });
 
   it("refuses a fit it can't budget", () => {
-    for (const timeout of ["90", "30", "20", "361", "1100", "180.0", "2e2", " 180", "0180", ""]) {
+    for (const timeout of ["30", "20", "361", "1100", "180.0", "2e2", " 180", "0180", ""]) {
       const run = runGroup("fit smhi 2130", timeout);
       assert.equal(run.status, 1, timeout);
       assert.match(run.stdout, /::error::A fit without --budget/);
