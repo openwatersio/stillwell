@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { retryRewrite } from "../site/src/lib/retry.ts";
+import { retryRewrite } from "../src/store/rewrite.ts";
 
 const counted = (fail: number, message: string) => {
   let calls = 0;
@@ -22,7 +22,7 @@ test("retryRewrite reads again after a rewrite mid-read", async () => {
 });
 
 test("retryRewrite reads again after hyparquet's pinned read is refused", async () => {
-  // As hyparquet reports a range request whose If-Match no longer matches, in the Worker's reads (site/src/lib/live.ts).
+  // As hyparquet reports a range request whose If-Match no longer matches, in the site Worker's reads (site/src/lib/live.ts).
   for (const message of [
     "fetch with range failed 412",
     "fetch head failed 412",
@@ -46,6 +46,7 @@ test("retryRewrite throws other errors at once", async () => {
     'Binder Error: Referenced column "ETag" not found in FROM clause!',
     "Conversion Error: Could not convert string '416' to INT32",
     "fetch with range failed 404",
+    'IO Error: No files found that match the pattern "obs/x/failed 412/2025.parquet"',
   ]) {
     const r = counted(9, message);
     await assert.rejects(retryRewrite(r.read, 4, 0));

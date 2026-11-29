@@ -21,7 +21,7 @@ A station page renders when it's asked for, in the Worker, from [`src/lib/live.t
 
 ## Deploys
 
-The Site workflow builds the site on pull requests and pushes that touch `site/`, or a source's README, which its source page shows. It runs `npm run check` on the build: the routes check, then three station pages rendered in the Worker's runtime with `astro preview`, since the build renders none. Its `deploy` job then deploys the built site, the only job that sees a Cloudflare token:
+The Site workflow builds the site on pull requests and pushes that touch `site/`, a source's README, which its source page shows, or [`src/store/rewrite.ts`](../src/store/rewrite.ts), which the build and the Worker import. It runs `npm run check` on the build: the routes check, then three station pages rendered in the Worker's runtime with `astro preview`, since the build renders none. Its `deploy` job then deploys the built site, the only job that sees a Cloudflare token:
 
 - A push to `main` deploys with `wrangler deploy`, as does the run that follows each Reports run, so a change to the store's files reaches the built pages within a day. A daily schedule is that run's backup.
 - A pull request from a branch in this repository uploads a version with `wrangler versions upload`, with a URL on workers.dev kept across its pushes by the alias `pr-<number>`, and links it as the pull request's deployment, on each push by a maintainer. A preview reads the live store, and only the site's own pages are on its URL.
