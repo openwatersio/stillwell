@@ -46,6 +46,7 @@ test("retryRewrite throws other errors at once", async () => {
     'Binder Error: Referenced column "ETag" not found in FROM clause!',
     "Conversion Error: Could not convert string '416' to INT32",
     "fetch with range failed 404",
+    'IO Error: No files found that match the pattern "obs/x/failed 412/2025.parquet"',
   ]) {
     const r = counted(9, message);
     await assert.rejects(retryRewrite(r.read, 4, 0));
