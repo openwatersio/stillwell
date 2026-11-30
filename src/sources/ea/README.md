@@ -2,15 +2,23 @@
 
 Tidal levels every 15 minutes at the Environment Agency's tide gauges, from its [real-time flood-monitoring API](https://environment.data.gov.uk/flood-monitoring/doc/reference). The gauges are the UK National Tide Gauge Network around Great Britain, Northern Ireland, the Isle of Man and Jersey, which the EA owns, and the EA's own gauges on the English coast.
 
+## Data included
+
 - **Stations:** each gauge is `ea/<notation>`, with the EA's station notation (`ea/E72239` is Newlyn). The EA lists each National Tide Gauge Network gauge twice, as `E7xx39` in meters above ordnance datum (mAOD) and `E7xx24` in meters above chart datum, and Newport a third time in millimeters. The readings are the same, a constant apart. The store lists a gauge's mAOD series, or its chart datum series where it has no mAOD one. Avonmouth Portbury, Bournemouth, Hinkley Point and Immingham also have a chart datum series that holds their earlier record, kept in the gauge's group. A station is active while the EA gives its series a latest reading or it has a reading in the last 28 days. Mumbles and Stornoway have never reported and have no values.
 - **Levels:** the 15-minute mean series (`Mean-15_min`). A value that is two readings joined by `|` is left out. The EA doesn't say where in its 15 minutes a mean is stamped, and the pair check can't tell at this spacing, so a fit's phases may be off by up to the half interval, 3.6° of M2.
+
+## Processing and revisions
+
 - **Times:** UTC. Newlyn's levels fit best at zero lag against UHSLC's and BODC's records of the gauge, and Lowestoft's, Dover's and Aberdeen's against BODC's.
 - **Datum:** `AOD`, ordnance datum: Newlyn in Great Britain, and the local ordnance datum in Northern Ireland, the Isle of Man and Jersey. `CD`, Admiralty Chart Datum, for a series in meters above chart datum. The EA labels those series only "m". Where a gauge has both, the chart datum series is the mAOD one plus chart datum's depth below ordnance datum (2.25 m at Aberdeen, about 5.8 m at Newport). The EA gives no offset between the two, so `datums` is empty.
 - **Flags:** the API sends no quality code. The API marks no reading checked or revised, so every value is `preliminary`.
 - **When values count as final:** the EA marks no value final and states no revision window. A harmonic fit reads a year a month after it ends (`settles_after_months` 1), with whatever the store then holds of it. The figure is decided here, neither measured nor stated by the EA, and doesn't mean the EA won't revise the year: nothing reads a stored year again, so a longer wait would bring no correction in, and a fit is run again when a backfill changes a year it read.
 - **Freshness:** each station's last 12 hours are read every hour. The readings API keeps about 30 days and the EA's daily archive files about a year, so a gap longer than 12 hours stays until it's backfilled from one of them.
-- **Gaps:** a day the archive never published has no values unless the poller read it. The store never removes a value it holds, so a span the EA got wrong is flagged by an erratum.
 - **Independent checks:** the [pair check](../../../docs/contributing/checks.md#pair-check) on 41 pairs of an EA gauge (39 stations) and another originator's record of it, over the latest year both hold: 39 CMEMS records from the National Oceanography Centre and the regional coastal monitoring programmes, whose RMS is 1.0 cm at the median, and one each from CCO and BODC. Another 22 pairs, BODC's and the NOC's records of the same gauges, hold the EA's values to the millimeter, so they check nothing. The clocks agree at all 41 (best lag 0 or none better). EA gauges are in AOD or chart datum, and no other originator's record names either, so the datums are unchecked. The check found the EA's Immingham mAOD series stepping 1.46 m for a day and a half (erratum `ea-immingham-aod-offset`).
+
+## Known limitations
+
+- **Gaps:** a day the archive never published has no values unless the poller read it. The store never removes a value it holds, so a span the EA got wrong is flagged by an erratum.
 
 ## Running ingest
 

@@ -172,7 +172,7 @@ FROM r WHERE flag <= 2
 GROUP BY year ORDER BY year`}
 />
 
-For more years, list each epoch's files from `stations/years/<source>.parquet`, which has an `epoch` column. [Reading many files](/docs/getting-started/#read-its-levels) shows how. Rows from an epoch whose `to_current` is null drop out of this query. Read them from their own files in their own datum.
+For more years, list each epoch's files from `stations/years/<source>.parquet`, which has an `epoch` column. [Reading many files](/docs/getting-started/#read-water-levels) shows how. Rows from an epoch whose `to_current` is null drop out of this query. Read them from their own files in their own datum.
 
 ## Which offsets to use
 

@@ -14,6 +14,7 @@ describe("publishing jobs", () => {
   for (const [file, job] of [
     ["monthly.yml", "publish"],
     ["compact-daily.yml", "publish"],
+    ["publish.yml", "publish"],
   ] as const)
     it(`${file} ${job} checks out main as it is when the job starts`, () => {
       const workflow = parse(readFileSync(`.github/workflows/${file}`, "utf8"));
@@ -25,6 +26,51 @@ describe("publishing jobs", () => {
         ["main"],
       );
     });
+});
+
+describe("Publish", () => {
+  const workflow = () => parse(readFileSync(".github/workflows/publish.yml", "utf8"));
+
+  it("publishes when a merge changes the definitions", () => {
+    assert.deepEqual(workflow().on, {
+      push: {
+        branches: ["main"],
+        paths: ["src/store/files.ts", ".github/workflows/publish.yml"],
+      },
+    });
+    const { publish } = workflow().jobs;
+    assert.equal(publish.concurrency.group, "store");
+    assert.equal(publish.environment, "lake");
+    assert.ok(
+      publish.steps.some((s: { run?: string }) => s.run === "node scripts/ingest.ts publish"),
+    );
+  });
+
+  // `workflow_run` names a workflow, so a rename would stop the deploy without an error.
+  it("is followed by a site deploy", () => {
+    const site = parse(readFileSync(".github/workflows/site.yml", "utf8"));
+    assert.ok(site.on.workflow_run.workflows.includes(workflow().name));
+  });
+
+  // The path filter sees only the files it names, so a definition read from another file
+  // could change without a publish.
+  it("watches the only file the definitions come from", () => {
+    const source = readFileSync("src/store/files.ts", "utf8");
+    // Prettier starts each import and re-export at a line's start, and ends a long one with `} from`.
+    assert.doesNotMatch(source, /^(import\b|(export|\}).*\bfrom ["'])|\bimport\(|\brequire\(/m);
+  });
+});
+
+describe("Migrations", () => {
+  it("checks out main as it is when the job starts for a publish step only", () => {
+    const workflow = parse(readFileSync(".github/workflows/migrations.yml", "utf8"));
+    const steps: Step[] = workflow.jobs.step.steps;
+    const checkouts = steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
+    assert.deepEqual(
+      checkouts.map((s) => s.with?.ref),
+      ["${{ needs.plan.outputs.args == 'publish' && 'main' || github.sha }}"],
+    );
+  });
 });
 
 describe("Ingest", () => {

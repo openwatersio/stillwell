@@ -34,6 +34,12 @@ test("retryRewrite reads again after hyparquet's pinned read is refused", async 
   }
 });
 
+test("retryRewrite reads again after the levels API's pinned read is refused", async () => {
+  const r = counted(1, "obs/coops/9447130/2/2026.parquet changed while it was read");
+  assert.equal(await retryRewrite(r.read, 4, 0), "rows");
+  assert.equal(r.calls(), 2);
+});
+
 test("retryRewrite gives up after its tries", async () => {
   const r = counted(9, 'ETag on reading file "x" changed after it was opened');
   await assert.rejects(retryRewrite(r.read, 4, 0), /ETag/);
@@ -47,6 +53,8 @@ test("retryRewrite throws other errors at once", async () => {
     "Conversion Error: Could not convert string '416' to INT32",
     "fetch with range failed 404",
     'IO Error: No files found that match the pattern "obs/x/failed 412/2025.parquet"',
+    "obs/coops/9447130/2025.parquet is gone",
+    'IO Error: No files found that match the pattern "x.parquet changed while it was read"',
   ]) {
     const r = counted(9, message);
     await assert.rejects(retryRewrite(r.read, 4, 0));
