@@ -21,7 +21,7 @@ The store's own fit code, `fitSamples`, on the hourly final levels of 121 gauges
 
 3. **Against agencies' constants.** Where the store's reference records hold an agency's published constants for a gauge of Rijkswaterstaat or REFMAR, the 19-year fit by the rule is scored beside them on the same five years. The test fails if the rule's error is above the agency's by half a millimeter or more at any such gauge, and the constituents the agency has that the fit doesn't are then listed. Where no such record exists, that is stated.
 
-The fits of the store start only if all three pass. A criterion with no gauge to score neither passes nor fails: the results say it wasn't run, and the rule is then untested against those agencies' constants.
+The fits of the store start with criteria 1 and 2 passed and criterion 3 not run. The store's reference records hold no constants of Rijkswaterstaat or SHOM, so criterion 3 has no gauge to score, and the rule is untested against those agencies' constants. The comparison is run once the store holds them.
 
 ## A further check
 
