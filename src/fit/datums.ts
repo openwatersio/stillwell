@@ -13,7 +13,7 @@ import { fitDatumsPath } from "../store/paths.ts";
 import type { Fit } from "./fit.ts";
 import { packageVersion } from "./references.ts";
 import { NODE_CORRECTIONS } from "./scores.ts";
-import { CANDIDATES } from "./candidates.ts";
+import { LINES } from "./names.ts";
 import { emptyInputs, readSeries, type Inputs, type ReadContext } from "./series.ts";
 
 /**
@@ -138,7 +138,7 @@ export function readCurrentEpochs(station: StoredStation, fit: Pick<Fit, "inputs
 }
 
 /** Each candidate's speed, in degrees an hour, by name. */
-const SPEED = new Map(CANDIDATES.map((c) => [c.name, c.speed]));
+const SPEED = new Map(LINES.map((c) => [c.name, c.speed]));
 /** Slower than any daily tide: ALP1, the slowest candidate in the diurnal band, is 12.38° an hour. */
 const DAILY_SPEED = 10;
 

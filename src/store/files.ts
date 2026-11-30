@@ -754,6 +754,30 @@ export const FILES = {
           "The RMS of the fit's residual over its window, in meters, under the fit's robust weights, which count surges and spikes for less.",
       },
       {
+        name: "fitted_rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "The RMS of the tidal-band residual over the fit's window, in meters: observed minus predicted on the hour, less its slow part by a Godin filter. It is `held_out_rms_m`'s measure on the years the fit read.",
+      },
+      {
+        name: "residual_lines",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description:
+          "How many lines stand in the spectrum of the window's tidal-band residual: bins from 0.5 cycles a day up whose power is at least ln(bins / 0.05) times the continuum around them, which is the running median over ln 2; any bin of white noise reaches that level in 5% of spectra. Null, as `residual_lines_rms_m` is, where the window is too short for a spectrum or holds under half the hours from its first to its last. They are tide the constants don't hold: constituents the fit's list lacks, or ones whose size or timing changed over the window. Noise rises near the large constituents, so a few lines there aren't missing constituents.",
+      },
+      {
+        name: "residual_lines_rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "What the `residual_lines` amount to together, in meters: the root of half the sum of their amplitudes squared.",
+      },
+      {
         name: "years",
         type: "INTEGER",
         nullable: true,
@@ -792,6 +816,14 @@ export const FILES = {
         nullable: true,
         description:
           "The RMS of observed minus predicted levels over the held-out year in the tidal band, in meters: hourly, after a Godin filter (running means of 24, 24 and 25 hours) takes out the slower part.",
+      },
+      {
+        name: "held_out_ratio",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "`held_out_rms_m` over `fitted_rms_m`. A fit predicts a later year a little worse than the years it read; a ratio well above one can be a tide that changed between them, as dredging or a moved gauge changes it, or weather or a fault in the held-out year.",
       },
       {
         name: "variance_explained",
@@ -1108,7 +1140,8 @@ export const FILES = {
       {
         name: "name",
         type: "VARCHAR",
-        description: "The constituent's name, as IHO's list spells it.",
+        description:
+          "The constituent's name, as the fitting engine's catalog spells it: IHO's spelling where IHO's list has the line. Two names can share Doodson numbers and differ in their nodal correction.",
       },
       {
         name: "rank",
@@ -1134,17 +1167,25 @@ export const FILES = {
           "Whether the constituent is one of the fit's constants. A prediction uses the kept rows.",
       },
       {
+        name: "inferred",
+        type: "BOOLEAN",
+        optional: true,
+        description:
+          "Whether the constants are what the fit's M2 and N2 imply and not fitted to the levels: L2 and 2N2 of a record under 4.4 years, which can't separate them from the compounds 2MN2 and 2MK2. An inferred row has no intervals and no signal-to-noise ratio.",
+      },
+      {
         name: "reason",
         type: "VARCHAR",
         nullable: true,
         description:
-          "Why a candidate isn't kept: `rayleigh`, the record can't separate it from `conflict`; `snr`, its signal-to-noise ratio is under 2 in a fit without robust weights, which is how candidates are tested; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from the other candidates it holds; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
+          "Why a candidate isn't kept: `rayleigh`, the record can't separate it from `conflict`; `snr`, its signal-to-noise ratio is under 12 in a fit without robust weights, which is how candidates are tested; `named`, its line is fitted under the name in `conflict`, whose nodal correction is the line's; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from the other candidates it holds; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
       },
       {
         name: "conflict",
         type: "VARCHAR",
         nullable: true,
-        description: "The constituent a `rayleigh` candidate couldn't be separated from.",
+        description:
+          "The constituent a `rayleigh` candidate couldn't be separated from, or the name a `named` candidate's line is fitted under.",
       },
       {
         name: "amplitude_m",

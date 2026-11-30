@@ -37,10 +37,14 @@ const FIT_NUMBERS = [
   "hours",
   "z0_m",
   "rms_m",
+  "fitted_rms_m",
+  "residual_lines",
+  "residual_lines_rms_m",
   "years",
   "held_out",
   "held_out_hours",
   "held_out_rms_m",
+  "held_out_ratio",
   "variance_explained",
   "d1_rms_m",
   "d2_rms_m",
@@ -93,6 +97,8 @@ export async function readConstituents(store: string, source: string): Promise<F
     doodson: (r.doodson as { items: unknown[] }).items.map(Number),
     speed: Number(r.speed),
     kept: Boolean(r.kept),
+    // A file written before the column has no inferred constants.
+    inferred: Boolean(r.inferred),
     reason: text(r.reason),
     conflict: text(r.conflict),
     amplitude_m: number(r.amplitude_m),
@@ -286,8 +292,14 @@ export interface FitReport {
   current: number;
 }
 
-/** How many stations are fitted between writes, so a run that stops loses at most these. */
+/** How many stations are scored between writes, so a run that stops loses at most these. */
 const BATCH = 25;
+/**
+ * How many stations are fitted between writes. A fit is minutes of
+ * computation, so a run that is stopped loses at most two rounds of four
+ * workers.
+ */
+const FIT_BATCH = 8;
 
 /**
  * Fit `source`'s stations that are due, or every one with `all`, and write
@@ -488,12 +500,12 @@ export async function fitSource(
   const fit = options.fit ?? fitInWorker;
   const workers = workerCount(options.concurrency ?? 1);
   let saved = false;
-  for (let i = 0; i < todo.length; i += BATCH) {
+  for (let i = 0; i < todo.length; i += FIT_BATCH) {
     if (clock() > until) {
       report.left += todo.length - i;
       break;
     }
-    const batch = todo.slice(i, i + BATCH);
+    const batch = todo.slice(i, i + FIT_BATCH);
     const late = await poolUntil(
       batch,
       workers,

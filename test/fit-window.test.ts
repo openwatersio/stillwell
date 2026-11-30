@@ -122,7 +122,7 @@ describe("fitSamples", () => {
       yearOfValues(year).map(({ time, level }) => ({ time, level })),
     );
     const list = CANDIDATES.filter((c) => ["M2", "K1", "Sa", "M4"].includes(c.name));
-    const window = fitSamples(samples, list);
+    const window = fitSamples(samples, { list });
     assert.deepEqual(
       window.verdicts.map((v) => v.name),
       list.map((c) => c.name),

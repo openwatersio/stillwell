@@ -306,6 +306,7 @@ describe("datumsSource", () => {
     doodson: [2, 0, 0, 0, 0, 0],
     speed: 28.98,
     kept,
+    inferred: false,
     reason: kept ? null : "snr",
     conflict: null,
     amplitude_m: 1,

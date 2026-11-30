@@ -49,27 +49,23 @@ describe("render", () => {
     assert.doesNotMatch(section(misses, "### Defects"), /None shown/);
   });
 
-  it("lists the candidate list as a defect only at stations where it predicts worse", () => {
+  it("lists the fit's lines as a defect only at stations where they predict worse", () => {
     const report = read();
-    assert.match(
-      section(render(report), "### Defects"),
-      /the candidate list and its selection predict worse than NOAA's constituents at/,
-    );
     for (const result of report.results) result.scores.window.rms = result.scores.steps.robust.rms;
     const defects = section(render(report), "### Defects");
-    assert.doesNotMatch(
-      defects,
-      /the candidate list and its selection predict worse than NOAA's constituents at/,
-    );
+    assert.doesNotMatch(defects, /predict worse than NOAA's constituents at/);
+    assert.match(defects, /predict no worse than NOAA's constituents at any station/);
+    for (const result of report.results)
+      result.scores.window.rms = result.scores.steps.robust.rms! + 0.002;
     assert.match(
-      defects,
-      /the candidate list and its selection predict no worse than NOAA's constituents at any station/,
+      section(render(report), "### Defects"),
+      /predict worse than NOAA's constituents at \w/,
     );
   });
 
   it("names a line held under another name only where a fit holds one", () => {
     const report = read();
-    assert.match(render(report), /\*\*M1 is held as NO1\.\*\*/);
+    assert.match(render(report), /\*\*L2 is held as 2MN2\.\*\*/);
     for (const result of report.results) {
       result.renamed = null;
       for (const row of result.rows) if (!("reason" in row.window)) row.window.as = null;
@@ -113,6 +109,15 @@ describe("render", () => {
 
   it("says a step accounts for a constituent's differences only where it is the largest for most", () => {
     const report = read();
+    // Every other step moves no L2, so the step to one fit of all years is the largest for each.
+    for (const result of report.results)
+      for (const row of result.rows)
+        if (row.name === "L2" && row.steps.yearly && !("reason" in row.window)) {
+          const { amplitude, phase } = row.window;
+          row.steps.exact = { ...row.steps.yearly };
+          row.steps.joint = { ...row.steps.yearly, amplitude, phase };
+          row.steps.robust = { ...row.steps.joint };
+        }
     assert.match(render(report), /is the largest step for \d+ of L2's \d+ outside\. L2 shares/);
     // The step to one fit of all years moves no L2.
     for (const result of report.results)

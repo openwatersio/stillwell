@@ -105,12 +105,16 @@ const FIT: Fit = {
   hours: 160000,
   z0_m: 5.02,
   rms_m: 0.1,
+  fitted_rms_m: 0.04,
+  residual_lines: 3,
+  residual_lines_rms_m: 0.004,
   years: 19,
   node_corrections: "iho",
   engine: "@slackwater/engine@1.0.0",
   held_out: 2024,
   held_out_hours: 8700,
   held_out_rms_m: 0.05,
+  held_out_ratio: 1.25,
   variance_explained: 0.9,
   d1_rms_m: 0.01,
   d2_rms_m: 0.02,
@@ -135,6 +139,7 @@ const CANDIDATE: FittedCandidate = {
   doodson: [2, 0, 0, 0, 0, 0, 0],
   speed: 28.9841042,
   kept: true,
+  inferred: false,
   reason: null,
   conflict: null,
   amplitude_m: 1.02,
@@ -419,6 +424,20 @@ describe("published file definitions", () => {
     assert.deepEqual([...(await readFits(store, "test")).values()], [FIT]);
     assert.deepEqual(await readConstituents(store, "test"), [CANDIDATE]);
     assert.deepEqual(await readReferences(store, "test"), [REFERENCE]);
+  });
+
+  it("writes more candidate rows than it sends DuckDB at a time", async () => {
+    // A source's rows are written in parts of 50,000, since joined they can pass a string's length.
+    const rows = Array.from({ length: 100_001 }, (_, i) => ({
+      ...CANDIDATE,
+      id: `test/${String(Math.floor(i / 400)).padStart(4, "0")}`,
+      rank: (i % 400) + 1,
+    }));
+    await writeFits(store, "test", [FIT], rows, []);
+    const back = await readConstituents(store, "test");
+    assert.equal(back.length, rows.length);
+    assert.deepEqual(back.at(-1), rows.at(-1));
+    assert.deepEqual(back[50_000], rows[50_000]);
   });
 
   it("reads a fit's datums back as written", async () => {
