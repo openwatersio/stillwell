@@ -195,7 +195,7 @@ hyparquet returns times as `Date`.
 
 ## Read several years
 
-Build the list of files from the station's years list, as [Reading many files](/docs/getting-started/#read-its-levels) explains:
+Build the list of files from the station's years list, as [Reading many files](/docs/getting-started/#read-water-levels) explains:
 
 <Tabs syncKey="js-library">
 <TabItem label="DuckDB-WASM">
@@ -310,4 +310,4 @@ const inLat = levels.map((r) => ({
 ## Things to know
 
 - Format `Date` values with `toISOString()` or a `timeZone: "UTC"` option to keep them in UTC.
-- [Getting started](/docs/getting-started/#read-its-levels) lists what holds for every file, such as UTC times and levels in meters, and [Observations](/docs/reference/observations/) describes every column.
+- [Getting started](/docs/getting-started/#read-water-levels) lists what holds for every file, such as UTC times and levels in meters, and [Observations](/docs/reference/observations/) describes every column.

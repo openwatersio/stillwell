@@ -22,13 +22,29 @@ if (!s) {
   const page = await env.ASSETS.fetch(new URL("/404", Astro.url));
   return new Response(page.body, { status: 404, headers: page.headers });
 }
-const [known, yearRows, allErrata, byId, fitResult] = await Promise.all([
+const [known, yearRows, allErrata, byId, fitResult, sources] = await Promise.all([
   stationIds(),
   years(s.source, s.id),
   json("errata.json"),
   stationsById(s.same_as),
   harmonicFit(s),
+  json("sources.json"),
 ]);
+const provider = sources.find((d: any) => d.id === s.source);
+const observed = s.products.includes("levels");
+const lastObservation = s.last ? new Date(s.last) : undefined;
+const assessedAt = new Date();
+const ageHours = lastObservation
+  ? Math.max(0, Math.floor((+assessedAt - +lastObservation) / 3_600_000))
+  : undefined;
+const observationAge =
+  ageHours === undefined
+    ? undefined
+    : ageHours === 0
+      ? "less than an hour ago"
+      : ageHours < 24
+        ? `${ageHours} ${ageHours === 1 ? "hour" : "hours"} ago`
+        : `${Math.floor(ageHours / 24)} ${Math.floor(ageHours / 24) === 1 ? "day" : "days"} ago`;
 // The store lists each station's errata, with source-wide ones expanded to every station of the source.
 const errata = allErrata.filter((e: any) => s.errata.includes(e.id));
 const linked = s.same_as.map((id: string) => byId.get(id)).filter(Boolean);
@@ -42,6 +58,10 @@ const predictor = [s, ...linked].find(
     (d.commercial_use || !s.commercial_use),
 );
 const day = (d?: Date) => d?.toISOString().slice(0, 10) ?? "–";
+const number = (value: number | null | undefined) =>
+  value == null ? "Unknown" : Number(value).toLocaleString("en-US");
+const calendarHours = (year: number) =>
+  (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 3_600_000;
 const latest = yearRows.at(-1);
 const example = latest
   ? `SET TimeZone = 'UTC';
@@ -59,9 +79,10 @@ ORDER BY time DESC LIMIT 10`
     pagefind: false,
   }}
   headings={[
-    ["levels", "Levels"],
+    ["data-status", "Data status"],
+    ["water-levels", "Water levels"],
     ["harmonics", "Harmonic fit"],
-    ["years", "Years in the store"],
+    ["coverage", "Coverage"],
     ["datums", "Datums"],
     ["linked", "Linked stations"],
     ["errata", "Errata"],
@@ -72,7 +93,6 @@ ORDER BY time DESC LIMIT 10`
   <p>
     <code>{s.id}</code> · <a href={`/sources/${s.source}/`}>{s.source}</a> ·{" "}
     {s.kind ?? "kind unknown"} · {s.country_code} · {s.status}
-    {s.live && ", polled hourly"}
     {s.source_url && (
       <>
         {" "}
@@ -121,7 +141,57 @@ ORDER BY time DESC LIMIT 10`
     </tr>
   </table>
 
-  <h2 id="levels">Levels</h2>
+  <h2 id="data-status">Data status</h2>
+  <table>
+    <tr>
+      <th>Latest observation in the station catalog</th>
+      <td>
+        {lastObservation ? (
+          <>
+            <time datetime={lastObservation.toISOString()}>
+              {lastObservation
+                .toISOString()
+                .replace("T", " ")
+                .replace(/\.\d{3}Z$/, " UTC")}
+            </time>
+            {` (${observationAge})`}
+          </>
+        ) : observed ? (
+          "No observation timestamp recorded."
+        ) : (
+          "This station does not list observed levels."
+        )}
+      </td>
+    </tr>
+    <tr>
+      <th>Refresh schedule</th>
+      <td>
+        {s.live
+          ? "Checked hourly. This is the polling frequency, not a guarantee of new observations."
+          : "Not polled hourly. See the source notes for its refresh schedule and publication delays."}
+      </td>
+    </tr>
+    <tr>
+      <th>Source review</th>
+      <td>
+        {!observed
+          ? "Not applicable to this station's predictions."
+          : provider?.finalizes === true
+            ? "The source finalizes preliminary observations later. Review status varies by observation; see the source notes for how Stillwell retrieves revisions."
+            : provider?.finalizes === false
+              ? "The source does not finalize preliminary observations. It may still revise values; see the source notes for how Stillwell retrieves revisions."
+              : "Source finalization status is unavailable."}
+      </td>
+    </tr>
+  </table>
+  <p>
+    The catalog is rebuilt nightly and can lag recent observations shown in the chart. Observation
+    age is calculated when this page renders, which may be cached for an hour. An active station can
+    have delayed data.
+    <a href={`/sources/${s.source}/#about`}>Source freshness and revision notes</a>.
+  </p>
+
+  <h2 id="water-levels">Water levels</h2>
   {yearRows.length || s.live || predictor || fitResult.model ? (
     <LevelChart
       station={s}
@@ -142,7 +212,7 @@ ORDER BY time DESC LIMIT 10`
 
   <HarmonicFit result={fitResult} station={s} />
 
-  <h2 id="years">Years in the store</h2>
+  <h2 id="coverage">Coverage</h2>
   {yearRows.length ? <FlagChart years={yearRows} /> : <p>No year files yet.</p>}
   {yearRows.length > 0 && (
     <p>
@@ -152,6 +222,76 @@ ORDER BY time DESC LIMIT 10`
       .
       {s.source_qc_start &&
         ` ${s.source} checks values from ${day(s.source_qc_start)}${s.source_qc_start_inferred ? " (inferred from its flags)" : ""}.`}
+    </p>
+  )}
+
+  {yearRows.length > 0 && (
+    <>
+      <p>
+        Hours represented counts UTC hours with at least one observation, including suspect and bad
+        values. Coverage uses the full calendar year, including for the current year and partial
+        datum epochs. It does not measure completeness within an hour or coverage after a quality
+        filter. Each row describes one file; overlapping epochs should not be added together.
+      </p>
+      <div
+        class="year-coverage"
+        tabindex="0"
+        role="region"
+        aria-label="Year coverage and quality counts"
+      >
+        <table>
+          <caption>Observed year files: coverage and observation counts by quality flag</caption>
+          <thead>
+            <tr>
+              <th scope="col">Year</th>
+              <th scope="col">Epoch</th>
+              <th scope="col">Hours represented</th>
+              <th scope="col">Calendar hours</th>
+              <th scope="col">Coverage</th>
+              <th scope="col">Good</th>
+              <th scope="col">Interpolated</th>
+              <th scope="col">Preliminary</th>
+              <th scope="col">Suspect</th>
+              <th scope="col">Bad</th>
+            </tr>
+          </thead>
+          <tbody>
+            {yearRows.map((row) => (
+              <tr>
+                <th scope="row">{row.year}</th>
+                <td>{row.epoch}</td>
+                <td>{number(row.hours)}</td>
+                <td>{number(calendarHours(row.year))}</td>
+                <td>
+                  {row.hours == null
+                    ? "Unknown"
+                    : `${((100 * row.hours) / calendarHours(row.year)).toFixed(1)}%`}
+                </td>
+                <td>{number(row.good)}</td>
+                <td>{number(row.interpolated)}</td>
+                <td>{number(row.preliminary)}</td>
+                <td>{number(row.suspect)}</td>
+                <td>{number(row.bad)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )}
+  {observed && (
+    <p>
+      <strong>Years awaiting backfill: </strong>
+      {s.missing_years == null
+        ? "Not currently known; the station may be undergoing an update."
+        : s.missing_years.length
+          ? s.missing_years.join(", ") +
+            ". These years are not yet accounted for by backfill; they are separate from gaps within stored year files."
+          : "None listed. This does not establish that stored years are gap-free."}{" "}
+      <a href="/docs/reference/sources/#how-complete-a-sources-history-is">
+        How backfill completeness is assessed
+      </a>
+      .
     </p>
   )}
 
@@ -274,3 +414,12 @@ ORDER BY time DESC LIMIT 10`
     <a href={queryPath(example)}>Run and edit in your browser</a>
   </p>
 </StarlightPage>
+
+<style>
+  .year-coverage {
+    overflow-x: auto;
+  }
+  .year-coverage table {
+    font-variant-numeric: tabular-nums;
+  }
+</style>

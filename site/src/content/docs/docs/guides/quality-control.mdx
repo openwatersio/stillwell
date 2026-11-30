@@ -37,7 +37,7 @@ Only observed levels go through these steps. Observed highs and lows, prediction
 | 3      | suspect      |
 | 4      | bad          |
 
-- **Good** values are ones the source has checked and accepted.
+- **Good** values have no problem flagged by the source and pass Stillwell's applicable quality checks. This does not necessarily mean the source reviewed or verified them.
 - **Interpolated** values are ones the source filled in between readings.
 - **Preliminary** values are ones the source hasn't checked. Most recent data is preliminary, and some sources never check their values at all. Preliminary doesn't mean good.
 - **Suspect** values are ones the source, an erratum or Stillwell's checks doubt.
@@ -47,9 +47,9 @@ Only observed levels go through these steps. Observed highs and lows, prediction
 
 ## The source's flag
 
-Each value also has a `source_flag`: the source's own judgment on the same 0 to 4 scale, before Stillwell's checks and errata. `flag` is never better than `source_flag`.
+Each value also has a `source_flag`: the source's judgment mapped onto Stillwell's 0 to 4 scale, before Stillwell's checks and errata. It is not the source's original code. `flag` is never better than `source_flag`.
 
-When the two differ, Stillwell marked the value worse than its source did. A value the source verified still shows as verified in `source_flag`. Read `flag` to skip what shouldn't be used, and read `source_flag` to see what the source itself said.
+When the two differ, Stillwell marked the value worse than its source did. Read `flag` to skip what shouldn't be used, and read `source_flag` to see the mapped source judgment. A good `source_flag` alone does not establish that the source verified the value; see the source's flag mapping below.
 
 In yesterday's PEGELONLINE values, every value is preliminary from the source, and Stillwell's checks marked some suspect or bad:
 
@@ -181,11 +181,11 @@ These comparisons change no flag on their own. Each finding is reviewed by hand,
 
 ## Choosing a filter
 
-| Filter      | Keeps                           | Use it for                                                                                                                                                                                                  |
-| ----------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `flag <= 2` | good, interpolated, preliminary | Most work: maps, live levels, comparing with predictions. It keeps unchecked values, so a few errors the checks missed can get through.                                                                     |
-| `flag <= 1` | good, interpolated              | Work that needs values a source has checked, such as datum reductions or trends. It drops most recent data, and every value from sources that never check theirs: PEGELONLINE's levels are all preliminary. |
-| `flag = 0`  | good                            | Work where filled-in values would mislead, such as counting real readings. It also drops the gaps a source filled.                                                                                          |
+| Filter      | Keeps                           | Use it for                                                                                                                                                                                          |
+| ----------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flag <= 2` | good, interpolated, preliminary | Most work: maps, live levels, comparing with predictions. It keeps unchecked values, so a few errors the checks missed can get through.                                                             |
+| `flag <= 1` | good, interpolated              | Excluding values marked preliminary, suspect or bad. This does not guarantee source review: some sources' unchecked values map to good. Check the source's flag mapping when review status matters. |
+| `flag = 0`  | good                            | Work where filled-in values would mislead, such as counting real readings. It also drops the gaps a source filled.                                                                                  |
 
 Check what a filter costs before you apply it. A station's years list gives the count of values at each flag, per year. Here are the shares by source:
 

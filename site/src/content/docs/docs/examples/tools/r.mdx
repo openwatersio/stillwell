@@ -66,7 +66,7 @@ levels <- dbGetQuery(con, sprintf("
 
 ## Read several years
 
-Build the list of files from the station's years list, as [Reading many files](/docs/getting-started/#read-its-levels) explains:
+Build the list of files from the station's years list, as [Reading many files](/docs/getting-started/#read-water-levels) explains:
 
 ```r
 years <- dbGetQuery(con, sprintf("
@@ -104,4 +104,4 @@ levels <- dbGetQuery(con, sprintf("
 
 - DuckDB returns times as `POSIXct`. Run `SET TimeZone = 'UTC'` so SQL that works with dates and hours, such as `date_trunc`, works in UTC too.
 - Close the connection with `dbDisconnect(con, shutdown = TRUE)` when you're done.
-- [Getting started](/docs/getting-started/#read-its-levels) lists what holds for every file, such as UTC times and levels in meters, and [Observations](/docs/reference/observations/) describes every column.
+- [Getting started](/docs/getting-started/#read-water-levels) lists what holds for every file, such as UTC times and levels in meters, and [Observations](/docs/reference/observations/) describes every column.

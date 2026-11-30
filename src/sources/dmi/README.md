@@ -2,9 +2,14 @@
 
 Observed sea level at DMI's and the Danish Coastal Authority's tide gauges in Denmark, read from DMI's open [Oceanographic Observation API](https://www.dmi.dk/friedata/dokumentation/apis/oceanographic-observation-and-tidewater-api) (`oceanObs`, OGC API Features). [DMI's notes](https://www.dmi.dk/friedata/dokumentation/oceanographic-observations-data) describe the parameters and the quality control.
 
+## Data included
+
 - **Stations:** each gauge is `dmi/<id>`, with DMI's station ID (`dmi/30017` for Hornbæk). DMI gives a gauge a new ID when it replaces it, so the long records are split: Hornbæk is `30018` (1891 to 1991) and `30017` (1991 on), Gedser `31618` and `31616`, Esbjerg `25148` and `25149`. Many sites have a primary gauge (`I`) and a secondary one (`II`) under separate IDs. A station whose record includes years the Coastal Authority owned it carries the Coastal Authority's credit too. DMI's [historical availability](https://www.dmi.dk/friedata/dokumentation/data/ocean-obs-data-stations-historical-availability) page gives each parameter's first year at each station.
 - **Not listed:** the API also serves municipalities' and ports' gauges, which DMI's terms don't cover, and DMI's gauges that have only `sea_reg` (below). A gauge handed to another owner, such as a port, ends the day before the handover, so the store holds none of the new owner's values. A gauge whose first owner is neither DMI nor the Coastal Authority isn't listed.
 - **Levels:** every 10 minutes since mid-2001; every 15 or 30 minutes, or hourly, before that.
+
+## Processing and revisions
+
 - **Times:** UTC (`2024-01-15T16:40:00Z`). Levels match UHSLC's Hornbæk and Gedser and CMEMS's Copenhagen at zero lag. UHSLC's are copies of DMI's records, so they show only that the clock hasn't changed. The tide in the Danish straits is a few centimeters and weather moves the level more, so the tide's phase can't check the clock.
 - **Datum:** DMI serves three sea-level parameters: `sealev_dvr` against DVR90 (Danish Vertical Reference 1990), `sealev_ln` against the gauge's local zero, and `sea_reg`, the gauge's own registration. A station's levels come from `sealev_dvr` where it has it (`DVR90`), otherwise from `sea_reg` at a gauge the Coastal Authority owned whenever it carried it (`DVR90`), otherwise from `sealev_ln` (`LN`). The parameter is kept as `parameter` in the store's list. At DMI's gauges `sea_reg` is an instrument reading, and at municipal and port gauges DMI doesn't describe it, so neither is read. `datums` is empty.
 - **Coastal Authority before 2002:** the Coastal Authority's `sea_reg` is on an older reference, likely DNN, until 27 or 28 May 2002 (erratum `dmi-coastal-authority-dnn`). Each of the 36 gauges running then is split into a datum epoch of its own from 29 May 2002. The earlier epoch is labeled DVR90, as DMI serves it, and stays out of the combined series until its offset is measured. At Fåborg, Karrebæksminde and Kalvehave the `I` and `II` gauges disagree until 2004 (erratum `dmi-coastal-authority-eastern-pairs`).
@@ -13,7 +18,7 @@ Observed sea level at DMI's and the Danish Coastal Authority's tide gauges in De
 - **Freshness:** active stations are read hourly, and the latest value arrives 1 to 2 minutes after it's measured. Past months aren't read again, so a correction DMI makes reaches the store only through a manual backfill.
 - **Independent checks:** the store holds no other originator's record of a DMI gauge: UHSLC's and CMEMS's records of Hornbæk, Gedser and Copenhagen are copies of DMI's own, so they show only that the clock hasn't changed. The one near pair, DMI's 30357 and SMHI's Flinten, is a pair of gauges, which agree at zero lag at 3.5 cm RMS (the [pair check](../../../docs/contributing/checks.md#pair-check)): the clocks agree to the 10-minute steps, and the datums are unchecked, since the two don't share a named one.
 
-## Known limits
+## Known limitations
 
 - **Before `sealev_dvr`:** `sealev_dvr` starts in 1997 to 1999 at DMI's long-running gauges, so their values from before that, on local zero only, aren't fetched. Hornbæk's `30017` starts in 1997, not 1991. DMI recommends `sealev_ln` for its data before 1997, and its replaced gauges' records (`30018` and the like) are on `LN`.
 - **Handovers:** a handover during the day loses that day's hours before it. Values read hourly between a handover and the monthly refresh that first sees it stay in the store until they're deleted by hand.
