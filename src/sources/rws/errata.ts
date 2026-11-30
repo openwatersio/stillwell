@@ -212,6 +212,62 @@ export default {
         "Found by the cross-station checks in `scripts/cross-check.ts` ([#121](https://github.com/openwatersio/stillwell/pull/121)), in GESLA's copy (`gesla/eemshaven_waddenzee-eem-nld-rws`): a step of +18 cm against three of three neighboring gauges on 8 April 2016 and back on 20 May. Daily means against GESLA's Delfzijl (`gesla/delfzijl-del-nld-rws`) are about −9 cm through March and from mid-May, +1 cm on 7 April, and +7 to +12 cm on most days from 14 April to 11 May, falling to −3 cm on 12 May. The step check compares 30-day medians, so its dates are a few days off; the span follows the daily means. RWS's own record (`rws/eemshaven.waddenzee`) holds the same values at all 5,040 times the two share, on all 35 days of the span, so the offset is RWS's.",
       check: (store, e) => flaggedSpan(store, e),
     },
+    {
+      id: "rws-local-plane-nap",
+      stations: [
+        "rws/malden.maaswaalkanaal.inlaatteersesluispolder",
+        "rws/nijmegen.maaswaalkanaal.inlaatlandsweijer",
+        "rws/ramspolkering.ketelmeer",
+        "rws/shertogenbosch.poeldonk.zuidwillemsvaart",
+      ],
+      since: "2015-01-01",
+      until: "2025-10-28",
+      handling: "kept",
+      error:
+        'Before 28 October 2025, RWS serves these gauges\' levels only against a local reference plane (`Hoedanigheid` `PLAATSLR`, "relative to a local reference plane"), not against NAP, though from that day to 26 November it serves the same values under both.',
+      response:
+        "The plane's levels are read as NAP, with the source's flags. The records start in 2015 at Poeldonk, in 2022 on the Maas-Waal canal and in 2023 at Ramspol.",
+      evidence:
+        "Every value the two datums share from 28 October to 26 November 2025, 3,885 to 4,261 a gauge, is equal. Monthly medians of daily median differences from a NAP gauge on the same water, over each plane record: Poeldonk against `rws/rosmalen.hintham.boven` 0 to 4 cm (114 months from April 2016) and against `rws/schijndel.sluis.beneden` 0 to 3 cm (2015 and 2016); Maas-Waal at Malden and Landsweijer against `rws/mook` −3 to 1 cm (36 months), with 17 and 18 days more than 10 cm from the median, none with Mook in its usual range: all but one with Mook at 8.36 to 9.29 m NAP, above its 90th percentile of 8.02 m over the span, mostly in January and February 2024 and January 2025, and 2 September 2023 with Mook at 7.15 m, below its 1st percentile of 7.84 m; Ramspol against `rws/kampen.keteldiep` −4 to 3 cm and `rws/ramspolbrug.ramsdiep` 1 to 4 cm (27 and 28 months). Ten other gauges with the same two series aren't read: Poeldonk Aa falls 32 cm against both neighbors in November 2021; Werkendam Steurgat, Steenenmuur and Vogelenzang step by 10 to 50 cm against the other Werkendam gauges; nothing holds the other five Werkendam gauges closer than about 10 cm; and the Maas-Waal canal at Weurt rises from 2 to 10 cm above Landsweijer and Malden from September 2024 to 8 January 2025, then from 9 to 13 January 2025 reads about 1.5 m below them for four days, and returns about level with them.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        // A day of the plane's record and a day of NAP's own, on either side of where NAP starts.
+        for (const station of e.stations!)
+          for (const day of [dayAfter(e.until!, -2), dayAfter(e.until!, 2)]) {
+            const rows = await store.levels(station, day, dayAfter(day, 1));
+            if (!rows.length) throw new Error(`the store holds no ${station} levels on ${day}`);
+          }
+      },
+    },
+  ],
+  questions: [
+    {
+      id: "rws-local-reference-plane",
+      stations: [
+        "rws/malden.maaswaalkanaal.inlaatteersesluispolder",
+        "rws/nijmegen.maaswaalkanaal.inlaatlandsweijer",
+        "rws/nijmegen.maaswaalkanaal.inlaatweurt",
+        "rws/ramspolkering.ketelmeer",
+        "rws/shertogenbosch.poeldonk.aa",
+        "rws/shertogenbosch.poeldonk.zuidwillemsvaart",
+        "rws/werkendam.binnenkievitswaard",
+        "rws/werkendam.happenhennip",
+        "rws/werkendam.kleinezalm",
+        "rws/werkendam.kooike",
+        "rws/werkendam.middelstekievitswaard",
+        "rws/werkendam.steenenmuur",
+        "rws/werkendam.steurgat",
+        "rws/werkendam.vogelenzang",
+      ],
+      question:
+        "Up to 26 November 2025 these gauges' levels were served against the local reference plane (PLAATSLR), and from 28 October 2025 also against NAP, with the same values. Was the local plane equal to NAP for the whole of each PLAATSLR record? If not, what offset applied at which gauge, and from when to when?",
+      why: "The answer confirms the NAP reading of four gauges' older levels, and says whether the other ten's can be read as NAP, or with which offsets.",
+      meanwhile:
+        "The store reads the older levels as NAP at the four gauges where a neighboring NAP gauge agrees, and leaves the other ten's unread.",
+      asked: null,
+      answer: null,
+    },
   ],
   retired: [],
 } satisfies ErrataFile;
