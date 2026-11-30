@@ -126,6 +126,55 @@ export default {
       },
     },
     {
+      id: "refmar-first-observation-late",
+      stations: [
+        "refmar/736",
+        "refmar/795",
+        "refmar/796",
+        "refmar/804",
+        "refmar/832",
+        "refmar/833",
+        "refmar/6143",
+        "refmar/6269",
+        "refmar/6270",
+        "refmar/6271",
+      ],
+      since: null,
+      until: null,
+      handling: "corrected",
+      error:
+        "SHOM's first observation (`date_prem_obs`) is later than the first values it serves at ten gauges, by months to decades: La Cotinière (given as 6 September 2012), Nuku Hiva's two gauges (23 June 2008), Port-Camargue (1 January 2013), Sainte-Marie and Le Prêcheur (22 May 2013), Nantes Salorges (1 September 2011), Pont du Brault (26 June 2014), Ciboure and Convergent (1 October 2014).",
+      response:
+        "The adapter asks five of them from the first month whose values sit on the zero and clock of the gauge's later ones: Port-Camargue from November 2009, Sainte-Marie from October 2011, Le Prêcheur from January 2010, Ciboure from March 2009 and Convergent from May 2007. Their values before those months aren't in the store. The other five, whose earlier values aren't confirmed to be on that zero, are asked from a month before SHOM's date, as every dated gauge is.",
+      evidence:
+        "A probe of every published gauge, five days in each June and December from 1990 to the month the adapter asked from, found values before it at these ten and at gauges with no first observation. Hourly differences from a neighboring gauge, month by month: Port-Camargue less Sète is −0.01 m from November 2009, as it is from 2013, and 0.12 m in August and September 2009; Sainte-Marie less Pointe des Galets and Le Prêcheur less Fort-de-France are within 0.04 m of zero, as later, from the first values SHOM serves at each, in October 2011 and January 2010; Ciboure less Saint-Jean-de-Luz Socoa is 0.00 to 0.03 m from March 2009 and 0.15 to 0.19 m from 2005 to 2008, with nothing to compare in January and February 2009; Convergent less Bayonne Boucau is within 0.04 m from May 2007, while January to April 2007 and 2005 and 2006 spread over 0.7 m or more. Clock check against each gauge's constants, or Bayonne Boucau's for Convergent, fits best at no lag in every year added, with K1 within 11 minutes where there's enough of a year to fit it. Those constants are fitted to SHOM's values, and no other agency records any of the five, so this shows only that the clock hasn't changed since. Of the other five: Nuku Hiva's (`refmar/796`) 1989 to 1997 values less UHSLC's of the gauge (`uhslc/031`) are 0.09 m lower than from 2016; its other gauge (`refmar/795`) changes zero by meters between the years served; La Cotinière less La Rochelle-Pallice is −0.36 m in 2009 and 2010, −0.55 to −0.59 m from 2012 to 2014 and −0.68 to −0.80 m from 2016, so the values the store holds from September 2012 aren't on one zero either; Nantes Salorges less Nantes is 0.02 to 0.06 m from June to October 2011 and 0.07 to 0.14 m in those months of 2012 to 2015 (the store holds it from August 2011); and Pont du Brault has no neighbor on its river.",
+      check: async (store, e) => {
+        for (const [id, since] of [
+          ["refmar/804", "2009-11-01"],
+          ["refmar/832", "2011-10-01"],
+          ["refmar/833", "2010-01-01"],
+          ["refmar/6270", "2009-03-01"],
+          ["refmar/6271", "2007-05-01"],
+        ] as const) {
+          const s = (await station(store, id)) as { first_observation?: string | null };
+          const given = Date.parse(s.first_observation ?? "");
+          // The month before SHOM's date's is where the adapter would start without this entry.
+          const asked = new Date(given - 31 * 86_400_000);
+          asked.setUTCDate(1);
+          if (!(Date.parse(since) < asked.getTime()))
+            throw new Error(`SHOM gives ${id} a first observation of ${s.first_observation}`);
+          // The first month, and the span as a whole.
+          await levels(store, id, since, dayAfter(since, 31));
+          await levels(store, id, since, asked.toISOString().slice(0, 10));
+        }
+        // Port-Camargue sits at Sète's level in the years added, as after.
+        const d = median(await paired(store, "refmar/804", "refmar/250", "2011-06-15"));
+        if (Math.abs(d) > 0.08)
+          throw new Error(`refmar/804 less refmar/250 is ${d.toFixed(2)} m on 2011-06-15`);
+        for (const id of e.stations!) await station(store, id);
+      },
+    },
+    {
       id: "refmar-hiva-oa-uhslc-2020-datum",
       stations: ["refmar/495"],
       handling: "corrected",

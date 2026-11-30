@@ -5405,6 +5405,33 @@ describe("refmar", () => {
     );
   });
 
+  it("asks from before SHOM's first observation where earlier values hold the gauge's zero", async () => {
+    const asked: string[] = [];
+    setTransport(async (url) => {
+      const params = new URL(url).searchParams;
+      if (params.get("sources") !== "1") asked.push(params.get("dtStart")!);
+      return JSON.stringify({ data: [] });
+    });
+    // Each gauge's first month, and the first observation SHOM gives it; a range from the month before asks nothing of it.
+    for (const [source_id, from, first_observation] of [
+      ["804", "2009-11", "2013-01-01"],
+      ["832", "2011-10", "2013-05-22"],
+      ["833", "2010-01", "2013-05-22"],
+      ["6270", "2009-03", "2014-10-01"],
+      ["6271", "2007-05", "2014-10-01"],
+    ] as const) {
+      asked.length = 0;
+      const start = new Date(`${from}-01T00:00:00Z`);
+      start.setUTCMonth(start.getUTCMonth() - 1);
+      await refmar.levels(
+        { source_id, first_observation },
+        start,
+        new Date(`${from}-01T01:00:00Z`),
+      );
+      assert.deepEqual(asked, [`${from}-01T00:00:00Z`], source_id);
+    }
+  });
+
   it("drops raw values before a later month's validated ones", async () => {
     let call = 0;
     setTransport(async (url) => {
