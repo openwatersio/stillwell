@@ -4,7 +4,7 @@ import { NAMES, ROUNDING } from "../sources/kartverket/constants.ts";
 import { zeroPhaseGain } from "./butterworth.ts";
 import { mm, ratio, signed, table, percent } from "./calibration-report.ts";
 import { median, type Difference } from "./calibration.ts";
-import { CANDIDATES } from "./candidates.ts";
+import { LINES } from "./names.ts";
 
 /**
  * The Kartverket calibration's results and the report written from them
@@ -159,7 +159,7 @@ export function kartverketDigest(): string {
         // A function has no JSON of its own.
         [chosen.toString(), isOutside.toString()],
         // The store's own fit starts from these. `METHOD`, which the report records, covers the rest of the fit.
-        CANDIDATES.map((c) => [c.name, c.doodson, c.comparison ?? null]),
+        LINES.map((c) => [c.name, c.doodson, c.comparison ?? null]),
         code,
       ]),
     )

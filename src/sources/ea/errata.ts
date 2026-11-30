@@ -119,7 +119,6 @@ export default {
       report: null,
       check: async (store, e) => {
         await flaggedSpan(store, e);
-        await allSuspect(store, e.stations![0]!, e.since!, "2026-05-01");
         await offset(store, e.stations![0]!, "2026-04-10", "2026-01-21", 2.5);
       },
     },
@@ -174,10 +173,9 @@ export default {
       check: async (store, e) => {
         const id = e.stations![0]!;
         // QC flags the gauge from 19 June itself, so only the day before the span is read outside it.
-        await flaggedSpan(store, { ...e, until: null });
-        const last = await levels(store, id, dayAfter(e.until!, -1));
-        if (last.some((o) => o.flag < Flag.suspect))
-          throw new Error(`Dover's levels on ${dayAfter(e.until!, -1)} aren't all suspect`);
+        await flaggedSpan(store, e, e.stations!, { untilDay: false });
+        // The last day has to be there, flagged by the span.
+        await levels(store, id, dayAfter(e.until!, -1));
         await offset(store, id, "2026-06-05", dayAfter(e.since!, -1), -3);
       },
     },

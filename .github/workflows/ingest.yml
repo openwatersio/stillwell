@@ -30,6 +30,7 @@ jobs:
     outputs:
       name: ${{ steps.group.outputs.name }}
       prune: ${{ steps.group.outputs.prune }}
+      budget: ${{ steps.group.outputs.budget }}
     steps:
       - id: group
         run: |
@@ -59,6 +60,32 @@ jobs:
             *) group=store ;;
           esac
           echo "name=$group" >> "$GITHUB_OUTPUT"
+          # A fit holds its source's group while it works, and one that runs to the job's limit is
+          # cancelled with its last stations unsaved and their datums not reduced. So a fit dispatched
+          # without --budget gets one, which leaves the timeout's last 30 minutes for setup, the stations
+          # already started and their datums: 120 minutes at most, as Monthly's has, the rest staying
+          # due for the next run. Not with --all, which fits every station whatever the last run
+          # reached: a run that stopped early would leave the rest on their old fits and not due, so
+          # that run keeps the whole timeout unless its arguments give a budget.
+          if [ "${words[0]:-}" = fit ]; then
+            budget=default
+            for arg in $ARGS; do
+              case "$arg" in
+                --) break ;;
+                --budget | --budget=* | --all) budget= ;;
+              esac
+            done
+            if [ -n "$budget" ]; then
+              if ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le 30 ] || [ "$TIMEOUT" -gt 360 ]; then
+                echo "::error::A fit without --budget needs a timeout of whole minutes from 31 to 360, to end by saving its work"
+                exit 1
+              fi
+              budget=$((TIMEOUT - 30))
+              if [ "$budget" -gt 120 ]; then budget=120; fi
+              echo "budget=$budget" >> "$GITHUB_OUTPUT"
+              echo "::notice::fit runs with --budget $budget; --budget in the arguments sets another"
+            fi
+          fi
           # A station withheld or dropped leaves the link and match files too (the prune job);
           # `drop --dry-run` deletes nothing, while `withhold` takes no --dry-run.
           case "${words[0]:-} $ARGS" in
@@ -67,6 +94,7 @@ jobs:
           esac
         env:
           ARGS: ${{ inputs.args }}
+          TIMEOUT: ${{ inputs.timeout }}
 
   ingest:
     needs: group
@@ -101,9 +129,12 @@ jobs:
       # The arguments come through the environment, never into the script text.
       - run: |
           set -f
-          node scripts/ingest.ts $ARGS
+          node scripts/ingest.ts ${BUDGET:+--budget "$BUDGET"} $ARGS
         env:
           ARGS: ${{ inputs.args }}
+          # Set by the group job for a fit dispatched without a budget, and ahead of the arguments,
+          # so nothing in them can turn it into a station.
+          BUDGET: ${{ needs.group.outputs.budget }}
           STILLWELL_STORE: s3://water-levels
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}

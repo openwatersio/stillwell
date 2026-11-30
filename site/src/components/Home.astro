@@ -1,0 +1,57 @@
+---
+import { LinkButton } from "@astrojs/starlight/components";
+import QueryResult from "./QueryResult.astro";
+import { rows, json } from "../lib/store";
+import { url } from "../lib/paths";
+
+const sources = await json("sources.json");
+const [totals] = await rows(`
+  SELECT count(*)::INT AS stations,
+    count(*) FILTER (WHERE list_contains(products, 'levels') AND preferred = id)::INT AS gauges,
+    count(*) FILTER (WHERE live)::INT AS live
+  FROM '${url("stations.parquet")}'`);
+const snapshot = new Date().toISOString().slice(0, 16).replace("T", " ");
+const sql = `SELECT source, count(*) AS station_records
+FROM '${url("stations.parquet")}'
+GROUP BY source
+ORDER BY station_records DESC
+LIMIT 5`;
+const n = (value: number) => value.toLocaleString("en-US");
+---
+
+<div class="home not-content">
+  <section class="coverage" aria-label="Store coverage">
+    <dl>
+      <div>
+        <dt>Sources</dt>
+        <dd>{n(sources.length)}</dd>
+      </div>
+      <div>
+        <dt>Stations</dt>
+        <dd>{n(totals.stations)}</dd>
+      </div>
+      <div>
+        <dt>Gauges with observations</dt>
+        <dd>{n(totals.gauges)}</dd>
+      </div>
+      <div>
+        <dt>Stations polled hourly</dt>
+        <dd>{n(totals.live)}</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="read-section" aria-labelledby="read-title">
+    <div class="section-intro">
+      <h2 id="read-title">Query the data</h2>
+      <p>
+        Query Parquet files by URL with DuckDB, or read them in Python, R, and JavaScript. This
+        query counts the station records in each source.
+      </p>
+      <LinkButton href="/docs/getting-started/">Getting started</LinkButton>
+    </div>
+    <div class="query-example">
+      <QueryResult sql={sql} />
+    </div>
+  </section>
+</div>

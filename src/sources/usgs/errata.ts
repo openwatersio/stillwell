@@ -80,6 +80,35 @@ export default {
       },
     },
     {
+      id: "usgs-discontinued-series-end",
+      stations: [
+        "usgs/07047932",
+        "usgs/07077700",
+        "usgs/07349500",
+        "usgs/08329700",
+        "usgs/08329720",
+        "usgs/08329835",
+        "usgs/08329840",
+        "usgs/08329870",
+        "usgs/083299377",
+        "usgs/08330200",
+      ],
+      handling: "corrected",
+      error:
+        "The series metadata of these gauges gives an end date after their last value, as late as the day it's read at 07047932, though the series are over: their newest rows are empty and qualified DISCONTINUED. At 07047932 every row since 1 October 2025 is one.",
+      response:
+        "The store reads each series' newest row, and a station whose series ends in an empty DISCONTINUED row isn't live.",
+      evidence:
+        "The series metadata, `latest-continuous` and `continuous` for the ten gauges, read on 28 and 29 November 2026.",
+      check: async (store, e) => {
+        for (const id of e.stations!) {
+          const station = await store.station(id);
+          if (!station) throw new Error(`the store doesn't list ${id}`);
+          if (station.live) throw new Error(`${id} is listed live`);
+        }
+      },
+    },
+    {
       id: "usgs-undated-gage-changes",
       stations: [
         "usgs/06207500",

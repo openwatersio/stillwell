@@ -90,6 +90,7 @@ export const RULES_HISTORY: readonly { rules: string; rule: keyof typeof SWITCHE
   { rules: "jumps-1", rule: null },
   { rules: "span-1", rule: null },
   { rules: "outliers-1", rule: "outliers" },
+  { rules: "jumps-2", rule: "jumps" },
 ];
 
 /** The version of QC's rules: the last in `RULES_HISTORY`. */

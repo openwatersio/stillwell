@@ -63,9 +63,11 @@ Every file is under `https://stillwell.openwaters.io/`, readable over HTTPS with
 
 A fit is a measurement, published whatever its size. No row says whether a gauge has enough tide to predict. `mean_range_m`, `variance_explained`, each constituent's `snr` and its scatter between years are there for a reader to set a threshold with.
 
+Each row also says what the fit leaves in the years it read. `fitted_rms_m` is the held-out score's measure on those years, and `held_out_ratio` is the held-out year's over it: near one for a steady tide, well above one where the tide has changed since. `residual_lines` counts the lines still standing in the fitted years' residual, and `residual_lines_rms_m` is their size together: tide the constants don't hold.
+
 <Schema resource="fits" />
 
-`constituents/<source>.parquet` has a row for each candidate constituent of each station with constants, in the order of the fit's list of candidates. The rows with `kept` true are the fit's constants. The others say why they were left out. The two files are written one after the other, so join them on `id` and `version`, as the query below does: a station's candidate rows can be a fit ahead of its row in the other file for as long as one run takes to write both.
+`constituents/<source>.parquet` has a row for each candidate constituent of each station with constants, in the order of the fit's list of candidates: every line the fitting engine's catalog names, 378 of them. The rows with `kept` true are the fit's constants, a few dozen to about 300 by the gauge and the length of its record. The others say why they were left out. A line fitted under another name has `reason` `named` and the name in `conflict`. A row with `inferred` true has constants taken from the fit's M2 and N2, not fitted to the levels. A station whose row in `fits/<source>.parquet` has a null `fitted_rms_m` and a window of hourly values without long gaps holds a fit of the 79 standard candidates alone, kept at a ratio of 2, with 79 rows here; its source's next fits replace it. The two files are written one after the other, so join them on `id` and `version`, as the query below does: a station's candidate rows can be a fit ahead of its row in the other file for as long as one run takes to write both.
 
 Kungsvik's ten largest constants:
 

@@ -120,7 +120,8 @@ jobs:
     # CO-OPS's datums take up to 2 hours (refreshBudgetMs) and analysis's
     # requalify 2 hours. The requalify of the last two months starts stations
     # for at most 90 minutes, and none after the job's fifth hour. The fits
-    # start stations for at most 2 hours, and none after five and a half.
+    # start stations for at most 2 hours, and none after five and a half, so a
+    # job whose earlier steps run longer fits none that month.
     timeout-minutes: 360
     # The environment holds the R2 credentials and only runs on main.
     environment: lake

@@ -1776,13 +1776,19 @@ describe("coops", () => {
     assert.equal(coops.periodOf(["error 01/01/1983 ... 12/31/2001"]), null);
   });
 
-  it("marks a value suspect for its limit flag only while it's preliminary or a high or low water", () => {
+  it("marks a value suspect for a CO-OPS check only while it's preliminary, or for L on a high or low water", () => {
     // Verified 6-minute values keep L from an acquisition check whose limits are stale (erratum `coops-stale-limit-flag`).
     assert.equal(coops.flagOf({ f: "0,0,0,1", q: "v" }), Flag.good);
     assert.equal(coops.flagOf({ f: "0,0,0,1", q: "p" }), Flag.suspect);
-    assert.equal(coops.flagOf({ f: "0,1,0,1", q: "v" }), Flag.suspect);
-    assert.equal(coops.flagOf({ f: "0,0,1,0", q: "v" }), Flag.suspect);
-    assert.equal(coops.flagOf({ f: "5,0,0,0", q: "v" }), Flag.good);
+    // CO-OPS's verification reviews F and R too.
+    assert.equal(coops.flagOf({ f: "0,1,0,1", q: "v" }), Flag.good);
+    assert.equal(coops.flagOf({ f: "0,0,1,0", q: "v" }), Flag.good);
+    assert.equal(coops.flagOf({ f: "0,1,0,0", q: "p" }), Flag.suspect);
+    assert.equal(coops.flagOf({ f: "0,0,1,0", q: "p" }), Flag.suspect);
+    // On a verified value the first flag is inferred; on a preliminary one it counts outliers.
+    assert.equal(coops.flagOf({ f: "1,0,0,0", q: "v" }), Flag.interpolated);
+    assert.equal(coops.flagOf({ f: "1,1,1,0", q: "v" }), Flag.interpolated);
+    assert.equal(coops.flagOf({ f: "5,0,0,0", q: "p" }), Flag.preliminary);
     // Only an explicit `v` counts as verified.
     assert.equal(coops.flagOf({ f: "0,0,0,1" }), Flag.suspect);
     // High and low waters keep L as suspect; I is interpolated.
@@ -4022,6 +4028,56 @@ describe("usgs", () => {
     assert.deepEqual(
       (await usgs.stations()).map((s) => s.source_id),
       ["02198820", "07010000"],
+    );
+  });
+
+  it("lists a station as not live only where its series' newest row is empty and DISCONTINUED", async () => {
+    const newest = (
+      site: string,
+      parameter: string,
+      value: string | null,
+      qualifier: string[] | null,
+    ) => ({
+      type: "Feature",
+      properties: { time_series_id: `${site}-${parameter}`, value, qualifier },
+      geometry: null,
+    });
+    const sites = ["07047932", "01010000", "01010500", "01011000", "01011500"];
+    serve([
+      [
+        /latest-continuous.*parameter_code=00065/,
+        collection([
+          // 07047932's newest row: empty and marked DISCONTINUED, though its series lists a recent end.
+          newest("07047932", "00065", null, ["DISCONTINUED"]),
+          newest("01010000", "00065", null, ["EQUIP"]),
+          newest("01010500", "00065", null, ["SEASONAL"]),
+          // DISCONTINUED beside a value describes the site, not the series' end.
+          newest("01011000", "00065", "3.2", ["DISCONTINUED"]),
+          // 01011500's gage height is over; the station keeps it though its elevation series reports.
+          newest("01011500", "00065", "", ["DISCONTINUED"]),
+        ]),
+      ],
+      [/latest-continuous/, collection([newest("01011500", "62620", "4.1", null)])],
+      [/statistic_id=00021/, collection([series("07047932", "00065")])],
+      [
+        /time-series-metadata.*parameter_code=00065/,
+        collection(sites.map((s) => series(s, "00065"))),
+      ],
+      [/time-series-metadata.*parameter_code=62620/, collection([series("01011500", "62620")])],
+      // Every parameter has a series somewhere; 01010000 keeps its gage height.
+      [/time-series-metadata/, collection([series("01010000", "63160")])],
+      [/monitoring-locations/, collection(sites.map((s) => location(s, -90, 35, {})))],
+    ]);
+    const listed = new Map((await usgs.stations()).map((s) => [s.source_id, s]));
+    assert.deepEqual(
+      sites.map((s) => [s, listed.get(s)!.status, listed.get(s)!.live, listed.get(s)!.datum]),
+      [
+        ["07047932", "active", false, "GAGE"],
+        ["01010000", "active", true, "GAGE"],
+        ["01010500", "active", true, "GAGE"],
+        ["01011000", "active", true, "GAGE"],
+        ["01011500", "active", false, "GAGE"],
+      ],
     );
   });
 

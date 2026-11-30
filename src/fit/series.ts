@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { fitVersion } from "@slackwater/engine";
 import { errataOf, utcDay, type Erratum } from "../errata.ts";
 import { Flag, type Epoch, type SourceMetadata, type StoredStation } from "../schema.ts";
 import {
@@ -10,7 +11,7 @@ import {
 import { seriesPath } from "../store/paths.ts";
 import type { YearRow } from "../store/years.ts";
 import type { Sample } from "../types.ts";
-import { CANDIDATES } from "./candidates.ts";
+import { LINES } from "./names.ts";
 
 /**
  * The levels a harmonic fit or a tidal datum reads from a station's year
@@ -61,22 +62,28 @@ export const emptyInputs = (): Inputs => ({
 /**
  * The fit's method, counted up whenever a change to `src/fit/` could change a
  * fit's constants or scores, so every stored fit comes due under the new one.
- * The candidate list, with each candidate's Rayleigh comparison, is in the
- * digest itself, and needs no count.
+ * The fit's lines, with each line's Rayleigh comparison, are in the digest
+ * itself, and need no count. A change in `@slackwater/engine` that can move a
+ * fit raises the engine's own `fitVersion`, which the digest also holds.
  */
-export const METHOD = 1;
+export const METHOD = 2;
 
 /**
  * A digest of everything a station's fit depends on: its
  * year files up to the source's final year, with their versions, its epochs
  * and their conversions, where its source's checks start, every erratum that
  * names it with its handling, the source's rule for final values, the
- * candidates with their Rayleigh comparisons, and the method's version.
+ * candidates with their Rayleigh comparisons, the method's version, and the
+ * engine's `fitVersion` (`engineFit`, the installed engine's unless given).
+ * Another release of the engine with the same `fitVersion` leaves it alone.
  * A fit records it, and is due again when it changes.
  */
 export function inputsDigest(
   station: StoredStation,
-  context: Pick<ReadContext, "metadata" | "years" | "errata"> & { finalYear: number | null },
+  context: Pick<ReadContext, "metadata" | "years" | "errata"> & {
+    finalYear: number | null;
+    engineFit?: number;
+  },
 ): string {
   const { metadata, years, finalYear: final } = context;
   const files = [...years.values()]
@@ -100,7 +107,8 @@ export function inputsDigest(
         finalizes: metadata.finalizes,
         settles_after_months: metadata.settles_after_months ?? null,
         method: METHOD,
-        candidates: CANDIDATES.map((c) => [c.name, c.doodson, c.comparison ?? null]),
+        engine_fit: context.engineFit ?? fitVersion,
+        candidates: LINES.map((c) => [c.name, c.doodson, c.comparison ?? null]),
       }),
     )
     .digest("hex")

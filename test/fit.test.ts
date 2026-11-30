@@ -11,6 +11,7 @@ import {
 } from "@slackwater/engine";
 import type { Erratum } from "../src/errata.ts";
 import { CANDIDATES } from "../src/fit/candidates.ts";
+import { LINES } from "../src/fit/names.ts";
 import {
   comparable,
   engineVersion,
@@ -224,8 +225,18 @@ describe("fitStation", () => {
 
     assert.deepEqual(
       rows.map((r) => r.name),
-      CANDIDATES.map((c) => c.name),
+      LINES.map((c) => c.name),
     );
+    assert.deepEqual(
+      rows.map((r) => r.rank),
+      LINES.map((_, i) => i + 1),
+    );
+    // The years the fit read leave a residual near the years it didn't, with no line standing in it.
+    assert.ok(fit.fitted_rms_m! > 0 && fit.fitted_rms_m! < 0.05, `${fit.fitted_rms_m}`);
+    assert.ok(Math.abs(fit.held_out_ratio! - fit.held_out_rms_m! / fit.fitted_rms_m!) < 1e-12);
+    assert.ok(fit.held_out_ratio! > 0.7 && fit.held_out_ratio! < 1.5, `${fit.held_out_ratio}`);
+    assert.ok(fit.residual_lines! <= 2, `${fit.residual_lines} lines`);
+    assert.ok(fit.residual_lines_rms_m! < 0.01);
     for (const want of GENERATING) {
       const got = rows.find((r) => r.name === want.name)!;
       assert.equal(got.kept, true, `${want.name} is kept`);
