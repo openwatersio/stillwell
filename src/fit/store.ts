@@ -467,12 +467,13 @@ export async function fitSource(
   todo.sort((a, b) => tide(b) - tide(a));
 
   if (final === null) {
-    // A source that finalizes and has constants has had a final year, so losing it is a fault in
-    // the years file, such as a rebuild from a short listing, and no reason to take them away.
+    // A source with constants has had a final year, so losing it is a fault and no reason to take
+    // them away: in the years file, such as a rebuild from a short listing, or, for a source that
+    // never finalizes, in a build without the `settles_after_months` its fits were made under.
     const fitted = todo.filter((s) => fits.get(s.id)?.version);
-    if (metadata.finalizes && fitted.length)
+    if (fitted.length)
       throw new Error(
-        `${metadata.id}: ${unfit}, though ${fitted.length} of its stations have constants; check its years file`,
+        `${metadata.id}: ${unfit}, though ${fitted.length} of its stations have constants; check ${metadata.finalizes ? "its years file" : "its `settles_after_months`"}`,
       );
   }
   // A run whose time has passed fits nothing and says how many stations are due. It still takes
