@@ -3,9 +3,10 @@
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import { Code } from "@astrojs/starlight/components";
 import LevelChart from "../../../components/LevelChart.astro";
+import HarmonicFit from "../../../components/HarmonicFit.astro";
 import FlagChart from "../../../components/FlagChart.astro";
 import Erratum from "../../../components/Erratum.astro";
-import { station, stationsById, stationIds, years, json } from "../../../lib/live";
+import { station, stationsById, stationIds, years, json, harmonicFit } from "../../../lib/live";
 import { currentEpoch, shiftBetween } from "../../../lib/stations";
 import { seriesUrl, queryPath, stationPath } from "../../../lib/paths";
 
@@ -21,11 +22,12 @@ if (!s) {
   const page = await env.ASSETS.fetch(new URL("/404", Astro.url));
   return new Response(page.body, { status: 404, headers: page.headers });
 }
-const [known, yearRows, allErrata, byId] = await Promise.all([
+const [known, yearRows, allErrata, byId, fitResult] = await Promise.all([
   stationIds(),
   years(s.source, s.id),
   json("errata.json"),
   stationsById(s.same_as),
+  harmonicFit(s),
 ]);
 // The store lists each station's errata, with source-wide ones expanded to every station of the source.
 const errata = allErrata.filter((e: any) => s.errata.includes(e.id));
@@ -58,6 +60,7 @@ ORDER BY time DESC LIMIT 10`
   }}
   headings={[
     ["levels", "Levels"],
+    ["harmonics", "Harmonic fit"],
     ["years", "Years in the store"],
     ["datums", "Datums"],
     ["linked", "Linked stations"],
@@ -119,10 +122,11 @@ ORDER BY time DESC LIMIT 10`
   </table>
 
   <h2 id="levels">Levels</h2>
-  {yearRows.length || s.live || predictor ? (
+  {yearRows.length || s.live || predictor || fitResult.model ? (
     <LevelChart
       station={s}
       years={yearRows}
+      harmonic={fitResult.model}
       predictor={
         predictor && {
           id: predictor.id,
@@ -135,6 +139,8 @@ ORDER BY time DESC LIMIT 10`
   ) : (
     <p>No observed levels yet.</p>
   )}
+
+  <HarmonicFit result={fitResult} station={s} />
 
   <h2 id="years">Years in the store</h2>
   {yearRows.length ? <FlagChart years={yearRows} /> : <p>No year files yet.</p>}
