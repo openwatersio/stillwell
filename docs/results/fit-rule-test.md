@@ -6,9 +6,9 @@ Written by `scripts/fit-rule-test.ts` with @slackwater/engine@1.0.0-beta.16 and 
 
 | Record | Gauges | Mean gain | SE | Measured beforehand (SE) | Criterion | Lines, the 79 (median) | the rule | Seconds a fit, the 79 (median) | the rule | the rule's longest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 19 years | 121 | −5.95 | 1.09 | −5.92 (1.08) | passed | 71 | 178 | 106 | 515 | 1368 |
-| 5 years | 121 | −5.29 | 1.05 | −5.27 (1.04) | passed | 64 | 121 | 27 | 88 | 341 |
-| 2 years | 119 | −4.53 | 0.95 | −4.53 (0.93) | passed | 59 | 89 | 11 | 26 | 87 |
+| 19 years | 121 | −5.95 | 1.09 | −5.92 (1.08) | passed | 71 | 178 | 114 | 490 | 1170 |
+| 5 years | 121 | −5.29 | 1.05 | −5.27 (1.04) | passed | 64 | 121 | 28 | 82 | 295 |
+| 2 years | 119 | −4.53 | 0.95 | −4.53 (0.93) | passed | 59 | 89 | 11 | 27 | 88 |
 | 1 year | 118 | −4.25 | 0.92 | −4.27 (0.93) | passed | 54 | 76 | 6 | 12 | 38 |
 
 ## 2. Harm

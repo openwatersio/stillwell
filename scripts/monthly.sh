@@ -75,7 +75,7 @@ backfills() {
 # Harmonic constants for the source's stations whose fit is due (src/fit/store.ts), last in the list job, so
 # they read the levels and verdicts the steps before it left, and in the source's lane, since a fit reads year
 # files a backfill or compaction would rewrite. A fit is minutes of computation a station, and one of 19 years
-# with a large shallow-water tide ran 23 minutes on a 2025 Mac Studio, so it starts stations for at most
+# with a large shallow-water tide ran 20 minutes on a 2025 Mac Studio, so it starts stations for at most
 # 2 hours, and none once the job has run 4 and a half, which leaves the ones started 90 minutes to end in,
 # the largest tides first. The steps before it may run past then, and the job then fits none. The rest
 # stay due for the next run: in most months only stations whose levels changed are due, and when a source's
