@@ -209,11 +209,12 @@ jobs:
   # source whose list job left an artifact, and runs none of the repository's code, since its
   # token can start workflows. A re-run of a list job runs it again, and it then starts a second
   # chain for every source with an artifact, as a re-run of this job does for the sources it
-  # had already started; each chain fits only what is due, so both end. It runs after a
-  # cancelled list job too, for the sources whose jobs finished.
+  # had already started; each chain fits only what is due, so both end. It runs after a list
+  # job that failed or ran out of time, for the sources whose jobs left an artifact, and not in
+  # a run that was cancelled, so cancelling Monthly starts no unattended fits.
   chains:
     needs: lists
-    if: ${{ always() && !inputs.sources && needs.lists.result != 'skipped' }}
+    if: ${{ !cancelled() && !inputs.sources && needs.lists.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

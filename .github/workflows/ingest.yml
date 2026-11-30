@@ -70,8 +70,10 @@ jobs:
           # already started and their datums: 120 minutes at most, as Monthly's has, the rest staying
           # due for the next run. Not with --all, which fits every station whatever the last run
           # reached: a run that stopped early would leave the rest on their old fits and not due, so
-          # that run keeps the whole timeout unless its arguments give a budget.
-          if [ "${words[0]:-}" = fit ]; then
+          # that run keeps the whole timeout unless its arguments give a budget. A chained analyze
+          # gets the same budget for its requalify: stopped at the job's limit it would write no
+          # count of what it left, and its chain would end there.
+          if [ "${words[0]:-}" = fit ] || { [ "$CHAIN" = true ] && [ "${words[0]:-}" = analyze ]; }; then
             budget=default
             for arg in $ARGS; do
               case "$arg" in
@@ -81,19 +83,21 @@ jobs:
             done
             if [ -n "$budget" ]; then
               if ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le 30 ] || [ "$TIMEOUT" -gt 360 ]; then
-                echo "::error::A fit without --budget needs a timeout of whole minutes from 31 to 360, to end by saving its work"
+                what=fit
+                [ "${words[0]}" = analyze ] && what="chained analyze"
+                echo "::error::A $what without --budget needs a timeout of whole minutes from 31 to 360, to end by saving its work"
                 exit 1
               fi
               budget=$((TIMEOUT - 30))
               if [ "$budget" -gt 120 ]; then budget=120; fi
               echo "budget=$budget" >> "$GITHUB_OUTPUT"
-              echo "::notice::fit runs with --budget $budget; --budget in the arguments sets another"
+              echo "::notice::${words[0]} runs with --budget $budget; --budget in the arguments sets another"
             fi
           fi
           # A chained run starts another while it leaves stations for the next (the `next` job), so
           # it takes a command that counts them and takes up only those: a fit, or an analyze with
-          # --requalify, though neither with --all, which starts over each time. Not a requalify with
-          # --budget, which takes every station in its years again, the ones left first. And none with
+          # --requalify, though neither with --all, which starts over each time. Not a requalify, which
+          # with --budget takes every station in its years again, the ones left first. And none with
           # an --accept option, which accepts what a maintainer looked at before one run, not what
           # the later runs find.
           if [ "$CHAIN" = true ]; then

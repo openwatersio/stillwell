@@ -19,8 +19,22 @@ import {
   writeFits,
 } from "../src/fit/store.ts";
 import { Flag, type Source, type SourceMetadata, type StoredStation } from "../src/schema.ts";
-import { readYearStats, writeObservations } from "../src/store/parquet.ts";
-import { seriesPath } from "../src/store/paths.ts";
+import {
+  readYearStats,
+  writeObservations,
+  writeRows,
+  writeStationList,
+} from "../src/store/parquet.ts";
+import {
+  JUDGE,
+  pending,
+  readAnalysis,
+  RULES,
+  seaLevelOf,
+  writeAnalysis,
+  type Analysis,
+} from "../src/store/analysis.ts";
+import { seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 import { writeYears, type YearRow } from "../src/store/years.ts";
 import { totalmem } from "node:os";
 import { DUCKDB_MB, fitInWorker, HEAP_MB, WORKER_MB, workerCount } from "../src/fit/workers.ts";
@@ -710,6 +724,98 @@ describe("ingest fit", () => {
       smhi.stdout,
       /fit smhi: no station has constants yet, and --only-fitted starts none/,
     );
+  });
+
+  it("writes what a budgeted run left and finished, for the workflows that start the next run", async () => {
+    const seeded = join(mkdtempSync(join(tmpdir(), "stillwell-fit-counts-")), "store");
+    after(() => rmSync(join(seeded, ".."), { recursive: true, force: true }));
+    const output = join(seeded, "..", "github-output");
+    const listed = (id: string) =>
+      ({
+        id: `kartverket/${id}`,
+        source: "kartverket",
+        source_id: id,
+        datum: "STND",
+        products: ["levels"],
+        status: "active",
+        live: false,
+        interval_s: 3600,
+        kind: "coastal",
+        commercial_use: true,
+        lat: 60,
+        lon: 5,
+        epochs: [
+          {
+            id: 1,
+            datum: "STND",
+            since: null,
+            until: null,
+            seen: null,
+            reference: null,
+            reference_since: null,
+            datums: {},
+            to_current: 0,
+            state: "open",
+          },
+        ],
+      }) as unknown as StoredStation;
+    await writeStationList(stationListPath(seeded, "kartverket"), [listed("a"), listed("b")]);
+    await writeYears(seeded, "kartverket", [
+      row(2020, "v", "kartverket/a"),
+      row(2020, "v", "kartverket/b"),
+    ]);
+    for (const id of ["a", "b"])
+      await writeObservations(
+        seriesPath(seeded, "levels", "kartverket", id, 2020),
+        Array.from({ length: 48 }, (_, i) => ({
+          time: Date.UTC(2020, 0, 1) + i * 3_600_000,
+          level: Math.sin(i / 2),
+          flag: Flag.good,
+        })),
+        "STND",
+      );
+    // The published list, which a fit links reference records by.
+    await writeRows(
+      stationsPath(seeded),
+      [{ id: "kartverket/a", lat: 60, lon: 5, same_as: [] }],
+      { id: "VARCHAR", lat: "DOUBLE", lon: "DOUBLE", same_as: "VARCHAR[]" },
+      "id",
+    );
+    const counts = (...args: string[]) => {
+      writeFileSync(output, "");
+      const run = spawnSync(process.execPath, ["scripts/ingest.ts", ...args], {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: seeded, GITHUB_OUTPUT: output },
+      });
+      assert.equal(run.status, 0, run.stderr);
+      return readFileSync(output, "utf8");
+    };
+    // Both stations are due, and a budget of 0 starts neither.
+    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\n");
+
+    // Two stations with a verdict whose years aren't requalified under it yet.
+    await writeAnalysis(
+      seeded,
+      "kartverket",
+      ["a", "b"].map((id): Analysis => ({
+        id: `kartverket/${id}`,
+        analyzed: new Date().toISOString(),
+        rules: RULES,
+        judge: JUDGE,
+        tidal: true,
+        tide_m: 1,
+        days: 2,
+        drains: 0,
+        step_s: 3600,
+        sea_level: seaLevelOf(listed(id)),
+        requalified: null,
+      })),
+    );
+    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=2\n");
+    assert.deepEqual(pending(await readAnalysis(seeded, "kartverket")), []);
+    // With none pending, a run leaves and finishes none, and one without --requalify counts nothing.
+    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=0\n");
+    assert.equal(counts("analyze", "kartverket"), "");
   });
 
   it("refuses a budget that isn't minutes", () => {

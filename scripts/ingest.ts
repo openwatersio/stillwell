@@ -1347,6 +1347,12 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
   ]);
   if (datums.failed.length) process.exitCode = 1;
   await reportLeft(fitCounts(report, datums));
+  // Not counted as left, so a chain ends here, and a source that finalizes waits whole for one
+  // station: a green run that fitted nothing says why.
+  if (report.waiting.length && process.env.GITHUB_ACTIONS)
+    console.log(
+      `::warning::fit ${sourceId}: ${report.waiting.length} stations wait on year files being written and aren't counted as left, so no next run is started for them`,
+    );
 }
 
 /**

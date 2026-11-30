@@ -236,6 +236,15 @@ describe("an Ingest chain", () => {
         /::error::chain takes a fit, or an analyze with --requalify, without --all/,
       );
     }
+    // A chained analyze's requalify ends within the timeout, as a fit does, so it writes its counts.
+    const budgeted = (args: string, timeout: string) =>
+      bash(`${step.run!}\ncat "$GITHUB_OUTPUT"`, { ARGS: args, TIMEOUT: timeout, CHAIN: "true" });
+    assert.match(budgeted("analyze smhi --requalify", "180").stdout, /^budget=120$/m);
+    assert.match(budgeted("analyze smhi --requalify", "60").stdout, /^budget=30$/m);
+    assert.doesNotMatch(budgeted("analyze smhi --requalify --budget 45", "60").stdout, /^budget=/m);
+    const short = budgeted("analyze smhi --requalify", "30");
+    assert.equal(short.status, 1);
+    assert.match(short.stdout, /::error::A chained analyze without --budget needs a timeout/);
     // Without `chain`, nothing is asked of the command.
     assert.equal(step.env!.CHAIN, "${{ inputs.chain }}");
     assert.equal(bash(step.run!, { ARGS: "publish", TIMEOUT: "180", CHAIN: "false" }).status, 0);
