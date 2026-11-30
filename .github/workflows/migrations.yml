@@ -143,7 +143,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      # A `publish` takes main as it is when this job starts, as every publish does, so one from a run that waited
+      # doesn't put older definitions back or drop a source registered since.
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.args == 'publish' && 'main' || github.sha }}
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .mise.toml

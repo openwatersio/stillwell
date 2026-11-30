@@ -328,7 +328,7 @@ jobs:
   publish:
     needs: [plan, lists, matches, links]
     if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.sources != '[]' }}
-    # The group every publish takes, Compact daily's and the Ingest workflow's.
+    # The group every publish takes.
     concurrency:
       group: store
       cancel-in-progress: false

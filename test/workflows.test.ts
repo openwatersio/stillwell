@@ -55,6 +55,18 @@ describe("Publish", () => {
   });
 });
 
+describe("Migrations", () => {
+  it("checks out main as it is when the job starts for a publish step only", () => {
+    const workflow = parse(readFileSync(".github/workflows/migrations.yml", "utf8"));
+    const steps: Step[] = workflow.jobs.step.steps;
+    const checkouts = steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
+    assert.deepEqual(
+      checkouts.map((s) => s.with?.ref),
+      ["${{ needs.plan.outputs.args == 'publish' && 'main' || github.sha }}"],
+    );
+  });
+});
+
 describe("Ingest", () => {
   it("checks out main as it is when the job starts for a publish only", () => {
     const workflow = parse(readFileSync(".github/workflows/ingest.yml", "utf8"));

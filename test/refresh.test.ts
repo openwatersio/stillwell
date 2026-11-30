@@ -506,6 +506,17 @@ describe("publishStations", () => {
     assert.equal(own.license.commercial_use, false);
   });
 
+  it("writes the definitions even when a missing list stops the rebuild", async () => {
+    assert.deepEqual(await publishStations(store, [sourceOf([])], ["test"], []), {
+      missing: ["test"],
+    });
+    assert.deepEqual(
+      JSON.parse(await readFile(join(store, "datapackage.json"), "utf8")),
+      JSON.parse(JSON.stringify(dataPackage())),
+    );
+    assert.ok(await readFile(join(store, "errata.schema.json"), "utf8"));
+  });
+
   it("publishes the measured step as the interval where the source gives none", async () => {
     await refreshSource(
       store,

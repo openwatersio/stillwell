@@ -6,7 +6,8 @@ name: Site
 # top-level path has a route, and renders station pages in the Worker's runtime. A pull request from a branch in this
 # repository uploads a preview version of the Worker when a maintainer pushes to it, or when one adds the `preview` label
 # to one a bot opened, such as Dependabot's. Pushes to main deploy, and so does
-# the run after each Reports run, which picks up the night's reports and the store's own changes. The daily schedule is
+# the run after each Reports run, which picks up the night's reports and the store's own changes, and after each
+# Publish run, which picks up new file definitions. The daily schedule is
 # its backup; Monthly keeps it enabled.
 on:
   pull_request:
@@ -31,7 +32,7 @@ on:
       # The retry of a rewritten file, which the build and the Worker import.
       - "src/store/rewrite.ts"
   workflow_run:
-    workflows: [Reports]
+    workflows: [Reports, Publish]
     types: [completed]
     branches: [main]
   schedule:
