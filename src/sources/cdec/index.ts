@@ -52,6 +52,7 @@ export const metadata: SourceMetadata = {
   // stored, so a longer wait would bring no correction in. Decided here, not measured or stated: a
   // year counts a month after it ends, with whatever the store then holds of it.
   settles_after_months: 1,
+  settles_basis: "decided",
   // Pacific time, standard or daylight.
   utc_offsets: [-8, -7],
 };

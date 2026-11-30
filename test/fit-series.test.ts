@@ -154,6 +154,17 @@ describe("every source that never finalizes", () => {
   });
 });
 
+describe("every source that declares when its levels count as final", () => {
+  it("says what the figure rests on, and no other source does", () => {
+    for (const { metadata } of Object.values(sources))
+      assert.equal(
+        metadata.settles_basis !== undefined,
+        metadata.settles_after_months !== undefined,
+        metadata.id,
+      );
+  });
+});
+
 describe("finalYear", () => {
   const now = new Date(at("2026-11-25T00:00"));
   const row = (id: string, year: number, preliminary: number, epochId = 1): [string, YearRow] => [

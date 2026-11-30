@@ -42,6 +42,7 @@ export const metadata: SourceMetadata = {
   // Decided here, not measured or stated: ISPRA's files are archives of past months, and nothing
   // reads one again.
   settles_after_months: 0,
+  settles_basis: "decided",
 };
 
 /** Each gauge's zero, which the files don't tie to any datum. */

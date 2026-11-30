@@ -40,6 +40,7 @@ export const metadata: SourceMetadata = {
   // stored, so a longer wait would bring no correction in. Decided here, not measured or stated: a
   // year counts a month after it ends, with whatever the store then holds of it.
   settles_after_months: 1,
+  settles_basis: "decided",
 };
 
 /** The Coastal Authority, the one owner besides DMI that DMI's terms cover, and the credit they name. */
