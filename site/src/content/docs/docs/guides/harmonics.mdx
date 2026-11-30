@@ -1,0 +1,76 @@
+---
+title: Tidal harmonics
+description: The harmonic constants Stillwell publishes, which observations enter a fit, how constituents are selected, and how to assess the result.
+sidebar:
+  order: 3
+---
+
+Stillwell fits harmonic constants to the water levels in the store. Each fit comes with its analysis period, mean level, constituent amplitudes and Greenwich phase lags, uncertainty estimates, and scores on a year excluded from the fit. Constants are published with measurements of their quality; their presence does not certify that a station is suitable for tide prediction.
+
+The [harmonic fits reference](/docs/reference/harmonics/) gives the file schemas, queries and prediction conventions. The repository's [method document](https://github.com/openwatersio/stillwell/blob/main/docs/fits.md) records the rationale, measurements and scientific references behind the choices described here.
+
+## Available data
+
+| File                                                                              | What it holds                                                                                                                          |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [`fits/<source>.parquet`](/docs/reference/harmonics/#fit-records)                 | A row per station attempted: its fitting window, mean level, validation scores and provenance, or a reason no constants were produced. |
+| [`constituents/<source>.parquet`](/docs/reference/harmonics/#constituents)        | A row per candidate: whether it was kept, its constants and uncertainty where available, or why it was left out.                       |
+| [`fits/references/<source>.parquet`](/docs/reference/harmonics/#reference-scores) | Scores of other records of constants for the same gauge, evaluated alongside the fit.                                                  |
+| [`fits/datums/<source>.parquet`](/docs/reference/harmonics/#tidal-datums)         | Tidal datums reduced from observations and from a prediction using the fitted constants.                                               |
+
+Not every station has a fit. A missing row means no result is published for it; a row with `reason` explains why an attempted fit has no constants. The station's `products` describes source products, so it is not an inventory of these fits. [Agency predictions](/docs/reference/predictions/) are published separately.
+
+## Observations and fitting window
+
+A fit reads values stamped exactly on a UTC hour and treats them as instantaneous. It uses values allowed by the store's flags and finalization policy: source-finalized values, preliminary values from before the source began checking that station, or measured values old enough to meet a source's declared settling window. Only `good` and eligible `preliminary` values enter the fit; `interpolated`, `suspect` and `bad` values are excluded. A `good` flag alone does not establish that a source has finalized a value. Source-specific policies and limitations live in each source's documentation.
+
+Levels from different [datum epochs](/docs/guides/datums/#datum-epochs) are converted to the station's current datum using `to_current`. Epochs without a known conversion are excluded. The fit records the epochs, year-file versions and relevant errata it read.
+
+The fit uses up to 19 years before a held-out calendar year. The held-out year is the latest eligible year with at least half its hours scoreable; it contributes no observations to the fitted constants. The preceding window must span at least 183 days and contain at least 2,196 hourly values (half of 183 days). Gaps are allowed, and a shorter available record can produce a fit without covering the full 19 years.
+
+Hourly means are not corrected to instantaneous levels. Averaging attenuates amplitudes, particularly at higher frequencies, and a mean timestamped away from the middle of its interval can shift phases. Consult the source's notes when interpreting its constants.
+
+## Fitting method
+
+The fit uses least squares with equilibrium arguments and nodal factors evaluated at each observation time. After constituent selection, the retained constituents are fitted with robust Cauchy weights to reduce the influence of large residuals. Confidence intervals are estimated from the residual spectrum around each constituent's frequency, accounting for correlated noise.
+
+Fits use Schureman's nodal corrections and record them in `node_corrections`. A prediction must apply the same correction family: an amplitude and phase fitted under one family cannot be assumed interchangeable with constants fitted under another. The constituent name matters as well as its frequency or Doodson numbers.
+
+## Constituent selection
+
+Every fit starts from the same catalog of 378 candidate lines. The ordering gives priority to the standard Foreman, NOAA and TICON constituents, then additional shallow-water compounds and the rest of the catalog. It determines which line takes priority when a record cannot separate two candidates; it is not a requirement to keep a fixed number of constituents.
+
+Selection depends on:
+
+- **Sampling and separation.** A candidate must be resolvable at the sampling interval and pass the Rayleigh separation test: the record spans at least one cycle of its frequency difference from its comparison constituent. Candidates without a designated comparison are tested against those already retained.
+- **Signal to noise.** Selection in the initial fit without robust weights requires amplitude squared to be at least 12 times its estimated variance. The published SNR for a retained constituent comes from the subsequent robust fit, so applying the same threshold to published rows does not reproduce selection.
+- **Seasonal consistency.** Sa and Ssa are judged separately. Their whole-window amplitude must reach twice the standard error of the mean of yearly fits. They can reflect weather, steric change and river flow as well as astronomical forcing.
+- **Names and inference.** Lines sharing a frequency can require different nodal corrections. The fit applies explicit naming rules, including fitting NO1's line as M1 and representing L2's line with 2MN2. Records shorter than about 4.4 years can infer L2 and 2N2 from M2 and N2, when both are retained, while fitting the remaining signal. Inferred constants are marked and have no confidence interval.
+
+Read `kept` to obtain the published set. Rejected candidates retain a reason and, where relevant, a conflicting or replacement name. The [method document](https://github.com/openwatersio/stillwell/blob/main/docs/fits.md#constituents) gives the complete comparison and naming rules and the experiments supporting them.
+
+A fit's constituent intervals describe uncertainty under the fitted model. They are not prediction intervals for total water level. Yearly fits also measure the scatter of the principal constituents, where enough data are available, to expose variation that one whole-window fit can hide.
+
+## Assessing a fit
+
+Use several diagnostics together rather than treating the existence of constants as a quality threshold:
+
+- **Held-out tidal-band RMS and variance explained** measure prediction of the excluded year after removing the slowly varying component with a Godin filter. They do not measure the raw observed-minus-predicted difference, and do not assess long-period constituents removed by that filter.
+- **Frequency-band and high/low-water scores** describe where residual error lies and how the timing and height of matched turns differ.
+- **Yearly constituent scatter** shows whether independently fitted years agree. Large scatter can indicate a changing or river-influenced tide.
+- **Fitted-period tidal-band RMS and the held-out ratio**, where available, compare the same error measure inside and outside the fitting window. A larger ratio merits investigation; it does not identify the cause.
+- **Residual spectral lines**, where available, identify structure left after fitting. They do not by themselves prove that a particular constituent is missing.
+
+For scoring, the Godin filter can interpolate gaps of up to three hours, subject to a spacing limit: no 33-hour stretch within the 71-hour filter window may lack more than three values. Only hours with observations are scored. This interpolation supports the score; it does not fill gaps in published observations.
+
+Reference scores compare other constants for the same gauge on the same hours. Check whether the reference analysis included the held-out year (`seen`), whether its correction family was assumed, and its terms. A shared analysis record is not independent validation. The [NOAA calibration](https://github.com/openwatersio/stillwell/blob/main/docs/results/fit-calibration.md) and [Kartverket calibration](https://github.com/openwatersio/stillwell/blob/main/docs/results/kartverket-calibration.md) describe comparisons with agency constants, their conventions and the limits of the evidence.
+
+## Using and retaining a fit
+
+Follow the [prediction recipe](/docs/reference/harmonics/#predicting-from-a-fit): join matching versions, use the kept constituents under the recorded corrections, and add the fitted mean `z0_m`. Compare levels only after establishing a common datum. Observed minus predicted is a residual that can include weather, river flow, changing mean level, measurement errors and model error.
+
+The fitted mean belongs to the analysis window, and the constants summarize that period. Extrapolating them does not account for later sea-level changes, altered channels or changes in river flow. A low held-out tidal-band RMS is not a guarantee about total water level at another time.
+
+Retain the fit row, matching constituent rows, station metadata and the input files needed for reproduction. The fit records file versions and errata in `inputs`, and its engine release and fitting time separately. Reference scores and tidal datums require a matching fitting time as well as version. Files are refreshed in place, so a URL and access date alone do not preserve an analysis.
+
+The method above describes current fitting. Existing rows retain their earlier results until refitted, and older files can lack newer diagnostic columns. Use the provenance and available fields of the actual fit you read rather than assuming every published row was produced by the latest method.

@@ -10,18 +10,20 @@ import QueryResult from "../../../../components/QueryResult.astro";
 
 Predictions are the source's own tide predictions, one Parquet file per station per UTC year: the predicted curve under `predictions/` and the predicted extremes under `predicted-extremes/`. Which a station has is in its `products` in [`stations.parquet`](/docs/reference/stations/). A path is the product, the station's `id` and the year, as in `predictions/rws/hoekvanholland/2026.parquet`; see [File paths](/docs/getting-started/#building-paths-in-code).
 
+Stillwell also publishes [harmonic fits](/docs/reference/harmonics/) from stored observations. Those constants can generate a prediction independently of these agency products; [Tidal harmonics](/docs/guides/harmonics/) explains how the fits are obtained.
+
 ## Predicted curve
 
 One file per station per UTC year, for stations whose `products` include `predictions`:
 
 <Schema resource="predictions" />
 
-The surge, as observed minus RWS's own prediction, at its largest:
+The largest residuals, observed minus RWS's own prediction:
 
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT o.time, o.level_m AS observed_m, p.level_m AS predicted_m,
-  round(o.level_m - p.level_m, 2) AS surge_m
+  round(o.level_m - p.level_m, 2) AS residual_m
 FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet' o
 JOIN 'https://stillwell.openwaters.io/predictions/rws/hoekvanholland/2024.parquet' p USING (time)
 ORDER BY abs(o.level_m - p.level_m) DESC LIMIT 3`}
