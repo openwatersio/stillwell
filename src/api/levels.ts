@@ -14,7 +14,8 @@ export const MAX_RANGE_MS = { raw: 31 * DAY, step: 366 * DAY };
  * year files of 1-minute values, which a range of a year at a step can
  * reach into, and about 30 MB of values, which fit a Worker's 128 MB beside
  * the station list. A station reporting more often has to be asked for a
- * shorter range.
+ * shorter range. A read the store's rewrite cut off isn't counted, so the
+ * request isn't refused for it.
  */
 export const MAX_VALUES = { read: 1_100_000, held: 270_000 };
 
