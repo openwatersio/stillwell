@@ -13,6 +13,7 @@ import type { EpochSpan, LevelsData } from "../../src/api/handler.ts";
 import { MAX_VALUES, stepSampler, type StoredLevel, TooManyValues } from "../../src/api/levels.ts";
 import { Flag } from "../../src/schema.ts";
 import { seriesPath } from "../../src/store/paths.ts";
+import { retryRewrite } from "../../src/store/rewrite.ts";
 
 /** The parts of a D1 binding the Worker uses. */
 export interface D1 {
@@ -40,6 +41,13 @@ const DAY = 86_400_000;
 const LIVE_DAYS = 8;
 /** How much of a file's end the first read takes: the footer, and the whole of most year files. */
 const TAIL_BYTES = 1 << 20;
+/**
+ * How often a year file rewritten while it's read is read in all, and how much longer each wait before the next try
+ * is. R2 has the new file as soon as it refuses the old one, so the waits only get past rewrites in quick succession,
+ * and a request that someone is waiting on gives up soon.
+ */
+const TRIES = 3;
+const WAIT_MS = 250;
 
 // The store writes zstd (src/store/parquet.ts, copyOut); fzstd is pure JavaScript, which a Worker can run.
 const compressors = {
@@ -57,7 +65,7 @@ const parsers = {
  * it doesn't exist: one read of its last megabyte, then one per range before
  * that, so a year file larger than a Worker's memory still reads. Each later
  * range is read only from the version the first read found, so a file
- * compaction rewrites meanwhile fails the read rather than mix two versions.
+ * the store rewrites meanwhile fails the read rather than mix two versions.
  */
 export async function r2File(bucket: Bucket, key: string): Promise<AsyncBuffer | null> {
   const tail = await bucket.get(key, { range: { suffix: TAIL_BYTES } });
@@ -198,13 +206,21 @@ function dayNumber(time: number): number {
 export function storeData(db: D1, bucket: Bucket, now: () => number = Date.now): LevelsData {
   return {
     async readLevels(station, from, to, sampling) {
-      const sampler = sampling && stepSampler(sampling.step, sampling.usable);
-      const all: StoredLevel[] = [];
-      const add = (v: StoredLevel) => {
-        if (sampler) return sampler.add(v);
-        if (all.length >= MAX_VALUES.held) throw new TooManyValues();
-        all.push(v);
+      // The values the request holds, and a year file's until the whole of it has been read.
+      const collect = (room: number) => {
+        const sampler = sampling && stepSampler(sampling.step, sampling.usable);
+        const held: StoredLevel[] = [];
+        return {
+          add(v: StoredLevel) {
+            if (sampler) return sampler.add(v);
+            if (held.length >= room) throw new TooManyValues();
+            held.push(v);
+          },
+          values: () => (sampler ? sampler.values() : held),
+        };
       };
+      const all = collect(MAX_VALUES.held);
+      const add = all.add;
       const first = dayOf(Math.max(from, now() - (LIVE_DAYS - 1) * DAY));
       const last = dayOf(to);
       const live =
@@ -236,9 +252,17 @@ export function storeData(db: D1, bucket: Bucket, now: () => number = Date.now):
         if (missing(Math.max(day, from))) [firstMissing, lastMissing] = [firstMissing ?? day, day];
       if (firstMissing !== undefined) {
         const range = [Math.max(from, firstMissing), Math.min(to, lastMissing! + DAY - 1)] as const;
-        await readYears(bucket, station, ...range, missing, add);
+        // A sampler's picks from each file give the same picks as all of its values would.
+        await readYears(
+          bucket,
+          station,
+          ...range,
+          missing,
+          () => collect(MAX_VALUES.held - (sampling ? 0 : all.values().length)),
+          add,
+        );
       }
-      return (sampler ? sampler.values() : all).sort((a, b) => a.time - b.time);
+      return all.values().sort((a, b) => a.time - b.time);
     },
 
     async newest(station, epochs) {
@@ -281,7 +305,9 @@ function within(epochs: EpochSpan[], epoch: number, time: number): boolean {
  * at the times `keep` takes: each UTC year's file of each epoch whose span
  * meets the range, skipping row groups outside it. A file that doesn't exist
  * has none. Row groups of more than `MAX_VALUES.read` values in all throw
- * `TooManyValues` before they're read.
+ * `TooManyValues` before they're read. A file rewritten while it's read is
+ * read again from its end, and its values reach `add` only from a read that
+ * finishes, collected in `part` until then.
  */
 async function readYears(
   bucket: Bucket,
@@ -289,6 +315,7 @@ async function readYears(
   from: number,
   to: number,
   keep: (time: number) => boolean,
+  part: () => { add(v: StoredLevel): void; values(): StoredLevel[] },
   add: (v: StoredLevel) => void,
 ): Promise<void> {
   const sourceId = station.id.slice(station.source.length + 1);
@@ -303,23 +330,38 @@ async function readYears(
   // One file at a time, so only one is in memory.
   for (const { epoch, year } of files) {
     // The root is the bucket's, so the key is the path without its leading slash.
-    const file = await r2File(
-      bucket,
-      seriesPath("", "levels", station.source, sourceId, year, epoch).slice(1),
-    );
-    if (!file) continue;
-    await eachRow(
-      file,
-      ["time", "level_m", "flag", "received"],
-      (r) => {
-        if (r.time >= from && r.time <= to && keep(r.time))
-          add({ epoch, time: r.time, level: r.level_m, flag: r.flag, received: r.received });
+    const key = seriesPath("", "levels", station.source, sourceId, year, epoch).slice(1);
+    const done = await retryRewrite(
+      async () => {
+        const values = part();
+        let rowsRead = read;
+        const file = await r2File(bucket, key);
+        if (file)
+          await eachRow(
+            file,
+            ["time", "level_m", "flag", "received"],
+            (r) => {
+              if (r.time >= from && r.time <= to && keep(r.time))
+                values.add({
+                  epoch,
+                  time: r.time,
+                  level: r.level_m,
+                  flag: r.flag,
+                  received: r.received,
+                });
+            },
+            ({ time }, rows) => {
+              if (Number(time?.max) < from || Number(time?.min) > to) return false;
+              if ((rowsRead += rows) > MAX_VALUES.read) throw new TooManyValues();
+              return true;
+            },
+          );
+        return { values: values.values(), rowsRead };
       },
-      ({ time }, rows) => {
-        if (Number(time?.max) < from || Number(time?.min) > to) return false;
-        if ((read += rows) > MAX_VALUES.read) throw new TooManyValues();
-        return true;
-      },
+      TRIES,
+      WAIT_MS,
     );
+    read = done.rowsRead;
+    for (const v of done.values) add(v);
   }
 }
