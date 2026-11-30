@@ -20,7 +20,7 @@
     },
     "exact": 0
   },
-  "method": 2,
+  "method": 3,
   "node_corrections": "schureman",
   "final_year": 2025,
   "results": [
@@ -43,39 +43,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.985593,
-          "rms": 0.023096,
+          "variance": 0.985518,
+          "rms": 0.023148,
           "seen": false
         },
         "window": {
-          "variance": 0.984658,
-          "rms": 0.023834,
+          "variance": 0.984591,
+          "rms": 0.023877,
           "seen": false
         },
         "noaa": {
-          "variance": 0.984902,
-          "rms": 0.023644,
+          "variance": 0.984826,
+          "rms": 0.023695,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.985026,
-            "rms": 0.023546,
+            "variance": 0.984951,
+            "rms": 0.023597,
             "seen": false
           },
           "exact": {
-            "variance": 0.98522,
-            "rms": 0.023393,
+            "variance": 0.985148,
+            "rms": 0.023442,
             "seen": false
           },
           "joint": {
-            "variance": 0.985163,
-            "rms": 0.023438,
+            "variance": 0.985091,
+            "rms": 0.023487,
             "seen": false
           },
           "robust": {
-            "variance": 0.985487,
-            "rms": 0.02318,
+            "variance": 0.98541,
+            "rms": 0.023234,
             "seen": false
           }
         }
@@ -102,8 +102,8 @@
           "L2": "2MN2"
         },
         "score": {
-          "variance": 0.984582,
-          "rms": 0.023892,
+          "variance": 0.984513,
+          "rms": 0.023938,
           "seen": false
         },
         "rows": {
@@ -128,27 +128,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.984626,
-            "rms": 0.02336,
+            "variance": 0.984712,
+            "rms": 0.023245,
             "seen": false
           }
         },
         "alone": {
           "kept": 56,
           "held": {
-            "variance": 0.985542,
-            "rms": 0.023137,
+            "variance": 0.985469,
+            "rms": 0.023187,
             "seen": false
           },
           "before": {
-            "variance": 0.984643,
-            "rms": 0.023347,
+            "variance": 0.984727,
+            "rms": 0.023232,
             "seen": false
           },
           "window_kept": 42,
           "window": {
-            "variance": 0.984487,
-            "rms": 0.023966,
+            "variance": 0.984414,
+            "rms": 0.024014,
             "seen": false
           }
         }
@@ -2235,39 +2235,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.996149,
-          "rms": 0.024321,
+          "variance": 0.996143,
+          "rms": 0.024323,
           "seen": false
         },
         "window": {
-          "variance": 0.995615,
-          "rms": 0.025952,
+          "variance": 0.995621,
+          "rms": 0.025918,
           "seen": false
         },
         "noaa": {
-          "variance": 0.995494,
-          "rms": 0.026308,
+          "variance": 0.995485,
+          "rms": 0.026318,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.995521,
-            "rms": 0.026229,
+            "variance": 0.99551,
+            "rms": 0.026243,
             "seen": false
           },
           "exact": {
-            "variance": 0.995519,
-            "rms": 0.026236,
+            "variance": 0.995508,
+            "rms": 0.02625,
             "seen": false
           },
           "joint": {
-            "variance": 0.995522,
-            "rms": 0.026226,
+            "variance": 0.995512,
+            "rms": 0.02624,
             "seen": false
           },
           "robust": {
-            "variance": 0.995505,
-            "rms": 0.026276,
+            "variance": 0.995495,
+            "rms": 0.026289,
             "seen": false
           }
         }
@@ -2294,8 +2294,8 @@
           "L2": "2MN2"
         },
         "score": {
-          "variance": 0.995639,
-          "rms": 0.025881,
+          "variance": 0.995642,
+          "rms": 0.025855,
           "seen": false
         },
         "rows": {
@@ -2320,27 +2320,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.99593,
-            "rms": 0.024931,
+            "variance": 0.996048,
+            "rms": 0.024697,
             "seen": false
           }
         },
         "alone": {
           "kept": 57,
           "held": {
-            "variance": 0.996129,
-            "rms": 0.024384,
+            "variance": 0.996119,
+            "rms": 0.024399,
             "seen": false
           },
           "before": {
-            "variance": 0.995884,
-            "rms": 0.025071,
+            "variance": 0.995988,
+            "rms": 0.024882,
             "seen": false
           },
           "window_kept": 43,
           "window": {
-            "variance": 0.9957,
-            "rms": 0.025699,
+            "variance": 0.995686,
+            "rms": 0.025726,
             "seen": false
           }
         }
@@ -4427,39 +4427,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.996172,
-          "rms": 0.017081,
+          "variance": 0.996151,
+          "rms": 0.017123,
           "seen": false
         },
         "window": {
-          "variance": 0.99592,
-          "rms": 0.017634,
+          "variance": 0.995906,
+          "rms": 0.017661,
           "seen": false
         },
         "noaa": {
-          "variance": 0.995867,
-          "rms": 0.01775,
+          "variance": 0.995846,
+          "rms": 0.017789,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.995889,
-            "rms": 0.017703,
+            "variance": 0.995868,
+            "rms": 0.017742,
             "seen": false
           },
           "exact": {
-            "variance": 0.995895,
-            "rms": 0.017689,
+            "variance": 0.995875,
+            "rms": 0.017726,
             "seen": false
           },
           "joint": {
-            "variance": 0.995885,
-            "rms": 0.017711,
+            "variance": 0.995865,
+            "rms": 0.017749,
             "seen": false
           },
           "robust": {
-            "variance": 0.995733,
-            "rms": 0.018035,
+            "variance": 0.995718,
+            "rms": 0.018061,
             "seen": false
           }
         }
@@ -4486,8 +4486,8 @@
           "L2": "2MN2"
         },
         "score": {
-          "variance": 0.995922,
-          "rms": 0.01763,
+          "variance": 0.995909,
+          "rms": 0.017653,
           "seen": false
         },
         "rows": {
@@ -4512,27 +4512,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.993955,
-            "rms": 0.020625,
+            "variance": 0.994617,
+            "rms": 0.019792,
             "seen": false
           }
         },
         "alone": {
           "kept": 53,
           "held": {
-            "variance": 0.996103,
-            "rms": 0.017235,
+            "variance": 0.996081,
+            "rms": 0.017278,
             "seen": false
           },
           "before": {
-            "variance": 0.993819,
-            "rms": 0.020855,
+            "variance": 0.994489,
+            "rms": 0.020027,
             "seen": false
           },
           "window_kept": 38,
           "window": {
-            "variance": 0.99595,
-            "rms": 0.01757,
+            "variance": 0.995932,
+            "rms": 0.017603,
             "seen": false
           }
         }
@@ -6607,39 +6607,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.998696,
-          "rms": 0.068757,
+          "variance": 0.998711,
+          "rms": 0.068345,
           "seen": false
         },
         "window": {
-          "variance": 0.998502,
-          "rms": 0.073708,
+          "variance": 0.99851,
+          "rms": 0.073475,
           "seen": false
         },
         "noaa": {
-          "variance": 0.997576,
-          "rms": 0.093755,
+          "variance": 0.997613,
+          "rms": 0.093009,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.99757,
-            "rms": 0.093875,
+            "variance": 0.997606,
+            "rms": 0.093139,
             "seen": false
           },
           "exact": {
-            "variance": 0.997575,
-            "rms": 0.09378,
+            "variance": 0.997611,
+            "rms": 0.093042,
             "seen": false
           },
           "joint": {
-            "variance": 0.997583,
-            "rms": 0.093617,
+            "variance": 0.99762,
+            "rms": 0.092882,
             "seen": false
           },
           "robust": {
-            "variance": 0.997629,
-            "rms": 0.092722,
+            "variance": 0.997666,
+            "rms": 0.09197,
             "seen": false
           }
         }
@@ -6667,8 +6667,8 @@
           "2MK3": "MO3"
         },
         "score": {
-          "variance": 0.998578,
-          "rms": 0.071805,
+          "variance": 0.99859,
+          "rms": 0.071483,
           "seen": false
         },
         "rows": {
@@ -6708,27 +6708,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.998661,
-            "rms": 0.070497,
+            "variance": 0.998678,
+            "rms": 0.069973,
             "seen": false
           }
         },
         "alone": {
           "kept": 58,
           "held": {
-            "variance": 0.998082,
-            "rms": 0.083399,
+            "variance": 0.998111,
+            "rms": 0.082743,
             "seen": false
           },
           "before": {
-            "variance": 0.998238,
-            "rms": 0.080875,
+            "variance": 0.998253,
+            "rms": 0.080437,
             "seen": false
           },
           "window_kept": 43,
           "window": {
-            "variance": 0.998101,
-            "rms": 0.082997,
+            "variance": 0.998125,
+            "rms": 0.082443,
             "seen": false
           }
         }
@@ -11167,39 +11167,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.979539,
-          "rms": 0.071406,
+          "variance": 0.979433,
+          "rms": 0.071434,
           "seen": false
         },
         "window": {
-          "variance": 0.978325,
-          "rms": 0.073494,
+          "variance": 0.978207,
+          "rms": 0.073532,
           "seen": false
         },
         "noaa": {
-          "variance": 0.9769,
-          "rms": 0.075871,
+          "variance": 0.976773,
+          "rms": 0.075912,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.976926,
-            "rms": 0.075828,
+            "variance": 0.9768,
+            "rms": 0.075869,
             "seen": false
           },
           "exact": {
-            "variance": 0.976982,
-            "rms": 0.075737,
+            "variance": 0.976856,
+            "rms": 0.075777,
             "seen": false
           },
           "joint": {
-            "variance": 0.977001,
-            "rms": 0.075705,
+            "variance": 0.976875,
+            "rms": 0.075746,
             "seen": false
           },
           "robust": {
-            "variance": 0.977027,
-            "rms": 0.075662,
+            "variance": 0.976893,
+            "rms": 0.075715,
             "seen": false
           }
         }
@@ -11227,8 +11227,8 @@
           "2MK3": "MO3"
         },
         "score": {
-          "variance": 0.97828,
-          "rms": 0.07357,
+          "variance": 0.978161,
+          "rms": 0.073609,
           "seen": false
         },
         "rows": {
@@ -11276,8 +11276,8 @@
         "alone": {
           "kept": 61,
           "held": {
-            "variance": 0.97894,
-            "rms": 0.072444,
+            "variance": 0.978811,
+            "rms": 0.072506,
             "seen": false
           },
           "before": {
@@ -11287,8 +11287,8 @@
           },
           "window_kept": 51,
           "window": {
-            "variance": 0.978362,
-            "rms": 0.073432,
+            "variance": 0.978235,
+            "rms": 0.073484,
             "seen": false
           }
         }
@@ -13447,39 +13447,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.977651,
-          "rms": 0.094982,
+          "variance": 0.97693,
+          "rms": 0.096518,
           "seen": false
         },
         "window": {
-          "variance": 0.97637,
-          "rms": 0.097665,
+          "variance": 0.975693,
+          "rms": 0.099073,
           "seen": false
         },
         "noaa": {
-          "variance": 0.965725,
-          "rms": 0.117623,
+          "variance": 0.965284,
+          "rms": 0.118398,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.965794,
-            "rms": 0.117506,
+            "variance": 0.96535,
+            "rms": 0.118286,
             "seen": false
           },
           "exact": {
-            "variance": 0.965769,
-            "rms": 0.117547,
+            "variance": 0.965327,
+            "rms": 0.118325,
             "seen": false
           },
           "joint": {
-            "variance": 0.965884,
-            "rms": 0.117351,
+            "variance": 0.965429,
+            "rms": 0.11815,
             "seen": false
           },
           "robust": {
-            "variance": 0.966971,
-            "rms": 0.115465,
+            "variance": 0.966419,
+            "rms": 0.116446,
             "seen": false
           }
         }
@@ -13507,8 +13507,8 @@
           "2MK3": "MO3"
         },
         "score": {
-          "variance": 0.976689,
-          "rms": 0.097004,
+          "variance": 0.975995,
+          "rms": 0.098456,
           "seen": false
         },
         "rows": {
@@ -13556,8 +13556,8 @@
         "alone": {
           "kept": 62,
           "held": {
-            "variance": 0.973225,
-            "rms": 0.10396,
+            "variance": 0.972588,
+            "rms": 0.105209,
             "seen": false
           },
           "before": {
@@ -13567,8 +13567,8 @@
           },
           "window_kept": 42,
           "window": {
-            "variance": 0.97248,
-            "rms": 0.105397,
+            "variance": 0.971858,
+            "rms": 0.1066,
             "seen": false
           }
         }
@@ -15655,39 +15655,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.721284,
-          "rms": 0.077203,
+          "variance": 0.720852,
+          "rms": 0.077297,
           "seen": false
         },
         "window": {
-          "variance": 0.718282,
-          "rms": 0.077618,
+          "variance": 0.717984,
+          "rms": 0.077693,
           "seen": false
         },
         "noaa": {
-          "variance": 0.715765,
-          "rms": 0.077964,
+          "variance": 0.715432,
+          "rms": 0.078044,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.715834,
-            "rms": 0.077955,
+            "variance": 0.715533,
+            "rms": 0.07803,
             "seen": false
           },
           "exact": {
-            "variance": 0.716064,
-            "rms": 0.077923,
+            "variance": 0.715729,
+            "rms": 0.078003,
             "seen": false
           },
           "joint": {
-            "variance": 0.716065,
-            "rms": 0.077923,
+            "variance": 0.715756,
+            "rms": 0.077999,
             "seen": false
           },
           "robust": {
-            "variance": 0.71418,
-            "rms": 0.078181,
+            "variance": 0.714057,
+            "rms": 0.078232,
             "seen": false
           }
         }
@@ -15715,8 +15715,8 @@
           "2MK3": "MO3"
         },
         "score": {
-          "variance": 0.71838,
-          "rms": 0.077605,
+          "variance": 0.718082,
+          "rms": 0.077679,
           "seen": false
         },
         "rows": {
@@ -15764,8 +15764,8 @@
         "alone": {
           "kept": 52,
           "held": {
-            "variance": 0.719155,
-            "rms": 0.077498,
+            "variance": 0.718837,
+            "rms": 0.077575,
             "seen": false
           },
           "before": {
@@ -15775,8 +15775,8 @@
           },
           "window_kept": 41,
           "window": {
-            "variance": 0.716699,
-            "rms": 0.077836,
+            "variance": 0.716427,
+            "rms": 0.077907,
             "seen": false
           }
         }
@@ -17988,8 +17988,8 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.966482,
-            "rms": 0.048088,
+            "variance": 0.966869,
+            "rms": 0.04769,
             "seen": false
           }
         },
@@ -18001,8 +18001,8 @@
             "seen": false
           },
           "before": {
-            "variance": 0.966384,
-            "rms": 0.048158,
+            "variance": 0.966757,
+            "rms": 0.047771,
             "seen": false
           },
           "window_kept": 47,
@@ -22560,8 +22560,8 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.980504,
-            "rms": 0.023045,
+            "variance": 0.967532,
+            "rms": 0.030452,
             "seen": false
           }
         },
@@ -22573,8 +22573,8 @@
             "seen": false
           },
           "before": {
-            "variance": 0.979984,
-            "rms": 0.023351,
+            "variance": 0.967002,
+            "rms": 0.0307,
             "seen": false
           },
           "window_kept": 54,
@@ -24763,39 +24763,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.957142,
-          "rms": 0.030414,
+          "variance": 0.957488,
+          "rms": 0.030247,
           "seen": false
         },
         "window": {
-          "variance": 0.958202,
-          "rms": 0.030035,
+          "variance": 0.95849,
+          "rms": 0.029888,
           "seen": false
         },
         "noaa": {
-          "variance": 0.955335,
-          "rms": 0.031049,
+          "variance": 0.955572,
+          "rms": 0.030921,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.955251,
-            "rms": 0.031078,
+            "variance": 0.955489,
+            "rms": 0.03095,
             "seen": false
           },
           "exact": {
-            "variance": 0.955164,
-            "rms": 0.031108,
+            "variance": 0.955387,
+            "rms": 0.030985,
             "seen": false
           },
           "joint": {
-            "variance": 0.955733,
-            "rms": 0.03091,
+            "variance": 0.955937,
+            "rms": 0.030794,
             "seen": false
           },
           "robust": {
-            "variance": 0.955368,
-            "rms": 0.031037,
+            "variance": 0.955575,
+            "rms": 0.03092,
             "seen": false
           }
         }
@@ -24823,8 +24823,8 @@
           "2MK3": "MO3"
         },
         "score": {
-          "variance": 0.958204,
-          "rms": 0.030035,
+          "variance": 0.958492,
+          "rms": 0.029888,
           "seen": false
         },
         "rows": {
@@ -24864,27 +24864,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.929644,
-            "rms": 0.040788,
+            "variance": 0.92956,
+            "rms": 0.040699,
             "seen": false
           }
         },
         "alone": {
           "kept": 57,
           "held": {
-            "variance": 0.956087,
-            "rms": 0.030786,
+            "variance": 0.956388,
+            "rms": 0.030636,
             "seen": false
           },
           "before": {
-            "variance": 0.928808,
-            "rms": 0.041029,
+            "variance": 0.928702,
+            "rms": 0.040946,
             "seen": false
           },
           "window_kept": 42,
           "window": {
-            "variance": 0.956767,
-            "rms": 0.030547,
+            "variance": 0.957029,
+            "rms": 0.03041,
             "seen": false
           }
         }
@@ -26959,39 +26959,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.961943,
-          "rms": 0.028658,
+          "variance": 0.962189,
+          "rms": 0.028513,
           "seen": false
         },
         "window": {
-          "variance": 0.963529,
-          "rms": 0.028054,
+          "variance": 0.963827,
+          "rms": 0.027889,
           "seen": true
         },
         "noaa": {
-          "variance": 0.961824,
-          "rms": 0.028703,
+          "variance": 0.962113,
+          "rms": 0.028542,
           "seen": true
         },
         "steps": {
           "yearly": {
-            "variance": 0.961978,
-            "rms": 0.028645,
+            "variance": 0.962255,
+            "rms": 0.028488,
             "seen": true
           },
           "exact": {
-            "variance": 0.962162,
-            "rms": 0.028576,
+            "variance": 0.962426,
+            "rms": 0.028424,
             "seen": true
           },
           "joint": {
-            "variance": 0.962215,
-            "rms": 0.028555,
+            "variance": 0.962478,
+            "rms": 0.028404,
             "seen": true
           },
           "robust": {
-            "variance": 0.962155,
-            "rms": 0.028578,
+            "variance": 0.962421,
+            "rms": 0.028425,
             "seen": true
           }
         }
@@ -27018,8 +27018,8 @@
           "2MK3": "MO3"
         },
         "score": {
-          "variance": 0.96353,
-          "rms": 0.028054,
+          "variance": 0.963828,
+          "rms": 0.027888,
           "seen": true
         },
         "rows": {
@@ -27044,27 +27044,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.941805,
-            "rms": 0.033059,
+            "variance": 0.923589,
+            "rms": 0.038581,
             "seen": false
           }
         },
         "alone": {
           "kept": 51,
           "held": {
-            "variance": 0.961378,
-            "rms": 0.02887,
+            "variance": 0.961598,
+            "rms": 0.028735,
             "seen": false
           },
           "before": {
-            "variance": 0.941226,
-            "rms": 0.033223,
+            "variance": 0.923055,
+            "rms": 0.038715,
             "seen": false
           },
           "window_kept": 36,
           "window": {
-            "variance": 0.963091,
-            "rms": 0.028222,
+            "variance": 0.96341,
+            "rms": 0.028049,
             "seen": true
           }
         }
@@ -29127,39 +29127,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.91473,
-          "rms": 0.049963,
+          "variance": 0.915883,
+          "rms": 0.049243,
           "seen": false
         },
         "window": {
-          "variance": 0.91572,
-          "rms": 0.049673,
+          "variance": 0.916678,
+          "rms": 0.04901,
           "seen": true
         },
         "noaa": {
-          "variance": 0.91326,
-          "rms": 0.050392,
+          "variance": 0.914354,
+          "rms": 0.049688,
           "seen": true
         },
         "steps": {
           "yearly": {
-            "variance": 0.913318,
-            "rms": 0.050376,
+            "variance": 0.914286,
+            "rms": 0.049708,
             "seen": true
           },
           "exact": {
-            "variance": 0.913437,
-            "rms": 0.050341,
+            "variance": 0.914321,
+            "rms": 0.049698,
             "seen": true
           },
           "joint": {
-            "variance": 0.913479,
-            "rms": 0.050329,
+            "variance": 0.914376,
+            "rms": 0.049682,
             "seen": true
           },
           "robust": {
-            "variance": 0.913378,
-            "rms": 0.050358,
+            "variance": 0.914324,
+            "rms": 0.049697,
             "seen": true
           }
         }
@@ -29186,8 +29186,8 @@
           "L2": "2MN2"
         },
         "score": {
-          "variance": 0.915671,
-          "rms": 0.049687,
+          "variance": 0.916643,
+          "rms": 0.04902,
           "seen": true
         },
         "rows": {
@@ -29212,27 +29212,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.898525,
-            "rms": 0.053511,
+            "variance": 0.898348,
+            "rms": 0.053482,
             "seen": false
           }
         },
         "alone": {
           "kept": 53,
           "held": {
-            "variance": 0.912916,
-            "rms": 0.050492,
+            "variance": 0.914076,
+            "rms": 0.049769,
             "seen": false
           },
           "before": {
-            "variance": 0.897967,
-            "rms": 0.053658,
+            "variance": 0.897799,
+            "rms": 0.053627,
             "seen": false
           },
           "window_kept": 33,
           "window": {
-            "variance": 0.914154,
-            "rms": 0.050132,
+            "variance": 0.915138,
+            "rms": 0.049461,
             "seen": true
           }
         }
@@ -31331,39 +31331,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.998953,
-          "rms": 0.017192,
+          "variance": 0.998945,
+          "rms": 0.017277,
           "seen": false
         },
         "window": {
-          "variance": 0.99862,
-          "rms": 0.019738,
+          "variance": 0.99861,
+          "rms": 0.01983,
           "seen": false
         },
         "noaa": {
-          "variance": 0.99804,
-          "rms": 0.023525,
+          "variance": 0.998021,
+          "rms": 0.02366,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.998049,
-            "rms": 0.023473,
+            "variance": 0.998031,
+            "rms": 0.0236,
             "seen": false
           },
           "exact": {
-            "variance": 0.998234,
-            "rms": 0.022331,
+            "variance": 0.99822,
+            "rms": 0.022437,
             "seen": false
           },
           "joint": {
-            "variance": 0.998257,
-            "rms": 0.022183,
+            "variance": 0.998243,
+            "rms": 0.022293,
             "seen": false
           },
           "robust": {
-            "variance": 0.998251,
-            "rms": 0.022226,
+            "variance": 0.998236,
+            "rms": 0.022335,
             "seen": false
           }
         }
@@ -31391,8 +31391,8 @@
           "2MK3": "MO3"
         },
         "score": {
-          "variance": 0.998682,
-          "rms": 0.019294,
+          "variance": 0.998671,
+          "rms": 0.019389,
           "seen": false
         },
         "rows": {
@@ -31432,27 +31432,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.998931,
-            "rms": 0.017564,
+            "variance": 0.998938,
+            "rms": 0.017406,
             "seen": false
           }
         },
         "alone": {
           "kept": 72,
           "held": {
-            "variance": 0.998776,
-            "rms": 0.018589,
+            "variance": 0.99877,
+            "rms": 0.018653,
             "seen": false
           },
           "before": {
-            "variance": 0.998742,
-            "rms": 0.019056,
+            "variance": 0.998738,
+            "rms": 0.018972,
             "seen": false
           },
           "window_kept": 66,
           "window": {
-            "variance": 0.998669,
-            "rms": 0.019389,
+            "variance": 0.998661,
+            "rms": 0.019459,
             "seen": false
           }
         }
@@ -33786,8 +33786,8 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.998582,
-            "rms": 0.028899,
+            "variance": 0.998462,
+            "rms": 0.03019,
             "seen": false
           }
         },
@@ -33799,8 +33799,8 @@
             "seen": false
           },
           "before": {
-            "variance": 0.998329,
-            "rms": 0.031375,
+            "variance": 0.998211,
+            "rms": 0.03256,
             "seen": false
           },
           "window_kept": 64,
@@ -36027,39 +36027,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.99764,
-          "rms": 0.040387,
+          "variance": 0.997644,
+          "rms": 0.040145,
           "seen": false
         },
         "window": {
-          "variance": 0.997289,
-          "rms": 0.043288,
+          "variance": 0.997291,
+          "rms": 0.043048,
           "seen": false
         },
         "noaa": {
-          "variance": 0.995193,
-          "rms": 0.057639,
+          "variance": 0.995205,
+          "rms": 0.057272,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.99517,
-            "rms": 0.057777,
+            "variance": 0.995181,
+            "rms": 0.057413,
             "seen": false
           },
           "exact": {
-            "variance": 0.995416,
-            "rms": 0.056287,
+            "variance": 0.995405,
+            "rms": 0.056064,
             "seen": false
           },
           "joint": {
-            "variance": 0.995448,
-            "rms": 0.056088,
+            "variance": 0.995438,
+            "rms": 0.055861,
             "seen": false
           },
           "robust": {
-            "variance": 0.995319,
-            "rms": 0.056877,
+            "variance": 0.99531,
+            "rms": 0.056642,
             "seen": false
           }
         }
@@ -36088,8 +36088,8 @@
           "2MK3": "MO3"
         },
         "score": {
-          "variance": 0.997294,
-          "rms": 0.043248,
+          "variance": 0.997297,
+          "rms": 0.043003,
           "seen": false
         },
         "rows": {
@@ -36129,27 +36129,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.997748,
-            "rms": 0.039332,
+            "variance": 0.997812,
+            "rms": 0.038603,
             "seen": false
           }
         },
         "alone": {
           "kept": 73,
           "held": {
-            "variance": 0.997115,
-            "rms": 0.044649,
+            "variance": 0.9971,
+            "rms": 0.044541,
             "seen": false
           },
           "before": {
-            "variance": 0.997286,
-            "rms": 0.043176,
+            "variance": 0.997319,
+            "rms": 0.042727,
             "seen": false
           },
           "window_kept": 65,
           "window": {
-            "variance": 0.996832,
-            "rms": 0.046789,
+            "variance": 0.996819,
+            "rms": 0.04665,
             "seen": false
           }
         }
@@ -38386,39 +38386,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.997906,
-          "rms": 0.122127,
+          "variance": 0.997909,
+          "rms": 0.1221,
           "seen": false
         },
         "window": {
-          "variance": 0.997257,
-          "rms": 0.139777,
+          "variance": 0.997267,
+          "rms": 0.139576,
           "seen": false
         },
         "noaa": {
           "variance": 0.995675,
-          "rms": 0.175505,
+          "rms": 0.175587,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.995678,
-            "rms": 0.175464,
+            "variance": 0.995677,
+            "rms": 0.175549,
             "seen": false
           },
           "exact": {
-            "variance": 0.995764,
-            "rms": 0.173693,
+            "variance": 0.995766,
+            "rms": 0.17374,
             "seen": false
           },
           "joint": {
-            "variance": 0.995824,
-            "rms": 0.17246,
+            "variance": 0.995821,
+            "rms": 0.172593,
             "seen": false
           },
           "robust": {
-            "variance": 0.995868,
-            "rms": 0.17156,
+            "variance": 0.995863,
+            "rms": 0.171722,
             "seen": false
           }
         }
@@ -38461,8 +38461,8 @@
           "KP1": "phi1"
         },
         "score": {
-          "variance": 0.997039,
-          "rms": 0.145234,
+          "variance": 0.99704,
+          "rms": 0.14527,
           "seen": false
         },
         "rows": {
@@ -38727,27 +38727,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.997856,
-            "rms": 0.125836,
+            "variance": 0.997852,
+            "rms": 0.125818,
             "seen": false
           }
         },
         "alone": {
           "kept": 73,
           "held": {
-            "variance": 0.994254,
-            "rms": 0.20231,
+            "variance": 0.994194,
+            "rms": 0.203434,
             "seen": false
           },
           "before": {
-            "variance": 0.994244,
-            "rms": 0.206189,
+            "variance": 0.994234,
+            "rms": 0.206166,
             "seen": false
           },
           "window_kept": 65,
           "window": {
-            "variance": 0.993873,
-            "rms": 0.208907,
+            "variance": 0.993829,
+            "rms": 0.209736,
             "seen": false
           }
         }
@@ -45799,39 +45799,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.992704,
-          "rms": 0.033337,
+          "variance": 0.99236,
+          "rms": 0.033885,
           "seen": false
         },
         "window": {
-          "variance": 0.991218,
-          "rms": 0.036576,
+          "variance": 0.990874,
+          "rms": 0.037033,
           "seen": false
         },
         "noaa": {
-          "variance": 0.989985,
-          "rms": 0.03906,
+          "variance": 0.989635,
+          "rms": 0.039467,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.989982,
-            "rms": 0.039065,
+            "variance": 0.989629,
+            "rms": 0.039478,
             "seen": false
           },
           "exact": {
-            "variance": 0.99034,
-            "rms": 0.03836,
+            "variance": 0.989999,
+            "rms": 0.038769,
             "seen": false
           },
           "joint": {
-            "variance": 0.990232,
-            "rms": 0.038574,
+            "variance": 0.98989,
+            "rms": 0.038978,
             "seen": false
           },
           "robust": {
-            "variance": 0.990206,
-            "rms": 0.038626,
+            "variance": 0.989865,
+            "rms": 0.039026,
             "seen": false
           }
         }
@@ -45859,8 +45859,8 @@
           "2MK3": "MO3"
         },
         "score": {
-          "variance": 0.991194,
-          "rms": 0.036626,
+          "variance": 0.99085,
+          "rms": 0.037081,
           "seen": false
         },
         "rows": {
@@ -45900,27 +45900,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.993234,
-            "rms": 0.032061,
+            "variance": 0.993773,
+            "rms": 0.030974,
             "seen": false
           }
         },
         "alone": {
           "kept": 67,
           "held": {
-            "variance": 0.992344,
-            "rms": 0.034151,
+            "variance": 0.991999,
+            "rms": 0.034675,
             "seen": false
           },
           "before": {
-            "variance": 0.992893,
-            "rms": 0.03286,
+            "variance": 0.993427,
+            "rms": 0.031822,
             "seen": false
           },
           "window_kept": 57,
           "window": {
-            "variance": 0.990884,
-            "rms": 0.037264,
+            "variance": 0.990546,
+            "rms": 0.037693,
             "seen": false
           }
         }
@@ -48128,39 +48128,39 @@
       "held_out": 2025,
       "scores": {
         "standard": {
-          "variance": 0.967782,
-          "rms": 0.016257,
+          "variance": 0.967988,
+          "rms": 0.016242,
           "seen": false
         },
         "window": {
-          "variance": 0.965709,
-          "rms": 0.016772,
+          "variance": 0.965891,
+          "rms": 0.016765,
           "seen": false
         },
         "noaa": {
-          "variance": 0.963127,
-          "rms": 0.017392,
+          "variance": 0.963334,
+          "rms": 0.017383,
           "seen": false
         },
         "steps": {
           "yearly": {
-            "variance": 0.963496,
-            "rms": 0.017305,
+            "variance": 0.963705,
+            "rms": 0.017294,
             "seen": false
           },
           "exact": {
-            "variance": 0.963053,
-            "rms": 0.01741,
+            "variance": 0.963277,
+            "rms": 0.017396,
             "seen": false
           },
           "joint": {
-            "variance": 0.96283,
-            "rms": 0.017462,
+            "variance": 0.963049,
+            "rms": 0.01745,
             "seen": false
           },
           "robust": {
-            "variance": 0.963352,
-            "rms": 0.017339,
+            "variance": 0.963583,
+            "rms": 0.017323,
             "seen": false
           }
         }
@@ -48188,8 +48188,8 @@
           "L2": "2MN2"
         },
         "score": {
-          "variance": 0.965694,
-          "rms": 0.016776,
+          "variance": 0.965874,
+          "rms": 0.01677,
           "seen": false
         },
         "rows": {
@@ -48214,27 +48214,27 @@
         "year_before": 2005,
         "rule": {
           "before": {
-            "variance": 0.963193,
-            "rms": 0.017016,
+            "variance": 0.962466,
+            "rms": 0.017246,
             "seen": false
           }
         },
         "alone": {
           "kept": 62,
           "held": {
-            "variance": 0.966225,
-            "rms": 0.016646,
+            "variance": 0.966453,
+            "rms": 0.016627,
             "seen": false
           },
           "before": {
-            "variance": 0.96317,
-            "rms": 0.017022,
+            "variance": 0.96245,
+            "rms": 0.01725,
             "seen": false
           },
           "window_kept": 45,
           "window": {
-            "variance": 0.965068,
-            "rms": 0.016928,
+            "variance": 0.965274,
+            "rms": 0.016916,
             "seen": false
           }
         }

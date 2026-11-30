@@ -802,7 +802,7 @@ export const FILES = {
         type: "INTEGER",
         nullable: true,
         description:
-          "The UTC year the fit is scored on, which it didn't read: the latest year of final values in which half the station's hours can be scored, an hour counting when the 71 hours around it all have values.",
+          "The UTC year the fit is scored on, which it didn't read: the latest year of final values in which half the station's hours can be scored, an hour counting when it has a value and so do the 71 hours around it, apart from gaps of up to 3 hours, no more than 3 missing in any 33.",
       },
       {
         name: "held_out_hours",

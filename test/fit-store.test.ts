@@ -10,6 +10,7 @@ import { CANDIDATES } from "../src/fit/candidates.ts";
 import type { Fit, FittedCandidate } from "../src/fit/fit.ts";
 import { engineVersion, fitStation } from "../src/fit/fit.ts";
 import { emptyInputs, finalYear, inputsDigest, readSeries } from "../src/fit/series.ts";
+import { MAX_GAP_HOURS } from "../src/fit/scores.ts";
 import {
   dropFits,
   due,
@@ -281,22 +282,29 @@ describe("fitStation", () => {
   // A fixed sequence, so SNR is finite and every run fits the same values.
   let seed = 1;
   const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.02;
-  const write = async (year: number, every: number) => {
+  const write = async (year: number, keep: (hour: number) => boolean = () => true) => {
     const observations = [];
-    for (let t = Date.UTC(year, 0, 1); t < Date.UTC(year + 1, 0, 1); t += every * HOUR)
-      observations.push({
-        time: t,
-        level: predictor.getWaterLevelAtTime({ time: new Date(t) }).level + noise(),
-        flag: Flag.good,
-      });
+    for (let t = Date.UTC(year, 0, 1), h = 0; t < Date.UTC(year + 1, 0, 1); t += HOUR, h++)
+      if (keep(h))
+        observations.push({
+          time: t,
+          level: predictor.getWaterLevelAtTime({ time: new Date(t) }).level + noise(),
+          flag: Flag.good,
+        });
     const path = seriesPath(store, "levels", "test", "a", year);
     await writeObservations(path, observations, "NAVD88");
     return { id: "test/a", epoch: 1, year, ...(await readYearStats([path])).get(path)! };
   };
 
   it("scores on an earlier year when the latest has half its hours and none that can be scored", async () => {
-    // Every other hour is half the year's values, and leaves no 71 hours unbroken for the filter.
-    const years = yearsOf([await write(2022, 1), await write(2023, 1), await write(2024, 2)]);
+    // Four hours in every eight are half the year's values, and the four missing between them
+    // are more than the filter reads across, so it never has its 71 hours.
+    const absent = MAX_GAP_HOURS + 1;
+    const years = yearsOf([
+      await write(2022),
+      await write(2023),
+      await write(2024, (h) => h % (2 * absent) < absent),
+    ]);
     const { fit: result } = await fitStation(station("a"), {
       store,
       metadata: FINALIZES,

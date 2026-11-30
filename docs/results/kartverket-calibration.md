@@ -2,7 +2,7 @@
 
 Kartverket, the Norwegian Mapping Authority's Hydrographic Service, publishes harmonic constants for its gauges, analyzed from its own observations of them, which the store holds as `kartverket`. This report fits 24 of those gauges, every one in the store's list whose constants are from a period that ends with 2020 and starts before 2011, from the store the way that reproduces Kartverket's analysis, and compares the constants with Kartverket's, constituent by constituent. It is written by [`scripts/calibrate-kartverket.ts`](../../scripts/calibrate-kartverket.ts) (`npm run calibrate:kartverket`), with every number in [kartverket-calibration.json](kartverket-calibration.json), and is run again whenever the method changes. [Checks](../contributing/checks.md#kartverket) says how to run it, and the [calibration against NOAA](fit-calibration.md) is its companion. Kartverket's constants, which each gauge's table and the JSON carry, are © Norwegian Mapping Authority, Hydrographic Service, under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/), from [its tide and water-level data](https://kartverket.no/en/api-and-data/tides-and-water-level-data). Amplitudes are in meters where Kartverket gives centimeters, and phases are moved to UTC as the report says.
 
-These fits ran with @slackwater/engine@1.0.0-beta.17, method 2 of [`src/fit/`](../../src/fit/), and 2024 as the source's last year of final values.
+These fits ran with @slackwater/engine@1.0.0-beta.17, method 3 of [`src/fit/`](../../src/fit/), and 2024 as the source's last year of final values.
 
 ## What is compared
 
@@ -89,30 +89,30 @@ Three sets of constants for each gauge, scored on the year the store's own fit h
 
 | Gauge | Held-out year | Kartverket's constants | Kartverket's method | The store's fit | Kartverket's constants RMS (mm) | Kartverket's method RMS (mm) | The store's fit RMS (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `kartverket/AES` Ålesund | 2024 | 98.70% | 98.70% | 98.73% | 53.7 | 53.7 | 53.1 |
-| `kartverket/ANX` Andenes | 2024 | 99.52% | 99.52% | 99.53% | 34.5 | 34.5 | 34.0 |
-| `kartverket/BGO` Bergen | 2024 | 98.60% | 98.60% | 98.66% | 40.7 | 40.7 | 39.8 |
-| `kartverket/BOO` Bodø | 2024 | 99.25% | 99.25% | 99.27% | 56.4 | 56.4 | 55.7 |
+| `kartverket/AES` Ålesund | 2024 | 98.71% | 98.71% | 98.74% | 53.5 | 53.5 | 52.9 |
+| `kartverket/ANX` Andenes | 2024 | 99.52% | 99.52% | 99.54% | 34.4 | 34.4 | 33.9 |
+| `kartverket/BGO` Bergen | 2024 | 98.62% | 98.62% | 98.68% | 40.6 | 40.5 | 39.7 |
+| `kartverket/BOO` Bodø | 2024 | 99.26% | 99.26% | 99.28% | 56.2 | 56.2 | 55.4 |
 | `kartverket/HAR` Harstad | 2024 | 99.58% | 99.58% | 99.60% | 34.0 | 34.0 | 33.2 |
-| `kartverket/HEI` Heimsjøen | 2024 | 99.40% | 99.40% | 99.42% | 45.4 | 45.4 | 44.6 |
-| `kartverket/HFT` Hammerfest | 2024 | 99.65% | 99.65% | 99.67% | 38.7 | 38.7 | 37.6 |
-| `kartverket/HRO` Helgeroa | 2024 | 65.24% | 65.23% | 66.40% | 68.5 | 68.5 | 67.4 |
-| `kartverket/HVG` Honningsvåg | 2024 | 99.68% | 99.68% | 99.70% | 35.9 | 35.9 | 34.6 |
+| `kartverket/HEI` Heimsjøen | 2024 | 99.40% | 99.40% | 99.42% | 45.2 | 45.2 | 44.5 |
+| `kartverket/HFT` Hammerfest | 2024 | 99.66% | 99.66% | 99.68% | 38.6 | 38.6 | 37.5 |
+| `kartverket/HRO` Helgeroa | 2024 | 65.24% | 65.24% | 66.41% | 68.4 | 68.4 | 67.2 |
+| `kartverket/HVG` Honningsvåg | 2024 | 99.66% | 99.66% | 99.69% | 37.0 | 37.0 | 35.7 |
 | `kartverket/KAB` Kabelvåg | 2024 | 99.24% | 99.24% | 99.27% | 61.1 | 61.1 | 59.9 |
-| `kartverket/KSU` Kristiansund | 2024 | 99.20% | 99.20% | 99.22% | 45.7 | 45.7 | 45.0 |
-| `kartverket/MAY` Måløy | 2024 | 98.89% | 98.89% | 98.91% | 46.3 | 46.3 | 45.8 |
-| `kartverket/MSU` Mausund | 2024 | 99.40% | 99.40% | 99.42% | 42.8 | 42.8 | 42.1 |
-| `kartverket/NVK` Narvik | 2024 | 99.27% | 99.27% | 99.32% | 64.4 | 64.4 | 62.3 |
-| `kartverket/NYA` Ny-Ålesund | 2024 | 99.51% | 99.51% | 99.53% | 24.3 | 24.3 | 23.9 |
+| `kartverket/KSU` Kristiansund | 2024 | 99.21% | 99.21% | 99.23% | 45.5 | 45.5 | 44.9 |
+| `kartverket/MAY` Måløy | 2024 | 98.90% | 98.90% | 98.92% | 46.2 | 46.2 | 45.7 |
+| `kartverket/MSU` Mausund | 2024 | 99.41% | 99.41% | 99.43% | 42.6 | 42.6 | 41.9 |
+| `kartverket/NVK` Narvik | 2024 | 99.28% | 99.28% | 99.33% | 64.2 | 64.2 | 62.0 |
+| `kartverket/NYA` Ny-Ålesund | 2024 | 99.51% | 99.52% | 99.53% | 24.3 | 24.2 | 23.8 |
 | `kartverket/OSC` Oscarsborg | 2024 | 68.48% | 68.48% | 69.81% | 76.1 | 76.1 | 74.5 |
-| `kartverket/OSL` Oslo | 2024 | 68.71% | 68.62% | 70.18% | 80.6 | 80.7 | 78.7 |
-| `kartverket/RVK` Rørvik | 2024 | 99.31% | 99.31% | 99.33% | 49.2 | 49.2 | 48.5 |
-| `kartverket/SVG` Stavanger | 2024 | 87.92% | 87.98% | 88.82% | 47.0 | 46.9 | 45.2 |
-| `kartverket/TOS` Tromsø | 2024 | 99.64% | 99.64% | 99.68% | 37.3 | 37.2 | 35.0 |
-| `kartverket/TRD` Trondheim | 2024 | 99.47% | 99.47% | 99.51% | 50.4 | 50.4 | 48.7 |
+| `kartverket/OSL` Oslo | 2024 | 68.73% | 68.63% | 70.21% | 80.2 | 80.4 | 78.3 |
+| `kartverket/RVK` Rørvik | 2024 | 99.32% | 99.32% | 99.34% | 49.0 | 49.0 | 48.3 |
+| `kartverket/SVG` Stavanger | 2024 | 88.01% | 88.07% | 88.90% | 46.9 | 46.8 | 45.1 |
+| `kartverket/TOS` Tromsø | 2024 | 99.65% | 99.65% | 99.69% | 37.2 | 37.1 | 34.9 |
+| `kartverket/TRD` Trondheim | 2024 | 99.47% | 99.47% | 99.51% | 50.3 | 50.2 | 48.5 |
 | `kartverket/TRG` Tregde | 2024 | 61.48% | 61.49% | 62.45% | 58.3 | 58.3 | 57.6 |
-| `kartverket/VAW` Vardø | 2024 | 99.69% | 99.69% | 99.72% | 41.8 | 41.8 | 40.1 |
-| `kartverket/VIK` Viker | 2024 | 65.66% | 65.67% | 66.86% | 70.3 | 70.3 | 69.0 |
+| `kartverket/VAW` Vardø | 2024 | 99.70% | 99.70% | 99.72% | 41.6 | 41.6 | 39.9 |
+| `kartverket/VIK` Viker | 2024 | 65.67% | 65.67% | 66.87% | 70.1 | 70.1 | 68.9 |
 
 Against Kartverket's constants, the RMS of Kartverket's method on the store's values is lower at 1 and higher at 1 of 24 gauges, from −0.1 to +0.1 mm, and the RMS of the store's own fit is lower at 24 and higher at 0 of 24 gauges, from −2.2 to −0.5 mm. A change under 0.1 mm counts as neither.
 

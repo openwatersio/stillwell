@@ -2,7 +2,7 @@
 
 NOAA CO-OPS publishes harmonic constants for its own gauges, analyzed from its own observations of them, which the store holds as `coops`, under Schureman's nodal corrections, which the [fits](../fits.md) use too. This report fits 20 of those gauges from the store and compares the constants with NOAA's, constituent by constituent. It is written by [`scripts/calibrate-fits.ts`](../../scripts/calibrate-fits.ts) (`npm run calibrate:fits`), with every number in [fit-calibration.json](fit-calibration.json), and is run again whenever the method changes. [Checks](../contributing/checks.md#fit-calibration) says how to run it.
 
-These fits ran with @slackwater/engine@1.0.0-beta.17, method 2 of [`src/fit/`](../../src/fit/), Schureman's nodal corrections, and 2025 as the source's last year of final values.
+These fits ran with @slackwater/engine@1.0.0-beta.17, method 3 of [`src/fit/`](../../src/fit/), Schureman's nodal corrections, and 2025 as the source's last year of final values.
 
 ## What is compared
 
@@ -36,13 +36,13 @@ The major constituents are M2, S2, N2, K2, K1, O1, P1, Q1. Long-period constitue
 - **The store's method over NOAA's years, on the major constituents.** Their amplitudes differ by a median of 0.52% and their phases by 0.22°. 28 of 147 are outside the fit's interval, and the next section says which steps of the method move them.
 - **The standard fit predicts the held-out year better than NOAA's constants at 18 of 18 stations** whose NOAA analysis didn't read that year. It explains 72.1% to 99.9% of the tidal band's variance, the least at Baltimore.
 
-- **The rest of the catalog.** With every line of the catalog, over the standard window and on the held-out year, the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.2 mm. On the year before the window the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.4 mm. Over NOAA's years, 5 or 6 at a station, on the held-out year the RMS is lower at 13 and higher at 2 of 18 stations (Kwajalein, Marshall Islands +0.3 mm, San Diego +0.3 mm), and falls most at Anchorage, by 69.1 mm. A change under 0.1 mm counts as neither. [The first three lists alone](#the-first-three-lists-alone) has each station.
+- **The rest of the catalog.** With every line of the catalog, over the standard window and on the held-out year, the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 81.3 mm. On the year before the window the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.3 mm. Over NOAA's years, 5 or 6 at a station, on the held-out year the RMS is lower at 13 and higher at 2 of 18 stations (Kwajalein, Marshall Islands +0.2 mm, San Diego +0.4 mm), and falls most at Anchorage, by 70.2 mm. A change under 0.1 mm counts as neither. [The first three lists alone](#the-first-three-lists-alone) has each station.
 
 ### What differs, and why
 
 In the fit of NOAA's years, 156 of 623 short-period constants are outside the fit's interval, counting the 5 NOAA publishes as zero, which the counts by constituent here leave out. The constituents most often outside are M1 (18), L2 (11), M2 (10), S1 (8), M4 (7), 2MK3 (7), P1 (6). [Where the differences come from](#where-the-differences-come-from) takes the method apart one step at a time, and the counts here are of the step that moves a constant furthest:
 
-- **Robust weights.** With them the amplitude is higher than in the same fit without them for M2 at 15 of 20 (median +0.16%), S2 at 15 of 20 (median +0.16%), O1 at 15 of 20 (median +0.42%), M4 at 17 of 20 (median +2.79%). M2 moves most at Philadelphia (11.4 mm of 826), Anchorage (6.4 mm of 3505), The Battery (6.2 mm of 671). They are the largest of the four steps for 10 of M2's 10 outside and 7 of M4's 7 outside. On the held-out year they leave the tidal-band RMS lower at 7 and higher at 6 of 18, from −1.9 to +0.8 mm, a change under 0.1 mm counting as neither. NOAA's analysis has no such weights.
+- **Robust weights.** With them the amplitude is higher than in the same fit without them for M2 at 15 of 20 (median +0.16%), S2 at 15 of 20 (median +0.16%), O1 at 15 of 20 (median +0.42%), M4 at 17 of 20 (median +2.79%). M2 moves most at Philadelphia (11.4 mm of 826), Anchorage (6.4 mm of 3505), The Battery (6.2 mm of 671). They are the largest of the four steps for 10 of M2's 10 outside and 7 of M4's 7 outside. On the held-out year they leave the tidal-band RMS lower at 7 and higher at 6 of 18, from −1.7 to +0.8 mm, a change under 0.1 mm counting as neither. NOAA's analysis has no such weights.
 - **L2 is held as 2MN2.** The fit's lines have the line under both names, and selection keeps the earlier one or the one the naming rules give, with the node factor the engine gives that name and not NOAA's for L2. 11 of 19 are outside, and the step to the store's own lines is the largest for 7 of L2's 11 outside. That step changes the rest of the list too, so the fit of NOAA's years was run again with only the name changed back: as L2, 7 of 19 are outside. The name alone doesn't account for the difference.
 - **2MK3 is held as MO3.** The fit's lines have the line under both names, and selection keeps the earlier one or the one the naming rules give, with the node factor the engine gives that name and not NOAA's for 2MK3. 7 of 15 are outside, and the step to the store's own lines is the largest for 6 of 2MK3's 7 outside. That step changes the rest of the list too, so the fit of NOAA's years was run again with only the name changed back: as 2MK3, 1 of 15 are outside. The name accounts for most of the difference.
 - **Node factors at each sample.** K1's node factor changes within a year. Held at its mid-year value, as NOAA holds it, a K1 of 1 m alone leaves 5.7 to 8.3 mm in S1 and 3.0 to 4.2 mm in P1 in a one-year fit, depending on the year, and a K2 of 1 m leaves 12.7 to 18.9 mm in R2. With node factors at each sample the same fits leave at most 0.00 mm. A year fitted NOAA's way therefore puts that part of K1 and K2 into S1, P1 and R2. It is the largest step for 7 of S1's 8 outside, 4 of P1's 6 outside and 3 of R2's 3 outside: most of S1's, P1's and R2's.
@@ -53,7 +53,7 @@ In the fit of NOAA's years, 156 of 623 short-period constants are outside the fi
 
 ### Defects
 
-- **Lines held under another name take that name's node factor.** L2 is fitted as 2MN2, 2MK3 is fitted as MO3, MP1 is fitted as tau1, MNS2 is fitted as eps2, MLN2S2 is fitted as 3M2S2, 2ML2S2 is fitted as MnuS2, 2MLS4 is fitted as Mnu4, ML4 is fitted as 3MN4, SL4 is fitted as 2MSN4, 2NMLS6 is fitted as 3MNS6, MSL6 is fitted as 3MSN6, 2ML6 is fitted as 4MN6, 2MLNS6 is fitted as 4MS6, 3MLS6 is fitted as 2Mnu6, 4MLS8 is fitted as 3Mnu8, TK1 is fitted as pi1 and KP1 is fitted as phi1, under Schureman's corrections as the engine gives them for those names. With NOAA's names in their place and nothing else changed, the fit of NOAA's years scores the held-out year lower at 4 and higher at 2 of 18, from −1.9 to +5.5 mm, a change under 0.1 mm counting as neither.
+- **Lines held under another name take that name's node factor.** L2 is fitted as 2MN2, 2MK3 is fitted as MO3, MP1 is fitted as tau1, MNS2 is fitted as eps2, MLN2S2 is fitted as 3M2S2, 2ML2S2 is fitted as MnuS2, 2MLS4 is fitted as Mnu4, ML4 is fitted as 3MN4, SL4 is fitted as 2MSN4, 2NMLS6 is fitted as 3MNS6, MSL6 is fitted as 3MSN6, 2ML6 is fitted as 4MN6, 2MLNS6 is fitted as 4MS6, 3MLS6 is fitted as 2Mnu6, 4MLS8 is fitted as 3Mnu8, TK1 is fitted as pi1 and KP1 is fitted as phi1, under Schureman's corrections as the engine gives them for those names. With NOAA's names in their place and nothing else changed, the fit of NOAA's years scores the held-out year lower at 4 and higher at 2 of 18, from −2.0 to +5.7 mm, a change under 0.1 mm counting as neither.
 - **Over NOAA's years the catalog's lines under the store's selection predict no worse than NOAA's constituents at any station**, by 1 mm RMS or more on the held-out year.
 - **None shown in the engine's solver, in Schureman's corrections for the names NOAA uses, or in the phase convention.** NOAA's method run through them gives NOAA's constants, as above, except at Boston and at Anchorage, which are open. Each step from it to the store's method is a choice [Harmonic fits](../fits.md) makes, with its effect in the tables here.
 
@@ -92,26 +92,26 @@ The share of the tidal band's variance each set of constants explains on the sta
 
 | Station | Held-out year | Standard | NOAA's years | NOAA's constants | Standard RMS (mm) | NOAA's years RMS (mm) | NOAA's constants RMS (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `coops/1612340` Honolulu | 2025 | 98.56% | 98.47% | 98.49% | 23.1 | 23.8 | 23.6 |
-| `coops/1820000` Kwajalein, Marshall Islands | 2025 | 99.61% | 99.56% | 99.55% | 24.3 | 26.0 | 26.3 |
-| `coops/1770000` Pago Pago, American Samoa | 2025 | 99.62% | 99.59% | 99.59% | 17.1 | 17.6 | 17.8 |
-| `coops/8410140` Eastport | 2025 | 99.87% | 99.85% | 99.76% | 68.8 | 73.7 | 93.8 |
+| `coops/1612340` Honolulu | 2025 | 98.55% | 98.46% | 98.48% | 23.1 | 23.9 | 23.7 |
+| `coops/1820000` Kwajalein, Marshall Islands | 2025 | 99.61% | 99.56% | 99.55% | 24.3 | 25.9 | 26.3 |
+| `coops/1770000` Pago Pago, American Samoa | 2025 | 99.62% | 99.59% | 99.58% | 17.1 | 17.7 | 17.8 |
+| `coops/8410140` Eastport | 2025 | 99.87% | 99.85% | 99.76% | 68.3 | 73.5 | 93.0 |
 | `coops/8443970` Boston | 2025 | 99.67% | 99.65% | 99.58% | 56.9 | 58.4 | 64.1 |
-| `coops/8518750` The Battery | 2025 | 97.95% | 97.83% | 97.69% | 71.4 | 73.5 | 75.9 |
-| `coops/8545240` Philadelphia | 2025 | 97.77% | 97.64% | 96.57% | 95.0 | 97.7 | 117.6 |
-| `coops/8574680` Baltimore | 2025 | 72.13% | 71.83% | 71.58% | 77.2 | 77.6 | 78.0 |
+| `coops/8518750` The Battery | 2025 | 97.94% | 97.82% | 97.68% | 71.4 | 73.5 | 75.9 |
+| `coops/8545240` Philadelphia | 2025 | 97.69% | 97.57% | 96.53% | 96.5 | 99.1 | 118.4 |
+| `coops/8574680` Baltimore | 2025 | 72.09% | 71.80% | 71.54% | 77.3 | 77.7 | 78.0 |
 | `coops/8638610` Sewells Point | 2025 | 97.15% | 97.11% | 96.98% | 44.2 | 44.6 | 45.6 |
 | `coops/8665530` Charleston | 2025 | 99.07% | 98.98% | 98.71% | 54.1 | 56.7 | 63.6 |
 | `coops/8724580` Key West | 2025 | 98.66% | 98.62% | 98.48% | 19.7 | 19.9 | 20.9 |
-| `coops/8729840` Pensacola | 2025 | 95.71% | 95.82% | 95.53% | 30.4 | 30.0 | 31.0 |
-| `coops/8761724` Grand Isle | 2025 | 96.19% | (96.35%) | (96.18%) | 28.7 | (28.1) | (28.7) |
-| `coops/8771450` Galveston Pier 21 | 2025 | 91.47% | (91.57%) | (91.33%) | 50.0 | (49.7) | (50.4) |
-| `coops/9410170` San Diego | 2025 | 99.90% | 99.86% | 99.80% | 17.2 | 19.7 | 23.5 |
+| `coops/8729840` Pensacola | 2025 | 95.75% | 95.85% | 95.56% | 30.2 | 29.9 | 30.9 |
+| `coops/8761724` Grand Isle | 2025 | 96.22% | (96.38%) | (96.21%) | 28.5 | (27.9) | (28.5) |
+| `coops/8771450` Galveston Pier 21 | 2025 | 91.59% | (91.67%) | (91.44%) | 49.2 | (49.0) | (49.7) |
+| `coops/9410170` San Diego | 2025 | 99.89% | 99.86% | 99.80% | 17.3 | 19.8 | 23.7 |
 | `coops/9435380` South Beach | 2025 | 99.85% | 99.84% | 99.78% | 29.2 | 30.4 | 36.0 |
-| `coops/9449880` Friday Harbor | 2025 | 99.76% | 99.73% | 99.52% | 40.4 | 43.3 | 57.6 |
-| `coops/9455920` Anchorage | 2025 | 99.79% | 99.73% | 99.57% | 122.1 | 139.8 | 175.5 |
-| `coops/9462620` Unalaska | 2025 | 99.27% | 99.12% | 99.00% | 33.3 | 36.6 | 39.1 |
-| `coops/9751639` Charlotte Amalie | 2025 | 96.78% | 96.57% | 96.31% | 16.3 | 16.8 | 17.4 |
+| `coops/9449880` Friday Harbor | 2025 | 99.76% | 99.73% | 99.52% | 40.1 | 43.0 | 57.3 |
+| `coops/9455920` Anchorage | 2025 | 99.79% | 99.73% | 99.57% | 122.1 | 139.6 | 175.6 |
+| `coops/9462620` Unalaska | 2025 | 99.24% | 99.09% | 98.96% | 33.9 | 37.0 | 39.5 |
+| `coops/9751639` Charlotte Amalie | 2025 | 96.80% | 96.59% | 96.33% | 16.2 | 16.8 | 17.4 |
 
 ## Constituents across stations
 
@@ -356,28 +356,28 @@ The same steps scored on the held-out year: the tidal-band RMS of observed minus
 
 | Station | NOAA's constants | NOAA's method | Node factors at each sample | One fit of all years | Robust weights | The store's constituents | Standard, 19 years |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `coops/1612340` Honolulu | 23.6 | 23.5 | 23.4 | 23.4 | 23.2 | 23.8 | 23.1 |
-| `coops/1820000` Kwajalein, Marshall Islands | 26.3 | 26.2 | 26.2 | 26.2 | 26.3 | 26.0 | 24.3 |
-| `coops/1770000` Pago Pago, American Samoa | 17.8 | 17.7 | 17.7 | 17.7 | 18.0 | 17.6 | 17.1 |
-| `coops/8410140` Eastport | 93.8 | 93.9 | 93.8 | 93.6 | 92.7 | 73.7 | 68.8 |
+| `coops/1612340` Honolulu | 23.7 | 23.6 | 23.4 | 23.5 | 23.2 | 23.9 | 23.1 |
+| `coops/1820000` Kwajalein, Marshall Islands | 26.3 | 26.2 | 26.3 | 26.2 | 26.3 | 25.9 | 24.3 |
+| `coops/1770000` Pago Pago, American Samoa | 17.8 | 17.7 | 17.7 | 17.7 | 18.1 | 17.7 | 17.1 |
+| `coops/8410140` Eastport | 93.0 | 93.1 | 93.0 | 92.9 | 92.0 | 73.5 | 68.3 |
 | `coops/8443970` Boston | 64.1 | 64.3 | 64.1 | 64.0 | 63.8 | 58.4 | 56.9 |
-| `coops/8518750` The Battery | 75.9 | 75.8 | 75.7 | 75.7 | 75.7 | 73.5 | 71.4 |
-| `coops/8545240` Philadelphia | 117.6 | 117.5 | 117.5 | 117.4 | 115.5 | 97.7 | 95.0 |
-| `coops/8574680` Baltimore | 78.0 | 78.0 | 77.9 | 77.9 | 78.2 | 77.6 | 77.2 |
+| `coops/8518750` The Battery | 75.9 | 75.9 | 75.8 | 75.7 | 75.7 | 73.5 | 71.4 |
+| `coops/8545240` Philadelphia | 118.4 | 118.3 | 118.3 | 118.2 | 116.4 | 99.1 | 96.5 |
+| `coops/8574680` Baltimore | 78.0 | 78.0 | 78.0 | 78.0 | 78.2 | 77.7 | 77.3 |
 | `coops/8638610` Sewells Point | 45.6 | 45.4 | 45.4 | 45.4 | 45.6 | 44.6 | 44.2 |
 | `coops/8665530` Charleston | 63.6 | 63.7 | 63.6 | 63.3 | 62.9 | 56.7 | 54.1 |
 | `coops/8724580` Key West | 20.9 | 20.9 | 20.8 | 20.9 | 20.9 | 19.9 | 19.7 |
-| `coops/8729840` Pensacola | 31.0 | 31.1 | 31.1 | 30.9 | 31.0 | 30.0 | 30.4 |
-| `coops/8761724` Grand Isle | (28.7) | (28.6) | (28.6) | (28.6) | (28.6) | (28.1) | 28.7 |
-| `coops/8771450` Galveston Pier 21 | (50.4) | (50.4) | (50.3) | (50.3) | (50.4) | (49.7) | 50.0 |
-| `coops/9410170` San Diego | 23.5 | 23.5 | 22.3 | 22.2 | 22.2 | 19.7 | 17.2 |
+| `coops/8729840` Pensacola | 30.9 | 30.9 | 31.0 | 30.8 | 30.9 | 29.9 | 30.2 |
+| `coops/8761724` Grand Isle | (28.5) | (28.5) | (28.4) | (28.4) | (28.4) | (27.9) | 28.5 |
+| `coops/8771450` Galveston Pier 21 | (49.7) | (49.7) | (49.7) | (49.7) | (49.7) | (49.0) | 49.2 |
+| `coops/9410170` San Diego | 23.7 | 23.6 | 22.4 | 22.3 | 22.3 | 19.8 | 17.3 |
 | `coops/9435380` South Beach | 36.0 | 35.8 | 34.7 | 34.7 | 35.0 | 30.4 | 29.2 |
-| `coops/9449880` Friday Harbor | 57.6 | 57.8 | 56.3 | 56.1 | 56.9 | 43.3 | 40.4 |
-| `coops/9455920` Anchorage | 175.5 | 175.5 | 173.7 | 172.5 | 171.6 | 139.8 | 122.1 |
-| `coops/9462620` Unalaska | 39.1 | 39.1 | 38.4 | 38.6 | 38.6 | 36.6 | 33.3 |
-| `coops/9751639` Charlotte Amalie | 17.4 | 17.3 | 17.4 | 17.5 | 17.3 | 16.8 | 16.3 |
+| `coops/9449880` Friday Harbor | 57.3 | 57.4 | 56.1 | 55.9 | 56.6 | 43.0 | 40.1 |
+| `coops/9455920` Anchorage | 175.6 | 175.5 | 173.7 | 172.6 | 171.7 | 139.6 | 122.1 |
+| `coops/9462620` Unalaska | 39.5 | 39.5 | 38.8 | 39.0 | 39.0 | 37.0 | 33.9 |
+| `coops/9751639` Charlotte Amalie | 17.4 | 17.3 | 17.4 | 17.4 | 17.3 | 16.8 | 16.2 |
 
-From each step to the next, over the 18 stations whose NOAA years don't include the held-out one, the RMS is: with node factors at each sample, lower at 7 and higher at 1, from −1.8 to +0.1 mm; with one fit of all years, lower at 8 and higher at 1, from −1.2 to +0.2 mm; with robust weights, lower at 7 and higher at 6, from −1.9 to +0.8 mm; and with the store's constituents, lower at 17 and higher at 1, from −31.8 to +0.7 mm. A change under 0.1 mm counts as neither.
+From each step to the next, over the 18 stations whose NOAA years don't include the held-out one, the RMS is: with node factors at each sample, lower at 7 and higher at 1, from −1.8 to +0.1 mm; with one fit of all years, lower at 8 and higher at 1, from −1.1 to +0.2 mm; with robust weights, lower at 7 and higher at 6, from −1.7 to +0.8 mm; and with the store's constituents, lower at 17 and higher at 1, from −32.1 to +0.6 mm. A change under 0.1 mm counts as neither.
 
 ## The first three lists alone
 
@@ -385,28 +385,28 @@ A fit starts from every line the engine's catalog names ([`LINES`](../../src/fit
 
 | Station | Standard: kept from the three lists | From the catalog | Held-out year: the three lists (mm) | The catalog (mm) | Year before | The three lists (mm) | The catalog (mm) | NOAA's years: kept from the three lists | From the catalog | Held-out year: the three lists (mm) | The catalog (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `coops/1612340` Honolulu | 56 | 79 | 23.1 | 23.1 | 2005 | 23.3 | 23.4 | 42 | 51 | 24.0 | 23.8 |
-| `coops/1820000` Kwajalein, Marshall Islands | 57 | 72 | 24.4 | 24.3 | 2005 | 25.1 | 24.9 | 43 | 49 | 25.7 | 26.0 |
-| `coops/1770000` Pago Pago, American Samoa | 53 | 71 | 17.2 | 17.1 | 2005 | 20.9 | 20.6 | 38 | 48 | 17.6 | 17.6 |
-| `coops/8410140` Eastport | 58 | 215 | 83.4 | 68.8 | 2005 | 80.9 | 70.5 | 43 | 144 | 83.0 | 73.7 |
+| `coops/1612340` Honolulu | 56 | 79 | 23.2 | 23.1 | 2005 | 23.2 | 23.2 | 42 | 51 | 24.0 | 23.9 |
+| `coops/1820000` Kwajalein, Marshall Islands | 57 | 72 | 24.4 | 24.3 | 2005 | 24.9 | 24.7 | 43 | 49 | 25.7 | 25.9 |
+| `coops/1770000` Pago Pago, American Samoa | 53 | 71 | 17.3 | 17.1 | 2005 | 20.0 | 19.8 | 38 | 48 | 17.6 | 17.7 |
+| `coops/8410140` Eastport | 58 | 215 | 82.7 | 68.3 | 2005 | 80.4 | 70.0 | 43 | 144 | 82.4 | 73.5 |
 | `coops/8443970` Boston | 62 | 193 | 61.1 | 56.9 | 2005 | 62.0 | 58.2 | 48 | 134 | 61.2 | 58.4 |
-| `coops/8518750` The Battery | 61 | 180 | 72.4 | 71.4 | 2005 | 74.0 | 73.1 | 51 | 125 | 73.4 | 73.5 |
-| `coops/8545240` Philadelphia | 62 | 232 | 104.0 | 95.0 | 2005 | 104.1 | 96.0 | 42 | 178 | 105.4 | 97.7 |
-| `coops/8574680` Baltimore | 52 | 107 | 77.5 | 77.2 | 2005 | 81.2 | 81.0 | 41 | 60 | 77.8 | 77.6 |
-| `coops/8638610` Sewells Point | 59 | 134 | 44.3 | 44.2 | 2005 | 48.2 | 48.1 | 47 | 82 | 44.6 | 44.6 |
+| `coops/8518750` The Battery | 61 | 180 | 72.5 | 71.4 | 2005 | 74.0 | 73.1 | 51 | 125 | 73.5 | 73.5 |
+| `coops/8545240` Philadelphia | 62 | 232 | 105.2 | 96.5 | 2005 | 104.1 | 96.0 | 42 | 178 | 106.6 | 99.1 |
+| `coops/8574680` Baltimore | 52 | 107 | 77.6 | 77.3 | 2005 | 81.2 | 81.0 | 41 | 60 | 77.9 | 77.7 |
+| `coops/8638610` Sewells Point | 59 | 134 | 44.3 | 44.2 | 2005 | 47.8 | 47.7 | 47 | 82 | 44.6 | 44.6 |
 | `coops/8665530` Charleston | 64 | 181 | 55.6 | 54.1 | 2005 | 60.0 | 58.7 | 52 | 115 | 57.1 | 56.7 |
-| `coops/8724580` Key West | 69 | 190 | 20.1 | 19.7 | 2005 | 23.4 | 23.0 | 54 | 126 | 20.2 | 19.9 |
-| `coops/8729840` Pensacola | 57 | 103 | 30.8 | 30.4 | 2005 | 41.0 | 40.8 | 42 | 59 | 30.5 | 30.0 |
-| `coops/8761724` Grand Isle | 51 | 70 | 28.9 | 28.7 | 2005 | 33.2 | 33.1 | 36 | 44 | (28.2) | (28.1) |
-| `coops/8771450` Galveston Pier 21 | 53 | 78 | 50.5 | 50.0 | 2005 | 53.7 | 53.5 | 33 | 40 | (50.1) | (49.7) |
-| `coops/9410170` San Diego | 72 | 166 | 18.6 | 17.2 | 2005 | 19.1 | 17.6 | 66 | 109 | 19.4 | 19.7 |
-| `coops/9435380` South Beach | 71 | 182 | 31.7 | 29.2 | 2005 | 31.4 | 28.9 | 64 | 148 | 31.9 | 30.4 |
-| `coops/9449880` Friday Harbor | 73 | 218 | 44.6 | 40.4 | 2005 | 43.2 | 39.3 | 65 | 169 | 46.8 | 43.3 |
-| `coops/9455920` Anchorage | 73 | 277 | 202.3 | 122.1 | 2005 | 206.2 | 125.8 | 65 | 250 | 208.9 | 139.8 |
-| `coops/9462620` Unalaska | 67 | 138 | 34.2 | 33.3 | 2005 | 32.9 | 32.1 | 57 | 88 | 37.3 | 36.6 |
-| `coops/9751639` Charlotte Amalie | 62 | 80 | 16.6 | 16.3 | 2005 | 17.0 | 17.0 | 45 | 53 | 16.9 | 16.8 |
+| `coops/8724580` Key West | 69 | 190 | 20.1 | 19.7 | 2005 | 30.7 | 30.5 | 54 | 126 | 20.2 | 19.9 |
+| `coops/8729840` Pensacola | 57 | 103 | 30.6 | 30.2 | 2005 | 40.9 | 40.7 | 42 | 59 | 30.4 | 29.9 |
+| `coops/8761724` Grand Isle | 51 | 70 | 28.7 | 28.5 | 2005 | 38.7 | 38.6 | 36 | 44 | (28.0) | (27.9) |
+| `coops/8771450` Galveston Pier 21 | 53 | 78 | 49.8 | 49.2 | 2005 | 53.6 | 53.5 | 33 | 40 | (49.5) | (49.0) |
+| `coops/9410170` San Diego | 72 | 166 | 18.7 | 17.3 | 2005 | 19.0 | 17.4 | 66 | 109 | 19.5 | 19.8 |
+| `coops/9435380` South Beach | 71 | 182 | 31.7 | 29.2 | 2005 | 32.6 | 30.2 | 64 | 148 | 31.9 | 30.4 |
+| `coops/9449880` Friday Harbor | 73 | 218 | 44.5 | 40.1 | 2005 | 42.7 | 38.6 | 65 | 169 | 46.6 | 43.0 |
+| `coops/9455920` Anchorage | 73 | 277 | 203.4 | 122.1 | 2005 | 206.2 | 125.8 | 65 | 250 | 209.7 | 139.6 |
+| `coops/9462620` Unalaska | 67 | 138 | 34.7 | 33.9 | 2005 | 31.8 | 31.0 | 57 | 88 | 37.7 | 37.0 |
+| `coops/9751639` Charlotte Amalie | 62 | 80 | 16.6 | 16.2 | 2005 | 17.3 | 17.2 | 45 | 53 | 16.9 | 16.8 |
 
-With every line of the catalog, over the standard window and on the held-out year, the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.2 mm. On the year before the window the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.4 mm. Over NOAA's years, 5 or 6 at a station, on the held-out year the RMS is lower at 13 and higher at 2 of 18 stations (Kwajalein, Marshall Islands +0.3 mm, San Diego +0.3 mm), and falls most at Anchorage, by 69.1 mm. A change under 0.1 mm counts as neither.
+With every line of the catalog, over the standard window and on the held-out year, the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 81.3 mm. On the year before the window the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.3 mm. Over NOAA's years, 5 or 6 at a station, on the held-out year the RMS is lower at 13 and higher at 2 of 18 stations (Kwajalein, Marshall Islands +0.2 mm, San Diego +0.4 mm), and falls most at Anchorage, by 70.2 mm. A change under 0.1 mm counts as neither.
 
 ## Each station
 
