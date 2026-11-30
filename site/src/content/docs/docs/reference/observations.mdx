@@ -27,17 +27,40 @@ FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
 ORDER BY time LIMIT 5`}
 />
 
-Monthly statistics, leaving out values flagged suspect or bad:
+### Monthly water-level summaries
+
+Calculate an hourly mean first, then average those hourly means for each month. This gives each represented hour equal weight when the record mixes sampling intervals. The example reads one station in one datum epoch and excludes suspect and bad values, but includes preliminary and interpolated values; see [Choosing a filter](/docs/guides/quality-control/#choosing-a-filter).
 
 <QueryResult
   sql={`SET TimeZone = 'UTC';
-SELECT date_trunc('month', time) AS month,
-  round(avg(level_m), 3) AS mean_m, round(min(level_m), 2) AS min_m,
-  round(max(level_m), 2) AS max_m, count(*) AS n
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
-WHERE flag <= 2
-GROUP BY ALL ORDER BY month LIMIT 4`}
+WITH hourly AS (
+  SELECT date_trunc('hour', time) AS hour, avg(level_m) AS mean_m
+  FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
+  WHERE flag <= 2
+  GROUP BY hour
+), months AS (
+  SELECT month::DATE AS month,
+    date_diff('hour', month, month + INTERVAL '1 month') AS expected_hours
+  FROM generate_series(
+    TIMESTAMP '2024-01-01', TIMESTAMP '2024-12-01', INTERVAL '1 month'
+  ) AS calendar(month)
+)
+SELECT m.month, round(avg(h.mean_m), 3) AS mean_m,
+  count(h.hour) AS hours_represented, m.expected_hours,
+  round(100.0 * count(h.hour) / m.expected_hours, 1) AS coverage_pct
+FROM months m
+LEFT JOIN hourly h ON date_trunc('month', h.hour) = m.month
+GROUP BY m.month, m.expected_hours
+ORDER BY m.month`}
 />
+
+Coverage is the percentage of UTC hours containing at least one retained observation. A partially observed hour still counts as represented. Months with no retained observations have zero coverage and a null mean. The calendar includes every month of 2024, including February's leap day.
+
+Missing periods can bias the monthly mean, even when overall coverage is high. This example applies no completeness cutoff; the appropriate threshold depends on the analysis. It does not fill gaps or produce an official monthly mean. Before combining datum epochs, follow the [datum guidance](/docs/guides/datums/).
+
+The highest retained observation is the highest recorded value, not necessarily the month's highest water level. Gaps can omit the peak, and hourly observations can miss peaks captured by more frequent sampling. The same limitations apply to the lowest retained observation.
+
+### Counts by quality flag
 
 How many values each flag has:
 
