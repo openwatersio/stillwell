@@ -26,7 +26,7 @@ import { candidateOf, MISNAMED, noaaConstants } from "../src/fit/calibration.ts"
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import { engineVersion } from "../src/fit/fit.ts";
 import { INFERRED, L2_PARENTS, LINES } from "../src/fit/names.ts";
-import { rmsOf, tidalResiduals } from "../src/fit/scores.ts";
+import { hourOf, rmsOf, tidalResiduals } from "../src/fit/scores.ts";
 import { emptyInputs, METHOD, readSeries } from "../src/fit/series.ts";
 import { fitSamples, MIN_SNR } from "../src/fit/window.ts";
 import { harmonicConstants } from "../src/sources/coops/index.ts";
@@ -60,7 +60,7 @@ interface Meta {
   id: string;
   name: string;
   final_year: number;
-  /** First and last years with a final value on the hour. */
+  /** First and last years with a final value. */
   years: [number, number];
 }
 interface Arm {
@@ -121,7 +121,9 @@ const { values } = parseArgs({
 if (!values.cache) throw new Error("--cache is needed");
 const file = (id: string) => id.replace("/", "-");
 const metaPath = `${values.cache}/gauges.json`;
+/** A gauge's level for each hour from `ORIGIN`, and how far from the hour its value is stamped, in ms. */
 const seriesPath = (id: string) => `${values.cache}/series/${file(id)}.f32`;
+const offsetsPath = (id: string) => `${values.cache}/series/${file(id)}.i32`;
 const resultPath = (id: string) => `${values.cache}/fit-rule-test/${file(id)}.json`;
 const yearHour = (year: number) => (Date.UTC(year, 0, 1) - ORIGIN) / HOUR_MS;
 
@@ -137,9 +139,15 @@ if (values.extract) {
     const copy = await openCopy(sourceId);
     const metadata = sourceOf(sourceId).metadata;
     for (const id of GAUGES.filter((g) => g.startsWith(`${sourceId}/`))) {
-      if (metas.some((m) => m.id === id) && existsSync(seriesPath(id))) continue;
+      if (
+        metas.some((m) => m.id === id) &&
+        existsSync(seriesPath(id)) &&
+        existsSync(offsetsPath(id))
+      )
+        continue;
       const station = await stationOf(copy, id);
       const series = new Float32Array(yearHour(copy.final + 1)).fill(NaN);
+      const offsets = new Int32Array(series.length);
       let [first, last] = [Infinity, -Infinity];
       for (let year = FIRST_YEAR; year <= copy.final; year++) {
         const samples = await readSeries(
@@ -155,12 +163,17 @@ if (values.extract) {
             inputs: emptyInputs(),
           },
         );
-        for (const { time, level } of samples)
-          if (time % HOUR_MS === 0) series[(time - ORIGIN) / HOUR_MS] = level;
+        for (const { time, level } of samples) {
+          // One value for each hour, as the fit reads them, kept with its own time.
+          const h = hourOf(time) - ORIGIN / HOUR_MS;
+          series[h] = level;
+          offsets[h] = time - (ORIGIN + h * HOUR_MS);
+        }
         if (samples.length) [first, last] = [Math.min(first, year), Math.max(last, year)];
       }
-      if (!Number.isFinite(first)) throw new Error(`${id} has no final values on the hour`);
+      if (!Number.isFinite(first)) throw new Error(`${id} has no final values`);
       await put(seriesPath(id), new Uint8Array(series.buffer));
+      await put(offsetsPath(id), new Uint8Array(offsets.buffer));
       const at = metas.findIndex((m) => m.id === id);
       metas.splice(at < 0 ? metas.length : at, at < 0 ? 0 : 1, {
         id,
@@ -190,11 +203,13 @@ if (values.gauge) {
   if (!meta || !usable(meta)) throw new Error(`${values.gauge} has no 19 years with five after`);
   const bytes = readFileSync(seriesPath(meta.id));
   const series = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+  const stamps = readFileSync(offsetsPath(meta.id));
+  const offsets = new Int32Array(stamps.buffer, stamps.byteOffset, stamps.byteLength / 4);
   const samplesOf = (from: number, to: number): Sample[] => {
     const out: Sample[] = [];
     for (let h = yearHour(from); h < Math.min(yearHour(to), series.length); h++)
       if (Number.isFinite(series[h]!))
-        out.push({ time: ORIGIN + h * HOUR_MS, level: series[h]! } as Sample);
+        out.push({ time: ORIGIN + h * HOUR_MS + offsets[h]!, level: series[h]! } as Sample);
     return out;
   };
   const scored = Math.min(meta.years[1], meta.final_year) - AFTER + 1;

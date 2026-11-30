@@ -37,8 +37,8 @@ import {
  */
 
 /**
- * One station's harmonic fit: constants from up to 19 years of final values on
- * the hour, scored on a year the fit didn't read. The method is the published
+ * One station's harmonic fit: constants from up to 19 years of final values,
+ * the one nearest each hour, scored on a year the fit didn't read. The method is the published
  * one: least squares with each constituent's nodal factors applied at each
  * sample's time (Foreman, Cherniawsky and Ballantyne 2009), robust weights
  * (Leffler and Jay 2009), the Rayleigh criterion and a signal-to-noise ratio
@@ -71,7 +71,7 @@ export interface Fit {
   /** The fit's window, `since` to before `until`. */
   since: string | null;
   until: string | null;
-  /** Hourly values fitted. */
+  /** Values fitted: one for each hour that has one within half an hour. */
   hours: number | null;
   /** The window's mean level, in the station's current datum: what a prediction from the constants is added to. */
   z0_m: number | null;
@@ -279,8 +279,7 @@ export async function fitStation(
         break;
       }
     }
-    if (heldOut === undefined)
-      return none("no year with half its hours final, on the hour and scoreable");
+    if (heldOut === undefined) return none("no year with half its hours final and scoreable");
 
     const start = Math.max(year(first).start, year(heldOut - MAX_FIT_YEARS).start);
     const end = year(heldOut).start;
