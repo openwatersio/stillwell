@@ -257,6 +257,8 @@ export function qc<T extends Observation>(
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+/** The smallest residual step, in meters, that opens a residual jump. */
+const JUMP_M = 0.5;
 
 /**
  * The part of `context` that `qc(rows, options, context)` can see, so a year
@@ -330,9 +332,16 @@ export function nearContext(
  * level change, left alone, as is one whose year ends first. It's flagged only where every residual in it is
  * within half the opening of the run's median, which leaves water a barrier
  * holds while the tide moves, and that median is more than half the opening
- * from the year's. A surge rises over hours, its residual steps a few
- * centimeters, so it opens none, and a storm's waves or a harbor's seiche
- * raise the bar near them. Under 30 days' worth of hourly values to fit, or a
+ * from the year's. A lone value, out from both neighbors the same way by more
+ * than 0.25 m each and back to within half the smaller of those steps, is a
+ * spike, so its edges neither open nor close a run: the steps that do are
+ * taken as if it lay between its neighbors. The bars those steps must pass take
+ * every value as it is. A lone value is still flagged where the step into it
+ * jumps off the tide, and kept in a run only where it's off the tide too. Lone
+ * values side by side, as from a sensor flapping between two levels, are taken
+ * as they are. A surge rises over hours, its residual steps a few centimeters,
+ * so it opens none, and a storm's waves or a harbor's seiche raise the bar near
+ * them. Under 30 days' worth of hourly values to fit, or a
  * fit the sampling can't resolve, nothing is judged.
  */
 function residualJumps(rows: Observation[]): Observation[] {
@@ -357,22 +366,39 @@ function residualJumps(rows: Observation[]): Observation[] {
     // The engine refuses a fit its sampling can't resolve, such as 3-hourly values' S4.
     return [];
   }
-  const res = own.map((r, i) => r.level - tide[i]!);
-  const typical = median(res)!;
+  const off = own.map((r, i) => r.level - tide[i]!);
   const t = own.map((r) => r.time);
   const gap = Math.max(3 * (median(t.slice(1).map((x, i) => x - t[i]!)) ?? 0), 30 * 60_000);
-  const step = (i: number) => (t[i]! - t[i - 1]! <= gap ? res[i]! - res[i - 1]! : undefined);
+  const lone = loneValues(off, t, gap);
+  // The residual with each lone value between its neighbors, so its edges are no steps.
+  const res = off.map((x, i) => (lone.has(i) ? (off[i - 1]! + off[i + 1]!) / 2 : x));
+  const typical = median(res)!;
+  const stepIn = (x: number[]) => (i: number) =>
+    t[i]! - t[i - 1]! <= gap ? x[i]! - x[i - 1]! : undefined;
+  const step = stepIn(res);
+  // The bars take every value as it is, so waves or a seiche that look like lone values still raise them.
+  const raw = stepIn(off);
   const steps: number[] = [];
-  for (let i = 1; i < t.length; i++) if (step(i) !== undefined) steps.push(step(i)!);
-  const jump = Math.max(0.5, 10 * mad(steps));
+  for (let i = 1; i < t.length; i++) if (raw(i) !== undefined) steps.push(raw(i)!);
+  const jump = Math.max(JUMP_M, 10 * mad(steps));
   // The steps within 12 hours, so a storm's waves or a seiche, rough for hours, set their own bar.
   const near = (i: number) => {
     const around: number[] = [];
-    for (let k = i - 1; k >= 1 && t[i]! - t[k]! <= DAY_MS / 2; k--) around.push(step(k)!);
-    for (let k = i + 1; k < t.length && t[k]! - t[i]! <= DAY_MS / 2; k++) around.push(step(k)!);
+    for (let k = i - 1; k >= 1 && t[i]! - t[k]! <= DAY_MS / 2; k--) around.push(raw(k)!);
+    for (let k = i + 1; k < t.length && t[k]! - t[i]! <= DAY_MS / 2; k++) around.push(raw(k)!);
     return 10 * mad(around.filter((d) => d !== undefined));
   };
   const flagged: Observation[] = [];
+  // A lone value that jumps off the tide, as one wrong value does, is a run of its own.
+  for (const k of lone) {
+    const out = off[k]! - off[k - 1]!;
+    if (
+      Math.abs(out) > jump &&
+      Math.abs(out) > near(k) &&
+      Math.abs(off[k]! - typical) > Math.abs(out) / 2
+    )
+      flagged.push(own[k]!);
+  }
   for (let i = 1; i < t.length; i++) {
     const open = step(i);
     if (open === undefined || Math.abs(open) <= jump || Math.abs(open) <= near(i)) continue;
@@ -397,10 +423,30 @@ function residualJumps(rows: Observation[]): Observation[] {
     const mid = median(run)!;
     // Off the tide, too, so the water after one odd value isn't taken for the jump.
     if (run.some((x) => Math.abs(x - mid) > half) || Math.abs(mid - typical) <= half) continue;
-    flagged.push(...own.slice(i, last + 1));
+    // Not a lone value that's back on the tide, a good one among bad.
+    for (let k = i; k <= last; k++)
+      if (!lone.has(k) || Math.abs(off[k]! - typical) > half) flagged.push(own[k]!);
     i = last + 1; // The step that closes the run opens none.
   }
   return flagged;
+}
+
+/**
+ * The values of `res`, at times `t`, that are out from both neighbors the same
+ * way by more than half the smallest jump, and whose neighbors are within half
+ * the smaller step of each other, with no such value beside them. A neighbor
+ * more than `gap` away is none.
+ */
+function loneValues(res: number[], t: number[], gap: number): Set<number> {
+  const out = res.map((x, i) => {
+    if (i === 0 || i + 1 === res.length) return false;
+    if (t[i]! - t[i - 1]! > gap || t[i + 1]! - t[i]! > gap) return false;
+    const into = x - res[i - 1]!;
+    const back = res[i + 1]! - x;
+    const smaller = Math.min(Math.abs(into), Math.abs(back));
+    return into * back < 0 && smaller > JUMP_M / 2 && Math.abs(into + back) < smaller / 2;
+  });
+  return new Set(out.flatMap((is, i) => (is && !out[i - 1] && !out[i + 1] ? [i] : [])));
 }
 
 /**

@@ -2,7 +2,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 import markdownit from "markdown-it";
-import { sitePath } from "./paths";
 import { readmeText, slug } from "./readme-text";
 
 const REPO = "https://github.com/openwatersio/stillwell/blob/main/";
@@ -19,7 +18,7 @@ function target(href: string, id: string): string {
     ? posix.normalize(file!.slice(1))
     : posix.normalize(posix.join("src/sources", id, file!));
   const source = path.match(/^src\/sources\/([^/]+)\/README\.md$/);
-  if (source) return sitePath(`/sources/${source[1]}/`) + (anchor ? `#about-${anchor}` : "");
+  if (source) return `/sources/${source[1]}/` + (anchor ? `#about-${anchor}` : "");
   return REPO + path + (anchor ? `#${anchor}` : "");
 }
 

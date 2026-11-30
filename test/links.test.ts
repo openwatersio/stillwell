@@ -335,6 +335,115 @@ describe("measureLinks", () => {
     }
   });
 
+  it("passes over years since flagged, however many, to one it can measure", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "links-"));
+    try {
+      const y2022 = Date.UTC(2022, 0, 1);
+      await write(dir, "gesla/cux", 2022, series(2000, HOUR_MS, 0, y2022));
+      await write(dir, "pegelonline/cux", 2022, series(2000, 360_000, 5, y2022));
+      // Three later years all flagged at one station, as an open-ended erratum leaves them.
+      for (const y of [2023, 2024, 2025]) {
+        await write(dir, "gesla/cux", y, series(2000, HOUR_MS, 0, Date.UTC(y, 0, 1)));
+        await write(
+          dir,
+          "pegelonline/cux",
+          y,
+          series(2000, 360_000, 5, Date.UTC(y, 0, 1), Flag.suspect),
+        );
+      }
+      for (const [source, flags] of [
+        ["gesla", () => [2000, 0, 0, 0, 0]],
+        ["pegelonline", (y: number) => (y === 2022 ? [20000, 0, 0, 0, 0] : [0, 0, 0, 20000, 0])],
+      ] as const)
+        await writeYears(
+          dir,
+          source,
+          [2022, 2023, 2024, 2025].map((year) => ({
+            id: `${source}/cux`,
+            epoch: 1,
+            year,
+            hours: 2000,
+            flags: flags(year),
+            version: "v",
+          })),
+        );
+      const [measured] = (await measureLinks(dir, pair(), 1, [row()])).rows;
+      assert.equal(measured?.since, "2022-01-01T00:00:00.000Z");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("counts no try for a year whose usable values are too few, though its counts allow them", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "links-"));
+    try {
+      const y2022 = Date.UTC(2022, 0, 1);
+      await write(dir, "gesla/cux", 2022, series(2000, HOUR_MS, 0, y2022));
+      await write(dir, "pegelonline/cux", 2022, series(2000, 360_000, 5, y2022));
+      // 100 good hours of six-minute values, then flagged: 1,000 good values, over MIN_HOURS in count only.
+      for (const y of [2024, 2025]) {
+        const from = Date.UTC(y, 0, 1);
+        await write(dir, "gesla/cux", y, series(2000, HOUR_MS, 0, from));
+        await write(dir, "pegelonline/cux", y, [
+          ...series(100, 360_000, 5, from),
+          ...series(1900, 360_000, 5, from + 100 * HOUR_MS, Flag.suspect),
+        ]);
+      }
+      await years(
+        dir,
+        [2022, 2024, 2025].flatMap((y) => [
+          ["gesla/cux", y, 2000],
+          ["pegelonline/cux", y, 2000],
+        ]),
+      );
+      const [measured] = (await measureLinks(dir, pair(), 1)).rows;
+      assert.equal(measured?.since, "2022-01-01T00:00:00.000Z");
+      // A third short year, and the pair waits: the years before aren't all read.
+      const y2023 = Date.UTC(2023, 0, 1);
+      await write(dir, "gesla/cux", 2023, series(2000, HOUR_MS, 0, y2023));
+      await write(dir, "pegelonline/cux", 2023, [
+        ...series(100, 360_000, 5, y2023),
+        ...series(1900, 360_000, 5, y2023 + 100 * HOUR_MS, Flag.suspect),
+      ]);
+      await years(
+        dir,
+        [2022, 2023, 2024, 2025].flatMap((y) => [
+          ["gesla/cux", y, 2000],
+          ["pegelonline/cux", y, 2000],
+        ]),
+      );
+      assert.deepEqual((await measureLinks(dir, pair(), 1)).rows, []);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("drops last month's row when the counts leave no year to measure", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "links-"));
+    try {
+      const y2025 = Date.UTC(2025, 0, 1);
+      await write(dir, "gesla/cux", 2025, series(2000, HOUR_MS, 0, y2025, Flag.suspect));
+      await write(dir, "pegelonline/cux", 2025, series(2000, 360_000, 5, y2025));
+      for (const [source, flags] of [
+        ["gesla", [0, 0, 0, 2000, 0]],
+        ["pegelonline", [20000, 0, 0, 0, 0]],
+      ] as const)
+        await writeYears(dir, source, [
+          {
+            id: `${source}/cux`,
+            epoch: 1,
+            year: 2025,
+            hours: 2000,
+            flags: [...flags],
+            version: "v",
+          },
+        ]);
+      assert.deepEqual((await measureLinks(dir, pair(), 1, [row()])).rows, []);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("keeps last month's row for a pair whose files are being rewritten", async () => {
     const dir = await mkdtemp(join(tmpdir(), "links-"));
     try {

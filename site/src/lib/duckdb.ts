@@ -14,6 +14,16 @@ const FLOAT = 3;
 
 let connection: Promise<duckdb.AsyncDuckDBConnection> | undefined;
 
+/** A blob URL of a .wasm the build stored gzipped (gzipWasm in astro.config.mjs); dev serves it as it is. */
+async function unzipped(url: string) {
+  if (import.meta.env.DEV) return url;
+  const response = await fetch(`${url}.gz`);
+  if (!response.ok) throw new Error(`${url}.gz: HTTP ${response.status}`);
+  const wasm = response.body!.pipeThrough(new DecompressionStream("gzip"));
+  const blob = await new Response(wasm, { headers: { "Content-Type": "application/wasm" } }).blob();
+  return URL.createObjectURL(blob);
+}
+
 function connect() {
   connection ??= (async () => {
     const bundle = await duckdb.selectBundle({
@@ -21,7 +31,7 @@ function connect() {
       eh: { mainModule: ehWasm, mainWorker: ehWorker },
     });
     const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), new Worker(bundle.mainWorker!));
-    await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+    await db.instantiate(await unzipped(bundle.mainModule), bundle.pthreadWorker);
     await db.open({ query: { castBigIntToDouble: true, castDecimalToDouble: true } });
     const c = await db.connect();
     await c.query("SET TimeZone = 'UTC'");

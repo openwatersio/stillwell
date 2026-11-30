@@ -33,6 +33,7 @@ import { median } from "../src/stats.ts";
 import { USER_AGENT } from "../src/http.ts";
 import { isMissing } from "../src/store/parquet.ts";
 import { seriesPath, stationsPath } from "../src/store/paths.ts";
+import { rereading } from "../src/store/rewrite.ts";
 import { Flag } from "../src/schema.ts";
 import { finding, monthRuns, offsets, PAD_DAYS, type Finding } from "../src/findings.ts";
 
@@ -111,7 +112,7 @@ if (/^https?:\/\//.test(STORE))
   await (await instance.connect()).run("INSTALL httpfs; LOAD httpfs;");
 const lanes: DuckDBConnection[] = [];
 for (let i = 0; i < CONNECTIONS; i++) {
-  const db = await instance.connect();
+  const db = rereading(await instance.connect());
   await db.run("SET TimeZone = 'UTC'");
   lanes.push(db);
 }

@@ -68,13 +68,15 @@ export async function listLevelFiles(store: string, source: string): Promise<str
 const key = (r: Pick<YearRow, "id" | "epoch" | "year">) => `${r.id} ${r.epoch} ${r.year}`;
 
 /**
- * The hours a year file holds that a reader can use: none when every value in it is flagged
- * `bad`, as a year of fill values is, and `hours` otherwise.
+ * The most hours of a year file that can hold a `good` or `preliminary` value, which are what
+ * levels are compared by: its `hours`, or its count of such values where that's smaller. The
+ * counts are of values, so a series finer than hourly can hold far fewer such hours: this can
+ * rule a year out, and only reading it shows it's in.
  */
 export function usableHours(r: Pick<YearRow, "hours" | "flags">): number {
   const { hours = 0, flags } = r;
-  const total = flags?.reduce((a, b) => a + b, 0) ?? 0;
-  return flags && total > 0 && flags[FLAGS.indexOf("bad")] === total ? 0 : hours;
+  if (!flags?.some((n) => n > 0)) return hours;
+  return Math.min(hours, flags[FLAGS.indexOf("good")]! + flags[FLAGS.indexOf("preliminary")]!);
 }
 
 /** A source's rows by `key`, or null when it has no file yet. */

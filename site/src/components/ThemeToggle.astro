@@ -1,0 +1,77 @@
+---
+import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
+---
+
+<theme-toggle data-mode="auto">
+  {/* Keep Starlight's persistence, system preference, and sidebar controls in sync. */}
+  <span hidden>
+    <ThemeSelect />
+  </span>
+  <button
+    class="header-icon"
+    type="button"
+    aria-label="Theme: auto. Switch to light."
+    title="Theme: auto. Switch to light."
+  >
+    {/* Lucide SunMoon, ISC license: licenses/LICENSE-lucide.txt. */}
+    <svg
+      aria-hidden="true"
+      xmlns="http://www.w3.org/2000/svg"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M12 2v2" />
+      <path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715" />
+      <path d="M16 12a4 4 0 0 0-4-4" />
+      <path d="m19 5-1.256 1.256" />
+      <path d="M20 12h2" />
+    </svg>
+  </button>
+</theme-toggle>
+
+<style>
+  theme-toggle {
+    display: inline-flex;
+  }
+</style>
+
+<script>
+  class ThemeToggle extends HTMLElement {
+    observer?: MutationObserver;
+
+    connectedCallback() {
+      const select = this.querySelector("select")!;
+      const button = this.querySelector("button")!;
+      const modes = ["auto", "light", "dark"];
+      const next = () => modes[(modes.indexOf(select.value) + 1) % modes.length]!;
+      const sync = () => {
+        this.dataset.mode = select.value;
+        const label = `Theme: ${select.value}. Switch to ${next()}.`;
+        button.setAttribute("aria-label", label);
+        button.title = label;
+      };
+      button.onclick = () => {
+        select.value = next();
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        sync();
+      };
+      this.observer = new MutationObserver(sync);
+      this.observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+      });
+      sync();
+    }
+
+    disconnectedCallback() {
+      this.observer?.disconnect();
+    }
+  }
+  customElements.define("theme-toggle", ThemeToggle);
+</script>

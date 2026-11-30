@@ -1,6 +1,10 @@
-// Browser reads of the store's Parquet files with hyparquet: ranged requests, no DuckDB.
+// Reads of the store's Parquet files with hyparquet, in the browser and in the Worker: ranged requests, no DuckDB.
 import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from "hyparquet";
-import { compressors } from "hyparquet-compressors";
+import { decompress } from "fzstd";
+
+// The store writes every file with ZSTD. fzstd decodes it in plain JavaScript, which a Worker can run; a Worker can't
+// compile the WebAssembly that hyparquet-compressors builds for Snappy as it loads.
+const compressors = { ZSTD: (input: Uint8Array) => decompress(input) };
 
 type Row = Record<string, any>;
 
@@ -10,10 +14,21 @@ const present = (metadata: Awaited<ReturnType<typeof parquetMetadataAsync>>, col
   return columns.filter((c) => names.has(c));
 };
 
+/**
+ * Whether `error` is a missing file, which reads as no rows. Not for a read pinned to a copy the caller saw with
+ * `If-Match` (src/lib/live.ts): that file existed, so a 404 there fails the read rather than reading as empty.
+ */
+const missing = (error: unknown, requestInit?: RequestInit) =>
+  String(error).includes("404") && !new Headers(requestInit?.headers).has("If-Match");
+
 /** Some columns of a whole file, or [] when it doesn't exist. */
-export async function readFile(url: string, columns: string[]): Promise<Row[]> {
+export async function readFile(
+  url: string,
+  columns: string[],
+  requestInit?: RequestInit,
+): Promise<Row[]> {
   try {
-    const file = await asyncBufferFromUrl({ url });
+    const file = await asyncBufferFromUrl({ url, requestInit });
     const metadata = await parquetMetadataAsync(file);
     return await parquetReadObjects({
       file,
@@ -22,7 +37,7 @@ export async function readFile(url: string, columns: string[]): Promise<Row[]> {
       compressors,
     });
   } catch (error) {
-    if (String(error).includes("404")) return [];
+    if (missing(error, requestInit)) return [];
     throw error;
   }
 }
@@ -31,13 +46,26 @@ export async function readFile(url: string, columns: string[]): Promise<Row[]> {
  * One station's rows from a file sorted by station, such as a daily file under recent/: only the row groups
  * whose station statistics can hold it are read.
  */
-export async function readStation(url: string, station: string, columns: string[]): Promise<Row[]> {
+export const readStation = (url: string, station: string, columns: string[]) =>
+  readStations(url, new Set([station]), columns);
+
+/**
+ * Some stations' rows from a file sorted by `key`, reading only the row groups whose statistics can hold one of them,
+ * one group at a time. The Worker passes `requestInit` for its User-Agent.
+ */
+export async function readStations(
+  url: string,
+  stations: Set<string>,
+  columns: string[],
+  key = "station",
+  requestInit?: RequestInit,
+): Promise<Row[]> {
   let file;
   try {
-    file = await asyncBufferFromUrl({ url });
+    file = await asyncBufferFromUrl({ url, requestInit });
   } catch (error) {
     // A day with no values has no file.
-    if (String(error).includes("404")) return [];
+    if (missing(error, requestInit)) return [];
     throw error;
   }
   const metadata = await parquetMetadataAsync(file);
@@ -45,20 +73,22 @@ export async function readStation(url: string, station: string, columns: string[
   let start = 0;
   for (const group of metadata.row_groups) {
     const rows = Number(group.num_rows);
-    const stats = group.columns.find((c) => c.meta_data?.path_in_schema[0] === "station")?.meta_data
+    const stats = group.columns.find((c) => c.meta_data?.path_in_schema[0] === key)?.meta_data
       ?.statistics;
     const min = stats?.min_value ?? stats?.min;
     const max = stats?.max_value ?? stats?.max;
-    if (min == null || max == null || (station >= String(min) && station <= String(max))) {
+    const holds = (id: string) =>
+      min == null || max == null || (id >= String(min) && id <= String(max));
+    if ([...stations].some(holds)) {
       const read = await parquetReadObjects({
         file,
         metadata,
         compressors,
-        columns: present(metadata, ["station", ...columns]),
+        columns: present(metadata, [key, ...columns]),
         rowStart: start,
         rowEnd: start + rows,
       });
-      for (const r of read) if (r.station === station) out.push(r);
+      for (const r of read) if (stations.has(r[key])) out.push(r);
     }
     start += rows;
   }

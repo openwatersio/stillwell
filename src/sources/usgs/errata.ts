@@ -80,6 +80,35 @@ export default {
       },
     },
     {
+      id: "usgs-discontinued-series-end",
+      stations: [
+        "usgs/07047932",
+        "usgs/07077700",
+        "usgs/07349500",
+        "usgs/08329700",
+        "usgs/08329720",
+        "usgs/08329835",
+        "usgs/08329840",
+        "usgs/08329870",
+        "usgs/083299377",
+        "usgs/08330200",
+      ],
+      handling: "corrected",
+      error:
+        "The series metadata of these gauges gives an end date after their last value, as late as the day it's read at 07047932, though the series are over: their newest rows are empty and qualified DISCONTINUED. At 07047932 every row since 1 October 2025 is one.",
+      response:
+        "The store reads each series' newest row, and a station whose series ends in an empty DISCONTINUED row isn't live.",
+      evidence:
+        "The series metadata, `latest-continuous` and `continuous` for the ten gauges, read on 28 and 29 November 2026.",
+      check: async (store, e) => {
+        for (const id of e.stations!) {
+          const station = await store.station(id);
+          if (!station) throw new Error(`the store doesn't list ${id}`);
+          if (station.live) throw new Error(`${id} is listed live`);
+        }
+      },
+    },
+    {
       id: "usgs-undated-gage-changes",
       stations: [
         "usgs/06207500",
@@ -99,7 +128,7 @@ export default {
       error:
         "USGS dates none of a gage's changes of series or of listed altitude, so a refresh can say only that the change came after the last refresh that saw the old series and before the one that saw the new. At these ten gages that left the readings between 14:12 UTC on 5 November 2026 and 14:19 on the 16th outside every epoch's span. Eight changed only the series ID, or restated the altitude of a zero that didn't move (06207500 and 09505400). 09505800's new series starts at 22:45 on 10 November, with a step in gage height and a new altitude. 07263883 moved from its headwater series, which stopped on 8 November, to its tailwater series, which stopped on 2 October.",
       response:
-        "The eight that kept their zero have the new epoch rejected, so the old one holds the readings. 09505800's new epoch starts at 22:45 on 10 November, and 07263883's old epoch holds until its headwater's last reading, 20:15 on 8 November. Each decision's note in `overrides` gives its evidence.",
+        "The eight that kept their zero have the new epoch rejected, so the old one holds the readings. 09505800's new epoch starts at 22:45 on 10 November, and 07263883's old epoch holds until its headwater's last reading, 20:15 on 8 November. At 07263883 and 09505800 the old epoch's readings stay in its own files and outside the combined series: the headwater and tailwater are different water levels, and how far 09505800's zero moved isn't known, so neither is joined to the new epoch or converted. Each decision's note in `overrides` gives its evidence.",
       evidence:
         "USGS's current series for each gage against the readings stored for each epoch, to 0.1 mm, the step in gage height across the gap, and NGS's VERTCON 3.0 for the two altitudes in NGVD29, read on 21 November 2026.",
       check: async (store, e) => {

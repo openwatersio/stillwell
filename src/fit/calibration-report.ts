@@ -17,8 +17,6 @@ export const ROUNDING = { amplitude: 0.0005, phase: 0.05 };
 export const LONG_PERIOD = 2.5;
 /** A year of NOAA's is fitted by itself where it has this share of its hours, as the yearly scatter asks. */
 export const YEAR_SHARE = 2 / 3;
-/** The held-out year whose scores the shallow-water compounds were proposed on, so that year can't also test them. */
-export const PROPOSED_ON = 2025;
 /** A constant NOAA's method misses by more than this, in meters, is named as open by itself, however few its station has. */
 export const LARGE_MISS = 0.005;
 
@@ -67,7 +65,7 @@ export interface Row {
  * - `robust`: the same, with robust weights.
  *
  * The store's fit of NOAA's years is the step after `robust`: it takes the
- * candidate list and the selection among it in place of NOAA's constituents.
+ * fit's lines and the selection among them in place of NOAA's constituents.
  */
 export const STEPS = ["yearly", "exact", "joint", "robust"] as const;
 export type Step = (typeof STEPS)[number];
@@ -90,7 +88,7 @@ export interface Result {
   years: number[];
   /** Whether the copy of the years file marked the station as being written. */
   marked: boolean;
-  /** NOAA's constituents the candidate list doesn't have, which aren't compared. */
+  /** NOAA's constituents the fit's lines don't have, which aren't compared. */
   unlisted: string[];
   /** Those of them the engine's catalog doesn't have either, which no fit or prediction here holds. */
   unknown: string[];
@@ -105,15 +103,15 @@ export interface Result {
    */
   renamed: { held: Record<string, string>; score: Score; rows: Record<string, Side> } | null;
   /**
-   * The fits again with the shallow-water compounds (`SHALLOW`) after the candidates: the standard
+   * The fits again from the first three lists alone (`CANDIDATES`), at the same cut: the standard
    * window scored on the held-out year and on `year_before`, the year before the window, which
    * neither fit read, and NOAA's years scored on the held-out year. `before` is null where the
-   * store holds under half of that year.
+   * store holds under half of that year. `rule` is the store's own fit on the year before.
    */
   tier: {
     year_before: number;
-    without: { before: Score | null };
-    with: { kept: number; held: Score; before: Score | null; window_kept: number; window: Score };
+    rule: { before: Score | null };
+    alone: { kept: number; held: Score; before: Score | null; window_kept: number; window: Score };
   };
   /** The years of NOAA's fitted by themselves. */
   yearly: number[];
@@ -141,17 +139,17 @@ export interface Report {
 
 export const yearSpan = (y: number) => ({ start: Date.UTC(y, 0, 1), end: Date.UTC(y + 1, 0, 1) });
 
-const mm = (m: number | null | undefined, digits = 1) =>
+export const mm = (m: number | null | undefined, digits = 1) =>
   m === null || m === undefined ? "" : (m * 1000).toFixed(digits);
-const signed = (x: number | null | undefined, digits = 1) =>
+export const signed = (x: number | null | undefined, digits = 1) =>
   x === null || x === undefined
     ? ""
     : `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(digits)}`;
-const percent = (x: number | null | undefined, digits = 1) =>
+export const percent = (x: number | null | undefined, digits = 1) =>
   x === null || x === undefined ? "" : (x * 100).toFixed(digits);
-const ratio = (x: number | null) =>
+export const ratio = (x: number | null) =>
   x === null ? "" : x > 1 ? `**${x.toFixed(1)}**` : x.toFixed(1);
-const table = (head: string[], rows: string[][], left = 1) =>
+export const table = (head: string[], rows: string[][], left = 1) =>
   [
     `| ${head.join(" | ")} |`,
     `| ${head.map((_, i) => (i < left ? "---" : "---:")).join(" | ")} |`,
@@ -159,8 +157,10 @@ const table = (head: string[], rows: string[][], left = 1) =>
   ].join("\n");
 
 /** How far apart two constants are as vectors, in meters. */
-const apart = (a: { amplitude: number; phase: number }, b: { amplitude: number; phase: number }) =>
-  difference({ name: "", ...a }, { name: "", ...b }, ROUNDING).vector;
+export const apart = (
+  a: { amplitude: number; phase: number },
+  b: { amplitude: number; phase: number },
+) => difference({ name: "", ...a }, { name: "", ...b }, ROUNDING).vector;
 export const fittedSide = (s: Side) => ("reason" in s ? null : s);
 const isLong = (r: Row) => r.speed < LONG_PERIOD;
 /** The form number, (K1 + O1) / (M2 + S2), from NOAA's constants, and the name of the tide it gives. */
@@ -195,8 +195,8 @@ export function render(report: Report): string {
   // The findings compare scores, so a report without one, or with no station to compare on, isn't written.
   for (const r of results)
     for (const score of [
-      r.tier.with.held,
-      r.tier.with.window,
+      r.tier.alone.held,
+      r.tier.alone.window,
       r.scores.standard,
       r.scores.window,
       r.scores.noaa,
@@ -248,7 +248,7 @@ export function render(report: Report): string {
   );
   p("Three fits of the store's hourly final values are compared with them:");
   p(
-    "- **NOAA's years.** The store's method, [`fitSamples`](../../src/fit/window.ts), over the years NOAA analyzed. The years are the same, so the differences are the method's: one fit over all the years with node factors at each sample, robust weights, and the candidate list in place of NOAA's constituents.",
+    "- **NOAA's years.** The store's method, [`fitSamples`](../../src/fit/window.ts), over the years NOAA analyzed. The years are the same, so the differences are the method's: one fit over all the years with node factors at each sample, robust weights, and the catalog's lines under the store's selection in place of NOAA's constituents.",
     "- **Standard.** The fit the store publishes, `fitStation`: the 19 years before the held-out year. Its differences also hold whatever the tide has changed by between the two periods.",
     "- **NOAA's method.** Each of NOAA's years fitted by itself, without robust weights, with NOAA's constituents and the node factors at mid-year, and the years vector averaged. It is a diagnostic: where it agrees with NOAA and the store's method doesn't, the method is the cause and not the data.",
   );
@@ -487,7 +487,7 @@ export function render(report: Report): string {
     ),
   );
   p(
-    "The same steps scored on the held-out year: the tidal-band RMS of observed minus predicted, in millimeters, for the constants each step gives. The steps before the last hold every constituent NOAA publishes for the station that the engine's catalog has, and the last two columns hold the candidate list's. A figure in brackets is from constants fitted from years that include the held-out one.",
+    "The same steps scored on the held-out year: the tidal-band RMS of observed minus predicted, in millimeters, for the constants each step gives. The steps before the last hold every constituent NOAA publishes for the station that the engine's catalog has, and the last two columns hold what the store's selection keeps of the catalog's lines. A figure in brackets is from constants fitted from years that include the held-out one.",
   );
   p(
     table(
@@ -522,40 +522,40 @@ export function render(report: Report): string {
     `From each step to the next, over the ${unseen.length} stations whose NOAA years don't include the held-out one, the RMS is: with node factors at each sample, ${tally(1)}; with one fit of all years, ${tally(2)}; with robust weights, ${tally(3)}; and with the store's constituents, ${tally(4)}. A change under 0.1 mm counts as neither.`,
   );
 
-  p("## The shallow-water compounds");
+  p("## The first three lists alone");
   p(
-    `No fit starts from the shallow-water compounds NOAA publishes for Anchorage beyond its 37 ([\`SHALLOW\`](../../src/fit/candidates.ts)). Here each gauge is fitted again with them after the candidate list, over the standard window and over NOAA's years, so the report shows what they would change. ${results.every((r) => r.held_out === PROPOSED_ON) ? "The held-out year is the evidence they were proposed on, so it can't also test them." : `They were proposed on what ${PROPOSED_ON} showed.`} The year before the window was read by neither fit and has judged no choice of candidates. A figure in brackets is from constants fitted from years that include the held-out one.`,
+    `A fit starts from every line the engine's catalog names ([\`LINES\`](../../src/fit/names.ts)). Here each gauge is fitted again from the first three lists alone, the 79 of [\`CANDIDATES\`](../../src/fit/candidates.ts), at the same cut, over the standard window and over NOAA's years, so the report shows what the rest of the catalog changes. The year before the window was read by neither fit. A figure in brackets is from constants fitted from years that include the held-out one.`,
   );
   const side = (x: Score | null) => (x ? mm(x.rms) : "");
   p(
     table(
       [
         "Station",
-        "Standard: kept without",
-        "Kept with",
-        "Held-out year: without (mm)",
-        "With (mm)",
+        "Standard: kept from the three lists",
+        "From the catalog",
+        "Held-out year: the three lists (mm)",
+        "The catalog (mm)",
         "Year before",
-        "Without (mm)",
-        "With (mm)",
-        "NOAA's years: kept without",
-        "Kept with",
-        "Held-out year: without (mm)",
-        "With (mm)",
+        "The three lists (mm)",
+        "The catalog (mm)",
+        "NOAA's years: kept from the three lists",
+        "From the catalog",
+        "Held-out year: the three lists (mm)",
+        "The catalog (mm)",
       ],
       results.map((r) => [
         `\`${r.id}\` ${r.name}`,
+        String(r.tier.alone.kept),
         String(r.standard.kept),
-        String(r.tier.with.kept),
+        mm(r.tier.alone.held.rms),
         mm(r.scores.standard.rms),
-        mm(r.tier.with.held.rms),
         String(r.tier.year_before),
-        side(r.tier.without.before),
-        side(r.tier.with.before),
+        side(r.tier.alone.before),
+        side(r.tier.rule.before),
+        String(r.tier.alone.window_kept),
         String(r.window.kept),
-        String(r.tier.with.window_kept),
+        scored(r.tier.alone.window, (x) => mm(x.rms)),
         scored(r.scores.window, (x) => mm(x.rms)),
-        scored(r.tier.with.window, (x) => mm(x.rms)),
       ]),
     ),
   );
@@ -576,7 +576,7 @@ export function render(report: Report): string {
           ? `The engine's catalog has no line that is NOAA's ${r.unknown.join(", ")}, which no fit or prediction here holds as NOAA's.`
           : "",
         r.unlisted.length
-          ? `NOAA also publishes ${r.unlisted.length} constituents the candidate list doesn't have, which aren't compared.`
+          ? `NOAA also publishes ${r.unlisted.length} constituents the fit's lines don't have, which aren't compared.`
           : "",
       ]
         .filter(Boolean)
@@ -650,17 +650,17 @@ function spans(years: number[]): string {
   return out.join(", ");
 }
 
-/** The change the shallow-water compounds make to one score at each station that has it, in meters. */
+/** The change the rest of the catalog makes to one score at each station that has it, in meters. */
 function tierChanges(results: Result[], which: "held" | "before" | "window") {
   return results.flatMap((r) => {
     const [a, b] =
       which === "held"
-        ? [r.scores.standard.rms, r.tier.with.held.rms]
+        ? [r.tier.alone.held.rms, r.scores.standard.rms]
         : which === "before"
-          ? [r.tier.without.before?.rms ?? null, r.tier.with.before?.rms ?? null]
+          ? [r.tier.alone.before?.rms ?? null, r.tier.rule.before?.rms ?? null]
           : r.scores.window.seen
             ? [null, null]
-            : [r.scores.window.rms, r.tier.with.window.rms];
+            : [r.tier.alone.window.rms, r.scores.window.rms];
     return a === null || b === null ? [] : [{ r, change: b - a }];
   });
 }
@@ -674,7 +674,7 @@ function tierFinding(results: Result[]): string {
     const most = [...changes].sort((a, b) => a.change - b.change)[0]!;
     return `the RMS is lower at ${lower.length} and higher at ${higher.length} of ${changes.length} stations${higher.length ? ` (${higher.map((x) => `${x.r.name} ${signed(x.change * 1000)} mm`).join(", ")})` : ""}${lower.length ? `, and falls most at ${most.r.name}, by ${mm(-most.change)} mm` : ""}`;
   };
-  return `With the compounds, over the standard window and on the held-out year, ${say("held")}. On the year before the window ${say("before")}. Over NOAA's years, ${[...new Set(results.map((r) => r.years.length))].sort((a, b) => a - b).join(" or ")} at a station, on the held-out year ${say("window")}. A change under 0.1 mm counts as neither.`;
+  return `With every line of the catalog, over the standard window and on the held-out year, ${say("held")}. On the year before the window ${say("before")}. Over NOAA's years, ${[...new Set(results.map((r) => r.years.length))].sort((a, b) => a - b).join(" or ")} at a station, on the held-out year ${say("window")}. A change under 0.1 mm counts as neither.`;
 }
 
 type Stats = { compared: number; outside: number; major: number; majorOutside: number };
@@ -830,7 +830,7 @@ function findings(report: Report, w: Stats, s: Stats): string {
       }),
     ),
   ];
-  // Stations where the candidate list predicts worse than NOAA's own constituents under the same method.
+  // Stations where the fit's lines predict worse than NOAA's own constituents under the same method.
   const short37 = unseen.filter((r) => r.scores.window.rms! - r.scores.steps.robust.rms! >= 0.001);
   const unexplained = worst.filter(([, c]) => c >= 5).map(([name]) => name);
   // A large miss is open wherever it is, so a station with few of them doesn't pass as explained.
@@ -864,7 +864,7 @@ function findings(report: Report, w: Stats, s: Stats): string {
     `- **The standard fit predicts the held-out year better than NOAA's constants at ${better} of ${unseen.length} stations** whose NOAA analysis didn't read that year${behind.length ? `; the rest: ${behind.map((r) => r.name).join(", ")}` : ""}. It explains ${percent(Math.min(...variances), 1)}% to ${percent(max(variances), 1)}% of the tidal band's variance, the least at ${lowest.name}.`,
   );
   p(
-    `- **The shallow-water compounds.** ${tierFinding(results)} [The shallow-water compounds](#the-shallow-water-compounds) has each station.`,
+    `- **The rest of the catalog.** ${tierFinding(results)} [The first three lists alone](#the-first-three-lists-alone) has each station.`,
   );
   p("### What differs, and why");
   p(
@@ -877,7 +877,7 @@ function findings(report: Report, w: Stats, s: Stats): string {
       .join(
         ", ",
       )}. They are the largest of the four steps for ${largest("M2", 2)} and ${largest("M4", 2)}. On the held-out year they leave the tidal-band RMS ${tally(change(3))}. NOAA's analysis has no such weights.`,
-    ...["M1", "2MK3"].map((name) => {
+    ...["M1", "L2", "2MK3"].map((name) => {
       const as = heldAs(name);
       if (!as.length) return "";
       const again = results.flatMap((r) => {
@@ -886,10 +886,10 @@ function findings(report: Report, w: Stats, s: Stats): string {
         return side && published && !("reason" in side) ? [side] : [];
       });
       const outsideAgain = again.filter((x) => (x.d.ratio ?? 0) > 1).length;
-      return `- **${name} is held as ${as.join(" or ")}.** The candidate list has the line under both names, and selection keeps the earlier one, with the node factor the engine gives that name and not NOAA's for ${name}. ${count(name)} of ${stations(name)} are outside, and the step to the candidate list is the largest for ${largest(name, 3)}. That step changes the rest of the list too, so the fit of NOAA's years was run again with only the name changed back: as ${name}, ${outsideAgain} of ${again.length} are outside. ${outsideAgain * 2 < count(name) ? "The name accounts for most of the difference." : "The name alone doesn't account for the difference."}`;
+      return `- **${name} is held as ${as.join(" or ")}.** The fit's lines have the line under both names, and selection keeps the earlier one or the one the naming rules give, with the node factor the engine gives that name and not NOAA's for ${name}. ${count(name)} of ${stations(name)} are outside, and the step to the store's own lines is the largest for ${largest(name, 3)}. That step changes the rest of the list too, so the fit of NOAA's years was run again with only the name changed back: as ${name}, ${outsideAgain} of ${again.length} are outside. ${outsideAgain * 2 < count(name) ? "The name accounts for most of the difference." : "The name alone doesn't account for the difference."}`;
     }),
     `- **Node factors at each sample.** K1's node factor changes within a year. Held at its mid-year value, as NOAA holds it, a K1 of 1 m alone leaves ${perMeter(k1.S1!)} in S1 and ${perMeter(k1.P1!)} in P1 in a one-year fit, depending on the year, and a K2 of 1 m leaves ${perMeter(k2.R2!)} in R2. With node factors at each sample the same fits leave at most ${mm(exact, 2)} mm.${leaks ? " A year fitted NOAA's way therefore puts that part of K1 and K2 into S1, P1 and R2." : ""} ${accounts(["S1", "P1", "R2"], 0)}`,
-    `- **One fit of all years.** Fitting the years together in place of averaging yearly fits is the largest step for ${l2.text}${l2.most ? ". L2 shares its frequency with 2MN2, whose node factor differs ([M1 and L2](../fits.md#what-it-costs)), and a line that doesn't follow L2's factor from year to year would give this. The report doesn't measure 2MN2, so that cause isn't shown." : ", half or fewer, so it doesn't account for L2's."}`,
+    `- **One fit of all years.** Fitting the years together in place of averaging yearly fits is the largest step for ${l2.text}${l2.most ? ". L2 shares its frequency with 2MN2, whose node factor differs ([M1 and L2](../fits.md#what-it-costs)), and a line that doesn't follow L2's factor from year to year would give this. The store's own lines hold it as 2MN2." : ", half or fewer, so it doesn't account for L2's."}`,
     `- **The standard fit reads other years.** ${s.outside} of ${s.compared} of its constants are outside the interval, which 19 years make narrow. [Constituents across stations](#constituents-across-stations) gives how far the standard fit is from the store's own fit of NOAA's years, which is what the two periods differ by under one method: M2 is a median ${mm(median(moved("M2")), 1)} mm from one period's fit to the other's and K1 ${mm(median(moved("K1")), 1)} mm.`,
     "- **Long-period constituents.** NOAA takes Sa, Ssa, Mm, Msf and Mf from other spans than its analysis years, as each station's comment says, or publishes zero for them. They are in each station's table and in no count.",
     over.length
@@ -900,14 +900,14 @@ function findings(report: Report, w: Stats, s: Stats): string {
   p(
     ...short37.map(
       (r) =>
-        `- **Over NOAA's years the candidate list and its selection predict worse than NOAA's constituents at ${r.name}.** ${r.unlisted.length ? `NOAA publishes ${r.rows.length + r.unlisted.length} constituents there, ${r.unlisted.length} of which the candidate list doesn't have. ` : ""}Fitted by the store's method with NOAA's constituents, NOAA's years predict the held-out year to ${mm(r.scores.steps.robust.rms)} mm RMS. With the candidate list they give ${mm(r.scores.window.rms)} mm, of ${r.window.kept} constituents kept. The standard fit, of 19 years, gives ${mm(r.scores.standard.rms)} mm, and NOAA's constants ${mm(r.scores.noaa.rms)} mm. With the shallow-water compounds after the candidates the standard fit gives ${mm(r.tier.with.held.rms)} mm.`,
+        `- **Over NOAA's years the catalog's lines under the store's selection predict worse than NOAA's constituents at ${r.name}.** ${r.unlisted.length ? `NOAA publishes ${r.rows.length + r.unlisted.length} constituents there, ${r.unlisted.length} of which the catalog doesn't name. ` : ""}Fitted by the store's method with NOAA's constituents, NOAA's years predict the held-out year to ${mm(r.scores.steps.robust.rms)} mm RMS. With the catalog's lines they give ${mm(r.scores.window.rms)} mm, of ${r.window.kept} constituents kept. The standard fit, of 19 years, gives ${mm(r.scores.standard.rms)} mm, and NOAA's constants ${mm(r.scores.noaa.rms)} mm. From the first three lists alone the standard fit gives ${mm(r.tier.alone.held.rms)} mm.`,
     ),
     renames.length
-      ? `- **Lines held under another name take that name's node factor.** ${renames.map(([name, as]) => `${name} is fitted as ${as}`).join(" and ")}, under Schureman's corrections as the engine gives them for those names. With NOAA's names in their place and nothing else changed, the fit of NOAA's years scores the held-out year ${tally(renamedChange)}.`
+      ? `- **Lines held under another name take that name's node factor.** ${list(renames.map(([name, as]) => `${name} is fitted as ${as}`))}, under Schureman's corrections as the engine gives them for those names. With NOAA's names in their place and nothing else changed, the fit of NOAA's years scores the held-out year ${tally(renamedChange)}.`
       : "",
     short37.length
       ? ""
-      : "- **Over NOAA's years the candidate list and its selection predict no worse than NOAA's constituents at any station**, by 1 mm RMS or more on the held-out year.",
+      : "- **Over NOAA's years the catalog's lines under the store's selection predict no worse than NOAA's constituents at any station**, by 1 mm RMS or more on the held-out year.",
     agrees
       ? `- **None shown in the engine's solver, in Schureman's corrections for the names NOAA uses, or in the phase convention.** NOAA's method run through them gives NOAA's constants, as above${open.length ? `, except ${list(open)}, which ${open.length > 1 ? "are" : "is"} open` : ""}. Each step from it to the store's method is a choice [Harmonic fits](../fits.md) makes, with its effect in the tables here.`
       : "- **NOAA's method doesn't give NOAA's constants.** Under 95% of the constants fitted NOAA's way are within 1 mm of NOAA's, so the engine, the corrections, the phases or the store's values differ from NOAA's.",

@@ -6,10 +6,12 @@ import type { FitDatums } from "./datums.ts";
 import type { Fit, fitStation, FitContext } from "./fit.ts";
 import type { ReferenceScore } from "./references.ts";
 import { Busy } from "./series.ts";
+import { ROW_CACHE_BYTES } from "./window.ts";
 
 /**
- * Fits on worker threads. A fit is two minutes of computation on one core, so
- * a source's stations are fitted on as many threads as the run is given, each
+ * Fits on worker threads. A fit is a minute or more of computation on one core
+ * (docs/contributing/ingest.md has the measured times), so a source's stations
+ * are fitted on as many threads as the run is given, each
  * taking one station at a time and sending its rows back. The main thread
  * keeps the files.
  */
@@ -36,8 +38,12 @@ export type Reply = { id: number } & ({ result: Result } | { busy: string } | { 
 
 /** The memory each worker's DuckDB may use, in MB. */
 export const DUCKDB_MB = 512;
-/** A worker's heap, in MB: a 19-year fit peaks near 600 MB. */
+/** A worker's heap, in MB, over a 19-year fit's peak (docs/contributing/ingest.md). */
 export const HEAP_MB = 2048;
+/** The design rows a fit keeps between its passes, in MB, which are held outside the heap. */
+const ROWS_MB = ROW_CACHE_BYTES / 2 ** 20;
+/** What each worker may use, in MB: its heap, its rows and its DuckDB. */
+export const WORKER_MB = HEAP_MB + ROWS_MB + DUCKDB_MB;
 
 /**
  * A station failed because its worker ended before answering. A worker past
@@ -85,12 +91,12 @@ function spawn(): Pooled {
 
 /**
  * How many stations `concurrency` fits at once: no more than the machine has
- * cores, or memory for each worker's heap and DuckDB together.
+ * cores, or memory for each worker's heap, rows and DuckDB together.
  */
 export function workerCount(concurrency: number): number {
   const limit = process.constrainedMemory();
   const memory = limit > 0 && limit < totalmem() ? limit : totalmem();
-  const fit = Math.floor(memory / 2 ** 20 / (HEAP_MB + DUCKDB_MB));
+  const fit = Math.floor(memory / 2 ** 20 / WORKER_MB);
   return Math.max(1, Math.min(Math.floor(concurrency), availableParallelism(), fit));
 }
 

@@ -2,10 +2,10 @@
 // One page per source, from sources.json, stations.parquet, its years list and errata.json.
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import Erratum from "../../components/Erratum.astro";
-import { stations, years, json } from "../../lib/store";
-import { flagChart, markdown } from "../../lib/render";
+import { stations, stationsById, years, json } from "../../lib/store";
+import { flagChart } from "../../lib/render";
+import { markdown } from "../../lib/markdown";
 import { readme } from "../../lib/readme";
-import { sitePath } from "../../lib/paths";
 
 export async function getStaticPaths() {
   return (await json("sources.json")).map((source) => ({
@@ -36,6 +36,7 @@ const headings = [
   { depth: 2, slug: "stations", text: "Stations" },
   { depth: 2, slug: "errata", text: "Errata" },
 ];
+const known = await stationsById();
 // The source's own errata, and those whose stations include its copies of another source's records.
 const errata = (await json("errata.json")).filter(
   (e) => e.source === s.id || (e.stations ?? []).some((id: string) => id.startsWith(`${s.id}/`)),
@@ -59,16 +60,18 @@ const first = list.reduce<Date | undefined>(
   frontmatter={{ title: s.name, description: `Water levels from ${s.name} in Stillwell` }}
   headings={headings}
 >
-  <p>
-    <code>{s.id}</code> · <a href={s.url}>{new URL(s.url).host}</a>
-  </p>
-  <p>
-    {list.length.toLocaleString("en-US")} stations,{" "}
-    {list.filter((d) => d.status === "active").length.toLocaleString("en-US")} active and{" "}
-    {live.toLocaleString("en-US")} polled every hour, with records from {year(first)}.
-    {live > 0 && <span data-latest={s.id}>The newest value is from …</span>}
-  </p>
-  <p>Its history in the store: {history(s.backfill)}.</p>
+  <div class="source-overview">
+    <p>
+      <code>{s.id}</code> · <a href={s.url}>{new URL(s.url).host}</a>
+    </p>
+    <p>
+      {list.length.toLocaleString("en-US")} stations,{" "}
+      {list.filter((d) => d.status === "active").length.toLocaleString("en-US")} active and{" "}
+      {live.toLocaleString("en-US")} polled every hour, with records from {year(first)}.{" "}
+      {live > 0 && <span data-latest={s.id}>The newest value is from …</span>}
+    </p>
+    <p>Its history in the store: {history(s.backfill)}.</p>
+  </div>
 
   <h2 id="terms">Terms</h2>
   <table>
@@ -100,8 +103,7 @@ const first = list.reduce<Date | undefined>(
     <tr>
       <th>Changes in the store</th>
       <td>
-        <a href={sitePath("/docs/reference/sources/#column-terms")}>the same for every source</a>,
-        plus what{" "}
+        <a href={"/docs/reference/sources/#column-terms"}>the same for every source</a>, plus what{" "}
         {about && (
           <>
             <a href="#about">How Stillwell reads it</a> and{" "}
@@ -138,7 +140,7 @@ const first = list.reduce<Date | undefined>(
     data-filter
     aria-label="Filter stations"
   />
-  <table data-stations={sitePath(`/data/stations/${s.id}.json`)}>
+  <table data-stations={`/data/stations/${s.id}.json`}>
     <thead>
       <tr>
         <th>Name</th>
@@ -159,7 +161,7 @@ const first = list.reduce<Date | undefined>(
 
   <h2 id="errata">Errata</h2>
   {errata.length ? (
-    errata.map((e) => <Erratum erratum={e} />)
+    errata.map((e) => <Erratum erratum={e} known={known} />)
   ) : (
     <p>No errata are recorded for this source.</p>
   )}
@@ -206,9 +208,10 @@ const first = list.reduce<Date | undefined>(
           .slice(0, 100)
           .map(([name, path, id, kind, status, live, datum, first, last, missing]) => {
             const tr = document.createElement("tr");
-            const link = path
-              ? Object.assign(document.createElement("a"), { href: path, textContent: name })
-              : document.createTextNode(name);
+            const link = Object.assign(document.createElement("a"), {
+              href: path,
+              textContent: name,
+            });
             tr.append(
               document.createElement("td"),
               cell(id),

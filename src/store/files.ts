@@ -540,7 +540,8 @@ export const FILES = {
       {
         name: "since",
         type: "TIMESTAMPTZ",
-        description: "The start of the window compared, in UTC: the first of the years compared.",
+        description:
+          "The start of the window compared, in UTC: the first of the years compared. A year inside the window with too few good or preliminary hours isn't compared.",
       },
       {
         name: "until",
@@ -753,6 +754,30 @@ export const FILES = {
           "The RMS of the fit's residual over its window, in meters, under the fit's robust weights, which count surges and spikes for less.",
       },
       {
+        name: "fitted_rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "The RMS of the tidal-band residual over the fit's window, in meters: observed minus predicted on the hour, less its slow part by a Godin filter. It is `held_out_rms_m`'s measure on the years the fit read.",
+      },
+      {
+        name: "residual_lines",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description:
+          "How many lines stand in the spectrum of the window's tidal-band residual: bins from 0.5 cycles a day up whose power is at least ln(bins / 0.05) times the continuum around them, which is the running median over ln 2; any bin of white noise reaches that level in 5% of spectra. Null, as `residual_lines_rms_m` is, where the window is too short for a spectrum or holds under half the hours from its first to its last. They are tide the constants don't hold: constituents the fit's list lacks, or ones whose size or timing changed over the window. Noise rises near the large constituents, so a few lines there aren't missing constituents.",
+      },
+      {
+        name: "residual_lines_rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "What the `residual_lines` amount to together, in meters: the root of half the sum of their amplitudes squared.",
+      },
+      {
         name: "years",
         type: "INTEGER",
         nullable: true,
@@ -791,6 +816,14 @@ export const FILES = {
         nullable: true,
         description:
           "The RMS of observed minus predicted levels over the held-out year in the tidal band, in meters: hourly, after a Godin filter (running means of 24, 24 and 25 hours) takes out the slower part.",
+      },
+      {
+        name: "held_out_ratio",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "`held_out_rms_m` over `fitted_rms_m`. A fit predicts a later year a little worse than the years it read; a ratio well above one can be a tide that changed between them, as dredging or a moved gauge changes it, or weather or a fault in the held-out year.",
       },
       {
         name: "variance_explained",
@@ -959,7 +992,7 @@ export const FILES = {
         name: "link",
         type: "VARCHAR",
         description:
-          "Why the record counts as the station's gauge: `id`, it carries the station's own ID in its source and is within 10 km; `levels`, it carries the ID of `linked`, another series of the gauge whose hourly levels agree with the station's within 1 cm RMS with no lag in `stations/matches.parquet`, which compares the latest years both hold.",
+          "Why the record counts as the station's gauge: `id`, it carries the station's own ID in its source and is within 10 km; `levels`, it carries the ID of `linked`, another series of the gauge whose hourly levels agree with the station's within 1 cm RMS with no lag in `stations/matches.parquet`, which compares the latest years in which both have good or preliminary values.",
       },
       {
         name: "linked",
@@ -1095,7 +1128,7 @@ export const FILES = {
     example: "constituents/smhi.parquet",
     title: "Harmonic constituents",
     description:
-      "One row per fitted station and candidate constituent, in the fit's priority order within a station: the constants of the candidates the fit kept, and why it left each of the others out. Each row gives its constituent's name and Doodson numbers, so the constants can be used with any prediction software that applies the nodal corrections `fits/<source>.parquet` names. The name is needed with the numbers: NO1 and M1, and MO3 and 2MK3, share numbers and differ in their nodal correction.",
+      "One row per fitted station and candidate constituent, in the order of the fit's list of candidates within a station: the constants of the candidates the fit kept, and why it left each of the others out. Each row gives its constituent's name and Doodson numbers, so the constants can be used with any prediction software that applies the nodal corrections `fits/<source>.parquet` names. The name is needed with the numbers: NO1 and M1, and MO3 and 2MK3, share numbers and differ in their nodal correction.",
     columns: [
       { name: "id", type: "VARCHAR", description: "The station's `id` in `stations.parquet`." },
       {
@@ -1107,13 +1140,14 @@ export const FILES = {
       {
         name: "name",
         type: "VARCHAR",
-        description: "The constituent's name, as IHO's list spells it.",
+        description:
+          "The constituent's name, as the fitting engine's catalog spells it: IHO's spelling where IHO's list has the line. Two names can share Doodson numbers and differ in their nodal correction.",
       },
       {
         name: "rank",
         type: "INTEGER",
         description:
-          "The candidate's place in the fit's priority order, from 1: where the record can't separate two candidates, the one with the lower rank is kept.",
+          "The candidate's place in the list of candidates its fit started from, from 1. [Harmonic fits](https://github.com/openwatersio/stillwell/blob/main/docs/fits.md#constituents) gives the rule for which constituent a candidate is tested against.",
       },
       {
         name: "doodson",
@@ -1133,17 +1167,25 @@ export const FILES = {
           "Whether the constituent is one of the fit's constants. A prediction uses the kept rows.",
       },
       {
+        name: "inferred",
+        type: "BOOLEAN",
+        optional: true,
+        description:
+          "Whether the constants are what the fit's M2 and N2 imply and not fitted to the levels: L2 and 2N2 of a record under 4.4 years, which can't separate them from the compounds 2MN2 and 2MK2. An inferred row has no intervals and no signal-to-noise ratio.",
+      },
+      {
         name: "reason",
         type: "VARCHAR",
         nullable: true,
         description:
-          "Why a candidate isn't kept: `rayleigh`, the record can't separate it from `conflict`; `snr`, its signal-to-noise ratio is under 2 in a fit without robust weights, which is how candidates are tested; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from stronger candidates; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
+          "Why a candidate isn't kept: `rayleigh`, the record can't separate it from `conflict`; `snr`, its signal-to-noise ratio is under 12 in a fit without robust weights, which is how candidates are tested; `named`, its line is fitted under the name in `conflict`, whose nodal correction is the line's; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from the other candidates it holds; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
       },
       {
         name: "conflict",
         type: "VARCHAR",
         nullable: true,
-        description: "The stronger constituent a `rayleigh` candidate couldn't be separated from.",
+        description:
+          "The constituent a `rayleigh` candidate couldn't be separated from, or the name a `named` candidate's line is fitted under.",
       },
       {
         name: "amplitude_m",
@@ -1585,6 +1627,12 @@ export const ERRATA_SCHEMA: JsonSchema = {
         format: "date",
         description:
           "The UTC day after the last day of values the error is in; null for an open end or none.",
+      },
+      days: {
+        type: nullable("array"),
+        items: { type: "array", items: { type: "string", format: "date" } },
+        description:
+          "For an error that comes and goes, the runs of UTC days it's in, each the first day and the day after the last: `since` and `until` are the ends of the first and last run, and values between runs aren't affected. Null for any other erratum.",
       },
       error: { type: "string", description: "What the source publishes wrong." },
       handling: {
