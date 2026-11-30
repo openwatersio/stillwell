@@ -1,6 +1,6 @@
 # Short gaps in the tidal-band score
 
-The Godin filter behind the [tidal-band RMS](../fits.md#scores) reads across gaps of up to 3 hours along a straight line, and scores only hours that have values. [`scripts/gap-check.ts`](../../scripts/gap-check.ts) writes this page from the store's good values on the hour, in each station's first epoch, and the constants the store publishes for it; the Fit column is the `version` of the fit they are from, with @slackwater/engine@1.0.0-beta.17.
+The Godin filter behind the [tidal-band RMS](../fits.md#scores) reads across gaps of up to 3 hours along a straight line, and scores only hours that have values. [`scripts/gap-check.ts`](../../scripts/gap-check.ts) writes this page from the store's good values on the hour, in each station's first epoch, and the constants the store publishes for it; the Fit column is the `version` of the fit they are from. The levels are predicted with @slackwater/engine@1.0.0-beta.17.
 
 ## Hours removed from a record
 

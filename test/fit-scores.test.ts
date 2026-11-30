@@ -111,6 +111,26 @@ describe("tidalResiduals", () => {
     assert.equal(GAP_SPAN_HOURS, 33);
   });
 
+  it("refuses an hour exactly where a denser stretch comes within its 71", () => {
+    const whole = series(24 * 30, TIDE);
+    // Hours 200 to 232 are 33, and four of them are missing.
+    const gone = new Set([200, 201, 202, 232]);
+    const scored = tidalResiduals(
+      TIDE,
+      whole.filter((_, h) => !gone.has(h)),
+    );
+    const has = (h: number) => scored.has(START / HOUR + h);
+    // Hour 196's 71 end at 231 and hour 236's start at 201, so neither holds the whole stretch.
+    assert.deepEqual([196, 197, 235, 236].map(has), [true, false, false, true]);
+    // Runs of three with 29 hours between them put four missing hours in 33.
+    const runs = (h: number) => [100, 132].some((from) => h >= from && h < from + 3);
+    const near = tidalResiduals(
+      TIDE,
+      whole.filter((_, h) => !runs(h)),
+    );
+    assert.ok(!near.has(START / HOUR + 117));
+  });
+
   it("fills a gap along the line between its ends", () => {
     // A ramp has no curvature, so the filter's output equals the ramp wherever its hours are whole
     // or filled along the line, and the residual there is zero.

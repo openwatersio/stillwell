@@ -67,7 +67,7 @@ async function load(id: string, year: number) {
 const lines: string[] = [
   "# Short gaps in the tidal-band score",
   "",
-  `The Godin filter behind the [tidal-band RMS](../fits.md#scores) reads across gaps of up to ${MAX_GAP_HOURS} hours along a straight line, and scores only hours that have values. [\`scripts/gap-check.ts\`](../../scripts/gap-check.ts) writes this page from the store's good values on the hour, in each station's first epoch, and the constants the store publishes for it; the Fit column is the \`version\` of the fit they are from, with ${engineVersion()}.`,
+  `The Godin filter behind the [tidal-band RMS](../fits.md#scores) reads across gaps of up to ${MAX_GAP_HOURS} hours along a straight line, and scores only hours that have values. [\`scripts/gap-check.ts\`](../../scripts/gap-check.ts) writes this page from the store's good values on the hour, in each station's first epoch, and the constants the store publishes for it; the Fit column is the \`version\` of the fit they are from. The levels are predicted with ${engineVersion()}.`,
   "",
   "## Hours removed from a record",
   "",
@@ -99,7 +99,7 @@ lines.push(
   "",
   `Each year is scored reading across no gap and under the filter's limits. Without the reading across, a single missing hour takes the 70 hours around it out of the score. The last three columns are the calendar month whose returned hours have the largest RMS.`,
   "",
-  "| Station | Year | Fit | Gaps of up to 3 hours | Hours scored, none read across | RMS, mm | Hours scored | RMS, mm | Hours returned | Their RMS, mm | Month | Hours returned in it | Their RMS, mm |",
+  `| Station | Year | Fit | Gaps of up to ${MAX_GAP_HOURS} hours | Hours scored, none read across | RMS, mm | Hours scored | RMS, mm | Hours returned | Their RMS, mm | Month | Hours returned in it | Their RMS, mm |`,
   "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
 );
 for (const { id, name, year } of OWN) {
