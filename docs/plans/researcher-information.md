@@ -47,7 +47,7 @@ Implemented November 30, 2026: station pages list each stored year and epoch, ho
 
 **Partial; detailed source notes already exist.** Give each source a concise reader-facing summary of its upstream product/release, included products, exclusions, transformations, sampling, overlapping-feed behavior and revision limits. Keep operational commands separate from the information a data user needs.
 
-Summaries should derive from each source's own metadata and notes, not duplicate source-specific facts in shared guides. References: [GESLA assembly](https://gesla787883612.wordpress.com/assembly/) and [Copernicus Product User Manual](https://documentation.marine.copernicus.eu/PUM/CMEMS-INS-PUM-013-030-036.pdf).
+Summaries should derive from each source's own metadata and notes, not duplicate source-specific facts in shared guides. Implemented November 30, 2026: all 27 source READMEs group Data included, Processing and revisions, and Known limitations under the source page’s About the data heading. Existing content and operational instructions are preserved; Running ingest remains hidden from the public page. Copernicus’s public section also includes its monthly refresh window. References: [GESLA assembly](https://gesla787883612.wordpress.com/assembly/) and [Copernicus Product User Manual](https://documentation.marine.copernicus.eu/PUM/CMEMS-INS-PUM-013-030-036.pdf).
 
 ## 6. Citation and reproducibility
 

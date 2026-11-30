@@ -29,9 +29,7 @@ for (const rows of (await years(s.id)).values())
 const about = readme(s.id);
 const headings = [
   { depth: 2, slug: "terms", text: "Terms" },
-  ...(about
-    ? [{ depth: 2, slug: "about", text: "How Stillwell reads it" }, ...about.headings]
-    : []),
+  ...(about ? [{ depth: 2, slug: "about", text: "About the data" }, ...about.headings] : []),
   { depth: 2, slug: "values", text: "Values by year" },
   { depth: 2, slug: "stations", text: "Stations" },
   { depth: 2, slug: "errata", text: "Errata" },
@@ -106,7 +104,7 @@ const first = list.reduce<Date | undefined>(
         <a href={"/docs/reference/sources/#column-terms"}>the same for every source</a>, plus what{" "}
         {about && (
           <>
-            <a href="#about">How Stillwell reads it</a> and{" "}
+            <a href="#about">About the data</a> and{" "}
           </>
         )}
         the <a href="#errata">errata</a> below describe
@@ -125,7 +123,7 @@ const first = list.reduce<Date | undefined>(
 
   {about && (
     <>
-      <h2 id="about">How Stillwell reads it</h2>
+      <h2 id="about">About the data</h2>
       <Fragment set:html={about.html} />
     </>
   )}

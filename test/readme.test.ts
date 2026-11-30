@@ -63,6 +63,11 @@ describe("readmeText", () => {
         continue;
       }
       const sections = [...markdown.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+      assert.deepEqual(
+        sections.slice(0, 3),
+        ["Data included", "Processing and revisions", "Known limitations"],
+        `${id.name}: source notes need the shared reader-facing sections`,
+      );
       assert.ok(
         !sections.some((s) => /^Backfill/.test(s!)),
         `${id.name}: a Backfill section belongs under ## Running ingest`,
