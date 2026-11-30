@@ -62,7 +62,7 @@ jobs:
           echo "name=$group" >> "$GITHUB_OUTPUT"
           # A fit holds its source's group while it works, and one that runs to the job's limit is
           # cancelled with its last stations unsaved and their datums not reduced. So a fit dispatched
-          # without --budget gets one, which leaves the timeout's last 90 minutes for setup, the stations
+          # without --budget gets one, which leaves the timeout's last 30 minutes for setup, the stations
           # already started and their datums: 120 minutes at most, as Monthly's has, the rest staying
           # due for the next run. Not with --all, which fits every station whatever the last run
           # reached: a run that stopped early would leave the rest on their old fits and not due, so
@@ -76,11 +76,11 @@ jobs:
               esac
             done
             if [ -n "$budget" ]; then
-              if ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le 90 ] || [ "$TIMEOUT" -gt 360 ]; then
-                echo "::error::A fit without --budget needs a timeout of whole minutes from 91 to 360, to end by saving its work"
+              if ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le 30 ] || [ "$TIMEOUT" -gt 360 ]; then
+                echo "::error::A fit without --budget needs a timeout of whole minutes from 31 to 360, to end by saving its work"
                 exit 1
               fi
-              budget=$((TIMEOUT - 90))
+              budget=$((TIMEOUT - 30))
               if [ "$budget" -gt 120 ]; then budget=120; fi
               echo "budget=$budget" >> "$GITHUB_OUTPUT"
               echo "::notice::fit runs with --budget $budget; --budget in the arguments sets another"

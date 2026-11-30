@@ -223,19 +223,20 @@ export async function dropFits(
 }
 
 /**
- * Whether a station's fit should run again: it has none, another engine
- * version fitted it, anything it depends on has changed (`inputsDigest`: a
- * year file, an epoch, an erratum's decision, the source's final year), or
- * its candidate rows aren't the ones its row names. A station without
- * constants is tried again only when one of those changes.
+ * Whether a station's fit should run again: it has none, anything it depends
+ * on has changed (`inputsDigest`: a year file, an epoch, an erratum's
+ * decision, the source's final year, the method, the engine's `fitVersion`),
+ * or its candidate rows aren't the ones its row names. A release of the
+ * engine that leaves `fitVersion` alone doesn't make a fit due; the row's
+ * `engine` says which release fitted it. A station without constants is
+ * tried again only when one of those changes.
  */
 export function due(
   previous: Fit | undefined,
   digest: string,
-  engine: string,
   rows: readonly Pick<FittedCandidate, "version">[] = [],
 ): boolean {
-  if (!previous || previous.engine !== engine) return true;
+  if (!previous) return true;
   let stored: string | undefined;
   try {
     stored = (JSON.parse(previous.inputs) as Inputs).digest;
@@ -295,11 +296,10 @@ export interface FitReport {
 /** How many stations are scored between writes, so a run that stops loses at most these. */
 const BATCH = 25;
 /**
- * How many stations are fitted between writes. A fit is minutes of
- * computation, so a run that is stopped loses at most two rounds of four
- * workers.
+ * How many stations are fitted between writes, so a run that is stopped loses
+ * at most these, a few minutes of fits (docs/contributing/ingest.md).
  */
-const FIT_BATCH = 8;
+const FIT_BATCH = 25;
 
 /**
  * Fit `source`'s stations that are due, or every one with `all`, and write
@@ -434,7 +434,7 @@ export async function fitSource(
       report.waiting.push(s.id);
       continue;
     }
-    if (!options.all && !due(fits.get(s.id), digestOf(s), engine, constituents.get(s.id))) continue;
+    if (!options.all && !due(fits.get(s.id), digestOf(s), constituents.get(s.id))) continue;
     // A years file built from a short listing lacks rows for files the store still holds, and a
     // fit from it would replace constants with ones from less of the record. A file that is
     // really gone, as after `delete-years` or a new epoch, is a change to fit again for.
