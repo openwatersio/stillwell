@@ -66,7 +66,12 @@ async function yearFiles(db: DuckDBConnection, source: string): Promise<YearFile
   return found.map(([id, epoch, year]) => {
     const sourceId = String(id).slice(source.length + 1);
     const dir = `${STORE}/obs/${source}/${sourceId}${Number(epoch) === 1 ? "" : `/${epoch}`}`;
-    return { id: String(id), epoch: Number(epoch), year: Number(year), url: `${dir}/${year}.parquet` };
+    return {
+      id: String(id),
+      epoch: Number(epoch),
+      year: Number(year),
+      url: `${dir}/${year}.parquet`,
+    };
   });
 }
 

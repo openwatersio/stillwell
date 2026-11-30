@@ -10,17 +10,17 @@ A fit of hourly values is agency practice: NOAA's hourly heights are "every tent
 
 Each reads a station's final values, after flags and datum epochs are applied, and treats a value as the level at its stamp.
 
-| Name | Reads |
-| --- | --- |
-| `hour` | Values stamped on a UTC hour. |
-| `nearest` | For each UTC hour, the value nearest it within 30 minutes, at its own time. |
-| `pugh` | Hourly values of the record through Pugh's filter for its interval (5, 10 or 15 minutes; a 1-minute record is first averaged to 5), which passes periods over 2 hours. |
-| `butter` | Hourly values of the record through a zero-phase Butterworth low-pass of order 6 with a 2-hour cutoff. |
-| `godin` | Hourly values of the record through Godin's three running means for its interval, the last of an hour and one step. |
-| `mean60` | The mean of the values within 30 minutes of each hour. |
-| `pick30` | Values stamped on a UTC half hour. |
-| `mean30` | The mean of the values within 15 minutes of each half hour, stamped at the mean of their times. |
-| `native` | Every value, for a record of 5-minute values or coarser; 5-minute means of a finer one. |
+| Name      | Reads                                                                                                                                                                               |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hour`    | Values stamped on a UTC hour.                                                                                                                                                       |
+| `nearest` | For each UTC hour, the value nearest it within 30 minutes, at its own time.                                                                                                         |
+| `pugh`    | Hourly values of the record through Pugh's filter, which passes periods over 2 hours: his weights for 5-minute values, read along a line between them at the record's own interval. |
+| `butter`  | Hourly values of the record through a zero-phase Butterworth low-pass of order 6 with a 2-hour cutoff.                                                                              |
+| `godin`   | Hourly values of the record through Godin's three running means for its interval, the last of an hour and one step.                                                                 |
+| `mean60`  | The mean of the values within 30 minutes of each hour.                                                                                                                              |
+| `pick30`  | For each UTC half hour, the value nearest it within 15 minutes, at its own time.                                                                                                    |
+| `mean30`  | The mean of the values within 15 minutes of each half hour, stamped at the mean of their times.                                                                                     |
+| `native`  | Every value, for a record of 5-minute values or coarser; 5-minute means of a finer one.                                                                                             |
 
 A filtered or averaged way is also scored with each constant's amplitude divided by the filter's response at its speed, named with `+c`, as Foreman's programs, t_tide and UTide correct for a filter. A constant whose response is under 0.2 is left out of the corrected set. A filter reads across gaps of up to an hour along a straight line, and gives no value where its window holds a longer one.
 
