@@ -46,6 +46,12 @@ describe("Publish", () => {
     );
   });
 
+  // `workflow_run` names a workflow, so a rename would stop the deploy without an error.
+  it("is followed by a site deploy", () => {
+    const site = parse(readFileSync(".github/workflows/site.yml", "utf8"));
+    assert.ok(site.on.workflow_run.workflows.includes(workflow().name));
+  });
+
   // The path filter sees only the files it names, so a definition read from another file
   // could change without a publish.
   it("watches the only file the definitions come from", () => {

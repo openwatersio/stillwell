@@ -3,8 +3,8 @@ name: Publish
 # The site's build fails where a live file has a column the store's datapackage.json doesn't define, so a merge that
 # changes the definitions publishes them, rather than leave them to the next nightly publish. They come from
 # src/store/files.ts alone (test/workflows.test.ts holds it to no imports). This is the same publish as Compact
-# daily's and Monthly's: it writes the definitions, then rebuilds stations.parquet and the other files from the lists
-# in the store. A change to this file runs it as well.
+# daily's and Monthly's: it rebuilds stations.parquet and the other files from the lists in the store, then writes the
+# definitions, so one that stops leaves the definitions as they were. A change to this file runs it as well.
 on:
   push:
     branches: [main]

@@ -252,7 +252,7 @@ async function renumberAboveFiles(
  * `all`, the sources it holds, their bounds, and their years files' flag counts for `rank`. A source in `expected` that
  * has no list, because it went missing, stops the rebuild, which would
  * otherwise drop its stations from what the store publishes; it returns the
- * missing ones, with only the definitions written. A source in neither is new, and
+ * missing ones. A source in neither is new, and
  * joins once it has a list. Stations sharing a gauge are linked and given a
  * preferred series as the file is built (`src/same-as.ts`), and the result
  * says what was linked. Each station carries the IDs of its `errata`, and
@@ -271,11 +271,6 @@ export async function publishStations(
   | { count: number; links: LinkReport; datums: DatumReport; unknownErrata: string[] }
   | { missing: string[] }
 > {
-  // The definition of every file below, for readers (src/store/files.ts). Written first, so a rebuild that stops
-  // still defines the columns other jobs write.
-  await writeJson(`${store}/datapackage.json`, dataPackage());
-  for (const [path, schema] of Object.entries(JSON_FILES))
-    await writeJson(`${store}/${path.replace(/\.json$/, ".schema.json")}`, schema);
   const built = await linkedStations(store, all, expected);
   if ("missing" in built) return built;
   const { gauges, listed, report, steps, since } = built;
@@ -323,6 +318,10 @@ export async function publishStations(
     ),
   );
   await writeJsonArray(errataPath(store), published(shown));
+  // The definition of every file above, for readers (src/store/files.ts).
+  await writeJson(`${store}/datapackage.json`, dataPackage());
+  for (const [path, schema] of Object.entries(JSON_FILES))
+    await writeJson(`${store}/${path.replace(/\.json$/, ".schema.json")}`, schema);
   const ids = new Set(linked.map((s) => s.id));
   // A withheld station is gone on purpose, though an erratum may still name it.
   const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
