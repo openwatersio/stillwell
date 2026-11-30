@@ -41,10 +41,11 @@ It is built by [Open Waters](https://openwaters.io) to power tide predictions an
 - [**Stations**](/docs/reference/stations/): every station's name, location, the kind of water it measures, its datum, how far back its record goes, whether it's still reporting, and the terms its data comes under.
 - [**Measured water levels**](/docs/reference/observations/#observed-levels): what each gauge recorded, every minute to every hour depending on the source, as far back as the source's record goes.
 - [**Predicted water levels**](/docs/reference/predictions/): the source's own predicted water level and high and low tides, for sources that publish them.
+- [**Tidal harmonics**](/docs/guides/harmonics/): constants fitted to stored observations, with constituent selection, uncertainty, validation scores and fit provenance. The [harmonic fits reference](/docs/reference/harmonics/) describes the files.
 - [**Datums and offsets**](/docs/guides/datums/): what to add to a station's levels to refer them to another reference, such as mean sea level, chart datum or a national height system. Where two sources carry the same gauge in different datums, Stillwell [measures the offset between them](/docs/reference/links/) to fill in datums a station lacks.
 - [**Known errors**](/docs/reference/errata/) found in what sources publish, such as a clock an hour off or a datum that shifted without notice, and how each is resolved.
 
-Not every station has every kind of data. Its entry in the station list says which it has. History is still being filled in for several sources, so some stations have no values yet.
+Not every station has every kind of data. Its entry in the station list describes its observation and agency prediction products; the harmonic fit files record fits and reasons a fit could not be produced. History is still being filled in for several sources, so some stations have no values yet.
 
 ## Terms
 
