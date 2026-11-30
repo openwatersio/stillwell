@@ -1,0 +1,98 @@
+---
+import type { StationFit } from "../lib/harmonic-fit";
+import { url } from "../lib/paths";
+interface Props {
+  result: StationFit;
+  station: Record<string, any>;
+}
+const {
+  result: { fit, model, message },
+  station,
+} = Astro.props;
+const day = (value: unknown) =>
+  value == null || !Number.isFinite(+new Date(value as string))
+    ? "unavailable"
+    : new Date(value as string).toISOString().slice(0, 10);
+const metric = (value: number | null | undefined, digits = 3) =>
+  value == null ? "unavailable" : value.toFixed(digits);
+---
+
+<h2 id="harmonics">Harmonic fit</h2>
+{message && <p>{message}</p>}
+{fit && !fit.reason && (
+  <>
+    <dl class="fit-summary">
+      <dt>Analysis period (UTC)</dt>
+      <dd>
+        {day(fit.since)} to {day(fit.until)} (end exclusive)
+      </dd>
+      <dt>Constituents</dt>
+      <dd>
+        {model
+          ? `${model.constituents.length} kept, ${model.constituents.filter((c) => c.inferred).length} inferred`
+          : "unavailable"}
+      </dd>
+      <dt>Fitted mean</dt>
+      <dd>
+        {model
+          ? `${model.offset.toFixed(3)} m in ${station.datum}`
+          : "datum compatibility not established"}
+      </dd>
+      <dt>Held-out year</dt>
+      <dd>{fit.held_out ?? "unavailable"}</dd>
+      <dt>Held-out tidal-band RMS</dt>
+      <dd>{metric(fit.held_out_rms_m)} m</dd>
+      <dt>Tidal-band variance explained</dt>
+      <dd>
+        {fit.variance_explained == null
+          ? "unavailable"
+          : `${(fit.variance_explained * 100).toFixed(1)}%`}
+      </dd>
+      <dt>Fitted</dt>
+      <dd>{day(fit.fitted)}</dd>
+      <dt>Engine / nodal corrections</dt>
+      <dd>
+        {fit.engine} / {fit.node_corrections}
+      </dd>
+      <dt>Fit version</dt>
+      <dd>
+        <code>{fit.version}</code>
+      </dd>
+    </dl>
+    <p>
+      The mean belongs to the analysis period. The held-out scores measure the filtered tidal band,
+      not the raw difference between observed and predicted levels. Observed minus predicted is a
+      residual that can also contain weather, river flow and changes in mean water level.
+    </p>
+    <p>
+      <a href={url(`fits/${station.source}.parquet`)}>Fit records</a> ·{" "}
+      <a href={url(`constituents/${station.source}.parquet`)}>Constituents</a>
+    </p>
+  </>
+)}
+<p>
+  <a href="/docs/guides/harmonics/">How Stillwell fits harmonics</a> ·{" "}
+  <a href="/docs/reference/harmonics/">Files and prediction conventions</a>
+</p>
+<style>
+  .fit-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 0.4rem 1rem;
+  }
+  .fit-summary dt {
+    font-weight: 600;
+  }
+  .fit-summary dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 40rem) {
+    .fit-summary {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .fit-summary dd {
+      margin-bottom: 0.5rem;
+    }
+  }
+</style>

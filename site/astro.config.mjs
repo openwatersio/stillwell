@@ -145,6 +145,8 @@ export default defineConfig({
   ],
   vite: {
     plugins: [buildOnly],
+    // The code renderer loads this CommonJS dependency dynamically in the dev Worker.
+    environments: { ssr: { optimizeDeps: { include: ["postcss-nested"] } } },
     // DuckDB-WASM ships its own workers and wasm, which Vite's prebundling breaks.
     optimizeDeps: { exclude: ["@duckdb/duckdb-wasm"] },
   },

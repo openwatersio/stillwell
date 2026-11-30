@@ -1,11 +1,12 @@
 // Renders station pages from the built site in the Worker's runtime, through `astro preview`, since the build renders
 // none: a station with predictions and no observations (BSH's), one with errata (every Marine Institute station has
-// some), and an unknown id, which is a 404. Fails when a page's status or title differs. Run after `npm run build`.
+// some), a station with harmonic constants, and an unknown id, which is a 404. Fails when a page's status or title differs. Run after `npm run build`.
 import { execFileSync, spawnSync } from "node:child_process";
 
 const PORT = 4399;
 const PAGES = [
   ["/sources/bsh/506P/", 200, "Cuxhaven"],
+  ["/sources/smhi/2130/", 200, "Kungsvik", "Stillwell harmonic prediction"],
   ["/sources/marine-institute/aranmore-island-leabgarrow/", 200, "Aranmore"],
   ["/sources/bsh/no-such-station/", 404, "404"],
 ];
@@ -25,13 +26,15 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
-  for (const [path, status, title] of PAGES) {
+  for (const [path, status, title, content] of PAGES) {
     let got;
     try {
       const response = await fetch(base + path, { signal: AbortSignal.timeout(60_000) });
       const html = await response.text();
       got =
-        response.status === status && html.includes(`<title>${title}`)
+        response.status === status &&
+        html.includes(`<title>${title}`) &&
+        (!content || html.includes(content))
           ? undefined
           : response.status;
     } catch (error) {
