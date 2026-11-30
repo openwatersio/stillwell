@@ -906,7 +906,7 @@ export const FILES = {
         type: "TIMESTAMPTZ",
         nullable: true,
         description:
-          "For a source that never finalizes its values, the instant before which the fit read them as final (`settles_after_months` in `sources.json`); null for a source that finalizes.",
+          "For a source that never finalizes its values, the instant before which the fit read them as final (`settles_after_months` in `sources.json`, whose `settles_basis` says what that figure rests on); null for a source that finalizes.",
       },
       {
         name: "source_qc_start",
@@ -1495,7 +1495,8 @@ export const SOURCES_SCHEMA: JsonSchema = {
       "license",
       "attribution",
       "contact",
-      // `settles_after_months` isn't required, so a file published before it was kept still passes.
+      // `settles_after_months` and `settles_basis` aren't required, so a file published before they
+      // were kept still passes.
       "finalizes",
       "stations",
       "backfill",
@@ -1551,7 +1552,13 @@ export const SOURCES_SCHEMA: JsonSchema = {
       settles_after_months: {
         type: nullable("integer"),
         description:
-          "For a source that never finalizes: how many months after a calendar year ends its values are read as final: the source's own figure where it states one, otherwise one decided for it, from its record of revisions where the store has one. The source's README says which and what it rests on. Null for a source that finalizes, and where none is set.",
+          "For a source that never finalizes: how many months after a calendar year ends its values are read as final. `settles_basis` says what the figure rests on, and the source's README gives the reason. Null for a source that finalizes, and where none is set.",
+      },
+      settles_basis: {
+        type: nullable("string"),
+        enum: ["stated", "measured", "decided", null],
+        description:
+          "What `settles_after_months` rests on: `stated` where it follows from what the source says of its data, `measured` where it comes from the store's record of the source's revisions, and `decided` where the source says nothing that sets it and the figure is chosen for it. A decided figure doesn't mean the source won't revise a year after it. Null where `settles_after_months` is.",
       },
       stations: { type: "integer", description: "How many active stations the source has." },
       backfill: {
@@ -1691,7 +1698,9 @@ export function jsonProblems(schema: JsonSchema, value: unknown, at = "$"): stri
   if (schema.anyOf && schema.anyOf.every((s) => jsonProblems(s, value, at).length))
     problems.push(`${at}: fits none of its ${schema.anyOf.length} forms`);
   if (schema.enum && !schema.enum.includes(value))
-    problems.push(`${at}: ${JSON.stringify(value)} isn't one of ${schema.enum.join(", ")}`);
+    problems.push(
+      `${at}: ${JSON.stringify(value)} isn't one of ${schema.enum.map(String).join(", ")}`,
+    );
   if (
     schema.format === "date" &&
     typeof value === "string" &&

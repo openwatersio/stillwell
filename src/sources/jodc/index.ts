@@ -43,6 +43,10 @@ export const metadata: SourceMetadata = {
   hourly: false,
   // JODC publishes final values only.
   finalizes: false,
+  // Decided here, not stated by JODC: it flags nothing preliminary and adds a year a year or more
+  // after it ends, and only the last three years are read again.
+  settles_after_months: 0,
+  settles_basis: "decided",
   utc_offsets: [3, 9],
 };
 

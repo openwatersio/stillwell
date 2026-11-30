@@ -395,6 +395,23 @@ describe("published file definitions", () => {
     );
     const published = JSON.parse(await readFile(path, "utf8"));
     assert.deepEqual(jsonProblems(SOURCES_SCHEMA, published), []);
+    // What a window rests on is published beside it, and null where there is none.
+    const entry = (id: string) => published.find((s: { id: string }) => s.id === id);
+    assert.deepEqual(
+      ["gesla", "cdec", "coops"].map((id) => [
+        entry(id).settles_after_months,
+        entry(id).settles_basis,
+      ]),
+      [
+        [0, "stated"],
+        [1, "decided"],
+        [null, null],
+      ],
+    );
+    assert.deepEqual(
+      jsonProblems(SOURCES_SCHEMA, [{ ...published[0], settles_basis: "guessed" }]),
+      [`$[0].settles_basis: "guessed" isn't one of stated, measured, decided, null`],
+    );
     // A source needs a mailbox or a form.
     for (const contact of [{}, { email: null, url: null }])
       assert.deepEqual(jsonProblems(SOURCES_SCHEMA, [{ ...published[0], contact }]), [

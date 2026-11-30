@@ -455,6 +455,7 @@ export function sourceEntry(
       commercial_use: metadata.license.commercial_use && stations.every((st) => st.commercial_use),
     },
     settles_after_months: metadata.settles_after_months ?? null,
+    settles_basis: metadata.settles_basis ?? null,
     stations: stations.filter((st) => st.status === "active").length,
     backfill:
       since === undefined ? null : { since, complete, incomplete: judged.length - complete },
