@@ -46,7 +46,7 @@
   --sl-color-accent-low: #e2f2fa;
   --sl-color-accent: #036a9a;
   --sl-color-accent-high: #075a80;
-  --sl-color-bg-nav: #05122a;
+  --sl-color-bg-nav: #fff;
   --sl-color-bg-sidebar: #f7fafb;
   --sl-color-text: #344b61;
   --sw-panel: #fff;
@@ -86,8 +86,8 @@ a:hover {
 
 /* The same compact navigation and identity on documentation and data pages. */
 header.header {
-  border-bottom: 1px solid #294059;
-  color: #e4f0e4;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  color: var(--sl-color-text);
 }
 .site-header {
   display: flex;
@@ -95,18 +95,8 @@ header.header {
   justify-content: space-between;
   height: 100%;
   gap: var(--sl-nav-gap);
-  --sl-color-white: #fcfcfc;
-  --sl-color-gray-1: #e4f0e4;
-  --sl-color-gray-2: #c2d0db;
-  --sl-color-gray-3: #a0b4c4;
-  --sl-color-gray-5: #294059;
-  --sl-color-gray-6: #0a2140;
-  --sl-color-black: #05122a;
-  --sl-color-text: #e4f0e4;
-  --sl-color-text-accent: #7dd3fc;
-  --sl-color-accent: #38bdf8;
-  color-scheme: dark;
 }
+
 .identity {
   display: flex;
   align-items: center;
@@ -131,14 +121,14 @@ header.header {
 }
 .parent-brand {
   font-size: 0.75rem;
-  color: #a0b4c4 !important;
+  color: var(--sl-color-gray-3) !important;
 }
 .site-header a {
-  color: #e4f0e4;
+  color: var(--sl-color-text);
   text-decoration: none;
 }
 .site-header a:hover {
-  color: #7dd3fc;
+  color: var(--sl-color-text-accent);
 }
 .site-nav {
   display: flex;
@@ -156,7 +146,7 @@ header.header {
   margin-left: auto;
 }
 .header-search site-search button[data-open-modal] {
-  color: #e4f0e4;
+  color: var(--sl-color-text);
 }
 .header-icon {
   display: inline-flex;
@@ -168,21 +158,21 @@ header.header {
   border: 0;
   border-radius: 0.35rem;
   background: transparent;
-  color: #e4f0e4;
+  color: var(--sl-color-text);
   cursor: pointer;
 }
 .header-icon:hover {
-  background: #ffffff17;
-  color: #7dd3fc;
+  background: var(--sl-color-gray-6);
+  color: var(--sl-color-text-accent);
 }
 .home-menu-button {
-  background: #fcfcfc;
-  color: #05122a;
+  background: var(--sl-color-white);
+  color: var(--sl-color-black);
   border-radius: 50%;
 }
 .home-menu-button:hover {
-  background: #c2d0db;
-  color: #05122a;
+  background: var(--sl-color-gray-2);
+  color: var(--sl-color-black);
 }
 .home-menu-button span {
   display: flex;
@@ -200,7 +190,7 @@ header.header {
   max-width: none;
   margin: 0;
   padding: 0.25rem var(--sl-nav-pad-x) 0.75rem;
-  background: #05122a;
+  background: var(--sl-color-bg-nav);
   color: var(--sl-color-text);
   border: 0;
   border-bottom: 1px solid var(--sl-color-gray-5);
