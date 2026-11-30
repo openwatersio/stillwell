@@ -696,20 +696,40 @@ describe("rws local reference plane", () => {
       PLAATSLR: [
         ["2025-10-28T00:00:00.000+00:00", 50],
         ["2025-10-28T00:10:00.000+00:00", 51],
+        // Past the last value the two series were compared at.
+        ["2025-11-27T00:00:00.000+00:00", 60],
       ],
       NAP: [
-        ["2025-10-28T00:10:00.000+00:00", 52],
+        ["2025-10-28T00:10:00.000+00:00", 51],
         ["2025-10-28T00:20:00.000+00:00", 53],
       ],
     });
     assert.deepEqual(
-      await levels("werkendam.kooike", "2025-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      await levels("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-12-01T00:00:00Z"),
       [
         ["2025-10-28T00:00:00.000Z", 0.5],
-        // NAP's value where the two share a time.
-        ["2025-10-28T00:10:00.000Z", 0.52],
+        ["2025-10-28T00:10:00.000Z", 0.51],
         ["2025-10-28T00:20:00.000Z", 0.53],
       ],
+    );
+  });
+
+  it("fails where the two differ at a time they share", async () => {
+    serveDatums({
+      PLAATSLR: [["2025-10-28T00:10:00.000+00:00", 51]],
+      NAP: [["2025-10-28T00:10:00.000+00:00", 52]],
+    });
+    await assert.rejects(
+      read("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      /PLAATSLR 0.51 m and NAP 0.52 m at 2025-10-28T00:10/,
+    );
+  });
+
+  it("is read at the gauges the erratum lists", () => {
+    const entry = rwsErrata.errata.find((e) => e.id === "rws-local-plane-nap")!;
+    assert.deepEqual(
+      [...rws.LOCAL_PLANE_IS_NAP].map((code) => `rws/${code}`).sort(),
+      [...entry.stations].sort(),
     );
   });
 
@@ -718,7 +738,7 @@ describe("rws local reference plane", () => {
     assert.deepEqual(await levels("maaseik", "2024-06-10T00:00:00Z", "2024-06-11T00:00:00Z"), []);
     assert.deepEqual(elsewhere, ["NAP"]);
     const later = serveDatums({});
-    await read("werkendam.kooike", "2026-06-10T00:00:00Z", "2026-06-11T00:00:00Z");
+    await read("ramspolkering.ketelmeer", "2026-06-10T00:00:00Z", "2026-06-11T00:00:00Z");
     assert.deepEqual(later, ["NAP"]);
   });
 });

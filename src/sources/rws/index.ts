@@ -310,18 +310,18 @@ export interface LevelsOptions {
 }
 
 /**
- * The gauges whose levels RWS served only against a local reference plane (`PLAATSLR`, "relative to
- * a local reference plane") up to 26 November 2025, and against NAP from 28 October 2025. At each,
- * every value the two share, 3,885 to 4,272 of them, is equal, so the plane is read as NAP. A gauge
- * joins only on that evidence: at Maaseik the two differ, and Nieuwegein Doorslag's share no time.
+ * The gauges whose levels from before 28 October 2025 RWS serves only against a local reference
+ * plane (`PLAATSLR`), which levels read as NAP (erratum `rws-local-plane-nap`). A gauge joins only
+ * where every value the two datums share is equal and a NAP gauge on the same water holds its
+ * offset over the whole of the plane's record.
  */
 export const LOCAL_PLANE_IS_NAP = new Set(
-  "malden.maaswaalkanaal.inlaatteersesluispolder nijmegen.maaswaalkanaal.inlaatlandsweijer nijmegen.maaswaalkanaal.inlaatweurt ramspolkering.ketelmeer shertogenbosch.poeldonk.aa shertogenbosch.poeldonk.zuidwillemsvaart werkendam.binnenkievitswaard werkendam.happenhennip werkendam.kleinezalm werkendam.kooike werkendam.middelstekievitswaard werkendam.steenenmuur werkendam.steurgat werkendam.vogelenzang".split(
+  "malden.maaswaalkanaal.inlaatteersesluispolder nijmegen.maaswaalkanaal.inlaatlandsweijer nijmegen.maaswaalkanaal.inlaatweurt ramspolkering.ketelmeer shertogenbosch.poeldonk.zuidwillemsvaart".split(
     " ",
   ),
 );
-// The last of those series ends in November 2025, so later ranges ask for NAP alone.
-const LOCAL_PLANE_UNTIL = Date.UTC(2025, 11, 1);
+// The plane's series end on 26 November 2025, and nothing after was compared with NAP.
+const LOCAL_PLANE_UNTIL = Date.UTC(2025, 10, 27);
 
 /** Water levels in meters at `location` (an RWS location code) over [start, end). */
 export async function levels(
@@ -331,10 +331,10 @@ export async function levels(
   { process = "meting", datum = "NAP", fresh }: LevelsOptions = {},
 ): Promise<Observation[]> {
   const samples: Observation[] = [];
+  const plane: Observation[] = [];
   const cm = revision(location, datum, process);
   const localPlane = process === "meting" && datum === "NAP" && LOCAL_PLANE_IS_NAP.has(location);
   for (const [from, to] of chunks(start, end)) {
-    // NAP first, so its value stands at a time both hold.
     const served = localPlane && from.getTime() < LOCAL_PLANE_UNTIL ? [datum, "PLAATSLR"] : [datum];
     for (const asked of served) {
       const series = await request(
@@ -357,12 +357,30 @@ export async function levels(
           // RWS marks missing values with large sentinels (e.g. 999999999).
           if (value === undefined || Math.abs(value) > 10_000) continue;
           const time = Date.parse(m.Tijdstip);
-          samples.push({ time, level: onRevisedNap(value, time, cm), flag: flagOf(m, process) });
+          const sample = { time, level: onRevisedNap(value, time, cm), flag: flagOf(m, process) };
+          if (asked === datum) samples.push(sample);
+          else if (time < LOCAL_PLANE_UNTIL) plane.push(sample);
         }
       }
     }
   }
-  return dedupe(samples).filter((s) => s.time >= start.getTime() && s.time < end.getTime());
+  return dedupe(withLocalPlane(location, dedupe(samples), dedupe(plane))).filter(
+    (s) => s.time >= start.getTime() && s.time < end.getTime(),
+  );
+}
+
+/** `nap` with the local plane's values at the times it lacks. Where both hold a time, they must agree. */
+function withLocalPlane(location: string, nap: Observation[], plane: Observation[]): Observation[] {
+  const at = new Map(nap.map((s) => [s.time, s.level]));
+  const added = plane.filter((s) => {
+    const level = at.get(s.time);
+    if (level !== undefined && level !== s.level)
+      throw new Error(
+        `RWS ${location}: PLAATSLR ${s.level} m and NAP ${level} m at ${new Date(s.time).toISOString()}`,
+      );
+    return level === undefined;
+  });
+  return nap.concat(added);
 }
 
 /**
