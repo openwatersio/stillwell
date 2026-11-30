@@ -229,7 +229,8 @@ if (args.extract) {
       const long = CALIBRATION.includes(id) ? LONG : SHORT;
       const first = Math.max(earliest, heldOut - long);
       const before: Sample[] = [];
-      for (let y = first; y < heldOut; y++) before.push(...(await read(y)));
+      // Pushed one at a time: a year of 1-minute values is more arguments than a call takes.
+      for (let y = first; y < heldOut; y++) for (const s of await read(y)) before.push(s);
       const window = before.filter((s) => s.time >= yearSpan(heldOut - SHORT).start);
       if (hoursIn(window) < WINDOW_SHARE * SHORT * 8766) {
         skipped.push(
@@ -237,7 +238,7 @@ if (args.extract) {
         );
         continue;
       }
-      const all = [...before, ...rows];
+      const all = before.concat(rows);
       await put(seriesPath(id, "t"), new Uint8Array(Float64Array.from(all, (s) => s.time).buffer));
       await put(seriesPath(id, "v"), new Uint8Array(Float32Array.from(all, (s) => s.level).buffer));
       const at = metas.findIndex((m) => m.id === id);
