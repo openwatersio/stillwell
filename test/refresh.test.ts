@@ -736,6 +736,8 @@ describe("publishStations", () => {
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
       unknownErrata: [],
     });
+    // Nor the definitions, which would then describe files this publish never rebuilt.
+    await assert.rejects(readFile(join(store, "datapackage.json")));
   });
 });
 
