@@ -153,6 +153,7 @@ import { commitYears, markYears, readYears, reconcileYears } from "../src/store/
 import { loadReferences } from "../src/fit/reference-links.ts";
 import { datumsSource } from "../src/fit/datums-store.ts";
 import { fitSource, readFits } from "../src/fit/store.ts";
+import { chainOutputs, fitCounts, requalifyCounts, type Counts } from "../src/jobs/chain.ts";
 import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
 import {
   analyze,
@@ -1345,6 +1346,23 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     ...datums.failed.map((f) => `  failed ${f}`),
   ]);
   if (datums.failed.length) process.exitCode = 1;
+  await reportLeft(fitCounts(report, datums));
+  // Not counted as left, so a chain ends here, and a source that finalizes waits whole for one
+  // station: a green run that fitted nothing says why.
+  if (report.waiting.length && process.env.GITHUB_ACTIONS)
+    console.log(
+      `::warning::fit ${sourceId}: ${report.waiting.length} stations wait on year files being written and aren't counted as left, so no next run is started for them`,
+    );
+}
+
+/**
+ * Writes a budgeted run's counts as the step's `left` and `done` outputs, which the Ingest
+ * workflow's `next` job and the Monthly workflow's fit read. A run that ends before its count
+ * writes none, and queues nothing.
+ */
+async function reportLeft(counts: Counts): Promise<void> {
+  const file = process.env.GITHUB_OUTPUT;
+  if (file) await appendFile(file, chainOutputs(counts));
 }
 
 async function analyzeSource(sourceId: string): Promise<void> {
@@ -1394,13 +1412,14 @@ async function analyzeSource(sourceId: string): Promise<void> {
     5 * 60_000,
   );
   let unmarked: string[] = [];
+  let notStarted = 0;
+  let finished = 0;
   try {
     let reached = 0;
     for (const batch of chunks(waiting, 100)) {
       if (Date.now() > until) {
-        console.log(
-          `analyze ${sourceId}: out of time, ${waiting.length - reached} stations not started`,
-        );
+        notStarted = waiting.length - reached;
+        console.log(`analyze ${sourceId}: out of time, ${notStarted} stations not started`);
         break;
       }
       reached += batch.length;
@@ -1410,13 +1429,15 @@ async function analyzeSource(sourceId: string): Promise<void> {
         0,
         10_000,
         until,
-        marks.add,
+        (id) => {
+          finished += 1;
+          return marks.add(id);
+        },
       );
       await marks.flush();
       if (left.length) {
-        console.log(
-          `analyze ${sourceId}: out of time, ${waiting.length - reached + left.length} stations not started`,
-        );
+        notStarted = waiting.length - reached + left.length;
+        console.log(`analyze ${sourceId}: out of time, ${notStarted} stations not started`);
         break;
       }
     }
@@ -1428,6 +1449,7 @@ async function analyzeSource(sourceId: string): Promise<void> {
     console.error(`analyze ${sourceId}: ${unmarked.length} requalified stations left unmarked`);
     process.exitCode = 1;
   }
+  await reportLeft(requalifyCounts(notStarted, finished, unmarked.length));
 }
 
 async function withholdStations(sourceId: string): Promise<void> {
