@@ -728,6 +728,8 @@ describe("publishStations", () => {
       missing: ["other"],
     });
     assert.equal(await exists(stationsPath(store)), false);
+    // Nor the definitions, which would then describe files this publish never rebuilt.
+    await assert.rejects(readFile(join(store, "datapackage.json")));
     assert.deepEqual(await publishedSources(stationsPath(store)), []);
     // A new source with no list yet doesn't hold up the others.
     assert.deepEqual(await publishStations(store, [sourceOf([]), other], ["test"], []), {
