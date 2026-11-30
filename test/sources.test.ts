@@ -658,13 +658,16 @@ describe("rws", () => {
 
 describe("rws local reference plane", () => {
   /** Each datum's answer, by the datum the request asks for; records the datums asked for. */
-  function serveDatums(series: Record<string, [string, number][]>): string[] {
+  function serveDatums(
+    series: Record<string, [string, number][]>,
+    answers: (datum: string) => boolean = () => true,
+  ): string[] {
     const asked: string[] = [];
     setTransport(async (_url, options) => {
       const datum = JSON.parse(String(options?.body)).AquoPlusWaarnemingMetadata.AquoMetadata
         .Hoedanigheid.Code;
       asked.push(datum);
-      if (!series[datum]) return "";
+      if (!answers(datum) || !series[datum]) return "";
       return JSON.stringify({
         Succesvol: true,
         WaarnemingenLijst: [
@@ -722,6 +725,35 @@ describe("rws local reference plane", () => {
     await assert.rejects(
       read("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
       /PLAATSLR 0.51 m and NAP 0.52 m at 2025-10-28T00:10/,
+    );
+  });
+
+  it("leaves out a plane value where NAP marks the value missing", async () => {
+    serveDatums({
+      PLAATSLR: [["2025-10-28T00:10:00.000+00:00", 51]],
+      NAP: [["2025-10-28T00:10:00.000+00:00", 999999999]],
+    });
+    assert.deepEqual(
+      await levels("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      [],
+    );
+  });
+
+  it("compares values that arrive in different chunks", async () => {
+    // The first 365 days end at the shared instant: the plane's value comes with the first
+    // request and NAP's with the second.
+    let plane = 0;
+    let nap = 0;
+    serveDatums(
+      {
+        PLAATSLR: [["2025-10-28T00:00:00.000+00:00", 51]],
+        NAP: [["2025-10-28T00:00:00.000+00:00", 52]],
+      },
+      (datum) => (datum === "NAP" ? ++nap === 2 : ++plane === 1),
+    );
+    await assert.rejects(
+      read("ramspolkering.ketelmeer", "2024-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      /PLAATSLR 0.51 m and NAP 0.52 m/,
     );
   });
 

@@ -313,10 +313,10 @@ export interface LevelsOptions {
  * The gauges whose levels from before 28 October 2025 RWS serves only against a local reference
  * plane (`PLAATSLR`), which levels read as NAP (erratum `rws-local-plane-nap`). A gauge joins only
  * where every value the two datums share is equal and a NAP gauge on the same water holds its
- * offset over the whole of the plane's record.
+ * offset over the whole of the plane's record, high water aside.
  */
 export const LOCAL_PLANE_IS_NAP = new Set(
-  "malden.maaswaalkanaal.inlaatteersesluispolder nijmegen.maaswaalkanaal.inlaatlandsweijer nijmegen.maaswaalkanaal.inlaatweurt ramspolkering.ketelmeer shertogenbosch.poeldonk.zuidwillemsvaart".split(
+  "malden.maaswaalkanaal.inlaatteersesluispolder nijmegen.maaswaalkanaal.inlaatlandsweijer ramspolkering.ketelmeer shertogenbosch.poeldonk.zuidwillemsvaart".split(
     " ",
   ),
 );
@@ -332,6 +332,8 @@ export async function levels(
 ): Promise<Observation[]> {
   const samples: Observation[] = [];
   const plane: Observation[] = [];
+  // Every time NAP lists, with a value or without one.
+  const listed = new Set<number>();
   const cm = revision(location, datum, process);
   const localPlane = process === "meting" && datum === "NAP" && LOCAL_PLANE_IS_NAP.has(location);
   for (const [from, to] of chunks(start, end)) {
@@ -354,9 +356,10 @@ export async function levels(
         assertCentimeters(channel, asked);
         for (const m of channel.MetingenLijst) {
           const value = m.Meetwaarde.Waarde_Numeriek;
+          const time = Date.parse(m.Tijdstip);
+          if (asked === datum) listed.add(time);
           // RWS marks missing values with large sentinels (e.g. 999999999).
           if (value === undefined || Math.abs(value) > 10_000) continue;
-          const time = Date.parse(m.Tijdstip);
           const sample = { time, level: onRevisedNap(value, time, cm), flag: flagOf(m, process) };
           if (asked === datum) samples.push(sample);
           else if (time < LOCAL_PLANE_UNTIL) plane.push(sample);
@@ -364,13 +367,21 @@ export async function levels(
       }
     }
   }
-  return dedupe(withLocalPlane(location, dedupe(samples), dedupe(plane))).filter(
+  return dedupe(withLocalPlane(location, dedupe(samples), dedupe(plane), listed)).filter(
     (s) => s.time >= start.getTime() && s.time < end.getTime(),
   );
 }
 
-/** `nap` with the local plane's values at the times it lacks. Where both hold a time, they must agree. */
-function withLocalPlane(location: string, nap: Observation[], plane: Observation[]): Observation[] {
+/**
+ * `nap` with the local plane's values at the times NAP doesn't list; a value NAP marks missing
+ * stays missing. Where both hold a value at a time, they must agree.
+ */
+function withLocalPlane(
+  location: string,
+  nap: Observation[],
+  plane: Observation[],
+  listed: Set<number>,
+): Observation[] {
   const at = new Map(nap.map((s) => [s.time, s.level]));
   const added = plane.filter((s) => {
     const level = at.get(s.time);
@@ -378,7 +389,7 @@ function withLocalPlane(location: string, nap: Observation[], plane: Observation
       throw new Error(
         `RWS ${location}: PLAATSLR ${s.level} m and NAP ${level} m at ${new Date(s.time).toISOString()}`,
       );
-    return level === undefined;
+    return !listed.has(s.time);
   });
   return nap.concat(added);
 }

@@ -10,7 +10,6 @@ import type { Migration } from "../jobs/migrations.ts";
 const GAUGES: Record<string, [first: number, floor: number]> = {
   "malden.maaswaalkanaal.inlaatteersesluispolder": [2022, 5_000],
   "nijmegen.maaswaalkanaal.inlaatlandsweijer": [2022, 5_000],
-  "nijmegen.maaswaalkanaal.inlaatweurt": [2022, 5_000],
   "ramspolkering.ketelmeer": [2023, 30_000],
   "shertogenbosch.poeldonk.zuidwillemsvaart": [2015, 27_000],
 };
