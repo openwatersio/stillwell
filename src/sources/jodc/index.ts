@@ -43,6 +43,8 @@ export const metadata: SourceMetadata = {
   hourly: false,
   // JODC publishes final values only.
   finalizes: false,
+  // JODC publishes final values only, a year or more after the year ends.
+  settles_after_months: 0,
   utc_offsets: [3, 9],
 };
 

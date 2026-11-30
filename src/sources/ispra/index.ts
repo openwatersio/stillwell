@@ -39,6 +39,9 @@ export const metadata: SourceMetadata = {
   hourly: false,
   // Every file is validation level L0, and ISPRA publishes no validated version.
   finalizes: false,
+  // Decided here, not measured or stated: ISPRA's files are archives of past months, and nothing
+  // reads one again.
+  settles_after_months: 0,
 };
 
 /** Each gauge's zero, which the files don't tie to any datum. */

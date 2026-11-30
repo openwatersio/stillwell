@@ -20,6 +20,7 @@ import {
   type SourceMetadata,
   type StoredStation,
 } from "../src/schema.ts";
+import { sources } from "../src/sources/index.ts";
 import { readYearStats, writeObservations } from "../src/store/parquet.ts";
 import { seriesPath } from "../src/store/paths.ts";
 import type { YearRow } from "../src/store/years.ts";
@@ -124,8 +125,32 @@ describe("settledBefore", () => {
     assert.equal(settled(settling(6), "2026-06-30T00:00"), "2025-01-01T00:00:00.000Z");
   });
 
+  it("is the start of the year for a window of no months", () => {
+    assert.equal(settled(settling(0), "2026-01-01T00:00"), "2026-01-01T00:00:00.000Z");
+    assert.equal(settled(settling(0), "2025-12-31T23:59"), "2025-01-01T00:00:00.000Z");
+    assert.equal(settled(settling(1), "2026-01-31T23:59"), "2025-01-01T00:00:00.000Z");
+    assert.equal(settled(settling(1), "2026-02-01T00:00"), "2026-01-01T00:00:00.000Z");
+  });
+
   it("throws Unfit where the source states no revision window", () => {
     assert.throws(() => settledBefore(settling(), new Date(at("2026-11-25T00:00"))), Unfit);
+  });
+});
+
+describe("every source that never finalizes", () => {
+  it("declares when its levels count as final, so its stations can be fitted", () => {
+    const without = Object.values(sources)
+      // What `ingest fit` takes a source to have levels by.
+      .filter((s) => (s.observations || s.metadata.hourly) && !s.metadata.finalizes)
+      .filter(
+        (s) =>
+          !(
+            Number.isInteger(s.metadata.settles_after_months) &&
+            s.metadata.settles_after_months! >= 0
+          ),
+      )
+      .map((s) => s.metadata.id);
+    assert.deepEqual(without, []);
   });
 });
 

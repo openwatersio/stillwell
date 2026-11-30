@@ -36,6 +36,10 @@ export const metadata: SourceMetadata = {
   hourly: true,
   // Hand checks stopped in 2013, so `auto` values stay as they are; a refetch would find nothing new.
   finalizes: false,
+  // DMI states no revision window, and nothing reads a year of its values again once they are
+  // stored, so a longer wait would bring no correction in. Decided here, not measured or stated: a
+  // year counts a month after it ends, with whatever the store then holds of it.
+  settles_after_months: 1,
 };
 
 /** The Coastal Authority, the one owner besides DMI that DMI's terms cover, and the credit they name. */

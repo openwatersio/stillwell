@@ -43,8 +43,12 @@ export const metadata: SourceMetadata = {
     "SMN's site says its pages and contents may be reproduced for non-profit ends, unaltered and citing the full source and its address; anything else needs the institution's written permission (Esta página y sus contenidos pueden ser reproducidos con fines no lucrativos, siempre y cuando no se mutile, se cite la fuente completa y su dirección electrónica, de otra forma, se requiere permiso previo por escrito de la Institución). SMN hasn't given that permission (asked in openwatersio/stillwell#48), so treat the data as non-commercial. Cite it as: SMN <year>: Universidad Nacional Autónoma de México, Instituto de Geofísica, Servicio Mareográfico Nacional, México, http://www.mareografico.unam.mx.",
   // Each file is rewritten every minute, about 15 minutes behind.
   hourly: true,
-  // SMN publishes raw values only, and keeps none past 5 days.
+  // SMN publishes raw values only, and these files hold none past 5 days.
   finalizes: false,
+  // SMN states no revision window, and nothing reads a year of its values again once they are
+  // stored, so a longer wait would bring no correction in. Decided here, not measured or stated: a
+  // year counts a month after it ends, with whatever the store then holds of it.
+  settles_after_months: 1,
 };
 
 /** Each sea-level column's sensor, by its header: the ID's suffix and the name's. */

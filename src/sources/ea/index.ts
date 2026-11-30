@@ -42,8 +42,12 @@ export const metadata: SourceMetadata = {
   datum_aliases: { CD: "ACD" },
   // The readings API has each reading within the hour.
   hourly: true,
-  // The EA never quality-controls or revises a reading, so none becomes final.
+  // The API marks no reading checked or revised, so none becomes final.
   finalizes: false,
+  // The EA states no revision window, and nothing reads a year of its values again once they are
+  // stored, so a longer wait would bring no correction in. Decided here, not measured or stated: a
+  // year counts a month after it ends, with whatever the store then holds of it.
+  settles_after_months: 1,
 };
 
 /**

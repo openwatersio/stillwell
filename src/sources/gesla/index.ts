@@ -50,6 +50,8 @@ export const metadata: SourceMetadata = {
   // A static release: nothing new arrives and nothing is revised.
   hourly: false,
   finalizes: false,
+  // Nothing in a static release changes, so a year's values stand as they are.
+  settles_after_months: 0,
   terms:
     "GESLA can be freely used for research; consultancy use of the CMEMS, University of Zagreb and City of Venice records needs those organizations' permission. Cite Haigh et al. (2023), doi:10.1002/gdj3.174, and Woodworth et al. (2017), doi:10.5194/essd-9-1-2017, and acknowledge gesla.org; GESLA asks that users also cite Caldwell et al. (2015) for UHSLC's data. Each station's attribution names its contributor, whose own terms can be stricter.",
 };

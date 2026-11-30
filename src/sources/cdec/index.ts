@@ -48,6 +48,10 @@ export const metadata: SourceMetadata = {
   hourly: true,
   // CDEC never marks a reading reviewed; DWR's reviewed record is the Water Data Library.
   finalizes: false,
+  // CDEC states no revision window, and nothing reads a year of its values again once they are
+  // stored, so a longer wait would bring no correction in. Decided here, not measured or stated: a
+  // year counts a month after it ends, with whatever the store then holds of it.
+  settles_after_months: 1,
   // Pacific time, standard or daylight.
   utc_offsets: [-8, -7],
 };
