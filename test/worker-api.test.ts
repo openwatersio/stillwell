@@ -7,7 +7,8 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from "node:t
 import { Flag, type StoredStation } from "../src/schema.ts";
 import { writeObservations, writeOffsets, writeStations } from "../src/store/parquet.ts";
 import worker, { normalize, resetCatalog } from "../workers/api/index.ts";
-import { type Bucket, type D1, loadCatalog, r2File } from "../workers/api/store.ts";
+import type { CatalogStation } from "../src/api/catalog.ts";
+import { type Bucket, type D1, loadCatalog, r2File, storeData } from "../workers/api/store.ts";
 
 const NOW = Date.parse("2026-11-13T12:03:30Z");
 const PATH = "https://api.openwaters.io/water-levels/stations/coops/9447130/levels";
@@ -563,5 +564,121 @@ describe("year files on R2", () => {
     assert.deepEqual(new Uint8Array(await file.slice(0, 3)), new Uint8Array([0, 1, 2]));
     etag = "v2";
     await assert.rejects(Promise.resolve(file.slice(0, 3)), /changed while it was read/);
+  });
+});
+
+describe("a year file rewritten while it's read", () => {
+  // 100 days of 1-minute values, which DuckDB writes in two row groups.
+  const from = Date.parse("2025-01-01");
+  const swapAt = from + 70 * DAY; // the range below spans the row groups' boundary, 85 days in
+  const station = {
+    id: "coops/9447130",
+    source: "coops",
+    epochs: new Map([[1, { since: null, until: null, to_current: 0 }]]),
+  } as unknown as CatalogStation;
+  const noD1: D1 = {
+    prepare: () => ({
+      bind: () => ({ all: async () => ({ results: [] }), first: async () => null }),
+    }),
+  };
+  let versions: Buffer[];
+
+  before(async () => {
+    const dir = await mkdtemp(join(tmpdir(), "worker-rewrite-"));
+    try {
+      versions = [];
+      // Each version holds its own level, so a value says which one it came from.
+      for (const level of [1, 2]) {
+        const rows = Array.from({ length: 100 * 1440 }, (_, i) => ({
+          time: from + i * 60_000,
+          level,
+          flag: Flag.preliminary,
+        }));
+        await writeObservations(join(dir, `${level}.parquet`), rows, "STND");
+        versions.push(await readFile(join(dir, `${level}.parquet`)));
+      }
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
+
+  /**
+   * R2 holding one year file, whose first read of its end is short, so the
+   * rest is read in ranges. `rewrite` says whether the file is replaced just
+   * before a range is read, given how many ranges were read before it.
+   */
+  const rewritten = (rewrite: (ranges: number) => boolean) => {
+    const seen = { version: 0, tails: 0, ranges: 0 };
+    const store: Bucket = {
+      async get(_key, options) {
+        const range = options!.range!;
+        if ("suffix" in range) seen.tails++;
+        else if (rewrite(seen.ranges++)) seen.version++;
+        const file = versions[seen.version % 2]!;
+        const etag = `v${seen.version}`;
+        if (options?.onlyIf && options.onlyIf.etagMatches !== etag)
+          return { size: file.length, etag };
+        const [start, end] =
+          "suffix" in range
+            ? [file.length - 4096, file.length]
+            : [range.offset, range.offset + range.length];
+        return {
+          size: file.length,
+          etag,
+          arrayBuffer: async () => new Uint8Array(file.subarray(start, end)).buffer,
+        };
+      },
+    };
+    return { store, seen };
+  };
+
+  const read = (store: Bucket, step?: number) =>
+    storeData(noD1, store, () => NOW).readLevels(
+      station,
+      swapAt,
+      swapAt + 30 * DAY - 1,
+      step ? { step, usable: () => true } : undefined,
+    );
+
+  /** How many ranges an undisturbed read takes. */
+  const ranges = async () => {
+    const { store, seen } = rewritten(() => false);
+    await read(store);
+    return seen.ranges;
+  };
+
+  for (const [name, step, count] of [
+    ["every value", undefined, 30 * 1440],
+    ["a value a step", HOUR, 30 * 24],
+  ] as const)
+    it(`is read again, giving ${name} once, all from the new version`, async () => {
+      // Before the last range, when the first row group's values have been taken.
+      const last = (await ranges()) - 1;
+      const { store, seen } = rewritten((n) => n === last);
+      const values = await read(store, step);
+      assert.equal(seen.tails, 2);
+      assert.equal(new Set(values.map((v) => v.time)).size, values.length);
+      assert.ok(Math.abs(values.length - count) <= 1, `${values.length} values`);
+      assert.deepEqual([...new Set(values.map((v) => v.level))], [2]);
+    });
+
+  it("fails after three tries when it changes on each", async () => {
+    const { store, seen } = rewritten(() => true);
+    await assert.rejects(read(store), /changed while it was read/);
+    assert.equal(seen.tails, 3);
+  });
+
+  it("isn't read again when it's gone, or R2 fails", async () => {
+    for (const [fail, message] of [
+      [async () => null, /is gone/],
+      [async () => Promise.reject(new Error("R2 is down")), /R2 is down/],
+    ] as const) {
+      const { store, seen } = rewritten(() => false);
+      const broken: Bucket = {
+        get: (key, options) => (options?.onlyIf ? fail() : store.get(key, options)),
+      };
+      await assert.rejects(read(broken), message);
+      assert.equal(seen.tails, 1);
+    }
   });
 });
