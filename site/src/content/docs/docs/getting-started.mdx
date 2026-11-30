@@ -38,7 +38,7 @@ ORDER BY km LIMIT 5`}
 
 [`stations.parquet`](/docs/reference/stations/) has much more about each station: its datum and offsets to others, whether it's polled live, whether its levels carry a tide, and the terms its data comes under.
 
-## See which years it has
+## Listing available years
 
 Measured levels are stored one file per station per year, and a year with no data has no file. The station's source has a years list, `stations/years/<source>.parquet`, with a row for each file and a count of its values by quality flag:
 
@@ -51,7 +51,7 @@ ORDER BY year`}
 
 `hours` counts the hours with at least one value, so a year of hourly or finer values with fewer than 8,760 (8,784 in a leap year) has gaps. **Good** values have no problem flagged by the source and pass Stillwell's applicable checks; they are not necessarily source-reviewed. **Preliminary** values have not been finalized. Most recent data is preliminary. [Quality control](/docs/guides/quality-control/) explains each flag and which to keep.
 
-## Read its levels
+## Read water levels
 
 A year's file is at `obs/<id>/<year>.parquet`. Read one year, leaving out values flagged suspect or bad:
 
@@ -87,9 +87,7 @@ GROUP BY ALL ORDER BY year`}
 
 `epoch = 1` keeps to the station's main files. When a source moves a station's zero, its later years go to files of their own; [Building paths in code](#building-paths-in-code) covers that. `union_by_name = true` lets files written before a column was added read alongside newer ones.
 
-## Do something with it
-
-### Refer levels to another datum
+## Refer levels to another datum
 
 A station's `datums` column gives the meters to add to its levels to refer them to other datums, such as mean sea level (`MSL`) or the lowest astronomical tide (`LAT`) that charts measure depth from:
 
@@ -106,7 +104,7 @@ ORDER BY l.time LIMIT 5`}
 
 A level of −0.52 m in NAP is 0.48 m above LAT: there was about half a meter more water than a chart shows. [Datums](/docs/guides/datums/) explains where each offset comes from and how to convert a station whose zero has moved.
 
-### Compare with the tide prediction
+## Compare with the tide prediction
 
 Rijkswaterstaat also publishes its tide prediction for Hoek van Holland. The difference between what the gauge measured and what was predicted is mostly weather: wind and air pressure pushing the water up or holding it down. The days of 2025 with the largest surge:
 
@@ -122,7 +120,7 @@ GROUP BY day ORDER BY surge_m DESC LIMIT 3`}
 
 The prediction and the measurements must share a datum to compare, as both do here. [Predictions](/docs/reference/predictions/) covers the predicted high and low waters too.
 
-### Compare with earlier years
+## Compare with earlier years
 
 This year's monthly mean water level against the same months over the ten years before:
 

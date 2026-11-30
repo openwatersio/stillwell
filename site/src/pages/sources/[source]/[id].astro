@@ -82,7 +82,7 @@ ORDER BY time DESC LIMIT 10`
     ["data-status", "Data status"],
     ["water-levels", "Water levels"],
     ["harmonics", "Harmonic fit"],
-    ["record-coverage", "Record coverage"],
+    ["coverage", "Coverage"],
     ["datums", "Datums"],
     ["linked", "Linked stations"],
     ["errata", "Errata"],
@@ -212,7 +212,7 @@ ORDER BY time DESC LIMIT 10`
 
   <HarmonicFit result={fitResult} station={s} />
 
-  <h2 id="record-coverage">Record coverage</h2>
+  <h2 id="coverage">Coverage</h2>
   {yearRows.length ? <FlagChart years={yearRows} /> : <p>No year files yet.</p>}
   {yearRows.length > 0 && (
     <p>
