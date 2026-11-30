@@ -618,6 +618,19 @@ describe("fitSource", () => {
     assert.equal((await readConstituents(store, "test")).length, 1);
   });
 
+  it("stops, writing nothing, where a source that never finalizes has constants and no revision window", async () => {
+    // As a build from before the source declared its window would find it.
+    const [f, c] = constants("test/a");
+    await writeFits(store, "test", [f], [c]);
+    await writeYears(store, "test", [row(2024, "b")]);
+    await assert.rejects(
+      fitSource(store, source, [station("a")], { ...options, all: true }),
+      /have constants; check its `settles_after_months`/,
+    );
+    assert.equal((await readFits(store, "test")).get("test/a")!.version, "v");
+    assert.equal((await readConstituents(store, "test")).length, 1);
+  });
+
   it("keeps a station's constants where the years file lacks a file its fit read and the store holds", async () => {
     const dir = mkdtempSync(join(tmpdir(), "stillwell-fit-short-"));
     // The fit read 2023 and 2024, and the store still holds both files.
