@@ -54,20 +54,66 @@ function runningMean(xs: number[], width: number, lead: number): number[] {
 }
 
 /**
+ * The longest run of missing hours the Godin filter reads across. The filter's
+ * output holds periods beyond about 30 hours, which a straight line over a few
+ * hours of a residual follows, while a source that drops single values, as
+ * BODC's ERDDAP does one hour in 31 (erratum `bodc-erddap-gaps`), otherwise
+ * never has 71 unbroken hours. Where the series is the levels themselves, as
+ * for the variance a fit is set against, the line cuts across the tide, and the
+ * filter's 71 hours spread what that adds.
+ */
+export const MAX_GAP_HOURS = 3;
+
+/**
+ * The hours no stretch of which may lack more than `MAX_GAP_HOURS`, for the
+ * filter to read across the gaps in it: one run of that length and the 30
+ * hours to the next, the densest gaps `scripts/gap-check.ts` measures. An hour
+ * whose 71 hold a denser stretch isn't scored, so runs with an hour or two
+ * between them aren't read as one long gap.
+ */
+export const GAP_SPAN_HOURS = MAX_GAP_HOURS + 30;
+
+/** The hours on each side of one that the Godin filter's 71 reach. */
+const REACH = 35;
+
+/**
+ * `xs` with each run of up to `maxGap` missing values between two
+ * present ones filled along the line between them. Longer runs, and runs at
+ * either end, stay missing.
+ */
+function bridged(xs: number[], maxGap: number): number[] {
+  const out = xs.slice();
+  let last = -1;
+  for (let i = 0; i < xs.length; i++) {
+    if (!Number.isFinite(xs[i]!)) continue;
+    const gap = i - last - 1;
+    if (last >= 0 && gap > 0 && gap <= maxGap)
+      for (let k = last + 1; k < i; k++)
+        out[k] = xs[last]! + ((xs[i]! - xs[last]!) * (k - last)) / (i - last);
+    last = i;
+  }
+  return out;
+}
+
+/**
  * Observed minus predicted levels, averaged into whole UTC hours, with the
  * slow part taken out by a Godin filter (24, 24 and 25-hour running means;
  * Godin 1972, The Analysis of Tides): what is left is the diurnal and faster
  * band, where constituent errors show, plus seiches and noise. Keyed by UTC
- * hour (ms / 3600000); an hour counts only when the 71 hours around it all
- * have data. The filter also takes out the long-period constituents, so the
+ * hour (ms / 3600000); an hour counts only when it has data and so do the 71
+ * hours around it, once gaps of up to `MAX_GAP_HOURS` are bridged (`bridged`),
+ * no more than that many missing in any `GAP_SPAN_HOURS` of the 71.
+ * The filter also takes out the long-period constituents, so the
  * score can't see them. Constituents the engine doesn't know predict nothing.
  * Predicted under `nodeCorrections`: the fit's, unless the constants were
- * fitted under another.
+ * fitted under another. `limits` is for the check of the bounds themselves
+ * (`scripts/gap-check.ts`).
  */
 export function tidalResiduals(
   constituents: HarmonicConstituent[],
   samples: readonly Sample[],
   nodeCorrections: NodeCorrections = NODE_CORRECTIONS,
+  limits: { gap: number; inSpan: number } = { gap: MAX_GAP_HOURS, inSpan: MAX_GAP_HOURS },
 ): Map<number, number> {
   const out = new Map<number, number>();
   if (!samples.length) return out;
@@ -84,10 +130,26 @@ export function tidalResiduals(
   const hourly = Array.from({ length: sums.length }, (_, h) =>
     counts[h] ? sums[h]! / counts[h]! : NaN,
   );
-  const slow = runningMean(runningMean(runningMean(hourly, 24, 11), 24, 12), 25, 12);
+  const slow = runningMean(
+    runningMean(runningMean(bridged(hourly, limits.gap), 24, 11), 24, 12),
+    25,
+    12,
+  );
+  // missing[h] counts the hours without a value before hour h, and dense[s] the spans of
+  // GAP_SPAN_HOURS starting before hour s that lack more than the limit.
+  const missing = [0];
+  for (const r of hourly) missing.push(missing.at(-1)! + (Number.isFinite(r) ? 0 : 1));
+  const dense = [0];
+  for (let s = 0; s + GAP_SPAN_HOURS <= hourly.length; s++)
+    dense.push(
+      dense.at(-1)! + (missing[s + GAP_SPAN_HOURS]! - missing[s]! > limits.inSpan ? 1 : 0),
+    );
   hourly.forEach((r, h) => {
     const fast = r - slow[h]!;
-    if (Number.isFinite(fast)) out.set(first + h, fast);
+    // A finite `slow` has its 71 hours inside the series, and so every span among them.
+    if (!Number.isFinite(fast)) return;
+    if (dense[h + REACH + 2 - GAP_SPAN_HOURS]! > dense[h - REACH]!) return;
+    out.set(first + h, fast);
   });
   return out;
 }

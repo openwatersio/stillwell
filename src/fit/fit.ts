@@ -241,8 +241,8 @@ export function varianceExplained(
 /**
  * Fit one station. The held-out year is the latest, at or before the source's
  * last year of final values, in which half the station's hours can be scored:
- * an hour counts when the 71 hours around it all have values, as the Godin
- * filter needs. The window is the 19 years before it, or as many as the
+ * an hour counts when it has a value and the 71 hours around it do too, gaps
+ * of up to `MAX_GAP_HOURS` aside, as the Godin filter needs (`tidalResiduals`). The window is the 19 years before it, or as many as the
  * station has. Returns the fit's row, a row for every candidate and a row for
  * every record in the context's `references`; a station that can't be fitted
  * gets a row that says why and neither. Throws `Busy` while the station's

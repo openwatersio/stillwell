@@ -66,7 +66,7 @@ export const emptyInputs = (): Inputs => ({
  * itself, and need no count. A change in `@slackwater/engine` that can move a
  * fit raises the engine's own `fitVersion`, which the digest also holds.
  */
-export const METHOD = 2;
+export const METHOD = 3;
 
 /**
  * A digest of everything a station's fit depends on: its

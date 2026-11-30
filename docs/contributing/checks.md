@@ -94,6 +94,14 @@ NOAA's constants come from the CO-OPS metadata API at each run, through the adap
 
 One station took from 6 to 27 minutes on one core with engine 1.0.0-beta.16, the longest at Anchorage, and the 20 a little over an hour at four at once; the engine the repository pins fits about seven times faster ([the engine check](../results/fit-equivalence.md)). Each station is fitted on a worker thread with the memory limits the store's own fits have ([`src/fit/workers.ts`](../../src/fit/workers.ts)). `--concurrency` sets how many are fitted at once, four by default. Every run fits every station, so the report's stations share one engine, method and final year, and a run in which any station fails writes nothing. `--report` rewrites the Markdown from the JSON without fitting. A test fails while the JSON names another method, set of nodal corrections, list of lines, spelling or pinned station than the code has, until the calibration is run again. It doesn't compare the engine's version, which the report names: after a release of the engine the report is of the earlier one until someone runs it again.
 
+### Short gaps
+
+```bash
+STILLWELL_STORE=https://stillwell.openwaters.io npm run gap-check
+```
+
+Measures what the Godin filter's reading across gaps of up to `MAX_GAP_HOURS`, no denser than that many in `GAP_SPAN_HOURS` ([`src/fit/scores.ts`](../../src/fit/scores.ts)), does to the tidal-band RMS, into [its results](../results/gap-bridging.md): hours removed from six records and read across, and two records scored with and without the reading across their own gaps. It reads each station's good values on the hour from its first epoch's year file, and the constants the store publishes for it at the time, and writes nothing to the store. Run it again before a change to either bound, commit the page, and bring the figures [the fits' page](../fits.md#scores) and the `held_out` column's description quote from it up to date.
+
 ### The candidate rule
 
 ```bash

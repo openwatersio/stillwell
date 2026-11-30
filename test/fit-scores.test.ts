@@ -6,6 +6,7 @@ import {
   compareConstants,
   compareCurves,
   compareTurns,
+  GAP_SPAN_HOURS,
   conditioning,
   pickTurns,
   rmsOf,
@@ -13,6 +14,7 @@ import {
   scoreHeldOut,
   seasonalSpread,
   symmetricEigen,
+  MAX_GAP_HOURS,
   tidalResiduals,
   varianceDifferenceSE,
   yearlyScatter,
@@ -64,6 +66,77 @@ describe("tidalResiduals", () => {
     const year = series(24 * 120, TIDE);
     const wrong = TIDE.map((c) => (c.name === "M2" ? { ...c, amplitude: 0.9 } : c));
     close(rmsOf(tidalResiduals(wrong, year)).rms, 0.1 / Math.SQRT2, 2);
+  });
+
+  it("scores a series that lacks one hour in 31, as BODC's does", () => {
+    const whole = series(24 * 120, TIDE, (h) => 0.5 + 0.2 * Math.sin(h / 500));
+    const wrong = TIDE.map((c) => (c.name === "M2" ? { ...c, amplitude: 0.9 } : c));
+    const gappy = whole.filter((_, h) => h % 31 !== 5);
+    const scored = tidalResiduals(wrong, gappy);
+    // Every hour with a value, less the filter's ends; none of the missing ones.
+    const inside = (h: number) => h >= 35 && h < 24 * 120 - 35;
+    assert.equal(scored.size, gappy.filter((s) => inside((s.time - START) / HOUR)).length);
+    assert.ok(!scored.has(START / HOUR + 36 + 31));
+    close(rmsOf(scored).rms, rmsOf(tidalResiduals(wrong, whole)).rms, 3);
+  });
+
+  it("scores no hour near gaps denser than the filter reads across", () => {
+    const whole = series(24 * 30, TIDE);
+    // Four hours present and three missing: every run is short, and they are 4 hours apart.
+    assert.equal(
+      tidalResiduals(
+        TIDE,
+        whole.filter((_, h) => h % 7 < 4),
+      ).size,
+      0,
+    );
+    // Runs of three, 30 hours apart, are read across.
+    const apart = (h: number) => [100, 133, 166].some((from) => h >= from && h < from + 3);
+    assert.ok(
+      tidalResiduals(
+        TIDE,
+        whole.filter((_, h) => !apart(h)),
+      ).has(START / HOUR + 150),
+    );
+    // Runs of three with one hour between them are as good as one of eleven.
+    const close = (h: number) => [100, 104, 108].some((from) => h >= from && h < from + 3);
+    const scored = tidalResiduals(
+      TIDE,
+      whole.filter((_, h) => !close(h)),
+    );
+    for (const h of [103, 107, 80, 130]) assert.ok(!scored.has(START / HOUR + h), `hour ${h}`);
+    // Hours whose 71 end before the runs, or start after them, are scored.
+    assert.ok(scored.has(START / HOUR + 100 - 36));
+    assert.ok(scored.has(START / HOUR + 110 + 36));
+    assert.equal(GAP_SPAN_HOURS, 33);
+  });
+
+  it("fills a gap along the line between its ends", () => {
+    // A ramp has no curvature, so the filter's output equals the ramp wherever its hours are whole
+    // or filled along the line, and the residual there is zero.
+    const ramp = Array.from({ length: 200 }, (_, h) => ({
+      time: START + h * HOUR,
+      level: h / 100,
+    }));
+    const scored = tidalResiduals(
+      [],
+      ramp.filter((_, h) => h < 100 || h > 102),
+    );
+    assert.equal(scored.size, 200 - 70 - 3);
+    for (const v of scored.values()) assert.ok(Math.abs(v) < 1e-9);
+  });
+
+  it(`reads across ${MAX_GAP_HOURS} missing hours and no more`, () => {
+    const whole = series(24 * 30, TIDE);
+    const without = (from: number, hours: number) =>
+      whole.filter((_, h) => h < from || h >= from + hours);
+    const full = 24 * 30 - 70;
+    assert.equal(tidalResiduals(TIDE, without(300, MAX_GAP_HOURS)).size, full - MAX_GAP_HOURS);
+    // A longer gap takes the 35 hours on each side of it too.
+    assert.equal(
+      tidalResiduals(TIDE, without(300, MAX_GAP_HOURS + 1)).size,
+      full - (MAX_GAP_HOURS + 1) - 70,
+    );
   });
 });
 
