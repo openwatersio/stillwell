@@ -49,7 +49,7 @@ WHERE id = 'rws/hoekvanholland' AND year >= 2020
 ORDER BY year`}
 />
 
-`hours` counts the hours with at least one value, so a year of hourly or finer values with fewer than 8,760 (8,784 in a leap year) has gaps. **Good** values are ones the source has checked, and **preliminary** ones it hasn't yet. Most recent data is preliminary. [Quality control](/docs/guides/quality-control/) explains each flag and which to keep.
+`hours` counts the hours with at least one value, so a year of hourly or finer values with fewer than 8,760 (8,784 in a leap year) has gaps. **Good** values have no problem flagged by the source and pass Stillwell's applicable checks; they are not necessarily source-reviewed. **Preliminary** values have not been finalized. Most recent data is preliminary. [Quality control](/docs/guides/quality-control/) explains each flag and which to keep.
 
 ## Read its levels
 
