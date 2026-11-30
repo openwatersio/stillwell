@@ -313,7 +313,7 @@ export interface LevelsOptions {
  * The gauges whose levels from before 28 October 2025 RWS serves only against a local reference
  * plane (`PLAATSLR`), which levels read as NAP (erratum `rws-local-plane-nap`). A gauge joins only
  * where every value the two datums share is equal and a NAP gauge on the same water holds its
- * offset over the whole of the plane's record, high water aside.
+ * offset over the whole of the plane's record, while that gauge is in its usual range.
  */
 export const LOCAL_PLANE_IS_NAP = new Set(
   "malden.maaswaalkanaal.inlaatteersesluispolder nijmegen.maaswaalkanaal.inlaatlandsweijer ramspolkering.ketelmeer shertogenbosch.poeldonk.zuidwillemsvaart".split(
