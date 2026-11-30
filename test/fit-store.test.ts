@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -695,9 +695,17 @@ describe("ingest fit", () => {
     rmSync(join(store, "constituents"), { recursive: true, force: true });
   });
 
-  it("starts no fits with --only-fitted at a source that has none", () => {
-    const smhi = run("smhi", "--only-fitted", "--budget", "0");
+  it("starts no fits with --only-fitted at a source that has none, and counts none left for a chain", () => {
+    const output = join(store, "github-output");
+    writeFileSync(output, "");
+    const smhi = spawnSync(
+      process.execPath,
+      ["scripts/ingest.ts", "fit", "smhi", "--only-fitted", "--budget", "0"],
+      { encoding: "utf8", env: { ...process.env, STILLWELL_STORE: store, GITHUB_OUTPUT: output } },
+    );
     assert.equal(smhi.status, 0);
+    // No `left`, so Monthly starts no Ingest runs for a source whose first fit is still to be run by hand.
+    assert.equal(readFileSync(output, "utf8"), "");
     assert.match(
       smhi.stdout,
       /fit smhi: no station has constants yet, and --only-fitted starts none/,

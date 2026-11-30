@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -147,5 +147,213 @@ describe("an Ingest fit's budget", () => {
     const run = ingest!.steps.find((s) => s.run?.includes("scripts/ingest.ts"))!;
     assert.equal(run.env!.BUDGET, "${{ needs.group.outputs.budget }}");
     assert.match(run.run!, /ingest\.ts \$\{BUDGET:\+--budget "\$BUDGET"\} \$ARGS$/m);
+  });
+});
+
+describe("an Ingest chain", () => {
+  type Job = {
+    if?: string;
+    permissions?: Record<string, string>;
+    outputs?: Record<string, string>;
+    steps: {
+      id?: string;
+      if?: string;
+      uses?: string;
+      with?: Record<string, unknown>;
+      run?: string;
+      env?: Record<string, string>;
+    }[];
+  };
+  const { group, ingest, next }: Record<string, Job> = parse(
+    readFileSync(".github/workflows/ingest.yml", "utf8"),
+  ).jobs;
+  const bash = (script: string, env: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "ingest-chain-"));
+    try {
+      // A `gh` that prints its arguments.
+      writeFileSync(
+        join(dir, "gh"),
+        '#!/bin/bash\nif [ "$1" = api ]; then echo "api $2" >&2; echo "${GH_API:-0}"; exit; fi\nprintf "gh"; printf " [%s]" "$@"; echo\n',
+      );
+      chmodSync(join(dir, "gh"), 0o755);
+      writeFileSync(join(dir, "output"), "");
+      return spawnSync("bash", ["-e", "-c", script], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          GITHUB_OUTPUT: join(dir, "output"),
+          ...env,
+        },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const step = group!.steps.find((s) => s.id === "group")!;
+  const accepts = (args: string) => bash(step.run!, { ARGS: args, TIMEOUT: "180", CHAIN: "true" });
+  const queue = (left: string, done: string, env: Record<string, string> = {}) =>
+    bash(next!.steps.find((s) => s.id === "next")!.run!, {
+      LEFT: left,
+      DONE: done,
+      ARGS: "fit smhi --only-fitted",
+      TIMEOUT: "180",
+      ATTEMPT: "1",
+      RUN: "77",
+      GH_REPO: "o/r",
+      ...env,
+    });
+
+  it("takes only a command that takes up what the last run left", () => {
+    for (const args of [
+      "fit smhi",
+      "fit smhi --only-fitted --concurrency 4",
+      // After the terminator it is a station's name.
+      "fit smhi -- --all",
+      "analyze smhi --requalify",
+      "analyze smhi --requalify --budget 60",
+    ])
+      assert.equal(accepts(args).status, 0, args);
+    for (const args of [
+      "fit smhi --all",
+      "fit smhi --all --budget 100",
+      // What a maintainer accepted before one run, the later runs would accept unseen.
+      "fit smhi --accept-matches",
+      "analyze smhi",
+      "analyze smhi --requalify --all",
+      // After the terminator the command reads it as a word, and requalifies nothing.
+      "analyze smhi -- --requalify",
+      // It takes every station in its years again each run.
+      "requalify smhi all 2024 2026 --budget 90",
+      "requalify smhi all 2024 2026",
+      "backfill smhi all 2024 2025",
+      "publish",
+    ]) {
+      const run = accepts(args);
+      assert.equal(run.status, 1, args);
+      assert.match(
+        run.stdout,
+        /::error::chain takes a fit, or an analyze with --requalify, without --all/,
+      );
+    }
+    // Without `chain`, nothing is asked of the command.
+    assert.equal(step.env!.CHAIN, "${{ inputs.chain }}");
+    assert.equal(bash(step.run!, { ARGS: "publish", TIMEOUT: "180", CHAIN: "false" }).status, 0);
+  });
+
+  it("starts the next run with the same arguments while a run finishes some and leaves some", () => {
+    for (const [left, done] of [
+      ["412", "38"],
+      // More left than a run before it can have had, as after a backfill made stations due.
+      ["900", "1"],
+    ]) {
+      const run = queue(left!, done!);
+      assert.equal(run.status, 0, run.stdout);
+      assert.match(
+        run.stdout,
+        /^gh \[workflow\] \[run\] \[ingest\.yml\] \[--ref\] \[main\] \[-f\] \[args=fit smhi --only-fitted\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]$/m,
+      );
+    }
+    // A re-run starts the next only if no earlier attempt did.
+    const again = queue("412", "38", { ATTEMPT: "3", GH_API: "0" });
+    assert.match(again.stdout, /^gh \[workflow\] \[run\]/m);
+    assert.deepEqual(again.stderr.trim().split("\n"), [
+      "api repos/o/r/actions/runs/77/attempts/1/jobs?per_page=100",
+      "api repos/o/r/actions/runs/77/attempts/2/jobs?per_page=100",
+    ]);
+    const started = queue("412", "38", { ATTEMPT: "2", GH_API: "1" });
+    assert.equal(started.status, 0);
+    assert.doesNotMatch(started.stdout, /^gh /m);
+    const stuck = queue("412", "0");
+    assert.equal(stuck.status, 1);
+    assert.doesNotMatch(stuck.stdout, /^gh /m);
+    assert.match(stuck.stdout, /finished none, so the chain stops/);
+    for (const [left, done] of [
+      ["", "5"],
+      ["0", "5"],
+      ["x", "5"],
+      ["1; echo", "5"],
+      ["5", ""],
+      ["5", "-1"],
+      ["5", "x"],
+    ]) {
+      const run = queue(left!, done!);
+      assert.equal(run.status, 1, `${left} ${done}`);
+      assert.doesNotMatch(run.stdout, /^gh /m);
+    }
+  });
+
+  it("runs for a chained run that counted stations left and wasn't cancelled, with no more than the right to start a run", () => {
+    assert.equal(ingest!.outputs!.left, "${{ steps.run.outputs.left }}");
+    assert.equal(ingest!.outputs!.done, "${{ steps.run.outputs.done }}");
+    assert.ok(ingest!.steps.find((s) => s.id === "run")!.run!.includes("scripts/ingest.ts"));
+    assert.equal(
+      next!.if,
+      "${{ !cancelled() && inputs.chain && needs.ingest.outputs.left != '' && needs.ingest.outputs.left != '0' }}",
+    );
+    assert.deepEqual(next!.permissions, { actions: "write" });
+    // It runs none of the repository's code.
+    assert.ok(next!.steps.every((s) => !s.uses));
+    const env = next!.steps.find((s) => s.id === "next")!.env!;
+    assert.equal(env.LEFT, "${{ needs.ingest.outputs.left }}");
+    assert.equal(env.DONE, "${{ needs.ingest.outputs.done }}");
+    assert.equal(env.ARGS, "${{ inputs.args }}");
+  });
+
+  it("is started by Monthly for each source whose fit left stations, from a job that runs none of the repository's code", () => {
+    const { lists, chains }: Record<string, Job> = parse(
+      readFileSync(".github/workflows/monthly.yml", "utf8"),
+    ).jobs;
+    // The list job runs the dependencies' code, so it can't start a workflow, and says what it left in an artifact.
+    assert.deepEqual(lists!.permissions, { contents: "read" });
+    const at = lists!.steps.findIndex((s) => s.id === "fit");
+    assert.match(lists!.steps[at]!.run!, /monthly\.sh fit/);
+    const [left, upload] = lists!.steps.slice(at + 1);
+    assert.equal(
+      left!.if,
+      "${{ !cancelled() && steps.fit.outputs.left != '' && steps.fit.outputs.left != '0' }}",
+    );
+    assert.equal(left!.env!.LEFT, "${{ steps.fit.outputs.left }}");
+    assert.match(upload!.uses!, /^actions\/upload-artifact@/);
+    assert.equal(upload!.with!.name, "fit-left-${{ matrix.source }}");
+
+    assert.deepEqual(chains!.permissions, { actions: "write" });
+    assert.deepEqual(
+      chains!.steps.map((s) => s.uses?.split("@")[0] ?? "run"),
+      ["actions/download-artifact", "run"],
+    );
+    assert.equal(chains!.steps[0]!.with!.pattern, "fit-left-*");
+    const dir = mkdtempSync(join(tmpdir(), "monthly-chains-"));
+    try {
+      const start = (...names: string[]) => {
+        rmSync(join(dir, "fit-left"), { recursive: true, force: true });
+        mkdirSync(join(dir, "fit-left"));
+        for (const name of names) writeFileSync(join(dir, "fit-left", name), "5\n");
+        return bash(`cd "${dir}"\n${chains!.steps[1]!.run!}`, {});
+      };
+      const two = start("smhi", "coops");
+      assert.equal(two.status, 0, two.stdout);
+      assert.deepEqual(two.stdout.trim().split("\n"), [
+        "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit coops --only-fitted] [-f] [chain=true]",
+        "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit smhi --only-fitted] [-f] [chain=true]",
+      ]);
+      // No source left any.
+      const none = start();
+      assert.equal(none.status, 0);
+      assert.equal(none.stdout, "");
+      // A name that isn't a source's ID starts nothing, and the rest still start.
+      const odd = start("smhi", "x --all", "UPPER");
+      assert.equal(odd.status, 1);
+      assert.deepEqual(
+        odd.stdout.split("\n").filter((l) => l.startsWith("gh ")),
+        [
+          "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit smhi --only-fitted] [-f] [chain=true]",
+        ],
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // The arguments Monthly sends are ones the chain takes.
+    assert.equal(accepts("fit smhi --only-fitted").status, 0);
   });
 });

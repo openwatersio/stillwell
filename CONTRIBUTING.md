@@ -31,7 +31,7 @@ src/store/              Parquet writing, merging and paths, and the definition o
 src/hroi/              the harmonic representation of inequalities (HRoI), BSH's prediction method
 src/fit/               harmonic fits: which values a fit reads, the candidate constituents, the fit, its scores on a held-out year and its files
 src/realtime/          the poller's live store client, poll and schedule (workers/live/README.md)
-src/jobs/              the migrations' format and the checks on the commands a step runs
+src/jobs/              the migrations' format, the checks on the commands a step runs, and the counts a chained Ingest run goes by
 src/migrations/        the store work each merged change needs, which the Migrations workflow runs (see docs/contributing/operations.md)
 src/api/               the levels API's parameters, datum conversion and responses
 server/                the poller (ingest.ts), its passes (pass.ts) and its daily-file export (export.ts), which run in workers/live's container
@@ -43,7 +43,7 @@ workers/live/          the Cloudflare Worker and container that run the poller, 
 workers/api/           the Cloudflare Worker that caches and serves levels at api.openwaters.io
 docs/                  the contributing guides (docs/contributing/), the plan, the API design, the store's layout and the evaluations
 site/                  the site for people using the data: its docs and a page per source (Astro)
-.github/workflows/     CI (ci.yml), the manual ingest against R2 (ingest.yml), and the scheduled compact-daily.yml, monthly.yml (station lists, refetches, each source's own backfills, harmonic fits, level matches for linking, the cross-station report and keeping the schedules enabled), bucket-check.yml (a weekly read of the public bucket, and a check of a sample of its files against their definitions), errata-check.yml (each erratum's check after every full Monthly run, and the errata report of the failing ones and the cross-station findings nothing settles), site.yml (the site's build and checks, its deploy to the `stillwell-site` Worker from `main` and after each Reports run, and an approved preview for each pull request), reports.yml (the site's work-planning reports, published to the store after each Compact daily) and canary.yml (a weekly live request per adapter)
+.github/workflows/     CI (ci.yml), ingest commands against R2, by hand or chained (ingest.yml), and the scheduled compact-daily.yml, monthly.yml (station lists, refetches, each source's own backfills, harmonic fits, level matches for linking, the cross-station report and keeping the schedules enabled), bucket-check.yml (a weekly read of the public bucket, and a check of a sample of its files against their definitions), errata-check.yml (each erratum's check after every full Monthly run, and the errata report of the failing ones and the cross-station findings nothing settles), site.yml (the site's build and checks, its deploy to the `stillwell-site` Worker from `main` and after each Reports run, and an approved preview for each pull request), reports.yml (the site's work-planning reports, published to the store after each Compact daily) and canary.yml (a weekly live request per adapter)
 ```
 
 ## Getting started

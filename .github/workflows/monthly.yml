@@ -121,7 +121,8 @@ jobs:
     # requalify 2 hours. The requalify of the last two months starts stations
     # for at most 90 minutes, and none after the job's fifth hour. The fits
     # start stations for at most 2 hours, and none after five and a half, so a
-    # job whose earlier steps run longer fits none that month.
+    # job whose earlier steps run longer fits none, and the stations a fit
+    # leaves go to a chain of Ingest runs (the `chains` job).
     timeout-minutes: 360
     # The environment holds the R2 credentials and only runs on main.
     environment: lake
@@ -178,7 +179,8 @@ jobs:
           CCO_API_KEY: ${{ secrets.CCO_API_KEY }}
           CCO_REFERER: ${{ secrets.CCO_REFERER }}
       # Not on a refresh of named sources, such as the poller's on a datum change, which shouldn't hold the source's group for the fits' two hours.
-      - if: ${{ !cancelled() && !inputs.sources }}
+      - id: fit
+        if: ${{ !cancelled() && !inputs.sources }}
         run: scripts/monthly.sh fit "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
@@ -186,6 +188,60 @@ jobs:
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # A source whose fit left stations says so in an artifact, which the `chains` job reads: this
+      # job runs the dependencies' code, so it holds no right to start a workflow itself.
+      - id: left
+        if: ${{ !cancelled() && steps.fit.outputs.left != '' && steps.fit.outputs.left != '0' }}
+        run: mkdir fit-left && echo "$LEFT" > "fit-left/$SOURCE"
+        env:
+          SOURCE: ${{ matrix.source }}
+          LEFT: ${{ steps.fit.outputs.left }}
+      - if: ${{ !cancelled() && steps.left.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fit-left-${{ matrix.source }}
+          path: fit-left/
+          # A re-run of the job writes its own.
+          overwrite: true
+
+  # The stations a source's fit left are fitted by Ingest runs, each starting the next until none
+  # is left (ingest.yml's `next` job), in the source's group. This job starts the first for each
+  # source whose list job left an artifact, and runs none of the repository's code, since its
+  # token can start workflows. A re-run of a list job runs it again, and it then starts a second
+  # chain for every source with an artifact, as a re-run of this job does for the sources it
+  # had already started; each chain fits only what is due, so both end. It runs after a
+  # cancelled list job too, for the sources whose jobs finished.
+  chains:
+    needs: lists
+    if: ${{ always() && !inputs.sources && needs.lists.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: fit-left-*
+          path: fit-left
+          merge-multiple: true
+      - id: chains
+        run: |
+          status=0
+          for file in fit-left/*; do
+            [ -e "$file" ] || continue
+            source=${file##*/}
+            # The name came from a job that runs the dependencies' code, so it is only ever a source's ID.
+            if ! [[ "$source" =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]]; then
+              echo "::error::'$source' isn't a source's ID"
+              status=1
+              continue
+            fi
+            gh workflow run ingest.yml --ref main -f args="fit $source --only-fitted" -f chain=true || status=1
+          done
+          exit "$status"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   # Pairs of stations within 10 km, and every linked pair, compared by their
   # hourly levels (src/matches.ts), for publish to link those that agree within
