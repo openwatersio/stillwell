@@ -309,6 +309,20 @@ export interface LevelsOptions {
   fresh?: boolean;
 }
 
+/**
+ * The gauges whose levels RWS served only against a local reference plane (`PLAATSLR`, "relative to
+ * a local reference plane") up to 26 November 2025, and against NAP from 28 October 2025. At each,
+ * every value the two share, 3,885 to 4,272 of them, is equal, so the plane is read as NAP. A gauge
+ * joins only on that evidence: at Maaseik the two differ, and Nieuwegein Doorslag's share no time.
+ */
+export const LOCAL_PLANE_IS_NAP = new Set(
+  "malden.maaswaalkanaal.inlaatteersesluispolder nijmegen.maaswaalkanaal.inlaatlandsweijer nijmegen.maaswaalkanaal.inlaatweurt ramspolkering.ketelmeer shertogenbosch.poeldonk.aa shertogenbosch.poeldonk.zuidwillemsvaart werkendam.binnenkievitswaard werkendam.happenhennip werkendam.kleinezalm werkendam.kooike werkendam.middelstekievitswaard werkendam.steenenmuur werkendam.steurgat werkendam.vogelenzang".split(
+    " ",
+  ),
+);
+// The last of those series ends in November 2025, so later ranges ask for NAP alone.
+const LOCAL_PLANE_UNTIL = Date.UTC(2025, 11, 1);
+
 /** Water levels in meters at `location` (an RWS location code) over [start, end). */
 export async function levels(
   location: string,
@@ -318,28 +332,33 @@ export async function levels(
 ): Promise<Observation[]> {
   const samples: Observation[] = [];
   const cm = revision(location, datum, process);
+  const localPlane = process === "meting" && datum === "NAP" && LOCAL_PLANE_IS_NAP.has(location);
   for (const [from, to] of chunks(start, end)) {
-    const series = await request(
-      location,
-      { Grootheid: { Code: "WATHTE" }, Hoedanigheid: { Code: datum }, ProcesType: process },
-      from,
-      to,
-      fresh,
-      patient(start, end),
-    );
-    // A request without a grouping also returns grouped channels (e.g. extremes).
-    for (const channel of readings(
-      location,
-      series.filter((s) => !s.AquoMetadata.Groepering?.Code),
-      process === "meting",
-    )) {
-      assertCentimeters(channel, datum);
-      for (const m of channel.MetingenLijst) {
-        const value = m.Meetwaarde.Waarde_Numeriek;
-        // RWS marks missing values with large sentinels (e.g. 999999999).
-        if (value === undefined || Math.abs(value) > 10_000) continue;
-        const time = Date.parse(m.Tijdstip);
-        samples.push({ time, level: onRevisedNap(value, time, cm), flag: flagOf(m, process) });
+    // NAP first, so its value stands at a time both hold.
+    const served = localPlane && from.getTime() < LOCAL_PLANE_UNTIL ? [datum, "PLAATSLR"] : [datum];
+    for (const asked of served) {
+      const series = await request(
+        location,
+        { Grootheid: { Code: "WATHTE" }, Hoedanigheid: { Code: asked }, ProcesType: process },
+        from,
+        to,
+        fresh,
+        patient(start, end),
+      );
+      // A request without a grouping also returns grouped channels (e.g. extremes).
+      for (const channel of readings(
+        location,
+        series.filter((s) => !s.AquoMetadata.Groepering?.Code),
+        process === "meting",
+      )) {
+        assertCentimeters(channel, asked);
+        for (const m of channel.MetingenLijst) {
+          const value = m.Meetwaarde.Waarde_Numeriek;
+          // RWS marks missing values with large sentinels (e.g. 999999999).
+          if (value === undefined || Math.abs(value) > 10_000) continue;
+          const time = Date.parse(m.Tijdstip);
+          samples.push({ time, level: onRevisedNap(value, time, cm), flag: flagOf(m, process) });
+        }
       }
     }
   }
