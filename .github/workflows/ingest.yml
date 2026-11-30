@@ -1,6 +1,6 @@
 name: Ingest
 
-# Run any ingest command against the R2 store by hand, e.g.
+# Run any ingest command against the R2 store, e.g.
 # `backfill rws hoekvanholland 2024 2025`. Compact daily runs `compact` on a
 # schedule.
 run-name: Ingest ${{ inputs.args }}
@@ -15,6 +15,10 @@ on:
         description: "Minutes before the job is stopped (up to 360)"
         required: true
         default: "180"
+      chain:
+        description: "Run again until a fit, or an analyze with --requalify, leaves no station for the next run"
+        type: boolean
+        default: false
 
 jobs:
   # A command for one source shares that source's group with the scheduled
@@ -66,8 +70,10 @@ jobs:
           # already started and their datums: 120 minutes at most, as Monthly's has, the rest staying
           # due for the next run. Not with --all, which fits every station whatever the last run
           # reached: a run that stopped early would leave the rest on their old fits and not due, so
-          # that run keeps the whole timeout unless its arguments give a budget.
-          if [ "${words[0]:-}" = fit ]; then
+          # that run keeps the whole timeout unless its arguments give a budget. A chained analyze
+          # gets the same budget for its requalify: stopped at the job's limit it would write no
+          # count of what it left, and its chain would end there.
+          if [ "${words[0]:-}" = fit ] || { [ "$CHAIN" = true ] && [ "${words[0]:-}" = analyze ]; }; then
             budget=default
             for arg in $ARGS; do
               case "$arg" in
@@ -77,13 +83,41 @@ jobs:
             done
             if [ -n "$budget" ]; then
               if ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le 30 ] || [ "$TIMEOUT" -gt 360 ]; then
-                echo "::error::A fit without --budget needs a timeout of whole minutes from 31 to 360, to end by saving its work"
+                what=fit
+                [ "${words[0]}" = analyze ] && what="chained analyze"
+                echo "::error::A $what without --budget needs a timeout of whole minutes from 31 to 360, to end by saving its work"
                 exit 1
               fi
               budget=$((TIMEOUT - 30))
               if [ "$budget" -gt 120 ]; then budget=120; fi
               echo "budget=$budget" >> "$GITHUB_OUTPUT"
-              echo "::notice::fit runs with --budget $budget; --budget in the arguments sets another"
+              echo "::notice::${words[0]} runs with --budget $budget; --budget in the arguments sets another"
+            fi
+          fi
+          # A chained run starts another while it leaves stations for the next (the `next` job), so
+          # it takes a command that counts them and takes up only those: a fit, or an analyze with
+          # --requalify, though neither with --all, which starts over each time. Not a requalify, which
+          # with --budget takes every station in its years again, the ones left first. And none with
+          # an --accept option, which accepts what a maintainer looked at before one run, not what
+          # the later runs find.
+          if [ "$CHAIN" = true ]; then
+            resumes=
+            [ "${words[0]:-}" = fit ] && resumes=yes
+            for arg in $ARGS; do
+              case "$arg" in
+                --) break ;;
+                --requalify) [ "${words[0]:-}" = analyze ] && resumes=yes ;;
+              esac
+            done
+            for arg in $ARGS; do
+              case "$arg" in
+                --) break ;;
+                --all | --accept-*) resumes= ;;
+              esac
+            done
+            if [ -z "$resumes" ]; then
+              echo "::error::chain takes a fit, or an analyze with --requalify, without --all or an --accept option"
+              exit 1
             fi
           fi
           # A station withheld or dropped leaves the link and match files too (the prune job);
@@ -95,6 +129,7 @@ jobs:
         env:
           ARGS: ${{ inputs.args }}
           TIMEOUT: ${{ inputs.timeout }}
+          CHAIN: ${{ inputs.chain }}
 
   ingest:
     needs: group
@@ -113,6 +148,9 @@ jobs:
     environment: lake
     permissions:
       contents: read
+    outputs:
+      left: ${{ steps.run.outputs.left }}
+      done: ${{ steps.run.outputs.done }}
     steps:
       # A `publish` takes main as it is when this job starts, not when the run
       # started or, on a re-run, first ran, so one that waited in the store
@@ -127,7 +165,8 @@ jobs:
           cache: npm
       - run: npm ci
       # The arguments come through the environment, never into the script text.
-      - run: |
+      - id: run
+        run: |
           set -f
           node scripts/ingest.ts ${BUDGET:+--budget "$BUDGET"} $ARGS
         env:
@@ -143,6 +182,53 @@ jobs:
           USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
           CCO_API_KEY: ${{ secrets.CCO_API_KEY }}
           CCO_REFERER: ${{ secrets.CCO_REFERER }}
+
+  # A chained run that left stations starts the next, with the same arguments and timeout, on
+  # main as it then is. The next run waits at the back of the source's group, so a compaction
+  # or backfill already waiting there goes first. A run that failed some stations still goes on,
+  # since the count leaves those out; one cancelled, or stopped before its count, starts nothing,
+  # and neither does a re-run of a run whose earlier attempt already started the next. A run that left
+  # stations and finished none got nowhere, and the chain stops there, failing, rather than run
+  # without end. The count of
+  # stations left isn't compared with the last run's, since a backfill between two runs makes
+  # more stations due.
+  next:
+    needs: [group, ingest]
+    if: ${{ !cancelled() && inputs.chain && needs.ingest.outputs.left != '' && needs.ingest.outputs.left != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - id: next
+        run: |
+          if ! [[ "$LEFT" =~ ^[1-9][0-9]{0,8}$ ]] || ! [[ "$DONE" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
+            echo "::error::The run left '$LEFT' and finished '$DONE', which aren't counts"
+            exit 1
+          fi
+          if [ "$DONE" -eq 0 ]; then
+            echo "::error::The run left $LEFT and finished none, so the chain stops"
+            exit 1
+          fi
+          # A re-run whose earlier attempt started the next run would start a second chain.
+          for ((attempt = 1; attempt < ATTEMPT; attempt++)); do
+            started=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$attempt/jobs?per_page=100" --jq '[.jobs[] | select(.name == "next" and .conclusion == "success")] | length')
+            if [ "$started" != 0 ]; then
+              echo "::notice::Attempt $attempt started the next run, so this one starts none"
+              exit 0
+            fi
+          done
+          gh workflow run ingest.yml --ref main -f args="$ARGS" -f timeout="$TIMEOUT" -f chain=true
+          echo "::notice::$DONE finished and $LEFT left; the next run is queued"
+        env:
+          LEFT: ${{ needs.ingest.outputs.left }}
+          DONE: ${{ needs.ingest.outputs.done }}
+          ATTEMPT: ${{ github.run_attempt }}
+          RUN: ${{ github.run_id }}
+          ARGS: ${{ inputs.args }}
+          TIMEOUT: ${{ inputs.timeout }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   # After a `withhold` or `drop`, `matches --prune` and `links --prune` take
   # the stations' rows out of stations/matches.parquet and
