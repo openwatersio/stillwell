@@ -80,6 +80,11 @@ export const GAUGES: Record<string, string> = {
   "bodc/hol": "15-minute",
   "marine-institute/galway-port": "5- and 6-minute",
   "marine-institute/dublin-port": "5- and 6-minute",
+  "usgs/01037050": "15-minute, river overtides",
+  "usgs/021989773": "15-minute, river overtides",
+  "dmi/25149": "10-minute",
+  "cco/89": "10-minute",
+  "cco/102": "10-minute",
 };
 
 const HOUR = 3_600_000;

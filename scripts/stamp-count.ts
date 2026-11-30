@@ -8,10 +8,18 @@
  * list, over HTTPS, and never writes to the store.
  *
  *   node scripts/stamp-count.ts --out dir [--sources a,b] [--concurrency 6]   scan into dir/<source>.csv
+ *   node scripts/stamp-count.ts --report dir                                  write docs/results/stamp-count.md
  *
  * A scan is resumable: a file already in a source's CSV isn't read again.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { parseArgs } from "node:util";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
 import { USER_AGENT } from "../src/http.ts";
@@ -40,6 +48,7 @@ export const STAMP_COLUMNS = [
 const { values: args } = parseArgs({
   options: {
     out: { type: "string" },
+    report: { type: "string" },
     sources: { type: "string" },
     concurrency: { type: "string", default: "6" },
   },
@@ -174,4 +183,92 @@ if (args.out) {
       console.error(`${source}: ${String(error)}`);
     }
   }
+}
+
+/** A year file loses hours where under this share of its hours have a value on the hour. */
+const LOSS = 0.97;
+
+if (args.report) {
+  const dir = args.report;
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  const n = (x: number) => x.toLocaleString("en-US");
+  const share = (a: number, b: number) =>
+    b ? `${((100 * a) / b).toFixed(a / b < 0.1 ? 2 : 1)}%` : "";
+  const lines: string[] = [
+    "# Where values sit against the hour",
+    "",
+    `What a fit can read of each source's year files under each rule for the values it takes, counted by [\`scripts/stamp-count.ts\`](../../scripts/stamp-count.ts) from the \`time\` and \`flag\` columns of every year file of levels the store's years files list. A value counts where its flag is good or preliminary, which is more than a fit reads of a source that finalizes its values. Each value belongs to the UTC hour nearest it, and an hour counts as on the hour where its closest value is stamped on it. [The test of which values a fit reads](../fit-sampling-test.md) says what the counts are for.`,
+    "",
+    `A year file loses hours where under ${LOSS * 100}% of its hours with a value have one on the hour.`,
+    "",
+    "| Source | Year files | With values | None on the hour | Stations with none in any year | Losing hours | Hours with a value | On the hour | Not on it, within 10 minutes | Not on it, further |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+  ];
+  const total = {
+    files: 0,
+    valued: 0,
+    none: 0,
+    stations: 0,
+    losing: 0,
+    hours: 0,
+    on: 0,
+    near: 0,
+    far: 0,
+  };
+  const worst: string[] = [];
+  for (const file of readdirSync(dir)
+    .filter((f) => f.endsWith(".csv"))
+    .sort()) {
+    const source = file.slice(0, -4);
+    const rows = readFileSync(`${dir}/${file}`, "utf8")
+      .trim()
+      .split("\n")
+      .slice(1)
+      .map((line) => line.split(","));
+    const failed = rows.filter((r) => r[3] === "error");
+    if (failed.length)
+      throw new Error(`${source}: ${failed.length} year files couldn't be read; scan again`);
+    const counted = rows.map((r) => ({
+      id: r[0]!,
+      hours: Number(r[4]),
+      on: Number(r[5]),
+      within10: Number(r[8]),
+    }));
+    const valued = counted.filter((r) => r.hours > 0);
+    const none = valued.filter((r) => r.on === 0);
+    const byStation = Map.groupBy(valued, (r) => r.id);
+    const stations = [...byStation].filter(([, files]) => files.every((r) => r.on === 0));
+    const losing = valued.filter((r) => r.on > 0 && r.on < LOSS * r.hours);
+    const row = {
+      files: counted.length,
+      valued: valued.length,
+      none: none.length,
+      stations: stations.length,
+      losing: losing.length,
+      hours: sum(valued.map((r) => r.hours)),
+      on: sum(valued.map((r) => r.on)),
+      near: sum(valued.map((r) => r.within10 - r.on)),
+      far: sum(valued.map((r) => r.hours - r.within10)),
+    };
+    for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += row[key];
+    lines.push(
+      `| \`${source}\` | ${n(row.files)} | ${n(row.valued)} | ${n(row.none)} | ${n(row.stations)} of ${n(byStation.size)} | ${n(row.losing)} | ${n(row.hours)} | ${share(row.on, row.hours)} | ${share(row.near, row.hours)} | ${share(row.far, row.hours)} |`,
+    );
+    if (stations.length)
+      worst.push(
+        `- \`${source}\`: ${stations
+          .slice(0, 12)
+          .map(([id]) => `\`${id}\``)
+          .join(", ")}${stations.length > 12 ? ` and ${stations.length - 12} more` : ""}`,
+      );
+  }
+  lines.push(
+    `| All | ${n(total.files)} | ${n(total.valued)} | ${n(total.none)} | ${n(total.stations)} | ${n(total.losing)} | ${n(total.hours)} | ${share(total.on, total.hours)} | ${share(total.near, total.hours)} | ${share(total.far, total.hours)} |`,
+    "",
+    "## Stations with no value on the hour",
+    "",
+    ...worst,
+  );
+  writeFileSync("docs/results/stamp-count.md", `${lines.join("\n")}\n`);
+  console.log("wrote docs/results/stamp-count.md");
 }
