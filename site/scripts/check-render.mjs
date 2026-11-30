@@ -3,7 +3,7 @@
 // some), a station with harmonic constants, and an unknown id, which is a 404. Fails when a page's status or title differs. Run after `npm run build`.
 import { execFileSync, spawnSync } from "node:child_process";
 
-const PORT = 4399;
+const PORT = Number(process.env.STILLWELL_CHECK_PORT ?? 4399);
 const PAGES = [
   ["/sources/bsh/506P/", 200, "Cuxhaven"],
   ["/sources/smhi/2130/", 200, "Kungsvik", "Stillwell harmonic prediction"],
@@ -31,6 +31,20 @@ try {
     try {
       const response = await fetch(base + path, { signal: AbortSignal.timeout(60_000) });
       const html = await response.text();
+      if (status === 200) {
+        for (const text of [
+          'id="data-status"',
+          "Latest observation in the station catalog",
+          "Refresh schedule",
+          "Source review",
+          "Source freshness and revision notes",
+        ]) {
+          if (!html.includes(text)) throw new Error(`Missing data status content: ${text}`);
+        }
+        if (path.includes("/bsh/") && !html.includes("does not list observed levels")) {
+          throw new Error("Prediction-only station must not claim an observation timestamp");
+        }
+      }
       got =
         response.status === status &&
         html.includes(`<title>${title}`) &&
