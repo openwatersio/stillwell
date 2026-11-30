@@ -58,6 +58,10 @@ const predictor = [s, ...linked].find(
     (d.commercial_use || !s.commercial_use),
 );
 const day = (d?: Date) => d?.toISOString().slice(0, 10) ?? "–";
+const number = (value: number | null | undefined) =>
+  value == null ? "Unknown" : Number(value).toLocaleString("en-US");
+const calendarHours = (year: number) =>
+  (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 3_600_000;
 const latest = yearRows.at(-1);
 const example = latest
   ? `SET TimeZone = 'UTC';
@@ -76,9 +80,9 @@ ORDER BY time DESC LIMIT 10`
   }}
   headings={[
     ["data-status", "Data status"],
-    ["levels", "Levels"],
+    ["water-levels", "Water levels"],
     ["harmonics", "Harmonic fit"],
-    ["years", "Years in the store"],
+    ["record-coverage", "Record coverage"],
     ["datums", "Datums"],
     ["linked", "Linked stations"],
     ["errata", "Errata"],
@@ -187,7 +191,7 @@ ORDER BY time DESC LIMIT 10`
     <a href={`/sources/${s.source}/#about`}>Source freshness and revision notes</a>.
   </p>
 
-  <h2 id="levels">Levels</h2>
+  <h2 id="water-levels">Water levels</h2>
   {yearRows.length || s.live || predictor || fitResult.model ? (
     <LevelChart
       station={s}
@@ -208,7 +212,7 @@ ORDER BY time DESC LIMIT 10`
 
   <HarmonicFit result={fitResult} station={s} />
 
-  <h2 id="years">Years in the store</h2>
+  <h2 id="record-coverage">Record coverage</h2>
   {yearRows.length ? <FlagChart years={yearRows} /> : <p>No year files yet.</p>}
   {yearRows.length > 0 && (
     <p>
@@ -218,6 +222,76 @@ ORDER BY time DESC LIMIT 10`
       .
       {s.source_qc_start &&
         ` ${s.source} checks values from ${day(s.source_qc_start)}${s.source_qc_start_inferred ? " (inferred from its flags)" : ""}.`}
+    </p>
+  )}
+
+  {yearRows.length > 0 && (
+    <>
+      <p>
+        Hours represented counts UTC hours with at least one observation, including suspect and bad
+        values. Coverage uses the full calendar year, including for the current year and partial
+        datum epochs. It does not measure completeness within an hour or coverage after a quality
+        filter. Each row describes one file; overlapping epochs should not be added together.
+      </p>
+      <div
+        class="year-coverage"
+        tabindex="0"
+        role="region"
+        aria-label="Year coverage and quality counts"
+      >
+        <table>
+          <caption>Observed year files: coverage and observation counts by quality flag</caption>
+          <thead>
+            <tr>
+              <th scope="col">Year</th>
+              <th scope="col">Epoch</th>
+              <th scope="col">Hours represented</th>
+              <th scope="col">Calendar hours</th>
+              <th scope="col">Coverage</th>
+              <th scope="col">Good</th>
+              <th scope="col">Interpolated</th>
+              <th scope="col">Preliminary</th>
+              <th scope="col">Suspect</th>
+              <th scope="col">Bad</th>
+            </tr>
+          </thead>
+          <tbody>
+            {yearRows.map((row) => (
+              <tr>
+                <th scope="row">{row.year}</th>
+                <td>{row.epoch}</td>
+                <td>{number(row.hours)}</td>
+                <td>{number(calendarHours(row.year))}</td>
+                <td>
+                  {row.hours == null
+                    ? "Unknown"
+                    : `${((100 * row.hours) / calendarHours(row.year)).toFixed(1)}%`}
+                </td>
+                <td>{number(row.good)}</td>
+                <td>{number(row.interpolated)}</td>
+                <td>{number(row.preliminary)}</td>
+                <td>{number(row.suspect)}</td>
+                <td>{number(row.bad)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )}
+  {observed && (
+    <p>
+      <strong>Years awaiting backfill: </strong>
+      {s.missing_years == null
+        ? "Not currently known; the station may be undergoing an update."
+        : s.missing_years.length
+          ? s.missing_years.join(", ") +
+            ". These years are not yet accounted for by backfill; they are separate from gaps within stored year files."
+          : "None listed. This does not establish that stored years are gap-free."}{" "}
+      <a href="/docs/reference/sources/#how-complete-a-sources-history-is">
+        How backfill completeness is assessed
+      </a>
+      .
     </p>
   )}
 
@@ -340,3 +414,12 @@ ORDER BY time DESC LIMIT 10`
     <a href={queryPath(example)}>Run and edit in your browser</a>
   </p>
 </StarlightPage>
+
+<style>
+  .year-coverage {
+    overflow-x: auto;
+  }
+  .year-coverage table {
+    font-variant-numeric: tabular-nums;
+  }
+</style>

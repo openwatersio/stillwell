@@ -41,7 +41,7 @@ Implemented November 30, 2026: station pages show the catalog's latest observati
 
 **Partial.** Year files, hours represented, flag counts and missing-year metadata already exist. Make it easier to assess coverage for a study period after applying a QC filter. Distinguish missing observations from history not yet loaded; identify long gaps and cadence changes. Define every completeness denominator. First and last dates do not establish continuity.
 
-Start by exposing existing information; detailed within-year gap summaries may require additional computation. Reference: [NOAA completeness definitions](https://api.tidesandcurrents.noaa.gov/api/prod/responseHelp.html).
+Implemented November 30, 2026: station pages list each stored year and epoch, hours represented, full-calendar-year hours and coverage, and counts for all five quality flags. Backfill years are shown separately, with unknown status preserved. Coverage includes all flags and partial hours; current years and partial epochs use the full-year denominator. Detailed within-year gaps and filtered-hour coverage remain future work. Reference: [NOAA completeness definitions](https://api.tidesandcurrents.noaa.gov/api/prod/responseHelp.html).
 
 ## 5. Differences from the upstream dataset
 
