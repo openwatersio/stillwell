@@ -4644,6 +4644,107 @@ describe("usgs", () => {
     assert.match(asked[0]!, /datetime=2024-01-01T00%3A00%3A00.000Z%2F2024-01-01T01%3A00%3A00.000Z/);
   });
 
+  it("takes DATUMCHANGE values only where the station's epochs are split at a marked move", async () => {
+    // 03364000's zero moved at 20:15 UTC on 24 November 2026, and USGS marks the readings either side.
+    const at = (time: string, value: string, ...qualifier: string[]) => ({
+      type: "Feature",
+      properties: {
+        time,
+        value,
+        approval_status: "Provisional",
+        qualifier: qualifier.length ? qualifier : ["DATUMCHANGE"],
+      },
+      geometry: null,
+    });
+    const marked = [
+      at("2026-11-24T07:15:00+00:00", "-3.44"),
+      at("2026-11-24T20:15:00+00:00", "6.55"),
+      at("2026-11-25T20:15:00+00:00", "6.54"),
+    ];
+    const move = "2026-11-24T20:15:00Z";
+    const station = (id: string, since: string | null, state = "open") =>
+      ({
+        id,
+        epochs: [
+          { id: 1, since: null, state: "closed" },
+          { id: 2, since, state },
+        ],
+      }) as never;
+    const split = station("usgs/03364000", move);
+    const span = [new Date("2026-11-20T00:00:00Z"), new Date("2026-11-30T00:00:00Z")] as const;
+    const read = (s?: never) => usgs.levels("x", ...span, s);
+    serve([[/continuous/, collection(marked)]]);
+    assert.equal((await read(split)).length, 3);
+    // The adapter hands levels() the station, so its epochs count in a backfill.
+    const stored = {
+      ...(split as object),
+      datum: "GAGE",
+      time_series_id: "x",
+      parameter_code: "00065",
+    } as never;
+    assert.equal((await usgs.source.observations!(stored, ...span)).length, 3);
+    // Each marked move names a decision that starts an epoch.
+    const { overrides } = await import("../src/sources/usgs/overrides.ts");
+    for (const key of usgs.MARKED_MOVES) assert.ok(overrides.epochs![key]?.since, key);
+    // No split in the store, a rejected one, another instant, another station or none.
+    for (const other of [
+      station("usgs/03364000", null),
+      station("usgs/03364000", move, "rejected"),
+      station("usgs/03364000", "2026-12-01T00:54:56Z"),
+      station("usgs/03612600", move),
+      undefined,
+    ])
+      await assert.rejects(read(other), /another datum/);
+    // Past two days, or marked DIFFDATUM.
+    for (const value of [
+      at("2026-11-28T00:00:00+00:00", "6.5"),
+      at("2026-11-24T21:00:00+00:00", "6.5", "DIFFDATUM"),
+      at("2026-11-24T21:00:00+00:00", "6.5", "DATUMCHANGE", "DIFFDATUM"),
+    ]) {
+      serve([[/continuous/, collection([value])]]);
+      await assert.rejects(read(split), /another datum/);
+    }
+  });
+
+  it("sweeps DATUMCHANGE values at a station split at a marked move, and fails one that isn't", async () => {
+    serve([
+      [
+        /continuous/,
+        collection([
+          {
+            type: "Feature",
+            properties: {
+              time_series_id: "x",
+              time: "2026-11-24T21:00:00+00:00",
+              value: "6.55",
+              approval_status: "Provisional",
+              qualifier: ["DATUMCHANGE"],
+            },
+            geometry: null,
+          },
+        ]),
+      ],
+    ]);
+    const station = (since: string | null) =>
+      ({
+        id: "usgs/03364000",
+        datum: "GAGE",
+        time_series_id: "x",
+        parameter_code: "00065",
+        epochs: [{ id: 1, since, until: null, state: "open" }],
+      }) as never;
+    const sweep = async (since: string | null) =>
+      (
+        await usgs.recent(
+          [station(since)],
+          new Date("2026-11-24T20:30:00Z"),
+          new Date("2026-11-24T22:00:00Z"),
+        )
+      ).get("usgs/03364000")!;
+    assert.equal(((await sweep("2026-11-24T20:15:00Z")) as unknown[]).length, 1);
+    assert.match(String(await sweep(null)), /another datum/);
+  });
+
   it("refuses a series with values measured from another datum", async () => {
     serve([
       [
