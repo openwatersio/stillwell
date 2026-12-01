@@ -1,7 +1,9 @@
 import type { Overrides } from "../../schema.ts";
 
 /**
- * USGS dated none of these ten gages' changes, so the refresh of 2026-11-16 14:19:07 UTC opened epoch 2 and epoch 1
+ * Decisions keyed `2026-11-24` and `2026-12-01` settle the refreshes of those days; each note gives its evidence.
+ *
+ * USGS dated none of ten gages' changes keyed `2026-11-16`, so the refresh of 2026-11-16 14:19:07 UTC opened epoch 2 and epoch 1
  * ended at its last `seen`, 2026-11-05 14:12, which left the readings between outside both spans (#525). Each
  * decision rests on the current series' readings in the Water Data API's `continuous` against the readings stored
  * for each epoch, and on the step in gage height from one reading to the next, since a moved zero shows as a step
@@ -9,6 +11,26 @@ import type { Overrides } from "../../schema.ts";
  */
 export const overrides: Overrides = {
   epochs: {
+    "usgs/02430161 2026-12-01T00:54:56Z": {
+      reject: true,
+      note: "The refresh moved from the HEADWATER series, 313a8d2b, to the TAILWATER series, 447ee9d0, which reads 9 m lower: another water level, not a moved zero. The headwater equals the stored readings at all 2,758 times from 1 to 30 November 2026. `OTHER_WATER` keeps the station off the tailwater.",
+    },
+    "usgs/02431011 2026-11-24T00:36:18Z": {
+      reject: true,
+      note: "The refresh moved from the Headwater series, 0001c2bd, to the Lock Chamber series, e415baaa, whose only November readings are two on 20 November, at the lower pool and then at the headwater's level: another water level, not a moved zero. The headwater equals the stored readings at all 2,029 times from 1 to 24 November 2026.",
+    },
+    "usgs/02431011 2026-12-01T00:54:56Z": {
+      reject: true,
+      note: "The refresh moved back from the Lock Chamber series to the Headwater series, 0001c2bd, which the station held before, so no zero moved.",
+    },
+    "usgs/09504420 2026-12-01T00:54:56Z": {
+      reject: true,
+      note: "USGS replaced the bubbler series, 180e5c9a, with the primary series, 903a22c7, which reads a radar sensor from 4 November 2026. The radar's own series, 59d6f80b, which begins at 20:30 on 3 November, agrees with the bubbler's to 0.00 ft where they first overlap, then differ by -0.9 to +1.8 ft, varying, until the bubbler ends on 19 November: a failing sensor replaced, not a moved zero. A refetch of 2026 takes the primary series' readings.",
+    },
+    "usgs/03364000 2026-12-01T00:54:56Z": {
+      since: "2026-11-24T20:15:00Z",
+      note: "East Fork White River at Columbus: gage height steps from -1.052 m to 1.996 m, 10.00 ft, between 20:00 and 20:15 UTC on 24 November 2026, and USGS lowered the listed gage datum by the same 10 ft, from 183.676 to 180.628 m above NAVD88, so the zero moved then.",
+    },
     "usgs/08098295 2026-11-16T14:19:07Z": {
       reject: true,
       note: "USGS replaced series beb9a600 with cf10b3ee. The current series returns the stored epoch 1 readings at all 2,557 times, and the stored epoch 2 readings at all 403, to 0.1 mm, so the series ID changed and the zero didn't. Rejected, so epoch 1 holds the readings from 2026-11-05 14:12 to 11-16 14:19 (#525, erratum `usgs-undated-gage-changes`).",
@@ -47,7 +69,7 @@ export const overrides: Overrides = {
     },
     "usgs/07263883 2026-11-16T14:19:07Z": {
       since: "2026-11-08T20:16:00Z",
-      note: "USGS lists the site's HEADWATER series, 5f0ae99f, which ends at 20:15 UTC on 2026-11-08, and its TAILWATER series, 54c778a6, which ends on 2026-10-02. The refresh moved to the tailwater only because neither reports, so the choice was a tie. The stored epoch 1 readings from 2026-11-03 23:00 to 11-08 20:15 equal the headwater series at all 376 times. Not rejected, since the tailwater is another water level, which a backfill would write into epoch 1. Epoch 1 holds until the headwater's last reading, and epoch 2, the tailwater, has no readings. When the headwater reports again the refresh holds the change back for a decision, since it falls within 180 days (#525, erratum `usgs-undated-gage-changes`).",
+      note: "USGS lists the site's HEADWATER series, 5f0ae99f, which ends at 20:15 UTC on 2026-11-08, and its TAILWATER series, 54c778a6, which ends on 2026-10-02. The refresh moved to the tailwater only because neither reports, so the choice was a tie. The stored epoch 1 readings from 2026-11-03 23:00 to 11-08 20:15 equal the headwater series at all 376 times. Not rejected, since the tailwater is another water level, so epoch 2 was opened apart from epoch 1. Epoch 1 holds until the headwater's last reading, and epoch 2 has no readings. `OTHER_WATER` keeps the station off the tailwater, so a refresh moves it back to the headwater, whose later readings go to epoch 2, apart from epoch 1's (#525, erratum `usgs-undated-gage-changes`).",
     },
   },
 };
