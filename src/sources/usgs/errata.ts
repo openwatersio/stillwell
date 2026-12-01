@@ -128,16 +128,19 @@ export default {
       error:
         "USGS dates none of a gage's changes of series or of listed altitude, so a refresh can say only that the change came after the last refresh that saw the old series and before the one that saw the new. At these ten gages that left the readings between 14:12 UTC on 5 November 2026 and 14:19 on the 16th outside every epoch's span. Eight changed only the series ID, or restated the altitude of a zero that didn't move (06207500 and 09505400). 09505800's new series starts at 22:45 on 10 November, with a step in gage height and a new altitude. 07263883 moved from its headwater series, which stopped on 8 November, to its tailwater series, which stopped on 2 October.",
       response:
-        "The eight that kept their zero have the new epoch rejected, so the old one holds the readings. 09505800's new epoch starts at 22:45 on 10 November, and 07263883's old epoch holds until its headwater's last reading, 20:15 on 8 November. At 07263883 and 09505800 the old epoch's readings stay in its own files and outside the combined series: the headwater and tailwater are different water levels, and how far 09505800's zero moved isn't known, so neither is joined to the new epoch or converted. Each decision's note in `overrides` gives its evidence.",
+        "The eight that kept their zero have the new epoch rejected, so the old one holds the readings. 09505800's new epoch starts at 22:45 on 10 November, and 07263883's old epoch holds until its headwater's last reading, 20:15 on 8 November. At 07263883 and 09505800 the old epoch's readings stay in its own files and outside the combined series: 07263883's later epoch was opened for the tailwater, another water level, and how far 09505800's zero moved isn't known, so neither is joined or converted. 07263883 is listed on its headwater, whose later readings go to the later epoch. Each decision's note in `overrides` gives its evidence.",
       evidence:
         "USGS's current series for each gage against the readings stored for each epoch, to 0.1 mm, the step in gage height across the gap, and NGS's VERTCON 3.0 for the two altitudes in NGVD29, read on 21 November 2026.",
       check: async (store, e) => {
-        const decided = Object.keys(overrides.epochs ?? {}).map((key) => key.split(" ")[0]!);
+        const these = Object.entries(overrides.epochs ?? {}).filter(([key]) =>
+          key.endsWith(" 2026-11-16T14:19:07Z"),
+        );
+        const decided = these.map(([key]) => key.split(" ")[0]!);
         if (decided.sort().join() !== [...e.stations!].sort().join())
           throw new Error(
             `the decisions in overrides name ${decided.join(", ")}, not the entry's stations`,
           );
-        for (const [key, decision] of Object.entries(overrides.epochs ?? {})) {
+        for (const [key, decision] of these) {
           const id = key.split(" ")[0]!;
           const { epochs } = await listed(store, id);
           const start = key.slice(id.length + 1);

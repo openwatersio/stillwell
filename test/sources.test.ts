@@ -4200,6 +4200,41 @@ describe("usgs", () => {
     );
   });
 
+  it("keeps each station's sublocation in the list, and holds the station to it", async () => {
+    const on = (id: string, sublocation_identifier: string | null) =>
+      series("03612600", "00065", { id, sublocation_identifier });
+    serve([
+      [/latest-continuous/, collection([{ type: "Feature", properties: {}, geometry: null }])],
+      [/statistic_id=00021/, collection([series("03612600", "00065")])],
+      [
+        /time-series-metadata.*parameter_code=00065/,
+        collection([
+          on("head2", "Headwater"),
+          on("a-tail", "Tailwater"),
+          series("01010000", "00065"),
+        ]),
+      ],
+      [/time-series-metadata/, collection([series("01010000", "63160")])],
+      [
+        /monitoring-locations/,
+        collection(["03612600", "01010000"].map((s) => location(s, -90, 35, {}))),
+      ],
+    ]);
+    // USGS dropped the held series' ID, and "a-tail" would rank first on its own.
+    const previous = [
+      {
+        id: "usgs/03612600",
+        source_id: "03612600",
+        time_series_id: "head",
+        sublocation: "Headwater",
+      },
+    ] as never;
+    const listed = new Map((await usgs.stations(previous)).map((s) => [s.source_id, s]));
+    assert.equal(listed.get("03612600")!.time_series_id, "head2");
+    assert.equal(listed.get("03612600")!.sublocation, "Headwater");
+    assert.equal(listed.get("01010000")!.sublocation, "");
+  });
+
   it("takes a series that still reports over a preferred one that stopped years ago", () => {
     const stopped = series("01646500", "00065", { end: "2019-03-01T00:00:00+00:00" }).properties;
     const live = series("01646500", "62620").properties;
@@ -4212,15 +4247,15 @@ describe("usgs", () => {
   });
 
   it("chooses the same series whatever order USGS lists series that rank alike", () => {
-    // 07263883: a headwater and a tailwater series that began at the same minute, both reported in the last year.
-    const headwater = series("07263883", "00065", {
+    // A headwater and a tailwater series that began at the same minute, both reported in the last year, as 07263883's did.
+    const headwater = series("03612600", "00065", {
       id: "5f0ae99f116d4e37a460e54a18ca1590",
       sublocation_identifier: "HEADWATER",
       begin: "2018-11-30T14:45:00.000001",
       end: new Date(Date.now() - 20 * 86_400_000).toISOString(),
     }).properties;
-    const tailwater = series("07263883", "00065", {
-      id: "54c778a685654e7a9d7d7f5e6d43a1d4",
+    const tailwater = series("03612600", "00065", {
+      id: "54-tailwater",
       sublocation_identifier: "TAILWATER",
       begin: "2018-11-30T14:45:00.000001",
       end: new Date(Date.now() - 50 * 86_400_000).toISOString(),
@@ -4229,7 +4264,7 @@ describe("usgs", () => {
       [headwater, tailwater],
       [tailwater, headwater],
     ])
-      assert.equal(usgs.choose(listed).get("USGS-07263883")!.id, tailwater.id);
+      assert.equal(usgs.choose(listed).get("USGS-03612600")!.id, tailwater.id);
     // 09510200: two primary series with the same dates.
     const first = series("09510200", "00065", {
       id: "36860ca78f0b4c428744b5befb3266d1",
@@ -4251,6 +4286,67 @@ describe("usgs", () => {
       [second, first],
     ])
       assert.equal(usgs.choose(listed, holds).get("USGS-09510200")!.id, second.id);
+  });
+
+  it("keeps a station on the sublocation it holds, whatever the others report", () => {
+    // A headwater and a tailwater series, the held headwater quiet and begun later.
+    const headwater = series("03612600", "00065", {
+      id: "head",
+      sublocation_identifier: "Headwater",
+      begin: "2025-03-01T00:00:00Z",
+      end: new Date(Date.now() - 400 * 86_400_000).toISOString(),
+    }).properties;
+    const tailwater = series("03612600", "00065", {
+      id: "tail",
+      sublocation_identifier: "Tailwater",
+      begin: "2023-12-04T00:00:00Z",
+    }).properties;
+    // A series reissued on the held sublocation, in another case, is the one to move to.
+    const reissued = series("03612600", "00065", {
+      id: "head2",
+      sublocation_identifier: "HEADWATER",
+      begin: "2026-11-01T00:00:00Z",
+    }).properties;
+    const holds = new Map([["usgs/03612600", "head"]]);
+    const chosen = (...listed: (typeof headwater)[]) =>
+      usgs.choose(listed, holds).get("USGS-03612600")!.id;
+    assert.equal(chosen(headwater, tailwater), "head");
+    assert.equal(chosen(tailwater, headwater, reissued), "head2");
+    // USGS dropped the held series' ID: the sublocation the list kept still holds the station.
+    const kept = new Map([["usgs/03612600", "Headwater"]]);
+    assert.equal(usgs.choose([tailwater, reissued], holds, kept).get("USGS-03612600")!.id, "head2");
+    assert.equal(usgs.choose([headwater, tailwater]).get("USGS-03612600")!.id, "tail");
+  });
+
+  it("never takes a sublocation that's another water level, and leaves a listed one without a new epoch", () => {
+    const site = "02430161";
+    const on = (id: string, sublocation_identifier: string, begin: string) =>
+      series(site, "00065", { id, sublocation_identifier, begin }).properties;
+    // The barred tailwater under its listed ID and a new one, both beginning before the headwater.
+    const listed = usgs.OTHER_WATER[site]!.listed!;
+    const tails = [listed, "tail2"].map((id) => on(id, "Tailwater", "2023-12-04T00:00:00Z"));
+    const head = on("head", "Headwater", "2025-03-01T00:00:00Z");
+    for (const holds of [listed, "tail2", "gone"])
+      assert.equal(
+        usgs
+          .choose(
+            [...tails, head],
+            new Map([[`usgs/${site}`, holds]]),
+            new Map([[`usgs/${site}`, "TAILWATER"]]),
+          )
+          .get(`USGS-${site}`)!.id,
+        "head",
+      );
+    const station = (time_series_id: string) =>
+      ({
+        id: `usgs/${site}`,
+        source_id: site,
+        datum: "GAGE",
+        datums: {},
+        time_series_id,
+      }) as never;
+    assert.equal(usgs.seriesChanged(station(listed), station("head")), null);
+    assert.match(usgs.seriesChanged(station("head"), station("head2"))!, /series head is now/);
   });
 
   it("reads the clock once, so a clock that advances between two series' ranks doesn't split a tie", (t) => {

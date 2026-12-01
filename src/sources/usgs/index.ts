@@ -365,6 +365,8 @@ interface Collection<T> {
 export type UsgsStation = ListedStation & {
   time_series_id: string;
   parameter_code: string;
+  /** The series' sublocation, such as HEADWATER, which the station stays on; "" for the gage itself. */
+  sublocation?: string;
   /** When the series began, so backfill doesn't ask for years before it. */
   series_begin: string | null;
   /** When a series that isn't live ended, as its metadata gives it, which for a discontinued series can keep advancing; null while it's live, so the list doesn't change with every refresh. */
@@ -426,6 +428,7 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
   const chosen = choose(
     series,
     new Map(previous.map((p) => [p.id, (p as Partial<UsgsStation>).time_series_id])),
+    new Map(previous.map((p) => [p.id, (p as Partial<UsgsStation>).sublocation])),
   );
 
   const locations = new Map<string, Collection<ApiLocation>["features"][number]>();
@@ -520,7 +523,40 @@ export function checkAltitudes(
 const LOCATION_BATCH = 200;
 
 /**
- * Each site's series of its most preferred parameter: instantaneous values,
+ * Sublocations that are another water level than the one a site's station
+ * records, such as a dam's tailwater where the station is its headwater, by
+ * site number. No series on one is chosen, whatever its ID. `listed` is a
+ * series of one that a stored list may hold, and moving off it opens no datum
+ * epoch, since no zero moved. Each note says what the station reads.
+ */
+export const OTHER_WATER: Record<
+  string,
+  { sublocations: string[]; listed?: string; note: string }
+> = {
+  "02430161": {
+    sublocations: ["TAILWATER", "LOCK"],
+    listed: "447ee9d08183445a9b62cf5b242ac7bc",
+    note: "Tennessee-Tombigbee below Montgomery Lock and Dam: the station is the headwater's, about 100.6 m from 2023 to 30 November 2026. The tailwater reads 9 m lower.",
+  },
+  "02431011": {
+    sublocations: ["TAILWATER", "LOCK CHAMBER"],
+    note: "Tennessee-Tombigbee below Fulton Lock and Dam: the station is the headwater's. The tailwater reads about 8 m lower, and the lock chamber reads the upper or lower pool as it fills and empties.",
+  },
+  "07263883": {
+    sublocations: ["TAILWATER"],
+    listed: "54c778a685654e7a9d7d7f5e6d43a1d4",
+    note: "The station's readings are the headwater's. The tailwater series stopped on 2 October 2026.",
+  },
+};
+
+/** A series' sublocation, such as HEADWATER, or "" for the gage itself. */
+const sublocation = (s: Pick<ApiSeries, "sublocation_identifier">) =>
+  (s.sublocation_identifier ?? "").trim().toUpperCase();
+
+/**
+ * Each site's series. A station that holds one stays on its sublocation, since
+ * another is another water level, however long the held one has been quiet.
+ * Among those, the series of its most preferred parameter: instantaneous values,
  * the primary series before others, the gage itself before a headwater or
  * tailwater sublocation, one reporting now before one that isn't, one that
  * reported in the last year before one that ended earlier (the latest first),
@@ -533,10 +569,28 @@ const LOCATION_BATCH = 200;
 export function choose(
   series: ApiSeries[],
   stored: Map<string, string | undefined> = new Map(),
+  storedSublocations: Map<string, string | undefined> = new Map(),
 ): Map<string, ApiSeries> {
   const now = Date.now();
   const order = PARAMETERS.map(([code]) => code);
+  const station = (s: ApiSeries) => `usgs/${s.monitoring_location_id.replace(/^USGS-/, "")}`;
+  const holds = (s: ApiSeries) => stored.get(station(s)) === s.id;
+  // The sublocation each site's station is on: its held series', or, where USGS no longer lists that series, the one
+  // the list kept.
+  const listedHeld = new Map(
+    series
+      .filter((s) => eligible(s) && holds(s))
+      .map((s) => [s.monitoring_location_id, sublocation(s)]),
+  );
+  const heldOn = (s: ApiSeries) => {
+    const kept = storedSublocations.get(station(s));
+    return (
+      listedHeld.get(s.monitoring_location_id) ??
+      (kept === undefined ? undefined : sublocation({ sublocation_identifier: kept }))
+    );
+  };
   const rank = (s: ApiSeries): (number | string)[] => [
+    (heldOn(s) ?? sublocation(s)) !== sublocation(s) ? 1 : 0,
     // A preferred parameter that stopped more than a year ago doesn't keep a
     // site off the live feed when another of its series still reports.
     recentYear(s, now) ? 0 : 1,
@@ -548,7 +602,7 @@ export function choose(
     // doesn't hand the site to an older series and flag a change that isn't one.
     recentYear(s, now) ? 0 : now - Date.parse(s.end ?? "1900-01-01"),
     s.begin ? Date.parse(s.begin) : Infinity,
-    stored.get(`usgs/${s.monitoring_location_id.replace(/^USGS-/, "")}`) === s.id ? 0 : 1,
+    holds(s) ? 0 : 1,
     s.id,
   ];
   const chosen = new Map<string, ApiSeries>();
@@ -564,7 +618,14 @@ export function choose(
 function eligible(s: ApiSeries): boolean {
   // A few instantaneous series carry no statistic code (Housatonic River at Shelton, 01208760).
   const instantaneous = s.statistic_id === "00011" || s.statistic_id === null;
-  return DATUM_OF.has(s.parameter_code) && instantaneous && s.unit_of_measure === "ft";
+  return (
+    DATUM_OF.has(s.parameter_code) &&
+    instantaneous &&
+    s.unit_of_measure === "ft" &&
+    !OTHER_WATER[s.monitoring_location_id.replace(/^USGS-/, "")]?.sublocations.includes(
+      sublocation(s),
+    )
+  );
 }
 
 /** A series that reported in the last year. */
@@ -691,6 +752,7 @@ function toStation(
     source_url: `https://waterdata.usgs.gov/monitoring-location/${location.id}/`,
     time_series_id: series.id,
     parameter_code: series.parameter_code,
+    sublocation: series.sublocation_identifier ?? "",
     series_begin: series.begin,
     series_end: live ? null : series.end,
   };
@@ -827,11 +889,17 @@ export async function recent(
  * A station kept against one series or gage zero, now listed against
  * another: a different `time_series_id` (USGS made another series primary, or
  * reissued it), or a gage datum that moved against its vertical datum. Either
- * way the stored values and new ones aren't measured from the same zero.
+ * way the stored values and new ones aren't measured from the same zero. Leaving
+ * a series `OTHER_WATER` names as `listed` isn't such a change: it was never the station's.
  */
 export function seriesChanged(committed: Station, listed: ListedStation): string | null {
   const [was, now] = [committed, listed] as unknown as Partial<UsgsStation>[];
-  if (was!.time_series_id && now!.time_series_id && was!.time_series_id !== now!.time_series_id)
+  if (
+    was!.time_series_id &&
+    now!.time_series_id &&
+    was!.time_series_id !== now!.time_series_id &&
+    was!.time_series_id !== OTHER_WATER[listed.source_id]?.listed
+  )
     return `series ${was!.time_series_id} is now ${now!.time_series_id}`;
   // A decided gage datum corrects the offset; the zero itself didn't move. A
   // real move shows as USGS listing another altitude, which sets the decision
