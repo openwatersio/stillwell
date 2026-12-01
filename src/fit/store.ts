@@ -225,7 +225,8 @@ export async function dropFits(
 /**
  * Whether a station's fit should run again: it has none, anything it depends
  * on has changed (`inputsDigest`: a year file, an epoch, an erratum's
- * decision, the source's final year, the method, the engine's `fitVersion`),
+ * decision, the source's final year or the station's own last one, the method,
+ * the engine's `fitVersion`),
  * or its candidate rows aren't the ones its row names. A release of the
  * engine that leaves `fitVersion` alone doesn't make a fit due; the row's
  * `engine` says which release fitted it. A station without constants is

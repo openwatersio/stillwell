@@ -110,6 +110,7 @@ export default defineConfig({
             "docs/sources",
             "docs/guides/stations",
             "docs/guides/datums",
+            "docs/guides/harmonics",
             "docs/guides/quality-control",
             "docs/guides/terms",
           ],
@@ -121,6 +122,7 @@ export default defineConfig({
             "docs/reference/stations",
             "docs/reference/observations",
             "docs/reference/predictions",
+            "docs/reference/harmonics",
             "docs/reference/offsets",
             "docs/reference/links",
             "docs/reference/sources",
@@ -143,6 +145,8 @@ export default defineConfig({
   ],
   vite: {
     plugins: [buildOnly],
+    // The code renderer loads this CommonJS dependency dynamically in the dev Worker.
+    environments: { ssr: { optimizeDeps: { include: ["postcss-nested"] } } },
     // DuckDB-WASM ships its own workers and wasm, which Vite's prebundling breaks.
     optimizeDeps: { exclude: ["@duckdb/duckdb-wasm"] },
   },

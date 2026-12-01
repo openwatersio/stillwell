@@ -656,6 +656,125 @@ describe("rws", () => {
   });
 });
 
+describe("rws local reference plane", () => {
+  /** Each datum's answer, by the datum the request asks for; records the datums asked for. */
+  function serveDatums(
+    series: Record<string, [string, number][]>,
+    answers: (datum: string) => boolean = () => true,
+  ): string[] {
+    const asked: string[] = [];
+    setTransport(async (_url, options) => {
+      const datum = JSON.parse(String(options?.body)).AquoPlusWaarnemingMetadata.AquoMetadata
+        .Hoedanigheid.Code;
+      asked.push(datum);
+      if (!answers(datum) || !series[datum]) return "";
+      return JSON.stringify({
+        Succesvol: true,
+        WaarnemingenLijst: [
+          {
+            Locatie: { Code: "x" },
+            AquoMetadata: {
+              Eenheid: { Code: "cm" },
+              Grootheid: { Code: "WATHTE" },
+              Hoedanigheid: { Code: datum },
+            },
+            MetingenLijst: series[datum]!.map(([Tijdstip, value]) => ({
+              Tijdstip,
+              Meetwaarde: { Waarde_Numeriek: value },
+              WaarnemingMetadata: { Statuswaarde: "Ongecontroleerd", Kwaliteitswaardecode: "00" },
+            })),
+          },
+        ],
+      });
+    });
+    return asked;
+  }
+  const read = (location: string, from: string, to: string) =>
+    rws.levels(location, new Date(from), new Date(to));
+  const levels = async (location: string, from: string, to: string) =>
+    (await read(location, from, to)).map((l) => [new Date(l.time).toISOString(), l.level]);
+
+  it("is read as NAP where RWS served the two as one series", async () => {
+    serveDatums({
+      PLAATSLR: [
+        ["2025-10-28T00:00:00.000+00:00", 50],
+        ["2025-10-28T00:10:00.000+00:00", 51],
+        // Past the last value the two series were compared at.
+        ["2025-11-27T00:00:00.000+00:00", 60],
+      ],
+      NAP: [
+        ["2025-10-28T00:10:00.000+00:00", 51],
+        ["2025-10-28T00:20:00.000+00:00", 53],
+      ],
+    });
+    assert.deepEqual(
+      await levels("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-12-01T00:00:00Z"),
+      [
+        ["2025-10-28T00:00:00.000Z", 0.5],
+        ["2025-10-28T00:10:00.000Z", 0.51],
+        ["2025-10-28T00:20:00.000Z", 0.53],
+      ],
+    );
+  });
+
+  it("fails where the two differ at a time they share", async () => {
+    serveDatums({
+      PLAATSLR: [["2025-10-28T00:10:00.000+00:00", 51]],
+      NAP: [["2025-10-28T00:10:00.000+00:00", 52]],
+    });
+    await assert.rejects(
+      read("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      /PLAATSLR 0.51 m and NAP 0.52 m at 2025-10-28T00:10/,
+    );
+  });
+
+  it("leaves out a plane value where NAP marks the value missing", async () => {
+    serveDatums({
+      PLAATSLR: [["2025-10-28T00:10:00.000+00:00", 51]],
+      NAP: [["2025-10-28T00:10:00.000+00:00", 999999999]],
+    });
+    assert.deepEqual(
+      await levels("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      [],
+    );
+  });
+
+  it("compares values that arrive in different chunks", async () => {
+    // The first 365 days end at the shared instant: the plane's value comes with the first
+    // request and NAP's with the second.
+    let plane = 0;
+    let nap = 0;
+    serveDatums(
+      {
+        PLAATSLR: [["2025-10-28T00:00:00.000+00:00", 51]],
+        NAP: [["2025-10-28T00:00:00.000+00:00", 52]],
+      },
+      (datum) => (datum === "NAP" ? ++nap === 2 : ++plane === 1),
+    );
+    await assert.rejects(
+      read("ramspolkering.ketelmeer", "2024-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      /PLAATSLR 0.51 m and NAP 0.52 m/,
+    );
+  });
+
+  it("is read at the gauges the erratum lists", () => {
+    const entry = rwsErrata.errata.find((e) => e.id === "rws-local-plane-nap")!;
+    assert.deepEqual(
+      [...rws.LOCAL_PLANE_IS_NAP].map((code) => `rws/${code}`).sort(),
+      [...entry.stations].sort(),
+    );
+  });
+
+  it("is left alone at other gauges, and once it has ended", async () => {
+    const elsewhere = serveDatums({ PLAATSLR: [["2024-06-10T00:00:00.000+00:00", 50]] });
+    assert.deepEqual(await levels("maaseik", "2024-06-10T00:00:00Z", "2024-06-11T00:00:00Z"), []);
+    assert.deepEqual(elsewhere, ["NAP"]);
+    const later = serveDatums({});
+    await read("ramspolkering.ketelmeer", "2026-06-10T00:00:00Z", "2026-06-11T00:00:00Z");
+    assert.deepEqual(later, ["NAP"]);
+  });
+});
+
 describe("rws hourly means", () => {
   it("are read at the weirs the erratum lists", () => {
     const entry = rwsErrata.errata.find((e) => e.id === "rws-hourly-means-weirs")!;

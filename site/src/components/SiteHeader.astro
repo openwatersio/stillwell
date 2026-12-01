@@ -10,8 +10,22 @@ const { hasSidebar } = Astro.locals.starlightRoute;
   <div class="identity">
     <a class="brand-mark" href="/" aria-label="Stillwell home">
       <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" fill="none" stroke="#38bdf8" stroke-width="2" />
-        <circle cx="12" cy="12" r="5" fill="none" stroke="#7dd3fc" stroke-width="2" />
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          fill="none"
+          stroke="var(--sl-color-accent)"
+          stroke-width="2"
+        />
+        <circle
+          cx="12"
+          cy="12"
+          r="5"
+          fill="none"
+          stroke="var(--sl-color-text-accent)"
+          stroke-width="2"
+        />
       </svg>
     </a>
     <div class="brand-text">

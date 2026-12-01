@@ -310,6 +310,15 @@ export interface SourceMetadata {
    */
   settles_after_months?: number;
   /**
+   * What `settles_after_months` rests on, set wherever it is: `stated` where
+   * it follows from what the source says of its data, `measured` where it
+   * comes from the store's record of the source's revisions, and `decided`
+   * where the source says nothing that sets it and the figure is chosen for
+   * it, which doesn't mean the source won't revise a year after it. `sources.json`
+   * publishes it beside the figure, and the source's README gives the reason.
+   */
+  settles_basis?: "stated" | "measured" | "decided";
+  /**
    * Whether the adapter answers an outage with an error, never with no values,
    * so a year it returns nothing for has none. A `--skip-written` backfill
    * then records such years and skips them for 30 days (`src/empty-years.ts`).

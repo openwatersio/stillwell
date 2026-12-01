@@ -166,7 +166,16 @@ describe("inputsDigest", () => {
       }),
       digest,
     );
-    assert.notEqual(inputsDigest(a, { ...base, finalYear: 2025 }), digest);
+    // 2025's file comes into the fit's reach.
+    const later = yearsOf([row(2023, "a"), row(2024, "b"), row(2025, "c")]);
+    assert.notEqual(inputsDigest(a, { ...base, years: later, finalYear: 2025 }), digest);
+  });
+
+  it("is the same when the final year moves past the station's last file", () => {
+    assert.equal(inputsDigest(a, { ...base, finalYear: 2025 }), digest);
+    assert.equal(inputsDigest(a, { ...base, finalYear: 2030 }), digest);
+    // And differs from a source with no final year at all.
+    assert.notEqual(inputsDigest(a, { ...base, finalYear: null }), digest);
   });
 
   it("changes with a candidate's Rayleigh comparison", () => {

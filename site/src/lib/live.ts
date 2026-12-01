@@ -1,7 +1,8 @@
 // The station page's reads of the store, made per request in the Worker. stations.parquet takes about 460 MB once
 // parsed, more than a Worker's 128 MB, so a page reads only the row groups holding the stations it shows.
-import { readFile, readStations } from "./read";
-import { url, USER_AGENT } from "./paths";
+import { readHarmonicFit } from "./harmonic-fit.ts";
+import { readFile, readStations } from "./read.ts";
+import { url, USER_AGENT } from "./paths.ts";
 import { retryRewrite } from "../../../src/store/rewrite.ts";
 
 type Row = Record<string, any>;
@@ -27,6 +28,7 @@ const STATION = [
   "products",
   "first",
   "last",
+  "missing_years",
   "license",
   "commercial_use",
   "attribution",
@@ -134,4 +136,15 @@ export async function json(path: string): Promise<any> {
   const value = await r.json();
   jsons.set(path, { at: Date.now(), value });
   return value;
+}
+
+/** Optional fit data must not prevent a station's observations from rendering. */
+export async function harmonicFit(s: Row) {
+  return readHarmonicFit(
+    s,
+    async (path, columns) =>
+      (await pinned(path, (requestInit) =>
+        readStations(url(path), new Set([s.id]), columns, "id", requestInit),
+      )) ?? [],
+  );
 }

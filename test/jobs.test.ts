@@ -273,7 +273,7 @@ describe("backfill over an empty station list", () => {
 
 describe("concurrency groups", () => {
   it("queue every run that waits on the store, rather than replace the one waiting", () => {
-    const files = ["ingest", "compact-daily", "monthly", "migrations"].map(
+    const files = ["ingest", "compact-daily", "monthly", "migrations", "publish"].map(
       (name) => [name, parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"))] as const,
     );
     for (const [name, workflow] of files) {

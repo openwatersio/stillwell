@@ -11,8 +11,8 @@ import { hourOf } from "./scores.ts";
 
 /**
  * The levels a harmonic fit or a tidal datum reads from a station's year
- * files: every datum epoch in the current datum, and only values the source
- * won't revise again. It reads what the store's flags allow. An erratum whose
+ * files: every datum epoch in the current datum, and only values the source's
+ * adapter counts as final. It reads what the store's flags allow. An erratum whose
  * values shouldn't be read is `flagged`, which marks them suspect for every
  * reader; one that is `kept` has evidence for serving its values, so a fit
  * reads them, and records the erratum with what else it read.
@@ -25,8 +25,8 @@ export class Unfit extends Error {}
 export class Busy extends Unfit {}
 
 /**
- * Which values a read takes. `final` is what a fit takes: values the source
- * won't revise again. `measured` is every measured value, final or not, which
+ * Which values a read takes. `final` is what a fit takes: values the source's
+ * adapter counts as final. `measured` is every measured value, final or not, which
  * a datum takes, since it needs complete months more than verified ones.
  */
 export type Values = "final" | "measured";
@@ -66,7 +66,9 @@ export const METHOD = 4;
 
 /**
  * A digest of everything a station's fit depends on: its
- * year files up to the source's final year, with their versions, its epochs
+ * year files up to the source's final year, with their versions, the final
+ * year where the station has a file that late and its own last year where it
+ * doesn't, so a record that has ended isn't fitted again each January, its epochs
  * and their conversions, where its source's checks start, every erratum that
  * names it with its handling, the source's rule for final values, the
  * candidates with their Rayleigh comparisons, the method's version, and the
@@ -87,11 +89,14 @@ export function inputsDigest(
     .map((r) => [r.epoch, r.year, r.version ?? null])
     .sort((a, b) => Number(a[0]) - Number(b[0]) || Number(a[1]) - Number(b[1]));
   const touching = new Set(errataOf(station, context.errata));
+  // A fit reads nothing after the station's last year, wherever the final year has got to.
+  const listed = files.flatMap(([, year]) => (year === null ? [] : [Number(year)]));
+  const last = listed.length ? Math.max(...listed) : Infinity;
   return createHash("sha256")
     .update(
       JSON.stringify({
         files,
-        final,
+        final: final === null ? null : Math.min(final, last),
         epochs: [...station.epochs]
           .sort((a, b) => a.id - b.id)
           .map(({ id, since, until, to_current, state }) => [id, since, until, to_current, state]),

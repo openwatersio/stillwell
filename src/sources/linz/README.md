@@ -2,15 +2,20 @@
 
 Sea levels from the tsunami gauge network of Toitū Te Whenua Land Information New Zealand (LINZ), read from its open download API at `https://sealevel-data.linz.govt.nz/`. The gauges are around New Zealand, the Chatham Islands and Raoul Island, and two are in Antarctica: Cape Roberts and Scott Base.
 
+## Data included
+
 - **Stations:** each gauge is `linz/<CODE>`, with LINZ's four-letter code, and takes its name and position from its README on the API. Sumner closed on 1 April 2022, and New Brighton Pier replaced it. Scott Base's gauge was removed on 5 March 2026 because of iceberg activity, and its record ends there.
 - **Levels:** above the sensor's tide gauge zero, one a minute. Cape Roberts has one every five minutes, and Scott Base had one every five minutes until February 2023.
 - **Sensors:** each New Zealand gauge has two sensors, 40 and 41, each on a zero of its own. LINZ warns that they drift and advises caution for long-term analysis. At some gauges the two move apart by up to 1.5 m. The store reads sensor 40, and sensor 41 only where sensor 40 fails. The Antarctic gauges have one sensor.
+
+## Processing and revisions
+
 - **Times:** Scott Base's files label NZST, and UTC+13 for most of a year from November 2023 (erratum `linz-scott-base-clock`). Both Antarctic clocks agree with UHSLC's Scott Base in the years they share. No independent record covers Scott Base after June 2017 or Cape Roberts' 2008 and 2009. There, the clocks and zeros rest on the tide against the other Antarctic gauge.
 - **Datum:** `ZERO`, each sensor's tide gauge zero (TG0). `archive` is `previous`: each level is on the zero of its time, and a datum epoch opens where the data show a step. `datums.CD` is set where a README's calibration gives chart datum above TG0 and lists no sensor replaced since, and at Sumner, whose README gives chart datum against TG0. At six gauges the README gives chart datum only against a benchmark and points long-term users to a nearby reference gauge. Every other gauge has no `datums`.
 - **Flags:** LINZ sends no quality flag, and its READMEs say the data aren't quality-controlled. A value from a day's file is `preliminary`. A value from a year's file, LINZ's final release, which replaces the day's files, is `good`, as is one from Scott Base's last file. Here `good` means final, not checked. A value LINZ marks bad, with a trailing `/`, is left out. A year with no year's file, such as Owenga's 2009 and 2010, Sumner's 2021 and 2022 and Cape Roberts' 2007, stays `preliminary`.
 - **Freshness:** LINZ posts each day's file 6 to 12 days after the day, in batches, so no station is polled hourly. Values reach the store up to six weeks after they're measured. Cape Roberts has only year's files, which LINZ issues in the January or February after the year.
 
-## Known limits
+## Known limitations
 
 - **Sensor 41:** where it stands in for sensor 40, its level can differ from sensor 40's by up to 0.22 m, a step the rows don't mark.
 - **Unscanned years:** years LINZ serves only as daily files, such as the current year, haven't been scanned for sensor faults.

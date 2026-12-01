@@ -95,7 +95,7 @@ COPY (
 
 ## Read several years
 
-Build the list of files from the station's years list, as [Reading many files](/docs/getting-started/#read-its-levels) explains, and pass it to `read_parquet`:
+Build the list of files from the station's years list, as [Reading many files](/docs/getting-started/#read-water-levels) explains, and pass it to `read_parquet`:
 
 ```sql
 SET VARIABLE files = (
@@ -140,4 +140,4 @@ ORDER BY o.time;
 ## Things to know
 
 - Without `SET TimeZone = 'UTC'`, DuckDB shows times in your computer's time zone.
-- [Getting started](/docs/getting-started/#read-its-levels) lists what holds for every file, such as UTC times and levels in meters, and [Observations](/docs/reference/observations/) describes every column.
+- [Getting started](/docs/getting-started/#read-water-levels) lists what holds for every file, such as UTC times and levels in meters, and [Observations](/docs/reference/observations/) describes every column.

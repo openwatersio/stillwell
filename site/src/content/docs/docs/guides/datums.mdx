@@ -9,6 +9,8 @@ import QueryResult from "../../../../components/QueryResult.astro";
 
 A level is a height above a reference, its datum, and each source measures from its own. To refer a level to another datum, add the station's offset for that datum from `datums`. A station whose reference has changed has more than one datum epoch, each in files of its own, and `to_current` puts them all in the current datum.
 
+Stillwell also publishes [tidal datums reduced alongside harmonic fits](/docs/reference/harmonics/#tidal-datums). Those observed and predicted reductions are separate from the station offsets described here.
+
 ## What a level is measured from
 
 Every series file has a `datum` column, the same on every row, in the source's own name for it: `NAP` in the Netherlands, `PNP` (gauge zero) at PEGELONLINE, `STND` (station datum) at CO-OPS. The station's [`datum`](/docs/reference/stations/#column-datum) in `stations.parquet` names the datum of its current epoch. Each source's README lists its datums.
@@ -170,7 +172,7 @@ FROM r WHERE flag <= 2
 GROUP BY year ORDER BY year`}
 />
 
-For more years, list each epoch's files from `stations/years/<source>.parquet`, which has an `epoch` column. [Reading many files](/docs/getting-started/#read-its-levels) shows how. Rows from an epoch whose `to_current` is null drop out of this query. Read them from their own files in their own datum.
+For more years, list each epoch's files from `stations/years/<source>.parquet`, which has an `epoch` column. [Reading many files](/docs/getting-started/#read-water-levels) shows how. Rows from an epoch whose `to_current` is null drop out of this query. Read them from their own files in their own datum.
 
 ## Which offsets to use
 

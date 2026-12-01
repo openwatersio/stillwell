@@ -80,7 +80,7 @@ backfills() {
 # the largest tides first. The steps before it may run past then, and the job then fits none. The rest
 # stay due, and the workflow's `chains` job starts the Ingest runs that fit them (monthly.yml): in most months only
 # stations whose levels changed are due, and when a source's final year moves on or the fit's lines change,
-# all of them are, and a large source takes several of those runs. Only a source
+# most or all of them are, and a large source takes several of those runs. Only a source
 # with a station that has constants is fitted (`--only-fitted`), so a source's first fit is a run by hand from
 # the Ingest workflow, which a maintainer makes once the source's fits can be trusted. Only a full refresh runs it.
 fit() {

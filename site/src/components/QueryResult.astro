@@ -39,7 +39,6 @@ const numeric = result.types.map((t) => /INT|FLOAT|DOUBLE|DECIMAL/.test(t));
   </table>
   <p>
     <a href={queryPath(sql)}>Run and edit in your browser</a>
-    <span>Result as of the site's last build.</span>
   </p>
 </div>
 
@@ -51,6 +50,9 @@ const numeric = result.types.map((t) => /INT|FLOAT|DOUBLE|DECIMAL/.test(t));
   }
   table {
     border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  th {
     font-family: var(--sl-font-mono);
   }
   th,

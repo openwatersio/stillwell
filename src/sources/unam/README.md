@@ -2,14 +2,24 @@
 
 One-minute sea levels from each sensor at 26 of the 27 tide gauges of Mexico's Servicio Mareográfico Nacional (SMN), run by UNAM's Instituto de Geofísica, from the files behind its [station pages](https://www.mareografico.unam.mx/estaciones/). SMN serves only the last 5 days, so the store's record starts when the adapter started reading.
 
+## Data included
+
 - **Stations:** a series for each sea-level sensor at each gauge, `unam/<number>-<sensor>`, with SMN's station number and GESLA's names for the sensors: `radar` for the averaged radar (`radar promedio`), `flotador` for the float gauge, `flotador-promedio` for its average, and `cbs` and `pls`, SMN's names for its other sensors. La Paz has `unam/14-radar` and `unam/14-flotador`. SMN publishes no positions, so they come from GESLA 4.1's records of the same gauges. Río Grijalva (40) has no position there or on SMN's site, so it's left out.
 - **Levels:** one a minute, in meters above the sensor's zero, as SMN publishes them.
 - **Sensors:** each sensor measures from its own zero, centimeters to meters apart from the others at its gauge. Manzanillo's radar reads 7.7 m where its CBS reads 2.7 m. So each sensor is a series of its own.
+- **Not used:** SMN's tide prediction (the files' `Pronostico` column), its weather files (`data-<number>_<unit>.csv` for temperature, pressure, wind and the sensors' battery and noise), and its historical records (TICON's `unam_hist`, back to 1946), which SMN sends only on request.
+
+## Processing and revisions
+
 - **Times:** UTC, whatever the station's zone. SMN's chart axis says 「Hora UTC」. `clock-check` against TICON's records from UHSLC, which converts to UTC itself, finds no series off by an hour at La Paz, Mazatlán, Puerto Vallarta, Manzanillo, Acapulco's float, Salina Cruz and Veracruz, and Isla Mujeres fits its own TICON record. Four days of values resolve a lag only to 10 or 20 minutes. Puerto Morelos's tide is too small to check.
 - **Datum:** `ZERO`, each sensor's zero, the name GESLA gives it. SMN publishes no datum or benchmark heights, only that levels are measured from 「un nivel de referencia fijo」 (a fixed reference level). A zero can still move: GESLA's copies of both Mazatlán sensors sit 0.5 to 2 m off their usual level for months of 2021 (erratum `gesla-datum-jumps`), and nothing in the adapter or QC detects a lasting shift like that.
 - **Flags:** SMN flags and reviews nothing in these files, so every value is `preliminary`.
-- **Freshness:** a sensor's values run about 15 minutes behind, and every station is polled hourly. Values from a gap in ingest that isn't backfilled within 5 days are lost.
-- **Not used:** SMN's tide prediction (the files' `Pronostico` column), its weather files (`data-<number>_<unit>.csv` for temperature, pressure, wind and the sensors' battery and noise), and its historical records (TICON's `unam_hist`, back to 1946), which SMN sends only on request.
+- **When values count as final:** SMN marks no value final and states no revision window. A harmonic fit reads a year a month after it ends (`settles_after_months` 1), with whatever the store then holds of it. The figure is decided here, neither measured nor stated by SMN, and doesn't mean SMN won't revise the year: these files hold 5 days, so by then nothing can read the year again, and a correction SMN makes to it never reaches the store.
+- **Freshness:** a sensor's values run about 15 minutes behind, and every station is polled hourly.
+
+## Known limitations
+
+- **Ingestion gaps:** Values from a gap in ingest that isn't backfilled within 5 days are lost.
 
 ## Running ingest
 
