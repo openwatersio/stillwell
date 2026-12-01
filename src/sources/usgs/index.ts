@@ -10,6 +10,7 @@ import {
   type Source,
   type SourceMetadata,
   type Station,
+  type StoredStation,
 } from "../../schema.ts";
 
 /**
@@ -779,8 +780,14 @@ interface Value {
 /**
  * Observed levels in meters over [start, end) from one series, a calendar year
  * per request (the API allows 1,100 days), following each page's `next` link.
+ * `station`'s epochs say which marked moves of the zero it's split at.
  */
-export async function levels(timeSeriesId: string, start: Date, end: Date): Promise<Observation[]> {
+export async function levels(
+  timeSeriesId: string,
+  start: Date,
+  end: Date,
+  station?: Station,
+): Promise<Observation[]> {
   const out: Observation[] = [];
   for (const [from, to] of years(start, end)) {
     const params = new URLSearchParams({
@@ -791,7 +798,7 @@ export async function levels(timeSeriesId: string, start: Date, end: Date): Prom
     });
     for await (const page of pages<Value>("continuous", params, { keep: approved }))
       for (const v of page) {
-        refuseOtherDatum(v, timeSeriesId);
+        refuseOtherDatum(v, timeSeriesId, station);
         const o = toObservation(v);
         if (o) out.push(o);
       }
@@ -830,6 +837,7 @@ export async function recent(
   end: Date,
 ): Promise<Map<string, Observation[] | Error>> {
   const bySeries = new Map<string, string>();
+  const byId = new Map(list.map((s) => [s.id, s]));
   const parameters = new Set<string>();
   const out = new Map<string, Observation[] | Error>();
   for (const station of list) {
@@ -859,7 +867,7 @@ export async function recent(
         const id = bySeries.get(v.time_series_id);
         if (!id || out.has(id)) continue;
         try {
-          refuseOtherDatum(v, v.time_series_id);
+          refuseOtherDatum(v, v.time_series_id, byId.get(id));
         } catch (error) {
           out.set(id, error as Error);
           rows.delete(id);
@@ -955,16 +963,51 @@ function qualifiers(v: Pick<Value, "qualifier">): string[] {
 }
 
 /**
- * A value measured from another datum means the gage datum moved during the
- * series, so the stored values and the new ones may not share a zero. That's
- * for a person to resolve, so the fetch fails rather than mix the two.
+ * Moves of a gage's zero that USGS marks DATUMCHANGE and whose two sides have
+ * been read, by station: the first instant on the new zero, where a decision
+ * in `overrides` starts an epoch.
  */
-function refuseOtherDatum(v: Value, series: string): void {
-  const q = qualifiers(v).find((q) => OTHER_DATUM.has(q));
-  if (q && v.value !== null)
-    throw new Error(
-      `USGS series ${series} has values in another datum (${q}) at ${v.time}; resolve by hand`,
-    );
+export const MARKED_MOVES: Record<string, string> = {
+  // Marked from 07:15 on 24 November to 20:15 on the 25th: about -3.45 ft before, 6.55 ft from 20:15 on.
+  "usgs/03364000": "2026-11-24T20:15:00Z",
+};
+
+/** How far from a marked move USGS's DATUMCHANGE is taken to be about it. */
+const AROUND_MOVE_MS = 2 * DAY_MS;
+
+/**
+ * Whether `time` is near a move in `MARKED_MOVES` that the station's epochs
+ * are split at, so each side of it goes to its own epoch. A store that hasn't
+ * applied the split still can't take the values.
+ */
+function splitAtMarkedMove(station: Station, time: string): boolean {
+  const move = Date.parse(MARKED_MOVES[station.id] ?? "");
+  const { epochs } = station as Partial<StoredStation>;
+  return (
+    Math.abs(Date.parse(time) - move) <= AROUND_MOVE_MS &&
+    !!epochs?.some(
+      (e) =>
+        (e.state === "open" || e.state === "closed") &&
+        e.since !== null &&
+        Date.parse(e.since) === move,
+    )
+  );
+}
+
+/**
+ * A value measured from another datum means the gage datum moved during the
+ * series, so the stored values and the new ones may not share a zero. Unless
+ * the store is split at the move, that's resolved by hand, so the fetch fails
+ * rather than mix the two.
+ */
+function refuseOtherDatum(v: Value, series: string, station?: Station): void {
+  if (v.value === null) return;
+  const q = qualifiers(v).filter((q) => OTHER_DATUM.has(q));
+  if (!q.length) return;
+  if (station && q.every((x) => x === "DATUMCHANGE") && splitAtMarkedMove(station, v.time)) return;
+  throw new Error(
+    `USGS series ${series} has values in another datum (${q[0]}) at ${v.time}; resolve by hand`,
+  );
 }
 
 /**
@@ -1161,7 +1204,7 @@ export const source: Source = {
   observations: async (s: Station, start, end) => {
     const id = checked(s);
     const range = within(s, start, end);
-    return range ? levels(id, ...range) : [];
+    return range ? levels(id, ...range, s) : [];
   },
   recent,
 };
