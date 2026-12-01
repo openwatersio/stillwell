@@ -60,6 +60,14 @@ export default {
             throw new Error(`usgs/${id} holds ${low.length} levels under ${floor} m in November`);
           await levels(id, "2026-11-27", "2026-11-28");
         }
+        // Nor any tailwater read since the refresh that moved 02430161 to it, in either epoch's file. A failure here
+        // means readings older than the poller's last 12 hours reached the files, which this migration can't remove.
+        const since = await levels("02430161", "2026-12-01", "2027-01-01");
+        const second = await readObservations(
+          seriesPath(store, "levels", "usgs", "02430161", 2026, 2),
+        ).catch(() => []);
+        const low = [...since, ...second].filter((o) => o.level < 97).length;
+        if (low) throw new Error(`usgs/02430161 holds ${low} levels under 97 m since December`);
         // The radar reads about 0.65 m on 8 November, and the failing bubbler read about 0.9 m.
         const oak = (await levels("09504420", "2026-11-08", "2026-11-09"))
           .map((o) => o.level)

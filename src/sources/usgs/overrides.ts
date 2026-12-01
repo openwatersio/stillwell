@@ -25,7 +25,7 @@ export const overrides: Overrides = {
     },
     "usgs/09504420 2026-12-01T00:54:56Z": {
       reject: true,
-      note: "USGS replaced the bubbler series, 180e5c9a, with the primary series, 903a22c7, which reads a radar sensor from 4 November 2026. Radar and bubbler agree to 0.00 ft where they first overlap on 3 November, then differ by -0.9 to +1.8 ft, varying, until the bubbler ends on 19 November: a failing sensor replaced, not a moved zero. A refetch of 2026 takes the primary series' readings.",
+      note: "USGS replaced the bubbler series, 180e5c9a, with the primary series, 903a22c7, which reads a radar sensor from 4 November 2026. The radar's own series, 59d6f80b, which begins at 20:30 on 3 November, agrees with the bubbler's to 0.00 ft where they first overlap, then differ by -0.9 to +1.8 ft, varying, until the bubbler ends on 19 November: a failing sensor replaced, not a moved zero. A refetch of 2026 takes the primary series' readings.",
     },
     "usgs/03364000 2026-12-01T00:54:56Z": {
       since: "2026-11-24T20:15:00Z",
