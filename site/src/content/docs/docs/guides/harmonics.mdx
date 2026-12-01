@@ -22,7 +22,7 @@ Not every station has a fit. A missing row means no result is published for it; 
 
 ## Observations and fitting window
 
-A fit reads values stamped exactly on a UTC hour and treats them as instantaneous. It uses values allowed by the store's flags and finalization policy: source-finalized values, preliminary values from before the source began checking that station, or measured values old enough to meet a source's declared settling window. Only `good` and eligible `preliminary` values enter the fit; `interpolated`, `suspect` and `bad` values are excluded. A `good` flag alone does not establish that a source has finalized a value. Source-specific policies and limitations live in each source's documentation.
+For each UTC hour a fit reads the value nearest it within half an hour, at its own time, and treats it as the level at that time. It uses values allowed by the store's flags and finalization policy: source-finalized values, preliminary values from before the source began checking that station, or measured values old enough to meet a source's declared settling window. Only `good` and eligible `preliminary` values enter the fit; `interpolated`, `suspect` and `bad` values are excluded. A `good` flag alone does not establish that a source has finalized a value. Source-specific policies and limitations live in each source's documentation.
 
 Levels from different [datum epochs](/docs/guides/datums/#datum-epochs) are converted to the station's current datum using `to_current`. Epochs without a known conversion are excluded. The fit records the epochs, year-file versions and relevant errata it read.
 

@@ -6,6 +6,7 @@
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { LINES } from "../src/fit/names.ts";
+import { METHOD } from "../src/fit/series.ts";
 
 interface Constant {
   name: string;
@@ -43,6 +44,8 @@ interface Result {
   years: number;
   engine: string;
   method: number;
+  requested: string[];
+  unfit: string[];
   held_out: number;
   step: number;
   phase: number;
@@ -67,7 +70,6 @@ const COLUMNS = [
 ];
 /** Ways that fit one value an hour, and those that filter before it. */
 const HOURLY = ["hour", "nearest", "pugh", "pugh+c", "butter+c", "godin+c", "mean60+c"];
-const FILTERS = ["pugh", "pugh+c", "butter+c", "godin+c", "mean60+c"];
 /** The rule's margins (docs/fit-sampling-test.md). */
 const RULE = {
   mean_mm: 0.5,
@@ -325,6 +327,13 @@ function section(
 
   // NOAA's constants.
   const coops = results.filter((r) => r.noaa);
+  const distance = (r: Result, column: string) => {
+    const s = scoreOf(r, column);
+    if (!s) return null;
+    const ours = new Map(s.score.constants.map((c) => [c.name, c]));
+    const theirs = r.noaa!.filter((c) => (SPEED.get(c.name) ?? 0) > 2);
+    return Math.sqrt(mean(theirs.map((c) => vector(ours.get(c.name), c) ** 2))) * 1000;
+  };
   if (coops.length) {
     p(
       "### NOAA's constants",
@@ -334,13 +343,6 @@ function section(
       "| Way | Mean, mm | Less `hour`'s, mm | Gauges further from NOAA by 1 mm or more | Nearer by 1 mm or more |",
       "|---|---|---|---|---|",
     );
-    const distance = (r: Result, column: string) => {
-      const s = scoreOf(r, column);
-      if (!s) return null;
-      const ours = new Map(s.score.constants.map((c) => [c.name, c]));
-      const theirs = r.noaa!.filter((c) => (SPEED.get(c.name) ?? 0) > 2);
-      return Math.sqrt(mean(theirs.map((c) => vector(ours.get(c.name), c) ** 2))) * 1000;
-    };
     for (const column of columns) {
       const d = coops.flatMap((r) => {
         const [a, b] = [distance(r, column), distance(r, base)];
@@ -357,65 +359,93 @@ function section(
 
   // The rule.
   p(`### The rule over ${years} years`);
-  const eligible = columns.filter((c) => c !== "hour");
+  const tick = (list: string[]) => list.map((x) => `\`${x}\``).join(", ");
+  const standing = new Set(columns.filter((c) => c !== "hour"));
   const verdicts: string[] = [
     "1. `hour` reads nothing from a record stamped off the hour, so it isn't chosen. Every other way reads such a record.",
   ];
-  const filterNeeds = new Map<string, string>();
-  for (const f of FILTERS.filter((c) => columns.includes(c))) {
+  // Rule 3: a way that drops lines or reads under the share of `nearest`'s hours has to be better than `nearest`.
+  const lines3: string[] = [];
+  for (const column of columns.filter((c) => c !== "hour" && c !== "nearest")) {
     const rows = results.flatMap((r) =>
-      scoreOf(r, f) && r.ways.nearest ? [{ e: scoreOf(r, f)!, near: r.ways.nearest }] : [],
+      scoreOf(r, column) && r.ways.nearest
+        ? [{ e: scoreOf(r, column)!, near: r.ways.nearest }]
+        : [],
     );
+    if (!rows.length) continue;
     const least = Math.min(...rows.map(({ e, near }) => e.entry.hours / near.hours));
     const drops = Math.max(...rows.map(({ e }) => e.score.dropped.length));
-    if (least < RULE.hours || drops)
-      filterNeeds.set(
-        f,
-        `${least < RULE.hours ? `reads ${(100 * least).toFixed(1)}% of \`nearest\`'s hours at one gauge` : ""}${least < RULE.hours && drops ? " and " : ""}${drops ? `drops up to ${drops} lines` : ""}`,
-      );
-  }
-  const standing = new Set(eligible);
-  const lines3: string[] = [];
-  for (const [f, why] of filterNeeds) {
-    const won = better(results, f, "nearest");
+    if (least >= RULE.hours && !drops) continue;
+    const why = [
+      least < RULE.hours
+        ? `reads ${(100 * least).toFixed(1)}% of \`nearest\`'s hours at one gauge`
+        : "",
+      drops ? `drops up to ${drops} lines` : "",
+    ]
+      .filter(Boolean)
+      .join(" and ");
+    const won = better(results, column, "nearest");
     lines3.push(
-      `\`${f}\` ${why}, and is ${won ? `better than \`nearest\`: ${won}` : "not better than `nearest` by rule 2"}.`,
+      `\`${column}\` ${why}, and is ${won ? `better than \`nearest\`: ${won}` : "not better than `nearest` by rule 2"}.`,
     );
-    if (!won) standing.delete(f);
+    if (!won) standing.delete(column);
   }
-  const hourly = HOURLY.filter((c) => standing.has(c));
-  const beaten = (list: string[]) =>
+  const unbeaten = (list: string[]) =>
     list.filter((x) => !list.some((y) => y !== x && better(results, y, x)));
-  const bestHourly = beaten(hourly);
+  const hourly = HOURLY.filter((c) => standing.has(c));
+  const wins = hourly.flatMap((x) => {
+    const over = hourly.filter((y) => y !== x && better(results, x, y));
+    return over.length ? [`\`${x}\` is better than ${tick(over)}`] : [];
+  });
   verdicts.push(
-    `2. Among the hourly ways, ${
-      hourly
-        .map((x) => {
-          const over = hourly.filter((y) => y !== x && better(results, x, y));
-          return over.length
-            ? `\`${x}\` is better than ${over.map((y) => `\`${y}\``).join(", ")}`
-            : null;
-        })
-        .filter(Boolean)
-        .join("; ") || "none is better than another"
-    }.`,
+    `2. Among the hourly ways left by rule 3, ${wins.join("; ") || "none is better than another"}. The rule gives turn times one margin, 1 minute of RMS at a tenth of the gauges; the mean and the "higher at none" margins are taken here as half a minute.`,
+    `3. ${lines3.join(" ") || "No way drops a line or reads under 98% of `nearest`'s hours."}`,
   );
-  verdicts.push(
-    `3. ${lines3.join(" ") || "No filter drops a line or reads under 98% of `nearest`'s hours."}`,
-  );
+  // Rule 4: a way of more than one value an hour has to be better than the best hourly ways.
+  const bestHourly = unbeaten(hourly);
   const lines4: string[] = [];
-  for (const f of ["pick30", "mean30+c", "native"].filter((c) => columns.includes(c))) {
-    const wins = bestHourly.map((h) => better(results, f, h));
-    const won = wins.every(Boolean);
+  for (const column of columns.filter((c) => standing.has(c) && !HOURLY.includes(c))) {
+    const over = bestHourly.map((h) => better(results, column, h));
+    const won = over.every(Boolean);
     lines4.push(
-      `\`${f}\` is ${won ? `better than ${bestHourly.map((h) => `\`${h}\``).join(" and ")}: ${wins[0]}` : `not better than ${bestHourly.map((h) => `\`${h}\``).join(" or ")}`}.`,
+      `\`${column}\` is ${won ? `better than ${tick(bestHourly)}: ${over[0]}` : `not better than ${bestHourly.length > 1 ? "each of " : ""}${tick(bestHourly)}`}.`,
     );
-    if (!won) standing.delete(f);
+    if (!won) standing.delete(column);
   }
-  verdicts.push(`4. ${lines4.join(" ")}`);
-  const left = beaten([...standing]);
+  verdicts.push(`4. ${lines4.join(" ") || "No way of more than one value an hour is left."}`);
+  // Rule 6: a way further from NOAA's constants at a quarter of the CO-OPS gauges isn't chosen.
+  const lines6: string[] = [];
+  for (const column of [...standing]) {
+    const diff = coops.flatMap((r) => {
+      const [a, b] = [distance(r, column), distance(r, base)];
+      return a !== null && b !== null ? [a - b] : [];
+    });
+    const further = diff.filter((x) => x >= RULE.noaa_mm).length;
+    if (diff.length && further >= RULE.noaa_share * diff.length) {
+      lines6.push(
+        `\`${column}\` is further from NOAA's constants by 1 mm or more at ${further} of ${diff.length} gauges, so it isn't chosen.`,
+      );
+      standing.delete(column);
+    }
+  }
+  const compared = coops.filter((r) => distance(r, base) !== null).length;
+  const left = unbeaten([...standing]);
+  // Rule 5: of those left, the one that changes the fewest stored fits, then the cheapest.
+  const cost = (column: string) =>
+    median(results.flatMap((r) => (scoreOf(r, column) ? [scoreOf(r, column)!.entry.seconds] : [])));
+  const chosen = left.includes("nearest")
+    ? "nearest"
+    : [...left].sort((a, b) => cost(a) - cost(b))[0];
   verdicts.push(
-    `5. Standing, with none better than another: ${left.map((x) => `\`${x}\``).join(", ")}. \`nearest\` changes the fewest stored fits, since it reads the value on the hour wherever a record has one.`,
+    `5. Left, with none better than another: ${tick(left)}. ${chosen === "nearest" ? "`nearest` changes the fewest stored fits, since it reads the value on the hour wherever a record has one, so it is the way chosen." : chosen ? `\`nearest\` isn't among them, and \`${chosen}\` costs the least.` : "No way is left."}`,
+    `6. ${lines6.join(" ") || `No way left is further from NOAA's constants than \`hour\` by 1 mm or more at a quarter of the ${compared} CO-OPS gauges compared.`}${
+      coops.length < results.filter((r) => r.id.startsWith("coops/")).length
+        ? ` NOAA publishes no constants for ${results
+            .filter((r) => r.id.startsWith("coops/") && !r.noaa)
+            .map((r) => `\`${r.id}\``)
+            .join(", ")}.`
+        : ""
+    }`,
   );
   p(...verdicts);
   return out;
@@ -435,6 +465,16 @@ export function report(cache: string, gauges: Record<string, string>): void {
   }[];
   const names = new Map(metas.map((m) => [m.id, m.name]));
   const engines = new Set(all.map((r) => `${r.engine}, method ${r.method}`));
+  const stale = all.filter((r) => r.method !== METHOD);
+  if (stale.length)
+    throw new Error(`${stale.length} results are of another method than ${METHOD}; fit them again`);
+  for (const years of new Set(all.map((r) => r.years))) {
+    const asked = new Set(all.filter((r) => r.years === years).map((r) => r.requested.join(",")));
+    if (asked.size !== 1)
+      throw new Error(
+        `the ${years}-year results are of different ways: ${[...asked].join(" and ")}`,
+      );
+  }
   if (engines.size !== 1)
     throw new Error(`the cache holds results of ${[...engines].join(" and ")}`);
   const skipped: string[] = existsSync(`${cache}/skipped.json`)
@@ -473,13 +513,17 @@ export function report(cache: string, gauges: Record<string, string>): void {
     lines.push(
       "## Where a stamp sits",
       "",
-      "A fit reads a value as the level at its stamp. [`scripts/stamp-lag.ts`](../../scripts/stamp-lag.ts) measures, month by month, the lag at which one record best matches another of the same water. A positive lag means the first record's stamps run late.",
-      "",
-      "The Environment Agency's 15-minute means are BODC's values of the same gauges, stamp for stamp, so they are stamped as BODC's are: at Lowestoft, Aberdeen and Liverpool the two are 0.0 mm apart at no lag in 2026, and at Holyhead 5 mm. The Petten transects, stamped 5 minutes past each 10, fit the gauge beside them in 2010 at a lag of 0 to −1.2 minutes in the median month, so their stamps are the times of their levels; one month of each pair reads 6 to 7 minutes early.",
+      "A fit reads a value as the level at its stamp. [`scripts/stamp-lag.ts`](../../scripts/stamp-lag.ts) measures, month by month, the lag at which one record best matches another of the same water. A positive lag means the first record's stamps run late. Each source's README says what its rows show.",
       "",
       lags,
       "",
     );
+  lines.push(
+    "## What values on the hour leave out",
+    "",
+    "[Where values sit against the hour](stamp-count.md) counts, for every year file in the store, the hours with a value, those with one on the hour, and the stations with none on the hour in any year.",
+    "",
+  );
   writeFileSync("docs/results/fit-sampling.md", `${lines.join("\n")}\n`);
   console.log("wrote docs/results/fit-sampling.md");
 }

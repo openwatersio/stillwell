@@ -189,6 +189,9 @@ if (args.extract) {
       if (metas.some((m) => m.id === id) && existsSync(seriesPath(id, "t"))) continue;
       const station = list.find((s) => s.id === id);
       if (!station) throw new Error(`${STORE} lists no ${id}`);
+      // The ways read every value and choose among them, which matches the fit's reader only without one.
+      if (station.epochs.some((e) => e.state === "rejected"))
+        throw new Error(`${id} has a rejected datum epoch`);
       const read = async (y: number) => {
         try {
           // Every final value: a spacing of 1 ms thins none.
@@ -269,9 +272,15 @@ const metas = JSON.parse(await readFile(metaPath, "utf8")) as Meta[];
 
 if (args.list) {
   const years = Number(args.years);
+  // A gauge is done where its result is of this method and of the ways asked for.
+  const asked = (args.ways?.split(",") ?? [...WAYS]).join(",");
+  const done = (id: string) => {
+    if (!existsSync(resultPath(id, years))) return false;
+    const r = JSON.parse(readFileSync(resultPath(id, years), "utf8")) as Result;
+    return r.method === METHOD && r.requested?.join(",") === asked;
+  };
   for (const m of metas)
-    if (m.id in GAUGES && m.held_out - m.first >= years && !existsSync(resultPath(m.id, years)))
-      console.log(m.id);
+    if (m.id in GAUGES && m.held_out - m.first >= years && !done(m.id)) console.log(m.id);
   process.exit(0);
 }
 
@@ -427,11 +436,18 @@ function butterResponse(step: number): (speed: number) => number {
   };
 }
 
-/** For each mark `every` ms apart, the value nearest it within half that, at its own time. */
-function nearest(samples: readonly Sample[], every: number): Sample[] {
+/**
+ * For each mark `every` ms apart, the value nearest it within half that, at
+ * its own time, the earlier of two equally near. A mark belongs to the window
+ * that holds it, so one at or after `end` takes no value, as `readSeries`
+ * reads an hour. `readSeries` differs only where a station has a rejected
+ * epoch, and the extract refuses such a gauge.
+ */
+function nearest(samples: readonly Sample[], every: number, end = Infinity): Sample[] {
   const out = new Map<number, Sample>();
   for (const s of samples) {
-    const mark = Math.round(s.time / every);
+    const mark = Math.floor(s.time / every + 0.5);
+    if (mark * every >= end) continue;
     const held = out.get(mark);
     if (!held || Math.abs(s.time - mark * every) < Math.abs(held.time - mark * every))
       out.set(mark, s);
@@ -478,13 +494,15 @@ interface Reduced {
 }
 
 function reduce(way: Way, samples: readonly Sample[], step: number, phase: number): Reduced {
+  // The window ends where its last value's year does.
+  const end = Date.UTC(new Date(samples.at(-1)!.time).getUTCFullYear() + 1, 0, 1);
   switch (way) {
     case "hour":
       return { samples: samples.filter((s) => s.time % HOUR === 0) };
     case "nearest":
-      return { samples: nearest(samples, HOUR) };
+      return { samples: nearest(samples, HOUR, end) };
     case "pick30":
-      return { samples: nearest(samples, HOUR / 2) };
+      return { samples: nearest(samples, HOUR / 2, end) };
     case "mean30":
       return {
         samples: blockMeans(samples, HOUR / 2, step),
@@ -546,6 +564,9 @@ interface Result {
   years: number;
   engine: string;
   method: number;
+  /** The ways asked for, in the order of `WAYS`, and those of them the window was too short to fit. */
+  requested: string[];
+  unfit: string[];
   held_out: number;
   step: number;
   phase: number;
@@ -701,6 +722,8 @@ if (args.gauge) {
     years,
     engine: engineVersion(),
     method: METHOD,
+    requested: [],
+    unfit: [],
     held_out: meta.held_out,
     step,
     phase,
@@ -710,6 +733,9 @@ if (args.gauge) {
     ways: {},
   };
   const chosen = (args.ways?.split(",") as Way[] | undefined) ?? [...WAYS];
+  const unknown = chosen.filter((w) => !WAYS.includes(w));
+  if (unknown.length) throw new Error(`no way is called ${unknown.join(", ")}`);
+  result.requested = WAYS.filter((w) => chosen.includes(w));
   for (const way of WAYS.filter((w) => chosen.includes(w))) {
     const started = Date.now();
     const { samples, response } = reduce(way, window, step, phase);
@@ -719,6 +745,7 @@ if (args.gauge) {
     } catch (error) {
       if (!(error instanceof Unfit)) throw error;
       console.error(`${meta.id} ${way}: ${error.message}`);
+      result.unfit.push(way);
       continue;
     }
     const seconds = (Date.now() - started) / 1000;
@@ -785,7 +812,9 @@ if (args.gauge) {
         await harmonicConstants(meta.id.split("/")[1]!),
       ).constants.map((c) => ({ ...c, interval: null }));
     } catch (error) {
-      console.error(`${meta.id}: no constants from NOAA (${String(error).slice(0, 80)})`);
+      // Only an answer with no constants: a request that failed would leave a tidal gauge out of the comparison.
+      if (!/didn't come back in meters/.test(String(error))) throw error;
+      console.error(`${meta.id}: NOAA publishes no constants`);
     }
 
   await mkdir(`${args.cache}/results`, { recursive: true });

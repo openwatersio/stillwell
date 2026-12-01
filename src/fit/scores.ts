@@ -257,18 +257,20 @@ export interface Turn {
 }
 
 /**
- * The furthest apart two samples may be and stay neighbors in one run: an
- * hour and a half, since a fit's value for an hour can sit up to half an hour
- * from it. Two hours apart, an hour is missing between them.
+ * The least step, in hours, a turn's parabola is drawn across. Two values for
+ * neighboring hours can sit minutes apart, one late for its hour and the next
+ * early, and a parabola through so short a step turns a centimeter between
+ * them into a peak; the turn is then the sample itself.
  */
-const MAX_STEP_MS = 1.5 * HOUR_MS;
+const MIN_STEP_HOURS = 0.5;
 
 /**
  * High and low waters in a fit's levels, one for each hour, picked the same
  * way for an observed and a predicted series, as Parker insists (2007,
- * §3.9.1, pp. 129–130). Each run of neighboring samples is picked on its own:
- * a turn is the vertex of the parabola through a sample higher (or lower)
- * than both its neighbors, at the samples' own times, then neighboring turns
+ * §3.9.1, pp. 129–130). Each run of samples for consecutive hours (`hourOf`)
+ * is picked on its own, so no turn is drawn across a missing hour: a turn is
+ * the vertex of the parabola through a sample higher (or lower) than both its
+ * neighbors, at the samples' own times, then neighboring turns
  * of one kind keep the more extreme, and a rise or fall smaller than
  * `minRange` meters is a wiggle, removed smallest first.
  */
@@ -280,8 +282,7 @@ export function pickTurns(samples: readonly Sample[], minRange: number): Turn[] 
     run = [];
   };
   for (const s of samples) {
-    const step = run.length ? s.time - run.at(-1)!.time : 0;
-    if (run.length && !(step > 0 && step <= MAX_STEP_MS)) flush();
+    if (run.length && hourOf(s.time) !== hourOf(run.at(-1)!.time) + 1) flush();
     run.push(s);
   }
   flush();
@@ -300,11 +301,12 @@ function pickRun(run: Sample[], minRange: number): Turn[] {
     const [rise, fall] = [(y1 - y0) / before, (y2 - y1) / after];
     const a = (fall - rise) / (before + after);
     const b = (rise * after + fall * before) / (before + after);
-    // A flat top (a = 0) has its turn at the sample.
-    const offset = a ? -b / (2 * a) : 0;
+    // A flat top (a = 0) has its turn at the sample, as does one with a neighbor too close to draw through.
+    const drawn = a !== 0 && before >= MIN_STEP_HOURS && after >= MIN_STEP_HOURS;
+    const offset = drawn ? -b / (2 * a) : 0;
     turns.push({
       time: run[i]!.time + offset * HOUR_MS,
-      level: a ? y1 - (b * b) / (4 * a) : y1,
+      level: drawn ? y1 - (b * b) / (4 * a) : y1,
       high,
     });
   }

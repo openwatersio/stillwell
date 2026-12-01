@@ -1,4 +1,6 @@
 node_modules/
+# DuckDB's spill directory
+.tmp/
 .cache/
 /data
 !site/src/pages/data/

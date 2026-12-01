@@ -395,7 +395,7 @@ export async function readHourly(path: string): Promise<Map<number, number> | nu
  * A series file's observations at times from `from` to before `to` (epoch ms),
  * filtered in the query, so a remote read fetches only the row groups that
  * hold them rather than the whole year. With `onTheHour`, only values stamped
- * on a UTC hour, which is what a harmonic fit samples.
+ * on a UTC hour.
  */
 export async function readObservationsBetween(
   path: string,

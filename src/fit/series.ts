@@ -313,10 +313,10 @@ export async function readSeries(
         const held = byHour.get(hour);
         if (held) {
           // A rejected epoch's value yields to any other epoch's. Between two of one standing the
-          // nearer is read: the earlier of two equally near in one epoch, and the later epoch's of
-          // two at one time.
+          // nearer is read: the earlier of two equally near, and the later epoch's of two at one
+          // time.
           if (held.rejected !== rejected ? rejected : distance > held.distance) return;
-          if (held.rejected === rejected && distance === held.distance && held.epoch === epoch.id)
+          if (held.rejected === rejected && distance === held.distance && held.time !== time)
             return;
         }
         byHour.set(hour, { time, level: moved, distance, epoch: epoch.id, rejected });

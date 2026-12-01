@@ -10,16 +10,12 @@
  *   node scripts/stamp-count.ts --out dir [--sources a,b] [--concurrency 6]   scan into dir/<source>.csv
  *   node scripts/stamp-count.ts --report dir                                  write docs/results/stamp-count.md
  *
- * A scan is resumable: a file already in a source's CSV isn't read again.
+ * A scan is resumable: a file already in a source's CSV isn't read again,
+ * unless its read failed. The counts are of each file as it stood when read: a
+ * year file rewritten since keeps its row. The report refuses CSVs that lack a
+ * year file the years files list, or hold one that couldn't be read.
  */
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
 import { USER_AGENT } from "../src/http.ts";
@@ -110,13 +106,15 @@ async function scan(instance: DuckDBInstance, source: string, out: string, concu
   const setup = await instance.connect();
   const files = await yearFiles(setup, source);
   const path = `${out}/${source}.csv`;
-  if (!existsSync(path)) appendFileSync(path, `${STAMP_COLUMNS.join(",")}\n`);
-  const done = new Set(
-    readFileSync(path, "utf8")
-      .split("\n")
-      .slice(1)
-      .map((line) => line.split(",").slice(0, 3).join(",")),
-  );
+  // Rows of files that couldn't be read leave the CSV, so this run reads them again.
+  const kept = existsSync(path)
+    ? readFileSync(path, "utf8")
+        .split("\n")
+        .slice(1)
+        .filter((line) => line && line.split(",")[3] !== "error")
+    : [];
+  writeFileSync(path, `${[STAMP_COLUMNS.join(","), ...kept].join("\n")}\n`);
+  const done = new Set(kept.map((line) => line.split(",").slice(0, 3).join(",")));
   const key = (f: YearFile) => `${f.id},${f.epoch},${f.year}`;
   const todo = files.filter((f) => !done.has(key(f)));
   console.log(`${source}: ${files.length} year files, ${todo.length} to read`);
@@ -180,7 +178,9 @@ if (args.out) {
     try {
       await scan(instance, source, args.out, Number(args.concurrency));
     } catch (error) {
+      // A source that couldn't be scanned fails the run, and the report refuses its missing rows.
       console.error(`${source}: ${String(error)}`);
+      process.exitCode = 1;
     }
   }
 }
@@ -216,15 +216,26 @@ if (args.report) {
     far: 0,
   };
   const worst: string[] = [];
-  for (const file of readdirSync(dir)
-    .filter((f) => f.endsWith(".csv"))
-    .sort()) {
-    const source = file.slice(0, -4);
-    const rows = readFileSync(`${dir}/${file}`, "utf8")
+  // Every source the store lists, each with every year file its years file lists.
+  const instance = await DuckDBInstance.create(":memory:", { custom_user_agent: USER_AGENT });
+  const db = await instance.connect();
+  await db.run("INSTALL httpfs; LOAD httpfs;");
+  const listed = (await (
+    await fetch(`${STORE}/sources.json`, { headers: { "user-agent": USER_AGENT } })
+  ).json()) as { id: string }[];
+  for (const source of listed.map((s) => s.id).sort()) {
+    const expected = await yearFiles(db, source);
+    if (!expected.length) continue;
+    if (!existsSync(`${dir}/${source}.csv`)) throw new Error(`${source} hasn't been scanned`);
+    const rows = readFileSync(`${dir}/${source}.csv`, "utf8")
       .trim()
       .split("\n")
       .slice(1)
       .map((line) => line.split(","));
+    const scanned = new Set(rows.map((r) => r.slice(0, 3).join(",")));
+    const lacking = expected.filter((f) => !scanned.has(`${f.id},${f.epoch},${f.year}`));
+    if (lacking.length)
+      throw new Error(`${source}: ${lacking.length} year files haven't been scanned; scan again`);
     const failed = rows.filter((r) => r[3] === "error");
     if (failed.length)
       throw new Error(`${source}: ${failed.length} year files couldn't be read; scan again`);

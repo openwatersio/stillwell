@@ -220,12 +220,27 @@ describe("pickTurns", () => {
     assert.ok(scores.heightRms < 0.005);
   });
 
-  it("ends a run where an hour is missing, and not where a value is half an hour off", () => {
-    const tide = series(24 * 10, [TIDE[0]!]);
-    const late = tide.map((s, h) => (h === 50 ? { ...s, time: s.time + 29 * 60_000 } : s));
-    assert.equal(pickTurns(late, 0.1).length, pickTurns(tide, 0.1).length);
-    const without = tide.filter((_, h) => h !== 50);
-    assert.ok(pickTurns(without, 0.1).length <= pickTurns(tide, 0.1).length);
+  const at = (clock: string, level: number) => ({
+    time: Date.parse(`2021-01-01T${clock}:00Z`),
+    level,
+  });
+
+  it("draws no turn across a missing hour, however close its neighbors' values", () => {
+    // Values for hours 0, 2 and 3: the middle one is 62 minutes after the first.
+    assert.deepEqual(pickTurns([at("00:29", 0), at("01:31", 2), at("03:00", 0)], 0.1), []);
+  });
+
+  it("keeps values for consecutive hours in one run, however far apart they sit", () => {
+    // Values for hours 0, 1 and 2: the last is 118 minutes after the middle one.
+    const turns = pickTurns([at("00:00", 0), at("00:31", 2), at("02:29", 0)], 0.1);
+    assert.equal(turns.length, 1);
+    assert.ok(turns[0]!.high);
+  });
+
+  it("takes the sample as the turn where a neighbor is too close to draw a parabola through", () => {
+    // A centimeter's rise over two minutes, then a fall: the parabola through them would peak well above both.
+    const turns = pickTurns([at("00:29", 1), at("00:31", 1.01), at("01:31", 0.5)], 0.1);
+    assert.deepEqual(turns, [{ time: at("00:31", 0).time, level: 1.01, high: true }]);
   });
 
   it("finds the engine's high and low waters to the minute", () => {

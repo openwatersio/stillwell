@@ -88,12 +88,14 @@ function lagOf(a: readonly Sample[], b: readonly Sample[]): { lag: number; rms: 
   return { lag: best[0] + (curve > 0 ? (y0 - y2) / (2 * curve) : 0), rms: best[1] };
 }
 
-console.log("| First | Second | Months | Lag, min | Least and most | RMS at the lag, mm |");
-console.log("|---|---|---|---|---|---|");
+console.log(
+  "| First | Second | Months | Lag, min | Least and most | RMS at the lag, mm | Each month's lag, min |",
+);
+console.log("|---|---|---|---|---|---|---|");
 for (const pair of pairs) {
   const [first, second] = pair.split("=") as [string, string];
   const [a, b] = [await load(first), await load(second)];
-  const months: { lag: number; rms: number }[] = [];
+  const months: { month: number; lag: number; rms: number }[] = [];
   for (let m = 0; m < 12; m++) {
     const [from, to] = [Date.UTC(year, m, 1), Date.UTC(year, m + 1, 1)];
     const within = (s: Sample) => s.time >= from && s.time < to;
@@ -101,16 +103,16 @@ for (const pair of pairs) {
       a.filter(within),
       b.filter((s) => s.time >= from - 3_600_000 && s.time < to + 3_600_000),
     );
-    if (found) months.push(found);
+    if (found) months.push({ month: m + 1, ...found });
   }
   if (!months.length) {
-    console.log(`| \`${first}\` | \`${second}\` | 0 | | | |`);
+    console.log(`| \`${first}\` | \`${second}\` | 0 | | | | |`);
     continue;
   }
   const lags = months.map((x) => x.lag).sort((x, y) => x - y);
   const median = lags[lags.length >> 1]!;
   const rms = months.map((x) => x.rms).sort((x, y) => x - y)[months.length >> 1]!;
   console.log(
-    `| \`${first}\` | \`${second}\` | ${months.length} | ${median.toFixed(1)} | ${lags[0]!.toFixed(1)} to ${lags.at(-1)!.toFixed(1)} | ${(rms * 1000).toFixed(1)} |`,
+    `| \`${first}\` | \`${second}\` | ${months.length} | ${median.toFixed(1)} | ${lags[0]!.toFixed(1)} to ${lags.at(-1)!.toFixed(1)} | ${(rms * 1000).toFixed(1)} | ${months.map((x) => `${x.month}: ${x.lag.toFixed(1)}`).join(", ")} |`,
   );
 }

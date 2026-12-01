@@ -172,7 +172,10 @@ if (values.gauge) {
   const bytes = readFileSync(`${values.cache}/series/${seriesFile(rule.id)}.f32`);
   const series = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
   // How far from its hour each value is stamped, in ms, as the rule test's cache keeps it.
-  const stamps = readFileSync(`${values.cache}/series/${seriesFile(rule.id)}.i32`);
+  const stampsPath = `${values.cache}/series/${seriesFile(rule.id)}.i32`;
+  if (!existsSync(stampsPath))
+    throw new Error(`${stampsPath} is missing; run the rule test's --extract again`);
+  const stamps = readFileSync(stampsPath);
   const offsets = new Int32Array(stamps.buffer, stamps.byteOffset, stamps.byteLength / 4);
   const samplesOf = (from: number, to: number): Sample[] => {
     const out: Sample[] = [];

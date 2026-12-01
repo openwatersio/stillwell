@@ -316,6 +316,18 @@ describe("readSeries", () => {
     assert.deepEqual(got, [{ time: at("2024-01-01T00:54"), level: 8 }]);
   });
 
+  it("reads the earlier of two values equally near an hour in two epochs", async () => {
+    const f = fixture();
+    const epochs = [
+      epoch(1, null, "2024-01-01T01:00:00Z", 0),
+      epoch(2, "2024-01-01T01:00:00Z", null, 0),
+    ];
+    await f.put([obs("2024-01-01T00:54", 8)], 2024, 1);
+    await f.put([obs("2024-01-01T01:06", 9)], 2024, 2);
+    const got = await readSeries(station(epochs), y2024, "final", f.context());
+    assert.deepEqual(got, [{ time: at("2024-01-01T00:54"), level: 8 }]);
+  });
+
   it("reads a record stamped off the hour where it is stamped, whatever else the file holds", async () => {
     const f = fixture();
     // Five past each hour, with one stray value on an hour.
