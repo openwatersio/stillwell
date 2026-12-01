@@ -26,6 +26,7 @@ Observed water levels, observed high and low waters, and RWS's astronomical tide
 - **Ranking per request:** series are ranked within each request, a year at most, so a week's request can rank them differently from a year's.
 - **Delfzijl:** its values from before 2005 aren't converted. RWS has corrected its archive for subsidence, so it differs from PSMSL's series by 5 to 40 mm before 2006 and isn't the old NAP either, and an offset for it would have to vary with time.
 - **Revision hour:** the revision starts at UTC midnight on 1 January 2005, which lines the epochs up with the year files. The hour isn't known.
+- **Petten and Borndiep clocks:** a Petten series is flagged where its stamps run 10 minutes or more from the other series and gauges, and smaller lags are kept (errata `rws-petten-*`). The 10 minutes is a choice, the step `clock-check` and `pair-check` try lags in. Where only IJmuiden and Den Helder can be compared, whose half-month windows spread about 4 minutes, a span is flagged only where it goes well past that, and Borndiep's record is flagged whole (erratum `rws-borndiep-three-series`). Every reference is another Rijkswaterstaat gauge: we know of no record of these waters from another originator, so a clock that all of them shared wouldn't show.
 
 ## Running ingest
 

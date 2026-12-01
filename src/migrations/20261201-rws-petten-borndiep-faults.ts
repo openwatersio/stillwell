@@ -13,6 +13,16 @@ const IDS = [
   "rws-petten-zuid-2013-clock",
   "rws-petten-foreshore",
   "rws-borndiep-three-series",
+  "rws-petten-meetraai6-1998-levels",
+  "rws-petten-meetraai18-1999-value",
+  "rws-petten-meetraai3-1998-clock",
+  "rws-petten-transects-small-lags",
+  "rws-petten-meetraai18-2002-october-lag",
+  "rws-petten-zuid-2013-march-lag",
+  "rws-petten-zuid-small-lags",
+  "rws-petten-series-disagree",
+  // Its check allows for the day before, which the 2013 clock entry flags.
+  "rws-petten-meetraai3-2013-april-zero",
 ];
 
 const meetraai = (...n: string[]) => n.map((x) => `petten.meetraai${x}`).join(",");
