@@ -964,13 +964,13 @@ function qualifiers(v: Pick<Value, "qualifier">): string[] {
 
 /**
  * Moves of a gage's zero that USGS marks DATUMCHANGE and whose two sides have
- * been read, by station: the first instant on the new zero, where a decision
- * in `overrides` starts an epoch.
+ * been read, as keys of the decisions in `overrides` whose `since` is the first
+ * instant on the new zero.
  */
-export const MARKED_MOVES: Record<string, string> = {
-  // Marked from 07:15 on 24 November to 20:15 on the 25th: about -3.45 ft before, 6.55 ft from 20:15 on.
-  "usgs/03364000": "2026-11-24T20:15:00Z",
-};
+export const MARKED_MOVES = [
+  // Marked from 07:15 on 24 November 2026 to 20:15 on the 25th: about -3.45 ft before, 6.55 ft from 20:15 on.
+  "usgs/03364000 2026-12-01T00:54:56Z",
+];
 
 /** How far from a marked move USGS's DATUMCHANGE is taken to be about it. */
 const AROUND_MOVE_MS = 2 * DAY_MS;
@@ -981,7 +981,8 @@ const AROUND_MOVE_MS = 2 * DAY_MS;
  * applied the split still can't take the values.
  */
 function splitAtMarkedMove(station: Station, time: string): boolean {
-  const move = Date.parse(MARKED_MOVES[station.id] ?? "");
+  const key = MARKED_MOVES.find((k) => k.startsWith(`${station.id} `));
+  const move = Date.parse(overrides.epochs?.[key ?? ""]?.since ?? "");
   const { epochs } = station as Partial<StoredStation>;
   return (
     Math.abs(Date.parse(time) - move) <= AROUND_MOVE_MS &&

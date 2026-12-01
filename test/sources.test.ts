@@ -4683,15 +4683,9 @@ describe("usgs", () => {
       parameter_code: "00065",
     } as never;
     assert.equal((await usgs.source.observations!(stored, ...span)).length, 3);
-    // Each marked move is where a decision starts an epoch.
+    // Each marked move names a decision that starts an epoch.
     const { overrides } = await import("../src/sources/usgs/overrides.ts");
-    for (const [id, at] of Object.entries(usgs.MARKED_MOVES))
-      assert.ok(
-        Object.entries(overrides.epochs!).some(
-          ([key, d]) => key.startsWith(`${id} `) && d.since === at,
-        ),
-        id,
-      );
+    for (const key of usgs.MARKED_MOVES) assert.ok(overrides.epochs![key]?.since, key);
     // No split in the store, a rejected one, another instant, another station or none.
     for (const other of [
       station("usgs/03364000", null),
@@ -4710,6 +4704,45 @@ describe("usgs", () => {
       serve([[/continuous/, collection([value])]]);
       await assert.rejects(read(split), /another datum/);
     }
+  });
+
+  it("sweeps DATUMCHANGE values at a station split at a marked move, and fails one that isn't", async () => {
+    serve([
+      [
+        /continuous/,
+        collection([
+          {
+            type: "Feature",
+            properties: {
+              time_series_id: "x",
+              time: "2026-11-24T21:00:00+00:00",
+              value: "6.55",
+              approval_status: "Provisional",
+              qualifier: ["DATUMCHANGE"],
+            },
+            geometry: null,
+          },
+        ]),
+      ],
+    ]);
+    const station = (since: string | null) =>
+      ({
+        id: "usgs/03364000",
+        datum: "GAGE",
+        time_series_id: "x",
+        parameter_code: "00065",
+        epochs: [{ id: 1, since, until: null, state: "open" }],
+      }) as never;
+    const sweep = async (since: string | null) =>
+      (
+        await usgs.recent(
+          [station(since)],
+          new Date("2026-11-24T20:30:00Z"),
+          new Date("2026-11-24T22:00:00Z"),
+        )
+      ).get("usgs/03364000")!;
+    assert.equal(((await sweep("2026-11-24T20:15:00Z")) as unknown[]).length, 1);
+    assert.match(String(await sweep(null)), /another datum/);
   });
 
   it("refuses a series with values measured from another datum", async () => {
