@@ -24,6 +24,7 @@ import { LINES } from "../src/fit/names.ts";
 import {
   compareTurns,
   gaugeMinRange,
+  hourOf,
   NODE_CORRECTIONS,
   pickTurns,
   rmsOf,
@@ -622,7 +623,7 @@ if (args.gauge) {
     const fast = tidalResiduals([], raw);
     const sums = new Map<number, { sum: number; n: number }>();
     for (const r of raw) {
-      const h = Math.floor(r.time / HOUR);
+      const h = hourOf(r.time);
       const e = sums.get(h) ?? { sum: 0, n: 0 };
       e.sum += r.level;
       e.n++;
@@ -636,8 +637,8 @@ if (args.gauge) {
     const blocks = new Map<number, [number, number]>();
     let [sum, n] = [0, 0];
     for (const r of raw) {
-      // Along the line between the centers of the two hours around the value.
-      const x = r.time / HOUR - 0.5;
+      // Along the line between the two hours around the value, each the center of its values.
+      const x = r.time / HOUR;
       const h = Math.floor(x);
       const [a, b] = [slow(h), slow(h + 1)];
       if (a === undefined || b === undefined) continue;

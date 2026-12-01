@@ -217,19 +217,6 @@ Full-rate RMS of `hour` on the held-out year, in mm, and each way's less it. "Fa
 | `coops/9462620` Unalaska | calibration | 6 | 2025 | 14.4 | 34.1 | −0.04 | +0.02 | −0.04 | −0.04 |
 | `coops/9751639` Charlotte Amalie | calibration | 6 | 2025 | 10.0 | 16.3 | +0.01 | −0.02 | −0.01 | −0.01 |
 
-### The fold
-`native` keeps a line above twelve cycles a day at 0 of the 0 gauges it was fitted at.
-
-How far each way's constants are from `native`'s, as the RMS over gauges of the vector difference summed in quadrature over the lines either keeps in each species, in mm:
-
-| Way | Species 1 | Species 2 | Species 4 | Species 6 | Species 8 | Species 10 | Species 12 | All |
-|---|---|---|---|---|---|---|---|---|
-| `hour` |  |  |  |  |  |  |  |  |
-| `nearest` |  |  |  |  |  |  |  |  |
-| `godin+c` |  |  |  |  |  |  |  |  |
-| `mean60+c` |  |  |  |  |  |  |  |  |
-| `pick30` |  |  |  |  |  |  |  |  |
-
 ### NOAA's constants
 At the 20 CO-OPS gauges, the RMS over NOAA's constituents faster than Mf of the vector difference between a way's constant and NOAA's, a line the way doesn't keep counting as zero. NOAA analyzed other years, so the differences hold the tide's change and the method's as well; what matters here is how they move between ways.
 
@@ -258,4 +245,22 @@ Chosen for the set and without the record the test needs:
 - `bodc/iom`: under two thirds of the hours of the 5 years before 2025
 - `bodc/hol`: no year with 90% of its hours final
 - `dmi/25149`: no year with 90% of its hours final
+
+## Where a stamp sits
+
+A fit reads a value as the level at its stamp. [`scripts/stamp-lag.ts`](../../scripts/stamp-lag.ts) measures, month by month, the lag at which one record best matches another of the same water. A positive lag means the first record's stamps run late.
+
+The Environment Agency's 15-minute means are BODC's values of the same gauges, stamp for stamp, so they are stamped as BODC's are: at Lowestoft, Aberdeen and Liverpool the two are 0.0 mm apart at no lag in 2026, and at Holyhead 5 mm. The Petten transects, stamped 5 minutes past each 10, fit the gauge beside them in 2010 at a lag of 0 to −1.2 minutes in the median month, so their stamps are the times of their levels; one month of each pair reads 6 to 7 minutes early.
+
+| First | Second | Months | Lag, min | Least and most | RMS at the lag, mm |
+|---|---|---|---|---|---|
+| `ea/E70039` | `bodc/low` | 2 | 0.0 | -0.0 to 0.0 | 0.0 |
+| `ea/E70739` | `bodc/abe` | 4 | 0.0 | -0.0 to 0.0 | 0.0 |
+| `ea/E70139-anglian` | `bodc/liv` | 1 | -0.0 | -0.0 to -0.0 | 0.0 |
+| `ea/E70539` | `bodc/hol` | 5 | 0.0 | -0.1 to 0.3 | 5.2 |
+| `rws/petten.meetraai3` | `rws/petten.zuid` | 9 | -0.0 | -6.4 to 0.4 | 20.4 |
+| `rws/petten.meetraai6` | `rws/petten.zuid` | 9 | -1.1 | -7.3 to -0.9 | 37.5 |
+| `rws/petten.meetraai7` | `rws/petten.zuid` | 9 | -1.0 | -6.3 to 2.2 | 192.4 |
+| `rws/petten.meetraai17` | `rws/petten.zuid` | 9 | -0.8 | -7.4 to -0.6 | 15.5 |
+| `rws/petten.meetraai18` | `rws/petten.zuid` | 9 | -1.2 | -7.4 to -0.9 | 20.2 |
 

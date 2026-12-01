@@ -279,47 +279,49 @@ function section(
   // The fold.
   const fastLines = (r: Result, column: string) =>
     (scoreOf(r, column)?.score.constants ?? []).filter((c) => (SPEED.get(c.name) ?? 0) > 180);
-  const withFast = results.filter((r) => fastLines(r, "native").length);
-  p(
-    "### The fold",
-    `\`native\` keeps a line above twelve cycles a day at ${withFast.length} of the ${results.filter((r) => scoreOf(r, "native")).length} gauges it was fitted at${withFast.length ? ":" : "."}`,
-    ...withFast.map(
-      (r) =>
-        `- \`${r.id}\` ${names.get(r.id) ?? ""}: ${fastLines(r, "native")
-          .map((c) => `${c.name} ${mm(c.amplitude, 1)} mm`)
-          .join(", ")}`,
-    ),
-  );
-  p(
-    "How far each way's constants are from `native`'s, as the RMS over gauges of the vector difference summed in quadrature over the lines either keeps in each species, in mm:",
-  );
-  const species = [1, 2, 4, 6, 8, 10, 12];
-  out.push(
-    `| Way | ${species.map((s) => `Species ${s}`).join(" | ")} | All |`,
-    `|---|${species.map(() => "---").join("|")}|---|`,
-  );
-  for (const column of columns.filter((c) => c !== "native")) {
-    const cells = [...species, 0].map((s) => {
-      const perGauge = results.flatMap((r) => {
-        const [a, b] = [scoreOf(r, column), scoreOf(r, "native")];
-        if (!a || !b) return [];
-        const [x, y] = [a.score.constants, b.score.constants].map(
-          (list) => new Map(list.map((c) => [c.name, c])),
-        );
-        let sum = 0;
-        for (const name of new Set([...x!.keys(), ...y!.keys()])) {
-          const speed = SPEED.get(name) ?? 0;
-          // Long-period lines are outside every score here.
-          if (speed < 12 || (s && Math.round(speed / 14.5) !== s)) continue;
-          sum += vector(x!.get(name), y!.get(name)) ** 2;
-        }
-        return [sum];
+  if (results.some((r) => scoreOf(r, "native"))) {
+    const withFast = results.filter((r) => fastLines(r, "native").length);
+    p(
+      "### The fold",
+      `\`native\` keeps a line above twelve cycles a day at ${withFast.length} of the ${results.filter((r) => scoreOf(r, "native")).length} gauges it was fitted at${withFast.length ? ":" : "."}`,
+      ...withFast.map(
+        (r) =>
+          `- \`${r.id}\` ${names.get(r.id) ?? ""}: ${fastLines(r, "native")
+            .map((c) => `${c.name} ${mm(c.amplitude, 1)} mm`)
+            .join(", ")}`,
+      ),
+    );
+    p(
+      "How far each way's constants are from `native`'s, as the RMS over gauges of the vector difference summed in quadrature over the lines either keeps in each species, in mm:",
+    );
+    const species = [1, 2, 4, 6, 8, 10, 12];
+    out.push(
+      `| Way | ${species.map((s) => `Species ${s}`).join(" | ")} | All |`,
+      `|---|${species.map(() => "---").join("|")}|---|`,
+    );
+    for (const column of columns.filter((c) => c !== "native")) {
+      const cells = [...species, 0].map((s) => {
+        const perGauge = results.flatMap((r) => {
+          const [a, b] = [scoreOf(r, column), scoreOf(r, "native")];
+          if (!a || !b) return [];
+          const [x, y] = [a.score.constants, b.score.constants].map(
+            (list) => new Map(list.map((c) => [c.name, c])),
+          );
+          let sum = 0;
+          for (const name of new Set([...x!.keys(), ...y!.keys()])) {
+            const speed = SPEED.get(name) ?? 0;
+            // Long-period lines are outside every score here.
+            if (speed < 12 || (s && Math.round(speed / 14.5) !== s)) continue;
+            sum += vector(x!.get(name), y!.get(name)) ** 2;
+          }
+          return [sum];
+        });
+        return perGauge.length ? mm(Math.sqrt(mean(perGauge)), 2) : "";
       });
-      return perGauge.length ? mm(Math.sqrt(mean(perGauge)), 2) : "";
-    });
-    out.push(`| \`${column}\` | ${cells.join(" | ")} |`);
+      out.push(`| \`${column}\` | ${cells.join(" | ")} |`);
+    }
+    out.push("");
   }
-  out.push("");
 
   // NOAA's constants.
   const coops = results.filter((r) => r.noaa);
@@ -472,6 +474,8 @@ export function report(cache: string, gauges: Record<string, string>): void {
       "## Where a stamp sits",
       "",
       "A fit reads a value as the level at its stamp. [`scripts/stamp-lag.ts`](../../scripts/stamp-lag.ts) measures, month by month, the lag at which one record best matches another of the same water. A positive lag means the first record's stamps run late.",
+      "",
+      "The Environment Agency's 15-minute means are BODC's values of the same gauges, stamp for stamp, so they are stamped as BODC's are: at Lowestoft, Aberdeen and Liverpool the two are 0.0 mm apart at no lag in 2026, and at Holyhead 5 mm. The Petten transects, stamped 5 minutes past each 10, fit the gauge beside them in 2010 at a lag of 0 to −1.2 minutes in the median month, so their stamps are the times of their levels; one month of each pair reads 6 to 7 minutes early.",
       "",
       lags,
       "",
