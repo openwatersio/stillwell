@@ -3205,6 +3205,31 @@ export default {
         await noOffsets(store, ...e.stations!);
       },
     },
+    {
+      id: "usgs-wild-rice-high-readings",
+      stations: ["usgs/05051530"],
+      since: "2026-11-12",
+      until: "2026-11-13",
+      handling: "corrected",
+      error:
+        "Red River of the North near Wild Rice, North Dakota, published ten gage heights of 1,310.72 ft (399.5075 m), every 15 minutes from 16:00 to 18:15 UTC on 12 November 2026, as Provisional. The readings either side are 24.07 ft at 15:45 and 24.16 ft at 18:30. USGS has since withdrawn the ten and serves nothing at those times.",
+      response:
+        "A refetch of 2026 leaves what USGS serves, so the station has no readings from 16:00 to 18:15 that day.",
+      evidence:
+        "The ten were stored as `bad` with the source flag `preliminary`. USGS's series for the station (gage height, `continuous`, series 33796c97), read on 30 November 2026, serves every other stored time of 2026 and none of the ten.",
+      check: async (store, e) => {
+        const id = e.stations![0]!;
+        const times = (await store.levels(id, e.since!, e.until!)).map((o) => o.time);
+        const [from, to] = [Date.parse("2026-11-12T16:00:00Z"), Date.parse("2026-11-12T18:30:00Z")];
+        const inside = times.filter((t) => t >= from && t < to).length;
+        if (inside)
+          throw new Error(`${id} holds ${inside} levels from 16:00 to 18:15 on ${e.since}`);
+        // The readings either side, so a day the store lost doesn't pass.
+        for (const t of [from - 15 * 60_000, to])
+          if (!times.includes(t))
+            throw new Error(`${id} has no level at ${new Date(t).toISOString()}`);
+      },
+    },
   ],
   retired: ["usgs-gila-painted-rock-high-readings"],
 } satisfies ErrataFile;
