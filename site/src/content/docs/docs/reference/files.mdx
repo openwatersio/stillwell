@@ -59,7 +59,7 @@ Every file is under `https://stillwell.openwaters.io/`, readable over HTTPS with
 
 ## Harmonic fits
 
-`fits/<source>.parquet` has a row for each station the store has tried to fit harmonic constants for. A fit reads up to 19 years of final values stamped on a UTC hour, in the station's current datum, and is scored on the year after them, which it didn't read. The row gives the window, the scores and what the fit read, or the reason the station has no constants. [Harmonic fits](https://github.com/openwatersio/stillwell/blob/main/docs/fits.md) in the repository gives the method and the reason for each choice.
+`fits/<source>.parquet` has a row for each station the store has tried to fit harmonic constants for. A fit reads up to 19 years of final values, the one nearest each UTC hour within half an hour, in the station's current datum, and is scored on the year after them, which it didn't read. The row gives the window, the scores and what the fit read, or the reason the station has no constants. [Harmonic fits](https://github.com/openwatersio/stillwell/blob/main/docs/fits.md) in the repository gives the method and the reason for each choice.
 
 A fit is a measurement, published whatever its size. No row says whether a gauge has enough tide to predict. `mean_range_m`, `variance_explained`, each constituent's `snr` and its scatter between years are there for a reader to set a threshold with.
 

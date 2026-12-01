@@ -112,6 +112,30 @@ npm run evaluate:fit-rule -- --cache <dir> --report
 
 Runs [the test of the fit's candidate rule](../fit-rule-test.md): the store's own `fitSamples` on 121 gauges' records of 19, 5, 2 and 1 years, by the rule and from the first three lists at a ratio of 2, each scored on the five years after, into [its results](../results/fit-rule-test.md) and their JSON. Run it again before a change to the lines a fit starts from, the naming rules or the cut is merged, and commit both files. The first command reads each gauge's hourly final levels from a local copy of the store into the cache directory, checking the copy as the calibration does. The second fits one gauge a process, four at a time, and keeps each gauge's result in the cache: a gauge took 5 to 25 minutes on one core with engine 1.0.0-beta.16, and its rule's fits take about a seventh of that with the engine the repository pins ([the engine check](../results/fit-equivalence.md)). The third writes the report from what the cache holds, and says whether every criterion passed. NOAA's constants for its gauges come from the CO-OPS metadata API.
 
+### The values a fit reads
+
+```bash
+STILLWELL_STORE=https://stillwell.openwaters.io npm run evaluate:fit-sampling -- --cache <dir> --extract
+npm run --silent evaluate:fit-sampling -- --cache <dir> --list | xargs -P 2 -n 1 npm run --silent evaluate:fit-sampling -- --cache <dir> --gauge
+npm run --silent evaluate:fit-sampling -- --cache <dir> --list --years 19 | xargs -P 2 -n 1 npm run --silent evaluate:fit-sampling -- --cache <dir> --years 19 --ways hour,nearest,godin,mean60,pick30 --gauge
+npm run evaluate:fit-sampling -- --cache <dir> --report
+```
+
+Runs [the test of which values a fit reads](../fit-sampling-test.md) into [its results](../results/fit-sampling.md): each way of reading a record finer than hourly, fitted by `fitSamples` to the years before a held-out year and scored on that year at the record's own interval. Run it again before a change to which values `readSeries` takes for a fit, and commit the page. The first command reads every final value of each gauge's years from the store into the cache directory. The second fits one gauge a process over 5 years, every way, and the third the calibration's gauges over 19 years: a gauge of 6-minute values takes about 5 minutes over 5 years and peaks near 1.7 GB, and one of 1-minute values about 25 minutes and 2.6 GB. A gauge with a result in the cache isn't fitted again. The fourth writes the page, with the rule's verdict worked out from its numbers, and adds what `stamp-lag` printed where the cache holds it as `stamp-lag.md`.
+
+```bash
+npm run stamp-count -- --out <dir>
+npm run stamp-count -- --report <dir>
+```
+
+Counts, for every year file of levels the years files list, the hours that hold a good or preliminary value and how many of those have one on the hour or within 1, 5, 10 or 15 minutes of it, into [its results](../results/stamp-count.md). It reads two columns of each file from the public store, about 12 files a second, and a scan that stops goes on from the files its CSVs already hold.
+
+```bash
+npm run stamp-lag -- 2010 rws/petten.meetraai3=rws/petten.zuid
+```
+
+Measures how far the first record's stamps run from the second's of the same water, month by month, at lags of up to 30 minutes in steps of one, and prints the median month's lag. [Pair check](#pair-check) tests a clock that is wrong by 10 minutes or more; this one shows whether a stamp off the hour, or the stamp of a mean, is the time the level was at. A source's README records what it settles.
+
 ### Engine builds
 
 ```bash

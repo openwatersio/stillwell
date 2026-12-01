@@ -66,7 +66,7 @@ export interface Verdict {
 
 /** A fit of given samples: the kept constants with their intervals, and every candidate's verdict. */
 export interface WindowFit {
-  /** Hourly values fitted. */
+  /** Values fitted: one for each hour that has one within half an hour. */
   hours: number;
   z0: number;
   rms: number;
@@ -130,7 +130,7 @@ export interface FitChoices {
 }
 
 /**
- * Fit `samples`, a station's levels on the hour sorted by time: every line of
+ * Fit `samples`, a station's levels sorted by time, one for each hour as `readSeries` reads them: every line of
  * the catalog the record separates, under the naming rules (`named`), the
  * Rayleigh and SNR selection in a plain fit, robust weights for the
  * constituents kept, and Sa and Ssa judged by their yearly spread. A record

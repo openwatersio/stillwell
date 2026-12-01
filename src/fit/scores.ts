@@ -39,6 +39,14 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 /**
+ * The UTC hour a time belongs to, counted from the epoch: the nearest, and
+ * the later of two equally near. A fit reads the value nearest each hour at
+ * its own time (`readSeries`), so its value for an hour can sit up to half an
+ * hour either side of it.
+ */
+export const hourOf = (time: number): number => Math.floor(time / HOUR_MS + 0.5);
+
+/**
  * A running mean of `width` hours over hours i − lead to i − lead + width − 1,
  * NaN wherever a value is missing. An even width can't be centered, so the
  * Godin filter's two 24-hour passes lead by 11 and 12 hours, which cancel.
@@ -96,11 +104,12 @@ function bridged(xs: number[], maxGap: number): number[] {
 }
 
 /**
- * Observed minus predicted levels, averaged into whole UTC hours, with the
+ * Observed minus predicted levels, each in the UTC hour nearest it (`hourOf`)
+ * and averaged there, with the
  * slow part taken out by a Godin filter (24, 24 and 25-hour running means;
  * Godin 1972, The Analysis of Tides): what is left is the diurnal and faster
- * band, where constituent errors show, plus seiches and noise. Keyed by UTC
- * hour (ms / 3600000); an hour counts only when it has data and so do the 71
+ * band, where constituent errors show, plus seiches and noise. Keyed by that
+ * hour; an hour counts only when it has data and so do the 71
  * hours around it, once gaps of up to `MAX_GAP_HOURS` are bridged (`bridged`),
  * no more than that many missing in any `GAP_SPAN_HOURS` of the 71.
  * The filter also takes out the long-period constituents, so the
@@ -118,11 +127,11 @@ export function tidalResiduals(
   const out = new Map<number, number>();
   if (!samples.length) return out;
   const predictor = createTidePredictor(constituents, predictOptions(nodeCorrections));
-  const first = Math.floor(samples.reduce((m, s) => Math.min(m, s.time), Infinity) / HOUR_MS);
+  const first = hourOf(samples.reduce((m, s) => Math.min(m, s.time), Infinity));
   const sums: number[] = [];
   const counts: number[] = [];
   for (const { time, level } of samples) {
-    const h = Math.floor(time / HOUR_MS) - first;
+    const h = hourOf(time) - first;
     sums[h] =
       (sums[h] ?? 0) + level - predictor.getWaterLevelAtTime({ time: new Date(time) }).level;
     counts[h] = (counts[h] ?? 0) + 1;
@@ -248,12 +257,20 @@ export interface Turn {
 }
 
 /**
- * High and low waters in hourly levels, picked the same way for an observed
- * and a predicted series, as Parker insists (2007, §3.9.1, pp. 129–130). Each
- * run of consecutive hours is picked on its own: a turn is the vertex of the
- * parabola through an hour higher (or lower) than both its neighbors, then
- * neighboring turns of one kind keep the more extreme, and a rise or fall
- * smaller than `minRange` meters is a wiggle, removed smallest first.
+ * The furthest apart two samples may be and stay neighbors in one run: an
+ * hour and a half, since a fit's value for an hour can sit up to half an hour
+ * from it. Two hours apart, an hour is missing between them.
+ */
+const MAX_STEP_MS = 1.5 * HOUR_MS;
+
+/**
+ * High and low waters in a fit's levels, one for each hour, picked the same
+ * way for an observed and a predicted series, as Parker insists (2007,
+ * §3.9.1, pp. 129–130). Each run of neighboring samples is picked on its own:
+ * a turn is the vertex of the parabola through a sample higher (or lower)
+ * than both its neighbors, at the samples' own times, then neighboring turns
+ * of one kind keep the more extreme, and a rise or fall smaller than
+ * `minRange` meters is a wiggle, removed smallest first.
  */
 export function pickTurns(samples: readonly Sample[], minRange: number): Turn[] {
   const turns: Turn[] = [];
@@ -263,7 +280,8 @@ export function pickTurns(samples: readonly Sample[], minRange: number): Turn[] 
     run = [];
   };
   for (const s of samples) {
-    if (run.length && s.time !== run.at(-1)!.time + HOUR_MS) flush();
+    const step = run.length ? s.time - run.at(-1)!.time : 0;
+    if (run.length && !(step > 0 && step <= MAX_STEP_MS)) flush();
     run.push(s);
   }
   flush();
@@ -276,9 +294,13 @@ function pickRun(run: Sample[], minRange: number): Turn[] {
     const [y0, y1, y2] = [run[i - 1]!.level, run[i]!.level, run[i + 1]!.level];
     const high = y1 > y0 && y1 >= y2;
     if (!high && !(y1 < y0 && y1 <= y2)) continue;
-    const a = (y0 - 2 * y1 + y2) / 2;
-    const b = (y2 - y0) / 2;
-    // A flat top (a = 0) has its turn on the hour.
+    // The parabola through the three, in hours from the middle one, by divided differences.
+    const before = (run[i]!.time - run[i - 1]!.time) / HOUR_MS;
+    const after = (run[i + 1]!.time - run[i]!.time) / HOUR_MS;
+    const [rise, fall] = [(y1 - y0) / before, (y2 - y1) / after];
+    const a = (fall - rise) / (before + after);
+    const b = (rise * after + fall * before) / (before + after);
+    // A flat top (a = 0) has its turn at the sample.
     const offset = a ? -b / (2 * a) : 0;
     turns.push({
       time: run[i]!.time + offset * HOUR_MS,
@@ -411,7 +433,7 @@ export interface OtherConstants {
 
 /**
  * Score the fit and every other set of constants on the same observed hours
- * with the same code. `observed` holds hourly levels of the held-out year.
+ * with the same code. `observed` holds the held-out year's levels as a fit reads them, one for each hour.
  */
 export function scoreHeldOut(
   observed: readonly Sample[],

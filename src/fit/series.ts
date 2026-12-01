@@ -2,16 +2,12 @@ import { createHash } from "node:crypto";
 import { fitVersion } from "@slackwater/engine";
 import { errataOf, utcDay, type Erratum } from "../errata.ts";
 import { Flag, type Epoch, type SourceMetadata, type StoredStation } from "../schema.ts";
-import {
-  exists,
-  listFiles,
-  readObservationsBetween,
-  scanObservationsBetween,
-} from "../store/parquet.ts";
+import { exists, listFiles, scanObservationsBetween } from "../store/parquet.ts";
 import { seriesPath } from "../store/paths.ts";
 import type { YearRow } from "../store/years.ts";
 import type { Sample } from "../types.ts";
 import { LINES } from "./names.ts";
+import { hourOf } from "./scores.ts";
 
 /**
  * The levels a harmonic fit or a tidal datum reads from a station's year
@@ -66,7 +62,7 @@ export const emptyInputs = (): Inputs => ({
  * itself, and need no count. A change in `@slackwater/engine` that can move a
  * fit raises the engine's own `fitVersion`, which the digest also holds.
  */
-export const METHOD = 3;
+export const METHOD = 4;
 
 /**
  * A digest of everything a station's fit depends on: its
@@ -208,15 +204,26 @@ export interface ReadContext {
   inputs: Inputs;
 }
 
+const HOUR_MS = 3_600_000;
+
 /**
- * A station's levels on the hour from `start` to before `end` (epoch ms), in
- * meters in its current datum, sorted by time. With `spacing`, in ms, every
+ * A station's levels from `start` to before `end` (epoch ms), in meters in
+ * its current datum, sorted by time: for each UTC hour, the value nearest it
+ * among those within half an hour that the read takes, at its own time. A
+ * record stamped on the hour is read on the hour, an hour whose value on the
+ * hour is missing or flagged takes the value beside it, and a record stamped
+ * off the hour is read where it is stamped. The earlier of two values equally
+ * near an hour is the one read, and an hour is read only where the period
+ * holds it, so a period's last half hour belongs to no hour of it. With `spacing`, in ms, every
  * value instead: a year file's values are read in time order, and each one
  * kept is at least `spacing` after the one kept before it, which thins a
- * finer series and leaves a coarser one whole. Each epoch's levels are read
+ * finer series and leaves a coarser one whole. Flags decide before any value
+ * is chosen for an hour, so a value the read doesn't take never stands in the
+ * way of one it does. Each epoch's levels are read
  * inside its span and moved by its `to_current`; an epoch that can't be
- * converted is left out, and where a rejected epoch and another share a time
- * the other wins. Throws `Unfit` where the station's year files are being
+ * converted is left out, and a rejected epoch's value for an hour yields to
+ * another epoch's for the same hour, as it does with `spacing` to another's
+ * at the same time. Throws `Unfit` where the station's year files are being
  * written (`Busy`) and, for `final` values of a source that never finalizes, where the period
  * ends after its values have settled. Throws an ordinary error where a year
  * file the years file counts is missing, so no fit records a file it didn't read.
@@ -263,6 +270,11 @@ export async function readSeries(
   // In id order, so a rejected epoch yields to the one before it.
   const epochs = [...station.epochs].sort((a, b) => a.id - b.id);
   const byTime = new Map<number, number>();
+  /** The value held for each hour of an hourly read: its time, its level, how far it is from the hour, and its epoch. */
+  const byHour = new Map<
+    number,
+    { time: number; level: number; distance: number; epoch: number; rejected: boolean }
+  >();
   for (const epoch of epochs) {
     if (epoch.to_current === null) continue;
     const start = Math.max(period.start, epoch.since ? Date.parse(epoch.since) : -Infinity);
@@ -277,24 +289,34 @@ export async function readSeries(
       inputs.versions[`${epoch.id} ${year}`] = version;
       const path = seriesPath(store, "levels", station.source, station.source_id, year, epoch.id);
       let last = -Infinity;
-      const visit = (time: number, level: number, flag: Flag) => {
+      // The file's values are visited without making rows of them, since a read keeps a fraction of a finer series.
+      const count = await scanObservationsBetween(path, start, end, (time, level, flag) => {
         if (!takes(flag, time) || !Number.isFinite(level)) return;
+        // Levels are stored as 32-bit floats; round off the widening noise below 0.1 mm.
+        const moved = Math.round((level + epoch.to_current!) * 1e4) / 1e4;
         if (spacing !== undefined) {
           if (time - last < spacing) return;
           last = time;
+          if (rejected && byTime.has(time)) return;
+          byTime.set(time, moved);
+          return;
         }
-        if (rejected && byTime.has(time)) return;
-        // Levels are stored as 32-bit floats; round off the widening noise below 0.1 mm.
-        byTime.set(time, Math.round((level + epoch.to_current!) * 1e4) / 1e4);
-      };
-      // A spaced read visits the file's values without making rows of them, since it keeps a fraction of a finer series.
-      let count: number;
-      if (spacing === undefined) {
-        const rows = await readObservationsBetween(path, start, end, true);
-        for (const o of rows) visit(o.time, o.level, o.flag);
-        count = rows.length;
-      } else count = await scanObservationsBetween(path, start, end, visit);
-      // A missing file reads as no rows, as a year with none on the hour does.
+        const hour = hourOf(time);
+        // An hour belongs to the period that holds it, and its value comes from inside the period.
+        if (hour * HOUR_MS < period.start || hour * HOUR_MS >= period.end) return;
+        const distance = Math.abs(time - hour * HOUR_MS);
+        const held = byHour.get(hour);
+        if (held) {
+          // A rejected epoch's value yields to any other epoch's. Between two of one standing the
+          // nearer is read: the earlier of two equally near in one epoch, and the later epoch's of
+          // two at one time.
+          if (held.rejected !== rejected ? rejected : distance > held.distance) return;
+          if (held.rejected === rejected && distance === held.distance && held.epoch === epoch.id)
+            return;
+        }
+        byHour.set(hour, { time, level: moved, distance, epoch: epoch.id, rejected });
+      });
+      // A missing file reads as no rows, as an empty one does.
       if (!count && !(await holds(path)))
         throw new Error(`${station.id}: ${path} is in the years file and missing from the store`);
     }
@@ -314,5 +336,6 @@ export async function readSeries(
     inputs.errata[id] = { handling, since, until };
   const samples: Sample[] = [];
   for (const [time, level] of byTime) samples.push({ time, level });
+  for (const { time, level } of byHour.values()) samples.push({ time, level });
   return samples.sort((a, b) => a.time - b.time);
 }

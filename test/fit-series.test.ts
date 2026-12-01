@@ -233,7 +233,7 @@ describe("errataIn", () => {
 });
 
 describe("readSeries", () => {
-  it("reads only values on the hour, sorted", async () => {
+  it("reads the value on the hour where a record has one, sorted", async () => {
     const f = fixture();
     await f.put(
       [
@@ -251,6 +251,93 @@ describe("readSeries", () => {
       { time: at("2024-01-01T01:00"), level: 2 },
       { time: at("2024-01-01T02:00"), level: 3 },
     ]);
+  });
+
+  it("reads the value nearest an hour that has none on it, at its own time", async () => {
+    const f = fixture();
+    await f.put(
+      [
+        obs("2024-01-01T00:00", 1),
+        obs("2024-01-01T00:54", 8),
+        obs("2024-01-01T01:12", 9),
+        obs("2024-01-01T01:48", 7),
+        obs("2024-01-01T02:06", 3),
+      ],
+      2024,
+    );
+    const got = await readSeries(open, y2024, "final", f.context());
+    assert.deepEqual(got, [
+      { time: at("2024-01-01T00:00"), level: 1 },
+      { time: at("2024-01-01T00:54"), level: 8 },
+      { time: at("2024-01-01T02:06"), level: 3 },
+    ]);
+  });
+
+  it("reads the earlier of two values equally near an hour", async () => {
+    const f = fixture();
+    await f.put([obs("2024-01-01T00:54", 8), obs("2024-01-01T01:06", 9)], 2024);
+    const got = await readSeries(open, y2024, "final", f.context());
+    assert.deepEqual(got, [{ time: at("2024-01-01T00:54"), level: 8 }]);
+  });
+
+  it("reads a record stamped off the hour where it is stamped, whatever else the file holds", async () => {
+    const f = fixture();
+    // Five past each hour, with one stray value on an hour.
+    await f.put(
+      [
+        obs("2024-01-01T00:05", 1),
+        obs("2024-01-01T01:05", 2),
+        obs("2024-01-01T02:00", 9),
+        obs("2024-01-01T02:05", 3),
+        obs("2024-01-01T03:05", 4),
+      ],
+      2024,
+    );
+    const got = await readSeries(open, y2024, "final", f.context());
+    assert.deepEqual(
+      got.map((s) => [new Date(s.time).toISOString().slice(11, 16), s.level]),
+      [
+        ["00:05", 1],
+        ["01:05", 2],
+        ["02:00", 9],
+        ["03:05", 4],
+      ],
+    );
+  });
+
+  it("reads hourly values stamped on the half hour, each for the hour after it", async () => {
+    const f = fixture();
+    await f.put([obs("2024-01-01T00:30", 1), obs("2024-01-01T01:30", 2)], 2024);
+    const got = await readSeries(open, y2024, "final", f.context());
+    assert.deepEqual(levels(got), [1, 2]);
+  });
+
+  it("chooses an hour's value among the values the read takes", async () => {
+    const f = fixture();
+    await f.put(
+      [
+        obs("2024-01-01T01:00", 9, Flag.bad),
+        obs("2024-01-01T01:06", 2),
+        obs("2024-01-01T02:00", 9, Flag.suspect),
+        obs("2024-01-01T03:00", 9, Flag.preliminary),
+        obs("2024-01-01T03:06", 4),
+      ],
+      2024,
+    );
+    const got = await readSeries(open, y2024, "final", f.context());
+    assert.deepEqual(got, [
+      { time: at("2024-01-01T01:06"), level: 2 },
+      { time: at("2024-01-01T03:06"), level: 4 },
+    ]);
+  });
+
+  it("reads an hour only where the period holds it, from values inside the period", async () => {
+    const f = fixture();
+    await f.put([obs("2024-12-31T23:00", 1), obs("2024-12-31T23:50", 9)], 2024);
+    await f.put([obs("2025-01-01T00:10", 2)], 2025);
+    assert.deepEqual(levels(await readSeries(open, y2024, "final", f.context())), [1]);
+    const y2025 = period("2025-01-01T00:00", "2026-01-01T00:00");
+    assert.deepEqual(levels(await readSeries(open, y2025, "final", f.context())), [2]);
   });
 
   // One value of each flag on day 1, before the QC start, and on day 5, after it; the level
@@ -307,6 +394,19 @@ describe("readSeries", () => {
       { time: at("2020-12-31T23:00"), level: 1.5 },
       { time: at("2021-01-01T00:00"), level: 2 },
     ]);
+  });
+
+  it("lets another epoch's value for an hour win over a rejected epoch's nearer one", async () => {
+    for (const rejected of [1, 2]) {
+      const f = fixture();
+      const epochs = [1, 2].map((id) =>
+        epoch(id, null, null, 0, id === rejected ? "rejected" : "open"),
+      );
+      await f.put([obs("2024-01-01T00:00", 1)], 2024, rejected);
+      await f.put([obs("2024-01-01T00:06", 2)], 2024, 3 - rejected);
+      const got = await readSeries(station(epochs), y2024, "final", f.context());
+      assert.deepEqual(got, [{ time: at("2024-01-01T00:06"), level: 2 }]);
+    }
   });
 
   it("lets another epoch's value win over a rejected epoch's at the same time", async () => {
