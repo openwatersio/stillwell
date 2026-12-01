@@ -401,18 +401,6 @@ function section(
     `2. Among the hourly ways left by rule 3, ${wins.join("; ") || "none is better than another"}. The rule gives turn times one margin, 1 minute of RMS at a tenth of the gauges; the mean and the "higher at none" margins are taken here as half a minute.`,
     `3. ${lines3.join(" ") || "No way drops a line or reads under 98% of `nearest`'s hours."}`,
   );
-  // Rule 4: a way of more than one value an hour has to be better than the best hourly ways.
-  const bestHourly = unbeaten(hourly);
-  const lines4: string[] = [];
-  for (const column of columns.filter((c) => standing.has(c) && !HOURLY.includes(c))) {
-    const over = bestHourly.map((h) => better(results, column, h));
-    const won = over.every(Boolean);
-    lines4.push(
-      `\`${column}\` is ${won ? `better than ${tick(bestHourly)}: ${over[0]}` : `not better than ${bestHourly.length > 1 ? "each of " : ""}${tick(bestHourly)}`}.`,
-    );
-    if (!won) standing.delete(column);
-  }
-  verdicts.push(`4. ${lines4.join(" ") || "No way of more than one value an hour is left."}`);
   // Rule 6: a way further from NOAA's constants at a quarter of the CO-OPS gauges isn't chosen.
   const lines6: string[] = [];
   for (const column of [...standing]) {
@@ -428,6 +416,18 @@ function section(
       standing.delete(column);
     }
   }
+  // Rule 4: a way of more than one value an hour has to be better than the best hourly ways.
+  const bestHourly = unbeaten(hourly.filter((c) => standing.has(c)));
+  const lines4: string[] = [];
+  for (const column of columns.filter((c) => standing.has(c) && !HOURLY.includes(c))) {
+    const over = bestHourly.map((h) => better(results, column, h));
+    const won = over.every(Boolean);
+    lines4.push(
+      `\`${column}\` is ${won ? `better than ${tick(bestHourly)}: ${over[0]}` : `not better than ${bestHourly.length > 1 ? "each of " : ""}${tick(bestHourly)}`}.`,
+    );
+    if (!won) standing.delete(column);
+  }
+  verdicts.push(`4. ${lines4.join(" ") || "No way of more than one value an hour is left."}`);
   const compared = coops.filter((r) => distance(r, base) !== null).length;
   const left = unbeaten([...standing]);
   // Rule 5: of those left, the one that changes the fewest stored fits, then the cheapest.
@@ -462,10 +462,12 @@ export function report(cache: string, gauges: Record<string, string>): void {
   const metas = JSON.parse(readFileSync(`${cache}/gauges.json`, "utf8")) as {
     id: string;
     name: string;
+    held_out: number;
+    first: number;
   }[];
   const names = new Map(metas.map((m) => [m.id, m.name]));
   const engines = new Set(all.map((r) => `${r.engine}, method ${r.method}`));
-  const stale = all.filter((r) => r.method !== METHOD);
+  const stale = all.filter((r) => r.method !== METHOD || !r.requested);
   if (stale.length)
     throw new Error(`${stale.length} results are of another method than ${METHOD}; fit them again`);
   for (const years of new Set(all.map((r) => r.years))) {
@@ -473,6 +475,15 @@ export function report(cache: string, gauges: Record<string, string>): void {
     if (asked.size !== 1)
       throw new Error(
         `the ${years}-year results are of different ways: ${[...asked].join(" and ")}`,
+      );
+    // Every gauge the cache holds that many years of, so no verdict is of some of them.
+    const fitted = new Set(all.filter((r) => r.years === years).map((r) => r.id));
+    const lacking = metas.filter(
+      (m) => m.id in gauges && m.held_out - m.first >= years && !fitted.has(m.id),
+    );
+    if (lacking.length)
+      throw new Error(
+        `no ${years}-year result for ${lacking.map((m) => m.id).join(", ")}; fit them first`,
       );
   }
   if (engines.size !== 1)
@@ -495,7 +506,14 @@ export function report(cache: string, gauges: Record<string, string>): void {
     lines.push(
       `## ${years} years before the held-out year`,
       "",
-      `${results.length} gauges.`,
+      `${results.length} gauges.${
+        results.some((r) => r.unfit.length)
+          ? ` Too short a window for a way: ${results
+              .filter((r) => r.unfit.length)
+              .map((r) => `\`${r.id}\` (${r.unfit.join(", ")})`)
+              .join("; ")}.`
+          : ""
+      }`,
       "",
       ...section(results, years, gauges, names),
     );

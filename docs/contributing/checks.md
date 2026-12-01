@@ -117,7 +117,7 @@ Runs [the test of the fit's candidate rule](../fit-rule-test.md): the store's ow
 ```bash
 STILLWELL_STORE=https://stillwell.openwaters.io npm run evaluate:fit-sampling -- --cache <dir> --extract
 npm run --silent evaluate:fit-sampling -- --cache <dir> --list | xargs -P 2 -n 1 npm run --silent evaluate:fit-sampling -- --cache <dir> --gauge
-npm run --silent evaluate:fit-sampling -- --cache <dir> --list --years 19 | xargs -P 2 -n 1 npm run --silent evaluate:fit-sampling -- --cache <dir> --years 19 --ways hour,nearest,godin,mean60,pick30 --gauge
+npm run --silent evaluate:fit-sampling -- --cache <dir> --list --years 19 --ways hour,nearest,godin,mean60,pick30 | xargs -P 2 -n 1 npm run --silent evaluate:fit-sampling -- --cache <dir> --years 19 --ways hour,nearest,godin,mean60,pick30 --gauge
 npm run evaluate:fit-sampling -- --cache <dir> --report
 ```
 

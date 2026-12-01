@@ -227,11 +227,14 @@ if (args.report) {
     const expected = await yearFiles(db, source);
     if (!expected.length) continue;
     if (!existsSync(`${dir}/${source}.csv`)) throw new Error(`${source} hasn't been scanned`);
-    const rows = readFileSync(`${dir}/${source}.csv`, "utf8")
+    const read = readFileSync(`${dir}/${source}.csv`, "utf8")
       .trim()
       .split("\n")
       .slice(1)
       .map((line) => line.split(","));
+    // Only the files the store lists now: a row of one it has since dropped is left out.
+    const wanted = new Set(expected.map((f) => `${f.id},${f.epoch},${f.year}`));
+    const rows = read.filter((r) => wanted.has(r.slice(0, 3).join(",")));
     const scanned = new Set(rows.map((r) => r.slice(0, 3).join(",")));
     const lacking = expected.filter((f) => !scanned.has(`${f.id},${f.epoch},${f.year}`));
     if (lacking.length)

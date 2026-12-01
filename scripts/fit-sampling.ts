@@ -186,12 +186,12 @@ if (args.extract) {
     if (!years) throw new Error(`${STORE} has no years file for ${sourceId}`);
     const now = new Date();
     for (const id of Object.keys(GAUGES).filter((g) => g.startsWith(`${sourceId}/`))) {
-      if (metas.some((m) => m.id === id) && existsSync(seriesPath(id, "t"))) continue;
       const station = list.find((s) => s.id === id);
       if (!station) throw new Error(`${STORE} lists no ${id}`);
       // The ways read every value and choose among them, which matches the fit's reader only without one.
       if (station.epochs.some((e) => e.state === "rejected"))
         throw new Error(`${id} has a rejected datum epoch`);
+      if (metas.some((m) => m.id === id) && existsSync(seriesPath(id, "t"))) continue;
       const read = async (y: number) => {
         try {
           // Every final value: a spacing of 1 ms thins none.
@@ -273,11 +273,12 @@ const metas = JSON.parse(await readFile(metaPath, "utf8")) as Meta[];
 if (args.list) {
   const years = Number(args.years);
   // A gauge is done where its result is of this method and of the ways asked for.
-  const asked = (args.ways?.split(",") ?? [...WAYS]).join(",");
+  const named = args.ways?.split(",") ?? [...WAYS];
+  const asked = WAYS.filter((w) => named.includes(w)).join(",");
   const done = (id: string) => {
     if (!existsSync(resultPath(id, years))) return false;
     const r = JSON.parse(readFileSync(resultPath(id, years), "utf8")) as Result;
-    return r.method === METHOD && r.requested?.join(",") === asked;
+    return r.method === METHOD && r.engine === engineVersion() && r.requested?.join(",") === asked;
   };
   for (const m of metas)
     if (m.id in GAUGES && m.held_out - m.first >= years && !done(m.id)) console.log(m.id);
@@ -812,8 +813,8 @@ if (args.gauge) {
         await harmonicConstants(meta.id.split("/")[1]!),
       ).constants.map((c) => ({ ...c, interval: null }));
     } catch (error) {
-      // Only an answer with no constants: a request that failed would leave a tidal gauge out of the comparison.
-      if (!/didn't come back in meters/.test(String(error))) throw error;
+      // Only at a gauge in the set for having no tide: anywhere else a failed request would leave a tidal gauge out of the comparison.
+      if (!GAUGES[meta.id]?.includes("no tide")) throw error;
       console.error(`${meta.id}: NOAA publishes no constants`);
     }
 
