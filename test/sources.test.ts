@@ -4346,6 +4346,9 @@ describe("usgs", () => {
         time_series_id,
       }) as never;
     assert.equal(usgs.seriesChanged(station(listed), station("head")), null);
+    // Nor off a barred series under a new ID, which the list's sublocation shows.
+    const reissued = { ...(station("tail2") as object), sublocation: "Tailwater" } as never;
+    assert.equal(usgs.seriesChanged(reissued, station("head")), null);
     assert.match(usgs.seriesChanged(station("head"), station("head2"))!, /series head is now/);
   });
 

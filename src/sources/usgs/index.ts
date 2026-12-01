@@ -890,15 +890,22 @@ export async function recent(
  * another: a different `time_series_id` (USGS made another series primary, or
  * reissued it), or a gage datum that moved against its vertical datum. Either
  * way the stored values and new ones aren't measured from the same zero. Leaving
- * a series `OTHER_WATER` names as `listed` isn't such a change: it was never the station's.
+ * a series `OTHER_WATER` bars, by its ID in `listed` or the sublocation the list
+ * kept, isn't such a change: it was never the station's.
  */
 export function seriesChanged(committed: Station, listed: ListedStation): string | null {
   const [was, now] = [committed, listed] as unknown as Partial<UsgsStation>[];
+  const other = OTHER_WATER[listed.source_id];
+  const barred =
+    was!.time_series_id === other?.listed ||
+    !!other?.sublocations.includes(
+      sublocation({ sublocation_identifier: was!.sublocation ?? null }),
+    );
   if (
     was!.time_series_id &&
     now!.time_series_id &&
     was!.time_series_id !== now!.time_series_id &&
-    was!.time_series_id !== OTHER_WATER[listed.source_id]?.listed
+    !barred
   )
     return `series ${was!.time_series_id} is now ${now!.time_series_id}`;
   // A decided gage datum corrects the offset; the zero itself didn't move. A
