@@ -817,21 +817,97 @@ describe("an archive in the reference of its time", () => {
 });
 
 describe("USGS's epoch decisions", () => {
-  it("name exactly the ten gages of the 2026-11-16 refresh, by the start it opened their second epoch at", async () => {
-    const { overrides } = await import("../src/sources/usgs/overrides.ts");
-    const keys = Object.keys(overrides.epochs!);
-    assert.deepEqual(keys.map((k) => k.split(" ")[0]).sort(), [
-      "usgs/06207500",
-      "usgs/07263883",
-      "usgs/08098295",
-      "usgs/08111056",
-      "usgs/08111070",
-      "usgs/08117857",
-      "usgs/08117858",
-      "usgs/09505400",
-      "usgs/09505800",
-      "usgs/09510200",
+  const decisions = async () =>
+    (await import("../src/sources/usgs/overrides.ts")).overrides.epochs!;
+
+  it("name the gages of each refresh, by the start it opened the epoch at", async () => {
+    const byStart = new Map<string, string[]>();
+    for (const key of Object.keys(await decisions())) {
+      const [station, since] = key.split(" ");
+      byStart.set(since!, [...(byStart.get(since!) ?? []), station!.slice("usgs/".length)].sort());
+    }
+    assert.deepEqual(Object.fromEntries(byStart), {
+      "2026-11-16T14:19:07Z": [
+        "06207500",
+        "07263883",
+        "08098295",
+        "08111056",
+        "08111070",
+        "08117857",
+        "08117858",
+        "09505400",
+        "09505800",
+        "09510200",
+      ],
+      "2026-11-24T00:36:18Z": ["02431011"],
+      "2026-12-01T00:54:56Z": ["02430161", "02431011", "03364000", "09504420"],
+    });
+  });
+
+  // The epochs the store holds after the refresh of 2026-12-01 00:54:56, by id, since, until and state.
+  const stored: Record<string, [string | null, string | null, Epoch["state"]][]> = {
+    "02430161": [
+      [null, "2026-11-25T07:09:13Z", "closed"],
+      ["2026-12-01T00:54:56Z", null, "open"],
+    ],
+    "02431011": [
+      [null, "2026-11-16T14:19:07Z", "closed"],
+      ["2026-11-24T00:36:18Z", null, "open"],
+      ["2026-12-01T00:54:56Z", "2026-11-25T07:09:13Z", "held"],
+    ],
+    "03364000": [
+      [null, "2026-11-25T07:09:13Z", "closed"],
+      ["2026-12-01T00:54:56Z", null, "open"],
+    ],
+    "09504420": [
+      [null, "2026-11-25T07:09:13Z", "closed"],
+      ["2026-12-01T00:54:56Z", null, "open"],
+    ],
+  };
+
+  it("settle the epochs of 2026-12-01, leaving none held", async () => {
+    const out: Record<string, unknown> = {};
+    for (const [site, rows] of Object.entries(stored)) {
+      const epochs: Epoch[] = rows.map(([since, until, state], i) => ({
+        id: i + 1,
+        datum: "GAGE",
+        since,
+        until,
+        seen: null,
+        reference: null,
+        reference_since: null,
+        datums: {},
+        to_current: state === "open" ? 0 : null,
+        state,
+      }));
+      const after = nextEpochs(
+        epochs,
+        { datum: "GAGE", datums: {} },
+        {
+          station: `usgs/${site}`,
+          now: "2026-12-02T00:00:00Z",
+          offsets: [0, 0],
+          decisions: await decisions(),
+        },
+      );
+      out[site] = after.epochs.map((e) => [e.since, e.until, e.state]);
+    }
+    const whole = (rejected: number) => [
+      [null, null, "open"],
+      ...Array.from({ length: rejected }, () => "rejected"),
+    ];
+    const states = (rows: unknown) => (rows as [unknown, unknown, string][]).map((r) => r[2]);
+    for (const [site, rejected] of [
+      ["02430161", 1],
+      ["02431011", 2],
+      ["09504420", 1],
+    ] as const) {
+      assert.deepEqual((out[site] as unknown[])[0], whole(rejected)[0], site);
+      assert.deepEqual(states(out[site]), ["open", ...Array(rejected).fill("rejected")], site);
+    }
+    assert.deepEqual(out["03364000"], [
+      [null, "2026-11-24T20:15:00Z", "closed"],
+      ["2026-11-24T20:15:00Z", null, "open"],
     ]);
-    assert.ok(keys.every((k) => k.endsWith(" 2026-11-16T14:19:07Z")));
   });
 });
