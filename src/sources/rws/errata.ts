@@ -34,6 +34,89 @@ async function heldAtZero(store: StoreReader, e: Erratum): Promise<void> {
   await pettenZeros(store, e);
 }
 
+const MINUTE = 60_000;
+
+/** `reference`'s level at `time`, along a line between its values at most 20 minutes apart. */
+function levelAt(reference: { time: number; level: number }[], time: number): number | null {
+  let [lo, hi] = [0, reference.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (reference[mid]!.time <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  const [a, b] = [reference[lo - 1], reference[lo]];
+  if (!a) return null;
+  if (a.time === time) return a.level;
+  if (!b || b.time - a.time > 20 * MINUTE) return null;
+  return a.level + ((b.level - a.level) * (time - a.time)) / (b.time - a.time);
+}
+
+/**
+ * How many minutes `station`'s stamps run late against `reference`'s from `since` to before
+ * `until`: the lag at which the two differ least, their mean difference removed. It reads every
+ * value, flagged ones too, and `offset` is the mean difference in meters at that lag.
+ */
+async function minutesLate(
+  store: StoreReader,
+  station: string,
+  reference: string,
+  since: string,
+  until: string,
+): Promise<{ minutes: number; offset: number }> {
+  const [rows, other] = await Promise.all([
+    store.levels(station, since, until),
+    store.levels(reference, dayAfter(since, -1), dayAfter(until, 1)),
+  ]);
+  let best: { minutes: number; offset: number; spread: number } | null = null;
+  for (let minutes = -150; minutes <= 150; minutes++) {
+    const gaps = rows.flatMap((o) => {
+      const level = levelAt(other, o.time - minutes * MINUTE);
+      return level === null ? [] : [o.level - level];
+    });
+    if (gaps.length < 100) continue;
+    const offset = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+    const spread = gaps.reduce((a, b) => a + (b - offset) ** 2, 0) / gaps.length;
+    if (!best || spread < best.spread) best = { minutes, offset, spread };
+  }
+  if (!best)
+    throw new Error(`${station} and ${reference} share too few levels from ${since} to ${until}`);
+  return best;
+}
+
+/** Throws unless `station` runs between `least` and `most` minutes late against `reference`. */
+async function runsLate(
+  store: StoreReader,
+  station: string,
+  reference: string,
+  [since, until]: [string, string],
+  [least, most]: [number, number],
+): Promise<void> {
+  const { minutes } = await minutesLate(store, station, reference, since, until);
+  if (minutes < least || minutes > most)
+    throw new Error(
+      `${station} runs ${minutes} minutes late against ${reference} from ${since} to ${until}, not ${least} to ${most}`,
+    );
+}
+
+/** The share of `station`'s values over 0.3 m above `petten.zuid`'s while that is below −0.5 m NAP. */
+async function aboveAtLowWater(
+  store: StoreReader,
+  station: string,
+  since: string,
+  until: string,
+): Promise<number> {
+  const [rows, zuid] = await Promise.all([
+    store.levels(station, since, until),
+    store.levels("rws/petten.zuid", since, until),
+  ]);
+  const low = rows.flatMap((o) => {
+    const level = levelAt(zuid, o.time);
+    return level !== null && level < -0.5 ? [o.level - level > 0.3] : [];
+  });
+  if (low.length < 100) throw new Error(`too few low waters to judge ${station} from ${since}`);
+  return low.filter(Boolean).length / low.length;
+}
+
 export default {
   errata: [
     {
@@ -150,7 +233,12 @@ export default {
         "14 April to 3 May 2013 is flagged `suspect`, keeping each record's own flag as `source_flag`. The zeros come and go among gaps and sound tide, so the whole span is flagged.",
       evidence:
         "Counted in the store's levels files: 380 of the span's 1,163 values are 0.00 m, and 10 UTC days hold 15 or more. The longest unbroken run is 32 values (5 hours 20 minutes), on 15 and 16 April. 14 April holds 8, more than any day from 2005 to 2011. GESLA's copy holds 896 values on 13 of the span's days, each as RWS has it, 379 of them 0.00 m.",
-      check: heldAtZero,
+      check: async (store, e) => {
+        // 13 April is flagged too, as erratum `rws-petten-zuid-2013-clock`.
+        await flaggedSpan(store, e, e.stations!, { sinceDay: false });
+        for (const station of e.stations!) await allFlagged(store, e, station);
+        await pettenZeros(store, e);
+      },
     },
     {
       id: "rws-hourly-means-weirs",
@@ -240,6 +328,325 @@ export default {
           }
       },
     },
+    {
+      id: "rws-petten-transects-2000",
+      stations: [
+        "rws/petten.meetraai3",
+        "rws/petten.meetraai6",
+        "rws/petten.meetraai16",
+        "rws/petten.meetraai17",
+        "rws/petten.meetraai18",
+        "gesla/petten_meetraai_03-pet-nld-rws",
+        "gesla/petten_meetraai_06-pet-nld-rws",
+        "gesla/petten_meetraai_16-pet-nld-rws",
+        "gesla/petten_meetraai_17-pet-nld-rws",
+        "gesla/petten_meetraai_18-pet-nld-rws",
+      ],
+      since: "2000-10-13",
+      until: "2001-01-10",
+      handling: "flagged",
+      error:
+        "From 13 October 2000 to 9 January 2001, RWS's Petten transect series are stamped about an hour early. Until 13 December their levels also stand 1 to 16 m above the sea's.",
+      response:
+        "13 October 2000 to 9 January 2001 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Each day's lag against `rws/petten.zuid`, 25 to 500 m away, is the one at which the two differ least. From 18 October to 13 December it is 49 to 64 minutes early on the days that fit well, 55 to 57 from 17 November, and `petten.meetraai3`'s 5-day windows from 16 October run 44 to 71 minutes early against IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) and Den Helder Marsdiep (`rws/denhelder.marsdiep`) too. At the best lag, `petten.meetraai3` stands 6.0 m above `petten.zuid` to 13 December; `meetraai6`, `meetraai16`, `meetraai17` and `meetraai18` stand 1 to 16 m above it from November, changing in steps. From 1 to 9 January 2001, `meetraai3` and `meetraai6` match its levels within 3 cm at 53 to 55 minutes early. `petten.meetraai7` and `meetraai8` carry the same faults (erratum `rws-petten-foreshore`). GESLA's copies of `meetraai 06`, `16`, `17` and `18` hold RWS's values at every time they share in the span (4,465, 2,491, 941 and 1,766). Its `meetraai 03` has the same stamps, with about 6 m taken off from October to December and RWS's values in January 2001.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        // Read whole, since not every series reports on a span's first, middle and last days.
+        for (const station of e.stations!) await allFlagged(store, e, station);
+        await runsLate(
+          store,
+          "rws/petten.meetraai3",
+          "rws/petten.zuid",
+          ["2001-01-01", "2001-01-10"],
+          [-58, -50],
+        );
+        const { offset } = await minutesLate(
+          store,
+          "rws/petten.meetraai3",
+          "rws/petten.zuid",
+          "2000-11-17",
+          "2000-12-01",
+        );
+        if (offset < 5)
+          throw new Error(`meetraai3 stands ${offset.toFixed(1)} m above petten.zuid, not about 6`);
+      },
+    },
+    {
+      id: "rws-petten-transects-2001-clock",
+      stations: [
+        "rws/petten.meetraai3",
+        "rws/petten.meetraai6",
+        "rws/petten.meetraai16",
+        "rws/petten.meetraai17",
+        "gesla/petten_meetraai_03-pet-nld-rws",
+        "gesla/petten_meetraai_06-pet-nld-rws",
+        "gesla/petten_meetraai_16-pet-nld-rws",
+        "gesla/petten_meetraai_17-pet-nld-rws",
+      ],
+      since: "2001-10-24",
+      until: "2002-02-26",
+      handling: "flagged",
+      error:
+        "From 24 October 2001 to 25 February 2002, RWS's Petten transect series are stamped late, by a clock that drifts from about 10 to about 16 minutes.",
+      response:
+        "24 October 2001 to 25 February 2002 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Each day's lag against `rws/petten.zuid`: about 9 minutes from 20 September 2001, 10 to 11 from 24 October, 11 to 12 in December, 12 to 14 in mid-January 2002, 13 to 17 to 25 February, and 0 from 1 March. Over the same months the series run 7 to 22 minutes late against IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) and Den Helder Marsdiep (`rws/denhelder.marsdiep`), and `petten.zuid` holds its usual lag. RWS's series from both instrument types at `petten.meetraai3` (`MeetApparaat` 10042 and 10081) carry the same lag on 15 December 2001 and 10 February 2002. A Petten series is flagged where its stamps run 10 minutes or more from the series or gauges that agree with the rest. The days before 24 October, under 10 minutes, stay unflagged. GESLA's copies of the four hold RWS's values at every time they share in the span, about 12,000 each.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        for (const station of e.stations!.filter((id) => id.startsWith("rws/")))
+          await runsLate(store, station, "rws/petten.zuid", ["2002-02-12", "2002-02-23"], [11, 18]);
+      },
+    },
+    {
+      id: "rws-petten-transects-2002-october-clock",
+      stations: [
+        "rws/petten.meetraai3",
+        "rws/petten.meetraai6",
+        "rws/petten.meetraai16",
+        "rws/petten.meetraai17",
+        "gesla/petten_meetraai_03-pet-nld-rws",
+        "gesla/petten_meetraai_06-pet-nld-rws",
+        "gesla/petten_meetraai_16-pet-nld-rws",
+        "gesla/petten_meetraai_17-pet-nld-rws",
+      ],
+      since: "2002-10-02",
+      until: "2002-11-01",
+      handling: "flagged",
+      error:
+        "From 2 to 31 October 2002, RWS's Petten transect series are stamped 10 to 12 minutes late.",
+      response:
+        "2 to 31 October 2002 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Each day's lag against `rws/petten.zuid` rises from 0 in mid-September to 10 minutes on 2 October, holds 10 to 12 to 31 October, and is 0 again from 2 November. Against IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) and Den Helder Marsdiep (`rws/denhelder.marsdiep`) the series run late by more than 7 minutes over the same weeks, while `petten.zuid` stays within 1 minute of its usual lag in October. `petten.meetraai18` reads about 8 minutes late, under the limit, and isn't flagged. A Petten series is flagged where its stamps run 10 minutes or more from the series or gauges that agree with the rest. GESLA's copies of the four hold RWS's values at every time they share in the span, 2,201 to 4,297 each.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        for (const station of e.stations!.filter((id) => id.startsWith("rws/")))
+          await runsLate(store, station, "rws/petten.zuid", ["2002-10-10", "2002-10-24"], [9, 14]);
+      },
+    },
+    {
+      id: "rws-petten-transects-2002-november-clock",
+      stations: [
+        "rws/petten.meetraai3",
+        "rws/petten.meetraai6",
+        "rws/petten.meetraai16",
+        "rws/petten.meetraai17",
+        "rws/petten.meetraai18",
+        "gesla/petten_meetraai_03-pet-nld-rws",
+        "gesla/petten_meetraai_06-pet-nld-rws",
+        "gesla/petten_meetraai_16-pet-nld-rws",
+        "gesla/petten_meetraai_17-pet-nld-rws",
+        "gesla/petten_meetraai_18-pet-nld-rws",
+      ],
+      since: "2002-11-12",
+      until: "2002-11-19",
+      handling: "flagged",
+      error:
+        "From 12 to 18 November 2002, RWS's Petten transect series are stamped late, about an hour on most of those days.",
+      response:
+        "12 to 18 November 2002 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Each day's lag against `rws/petten.zuid` is about 35 minutes on 12 November, 59 to 63 from 13 to 17 and about 52 on 18 November, between lags of 0. `petten.meetraai18` reads 49 minutes late over the week. On 14 November every series RWS serves at `petten.meetraai6` is shifted. GESLA's copies of the five hold RWS's values at every time they share in the span, 170 to 988 each.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        await runsLate(
+          store,
+          "rws/petten.meetraai3",
+          "rws/petten.zuid",
+          ["2002-11-13", "2002-11-18"],
+          [55, 65],
+        );
+      },
+    },
+    {
+      id: "rws-petten-zuid-2010-may-clock",
+      stations: [
+        "rws/petten.zuid",
+        "gesla/petten_zuid-pet-nld-rws",
+        "gesla/petten_zuid-pettzd-nld-rws_hist",
+      ],
+      since: "2010-05-08",
+      until: "2010-05-10",
+      handling: "flagged",
+      error: "On 8 and 9 May 2010, RWS's Petten zuid series is stamped 12 to 21 minutes late.",
+      response:
+        "8 and 9 May 2010 are flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Each day's lag of the transect series against `petten.zuid` jumps from about 7 minutes early on 7 May to about 20 on 8 May and 14 on 9 May, in `petten.meetraai3`, `meetraai6`, `meetraai17` and `meetraai18` alike, and is about 9 on 10 May. The lateness is `petten.zuid`'s (erratum `rws-petten-zuid-2010-spring-clock`). A Petten series is flagged where its stamps run 10 minutes or more from the series or gauges that agree with the rest. GESLA's two RWS copies of `petten.zuid` hold the same values at all 288 times of the two days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        await runsLate(
+          store,
+          "rws/petten.zuid",
+          "rws/petten.meetraai6",
+          ["2010-05-08", "2010-05-09"],
+          [15, 25],
+        );
+      },
+    },
+    {
+      id: "rws-petten-zuid-2011-lag",
+      stations: [
+        "rws/petten.zuid",
+        "gesla/petten_zuid-pet-nld-rws",
+        "gesla/petten_zuid-pettzd-nld-rws_hist",
+      ],
+      since: "2011-06-24",
+      until: "2011-09-02",
+      handling: "flagged",
+      error:
+        "From late June to 1 September 2011, RWS's Petten zuid series runs late, by about 10 minutes at first and more than an hour in late August, and its tide's range shrinks, as a gauge with a blocked inlet reads.",
+      response:
+        "24 June to 1 September 2011 is flagged `suspect`, keeping RWS's own flag as `source_flag`. RWS flags most values from 2 September on itself.",
+      evidence:
+        "The transect series don't report that summer, so the comparison is with IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) and Den Helder Marsdiep (`rws/denhelder.marsdiep`). In 3-day windows the lag beyond usual against IJmuiden is 11 to 24 minutes from 24 June, 40 to 50 from 17 August and 80 to 100 from 23 August, and Den Helder agrees from 30 June in most windows. Over half months the share of IJmuiden's range that `petten.zuid` follows falls from its usual 0.98 to 0.87 for August, and on 25 August the day's levels span 0.6 m, from −0.10 to 0.50 m NAP. GESLA's two RWS copies of `petten.zuid` hold the same values at all 10,080 times of the span.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const lag = async (since: string, until: string) =>
+          (await minutesLate(store, "rws/petten.zuid", "rws/ijmuiden.buitenhaven", since, until))
+            .minutes;
+        const rise =
+          (await lag("2011-08-14", "2011-08-28")) - (await lag("2011-10-01", "2011-10-15"));
+        if (rise < 15)
+          throw new Error(
+            `petten.zuid's August 2011 lag is ${rise} minutes beyond October's, not over 15`,
+          );
+      },
+    },
+    {
+      id: "rws-petten-zuid-2013-clock",
+      stations: [
+        "rws/petten.zuid",
+        "rws/petten.meetraai3",
+        "gesla/petten_zuid-pet-nld-rws",
+        "gesla/petten_zuid-pettzd-nld-rws_hist",
+        "gesla/petten_meetraai_03-pet-nld-rws",
+      ],
+      since: "2013-03-25",
+      until: "2013-04-14",
+      handling: "flagged",
+      error:
+        "From 25 March to 13 April 2013, RWS's Petten zuid and meetraai 03 series are stamped 10 to 18 minutes late.",
+      response:
+        "25 March to 13 April 2013 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Each day's lag against `petten.meetraai6`, `meetraai16`, `meetraai17`, `meetraai18` and `meetraai67` grows from about 6 minutes on 21 March to 10 to 18 from 25 March to 13 April, while `petten.meetraai3` stays within a minute of `petten.zuid`. Against IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) and Den Helder Marsdiep (`rws/denhelder.marsdiep`), `petten.zuid` runs 8 to 13 minutes late in the half months from mid-March to mid-April. On 5 April, RWS's series at `petten.meetraai3` from `MeetApparaat` 10042 matches `petten.zuid`'s time and its 10081 series is 15 minutes ahead of it, with both of `meetraai6`'s. A Petten series is flagged where its stamps run 10 minutes or more from the series or gauges that agree with the rest. GESLA's two RWS copies of `petten.zuid` hold the same values at all 2,880 times of the span, and its `meetraai 03` at all 2,496.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        // Meetraai 03 and its copy are flagged from 14 April too, as erratum `rws-petten-meetraai3-2013-april-zero`.
+        const [three, zuid] = [true, false].map((x) =>
+          e.stations!.filter((id) => /meetraai_?0?3/.test(id) === x),
+        );
+        await flaggedSpan(store, e, zuid);
+        await flaggedSpan(store, e, three, { untilDay: false });
+        for (const station of ["rws/petten.zuid", "rws/petten.meetraai3"])
+          await runsLate(
+            store,
+            station,
+            "rws/petten.meetraai6",
+            ["2013-04-01", "2013-04-11"],
+            [10, 18],
+          );
+      },
+    },
+    {
+      id: "rws-petten-zuid-2010-spring-clock",
+      stations: [
+        "rws/petten.zuid",
+        "gesla/petten_zuid-pet-nld-rws",
+        "gesla/petten_zuid-pettzd-nld-rws_hist",
+      ],
+      since: "2010-04-07",
+      until: "2010-05-16",
+      handling: "kept",
+      error:
+        "From about 7 April to mid-May 2010, RWS's Petten zuid series is stamped 5 to 9 minutes late, and more on 8 and 9 May (erratum `rws-petten-zuid-2010-may-clock`). The transect series beside it are on time.",
+      response:
+        "The values are kept as served, since the lag stays under 10 minutes apart from those two days.",
+      evidence:
+        "From 7 April to 6 May, `petten.meetraai3`, `meetraai6`, `meetraai7`, `meetraai17` and `meetraai18` read 6 to 7 minutes ahead of `petten.zuid`. Against IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`), `petten.zuid`'s April lag is 47.5 minutes against a usual 43, while `petten.meetraai3`'s is 42.1, as usual, and Den Helder Marsdiep (`rws/denhelder.marsdiep`) agrees, so the lag is `petten.zuid`'s. On 20 April RWS serves three series at `petten.meetraai3`: `MeetApparaat` 10042 matches `petten.zuid`'s time, and 10081 and 10245 are 6 and 7 minutes ahead of it. The store holds 10081's there. GESLA's two RWS copies hold `petten.zuid`'s record.",
+      reported: null,
+      report: null,
+      check: (store) =>
+        runsLate(
+          store,
+          "rws/petten.zuid",
+          "rws/petten.meetraai6",
+          ["2010-04-12", "2010-05-01"],
+          [4, 10],
+        ),
+    },
+    {
+      id: "rws-petten-foreshore",
+      stations: [
+        "rws/petten.meetraai7",
+        "rws/petten.meetraai8",
+        "gesla/petten_meetraai_07-pet-nld-rws",
+        "gesla/petten_meetraai_08-pet-nld-rws",
+      ],
+      since: "1997-01-01",
+      until: "2013-05-16",
+      handling: "flagged",
+      error:
+        "RWS's Petten meetraai 07 and 08 series don't give the sea level through the tide. At low water they stop falling and hold well above the sea at the gauges beside them, as a sensor on the foreshore that the water leaves would.",
+      response:
+        "Both records are flagged `suspect` throughout, keeping RWS's own flag as `source_flag`. A reader of a sea level can't tell which of their values are one.",
+      evidence:
+        "Compared with `rws/petten.zuid` while it is below −0.5 m NAP: `petten.meetraai7` reads more than 0.3 m above it in 10 to 100% of those values in each year from 2001 to 2012, and `meetraai8` in about 100% from 2001 to 2004. In 2010 `meetraai7` goes no lower than −0.99 m NAP, with its commonest values at −0.66 to −0.71 m, while `petten.zuid` falls to −1.37 m. Over all heights, `meetraai7` is more than 0.3 m above in 4 to 52% of each year's values from 2001 to 2012. Both series also carry the transect series' clock faults and its autumn 2000 level fault (erratum `rws-petten-transects-2000`). The few values from before 2001 are flagged with the rest. GESLA's `meetraai 07` and `08` hold RWS's values at every time they share from 2000 to 2004, 54,798 and 55,394.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        // Read whole, since not every series reports on a span's first, middle and last days.
+        for (const station of e.stations!) await allFlagged(store, e, station);
+        for (const [station, year] of [
+          ["rws/petten.meetraai7", 2005],
+          ["rws/petten.meetraai8", 2003],
+        ] as const) {
+          const share = await aboveAtLowWater(store, station, `${year}-01-01`, `${year + 1}-01-01`);
+          if (share < 0.5)
+            throw new Error(
+              `${station} stands above petten.zuid in ${(share * 100).toFixed(0)}% of ${year}'s low water`,
+            );
+        }
+      },
+    },
+    {
+      id: "rws-borndiep-three-series",
+      stations: ["rws/borndiep", "gesla/borndiep-bor-nld-rws"],
+      since: "2007-11-28",
+      until: "2008-05-06",
+      handling: "flagged",
+      error:
+        "RWS serves two or three separate level series at once under the code `borndiep`, with nothing to tell them apart, and their tides run up to an hour from each other. Read as one record, they jump by more than a meter between stamps.",
+      response:
+        "The whole record is flagged `suspect`, keeping RWS's own flag as `source_flag`: the store holds the series merged by time, and nothing says which of them, if any, is the gauge at the listed position.",
+      evidence:
+        "RWS's answer for 1 December 2007 holds three series of 144 values each, stamped at 1, 5 and 9 minutes past each 10, and its answer for 10 March 2008 two, at 6 and 8, all with the same metadata (`MeetApparaat` 10005, commissioned by `RIKZSBW`). Each stamp pattern keeps its own lag against Ameland Nes (`rws/ameland.nes`) month after month: about 13, 35 and 70 minutes ahead of it, so they differ among themselves by about 20 to 60 minutes. On 28 November 2007 values 2 minutes apart read −1.29 and −0.13 m NAP. GESLA's copy holds the same values at all 48,515 times they share over 150 of the span's days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const rows = await store.levels("rws/borndiep", "2007-12-01", "2007-12-02");
+        const offsets = new Set(rows.map((o) => (o.time / MINUTE) % 10));
+        if (offsets.size !== 3)
+          throw new Error(`Borndiep's 1 December 2007 holds ${offsets.size} stamp patterns, not 3`);
+      },
+    },
   ],
   questions: [
     {
@@ -265,6 +672,32 @@ export default {
       why: "The answer confirms the NAP reading of four gauges' older levels, and says whether the other ten's can be read as NAP, or with which offsets.",
       meanwhile:
         "The store reads the older levels as NAP at the four gauges where a neighboring NAP gauge agrees, and leaves the other ten's unread.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "rws-borndiep-instruments",
+      stations: ["rws/borndiep"],
+      question:
+        "What are the two or three level series served together under `borndiep` from November 2007 to May 2008? Which instrument and position is each, and is any of them at the listed position?",
+      why: "With a position and an identity for each series, the store could keep each apart and flag only what is wrong.",
+      meanwhile: "The whole record is flagged `suspect` (erratum `rws-borndiep-three-series`).",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "rws-petten-transect-sensors",
+      stations: [
+        "rws/petten.meetraai3",
+        "rws/petten.meetraai6",
+        "rws/petten.meetraai7",
+        "rws/petten.meetraai8",
+      ],
+      question:
+        "At what height does each Petten meetraai sensor stand, and over which dates, and what do its `MeetApparaat` codes 10042, 10081 and 10245 measure? Which of them gives the water level where a point has more than one series?",
+      why: "Heights would say which values of meetraai 07 and 08 are sea level, and the instruments which series the store should read where RWS serves several.",
+      meanwhile:
+        "Meetraai 07 and 08 are flagged `suspect` throughout, and at each time the store reads one of a point's series.",
       asked: null,
       answer: null,
     },
