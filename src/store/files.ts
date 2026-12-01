@@ -737,7 +737,8 @@ export const FILES = {
         name: "hours",
         type: "INTEGER",
         nullable: true,
-        description: "How many values the fit read: final values stamped on a UTC hour.",
+        description:
+          "How many values the fit read: of its final values, the one nearest each UTC hour within half an hour, which is the value on the hour where the record has one.",
       },
       {
         name: "z0_m",
@@ -759,7 +760,7 @@ export const FILES = {
         nullable: true,
         optional: true,
         description:
-          "The RMS of the tidal-band residual over the fit's window, in meters: observed minus predicted on the hour, less its slow part by a Godin filter. It is `held_out_rms_m`'s measure on the years the fit read.",
+          "The RMS of the tidal-band residual over the fit's window, in meters: observed minus predicted at the values the fit read, one for each hour, less its slow part by a Godin filter. It is `held_out_rms_m`'s measure on the years the fit read.",
       },
       {
         name: "residual_lines",
@@ -815,7 +816,7 @@ export const FILES = {
         type: "DOUBLE",
         nullable: true,
         description:
-          "The RMS of observed minus predicted levels over the held-out year in the tidal band, in meters: hourly, after a Godin filter (running means of 24, 24 and 25 hours) takes out the slower part.",
+          "The RMS of observed minus predicted levels over the held-out year in the tidal band, in meters: at the value nearest each hour, after a Godin filter (running means of 24, 24 and 25 hours) takes out the slower part.",
       },
       {
         name: "held_out_ratio",
@@ -861,7 +862,7 @@ export const FILES = {
         type: "INTEGER",
         nullable: true,
         description:
-          "Observed high and low waters of the held-out year with a predicted one of the same kind within 3 hours. One picker finds the turns of both hourly series.",
+          "Observed high and low waters of the held-out year with a predicted one of the same kind within 3 hours. One picker finds the turns of both series, each read at the times of the value nearest each hour.",
       },
       {
         name: "turns_missed",

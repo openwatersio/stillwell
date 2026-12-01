@@ -176,7 +176,73 @@ describe("bandRms", () => {
   });
 });
 
+describe("tidalResiduals, off the hour", () => {
+  it("puts a value in the hour nearest it", () => {
+    // Values five minutes before each hour, as an hour's value can be where none is on it.
+    const p = createTidePredictor(TIDE, { offset: false, nodeCorrections: "schureman" });
+    const early = Array.from({ length: 24 * 10 }, (_, h) => {
+      const time = START + h * HOUR - 5 * 60_000;
+      return { time, level: p.getWaterLevelAtTime({ time: new Date(time) }).level };
+    });
+    const residuals = tidalResiduals(TIDE, early);
+    assert.ok(residuals.size > 0);
+    const hours = [...residuals.keys()];
+    assert.equal(Math.min(...hours), START / HOUR + 35);
+    assert.ok(rmsOf(residuals).rms < 1e-9);
+  });
+
+  it("scores a record stamped off the hour as it scores one on it", () => {
+    const p = createTidePredictor(TIDE, { offset: false, nodeCorrections: "schureman" });
+    const noise = (h: number) => 0.03 * Math.sin(h * 0.7);
+    const shifted = (minutes: number) =>
+      Array.from({ length: 24 * 60 }, (_, h) => {
+        const time = START + h * HOUR + minutes * 60_000;
+        return { time, level: p.getWaterLevelAtTime({ time: new Date(time) }).level + noise(h) };
+      });
+    const [on, off] = [0, 5].map((m) => rmsOf(tidalResiduals(TIDE, shifted(m))));
+    assert.equal(off.hours, on.hours);
+    close(off.rms, on.rms, 9);
+  });
+});
+
 describe("pickTurns", () => {
+  it("finds the same turns in values off the hour, each at its own time", () => {
+    const p = createTidePredictor(TIDE, { offset: false, nodeCorrections: "schureman" });
+    // Every third value six minutes late, and the rest five past the hour.
+    const ragged = Array.from({ length: 24 * 30 }, (_, h) => {
+      const time = START + h * HOUR + (h % 3 ? 5 : 11) * 60_000;
+      return { time, level: p.getWaterLevelAtTime({ time: new Date(time) }).level };
+    });
+    const [even, uneven] = [pickTurns(series(24 * 30, TIDE), 0.1), pickTurns(ragged, 0.1)];
+    const scores = compareTurns(even.slice(1, -1), uneven);
+    assert.equal(scores.unmatched, 0);
+    assert.ok(scores.timeRms < 2, `turn times differ by ${scores.timeRms} minutes`);
+    assert.ok(scores.heightRms < 0.005);
+  });
+
+  const at = (clock: string, level: number) => ({
+    time: Date.parse(`2021-01-01T${clock}:00Z`),
+    level,
+  });
+
+  it("draws no turn across a missing hour, however close its neighbors' values", () => {
+    // Values for hours 0, 2 and 3: the middle one is 62 minutes after the first.
+    assert.deepEqual(pickTurns([at("00:29", 0), at("01:31", 2), at("03:00", 0)], 0.1), []);
+  });
+
+  it("keeps values for consecutive hours in one run, however far apart they sit", () => {
+    // Values for hours 0, 1 and 2: the last is 118 minutes after the middle one.
+    const turns = pickTurns([at("00:00", 0), at("00:31", 2), at("02:29", 0)], 0.1);
+    assert.equal(turns.length, 1);
+    assert.ok(turns[0]!.high);
+  });
+
+  it("takes the sample as the turn where a neighbor is too close to draw a parabola through", () => {
+    // A centimeter's rise over two minutes, then a fall: the parabola through them would peak well above both.
+    const turns = pickTurns([at("00:29", 1), at("00:31", 1.01), at("01:31", 0.5)], 0.1);
+    assert.deepEqual(turns, [{ time: at("00:31", 0).time, level: 1.01, high: true }]);
+  });
+
   it("finds the engine's high and low waters to the minute", () => {
     const turns = pickTurns(series(24 * 30, TIDE), 0.1);
     const engine = createTidePredictor(TIDE, { offset: false, nodeCorrections: "schureman" })

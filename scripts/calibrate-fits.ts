@@ -150,9 +150,7 @@ async function calibrate(task: Task): Promise<Result> {
   for (const y of pinned.years) byYear.set(y, await read(yearSpan(y)));
   const none = [...byYear].filter(([, rows]) => !rows.length).map(([y]) => y);
   if (none.length)
-    throw new Error(
-      `${station.id}: the store has no final values on the hour in ${none.join(", ")}`,
-    );
+    throw new Error(`${station.id}: the store has no final values in ${none.join(", ")}`);
   const samples = [...byYear.values()].flat();
   const window = fitSamples(samples);
 
