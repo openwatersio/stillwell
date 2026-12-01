@@ -94,8 +94,8 @@ function countSql(urls: string[]): string {
     ), s AS (
       SELECT f, t, t - lag(t) OVER (PARTITION BY f ORDER BY t) AS step FROM v
     ), h AS (
-      SELECT f, (t + 1800000) // 3600000 AS r,
-        min(abs(t - ((t + 1800000) // 3600000) * 3600000)) AS d, count(*) AS c
+      SELECT f, floor((t + 1800000) / 3600000.0)::BIGINT AS r,
+        min(abs(t - (floor((t + 1800000) / 3600000.0)::BIGINT) * 3600000)) AS d, count(*) AS c
       FROM v GROUP BY f, r
     ), steps AS (
       SELECT f, mode(step) AS step FROM s WHERE step > 0 GROUP BY f
@@ -167,7 +167,7 @@ if (args.out) {
   mkdirSync(args.out, { recursive: true });
   const instance = await DuckDBInstance.create(":memory:", {
     threads: "4",
-    memory_limit: "3GB",
+    memory_limit: "1GB",
     custom_user_agent: USER_AGENT,
   });
   const setup = await instance.connect();

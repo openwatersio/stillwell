@@ -776,13 +776,23 @@ if (args.gauge) {
       }
     result.fast_rms = n ? Math.sqrt(sum / n) : null;
   }
+  // A gauge with no tide, as on a lake, has no constants from NOAA.
   if (meta.id.startsWith("coops/"))
-    result.noaa = noaaConstants(
-      meta.id,
-      await harmonicConstants(meta.id.split("/")[1]!),
-    ).constants.map((c) => ({ ...c, interval: null }));
+    try {
+      result.noaa = noaaConstants(
+        meta.id,
+        await harmonicConstants(meta.id.split("/")[1]!),
+      ).constants.map((c) => ({ ...c, interval: null }));
+    } catch (error) {
+      console.error(`${meta.id}: no constants from NOAA (${String(error).slice(0, 80)})`);
+    }
 
   await mkdir(`${args.cache}/results`, { recursive: true });
   await put(resultPath(meta.id, years), JSON.stringify(result));
   process.exit(0);
+}
+
+if (args.report) {
+  const { report } = await import("./fit-sampling-report.ts");
+  report(args.cache, GAUGES);
 }

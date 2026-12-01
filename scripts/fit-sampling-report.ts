@@ -66,8 +66,8 @@ const COLUMNS = [
   "native",
 ];
 /** Ways that fit one value an hour, and those that filter before it. */
-const HOURLY = ["hour", "nearest", "pugh+c", "butter+c", "godin+c", "mean60+c"];
-const FILTERS = ["pugh+c", "butter+c", "godin+c", "mean60+c"];
+const HOURLY = ["hour", "nearest", "pugh", "pugh+c", "butter+c", "godin+c", "mean60+c"];
+const FILTERS = ["pugh", "pugh+c", "butter+c", "godin+c", "mean60+c"];
 /** The rule's margins (docs/fit-sampling-test.md). */
 const RULE = {
   mean_mm: 0.5,
