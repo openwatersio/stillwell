@@ -5,6 +5,8 @@ import type { Migration } from "../jobs/migrations.ts";
 const IDS = [
   "rws-petten-transects-2000",
   "rws-petten-transects-2001-clock",
+  "rws-petten-meetraai3-2002-september-clock",
+  "rws-petten-transects-2002-september-lag",
   "rws-petten-transects-2002-october-clock",
   "rws-petten-transects-2002-november-clock",
   "rws-petten-zuid-2010-may-clock",

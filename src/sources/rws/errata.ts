@@ -406,6 +406,62 @@ export default {
       },
     },
     {
+      id: "rws-petten-meetraai3-2002-september-clock",
+      stations: ["rws/petten.meetraai3", "gesla/petten_meetraai_03-pet-nld-rws"],
+      since: "2002-09-14",
+      until: "2002-10-02",
+      handling: "flagged",
+      error:
+        "From 14 September to 1 October 2002, RWS's Petten meetraai 03 series is stamped 10 to 11 minutes late, before the other transect series are.",
+      response:
+        "14 September to 1 October 2002 is flagged `suspect`, keeping RWS's own flag as `source_flag`.",
+      evidence:
+        "The series resumes on 14 September. Each day's lag against `rws/petten.zuid` is 10 to 11 minutes from 15 September to 1 October, while `petten.meetraai6`, `meetraai16` and `meetraai17` stay within 6 minutes until 2 October (erratum `rws-petten-transects-2002-october-clock`). Beyond their usual lags against IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) and Den Helder Marsdiep (`rws/denhelder.marsdiep`) over those days, `petten.meetraai3` runs 21 and 16 minutes late, `meetraai6`, `16` and `17` 8 to 13, and `petten.zuid` 10 and 5. GESLA's copy holds the same values at all 1,854 times the two share in September.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        // 2 October is flagged too, as erratum `rws-petten-transects-2002-october-clock`.
+        await flaggedSpan(store, e, e.stations!, { untilDay: false });
+        await runsLate(
+          store,
+          "rws/petten.meetraai3",
+          "rws/petten.zuid",
+          ["2002-09-15", "2002-10-02"],
+          [10, 12],
+        );
+      },
+    },
+    {
+      id: "rws-petten-transects-2002-september-lag",
+      stations: [
+        "rws/petten.meetraai6",
+        "rws/petten.meetraai16",
+        "rws/petten.meetraai17",
+        "gesla/petten_meetraai_06-pet-nld-rws",
+        "gesla/petten_meetraai_16-pet-nld-rws",
+        "gesla/petten_meetraai_17-pet-nld-rws",
+      ],
+      since: "2002-09-14",
+      until: "2002-10-02",
+      handling: "kept",
+      error:
+        "From 14 September to 1 October 2002, RWS's Petten meetraai 06, 16 and 17 series run about 8 to 13 minutes late against the gauges at IJmuiden and Den Helder, and 1 to 3 against Petten zuid, which runs late itself.",
+      response:
+        "The values are kept as served: only the far gauges put them near 10 minutes late, and their half-month windows spread about 4 minutes either side.",
+      evidence:
+        "Beyond their usual lags over 15 September to 1 October, against IJmuiden Buitenhaven and Den Helder Marsdiep: 13 and 9 minutes at `meetraai6`, 12 and 8 at `16`, 13 and 8 at `17`. Against `rws/petten.zuid` they read 1 to 3 minutes late (errata `rws-petten-zuid-small-lags` and `rws-petten-meetraai3-2002-september-clock`). GESLA's copies hold the same values at every time they share on these days.",
+      reported: null,
+      report: null,
+      check: (store) =>
+        runsLate(
+          store,
+          "rws/petten.meetraai6",
+          "rws/ijmuiden.buitenhaven",
+          ["2002-09-15", "2002-10-02"],
+          [49, 58],
+        ),
+    },
+    {
       id: "rws-petten-transects-2002-october-clock",
       stations: [
         "rws/petten.meetraai3",
@@ -425,11 +481,16 @@ export default {
       response:
         "2 to 31 October 2002 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
       evidence:
-        "Each day's lag against `rws/petten.zuid` rises from 0 in mid-September to 10 minutes on 2 October, holds 10 to 12 to 31 October, and is 0 again from 2 November. Against IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) and Den Helder Marsdiep (`rws/denhelder.marsdiep`) the series run late by more than 7 minutes over the same weeks, while `petten.zuid` stays within 1 minute of its usual lag in October. `petten.meetraai18` reads about 8 minutes late, under the limit, and isn't flagged. GESLA's copies of the four hold RWS's values at every time they share in the span, 2,201 to 4,297 each.",
+        "Apart from `petten.meetraai3` (erratum `rws-petten-meetraai3-2002-september-clock`), each day's lag against `rws/petten.zuid` rises from 0 in mid-September to 10 minutes on 2 October, holds 10 to 12 to 31 October, and is 0 again from 2 November. Against IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) and Den Helder Marsdiep (`rws/denhelder.marsdiep`) the series run late by more than 7 minutes over the same weeks, while `petten.zuid` stays within 1 minute of its usual lag in October. `petten.meetraai18` reads about 8 minutes late, under the limit, and isn't flagged. GESLA's copies of the four hold RWS's values at every time they share in the span, 2,201 to 4,297 each.",
       reported: null,
       report: null,
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        // Meetraai 03 and its copy are flagged from 14 September too, as erratum `rws-petten-meetraai3-2002-september-clock`.
+        const [three, others] = [true, false].map((x) =>
+          e.stations!.filter((id) => /meetraai_?0?3(?!\d)/.test(id) === x),
+        );
+        await flaggedSpan(store, e, others);
+        await flaggedSpan(store, e, three, { sinceDay: false });
         for (const station of e.stations!.filter((id) => id.startsWith("rws/")))
           await runsLate(store, station, "rws/petten.zuid", ["2002-10-10", "2002-10-24"], [9, 14]);
       },
@@ -529,11 +590,30 @@ export default {
         const lag = async (since: string, until: string) =>
           (await minutesLate(store, "rws/petten.zuid", "rws/ijmuiden.buitenhaven", since, until))
             .minutes;
-        const rise =
-          (await lag("2011-08-14", "2011-08-28")) - (await lag("2011-10-01", "2011-10-15"));
+        const usual = await lag("2011-10-01", "2011-10-15");
+        const rise = (await lag("2011-08-14", "2011-08-28")) - usual;
         if (rise < 15)
           throw new Error(
             `petten.zuid's August 2011 lag is ${rise} minutes beyond October's, not over 15`,
+          );
+        const after = (await lag("2011-09-02", "2011-09-16")) - usual;
+        if (Math.abs(after) > 5)
+          throw new Error(`petten.zuid's lag from 2 September is ${after} minutes from October's`);
+        // The day's range against IJmuiden's: shrunk on 25 August, back by 10 September.
+        const range = async (day: string) => {
+          const [zuid, ijmuiden] = await Promise.all(
+            ["rws/petten.zuid", "rws/ijmuiden.buitenhaven"].map(async (id) => {
+              const levels = (await store.levels(id, day, dayAfter(day, 1))).map((o) => o.level);
+              if (levels.length < 100) throw new Error(`too few levels of ${id} on ${day}`);
+              return Math.max(...levels) - Math.min(...levels);
+            }),
+          );
+          return zuid! / ijmuiden!;
+        };
+        const [shrunk, back] = [await range("2011-08-25"), await range("2011-09-10")];
+        if (!(shrunk < 0.6 && back > 0.8))
+          throw new Error(
+            `petten.zuid's range is ${shrunk.toFixed(2)} of IJmuiden's on 25 August and ${back.toFixed(2)} on 10 September`,
           );
       },
     },
@@ -685,7 +765,7 @@ export default {
         });
         if (!(median(gaps) > 0.9))
           throw new Error(
-            `meetraai6 stands ${median(gaps).toFixed(2)} m above petten.zuid, not over 1`,
+            `meetraai6 stands ${median(gaps).toFixed(2)} m above petten.zuid, not over 0.9`,
           );
       },
     },
@@ -745,27 +825,25 @@ export default {
         "gesla/petten_meetraai_16-pet-nld-rws",
         "gesla/petten_meetraai_17-pet-nld-rws",
       ],
-      days: [
-        ["2001-09-20", "2001-10-24"],
-        ["2002-09-23", "2002-10-02"],
-      ],
+      since: "2001-09-20",
+      until: "2001-10-24",
       handling: "kept",
       error:
-        "RWS's Petten transect series are stamped a few minutes late at times: about 7 to 10 minutes from 20 September to 23 October 2001, and 4 to 10 from 23 September to 1 October 2002.",
+        "From 20 September to 23 October 2001, RWS's Petten transect series are stamped about 7 to 10 minutes late.",
       response:
         "The values are kept as served, since the lag is under the 10 minutes from which the store flags a Petten series (RWS README).",
       evidence:
-        "Each day's lag against `rws/petten.zuid`, as in errata `rws-petten-transects-2001-clock` and `rws-petten-transects-2002-october-clock`. GESLA's copies hold the same values at every time they share on these days.",
+        "Each day's lag against `rws/petten.zuid`, as in erratum `rws-petten-transects-2001-clock`. Every day stays under 10 minutes at `petten.meetraai3` (at most 9.9) and `meetraai6` (8.7); `meetraai17` reads 11 on 12 and 13 October alone. GESLA's copies hold the same values at every time they share on these days.",
       reported: null,
       report: null,
-      check: (store) =>
-        runsLate(
-          store,
+      check: async (store) => {
+        for (const station of [
           "rws/petten.meetraai3",
-          "rws/petten.zuid",
-          ["2001-09-25", "2001-10-05"],
-          [6, 10],
-        ),
+          "rws/petten.meetraai6",
+          "rws/petten.meetraai17",
+        ])
+          await runsLate(store, station, "rws/petten.zuid", ["2001-09-25", "2001-10-05"], [6, 10]);
+      },
     },
     {
       id: "rws-petten-meetraai18-2002-october-lag",
@@ -777,7 +855,7 @@ export default {
       response:
         "The values are kept as served, since the lag is under the 10 minutes from which the store flags a Petten series (RWS README).",
       evidence:
-        "Its lag against `rws/petten.zuid` over the month, while the other transect series run 10 to 12 minutes late (erratum `rws-petten-transects-2002-october-clock`). GESLA's copy holds the same values at all 3,539 times the two share from 23 September to 31 October.",
+        "Its lag against `rws/petten.zuid` over the month, while the other transect series run 10 to 12 minutes late (erratum `rws-petten-transects-2002-october-clock`). GESLA's copy holds the same values at all 3,539 times the two share from 23 September to 31 October, the entry's month among them.",
       reported: null,
       report: null,
       check: (store) =>
@@ -809,14 +887,16 @@ export default {
         "Each day's lag, as in erratum `rws-petten-zuid-2013-clock`. GESLA's copies hold the same values at every time they share on these days.",
       reported: null,
       report: null,
-      check: (store) =>
-        runsLate(
-          store,
-          "rws/petten.zuid",
-          "rws/petten.meetraai6",
-          ["2013-03-22", "2013-03-25"],
-          [5, 10],
-        ),
+      check: async (store) => {
+        for (const station of ["rws/petten.zuid", "rws/petten.meetraai3"])
+          await runsLate(
+            store,
+            station,
+            "rws/petten.meetraai16",
+            ["2013-03-22", "2013-03-25"],
+            [5, 10],
+          );
+      },
     },
     {
       id: "rws-petten-zuid-small-lags",
@@ -837,22 +917,24 @@ export default {
       ],
       handling: "kept",
       error:
-        "At times RWS's Petten zuid series runs 4 to 10 minutes from its usual lag against the gauges at IJmuiden and Den Helder, early up to 1991 and late from 1996. Which clock or what water moved isn't certain.",
+        "At times RWS's Petten zuid series runs 4 to about 11 minutes from its usual lag against the gauges at IJmuiden and Den Helder, early up to 1991 and late from 1996. Which clock or what water moved isn't certain.",
       response:
-        "The values are kept as served. Only IJmuiden and Den Helder, 30 and 20 km off, can be compared here, their half-month windows spread about 4 minutes either side, and no run stays clearly past 10 minutes.",
+        "The values are kept as served. IJmuiden and Den Helder, 30 and 20 km off, have half-month windows that spread about 4 minutes either side, no run stays clearly past 10 minutes, and no series close by settles which clock moved.",
       evidence:
-        "Half-month windows every 3 days from 1987 to 2013 against `rws/ijmuiden.buitenhaven` and `rws/denhelder.marsdiep`, where both put `petten.zuid` more than 3.5 minutes from its usual lag of 43 and −48 minutes in the same direction. The windows' spread is about 4 minutes either side, so a single window's value is no better than that. The furthest window both gauges agree on is about 11 minutes, in 2002. GESLA's two RWS copies hold the same values at every time they share on the runs' days.",
+        "Half-month windows every 3 days from 1987 to 2013 against `rws/ijmuiden.buitenhaven` and `rws/denhelder.marsdiep`, where both put `petten.zuid` more than 3.5 minutes from its usual lag of 43 and −48 minutes in the same direction. The windows' spread is about 4 minutes either side, so a single window's value is no better than that. The furthest window both gauges agree on is about 11 minutes, in 2002. The transect series report in two of the runs: from 24 April to 25 June 2002 `meetraai6`, `16` and `17` read 4 to 5 minutes ahead of `petten.zuid` and `meetraai3` 4 behind it, and from 6 September to 1 October they read within 2 minutes of it, `meetraai3` apart. GESLA's two RWS copies hold the same values at every time they share on the runs' days.",
       reported: null,
       report: null,
-      check: async (store) => {
-        const lag = async (since: string, until: string) =>
-          (await minutesLate(store, "rws/petten.zuid", "rws/ijmuiden.buitenhaven", since, until))
-            .minutes;
-        const rise =
-          (await lag("2000-05-01", "2000-05-15")) - (await lag("2000-08-01", "2000-08-15"));
-        if (rise < 3 || rise > 14)
-          throw new Error(
-            `petten.zuid's May 2000 lag is ${rise} minutes beyond August's, not 3 to 14`,
+      check: async (store, e) => {
+        // Usual is 43 minutes, as in August 2000; the runs up to 1991 are early and the later ones late.
+        const usual: [string, string] = ["2000-08-01", "2000-08-15"];
+        await runsLate(store, "rws/petten.zuid", "rws/ijmuiden.buitenhaven", usual, [41, 45]);
+        for (const [since, until] of e.days!)
+          await runsLate(
+            store,
+            "rws/petten.zuid",
+            "rws/ijmuiden.buitenhaven",
+            [since, until],
+            since < "1992" ? [33, 39] : [47, 54],
           );
       },
     },
