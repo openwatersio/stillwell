@@ -57,6 +57,7 @@ export function liveStore(
 ): ObservationStore & {
   poll(row: PollRow): Promise<void>;
   lastPass(source: string): Promise<number | null>;
+  lastCleanPass(source: string): Promise<number | null>;
   day(
     source: string,
     day: string,
@@ -116,6 +117,13 @@ export function liveStore(
       return (
         await call<{ started: number | null }>(`/last-pass?source=${encodeURIComponent(source)}`)
       ).started;
+    },
+    async lastCleanPass(source) {
+      return (
+        await call<{ finished: number | null }>(
+          `/last-clean-pass?source=${encodeURIComponent(source)}`,
+        )
+      ).finished;
     },
     async day(source, day, after, limit) {
       const page = await call<{ rows: [string, LiveCell[]][]; next: string | null }>("/day", {

@@ -36,6 +36,8 @@ export class Poller extends Container<Env> {
       STILLWELL_STORE: "https://stillwell.openwaters.io",
       STILLWELL_LIVE: `${env.ORIGIN}/store`,
       STILLWELL_LIVE_TOKEN: env.STORE_TOKEN,
+      // The cron starts a poller that stops, so it may stop for another outbound address.
+      STILLWELL_RESTART: "1",
       ...(env.ACCEPT_WITHHELD === "1" ? { STILLWELL_ACCEPT_WITHHELD: "1" } : {}),
       ...Object.fromEntries(secrets.flatMap((k) => (env[k] ? [[k, env[k]!]] : []))),
     };

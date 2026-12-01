@@ -6,6 +6,7 @@ import {
   day,
   handleStore,
   insertPoll,
+  lastCleanPass,
   lastPass,
   prune,
   read,
@@ -141,6 +142,23 @@ describe("the live store", () => {
     await pass(T);
     await pass(T - 40 * DAY);
     assert.equal(await lastPass(db, "ea"), T - 1000);
+    assert.equal(await lastCleanPass(db, "ea"), T);
+    assert.equal(await lastCleanPass(db, "dmi"), null);
+    await insertPoll(db, {
+      source: "dmi",
+      started: T - 40 * DAY - 1000,
+      finished: T - 40 * DAY,
+      intervals: [],
+      ok: false,
+      stations: 1,
+      updated: 0,
+      values: 0,
+      stale: [],
+      failed: ["dmi/1: no answer"],
+      blocked: false,
+      datum_changed: false,
+    });
+    assert.equal(await lastCleanPass(db, "dmi"), null);
     await write(db, [
       ["ea/1", cell(T, 1)],
       ["ea/1", cell(T - 9 * DAY, 1)],
