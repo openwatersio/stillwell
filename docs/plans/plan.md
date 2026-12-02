@@ -183,7 +183,7 @@ One pipeline fits every gauge that carries a tide, with a source's differences d
 
 Definitions, before a fit is published:
 
-- [ ] A definition format that names the nodal correction each constituent was fitted under, so a reader with another engine knows what it has ([slackwater-database#238](https://github.com/openwatersio/slackwater-database/issues/238)). slackwater-database's stored definitions can't carry M1's correction, so data fitted with it needs a pinned engine there. A fit's definitions are the contract only once that gap is closed.
+- [ ] A definition format that names the nodal correction each constituent was fitted under, so a reader with another engine knows what it has ([slackwater-database#238](https://github.com/openwatersio/slackwater-database/issues/238)). Data fitted with M1 needs `@slackwater/engine` at or after the release that fitted it, which predicts M1 under Schureman's correction, as slackwater-database already predicts the M1 of its NOAA records. What the format still lacks is the correction named for each constituent, and a fit's definitions are the contract only once it has that.
 - [ ] The fit's lines as data in `src/fit/`, by Doodson number and with each line's Rayleigh comparison: Foreman's, then the constituents NOAA's 37 and TICON's 50 add, NOAA's shallow-water compounds for Anchorage and the rest of the engine's catalog, with IHO's names and the spellings other tools use. A candidate the fitting engine can't fit, as `@slackwater/engine` can't Foreman's H1 and H2, is reported as left out.
 
 What a fit reads:
@@ -424,11 +424,7 @@ What this repo takes from it, counted in the store on 2 December 2026:
 
 The store's own datums can replace the first. Where a station has both, the depth of LAT below mean sea level differs by a median of 1.2 cm at 28 Kartverket gauges, 2.6 cm at 415 CO-OPS gauges and 5.1 cm at 314 GESLA records, and MLLW by 1.1 cm at 367 CO-OPS gauges. The GESLA records' offsets come from slackwater-database's TICON records, and TICON's constants carry the errors the store's fits were started to get away from, so where the two disagree the fit is the one to keep. Coverage follows the fits: a station gets its offsets when it is fitted, and CO-OPS already gives its published datums for the stations too short to fit.
 
-Until the first step is done, slackwater-database reads only what is the store's alone: `constituents/`, `fits/` and `fits/datums/`. It doesn't read `datums` in `stations.parquet` or anything in `fits/references/`, which hold its own values.
-
-Hold the line first:
-
-- [ ] Pin `@slackwater/database` to the exact release installed, 1.0.1-beta.20261107, which holds nothing fitted here, with Dependabot told to leave it and a test that fails on any other version. A release from before the store fed it is an independent dataset, and stays one however long the steps below take.
+Until the datums step is done, slackwater-database reads only what is the store's alone: `constituents/`, `fits/` and `fits/datums/`. It doesn't read `datums` in `stations.parquet` or anything in `fits/references/`, which hold its own values.
 
 Datums, the step that changes what readers get:
 
@@ -440,7 +436,8 @@ Datums, the step that changes what readers get:
 Reference scores:
 
 - [ ] `fits/references/` scores constants read from their originators: NOAA's from its API, as the calibration reads them, Kartverket's from its tide API, and TICON-4 from its published files, which are a dataset of their own whatever slackwater-database does with them. Phase 7's import of official constants supplies the first two.
-- [ ] Until TICON is read directly, the pinned release supplies its records, and a row says which release it is, as it does now.
+- [ ] The scores of slackwater-database's own records stay in `fits/references/` until its conversion to the store's fits is finished (phase 6), from the release installed here, 1.0.1-beta.20261107, which holds nothing fitted here. The package isn't moved to a release built from the store's fits while those scores are in use. Its gate against TICON reads them, and it reads no observations, so it can't take them again itself. Each row names its release and the digest of the constants it scored, and the gate asks for that release.
+- [ ] A table here of the constituents TICON defines with another equilibrium argument than the engine's catalog gives the name (M3, S3, T3, SGM, R3, 3L2, 2MK5 and 2MO5), from TICON's documentation, so a score of TICON as published predicts each line as TICON means it. A score predicts by name today, under the engine's definitions.
 
 Clock checks:
 
