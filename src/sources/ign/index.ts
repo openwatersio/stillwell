@@ -30,8 +30,10 @@ export const metadata: SourceMetadata = {
   },
   attribution: `Obra derivada de Red de Mareógrafos, Coruña horarios ${productYears} CC-BY 4.0 ign.es; Área de Geodesia, Instituto Geográfico Nacional (IGN)`,
   contact: { email: "ign@transportes.gob.es", url: "https://www.ign.es/web/gds-red-mareografos" },
+  // IGN's confirmation that its tide-gauge series are CC BY 4.0 under Orden FOM/2807/2015:
+  // https://github.com/openwatersio/stillwell/issues/181#issuecomment-6945552785
   terms:
-    "IGN confirmed on 2026-11-17 that its tide-gauge series are CC BY 4.0 under Orden FOM/2807/2015, including commercial use and redistribution. Cite Área de Geodesia, IGN and use the product and data date in IGN's attribution formula: <product> <date> CC-BY 4.0 ign.es; prefix derived products with Obra derivada de. See https://github.com/openwatersio/stillwell/issues/181#issuecomment-6945552785.",
+    "Cite Área de Geodesia, IGN and use the product and data date in IGN's attribution formula: <product> <date> CC-BY 4.0 ign.es; prefix derived products with Obra derivada de.",
   archive: "current",
   hourly: false,
   finalizes: false,
@@ -476,7 +478,7 @@ export const source: Source = {
     const first = station.first.slice(0, 10);
     const last = station.last.slice(0, 10);
     const date = first === last ? first : `${first}–${last}`;
-    return `Obra derivada de Red de Mareógrafos ${date} CC-BY 4.0 ign.es; Área de Geodesia, Instituto Geográfico Nacional (IGN)`;
+    return `Obra derivada de Red de Mareógrafos, Coruña horarios ${date} CC-BY 4.0 ign.es; Área de Geodesia, Instituto Geográfico Nacional (IGN)`;
   },
   withheld: (id) =>
     id === "ACOR1"

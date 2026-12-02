@@ -42,7 +42,7 @@ The spans hold 13,104 of the 209,544 values, and ordinary QC flags one more outs
 
 ## Limits
 
-- Offsets continue past some edges. From 24 April to 25 September 2004, 22 weeks, IGN is 7 to 11 minutes early against REDMAR and stays unflagged, because IEO's record is erratic then, up to 55 minutes off REDMAR, and so no week counts. Which of IGN and REDMAR is off in those weeks is not settled.
+- Offsets continue past some edges. From 24 April to 25 September 2004, 22 weeks, IGN is 7 to 11 minutes early against REDMAR and stays unflagged, because IEO's record is erratic then, up to 55 minutes off REDMAR, and so no week counts. [Monthly fits against a harmonic prediction](ign-coruna-identity-2026-11-22/monthly-clock.json) from the constants of IEO's long record, which take nothing from REDMAR, put IGN 10 minutes early, to the nearest 10 minutes, in every month from October 2003 to November 2004 and on time in September 2003 and December 2004, so these weeks are likely IGN's error.
 - Before the spans of March 2006, November 2006 and December 2007, IGN is also 11 to 12 minutes late against REDMAR for some weeks while IEO is under 8 minutes off, so those weeks stay unflagged.
 - An unflagged value is not a certified time: the rule asks every reference to agree that IGN is off.
 - The references have no certified clocks. IEO's and UHSLC's records are one instrument.

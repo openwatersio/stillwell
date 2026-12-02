@@ -400,7 +400,7 @@ describe("IGN", () => {
     } as Station);
     assert.equal(
       credit,
-      "Obra derivada de Red de Mareógrafos 1927-01-01–2026-11-17 CC-BY 4.0 ign.es; Área de Geodesia, Instituto Geográfico Nacional (IGN)",
+      "Obra derivada de Red de Mareógrafos, Coruña horarios 1927-01-01–2026-11-17 CC-BY 4.0 ign.es; Área de Geodesia, Instituto Geográfico Nacional (IGN)",
     );
   });
   it("reads legacy unitless water-level exports using the agency-documented millimeters", () => {

@@ -158,7 +158,7 @@ export default {
         if (rows.length !== 1)
           throw new Error(`stations.parquet holds ${rows.length} rows of ${ID}`);
         const credit = String(rows[0]!.attribution);
-        const expected = `Obra derivada de Red de Mareógrafos ${first}–${last} CC-BY 4.0 ign.es; Área de Geodesia, Instituto Geográfico Nacional (IGN)`;
+        const expected = `Obra derivada de Red de Mareógrafos, Coruña horarios ${first}–${last} CC-BY 4.0 ign.es; Área de Geodesia, Instituto Geográfico Nacional (IGN)`;
         if (credit !== expected)
           throw new Error(`${ID}'s credit is "${credit}", not "${expected}"`);
       },
