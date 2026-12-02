@@ -136,7 +136,10 @@ export type StationYears = {
   stored: Set<number>;
   /** Whether a range of an epoch whose span reaches into the year covers it. */
   asked: (year: number) => boolean;
-  /** Whether any epoch's span reaches into the year, so a backfill can ask for it. */
+  /**
+   * Whether any epoch's span reaches into the year, within any record the
+   * source states, so a backfill can get values for it.
+   */
   reachable: (year: number) => boolean;
   /** Whether the station is inactive, so years after its record are empty, not unpublished yet. */
   closed: boolean;
@@ -149,7 +152,8 @@ export type StationYears = {
  * A year counts as had when:
  *
  * - no epoch's span reaches into it, so no backfill can ask for it, as before
- *   a current epoch whose source serves only its current reference;
+ *   a current epoch whose source serves only its current reference, or it's
+ *   outside the record the source states for the station (`recordSpan`);
  * - it has a file, at a source that isn't polled hourly, or before
  *   `COMPACTED_SINCE`, when only backfill wrote them;
  * - it has a file, at an hourly source from then on, and a range covers it,
@@ -193,14 +197,16 @@ export function missingYears(
  * year for a live station, which compaction carries, and otherwise to the
  * year after its last stored one or the last year a range covers, whichever
  * is later, so a run cut short shows, but not this year, which only a
- * refetch brings. A station a run marked in the years file may have files
+ * refetch brings. Where the source states a station's record (`recordSpan`),
+ * only its years are judged, and a station that isn't live is judged through
+ * its last. A station a run marked in the years file may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
  * has any. Null where the source has no years file, so which years it holds
  * isn't known.
  */
 export async function backfillStatus(
   store: string,
-  source: Pick<Source, "metadata" | "overrides">,
+  source: Pick<Source, "metadata" | "overrides" | "recordSpan">,
   stations: Pick<StoredStation, "id" | "products" | "epochs" | "live" | "status">[],
   now: number,
 ): Promise<{ since: number | null; missing: Map<string, number[]> } | null> {
@@ -242,6 +248,19 @@ export async function backfillStatus(
     } catch {
       continue;
     }
+    // The whole years of the station's stated record, outside which its source has nothing.
+    const stated = source.recordSpan?.(s as StoredStation);
+    const firstYear = stated?.first ? new Date(stated.first).getUTCFullYear() : -Infinity;
+    const lastYear = stated?.last ? new Date(stated.last).getUTCFullYear() : -Infinity;
+    const from = Number.isFinite(firstYear) ? Date.UTC(firstYear, 0, 1) : -Infinity;
+    const to = Number.isFinite(lastYear) ? Date.UTC(lastYear + 1, 0, 1) : Infinity;
+    spans = spans
+      .map((span) => ({
+        epoch: span.epoch,
+        from: Math.max(span.from, from),
+        to: Math.min(span.to, to),
+      }))
+      .filter((span) => span.from < span.to);
     const ranges = record.get(s.id) ?? new Map<number, Ranges>();
     const files = new Set<number>();
     const stored = new Set<number>();
@@ -257,7 +276,7 @@ export async function backfillStatus(
           into(span.from, span.to, y) &&
           (ranges.get(span.epoch) ?? []).some(([a, b]) => y >= a && y < b),
       );
-    let end = -Infinity;
+    let end = lastYear;
     for (const y of stored) end = Math.max(end, y + 1);
     for (const r of ranges.values()) for (const [, b] of r) end = Math.max(end, b - 1);
     // On January 1 compaction hasn't folded the new year yet, so a live station is judged to the last.

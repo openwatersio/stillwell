@@ -937,6 +937,11 @@ export const source: Source = {
   stations,
   withheld,
   observations: (s, start, end) => levels(s as GeslaStation, start, end),
+  // A static release, so the record GESLA states is all there is.
+  recordSpan: (s) => {
+    const { record_start, record_end } = s as GeslaStation;
+    return { first: record_start, last: record_end };
+  },
   // The datum jumps, from the store's copy of the record. They're judged against
   // the record's longest segment, so a copy that misses either end is refused;
   // a year missing in the middle isn't seen. shortcut: a backfill that failed a

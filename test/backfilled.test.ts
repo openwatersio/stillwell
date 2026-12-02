@@ -169,7 +169,7 @@ describe("backfillStatus", () => {
   const source = (empty_means_none = false) =>
     ({ metadata: { id: "test", empty_means_none, hourly: true } }) as unknown as Pick<
       Source,
-      "metadata" | "overrides"
+      "metadata" | "overrides" | "recordSpan"
     >;
   const epoch = (id: number, datum: string, since: string | null, until: string | null) =>
     ({ id, datum, since, until, state: until ? "closed" : "open" }) as Epoch;
@@ -328,6 +328,39 @@ describe("backfillStatus", () => {
       NOW,
     );
     assert.deepEqual(status?.missing.get("test/n"), [2026]);
+  });
+
+  it("judges only the years of the record a source states for a station", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    await writeYears(store, "test", [
+      row("test/old", 1800),
+      // A record from 2006, whole, then one that starts and ends mid-year with a gap in 2010.
+      ...span(2006, 2027).map((y) => row("test/whole", y)),
+      ...[2006, 2007, 2008, 2009, 2011].map((y) => row("test/gap", y)),
+    ]);
+    const records: Record<string, { first: string | null; last: string | null }> = {
+      "test/old": { first: "1800-01-01T00:00:00Z", last: "1800-12-31T23:00:00Z" },
+      "test/whole": { first: "2006-01-01T01:00:00Z", last: "2026-05-31T23:00:00Z" },
+      "test/gap": { first: "2006-07-01T00:00:00Z", last: "2013-03-01T00:00:00Z" },
+      "test/none": { first: "2001-04-01T00:00:00Z", last: "2002-04-01T00:00:00Z" },
+      "test/open": { first: "2024-04-01T00:00:00Z", last: null },
+    };
+    const stations = Object.keys(records).map((id) => ({
+      ...station(id),
+      status: "active" as const,
+    }));
+    const status = await backfillStatus(
+      store,
+      { ...source(), recordSpan: (s) => records[s.id]! },
+      stations,
+      NOW,
+    );
+    assert.deepEqual(status?.missing.get("test/old"), []);
+    assert.deepEqual(status?.missing.get("test/whole"), []);
+    // Through the record's end, past the year after its last file.
+    assert.deepEqual(status?.missing.get("test/gap"), [2010, 2012, 2013]);
+    assert.deepEqual(status?.missing.get("test/none"), [2001, 2002]);
+    assert.deepEqual(status?.missing.get("test/open"), [2024, 2025]);
   });
 
   it("is null for a source with no years file", async () => {
