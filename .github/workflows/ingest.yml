@@ -81,12 +81,25 @@ jobs:
           # year files for up to 30 minutes (the ingest job), so its budget leaves those too.
           if [ "${words[0]:-}" = fit ] || { [ "$CHAIN" = true ] && [ "${words[0]:-}" = analyze ]; }; then
             budget=default
+            given=
+            value=
             for arg in $ARGS; do
+              if [ -n "$value" ]; then given=$arg value=; continue; fi
               case "$arg" in
                 --) break ;;
-                --budget | --budget=* | --all) budget= ;;
+                --budget) budget= value=1 ;;
+                --budget=*) budget= given=${arg#--budget=} ;;
+                --all) budget= ;;
               esac
             done
+            # The arguments' own budget is left as it is, so with `reread` it has to leave the
+            # reading's 30 minutes and the last 30 itself.
+            if [ "$REREAD" = true ] && [ -n "$given" ]; then
+              if ! [[ "$given" =~ ^(0|[1-9][0-9]{0,2})$ ]] || ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$((given + 60))" -gt "$TIMEOUT" ]; then
+                echo "::error::A fit with reread and --budget $given needs a timeout of that and 60 minutes more, to end by saving its work"
+                exit 1
+              fi
+            fi
             if [ -n "$budget" ]; then
               margin=30
               if [ "$REREAD" = true ]; then margin=60; fi
@@ -251,6 +264,7 @@ jobs:
     steps:
       - id: next
         run: |
+          set -f
           count='^(0|[1-9][0-9]{0,8})$'
           if ! [[ "$LEFT" =~ $count ]] || ! [[ "$DONE" =~ $count ]] || ! [[ "$WAITING" =~ $count ]] || [ "$((LEFT + WAITING))" -eq 0 ]; then
             echo "::error::The run left '$LEFT', finished '$DONE' and set aside '$WAITING', which aren't counts a chain goes on from"
@@ -267,9 +281,20 @@ jobs:
               echo "::error::$WAITING stations still wait on year files marked as being written, after those files were read again, so the chain stops; they stay due"
               exit 1
             fi
-            # The next run's group job would refuse it, after this one said it was queued.
-            if ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le 60 ]; then
-              echo "::error::$WAITING stations wait on year files marked as being written, and a timeout of $TIMEOUT minutes leaves no time to read those files again, so the chain stops; a chain with a timeout of 61 or more reads them"
+            # The next run's group job would refuse it, after this one said it was queued: the
+            # reading takes 30 minutes of the timeout, and a budget in the arguments isn't cut for it.
+            given=0
+            value=
+            for arg in $ARGS; do
+              if [ -n "$value" ]; then given=$arg value=; continue; fi
+              case "$arg" in
+                --) break ;;
+                --budget) value=1 ;;
+                --budget=*) given=${arg#--budget=} ;;
+              esac
+            done
+            if ! [[ "$given" =~ ^(0|[1-9][0-9]{0,2})$ ]] || ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le 60 ] || [ "$((given + 60))" -gt "$TIMEOUT" ]; then
+              echo "::error::$WAITING stations wait on year files marked as being written, and a timeout of $TIMEOUT minutes leaves no time to read those files again, so the chain stops; a chain whose timeout is 61 or more, and 60 more than a --budget in its arguments, reads them"
               exit 1
             fi
             reread=(-f reread=true)

@@ -379,6 +379,34 @@ describe("an Ingest chain", () => {
     }
     // One that left stations and finished none stops, whatever it set aside.
     assert.equal(queue("40", "0", { WAITING: "2" }).status, 1);
+    // A budget in the arguments isn't cut for the reading, so it has to leave the last hour.
+    for (const args of ["fit smhi --budget 150", "fit smhi --budget=121", "fit smhi --budget x"]) {
+      const over = queue("0", "3", { WAITING: "2", ARGS: args });
+      assert.equal(over.status, 1, args);
+      assert.doesNotMatch(over.stdout, /^gh /m);
+      const refused = bash(step.run!, {
+        ARGS: args,
+        TIMEOUT: "180",
+        CHAIN: "true",
+        REREAD: "true",
+      });
+      assert.equal(refused.status, 1, args);
+      assert.match(refused.stdout, /A fit with reread and --budget/);
+      // Without the reading, the budget is the arguments' own business.
+      if (!args.endsWith("x")) assert.equal(queue("40", "3", { ARGS: args }).status, 0, args);
+    }
+    for (const args of [
+      "fit smhi --budget 120",
+      "fit smhi --budget=0",
+      "fit smhi -- --budget 500",
+    ]) {
+      assert.match(queue("0", "3", { WAITING: "2", ARGS: args }).stdout, /\[reread=true\]$/m, args);
+      assert.equal(
+        bash(step.run!, { ARGS: args, TIMEOUT: "180", CHAIN: "true", REREAD: "true" }).status,
+        0,
+        args,
+      );
+    }
     // A timeout the next run's group job would refuse stops the chain here, saying why.
     for (const timeout of ["45", "60"]) {
       const brief = queue("0", "3", { WAITING: "2", TIMEOUT: timeout });
