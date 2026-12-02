@@ -183,7 +183,7 @@ One pipeline fits every gauge that carries a tide, with a source's differences d
 
 Definitions, before a fit is published:
 
-- [ ] A definition format that names the nodal correction each constituent was fitted under, so a reader with another engine knows what it has ([slackwater-database#238](https://github.com/openwatersio/slackwater-database/issues/238)). slackwater-database's stored definitions can't carry M1's correction, so data fitted with it needs a pinned engine there. A fit's definitions are the contract only once that gap is closed.
+- [ ] A definition format that names the nodal correction each constituent was fitted under, so a reader with another engine knows what it has ([slackwater-database#238](https://github.com/openwatersio/slackwater-database/issues/238)). Data fitted with M1 needs `@slackwater/engine` at or after the release that fitted it, which predicts M1 under Schureman's correction, as slackwater-database already predicts the M1 of its NOAA records. What the format still lacks is the correction named for each constituent, and a fit's definitions are the contract only once it has that.
 - [ ] The fit's lines as data in `src/fit/`, by Doodson number and with each line's Rayleigh comparison: Foreman's, then the constituents NOAA's 37 and TICON's 50 add, NOAA's shallow-water compounds for Anchorage and the rest of the engine's catalog, with IHO's names and the spellings other tools use. A candidate the fitting engine can't fit, as `@slackwater/engine` can't Foreman's H1 and H2, is reported as left out.
 
 What a fit reads:
