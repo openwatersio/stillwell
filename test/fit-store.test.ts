@@ -36,7 +36,7 @@ import {
   type Analysis,
 } from "../src/store/analysis.ts";
 import { seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
-import { writeYears, type YearRow } from "../src/store/years.ts";
+import { markYears, writeYears, type YearRow } from "../src/store/years.ts";
 import { totalmem } from "node:os";
 import { DUCKDB_MB, fitInWorker, HEAP_MB, WORKER_MB, workerCount } from "../src/fit/workers.ts";
 import { FIT_OPTIONS, ROW_CACHE_BYTES } from "../src/fit/window.ts";
@@ -821,7 +821,7 @@ describe("ingest fit", () => {
       return readFileSync(output, "utf8");
     };
     // Both stations are due, and a budget of 0 starts neither.
-    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\n");
+    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\nwaiting=0\n");
 
     // Two stations with a verdict whose years aren't requalified under it yet.
     await writeAnalysis(
@@ -841,11 +841,17 @@ describe("ingest fit", () => {
         requalified: null,
       })),
     );
-    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=2\n");
+    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=2\nwaiting=0\n");
     assert.deepEqual(pending(await readAnalysis(seeded, "kartverket")), []);
     // With none pending, a run leaves and finishes none, and one without --requalify counts nothing.
-    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=0\n");
+    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=0\nwaiting=0\n");
     assert.equal(counts("analyze", "kartverket"), "");
+    // A station whose year files are being written is set aside, and counted as waiting, not left.
+    assert.deepEqual(await markYears(seeded, "kartverket", ["kartverket/a"]), ["kartverket/a"]);
+    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=1\ndone=0\nwaiting=1\n");
+    // Reading the year files again, as a chain's next run does, clears the mark a stopped run left.
+    assert.equal(counts("years", "kartverket"), "");
+    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\nwaiting=0\n");
   });
 
   it("refuses a budget that isn't minutes", () => {
