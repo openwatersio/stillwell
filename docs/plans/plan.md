@@ -440,7 +440,8 @@ Datums, the step that changes what readers get:
 Reference scores:
 
 - [ ] `fits/references/` scores constants read from their originators: NOAA's from its API, as the calibration reads them, Kartverket's from its tide API, and TICON-4 from its published files, which are a dataset of their own whatever slackwater-database does with them. Phase 7's import of official constants supplies the first two.
-- [ ] Until TICON is read directly, the pinned release supplies its records, and a row says which release it is, as it does now.
+- [ ] The scores of slackwater-database's own records, from the pinned release, stay in `fits/references/` until its conversion to the store's fits is finished (phase 6). Its gate against TICON reads them, and it reads no observations, so it can't take them again itself. Each row names its release and the digest of the constants it scored, and the gate asks for that release.
+- [ ] A table here of the constituents TICON defines with another equilibrium argument than the engine's catalog gives the name (M3, S3, T3, SGM, R3, 3L2, 2MK5 and 2MO5), from TICON's documentation, so a score of TICON as published predicts each line as TICON means it. A score predicts by name today, under the engine's definitions.
 
 Clock checks:
 
