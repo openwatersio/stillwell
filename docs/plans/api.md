@@ -74,18 +74,16 @@ One station in full: the fields above plus
 
 ```json
 {
-  "datum": "MLLW",
+  "datum": "MLLW(1983-2001)",
   "datums": { "MSL": 1.983, "LAT": -0.912, "NAVD88": 0.692 },
   "datums_source": {
-    "MSL": "slackwater-database",
-    "LAT": "slackwater-database",
+    "MSL": "fit",
+    "LAT": "fit",
     "NAVD88": "source"
   },
-  "chart_datum": "MLLW",
-  "datums_attribution": [
-    "Slackwater database (https://github.com/openwatersio/slackwater-database)"
-  ],
-  "frame": "gauge",
+  "chart_datum": "MLLW(1983-2001)",
+  "datums_attribution": [],
+  "frame": "source",
   "license": {
     "type": "public-domain",
     "commercial_use": true,
@@ -100,7 +98,7 @@ One station in full: the fields above plus
 }
 ```
 
-`datum` is the datum the response is in, the station's chart datum unless `datum` asks for another. The store keeps each series in its source's own datum instead (station datum, STND, for CO-OPS; gage datum, GAGE, for USGS gage height), and the API will convert where the station has offsets; a USGS gage with no surveyed altitude has none, so its levels stay in gage datum. `datums` gives each other datum's height above `datum`, in meters, as the tides API's `datums` does: the opposite of the store's offsets, which are the meters to add to a level to refer it to each datum. `frame` is `gauge` when the chart-datum offset comes from the slackwater-database station that `tide_station` names, measured against this series' zero, so observed levels and that station's predictions line up. It's `source` when the offset is the source's own or carried from another series of the gauge, which can differ from slackwater-database's by a few centimeters, and `unknown` when there's no chart-datum offset, or where slackwater-database's datums for the linked station are in the constituent frame (MSL = 0). Then observed levels and predictions can't be compared in absolute terms, only as trends. `stations.parquet` carries `frame` and `chart_datum` ([stations reference](https://stillwell.openwaters.io/docs/reference/stations/)).
+`datum` is the datum the response is in, the station's chart datum unless `datum` asks for another. The store keeps each series in its source's own datum instead (station datum, STND, for CO-OPS; gage datum, GAGE, for USGS gage height), and the API will convert where the station has offsets; a USGS gage with no surveyed altitude has none, so its levels stay in gage datum. `datums` gives each other datum's height above `datum`, in meters, as the tides API's `datums` does: the opposite of the store's offsets, which are the meters to add to a level to refer it to each datum. `frame` is `gauge` when the station has constants fitted to its levels as they are now and its chart datum is the zero of those levels or a datum of its fit, so observed levels and predictions from its constants, both in chart datum, describe the same years. It's `source` when the chart datum is the source's own, as `MLLW(1983-2001)` is, or carried from another series of the gauge, or the station has no constants, and `unknown` when there's no chart datum. `stations.parquet` carries `frame` and `chart_datum` ([stations reference](https://stillwell.openwaters.io/docs/reference/stations/)).
 
 `same_as` lists the other stations for the same gauge, and `preferred` names the one to use for its observed levels, as in `stations.parquet` ([Stations guide](https://stillwell.openwaters.io/docs/guides/stations/#the-preferred-station)). Among the gauge's stations with observed levels in the store, `preferred` names one whose terms allow commercial use where there is one.
 
@@ -122,9 +120,9 @@ Observed levels, from the last minutes back through the archive, for apps, stati
 ```json
 {
   "station": { "id": "coops/9447130", "name": "Seattle", "tide_station": "noaa/9447130" },
-  "datum": "MLLW",
-  "datums": { "MSL": 1.983, "MLLW": 0 },
-  "frame": "gauge",
+  "datum": "MLLW(1983-2001)",
+  "datums": { "MSL": 1.983, "MLLW(1983-2001)": 0 },
+  "frame": "source",
   "status": "reporting",
   "as_of": "2026-11-03T15:42:00Z",
   "updated": "2026-11-03T15:44:10Z",
@@ -132,10 +130,7 @@ Observed levels, from the last minutes back through the archive, for apps, stati
     { "time": "2026-10-27T15:48:00Z", "level": 2.871, "flag": "preliminary" },
     { "time": "2026-11-03T15:42:00Z", "level": 2.905, "flag": "preliminary" }
   ],
-  "attribution": [
-    "NOAA National Ocean Service",
-    "Slackwater database (https://github.com/openwatersio/slackwater-database)"
-  ],
+  "attribution": ["NOAA National Ocean Service"],
   "notice": "Preliminary observations. Not for navigation."
 }
 ```
@@ -163,7 +158,7 @@ The best estimate of the water level at a point and time, for places without a g
 {
   "time": "2025-07-14T18:00:00Z",
   "level": 1.42,
-  "datum": "MLLW",
+  "datum": "MLLW(1983-2001)",
   "uncertainty_m": 0.12,
   "method": "prediction+residual",
   "components": {

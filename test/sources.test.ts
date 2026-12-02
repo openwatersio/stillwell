@@ -1786,6 +1786,7 @@ describe("coops", () => {
             { name: "NAVD88", value: 3.134 },
           ],
           LAT: 1.1089039,
+          epoch: "1983-2001",
           DatumAnalysisPeriod: ["01/01/1983 - 12/31/2001"],
         }),
       ],
@@ -1818,8 +1819,11 @@ describe("coops", () => {
       start: "1983-01-01",
       end: "2001-12-31",
     });
+    // The epoch CO-OPS says the datums are on names the station's chart datum.
+    assert.equal((seattle as coops.CoopsStation).datums_tidal_epoch, "1983-2001");
     // The Great Lakes have no tidal epoch.
     assert.equal((buffalo as coops.CoopsStation).datums_period, null);
+    assert.equal((buffalo as coops.CoopsStation).datums_tidal_epoch, null);
     assert.deepEqual(
       [buffalo!.datums, buffalo!.products, buffalo!.kind],
       [{ IGLD: 0, LWD: -173.5 }, ["levels"], "lake"],
@@ -1840,6 +1844,7 @@ describe("coops", () => {
       start: "1983-01-01",
       end: "2001-12-31",
     });
+    assert.equal((again as coops.CoopsStation).datums_tidal_epoch, "1983-2001");
   });
 
   it("leaves the GPS buoy out of the list without asking for its datums", async () => {

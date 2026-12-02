@@ -31,10 +31,20 @@ ORDER BY id`}
 [`datums_source`](/docs/reference/stations/#column-datums_source) says where each offset came from:
 
 - **`source`**: the source publishes it.
-- **`slackwater-database`**: the station's own record in slackwater-database, the tide prediction database, where that record is measured from the same zero as the station's levels: NOAA's STND, Kartverket's chart datum, or a GESLA file's gauge zero. It replaces the source's MSL, LAT and chart datum. Where several records match a station, one record gives all its offsets, so values are never mixed from two. A record kept in the constituent frame (MSL = 0), rejected for anything but being another record's copy, or whose reduction period overlaps an epoch that doesn't convert to the current one or converts by more than 5 cm, gives nothing.
+- **`fit`**: reduced from the station's own [harmonic fit](/docs/reference/harmonics/), in `fits/datums/<source>.parquet`: the datums observed in its levels, MHHW, MHW, MTL, MSL, MLW and MLLW, with the ones only a prediction from its constants defines, such as HAT and LAT.
 - **`computed`**: carried from another station of the same gauge (see [Stations](/docs/guides/stations/)). It is carried through a reference both stations give an offset to, such as a national height system or Admiralty Chart Datum, or else through the offset measured between their levels. That's how a PEGELONLINE gauge gets SKN from BSH through NHN.
 
-Tidal datums such as MSL and LAT are carried only between stations within 1 km, since they change along an estuary. SKN and `CD`, the chart datum of Admiralty charts and of Kartverket, hold for a whole stretch of coast, so they carry along any link. Other chart datums, such as MLLW, ZH and LAT, carry only within 1 km. Nothing is carried from a station whose terms bar commercial use to one whose terms allow it. RWS's 2005 revision of NAP moved most Dutch gauges by up to 3 cm, so a datum reduced across 2005 can be off by up to that much. Offsets from slackwater-database or another station owe credits of their own, in [`datums_attribution`](/docs/reference/stations/#column-datums_attribution). [Terms](/docs/guides/terms/) explains how to show them.
+### One set of tidal datums
+
+Tidal datums belong together: MHHW, MSL, MLLW and LAT of one reduction describe one stretch of years, and a value from another reduction beside them can put LAT above MLLW. So a station's tidal datums are one set, taken whole from one place:
+
+1. its own fit, where the fit has observed datums, was reduced from the levels and datum epochs the station has now, the station is tidal or on the coast, the mean level of the years the fit read stands within half a meter of the observed mean sea level, and the datums stand in the order a tide gives them, from HAT down to LAT. A river or a lake away from the tide has highs, lows and a mean too, but they are no tidal datums, so its fit gives none;
+2. otherwise the tidal datums its source publishes, as CO-OPS does for a station with too short a record to fit;
+3. otherwise the set of a linked station within 1 km, whole.
+
+A fitted station's `datums` therefore hold none of its source's tidal datums. Those stay in the current epoch's own `datums`, in [`epochs`](#datum-epochs). Height systems and fixed surfaces, such as NAVD88, NHN, SKN or `CD`, are the source's at every station, beside whichever set it has. A station's levels can already be in a datum of a tidal name, as RWS measures its offshore platforms from `MSL`: the source says its zero is that surface, so the set gives no other offset under that name.
+
+A set is carried only between stations within 1 km, since tidal datums change along an estuary, and only to a station with no set of its own. SKN and `CD`, the chart datum of Admiralty charts and of Kartverket, hold for a whole stretch of coast, so they carry along any link. Another agency's chart datum, such as `ZH` or `MLLW(1983-2001)`, carries within 1 km. Nothing is carried from a station whose terms bar commercial use to one whose terms allow it. RWS's 2005 revision of NAP moved most Dutch gauges by up to 3 cm, so a datum reduced across 2005 can be off by up to that much. Offsets carried from another station owe that station's credit, in [`datums_attribution`](/docs/reference/stations/#column-datums_attribution). [Terms](/docs/guides/terms/) explains how to show them.
 
 <QueryResult
   sql={`SELECT key AS datum, datums[key] AS offset_m, datums_source[key] AS source,
@@ -47,17 +57,24 @@ ORDER BY datum`}
 
 ### Reduction periods
 
-A tidal datum such as MSL is an average over a period, and it moves as sea level rises. [`datums_epoch`](/docs/reference/stations/#column-datums_epoch) gives the `start` and `end` of the period each tidal datum was reduced over, where slackwater-database or the source says. It is empty for height systems and for most sources' own offsets. Don't confuse it with a station's datum epochs, below: a reduction period belongs to one offset, while a datum epoch is a span of the station's own levels.
+A tidal datum such as MSL is an average over a period, and it moves as sea level rises. [`datums_epoch`](/docs/reference/stations/#column-datums_epoch) gives the `start` and `end` of the period each tidal datum was reduced over, where the source says, and for every datum of a fit: the years of levels its observed datums were reduced from. A predicted one, such as LAT, is taken as its height above the prediction's mean sea level and set on the observed one, so the whole set stands on one mean level and carries the same years. It is empty for height systems and for most sources' own offsets. Don't confuse it with a station's datum epochs, below: a reduction period belongs to one offset, while a datum epoch is a span of the station's own levels.
 
 ## Chart datum
 
-[`chart_datum`](/docs/reference/stations/#column-chart_datum) names the datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`. It is slackwater-database's choice where it has a record, and otherwise the source's own or one carried from a linked station. It is null when the station has no offset to one. To show levels as a chart does, add `datums[chart_datum]`. Where `chart_datum` is null, fall back to `datum`.
+[`chart_datum`](/docs/reference/stations/#column-chart_datum) names the surface charts are drawn on at the station, and `datums[chart_datum]` is the offset to it. It is a reference beside the station's set of tidal datums, chosen in this order:
 
-[`frame`](/docs/reference/stations/#column-frame) says whether levels line up with the predictions of the station's `tide_station`:
+1. **The surface the source's agency fixes**, where the source gives the station's height above it, under the agency's name for it, such as Kartverket's `CD`. Where the agency's chart datum is a tidal datum, its name carries the agency's tidal epoch, so it can stand beside the set's datum of the same name: `MLLW(1983-2001)` at a CO-OPS gauge on the 1983–2001 National Tidal Datum Epoch. Where the source states no epoch the name carries the source's ID, as `LAT(marine-institute)` does: no epoch is assumed. At a fitted CO-OPS gauge, `datums['MLLW(1983-2001)'] - datums['MLLW']` is the translation from the fit's MLLW to the chart's; at an unfitted one it is zero.
+2. **That surface carried from a linked station**, as a GESLA record of a CO-OPS gauge takes `MLLW(1983-2001)`.
+3. **The datum of the definition charts use in the station's country**, where the station has an offset to it: `MLLW` in the United States, `LLWLT` in Canada, and `LAT`, the IHO's recommendation, where a country has none of its own ([the table and its sources](https://github.com/openwatersio/stillwell/tree/main/src/chart-datum)). Its offset is the one in the station's set, so at a fitted station it is the fit's datum over the years the fit read. That is the same definition as the charts' datum, not the height an agency surveyed for them, and the two differ by the change in sea level and in the tide's range between the periods: at 20 CO-OPS gauges the fit's mean sea level stood from 5 cm below to 16 cm above NOAA's of 1983–2001. A station whose country isn't known takes none.
+4. **Around the Baltic and in Denmark's inner waters**, the country's realization of Baltic Sea Chart Datum 2000 in place of rule 3, such as `RH2000` in Sweden. Charts there are drawn on these height systems, not on a mean of recent sea level, which stands up to 25 cm from them. A station of a country whose height system no source gives an offset to has no chart datum. The sea areas are the IHO's, simplified, from Marine Regions (Flanders Marine Institute (2018), IHO Sea Areas, version 3, https://doi.org/10.14284/323, CC BY 4.0).
 
-- `gauge`: the chart-datum offset comes from that very record, so levels and its predictions share a zero.
-- `source`: the chart-datum offset is the source's, computed, or from another record of the gauge.
-- `unknown`: there's no `chart_datum`, or the record's datums are relative to MSL = 0, so its predictions can't be compared with levels in absolute terms.
+It is null where the station has no offset to that surface: no other datum stands in for the one its waters are charted to. To show levels as a chart does, add `datums[chart_datum]`. Where `chart_datum` is null, fall back to `datum`.
+
+[`frame`](/docs/reference/stations/#column-frame) says whether the chart datum is of the station's own [constants](/docs/reference/harmonics/):
+
+- `gauge`: the station has constants fitted to its levels as they are now, and its chart datum is the zero of those levels or a datum of its fit's set. Levels and predictions from its constants, both referred to `chart_datum`, describe the same years.
+- `source`: the chart datum is the source's or carried from another station, or the station has no constants of its own. An agency's datum is of its own epoch: `MLLW(1983-2001)` is of the National Tidal Datum Epoch, not of the years the fit read, so a prediction referred to it sits above or below the levels by the change in sea level since.
+- `unknown`: there's no `chart_datum`.
 
 <QueryResult
   sql={`SELECT source, count(*) AS stations, count(chart_datum) AS with_chart_datum,

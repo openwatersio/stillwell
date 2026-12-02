@@ -600,12 +600,13 @@ async function publish(store: string): Promise<void> {
       console.log(
         `  same_as levels agree only with ${m.b} moved ${m.lag_h} h: ${m.a}, ${(m.lag_rms_m * 100).toFixed(1)} cm over ${m.months} months`,
       );
-    const { joined, fromTide, computed, far, disagree } = result.datums;
+    const { joined, fromFit, computed, far, unused } = result.datums;
     console.log(
-      `  datums: ${joined} joined to slackwater-database, ${fromTide} with its datums, ${computed} computed from a linked series`,
+      `  datums: ${fromFit} with the tidal datums of their own fit, ${computed} with an offset computed from a linked series, ${joined} joined to a slackwater-database record`,
     );
+    for (const [reason, count] of Object.entries(unused))
+      console.log(`  fit datums not taken at ${count} stations: ${reason}`);
     for (const f of far) console.log(`  datums join dropped: ${f}`);
-    for (const d of disagree) console.log(`  datums differ: ${d}`);
     for (const e of result.unknownErrata)
       console.error(`  erratum or question lists a station not in the store: ${e}`);
     for (const p of errataProblems) console.error(`  errata: ${p}; left out`);
