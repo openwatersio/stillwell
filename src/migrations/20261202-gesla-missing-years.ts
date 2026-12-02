@@ -16,7 +16,7 @@ export default {
   steps: [
     { ingest: "publish" },
     {
-      check: "every GESLA station lists its gaps and no year outside its record",
+      check: "every GESLA station lists its gaps, and no year it holds or outside its record",
       async verify(store) {
         const stations = await readStationList(stationListPath(store, "gesla"));
         const years = await readYears(store, "gesla");
@@ -41,6 +41,8 @@ export default {
           if (outside !== undefined)
             throw new Error(`${s.id} lists ${outside}, outside its record of ${from} to ${to}`);
           const had = stored.get(s.id) ?? new Set<number>();
+          const held = listed.find((y) => had.has(y));
+          if (held !== undefined) throw new Error(`${s.id} lists ${held}, which has a file`);
           // GESLA is never polled, so a year between two files with none of its own is a gap.
           for (let y = Math.min(...had); y < Math.max(...had); y++)
             if (!had.has(y) && !listed.includes(y)) throw new Error(`${s.id} doesn't list ${y}`);
