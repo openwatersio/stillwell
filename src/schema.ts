@@ -382,7 +382,8 @@ export interface Source {
   /**
    * The span of a station's record as the source states it, for one that has
    * no values outside it and will add none, such as a static release: the UTC
-   * instants of its first and last values, null for an end it doesn't state.
+   * instants it starts and ends, null for an end it doesn't state. It may hold
+   * no values at either one.
    * Publish judges the station's `missing_years` from the first one's year
    * through the last one's.
    */

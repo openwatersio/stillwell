@@ -199,7 +199,8 @@ export function missingYears(
  * is later, so a run cut short shows, but not this year, which only a
  * refetch brings. Where the source states a station's record (`recordSpan`),
  * only its years are judged, and a station that isn't live is judged through
- * its last. A station a run marked in the years file may have files
+ * its last. One with nothing stored whose stated record ends before `since`
+ * has no year to judge, so it gets none. A station a run marked in the years file may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
  * has any. Null where the source has no years file, so which years it holds
  * isn't known.
@@ -276,6 +277,7 @@ export async function backfillStatus(
           into(span.from, span.to, y) &&
           (ranges.get(span.epoch) ?? []).some(([a, b]) => y >= a && y < b),
       );
+    if (!stored.size && lastYear !== -Infinity && lastYear < since) continue;
     let end = lastYear;
     for (const y of stored) end = Math.max(end, y + 1);
     for (const r of ranges.values()) for (const [, b] of r) end = Math.max(end, b - 1);

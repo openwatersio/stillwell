@@ -363,6 +363,22 @@ describe("backfillStatus", () => {
     assert.deepEqual(status?.missing.get("test/open"), [2024, 2025]);
   });
 
+  it("leaves a station unjudged when its stated record ends before the source's first year", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    await writeYears(store, "test", [row("test/x", 1990)]);
+    const recordSpan = (s: { id: string }) =>
+      s.id === "test/n"
+        ? { first: "1900-01-01T00:00:00Z", last: "1950-01-01T00:00:00Z" }
+        : { first: null, last: null };
+    const status = await backfillStatus(
+      store,
+      { ...source(), recordSpan },
+      [station("test/n"), station("test/x")],
+      NOW,
+    );
+    assert.equal(status?.missing.has("test/n"), false);
+  });
+
   it("is null for a source with no years file", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
     assert.equal(await backfillStatus(store, source(), [], NOW), null);
