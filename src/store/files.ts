@@ -224,7 +224,7 @@ const STATION_COLUMNS: Column[] = [
     type: "INTEGER[]",
     nullable: true,
     description:
-      "The UTC years of observed levels the store doesn't have yet, from the source's `backfill.since` in `sources.json` to this year for a live station, or for another to the year after its last stored one or the last year a backfill asked for, whichever is later, but not this year. A year counts as had when no backfill can ask the source for it in the station's datum; when its file is in the station's series, and at a source polled hourly from 2026 on a backfill also covered it or compaction carried it from the year's start, since compaction began in November 2026 and writes a station's first year from when it was first polled; or when a backfill asked for it, got nothing, and that answer is sure: the source answers an outage with an error, or the year is before the station's first stored year or, for an inactive station, after its last. An empty year inside the record, or after an active station's, stays listed, since it may have been an outage. Empty when the station's history is complete; null where it isn't known, while a run is writing the station's files, or where the station has no levels.",
+      "The UTC years of observed levels the store doesn't have yet, from the source's `backfill.since` in `sources.json` to this year for a live station, or for another to the year after its last stored one or the last year a backfill asked for, whichever is later, but not this year. Where the source states the span of a station's record and has nothing outside it, as a static release does, only the years of that span are listed, and a station that isn't live is judged through its last. A year counts as had when no backfill can ask the source for it in the station's datum, or it's outside such a span; when its file is in the station's series, and at a source polled hourly from 2026 on a backfill also covered it or compaction carried it from the year's start, since compaction began in November 2026 and writes a station's first year from when it was first polled; or when a backfill asked for it, got nothing, and that answer is sure: the source answers an outage with an error, or the year is before the station's first stored year or, for an inactive station, after its last. An empty year inside the record, or after an active station's, stays listed, since it may have been an outage. Empty when the station's history is complete; null where it isn't known, while a run is writing the station's files, where nothing is stored and the station's stated record ends before the source's `backfill.since`, or where the station has no levels.",
   },
   {
     name: "license",
@@ -1577,7 +1577,7 @@ export const SOURCES_SCHEMA: JsonSchema = {
           complete: {
             type: "integer",
             description:
-              "How many stations with levels, active or not, have every year from `since` on, or a source's answer that it has none.",
+              "How many stations with levels, active or not, have nothing in `missing_years`: from `since` on, as far as each is judged, the store has every year, the source answered that it has none, or the source can't have it.",
           },
           incomplete: {
             type: "integer",
