@@ -126,6 +126,55 @@ export default {
       },
     },
     {
+      id: "refmar-first-observation-late",
+      stations: [
+        "refmar/736",
+        "refmar/795",
+        "refmar/796",
+        "refmar/804",
+        "refmar/832",
+        "refmar/833",
+        "refmar/6143",
+        "refmar/6269",
+        "refmar/6270",
+        "refmar/6271",
+      ],
+      since: null,
+      until: null,
+      handling: "corrected",
+      error:
+        "SHOM's first observation (`date_prem_obs`) is later than the first values it serves at ten gauges, by months to decades: La Cotinière (given as 6 September 2012), Nuku Hiva's two gauges (23 June 2008), Port-Camargue (1 January 2013), Sainte-Marie and Le Prêcheur (22 May 2013), Nantes Salorges (1 September 2011), Pont du Brault (26 June 2014), Ciboure and Convergent (1 October 2014).",
+      response:
+        "The adapter asks five of them from the first month whose values sit on the zero and clock of the gauge's later ones: Port-Camargue from November 2009, Sainte-Marie from October 2011, Le Prêcheur from January 2010, Ciboure from March 2009 and Convergent from May 2007. Their values before those months aren't in the store. The other five, whose earlier values aren't confirmed to be on that zero, are asked from a month before SHOM's date, as every dated gauge is.",
+      evidence:
+        "A probe of every published gauge, five days in each June and December from 1990 to the month the adapter asked from, found values before it at these ten and at gauges with no first observation. Hourly differences from a neighboring gauge, month by month: Port-Camargue less Sète is −0.01 m from November 2009, as it is from 2013, and 0.12 m in August and September 2009; Sainte-Marie less Pointe des Galets and Le Prêcheur less Fort-de-France are within 0.04 m of zero, as later, from the first values SHOM serves at each, in October 2011 and January 2010; Ciboure less Saint-Jean-de-Luz Socoa is 0.00 to 0.03 m from March 2009 and 0.15 to 0.19 m from 2005 to 2008, with nothing to compare in January and February 2009; Convergent less Bayonne Boucau is within 0.04 m from May 2007, while January to April 2007 and 2005 and 2006 spread over 0.7 m or more. Clock check against each gauge's constants, or Bayonne Boucau's for Convergent, fits best at no lag in every year added, with K1 within 11 minutes where there's enough of a year to fit it. Those constants are fitted to SHOM's values, and no other agency records any of the five, so this shows only that the clock hasn't changed since. Of the other five: Nuku Hiva's (`refmar/796`) 1989 to 1997 values less UHSLC's of the gauge (`uhslc/031`) are 0.09 m lower than from 2016; its other gauge (`refmar/795`) changes zero by meters between the years served; La Cotinière less La Rochelle-Pallice is −0.36 m in 2009 and 2010, −0.55 to −0.59 m from 2012 to 2014 and −0.68 to −0.80 m from 2016, so the values the store holds from September 2012 aren't on one zero either; Nantes Salorges less Nantes is 0.02 to 0.06 m from June to October 2011 and 0.07 to 0.14 m in those months of 2012 to 2015 (the store holds it from August 2011); and Pont du Brault has no neighbor on its river.",
+      check: async (store, e) => {
+        for (const [id, since] of [
+          ["refmar/804", "2009-11-01"],
+          ["refmar/832", "2011-10-01"],
+          ["refmar/833", "2010-01-01"],
+          ["refmar/6270", "2009-03-01"],
+          ["refmar/6271", "2007-05-01"],
+        ] as const) {
+          const s = (await station(store, id)) as { first_observation?: string | null };
+          const given = Date.parse(s.first_observation ?? "");
+          // The month before SHOM's date's is where the adapter would start without this entry.
+          const asked = new Date(given - 31 * 86_400_000);
+          asked.setUTCDate(1);
+          if (!(Date.parse(since) < asked.getTime()))
+            throw new Error(`SHOM gives ${id} a first observation of ${s.first_observation}`);
+          // The first month, and the span as a whole.
+          await levels(store, id, since, dayAfter(since, 31));
+          await levels(store, id, since, asked.toISOString().slice(0, 10));
+        }
+        // Port-Camargue sits at Sète's level in the years added, as after.
+        const d = median(await paired(store, "refmar/804", "refmar/250", "2011-06-15"));
+        if (Math.abs(d) > 0.08)
+          throw new Error(`refmar/804 less refmar/250 is ${d.toFixed(2)} m on 2011-06-15`);
+        for (const id of e.stations!) await station(store, id);
+      },
+    },
+    {
       id: "refmar-hiva-oa-uhslc-2020-datum",
       stations: ["refmar/495"],
       handling: "corrected",
@@ -157,6 +206,288 @@ export default {
         if (Math.abs(d) > 0.3)
           throw new Error(
             `Hiva Oa's June 2015 median plus 1.35 m is ${d.toFixed(2)} m from June 2021's`,
+          );
+      },
+    },
+    {
+      id: "refmar-nuku-hiva-old-clock-and-datum",
+      stations: ["refmar/795"],
+      since: "2008-08-16",
+      until: "2014-01-01",
+      handling: "flagged",
+      error:
+        "REFMAR's old Nuku Hiva gauge (UHSLC) serves its 2008 to 2013 levels an hour or two early, as UTC times read as French local time and converted again would be, and about 3.9 to 4.5 m above UHSLC's record of the gauge.",
+      response:
+        "16 August 2008 to 31 December 2013 is flagged `suspect`, keeping the source's own flag as `source_flag`. UHSLC's record (`uhslc/031`) holds the gauge for those years.",
+      evidence:
+        "Against UHSLC's record at 10-minute steps, every month fits at a 60 or 120 minute lag: 60 minutes from November to March and 120 from April to October, as French winter and summer time differ. Most months then differ by 1 to 5 cm (standard deviation), against 15 to 40 cm at no lag. The offset at the fitted lag is 3.89 m to August 2010 and 4.46 m from September 2010. The gauge's other REFMAR record (`refmar/796`) agrees with UHSLC's at no lag, so the lag is this record's. None of GESLA's or UHSLC's records of the gauge holds these values (`npm run errata:copies`).",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        // In June the values are two hours early: that shift fits them to UHSLC's, and no shift doesn't.
+        const uhslc = new Map(
+          (await levels(store, "uhslc/031", "2011-06-01", "2011-07-01")).map((o) => [
+            o.time,
+            o.level,
+          ]),
+        );
+        const rows = await levels(store, e.stations![0]!, "2011-06-01", "2011-06-30");
+        const spread = (hours: number) => {
+          const diffs = rows
+            .filter((o) => uhslc.has(o.time + hours * 3_600_000))
+            .map((o) => o.level - uhslc.get(o.time + hours * 3_600_000)!);
+          if (diffs.length < 300) throw new Error(`${diffs.length} hours shared with uhslc/031`);
+          const mid = median(diffs);
+          return { mid, spread: median(diffs.map((d) => Math.abs(d - mid))) };
+        };
+        const [as, shifted] = [spread(0), spread(2)];
+        if (shifted.spread > 0.05 || as.spread < 3 * shifted.spread || shifted.mid <= 3)
+          throw new Error(
+            `refmar/795 less uhslc/031 spreads ${as.spread.toFixed(2)} m as stamped and ${shifted.spread.toFixed(2)} m two hours later, around ${shifted.mid.toFixed(2)} m`,
+          );
+      },
+    },
+    {
+      id: "refmar-socoa-2018-clock-and-zero",
+      stations: [
+        "refmar/95",
+        "cmems/SocoaTG",
+        "gesla/saint_jean_de_luz_socoa-95-fra-refmar",
+        "gesla/socoatg_60minute-soc-fra-cmems",
+      ],
+      since: "2018-01-26",
+      until: "2019-01-11",
+      handling: "flagged",
+      error:
+        "REFMAR's Saint-Jean-de-Luz Socoa levels have wrong times from late January to 27 February 2018, off by up to 12 hours, and then read about 0.24 m low until 10 January 2019.",
+      response:
+        "26 January 2018 to 10 January 2019 is flagged `suspect`, keeping the source's own flag as `source_flag`.",
+      evidence:
+        "Against Ciboure (`refmar/6270`), 1.7 km away, and Bayonne Boucau (`refmar/94`), hour by hour at 10-minute lags: from 26 January 2018 the best lag moves day by day, and from 28 January to 27 February no lag brings either difference's standard deviation under 0.3 m on most days, against about 0.1 m before. From 28 February no lag is needed, and the daily median differences are −0.24 m from both (0.01 and −0.02 m otherwise), until a step back during 10 January 2019. CMEMS's record and GESLA's two hold 1 to 16 January and 29 March to 4 April 2018 of the span's year, within a median of 5 mm of REFMAR's, and from 29 March to 4 April sit 0.34 m below Boucau, as REFMAR's own values do on those days.",
+      check: async (store, e) => {
+        const [id, ...copies] = e.stations!;
+        await flaggedSpan(store, e, [id!]);
+        // The copies hold only a few weeks of the span.
+        for (const copy of copies) {
+          const rows = await levels(store, copy, "2018-03-29", "2018-04-05");
+          if (rows.some((o) => o.flag < Flag.suspect))
+            throw new Error(`${copy} holds unflagged values from 29 March to 4 April 2018`);
+        }
+        const d = median(await paired(store, e.stations![0]!, "refmar/94", "2018-06-15"));
+        if (d >= -0.15)
+          throw new Error(
+            `Socoa less Boucau is ${d.toFixed(2)} m on 15 June 2018, not under −0.15 m`,
+          );
+      },
+    },
+    {
+      id: "refmar-pont-du-brault-2017-2018-zero",
+      stations: ["refmar/6269"],
+      since: "2017-02-23",
+      until: "2018-04-05",
+      handling: "flagged",
+      error:
+        "REFMAR's Pont du Brault levels read about 0.75 m high from the afternoon of 23 February 2017 to 4 April 2018.",
+      response:
+        "23 February 2017 to 4 April 2018 is flagged `suspect`, keeping the source's own flag as `source_flag`. An erratum spans whole UTC days, so the hours of 23 February before the step are flagged with it.",
+      evidence:
+        "Daily median differences from La Rochelle-Pallice (`refmar/34`) are 0.01 m over the span against −0.73 m outside it, and from L'Aiguillon-la-Presqu'île (`refmar/6257`) −0.15 m against −0.91 m. The step comes between 16:00 and 20:00 UTC on 23 February 2017. The offset is the same at low water, high water and between, 0.72 to 0.80 m by L'Aiguillon, where water held by the river or the locks would raise low water most. Neither GESLA's nor CMEMS's records of the gauge reach 2017.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const d = median(await paired(store, e.stations![0]!, "refmar/34", "2017-06-15"));
+        if (d <= -0.4)
+          throw new Error(
+            `Pont du Brault less La Rochelle is ${d.toFixed(2)} m on 15 June 2017, not over −0.4 m`,
+          );
+      },
+    },
+    {
+      id: "refmar-ciboure-2023-2024-offsets",
+      stations: ["refmar/6270"],
+      days: [
+        ["2023-10-29", "2023-11-11"],
+        ["2024-02-10", "2024-02-16"],
+        ["2024-03-10", "2024-03-15"],
+      ],
+      handling: "flagged",
+      error:
+        "REFMAR's Ciboure levels are off their zero three times: about 1 m high on 29 and 30 October 2023 and then 0.4 to 0.6 m low to 10 November, and about 0.4 to 0.5 m high from 10 February and from 10 March 2024, starting within an hour and fading over days.",
+      response:
+        "29 October to 10 November 2023, 10 to 15 February 2024 and 10 to 14 March 2024 are flagged `suspect`, keeping the source's own flag as `source_flag`; whole days, so the hours before each jump go with them. Smaller offsets, under 0.2 m, linger for some days after each and aren't flagged.",
+      evidence:
+        "Daily median differences from both Saint-Jean-de-Luz Socoa (`refmar/95`) and Bayonne Boucau (`refmar/94`) are 0.2 m or more from their usual −0.01 and −0.03 m on those days. On 10 March 2024 the difference jumps by about 0.8 m between 03:00 and 04:00 UTC and has fallen to a daily median of about 0.4 to 0.5 m by the next days, and the offsets are as large at high water as at low, which a river in flood wouldn't give. CMEMS's and GESLA's records of the gauge hold nothing on these days.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const low = median(await paired(store, e.stations![0]!, "refmar/95", "2023-11-05"));
+        const high = median(await paired(store, e.stations![0]!, "refmar/95", "2024-02-12"));
+        if (low >= -0.2 || high <= 0.2)
+          throw new Error(
+            `Ciboure less Socoa is ${low.toFixed(2)} m on 5 November 2023 and ${high.toFixed(2)} m on 12 February 2024`,
+          );
+      },
+    },
+    {
+      id: "refmar-le-precheur-low-spans",
+      stations: ["refmar/833"],
+      days: [
+        ["2021-06-23", "2021-06-30"],
+        ["2022-06-04", "2022-06-15"],
+        ["2022-06-23", "2022-07-01"],
+        ["2023-05-02", "2023-09-04"],
+      ],
+      handling: "flagged",
+      error:
+        "REFMAR's Le Prêcheur levels drop below their zero in four spells: by 0.4 m in late June 2021, 0.7 m for eleven days from 4 June 2022 and again from 23 June 2022, and from 2 May to 3 September 2023 by 0.4 m growing to over 2 m by late August.",
+      response:
+        "23 to 29 June 2021, 4 to 14 June 2022, 23 to 30 June 2022 and 2 May to 3 September 2023 are flagged `suspect`, keeping the source's own flag as `source_flag`.",
+      evidence:
+        "Daily median differences from Le Robert (`refmar/224`) are −0.40 to −1.22 m over the spells against 0.06 m otherwise, and from Fort-de-France (`refmar/126`), where it has values, −0.45 to −1.32 m against −0.04 m. Daily medians in the 2023 spell run from −0.4 m in May to −2.3 m by September. Each spell starts and, where the values continue, ends in a step. CMEMS's and GESLA's records of the gauge end in 2011.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        for (const [day, limit] of [
+          ["2022-06-08", -0.4],
+          ["2023-08-01", -0.8],
+        ] as const) {
+          const d = median(await paired(store, e.stations![0]!, "refmar/224", day));
+          if (d >= limit)
+            throw new Error(
+              `Le Prêcheur less Le Robert is ${d.toFixed(2)} m on ${day}, not under ${limit} m`,
+            );
+        }
+      },
+    },
+    {
+      id: "refmar-deshaies-2026-offset",
+      stations: ["refmar/673", "cmems/DeshaiesTG"],
+      since: "2026-06-09",
+      until: null,
+      handling: "flagged",
+      error:
+        "REFMAR's Deshaies levels read about 2 m high from 9 June 2026, by an amount that varies between about 1.2 and 2.7 m.",
+      response:
+        "Levels from 9 June 2026 on are flagged `suspect`, keeping the source's own flag as `source_flag`, until SHOM's values are back on the gauge's zero.",
+      evidence:
+        "Daily median differences from Pointe-à-Pitre (`refmar/125`) are 2.10 m from 10 June to late November 2026, against 0.07 m before. The only other gauge near, La Désirade, has no values in 2026. CMEMS's record (`cmems/DeshaiesTG`) holds the same values at all 4,085 times the two share, from 15 October to 15 November 2026, and flags them itself. CMEMS's record holds nothing between 9 June and 14 October 2026.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const d = median(await paired(store, e.stations![0]!, "refmar/125", "2026-07-15"));
+        if (d <= 1)
+          throw new Error(
+            `Deshaies less Pointe-à-Pitre is ${d.toFixed(2)} m on 15 July 2026, not over 1 m`,
+          );
+        // The span is open, so the newest days must still be off: once they aren't, it needs an end.
+        const recent = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+        const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+        const own = await store.levels(e.stations![0]!, recent, tomorrow);
+        if (!own.length) return;
+        const at = (t: number) => Math.round(t / 600_000);
+        const other = new Map(
+          (await store.levels("refmar/125", recent, tomorrow)).map((o) => [at(o.time), o.level]),
+        );
+        const newest = own
+          .filter((o) => other.has(at(o.time)))
+          .slice(-1000)
+          .map((o) => o.level - other.get(at(o.time))!);
+        if (newest.length < 12)
+          throw new Error(
+            `Deshaies' newest values share ${newest.length} times with Pointe-à-Pitre's`,
+          );
+        if (median(newest) <= 0.5)
+          throw new Error(
+            `Deshaies' newest values are ${median(newest).toFixed(2)} m from Pointe-à-Pitre's: give the entry an end`,
+          );
+      },
+    },
+    {
+      id: "refmar-la-cotiniere-2015-zero",
+      stations: ["refmar/736"],
+      since: null,
+      until: "2015-01-01",
+      handling: "corrected",
+      error:
+        "REFMAR's La Cotinière levels before 2015, on an unknown instrument zero, read about 0.13 m higher than from late 2020 on.",
+      response:
+        "The record splits into datum epochs on 1 January 2015, within the months the gauge has no values, and the epoch before converts to the current zero by adding −0.13 m. The values stay as served.",
+      evidence:
+        "Median daily differences from La Rochelle-Pallice (`refmar/34`) and Île d'Aix (`refmar/189`) are −0.58 and −0.61 m from 2012 to 2014 against −0.72 and −0.76 m from April 2016 to July 2019, and −0.71 and −0.74 m from November 2020. The gauge has no values from January to September 2015, and only a few from October 2015 to March 2016, whose daily medians read from −0.70 to −0.93 m, the lowest from a day with 13 values, outside the spells of `refmar-la-cotiniere-offsets-2016-2020`: too few to place a zero. CMEMS's and GESLA's records of it hold nothing from 2011 to 2024.",
+      check: async (store, e) => {
+        const id = e.stations![0]!;
+        const [before, after, ...rest] = (await station(store, id)).epochs;
+        if (
+          rest.length ||
+          day(before?.until ?? null) !== e.until ||
+          before?.to_current !== -0.13 ||
+          day(after?.since ?? null) !== e.until ||
+          after?.to_current !== 0
+        )
+          throw new Error(
+            `La Cotinière's epochs aren't split at 1 January 2015 with −0.13 m before: ${JSON.stringify([before, after, ...rest])}`,
+          );
+        // A month each, since the difference moves by a few centimeters from day to day.
+        const gap = async (since: string) =>
+          median(await paired(store, id, "refmar/34", since, dayAfter(since, 30)));
+        const [early, now] = [await gap("2013-06-01"), await gap("2022-06-01")];
+        if (early - now <= 0.07)
+          throw new Error(
+            `La Cotinière less La Rochelle is ${early.toFixed(2)} m in June 2013 and ${now.toFixed(2)} m in June 2022`,
+          );
+      },
+    },
+    {
+      id: "refmar-la-cotiniere-offsets-2016-2020",
+      stations: ["refmar/736"],
+      days: [
+        ["2016-01-15", "2016-01-17"],
+        ["2016-02-24", "2016-02-26"],
+        ["2019-08-02", "2020-10-15"],
+      ],
+      handling: "flagged",
+      error:
+        "REFMAR's La Cotinière levels are off their zero in three spells: by up to 1.7 m on 15 and 16 January and on 24 and 25 February 2016, as the gauge's values resume, and about 0.12 m low from 2 August 2019 to 14 October 2020.",
+      response:
+        "15 and 16 January 2016, 24 and 25 February 2016 and 2 August 2019 to 14 October 2020 are flagged `suspect`, keeping the source's own flag as `source_flag`.",
+      evidence:
+        "Daily median differences from La Rochelle-Pallice (`refmar/34`) and Île d'Aix (`refmar/189`), usually −0.72 and −0.75 m: 0.1 to 1.0 m on 15 and 16 January 2016 and −0.3 to 0.4 m on 24 and 25 February 2016; and −0.83 and −0.88 m from August 2019 to September 2020, stepping down within two days from 2 August and drifting back through the middle of October 2020. CMEMS's and GESLA's records of the gauge hold none of these days.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const gap = async (since: string) =>
+          median(await paired(store, e.stations![0]!, "refmar/34", since, dayAfter(since, 30)));
+        const [low, now] = [await gap("2020-03-01"), await gap("2022-06-01")];
+        if (now - low <= 0.05)
+          throw new Error(
+            `La Cotinière less La Rochelle is ${low.toFixed(2)} m in March 2020 and ${now.toFixed(2)} m in June 2022`,
+          );
+      },
+    },
+    {
+      id: "refmar-saint-louis-mourillon-zero-change",
+      stations: ["refmar/5219"],
+      since: "2018-06-15",
+      until: "2024-11-01",
+      handling: "kept",
+      error:
+        "REFMAR's Saint-Louis Mourillon levels read about 0.2 m lower on their zero from 2018 to 2021, and about 0.1 m lower from 2023 to March 2024, than since November 2024.",
+      response:
+        "Kept as served: the values are too few to date either change, so no epoch splits the record. Don't compare mean levels from before November 2024 with later ones, or from 2021 or earlier with 2023's, without allowing for the changes.",
+      evidence:
+        "Median daily differences from Toulon (`refmar/68`), 2.3 km away: 0.03 m on the six days with values from 2018 to 2021, 0.10 m on nine days from May 2023 to March 2024, and 0.21 m on 92 days from November 2024. The record is too sparse to date the changes. Toulon holds its zero over those years: it differs from Marseille (`refmar/524`) by −0.04 to −0.06 m in every year from 2018 to 2025.",
+      // The gauge stamps its values seconds past the minute, so they're matched to Toulon's by ten minutes.
+      check: async (store, e) => {
+        const gap = async (on: string) => {
+          const at = (t: number) => Math.round(t / 600_000);
+          const toulon = new Map(
+            (await levels(store, "refmar/68", on)).map((o) => [at(o.time), o.level]),
+          );
+          const diffs = (await levels(store, e.stations![0]!, on))
+            .filter((o) => toulon.has(at(o.time)))
+            .map((o) => o.level - toulon.get(at(o.time))!);
+          if (diffs.length < 6)
+            throw new Error(`${diffs.length} times shared with Toulon on ${on}`);
+          return median(diffs);
+        };
+        const [before, after] = [await gap("2018-06-15"), await gap("2025-07-05")];
+        if (after - before <= 0.1)
+          throw new Error(
+            `Saint-Louis Mourillon less Toulon is ${before.toFixed(2)} m, then ${after.toFixed(2)} m`,
           );
       },
     },
@@ -264,7 +595,7 @@ export default {
       response:
         "The record splits into a datum epoch at each change of zero, and the store keeps the values as served. The store holds no independent record of the gauge to measure the offsets, so the epochs before March 2023 have none and stay out of the combined series, readable on their own zeros; nothing is flagged. The last epoch starts on 10 March 2023, so the two values at 23:20 and 23:40 UTC on 9 March, already on the new zero, sit at the end of the epoch before; an erratum flags whole days, and flagging the 9th would mark 24 good values to catch two.",
       evidence:
-        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`) over every record the store lists as coastal; the store's only other record of the gauge, UHSLC's (`uhslc/189`), equals this one to the millimeter from 2008 to February 2023, so it is a copy rather than a check, and this rests on the record's own medians. Monthly medians are about 1.1 m in early 1996 and from December 1997 to February 2000, 5.9 to 6.1 m from March to October 1997 and from March 2000 to 2005, 5.0 to 5.3 m from 2006 to 2022, and 1.2 to 1.3 m from March 2023 on. GESLA's REFMAR copy holds the same values.",
+        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`) over every record the store lists as coastal; UHSLC's record of the gauge (`uhslc/189`) equals this one to the millimeter from 2008 to February 2023, so it is a copy rather than a check, and this rests on the record's own medians. Monthly medians are about 1.1 m in early 1996 and from December 1997 to February 2000, 5.9 to 6.1 m from March to October 1997 and from March 2000 to 2005, 5.0 to 5.3 m from 2006 to 2022, and 1.2 to 1.3 m from March 2023 on. GESLA's REFMAR copy holds the same values.",
       check: async (store, e) => {
         const id = e.stations![0]!;
         const epochs = (await station(store, id)).epochs;
@@ -280,9 +611,77 @@ export default {
           throw new Error(
             `Dumont d'Urville's epochs aren't the entry's, with offsets only on the last: ${JSON.stringify(epochs)}`,
           );
-        for (const d of ["1997-06-15", "2008-06-15", "2024-06-15"]) await unflagged(store, id, d);
-        await offset(store, id, "1997-06-15", "2024-06-15", 3);
-        await offset(store, id, "2008-06-15", "2024-06-15", 3);
+        for (const d of ["1997-06-15", "2008-06-15", "2025-06-15"]) await unflagged(store, id, d);
+        await offset(store, id, "1997-06-15", "2025-06-15", 3);
+        await offset(store, id, "2008-06-15", "2025-06-15", 3);
+      },
+    },
+    {
+      id: "refmar-dumont-durville-january-2024-instrument",
+      stations: [
+        "refmar/108",
+        "cmems/DumontDUrvilleTG",
+        "gesla/dumont_d_urville-108-fra-refmar",
+        "gesla/dumontdurvilletg_60minute-dum-fra-cmems",
+      ],
+      since: "2024-01-03",
+      until: "2024-01-13",
+      handling: "kept",
+      error:
+        "SHOM's validated Dumont d'Urville values from 3 to 12 January 2024 are for days when the station's cabled pressure gauge was off its cable or out of the water, and SHOM doesn't say what measured them.",
+      response:
+        "The values stay as served, as validated values. They follow the station's tide with no time offset and sit at its level to within the spread of its own 10-day means, but nothing confirms their instrument, clock or zero beyond that.",
+      evidence:
+        "LEGOS, which runs the gauge, reports that it stopped transmitting on 3 January 2024, was found torn from its cable on 4 January and was reinstalled on 12 January (https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/Kerebel_Brachet_Nivmer24_DDU_R2_2024v6.pdf). SHOM's raw series reads a constant -3.8 m on 8 to 10 January, while its validated series holds 3,091 values with a tide from 3 to 12 January, mostly 5 minutes apart. Against a tide of 11 constituents fitted to the station's raw values from 10 March 2023 to November 2026, leaving out those more than 0.3 m off it, they have a mean of 2.6 cm and a standard deviation of 7.1 cm, with the best lag 0 in 5-minute steps up to 6 hours either way. The means of 92 other 10-day stretches of the same station are within 4.7 cm of that tide at the median and 13 cm at the 95th percentile. CMEMS's record and GESLA's copies of REFMAR's and CMEMS's hold the same values at all 237 times each shares with SHOM's, on 10 of the span's 10 days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        const [id, ...copies] = e.stations!;
+        const rows = await levels(store, id!, "2024-01-09");
+        const flagged = rows.filter((o) => o.flag >= Flag.suspect).length;
+        if (flagged > rows.length / 2)
+          throw new Error(`${flagged} of ${rows.length} ${id} levels on 2024-01-09 are flagged`);
+        for (const copy of copies) {
+          const off = (await paired(store, id!, copy, "2024-01-09")).filter((d) => d !== 0).length;
+          if (off) throw new Error(`${copy} differs from ${id} at ${off} times on 2024-01-09`);
+        }
+      },
+    },
+    {
+      id: "refmar-dumont-durville-2024-station-fault",
+      stations: ["refmar/108"],
+      since: "2024-01-16",
+      until: "2025-01-08",
+      handling: "flagged",
+      error:
+        "SHOM's raw Dumont d'Urville levels from the evening of 15 January 2024 to early January 2025 hold single values and short blocks that read off the tide, mostly about 1 m high, and some about 1 or 2 m low or several meters off. The times can also be up to about 5 minutes early.",
+      response:
+        "16 January 2024 to 7 January 2025 is flagged `suspect` whole, keeping SHOM's own flag as `source_flag`, since the wrong values can't all be told from the rest. 15 January stays outside: its validated values run to 22:46, and QC flags the two wrong raw values at 23:20 and 23:40. The values stay as served, on SHOM's times. Validated values from SHOM for the span would be flagged too, so they call for this entry to be looked at again.",
+      evidence:
+        "The span holds 23,076 values 20 minutes apart, all raw. 2,910 times, on 300 of its 346 days with values, one differs from the value 20 minutes before by more than 0.5 m, where a tide fitted to the station's values since 10 March 2023 moves at most 0.13 m in that time. The same happens 29 times in 17,364 raw values from 10 March 2023 to 14 January 2024, and 153 times in 46,612 from 8 January 2025 to 31 October 2026. 2,773 of the span's values are more than 0.4 m off that tide and the 24-hour median of its residual, and QC had left 413 of them preliminary. LEGOS, which runs the gauge, reports that its January 2024 mission put the cabled pressure gauge back after ice carried it off, that about 10 to 12% of its pressure values then weren't transmitted and were recorded as zero, probably from a pin of the transmission cable (https://www.legos.obs-mip.fr/soa/rosame/rapports/ipev-taaf-mission-terrain/Bilan_Kerebel_Nivmer24_DDU_R2_2024v4.pdf and https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/Kerebel_Brachet_Nivmer24_DDU_R2_2024v6.pdf), and that its January 2025 mission replaced the gauge on 7 January 2025 and found the station's clock 5 minutes 15 seconds slow on 1 January 2025, estimated it hadn't been set since 8 January 2024 because its GPS was in the wrong connector, and saw it set daily again once reconnected (https://www.legos.obs-mip.fr/soa/rosame/rapports/nivmer-terre-adelie/guillot_calzas_nivmer25_DDU_R2_2025v2.pdf). The store's other records of the gauge (CMEMS's, UHSLC's and GESLA's) end on or before 15 January 2024, so none holds these values.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const id = e.stations![0]!;
+        const onset = (await levels(store, id, "2024-01-15")).filter(
+          (o) => o.time >= Date.parse("2024-01-15T23:20Z") && o.flag >= Flag.suspect,
+        );
+        if (onset.length !== 2)
+          throw new Error(
+            `${onset.length} of ${id}'s two values from 23:20 on 15 January are flagged`,
+          );
+        // The entry is about SHOM's raw values, so validated ones in the span call for another look.
+        const validated = (await levels(store, id, e.since!, e.until!)).filter(
+          (o) => o.source_flag === Flag.good,
+        ).length;
+        if (validated) throw new Error(`${validated} of ${id}'s values in the span are validated`);
+        const rows = await levels(store, id, "2024-03-07");
+        const steps = rows.filter((o, i) => i && Math.abs(o.level - rows[i - 1]!.level) > 0.5);
+        if (steps.length < 5)
+          throw new Error(
+            `${steps.length} of ${id}'s values on 2024-03-07 are over 0.5 m from the one before, not 5 or more`,
+          );
       },
     },
     {

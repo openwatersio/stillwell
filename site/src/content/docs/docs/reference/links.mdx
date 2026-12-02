@@ -18,7 +18,7 @@ import QueryResult from "../../../../components/QueryResult.astro";
 
 ## How a pair is measured
 
-Each pair is measured in the latest calendar year of their open epochs that measures, trying up to three years in which both stations' files hold at least 30 days, latest first. At each minute both stations have a value flagged good or preliminary, it takes the first such minute in each hour, and `offset_m` is the median of the differences over those hours. A pair needs at least 30 days of hours and two months with at least 10 days each.
+Each pair is measured in the latest calendar year of their open epochs that measures, trying up to three of the latest years in which both stations have at least 30 days of good or preliminary values, latest first. At each minute both stations have a value flagged good or preliminary, it takes the first such minute in each hour, and `offset_m` is the median of the differences over those hours. A pair needs at least 30 days of hours and two months with at least 10 days each.
 
 `spread_m` shows whether the offset holds. Two series of one gauge differ by a constant, so their monthly medians agree. A datum step inside the year, or two gauges whose levels part with a river's flow, spreads wider.
 

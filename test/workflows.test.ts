@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -14,6 +14,7 @@ describe("publishing jobs", () => {
   for (const [file, job] of [
     ["monthly.yml", "publish"],
     ["compact-daily.yml", "publish"],
+    ["publish.yml", "publish"],
   ] as const)
     it(`${file} ${job} checks out main as it is when the job starts`, () => {
       const workflow = parse(readFileSync(`.github/workflows/${file}`, "utf8"));
@@ -25,6 +26,51 @@ describe("publishing jobs", () => {
         ["main"],
       );
     });
+});
+
+describe("Publish", () => {
+  const workflow = () => parse(readFileSync(".github/workflows/publish.yml", "utf8"));
+
+  it("publishes when a merge changes the definitions", () => {
+    assert.deepEqual(workflow().on, {
+      push: {
+        branches: ["main"],
+        paths: ["src/store/files.ts", ".github/workflows/publish.yml"],
+      },
+    });
+    const { publish } = workflow().jobs;
+    assert.equal(publish.concurrency.group, "store");
+    assert.equal(publish.environment, "lake");
+    assert.ok(
+      publish.steps.some((s: { run?: string }) => s.run === "node scripts/ingest.ts publish"),
+    );
+  });
+
+  // `workflow_run` names a workflow, so a rename would stop the deploy without an error.
+  it("is followed by a site deploy", () => {
+    const site = parse(readFileSync(".github/workflows/site.yml", "utf8"));
+    assert.ok(site.on.workflow_run.workflows.includes(workflow().name));
+  });
+
+  // The path filter sees only the files it names, so a definition read from another file
+  // could change without a publish.
+  it("watches the only file the definitions come from", () => {
+    const source = readFileSync("src/store/files.ts", "utf8");
+    // Prettier starts each import and re-export at a line's start, and ends a long one with `} from`.
+    assert.doesNotMatch(source, /^(import\b|(export|\}).*\bfrom ["'])|\bimport\(|\brequire\(/m);
+  });
+});
+
+describe("Migrations", () => {
+  it("checks out main as it is when the job starts for a publish step only", () => {
+    const workflow = parse(readFileSync(".github/workflows/migrations.yml", "utf8"));
+    const steps: Step[] = workflow.jobs.step.steps;
+    const checkouts = steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
+    assert.deepEqual(
+      checkouts.map((s) => s.with?.ref),
+      ["${{ needs.plan.outputs.args == 'publish' && 'main' || github.sha }}"],
+    );
+  });
 });
 
 describe("Ingest", () => {
@@ -81,5 +127,288 @@ describe("pruning the link and match files", () => {
     assert.equal(prune!.concurrency!.group, "${{ matrix.command }}");
     assert.equal(prune!.concurrency!.queue, "max");
     assert.match(prune!.steps.at(-1)!.run!, /ingest\.ts "\$COMMAND" --prune$/);
+  });
+});
+
+describe("an Ingest fit's budget", () => {
+  type Job = { steps: { id?: string; run?: string; env?: Record<string, string> }[] };
+  const { group, ingest }: Record<string, Job> = parse(
+    readFileSync(".github/workflows/ingest.yml", "utf8"),
+  ).jobs;
+  const step = group!.steps.find((s) => s.id === "group")!;
+  const runGroup = (args: string, timeout = "180") => {
+    const dir = mkdtempSync(join(tmpdir(), "ingest-budget-"));
+    try {
+      const file = join(dir, "output");
+      writeFileSync(file, "");
+      const run = spawnSync("bash", ["-e", "-c", step.run!], {
+        encoding: "utf8",
+        env: { ...process.env, ARGS: args, TIMEOUT: timeout, GITHUB_OUTPUT: file },
+      });
+      return { status: run.status, stdout: run.stdout, outputs: readFileSync(file, "utf8") };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const outputs = (args: string, timeout?: string) => {
+    const run = runGroup(args, timeout);
+    assert.equal(run.status, 0, run.stdout);
+    return run.outputs;
+  };
+
+  it("gives a fit without one 120 minutes, or what the timeout leaves", () => {
+    assert.match(outputs("fit pegelonline"), /^budget=120$/m);
+    assert.match(outputs("fit pegelonline --concurrency 4", "360"), /^budget=120$/m);
+    assert.match(outputs("fit smhi 2130", "100"), /^budget=70$/m);
+    assert.match(outputs("fit smhi", "31"), /^budget=1$/m);
+    // After the terminator it is a station's name.
+    assert.match(outputs("fit smhi -- --budget"), /^budget=120$/m);
+  });
+
+  it("leaves a fit's own budget, a fit of every station, and every other command, alone", () => {
+    assert.doesNotMatch(outputs("fit pegelonline --budget 300", "360"), /budget=/);
+    assert.doesNotMatch(outputs("fit pegelonline --budget=0"), /budget=/);
+    assert.doesNotMatch(outputs("fit pegelonline\t--budget 0"), /budget=/);
+    // Every station again can't resume, so it keeps the whole timeout.
+    assert.doesNotMatch(outputs("fit pegelonline --all", "360"), /budget=/);
+    assert.doesNotMatch(outputs("backfill gesla all 2020 2021"), /budget=/);
+    assert.doesNotMatch(outputs("analyze usgs --requalify"), /budget=/);
+    assert.doesNotMatch(outputs("publish", "5"), /budget=/);
+  });
+
+  it("refuses a fit it can't budget", () => {
+    for (const timeout of ["30", "20", "361", "1100", "180.0", "2e2", " 180", "0180", ""]) {
+      const run = runGroup("fit smhi 2130", timeout);
+      assert.equal(run.status, 1, timeout);
+      assert.match(run.stdout, /::error::A fit without --budget/);
+      assert.doesNotMatch(run.outputs, /budget=/);
+    }
+    // Its own budget, or --all, needs none worked out.
+    assert.equal(runGroup("fit smhi --budget 5", "20").status, 0);
+    assert.equal(runGroup("fit smhi --all", "20").status, 0);
+  });
+
+  it("reads the timeout and passes the budget ahead of the arguments, which then override it", () => {
+    assert.equal(step.env!.TIMEOUT, "${{ inputs.timeout }}");
+    const run = ingest!.steps.find((s) => s.run?.includes("scripts/ingest.ts"))!;
+    assert.equal(run.env!.BUDGET, "${{ needs.group.outputs.budget }}");
+    assert.match(run.run!, /ingest\.ts \$\{BUDGET:\+--budget "\$BUDGET"\} \$ARGS$/m);
+  });
+});
+
+describe("an Ingest chain", () => {
+  type Job = {
+    if?: string;
+    permissions?: Record<string, string>;
+    outputs?: Record<string, string>;
+    steps: {
+      id?: string;
+      if?: string;
+      uses?: string;
+      with?: Record<string, unknown>;
+      run?: string;
+      env?: Record<string, string>;
+    }[];
+  };
+  const { group, ingest, next }: Record<string, Job> = parse(
+    readFileSync(".github/workflows/ingest.yml", "utf8"),
+  ).jobs;
+  const bash = (script: string, env: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "ingest-chain-"));
+    try {
+      // A `gh` that prints its arguments.
+      writeFileSync(
+        join(dir, "gh"),
+        '#!/bin/bash\nif [ "$1" = api ]; then echo "api $2" >&2; echo "${GH_API:-0}"; exit; fi\nprintf "gh"; printf " [%s]" "$@"; echo\n',
+      );
+      chmodSync(join(dir, "gh"), 0o755);
+      writeFileSync(join(dir, "output"), "");
+      return spawnSync("bash", ["-e", "-c", script], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          GITHUB_OUTPUT: join(dir, "output"),
+          ...env,
+        },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const step = group!.steps.find((s) => s.id === "group")!;
+  const accepts = (args: string) => bash(step.run!, { ARGS: args, TIMEOUT: "180", CHAIN: "true" });
+  const queue = (left: string, done: string, env: Record<string, string> = {}) =>
+    bash(next!.steps.find((s) => s.id === "next")!.run!, {
+      LEFT: left,
+      DONE: done,
+      ARGS: "fit smhi --only-fitted",
+      TIMEOUT: "180",
+      ATTEMPT: "1",
+      RUN: "77",
+      GH_REPO: "o/r",
+      ...env,
+    });
+
+  it("takes only a command that takes up what the last run left", () => {
+    for (const args of [
+      "fit smhi",
+      "fit smhi --only-fitted --concurrency 4",
+      // After the terminator it is a station's name.
+      "fit smhi -- --all",
+      "analyze smhi --requalify",
+      "analyze smhi --requalify --budget 60",
+    ])
+      assert.equal(accepts(args).status, 0, args);
+    for (const args of [
+      "fit smhi --all",
+      "fit smhi --all --budget 100",
+      // What a maintainer accepted before one run, the later runs would accept unseen.
+      "fit smhi --accept-matches",
+      "analyze smhi",
+      "analyze smhi --requalify --all",
+      // After the terminator the command reads it as a word, and requalifies nothing.
+      "analyze smhi -- --requalify",
+      // It takes every station in its years again each run.
+      "requalify smhi all 2024 2026 --budget 90",
+      "requalify smhi all 2024 2026",
+      "backfill smhi all 2024 2025",
+      "publish",
+    ]) {
+      const run = accepts(args);
+      assert.equal(run.status, 1, args);
+      assert.match(
+        run.stdout,
+        /::error::chain takes a fit, or an analyze with --requalify, without --all/,
+      );
+    }
+    // A chained analyze's requalify ends within the timeout, as a fit does, so it writes its counts.
+    const budgeted = (args: string, timeout: string) =>
+      bash(`${step.run!}\ncat "$GITHUB_OUTPUT"`, { ARGS: args, TIMEOUT: timeout, CHAIN: "true" });
+    assert.match(budgeted("analyze smhi --requalify", "180").stdout, /^budget=120$/m);
+    assert.match(budgeted("analyze smhi --requalify", "60").stdout, /^budget=30$/m);
+    assert.doesNotMatch(budgeted("analyze smhi --requalify --budget 45", "60").stdout, /^budget=/m);
+    const short = budgeted("analyze smhi --requalify", "30");
+    assert.equal(short.status, 1);
+    assert.match(short.stdout, /::error::A chained analyze without --budget needs a timeout/);
+    // Without `chain`, nothing is asked of the command.
+    assert.equal(step.env!.CHAIN, "${{ inputs.chain }}");
+    assert.equal(bash(step.run!, { ARGS: "publish", TIMEOUT: "180", CHAIN: "false" }).status, 0);
+  });
+
+  it("starts the next run with the same arguments while a run finishes some and leaves some", () => {
+    for (const [left, done] of [
+      ["412", "38"],
+      // More left than a run before it can have had, as after a backfill made stations due.
+      ["900", "1"],
+    ]) {
+      const run = queue(left!, done!);
+      assert.equal(run.status, 0, run.stdout);
+      assert.match(
+        run.stdout,
+        /^gh \[workflow\] \[run\] \[ingest\.yml\] \[--ref\] \[main\] \[-f\] \[args=fit smhi --only-fitted\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]$/m,
+      );
+    }
+    // A re-run starts the next only if no earlier attempt did.
+    const again = queue("412", "38", { ATTEMPT: "3", GH_API: "0" });
+    assert.match(again.stdout, /^gh \[workflow\] \[run\]/m);
+    assert.deepEqual(again.stderr.trim().split("\n"), [
+      "api repos/o/r/actions/runs/77/attempts/1/jobs?per_page=100",
+      "api repos/o/r/actions/runs/77/attempts/2/jobs?per_page=100",
+    ]);
+    const started = queue("412", "38", { ATTEMPT: "2", GH_API: "1" });
+    assert.equal(started.status, 0);
+    assert.doesNotMatch(started.stdout, /^gh /m);
+    const stuck = queue("412", "0");
+    assert.equal(stuck.status, 1);
+    assert.doesNotMatch(stuck.stdout, /^gh /m);
+    assert.match(stuck.stdout, /finished none, so the chain stops/);
+    for (const [left, done] of [
+      ["", "5"],
+      ["0", "5"],
+      ["x", "5"],
+      ["1; echo", "5"],
+      ["5", ""],
+      ["5", "-1"],
+      ["5", "x"],
+    ]) {
+      const run = queue(left!, done!);
+      assert.equal(run.status, 1, `${left} ${done}`);
+      assert.doesNotMatch(run.stdout, /^gh /m);
+    }
+  });
+
+  it("runs for a chained run that counted stations left and wasn't cancelled, with no more than the right to start a run", () => {
+    assert.equal(ingest!.outputs!.left, "${{ steps.run.outputs.left }}");
+    assert.equal(ingest!.outputs!.done, "${{ steps.run.outputs.done }}");
+    assert.ok(ingest!.steps.find((s) => s.id === "run")!.run!.includes("scripts/ingest.ts"));
+    assert.equal(
+      next!.if,
+      "${{ !cancelled() && inputs.chain && needs.ingest.outputs.left != '' && needs.ingest.outputs.left != '0' }}",
+    );
+    assert.deepEqual(next!.permissions, { actions: "write" });
+    // It runs none of the repository's code.
+    assert.ok(next!.steps.every((s) => !s.uses));
+    const env = next!.steps.find((s) => s.id === "next")!.env!;
+    assert.equal(env.LEFT, "${{ needs.ingest.outputs.left }}");
+    assert.equal(env.DONE, "${{ needs.ingest.outputs.done }}");
+    assert.equal(env.ARGS, "${{ inputs.args }}");
+  });
+
+  it("is started by Monthly for each source whose fit left stations, from a job that runs none of the repository's code", () => {
+    const { lists, chains }: Record<string, Job> = parse(
+      readFileSync(".github/workflows/monthly.yml", "utf8"),
+    ).jobs;
+    // The list job runs the dependencies' code, so it can't start a workflow, and says what it left in an artifact.
+    assert.deepEqual(lists!.permissions, { contents: "read" });
+    const at = lists!.steps.findIndex((s) => s.id === "fit");
+    assert.match(lists!.steps[at]!.run!, /monthly\.sh fit/);
+    const [left, upload] = lists!.steps.slice(at + 1);
+    assert.equal(
+      left!.if,
+      "${{ !cancelled() && steps.fit.outputs.left != '' && steps.fit.outputs.left != '0' }}",
+    );
+    assert.equal(left!.env!.LEFT, "${{ steps.fit.outputs.left }}");
+    assert.match(upload!.uses!, /^actions\/upload-artifact@/);
+    assert.equal(upload!.with!.name, "fit-left-${{ matrix.source }}");
+
+    assert.deepEqual(chains!.permissions, { actions: "write" });
+    assert.deepEqual(
+      chains!.steps.map((s) => s.uses?.split("@")[0] ?? "run"),
+      ["actions/download-artifact", "run"],
+    );
+    assert.equal(chains!.steps[0]!.with!.pattern, "fit-left-*");
+    const dir = mkdtempSync(join(tmpdir(), "monthly-chains-"));
+    try {
+      const start = (...names: string[]) => {
+        rmSync(join(dir, "fit-left"), { recursive: true, force: true });
+        mkdirSync(join(dir, "fit-left"));
+        for (const name of names) writeFileSync(join(dir, "fit-left", name), "5\n");
+        return bash(`cd "${dir}"\n${chains!.steps[1]!.run!}`, {});
+      };
+      const two = start("smhi", "coops");
+      assert.equal(two.status, 0, two.stdout);
+      assert.deepEqual(two.stdout.trim().split("\n"), [
+        "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit coops --only-fitted] [-f] [chain=true]",
+        "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit smhi --only-fitted] [-f] [chain=true]",
+      ]);
+      // No source left any.
+      const none = start();
+      assert.equal(none.status, 0);
+      assert.equal(none.stdout, "");
+      // A name that isn't a source's ID starts nothing, and the rest still start.
+      const odd = start("smhi", "x --all", "UPPER");
+      assert.equal(odd.status, 1);
+      assert.deepEqual(
+        odd.stdout.split("\n").filter((l) => l.startsWith("gh ")),
+        [
+          "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit smhi --only-fitted] [-f] [chain=true]",
+        ],
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // The arguments Monthly sends are ones the chain takes.
+    assert.equal(accepts("fit smhi --only-fitted").status, 0);
   });
 });

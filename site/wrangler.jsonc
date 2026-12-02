@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "stillwell-site",
+  "main": "@astrojs/cloudflare/entrypoints/server",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The adapter fills in the directory. A request for a built file is answered from it without running the Worker;
+  // anything else, such as a station page, runs the Worker.
+  "assets": { "binding": "ASSETS" },
+  // stillwell.openwaters.io is the store's R2 custom domain. These routes send the site's paths to this Worker and
+  // leave every other path to R2. A route without a wildcard matches only that path with no query string.
+  // check-routes.mjs fails the build when a top-level path in the built site has no route here.
+  "routes": [
+    { "pattern": "stillwell.openwaters.io/", "zone_name": "openwaters.io" },
+    { "pattern": "stillwell.openwaters.io/docs*", "zone_name": "openwaters.io" },
+    { "pattern": "stillwell.openwaters.io/query*", "zone_name": "openwaters.io" },
+    { "pattern": "stillwell.openwaters.io/sources/*", "zone_name": "openwaters.io" },
+    { "pattern": "stillwell.openwaters.io/data/*", "zone_name": "openwaters.io" },
+    { "pattern": "stillwell.openwaters.io/reports/*", "zone_name": "openwaters.io" },
+    { "pattern": "stillwell.openwaters.io/_astro/*", "zone_name": "openwaters.io" },
+    { "pattern": "stillwell.openwaters.io/pagefind/*", "zone_name": "openwaters.io" },
+    { "pattern": "stillwell.openwaters.io/sitemap*", "zone_name": "openwaters.io" },
+  ],
+  // Pull requests upload a version with its own preview URL on workers.dev.
+  "workers_dev": true,
+  "preview_urls": true,
+  "observability": { "enabled": true },
+}

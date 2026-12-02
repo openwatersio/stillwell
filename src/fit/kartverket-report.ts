@@ -4,7 +4,7 @@ import { NAMES, ROUNDING } from "../sources/kartverket/constants.ts";
 import { zeroPhaseGain } from "./butterworth.ts";
 import { mm, ratio, signed, table, percent } from "./calibration-report.ts";
 import { median, type Difference } from "./calibration.ts";
-import { CANDIDATES } from "./candidates.ts";
+import { LINES } from "./names.ts";
 
 /**
  * The Kartverket calibration's results and the report written from them
@@ -159,7 +159,7 @@ export function kartverketDigest(): string {
         // A function has no JSON of its own.
         [chosen.toString(), isOutside.toString()],
         // The store's own fit starts from these. `METHOD`, which the report records, covers the rest of the fit.
-        CANDIDATES.map((c) => [c.name, c.doodson]),
+        LINES.map((c) => [c.name, c.doodson, c.comparison ?? null]),
         code,
       ]),
     )
@@ -278,7 +278,7 @@ export function render(report: Report): string {
 
   p("## What is compared");
   p(
-    `Kartverket's constants are from its tide API's \`constituents\` request, which gives amplitudes in centimeters, to a hundredth, and phases to a hundredth of a degree against UTC+1, with the period of observations analyzed ([Kartverket](../../src/sources/kartverket/README.md)). The API doesn't describe the analysis. The fit compared here is the one that reproduces it from the store's values: one least-squares fit over Kartverket's period, without robust weights, of Kartverket's own constituents, with Foreman's nodal corrections at the gauge's latitude evaluated at each sample. It reads the store's final values on the hour, which for Kartverket are every value a year old or more that isn't flagged suspect or bad, since Kartverket marks none as checked. With robust weights, as the store's own fits have, the same fit is a median ${mm(median(results.map((r) => r.robust.vector)), 3)} mm from Kartverket's constants over a gauge's short-period constituents, against ${mm(median(results.map((r) => r.vector)), 3)} mm without them.`,
+    `Kartverket's constants are from its tide API's \`constituents\` request, which gives amplitudes in centimeters, to a hundredth, and phases to a hundredth of a degree against UTC+1, with the period of observations analyzed ([Kartverket](../../src/sources/kartverket/README.md)). The API doesn't describe the analysis. The fit compared here is the one that reproduces it from the store's values: one least-squares fit over Kartverket's period, without robust weights, of Kartverket's own constituents, with Foreman's nodal corrections at the gauge's latitude evaluated at each sample. It reads, for each hour, the nearest of the store's final values, which for Kartverket are every value a year old or more that isn't flagged suspect or bad, since Kartverket marks none as checked. With robust weights, as the store's own fits have, the same fit is a median ${mm(median(results.map((r) => r.robust.vector)), 3)} mm from Kartverket's constants over a gauge's short-period constituents, against ${mm(median(results.map((r) => r.vector)), 3)} mm without them.`,
   );
   p(
     `Two corrections bring Kartverket's constants and the fit's to the same terms. Kartverket has answered on the clock, as far as it can see. The filter isn't documented and is taken from the comparison itself, so on it the comparison shows consistency and is no independent check; it is a question for Kartverket ([questions](../../src/sources/kartverket/errata.ts)):`,

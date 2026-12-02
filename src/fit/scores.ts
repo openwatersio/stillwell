@@ -39,6 +39,14 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 /**
+ * The UTC hour a time belongs to, counted from the epoch: the nearest, and
+ * the later of two equally near. A fit reads the value nearest each hour at
+ * its own time (`readSeries`), so its value for an hour can sit up to half an
+ * hour either side of it.
+ */
+export const hourOf = (time: number): number => Math.floor(time / HOUR_MS + 0.5);
+
+/**
  * A running mean of `width` hours over hours i − lead to i − lead + width − 1,
  * NaN wherever a value is missing. An even width can't be centered, so the
  * Godin filter's two 24-hour passes lead by 11 and 12 hours, which cancel.
@@ -54,29 +62,76 @@ function runningMean(xs: number[], width: number, lead: number): number[] {
 }
 
 /**
- * Observed minus predicted levels, averaged into whole UTC hours, with the
+ * The longest run of missing hours the Godin filter reads across. The filter's
+ * output holds periods beyond about 30 hours, which a straight line over a few
+ * hours of a residual follows, while a source that drops single values, as
+ * BODC's ERDDAP does one hour in 31 (erratum `bodc-erddap-gaps`), otherwise
+ * never has 71 unbroken hours. Where the series is the levels themselves, as
+ * for the variance a fit is set against, the line cuts across the tide, and the
+ * filter's 71 hours spread what that adds.
+ */
+export const MAX_GAP_HOURS = 3;
+
+/**
+ * The hours no stretch of which may lack more than `MAX_GAP_HOURS`, for the
+ * filter to read across the gaps in it: one run of that length and the 30
+ * hours to the next, the densest gaps `scripts/gap-check.ts` measures. An hour
+ * whose 71 hold a denser stretch isn't scored, so runs with an hour or two
+ * between them aren't read as one long gap.
+ */
+export const GAP_SPAN_HOURS = MAX_GAP_HOURS + 30;
+
+/** The hours on each side of one that the Godin filter's 71 reach. */
+const REACH = 35;
+
+/**
+ * `xs` with each run of up to `maxGap` missing values between two
+ * present ones filled along the line between them. Longer runs, and runs at
+ * either end, stay missing.
+ */
+function bridged(xs: number[], maxGap: number): number[] {
+  const out = xs.slice();
+  let last = -1;
+  for (let i = 0; i < xs.length; i++) {
+    if (!Number.isFinite(xs[i]!)) continue;
+    const gap = i - last - 1;
+    if (last >= 0 && gap > 0 && gap <= maxGap)
+      for (let k = last + 1; k < i; k++)
+        out[k] = xs[last]! + ((xs[i]! - xs[last]!) * (k - last)) / (i - last);
+    last = i;
+  }
+  return out;
+}
+
+/**
+ * Observed minus predicted levels, each in the UTC hour nearest it (`hourOf`)
+ * and averaged there, with the
  * slow part taken out by a Godin filter (24, 24 and 25-hour running means;
  * Godin 1972, The Analysis of Tides): what is left is the diurnal and faster
- * band, where constituent errors show, plus seiches and noise. Keyed by UTC
- * hour (ms / 3600000); an hour counts only when the 71 hours around it all
- * have data. The filter also takes out the long-period constituents, so the
+ * band, where constituent errors show, plus seiches and noise. Keyed by that
+ * hour; an hour counts only when it has data and so do the 71
+ * hours around it, once gaps of up to `MAX_GAP_HOURS` are bridged (`bridged`),
+ * no more than that many missing in any `GAP_SPAN_HOURS` of the 71.
+ * The filter also takes out the long-period constituents, so the
  * score can't see them. Constituents the engine doesn't know predict nothing.
  * Predicted under `nodeCorrections`: the fit's, unless the constants were
- * fitted under another.
+ * fitted under another. `limits` is for the check of the bounds themselves
+ * (`scripts/gap-check.ts`).
  */
 export function tidalResiduals(
   constituents: HarmonicConstituent[],
   samples: readonly Sample[],
   nodeCorrections: NodeCorrections = NODE_CORRECTIONS,
+  limits: { gap: number; inSpan: number } = { gap: MAX_GAP_HOURS, inSpan: MAX_GAP_HOURS },
 ): Map<number, number> {
   const out = new Map<number, number>();
   if (!samples.length) return out;
   const predictor = createTidePredictor(constituents, predictOptions(nodeCorrections));
-  const first = Math.floor(samples.reduce((m, s) => Math.min(m, s.time), Infinity) / HOUR_MS);
+  const first = hourOf(samples.reduce((m, s) => Math.min(m, s.time), Infinity));
   const sums: number[] = [];
   const counts: number[] = [];
   for (const { time, level } of samples) {
-    const h = Math.floor(time / HOUR_MS) - first;
+    const h = hourOf(time) - first;
     sums[h] =
       (sums[h] ?? 0) + level - predictor.getWaterLevelAtTime({ time: new Date(time) }).level;
     counts[h] = (counts[h] ?? 0) + 1;
@@ -84,10 +139,26 @@ export function tidalResiduals(
   const hourly = Array.from({ length: sums.length }, (_, h) =>
     counts[h] ? sums[h]! / counts[h]! : NaN,
   );
-  const slow = runningMean(runningMean(runningMean(hourly, 24, 11), 24, 12), 25, 12);
+  const slow = runningMean(
+    runningMean(runningMean(bridged(hourly, limits.gap), 24, 11), 24, 12),
+    25,
+    12,
+  );
+  // missing[h] counts the hours without a value before hour h, and dense[s] the spans of
+  // GAP_SPAN_HOURS starting before hour s that lack more than the limit.
+  const missing = [0];
+  for (const r of hourly) missing.push(missing.at(-1)! + (Number.isFinite(r) ? 0 : 1));
+  const dense = [0];
+  for (let s = 0; s + GAP_SPAN_HOURS <= hourly.length; s++)
+    dense.push(
+      dense.at(-1)! + (missing[s + GAP_SPAN_HOURS]! - missing[s]! > limits.inSpan ? 1 : 0),
+    );
   hourly.forEach((r, h) => {
     const fast = r - slow[h]!;
-    if (Number.isFinite(fast)) out.set(first + h, fast);
+    // A finite `slow` has its 71 hours inside the series, and so every span among them.
+    if (!Number.isFinite(fast)) return;
+    if (dense[h + REACH + 2 - GAP_SPAN_HOURS]! > dense[h - REACH]!) return;
+    out.set(first + h, fast);
   });
   return out;
 }
@@ -186,12 +257,22 @@ export interface Turn {
 }
 
 /**
- * High and low waters in hourly levels, picked the same way for an observed
- * and a predicted series, as Parker insists (2007, §3.9.1, pp. 129–130). Each
- * run of consecutive hours is picked on its own: a turn is the vertex of the
- * parabola through an hour higher (or lower) than both its neighbors, then
- * neighboring turns of one kind keep the more extreme, and a rise or fall
- * smaller than `minRange` meters is a wiggle, removed smallest first.
+ * The least step, in hours, a turn's parabola is drawn across. Two values for
+ * neighboring hours can sit minutes apart, one late for its hour and the next
+ * early, and a parabola through so short a step turns a centimeter between
+ * them into a peak; the turn is then the sample itself.
+ */
+const MIN_STEP_HOURS = 0.5;
+
+/**
+ * High and low waters in a fit's levels, one for each hour, picked the same
+ * way for an observed and a predicted series, as Parker insists (2007,
+ * §3.9.1, pp. 129–130). Each run of samples for consecutive hours (`hourOf`)
+ * is picked on its own, so no turn is drawn across a missing hour: a turn is
+ * the vertex of the parabola through a sample higher (or lower) than both its
+ * neighbors, at the samples' own times, then neighboring turns
+ * of one kind keep the more extreme, and a rise or fall smaller than
+ * `minRange` meters is a wiggle, removed smallest first.
  */
 export function pickTurns(samples: readonly Sample[], minRange: number): Turn[] {
   const turns: Turn[] = [];
@@ -201,7 +282,7 @@ export function pickTurns(samples: readonly Sample[], minRange: number): Turn[] 
     run = [];
   };
   for (const s of samples) {
-    if (run.length && s.time !== run.at(-1)!.time + HOUR_MS) flush();
+    if (run.length && hourOf(s.time) !== hourOf(run.at(-1)!.time) + 1) flush();
     run.push(s);
   }
   flush();
@@ -214,13 +295,18 @@ function pickRun(run: Sample[], minRange: number): Turn[] {
     const [y0, y1, y2] = [run[i - 1]!.level, run[i]!.level, run[i + 1]!.level];
     const high = y1 > y0 && y1 >= y2;
     if (!high && !(y1 < y0 && y1 <= y2)) continue;
-    const a = (y0 - 2 * y1 + y2) / 2;
-    const b = (y2 - y0) / 2;
-    // A flat top (a = 0) has its turn on the hour.
-    const offset = a ? -b / (2 * a) : 0;
+    // The parabola through the three, in hours from the middle one, by divided differences.
+    const before = (run[i]!.time - run[i - 1]!.time) / HOUR_MS;
+    const after = (run[i + 1]!.time - run[i]!.time) / HOUR_MS;
+    const [rise, fall] = [(y1 - y0) / before, (y2 - y1) / after];
+    const a = (fall - rise) / (before + after);
+    const b = (rise * after + fall * before) / (before + after);
+    // A flat top (a = 0) has its turn at the sample, as does one with a neighbor too close to draw through.
+    const drawn = a !== 0 && before >= MIN_STEP_HOURS && after >= MIN_STEP_HOURS;
+    const offset = drawn ? -b / (2 * a) : 0;
     turns.push({
       time: run[i]!.time + offset * HOUR_MS,
-      level: a ? y1 - (b * b) / (4 * a) : y1,
+      level: drawn ? y1 - (b * b) / (4 * a) : y1,
       high,
     });
   }
@@ -349,7 +435,7 @@ export interface OtherConstants {
 
 /**
  * Score the fit and every other set of constants on the same observed hours
- * with the same code. `observed` holds hourly levels of the held-out year.
+ * with the same code. `observed` holds the held-out year's levels as a fit reads them, one for each hour.
  */
 export function scoreHeldOut(
   observed: readonly Sample[],

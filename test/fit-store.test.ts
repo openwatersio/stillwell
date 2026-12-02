@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { createTidePredictor } from "@slackwater/engine";
+import { createTidePredictor, fitVersion } from "@slackwater/engine";
 import type { Erratum } from "../src/errata.ts";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import type { Fit, FittedCandidate } from "../src/fit/fit.ts";
 import { engineVersion, fitStation } from "../src/fit/fit.ts";
 import { emptyInputs, finalYear, inputsDigest, readSeries } from "../src/fit/series.ts";
+import { MAX_GAP_HOURS } from "../src/fit/scores.ts";
 import {
   dropFits,
   due,
@@ -19,10 +20,26 @@ import {
   writeFits,
 } from "../src/fit/store.ts";
 import { Flag, type Source, type SourceMetadata, type StoredStation } from "../src/schema.ts";
-import { readYearStats, writeObservations } from "../src/store/parquet.ts";
-import { seriesPath } from "../src/store/paths.ts";
+import {
+  readYearStats,
+  writeObservations,
+  writeRows,
+  writeStationList,
+} from "../src/store/parquet.ts";
+import {
+  JUDGE,
+  pending,
+  readAnalysis,
+  RULES,
+  seaLevelOf,
+  writeAnalysis,
+  type Analysis,
+} from "../src/store/analysis.ts";
+import { seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 import { writeYears, type YearRow } from "../src/store/years.ts";
-import { fitInWorker, workerCount } from "../src/fit/workers.ts";
+import { totalmem } from "node:os";
+import { DUCKDB_MB, fitInWorker, HEAP_MB, WORKER_MB, workerCount } from "../src/fit/workers.ts";
+import { FIT_OPTIONS, ROW_CACHE_BYTES } from "../src/fit/window.ts";
 import { Busy } from "../src/fit/series.ts";
 
 const NOW = new Date("2026-11-25T00:00:00Z");
@@ -77,33 +94,52 @@ const fit = (fields: Partial<Fit> = {}): Fit =>
 const rows = (version: string) => [{ version }, { version }];
 
 describe("a fit is due", () => {
-  it("when the station has none, or another engine version fitted it", () => {
-    assert.equal(due(undefined, "d", ENGINE), true);
-    assert.equal(due(fit({ engine: "other@1" }), "d", ENGINE, rows("v")), true);
+  it("when the station has none", () => {
+    assert.equal(due(undefined, "d"), true);
+  });
+
+  it("when the engine's fit version changes, and not when only the release that fitted it differs", () => {
+    const a = station("a");
+    const context = {
+      metadata: FINALIZES,
+      years: yearsOf([row(2023, "a"), row(2024, "b")]),
+      errata: [] as Erratum[],
+      finalYear: 2024,
+    };
+    // Fitted under this release, whose package and fit version the row and digest record.
+    const fitted = fit({
+      engine: "@slackwater/engine@1.0.0",
+      inputs: JSON.stringify({ ...emptyInputs(), digest: inputsDigest(a, context) }),
+    });
+    // The next release, with another package version and the same fit version.
+    assert.equal(due(fitted, inputsDigest(a, context), rows("v")), false);
+    // A release that raises the fit version.
+    const raised = inputsDigest(a, { ...context, engineFit: fitVersion + 1 });
+    assert.equal(due(fitted, raised, rows("v")), true);
   });
 
   it("not while what it depends on is as it was", () => {
-    assert.equal(due(fit(), "d", ENGINE, rows("v")), false);
+    assert.equal(due(fit(), "d", rows("v")), false);
   });
 
   it("when what it depends on has changed", () => {
-    assert.equal(due(fit(), "d2", ENGINE, rows("v")), true);
+    assert.equal(due(fit(), "d2", rows("v")), true);
   });
 
   it("when its candidate rows are missing or another fit's, as a run stopped between the files leaves them", () => {
-    assert.equal(due(fit(), "d", ENGINE, []), true);
-    assert.equal(due(fit(), "d", ENGINE, rows("older")), true);
-    assert.equal(due(fit({ reason: "too short", version: null }), "d", ENGINE, rows("v")), true);
+    assert.equal(due(fit(), "d", []), true);
+    assert.equal(due(fit(), "d", rows("older")), true);
+    assert.equal(due(fit({ reason: "too short", version: null }), "d", rows("v")), true);
   });
 
   it("when the inputs it recorded can't be read", () => {
-    assert.equal(due(fit({ inputs: "not json" }), "d", ENGINE, rows("v")), true);
+    assert.equal(due(fit({ inputs: "not json" }), "d", rows("v")), true);
   });
 
   it("not for a station without constants until something changes", () => {
     const none = fit({ reason: "too short", version: null });
-    assert.equal(due(none, "d", ENGINE, []), false);
-    assert.equal(due(none, "d2", ENGINE, []), true);
+    assert.equal(due(none, "d", []), false);
+    assert.equal(due(none, "d2", []), true);
   });
 });
 
@@ -130,7 +166,16 @@ describe("inputsDigest", () => {
       }),
       digest,
     );
-    assert.notEqual(inputsDigest(a, { ...base, finalYear: 2025 }), digest);
+    // 2025's file comes into the fit's reach.
+    const later = yearsOf([row(2023, "a"), row(2024, "b"), row(2025, "c")]);
+    assert.notEqual(inputsDigest(a, { ...base, years: later, finalYear: 2025 }), digest);
+  });
+
+  it("is the same when the final year moves past the station's last file", () => {
+    assert.equal(inputsDigest(a, { ...base, finalYear: 2025 }), digest);
+    assert.equal(inputsDigest(a, { ...base, finalYear: 2030 }), digest);
+    // And differs from a source with no final year at all.
+    assert.notEqual(inputsDigest(a, { ...base, finalYear: null }), digest);
   });
 
   it("changes with a candidate's Rayleigh comparison", () => {
@@ -260,22 +305,29 @@ describe("fitStation", () => {
   // A fixed sequence, so SNR is finite and every run fits the same values.
   let seed = 1;
   const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.02;
-  const write = async (year: number, every: number) => {
+  const write = async (year: number, keep: (hour: number) => boolean = () => true) => {
     const observations = [];
-    for (let t = Date.UTC(year, 0, 1); t < Date.UTC(year + 1, 0, 1); t += every * HOUR)
-      observations.push({
-        time: t,
-        level: predictor.getWaterLevelAtTime({ time: new Date(t) }).level + noise(),
-        flag: Flag.good,
-      });
+    for (let t = Date.UTC(year, 0, 1), h = 0; t < Date.UTC(year + 1, 0, 1); t += HOUR, h++)
+      if (keep(h))
+        observations.push({
+          time: t,
+          level: predictor.getWaterLevelAtTime({ time: new Date(t) }).level + noise(),
+          flag: Flag.good,
+        });
     const path = seriesPath(store, "levels", "test", "a", year);
     await writeObservations(path, observations, "NAVD88");
     return { id: "test/a", epoch: 1, year, ...(await readYearStats([path])).get(path)! };
   };
 
   it("scores on an earlier year when the latest has half its hours and none that can be scored", async () => {
-    // Every other hour is half the year's values, and leaves no 71 hours unbroken for the filter.
-    const years = yearsOf([await write(2022, 1), await write(2023, 1), await write(2024, 2)]);
+    // Four hours in every eight are half the year's values, and the four missing between them
+    // are more than the filter reads across, so it never has its 71 hours.
+    const absent = MAX_GAP_HOURS + 1;
+    const years = yearsOf([
+      await write(2022),
+      await write(2023),
+      await write(2024, (h) => h % (2 * absent) < absent),
+    ]);
     const { fit: result } = await fitStation(station("a"), {
       store,
       metadata: FINALIZES,
@@ -387,6 +439,13 @@ describe("a worker thread", () => {
     assert.equal(workerCount(1), 1);
     assert.equal(workerCount(0), 1);
     assert.ok(workerCount(10_000) < 10_000);
+  });
+
+  it("gives each worker memory for its heap, the rows a fit keeps outside it, and DuckDB", () => {
+    assert.equal(WORKER_MB, HEAP_MB + ROW_CACHE_BYTES / 2 ** 20 + DUCKDB_MB);
+    assert.ok(workerCount(10_000) <= Math.max(1, Math.floor(totalmem() / 2 ** 20 / WORKER_MB)));
+    // The fits keep that many rows: the robust fit, each year's fits and selection.
+    assert.equal(FIT_OPTIONS.rowCacheBytes, ROW_CACHE_BYTES);
   });
 });
 
@@ -582,6 +641,19 @@ describe("fitSource", () => {
     assert.equal((await readConstituents(store, "test")).length, 1);
   });
 
+  it("stops, writing nothing, where a source that never finalizes has constants and no revision window", async () => {
+    // As a build from before the source declared its window would find it.
+    const [f, c] = constants("test/a");
+    await writeFits(store, "test", [f], [c]);
+    await writeYears(store, "test", [row(2024, "b")]);
+    await assert.rejects(
+      fitSource(store, source, [station("a")], { ...options, all: true }),
+      /have constants; check its `settles_after_months`/,
+    );
+    assert.equal((await readFits(store, "test")).get("test/a")!.version, "v");
+    assert.equal((await readConstituents(store, "test")).length, 1);
+  });
+
   it("keeps a station's constants where the years file lacks a file its fit read and the store holds", async () => {
     const dir = mkdtempSync(join(tmpdir(), "stillwell-fit-short-"));
     // The fit read 2023 and 2024, and the store still holds both files.
@@ -667,13 +739,113 @@ describe("ingest fit", () => {
     rmSync(join(store, "constituents"), { recursive: true, force: true });
   });
 
-  it("starts no fits with --only-fitted at a source that has none", () => {
-    const smhi = run("smhi", "--only-fitted", "--budget", "0");
+  it("starts no fits with --only-fitted at a source that has none, and counts none left for a chain", () => {
+    const output = join(store, "github-output");
+    writeFileSync(output, "");
+    const smhi = spawnSync(
+      process.execPath,
+      ["scripts/ingest.ts", "fit", "smhi", "--only-fitted", "--budget", "0"],
+      { encoding: "utf8", env: { ...process.env, STILLWELL_STORE: store, GITHUB_OUTPUT: output } },
+    );
     assert.equal(smhi.status, 0);
+    // No `left`, so Monthly starts no Ingest runs for a source whose first fit is still to be run by hand.
+    assert.equal(readFileSync(output, "utf8"), "");
     assert.match(
       smhi.stdout,
       /fit smhi: no station has constants yet, and --only-fitted starts none/,
     );
+  });
+
+  it("writes what a budgeted run left and finished, for the workflows that start the next run", async () => {
+    const seeded = join(mkdtempSync(join(tmpdir(), "stillwell-fit-counts-")), "store");
+    after(() => rmSync(join(seeded, ".."), { recursive: true, force: true }));
+    const output = join(seeded, "..", "github-output");
+    const listed = (id: string) =>
+      ({
+        id: `kartverket/${id}`,
+        source: "kartverket",
+        source_id: id,
+        datum: "STND",
+        products: ["levels"],
+        status: "active",
+        live: false,
+        interval_s: 3600,
+        kind: "coastal",
+        commercial_use: true,
+        lat: 60,
+        lon: 5,
+        epochs: [
+          {
+            id: 1,
+            datum: "STND",
+            since: null,
+            until: null,
+            seen: null,
+            reference: null,
+            reference_since: null,
+            datums: {},
+            to_current: 0,
+            state: "open",
+          },
+        ],
+      }) as unknown as StoredStation;
+    await writeStationList(stationListPath(seeded, "kartverket"), [listed("a"), listed("b")]);
+    await writeYears(seeded, "kartverket", [
+      row(2020, "v", "kartverket/a"),
+      row(2020, "v", "kartverket/b"),
+    ]);
+    for (const id of ["a", "b"])
+      await writeObservations(
+        seriesPath(seeded, "levels", "kartverket", id, 2020),
+        Array.from({ length: 48 }, (_, i) => ({
+          time: Date.UTC(2020, 0, 1) + i * 3_600_000,
+          level: Math.sin(i / 2),
+          flag: Flag.good,
+        })),
+        "STND",
+      );
+    // The published list, which a fit links reference records by.
+    await writeRows(
+      stationsPath(seeded),
+      [{ id: "kartverket/a", lat: 60, lon: 5, same_as: [] }],
+      { id: "VARCHAR", lat: "DOUBLE", lon: "DOUBLE", same_as: "VARCHAR[]" },
+      "id",
+    );
+    const counts = (...args: string[]) => {
+      writeFileSync(output, "");
+      const run = spawnSync(process.execPath, ["scripts/ingest.ts", ...args], {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: seeded, GITHUB_OUTPUT: output },
+      });
+      assert.equal(run.status, 0, run.stderr);
+      return readFileSync(output, "utf8");
+    };
+    // Both stations are due, and a budget of 0 starts neither.
+    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\n");
+
+    // Two stations with a verdict whose years aren't requalified under it yet.
+    await writeAnalysis(
+      seeded,
+      "kartverket",
+      ["a", "b"].map((id): Analysis => ({
+        id: `kartverket/${id}`,
+        analyzed: new Date().toISOString(),
+        rules: RULES,
+        judge: JUDGE,
+        tidal: true,
+        tide_m: 1,
+        days: 2,
+        drains: 0,
+        step_s: 3600,
+        sea_level: seaLevelOf(listed(id)),
+        requalified: null,
+      })),
+    );
+    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=2\n");
+    assert.deepEqual(pending(await readAnalysis(seeded, "kartverket")), []);
+    // With none pending, a run leaves and finishes none, and one without --requalify counts nothing.
+    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=0\n");
+    assert.equal(counts("analyze", "kartverket"), "");
   });
 
   it("refuses a budget that isn't minutes", () => {

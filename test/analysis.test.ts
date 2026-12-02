@@ -275,8 +275,8 @@ describe("analyze", () => {
         ["test/2", true, RULES],
       ],
     );
-    // Only outliers-1 came after span-1, and the coast's options use the outlier check; a version
-    // added since that reaches rivers puts test/1 here too.
+    // Only outliers-1 and jumps-2 came after span-1, and neither reaches a river's options; a
+    // version added since that does puts test/1 here too.
     assert.deepEqual(pending(after), ["test/2"]);
   });
 
@@ -371,7 +371,7 @@ describe("analyze", () => {
       [...scoped.values()].map((a) => a.rules),
       [RULES, RULES],
     );
-    // Neither river's options use the outlier check, which is all outliers-1 changed.
+    // Neither river's options use the outlier check or the jump rule, which is all that has changed.
     assert.deepEqual(pending(scoped), []);
     // A new judge judges every station again, and requalifies only those whose QC changes.
     await markRequalified(store, "test", ["test/1", "test/2"], now);
@@ -512,7 +512,7 @@ describe("analyze", () => {
     assert.equal(unreached.rules, RULES);
     assert.equal(
       unreached.requalified,
-      // Kept: a tidal river's options leave off the outlier check, which is all outliers-1 changed.
+      // Kept: a tidal river's options leave off the outlier check and the jump rule.
       now.toISOString(),
     );
     // New rules still requalify it under the verdict it keeps.

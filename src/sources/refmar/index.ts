@@ -104,6 +104,16 @@ const UNDATED_FROM: Record<string, number> = {
   165: 2005, 440: 2005, 609: 2005, 6119: 2005, 6385: 2005, 6407: 2005, 779: 2005,
 };
 const UNDATED_DEFAULT = 2010;
+/**
+ * Where to ask from at gauges that serve values from before their first
+ * observation (erratum `refmar-first-observation-late`): the first month whose
+ * values sit on the zero and clock of the gauge's later ones, against a
+ * neighboring gauge.
+ */
+// prettier-ignore
+const EARLIER_FROM: Record<string, string> = {
+  804: "2009-11-01", 832: "2011-10-01", 833: "2010-01-01", 6270: "2009-03-01", 6271: "2007-05-01",
+};
 /** Raw 1-minute values start in the 2000s; a month before this isn't asked for them. */
 const RAW_1MIN_FROM = Date.UTC(2005, 0, 1);
 
@@ -280,10 +290,13 @@ export async function levels(
   end: Date,
 ): Promise<Observation[]> {
   const dated = station.first_observation ? Date.parse(station.first_observation) : NaN;
+  const earlier = EARLIER_FROM[station.source_id];
   // A month's margin, in case the first observation is dated late.
-  const first = Number.isFinite(dated)
-    ? dated - 31 * DAY_MS
-    : Date.UTC(UNDATED_FROM[station.source_id] ?? UNDATED_DEFAULT, 0, 1);
+  const first = earlier
+    ? Date.parse(earlier)
+    : Number.isFinite(dated)
+      ? dated - 31 * DAY_MS
+      : Date.UTC(UNDATED_FROM[station.source_id] ?? UNDATED_DEFAULT, 0, 1);
   // Nothing is asked for past now, such as the rest of a year under way.
   const stop = Math.min(end.getTime(), Date.now());
   const out: Observation[] = [];
@@ -430,6 +443,12 @@ export const source: Source = {
   // values (docs/stations.md, "Unreported zero moves").
   overrides: {
     splits: {
+      "refmar/736": [
+        {
+          since: "2015-01-01",
+          note: "Today's zero, which reads 0.13 m lower than the one before, against La Rochelle-Pallice and Île d'Aix (erratum `refmar-la-cotiniere-2015-zero`).",
+        },
+      ],
       "refmar/108": [
         {
           since: "1997-02-28",
@@ -471,6 +490,10 @@ export const source: Source = {
       ],
     },
     epochs: {
+      "refmar/736 start": {
+        to_current: -0.13,
+        note: "La Cotinière less La Rochelle-Pallice and less Île d'Aix are 0.13 m higher from 2012 to 2014 than from November 2020.",
+      },
       "refmar/495 start": {
         to_current: 1.35,
         note: "REFMAR sits 0.24 m above UHSLC's record of the gauge (uhslc/017) every year from 2010 to 2015 and 1.59 m above it from 2020; UHSLC's has no step. REFMAR's yearly medians from 1977 to 2017 stay within 0.68 to 0.91 m, so the years before UHSLC's record are on the same zero.",

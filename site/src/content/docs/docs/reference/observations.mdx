@@ -10,7 +10,7 @@ import QueryResult from "../../../../components/QueryResult.astro";
 
 Observed levels are in one Parquet file per station per UTC year under `obs/`, and the source's observed extremes under `extremes/`. `recent/<source>/<YYYY-MM-DD>.parquet` holds one UTC day of a source's live stations, and `stations/years/<source>.parquet` lists which year files exist. Today's file under `recent/` is rewritten every hour, and each day is folded into the year files at about 00:40 UTC.
 
-A series path is the product, the station's `id` and the year, as in `obs/rws/hoekvanholland/2024.parquet`, with the epoch's number before the year for a later datum epoch; see [File paths](/docs/getting-started/#building-paths-in-code). To read several files at once, see [Reading many files](/docs/getting-started/#read-its-levels).
+A series path is the product, the station's `id` and the year, as in `obs/rws/hoekvanholland/2024.parquet`, with the epoch's number before the year for a later datum epoch; see [File paths](/docs/getting-started/#building-paths-in-code). To read several files at once, see [Reading many files](/docs/getting-started/#read-water-levels).
 
 ## Observed levels
 
@@ -27,17 +27,40 @@ FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
 ORDER BY time LIMIT 5`}
 />
 
-Monthly statistics, leaving out values flagged suspect or bad:
+### Monthly water-level summaries
+
+Calculate an hourly mean first, then average those hourly means for each month. This gives each represented hour equal weight when the record mixes sampling intervals. The example reads one station in one datum epoch and excludes suspect and bad values, but includes preliminary and interpolated values; see [Choosing a filter](/docs/guides/quality-control/#choosing-a-filter).
 
 <QueryResult
   sql={`SET TimeZone = 'UTC';
-SELECT date_trunc('month', time) AS month,
-  round(avg(level_m), 3) AS mean_m, round(min(level_m), 2) AS min_m,
-  round(max(level_m), 2) AS max_m, count(*) AS n
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
-WHERE flag <= 2
-GROUP BY ALL ORDER BY month LIMIT 4`}
+WITH hourly AS (
+  SELECT date_trunc('hour', time) AS hour, avg(level_m) AS mean_m
+  FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
+  WHERE flag <= 2
+  GROUP BY hour
+), months AS (
+  SELECT month::DATE AS month,
+    date_diff('hour', month, month + INTERVAL '1 month') AS expected_hours
+  FROM generate_series(
+    TIMESTAMP '2024-01-01', TIMESTAMP '2024-12-01', INTERVAL '1 month'
+  ) AS calendar(month)
+)
+SELECT m.month, round(avg(h.mean_m), 3) AS mean_m,
+  count(h.hour) AS hours_represented, m.expected_hours,
+  round(100.0 * count(h.hour) / m.expected_hours, 1) AS coverage_pct
+FROM months m
+LEFT JOIN hourly h ON date_trunc('month', h.hour) = m.month
+GROUP BY m.month, m.expected_hours
+ORDER BY m.month`}
 />
+
+Coverage is the percentage of UTC hours containing at least one retained observation. A partially observed hour still counts as represented. Months with no retained observations have zero coverage and a null mean. The calendar includes every month of 2024, including February's leap day.
+
+Missing periods can bias the monthly mean, even when overall coverage is high. This example applies no completeness cutoff; the appropriate threshold depends on the analysis. It does not fill gaps or produce an official monthly mean. Before combining datum epochs, follow the [datum guidance](/docs/guides/datums/).
+
+The highest retained observation is the highest recorded value, not necessarily the month's highest water level. Gaps can omit the peak, and hourly observations can miss peaks captured by more frequent sampling. The same limitations apply to the lowest retained observation.
+
+### Counts by quality flag
 
 How many values each flag has:
 
@@ -97,7 +120,7 @@ ORDER BY r.time DESC LIMIT 1`}
 
 HTTPS has no directory listing, and a year with no values has no file. `stations/years/<source>.parquet` has one row per year file of observed levels the source has, in every epoch. It covers `obs/` only, not extremes or predictions. Every run that writes a year file updates it, and compaction checks each night that every file has a row and every row a file. Use `version` to keep a local copy current; see [Keeping a local copy](#keeping-a-local-copy). A year between a station's first and last rows with no row of its own has no values as far as the list knows, unless the station is marked as described below; to be sure, request the file, which returns 404 where it doesn't exist. `first` and `last` in `stations.parquet` can differ from it: they count only the rows inside each epoch's span, and they're rebuilt each night, while the years list counts whole files and changes with every run that writes one.
 
-Which years a station still lacks is in `stations.parquet`: its `missing_years` lists the years the store doesn't have yet, from its source's first year to the last year it judges for the station. That's this year for a station polled hourly; for any other it's the year after its last value, or the last year a backfill asked for, whichever is later, and never this year. A year in that span with no file that isn't listed is one the source has nothing for, as far as a backfill could tell, or one it doesn't serve in the station's current datum. A station a run is writing has none listed. See [How complete a source's history is](/docs/reference/sources/#how-complete-a-sources-history-is).
+Which years a station still lacks is in `stations.parquet`: its `missing_years` lists the years the store doesn't have yet, from its source's first year to the last year it judges for the station. That's this year for a station polled hourly; for any other it's the year after its last value, the last year a backfill asked for, or the last year of a record the source states, whichever is latest, and never this year. Where the source states the span of a station's record and has nothing outside it, only that span's years are listed. A year with no file that isn't listed is one the source has nothing for, as far as a backfill or its stated record can tell, or one it doesn't serve in the station's current datum. A station a run is writing has none listed. See [How complete a source's history is](/docs/reference/sources/#how-complete-a-sources-history-is).
 
 <Schema resource="years" />
 
@@ -127,4 +150,4 @@ To keep a local copy of a year, read its row in the years list first, then downl
 
 Every file is served with `Cache-Control: no-cache`, since any of them can be rewritten, past years included, so a browser checks the `ETag` before it reuses a copy and gets a short `304` when nothing has changed. A file uploaded in several parts has an `ETag` that isn't its MD5.
 
-A file the store rewrites while you read it changes between two of the read's requests. DuckDB checks for this and fails the query with `ETag on reading file ... changed after it was opened`. The store replaces a file whole, so running the query again reads the new one. Readers that don't check, such as DuckDB-Wasm in the browser, pyarrow or hyparquet, can instead return parts of both versions. To guard against that, compare the file's `ETag` before and after the read and read it again if it changed.
+A file the store rewrites while you read it changes between two of the read's requests. DuckDB checks for this and fails the query with `ETag on reading file ... changed after it was opened`, or `ETag on reading file ... was initially ... and now it returned ...` where the server or a cache between answers with the new file anyway. The store replaces a file whole, so running the query again reads the new one. Readers that don't check, such as DuckDB-Wasm in the browser, pyarrow or hyparquet, can instead return parts of both versions. To guard against that, compare the file's `ETag` before and after the read and read it again if it changed.

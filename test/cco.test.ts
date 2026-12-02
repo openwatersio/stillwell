@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { fetchText, setTransport } from "../src/http.ts";
 import { Flag } from "../src/schema.ts";
 import { tallying } from "../src/span.ts";
+import { clocksGoBack, repeatedHours } from "../src/sources/cco/clock.ts";
 import * as cco from "../src/sources/cco/index.ts";
 
 // The fixtures are responses recorded from the API on 2026-11-16, trimmed to a
@@ -383,5 +384,66 @@ describe("cco", () => {
     await assert.rejects(ask({ id: "90", date: "20261114#000000", value: true }), /has value/);
     // A stamp that isn't a real time.
     await assert.rejects(ask({ id: "90", date: "20261131#000000", value: "1" }), /has date/);
+  });
+});
+
+describe("cco's repeated hour", () => {
+  const at = (clock: string) => ({ time: Date.parse(`2016-10-30T${clock}Z`) });
+  const span = [[Date.parse("2016-10-30T00:00:00Z"), Date.parse("2016-10-30T02:00:00Z")]];
+
+  it("finds the last Sunday of October", () => {
+    assert.deepEqual(
+      [2012, 2016, 2021, 2026].map((y) => new Date(clocksGoBack(y)).toISOString().slice(0, 10)),
+      ["2012-10-28", "2016-10-30", "2021-10-31", "2026-10-25"],
+    );
+  });
+
+  it("doubts both hours where one is empty, or two readings fall seconds apart", () => {
+    assert.deepEqual(repeatedHours([at("00:00:00"), at("00:50:00"), at("02:00:00")]), span);
+    assert.deepEqual(repeatedHours([at("01:00:00")]), span);
+    // Lymington's 2004: both hours' readings on 00:xx, seconds apart, with some at 01:xx too.
+    assert.deepEqual(repeatedHours([at("00:01:04"), at("00:01:07"), at("01:01:00")]), span);
+  });
+
+  it("leaves two sound hours, readings a minute apart, and other days alone", () => {
+    assert.deepEqual(repeatedHours([at("00:19:00"), at("00:20:00"), at("01:00:00")]), []);
+    assert.deepEqual(repeatedHours([at("02:00:00")]), []);
+    // Spring's change, and a day in October that isn't its last Sunday.
+    assert.deepEqual(repeatedHours([{ time: Date.parse("2016-03-27T00:00:00Z") }]), []);
+    assert.deepEqual(repeatedHours([{ time: Date.parse("2016-10-23T00:00:00Z") }]), []);
+  });
+
+  const body = (clocks: string[]) =>
+    JSON.stringify({
+      features: clocks.map((c) => ({
+        properties: { id: "95", date: `20161030#${c}`, value: "1.5", QCflag: "1" },
+      })),
+    });
+  const read = async (clocks: string[], start: string) => {
+    serve([[/tides\//, body(clocks)]]);
+    const out = await cco.levels("95", new Date(start), new Date("2016-10-30T03:00:00Z"));
+    return out.map((o) => [new Date(o.time).toISOString().slice(11, 16), o.flag, o.source_flag]);
+  };
+
+  it("flags what it fetches of a doubtful hour, keeping CCO's flag", async () => {
+    assert.deepEqual(await read(["000000", "020000"], "2016-10-29T23:00:00Z"), [
+      ["00:00", Flag.suspect, Flag.good],
+      ["02:00", Flag.good, undefined],
+    ]);
+  });
+
+  it("reads from the first hour when a window starts in the second, and leaves sound hours", async () => {
+    assert.deepEqual(await read(["000000", "010000", "013000"], "2016-10-30T01:30:00Z"), [
+      ["01:30", Flag.good, undefined],
+    ]);
+    assert.match(requests.at(-1)!.url, /duration=3$/);
+  });
+
+  it("gives requalify the same spans from the stored values", async () => {
+    const station = {} as Parameters<NonNullable<typeof cco.source.suspect>>[0];
+    const spans = await cco.source.suspect!(station, async function* () {
+      yield [at("00:00:00")].map((r) => ({ ...r, level: 1.5, flag: Flag.preliminary }));
+    });
+    assert.deepEqual(spans, span);
   });
 });

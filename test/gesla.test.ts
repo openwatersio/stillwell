@@ -61,6 +61,17 @@ afterEach(() => setTransport(fetchText));
 const iso = (t: number) => new Date(t).toISOString();
 
 describe("gesla stations", () => {
+  it("fails on a record date that isn't a real one", async () => {
+    const rolled = metadata.replace("1965/06/09 05:00:00", "1965/06/31 05:00:00");
+    setTransport(async (url, options) => {
+      if (url.includes("records/resolve"))
+        return resolved("https://cvws.example/B/meta/${f}?o=1", rolled.length);
+      if (url.startsWith("https://cvws.example/B/meta/")) return rolled;
+      throw new Error(`GET ${url} ${String(options.method)} returned 404`);
+    });
+    await assert.rejects(gesla.stations(), /record date of "1965\/06\/31 05:00:00"/);
+  });
+
   it("lists a station per record, with its contributor's terms and its originator", async () => {
     const list = await gesla.stations();
     const byId = new Map(list.map((s) => [s.source_id, s]));
@@ -395,6 +406,24 @@ describe("gesla levels", () => {
         ...span,
       ),
       await gesla.levels(station("cuxhavensteubenhft-5990020-deu-wsv"), ...span),
+    );
+  });
+
+  it("states a record's span on the clock its values are fixed to", () => {
+    const span = (source_id: string, record_start: string | null, record_end: string | null) =>
+      gesla.source.recordSpan!({ source_id, record_start, record_end } as never);
+    assert.deepEqual(span("brest-822a-fra-uhslc_rq", "2006-01-01T00:00:00.000Z", null), {
+      first: "2006-01-01T00:00:00.000Z",
+      last: null,
+    });
+    // SFWMD is 5 hours behind UTC, and Scott Base 12 ahead, so both can cross into another year.
+    assert.deepEqual(
+      span("g54_t-g54_t-usa-sfwmd", "2006-01-01T00:00:00.000Z", "2019-12-31T23:00:00.000Z"),
+      { first: "2006-01-01T05:00:00.000Z", last: "2020-01-01T04:00:00.000Z" },
+    );
+    assert.equal(
+      span("scott_base_antarctica-scot-nzl-ttw", "2023-01-01T00:00:00.000Z", null).first,
+      "2022-12-31T12:00:00.000Z",
     );
   });
 

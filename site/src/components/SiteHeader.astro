@@ -1,0 +1,77 @@
+---
+import Search from "@astrojs/starlight/components/Search.astro";
+import { Icon } from "@astrojs/starlight/components";
+import ThemeToggle from "./ThemeToggle.astro";
+import MobileNavigation from "./MobileNavigation.astro";
+const { hasSidebar } = Astro.locals.starlightRoute;
+---
+
+<div class="site-header">
+  <div class="identity">
+    <a class="brand-mark" href="/" aria-label="Stillwell home">
+      <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          fill="none"
+          stroke="var(--sl-color-accent)"
+          stroke-width="2"
+        />
+        <circle
+          cx="12"
+          cy="12"
+          r="5"
+          fill="none"
+          stroke="var(--sl-color-text-accent)"
+          stroke-width="2"
+        />
+      </svg>
+    </a>
+    <div class="brand-text">
+      <a class="wordmark" href="/">
+        Stillwell
+      </a>
+      <a class="parent-brand" href="https://openwaters.io/">
+        by Open Waters
+      </a>
+    </div>
+  </div>
+  <div class="header-search">
+    <Search />
+  </div>
+  <div class="header-tools">
+    <nav class="site-nav" aria-label="Main">
+      <a href="/docs/">Documentation</a>
+      <a href="/query/">Query</a>
+    </nav>
+    <a
+      class="header-icon"
+      href="https://github.com/openwatersio/stillwell"
+      aria-label="GitHub"
+      title="GitHub"
+    >
+      <Icon name="github" size="1.25rem" />
+    </a>
+    <ThemeToggle />
+  </div>
+  {!hasSidebar && (
+    <>
+      <button
+        class="home-menu-button header-icon"
+        popovertarget="home-navigation"
+        aria-label="Menu"
+      >
+        <span class="menu-bars">
+          <Icon name="bars" size="1.25rem" />
+        </span>
+        <span class="menu-close">
+          <Icon name="close" size="1.25rem" />
+        </span>
+      </button>
+      <div id="home-navigation" popover>
+        <MobileNavigation />
+      </div>
+    </>
+  )}
+</div>

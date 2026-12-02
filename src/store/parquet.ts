@@ -1,7 +1,7 @@
 import { Dropped, SPAN_M } from "../span.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
@@ -17,6 +17,7 @@ import type { EventIndex } from "../types.ts";
 import type { OffsetRow } from "../datums.ts";
 import { FILES, IN_LIST_EXTRA, columnTypes, type Column, type ParquetFile } from "./files.ts";
 import { USER_AGENT } from "../http.ts";
+import { rereading } from "./rewrite.ts";
 // Refuses the store and cache variables under their old names.
 import "../cache.ts";
 
@@ -120,7 +121,7 @@ async function connect(): Promise<DuckDBConnection> {
     }
     return created;
   })();
-  const db = await (await instance).connect();
+  const db = rereading(await (await instance).connect());
   await db.run("SET TimeZone = 'UTC'");
   return db;
 }
@@ -394,7 +395,7 @@ export async function readHourly(path: string): Promise<Map<number, number> | nu
  * A series file's observations at times from `from` to before `to` (epoch ms),
  * filtered in the query, so a remote read fetches only the row groups that
  * hold them rather than the whole year. With `onTheHour`, only values stamped
- * on a UTC hour, which is what a harmonic fit samples.
+ * on a UTC hour.
  */
 export async function readObservationsBetween(
   path: string,
@@ -1310,6 +1311,9 @@ async function dropTable(table: string): Promise<void> {
   await (await connection()).run(`DROP TABLE ${table}`);
 }
 
+/** How many rows `viaJson` writes at a time. */
+const JSON_ROWS = 50_000;
+
 /** Write rows to a local NDJSON file, then let DuckDB select from it into `path`. */
 function viaJson(path: string, rows: object[], select: string, format: string): Promise<void> {
   return serial(() => viaJsonNow(path, rows, select, format));
@@ -1321,7 +1325,19 @@ async function viaJsonNow(path: string, rows: object[], select: string, format: 
   const dir = await mkdtemp(join(tmpdir(), "stillwell-"));
   try {
     const file = join(dir, "rows.json");
-    await writeFile(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    // In parts, since a source's constituents joined into one string pass the longest a string can be.
+    const out = await open(file, "w");
+    try {
+      for (let i = 0; i < rows.length || i === 0; i += JSON_ROWS)
+        await out.writeFile(
+          rows
+            .slice(i, i + JSON_ROWS)
+            .map((r) => JSON.stringify(r))
+            .join("\n") + "\n",
+        );
+    } finally {
+      await out.close();
+    }
     await db.run(`COPY (${select.replace("?", quote(file))}) TO ${quote(path)} (${format})`);
   } finally {
     await rm(dir, { recursive: true, force: true });

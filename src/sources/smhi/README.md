@@ -2,14 +2,22 @@
 
 Hourly sea levels at Swedish gauges from SMHI's [Open Data Oceanographic Observations API](https://opendata-download-ocobs.smhi.se/api), parameter 6 (`Havsvattenstånd`). [SMHI's notes on sea level](https://www.smhi.se/data/oceanografi/havsvattenstand) describe the data.
 
+## Data included
+
 - **Stations:** each gauge is `smhi/<id>`, with SMHI's station id (`smhi/2545` for Arkö), the same id TICON's SMHI records carry (`arko-2545-swe-smhi`).
 - **Parameters:** SMHI also publishes minute values in RH2000 (parameter 13), and hourly and minute values against each year's computed mean level (12 and 14). The store holds parameter 6 alone: one value an hour, measured on the hour, in one fixed datum. The mean-level series move their zero every year, and the minute series add nothing to a harmonic fit.
 - **Levels:** to a tenth of a centimeter, or in whole centimeters at most gauges until the middle of 2004.
+
+## Processing and revisions
+
 - **Times:** UTC. Against UHSLC's Smögen and Göteborg-Torshamnen and CMEMS's Kungsvik, each series fits best within 10 minutes of zero lag, and the weather in the levels rules out a 12-hour error. The west coast's tide is about 10 cm and the Baltic's a centimeter or two, too small to time a clock, so the check says little at the Baltic gauges.
 - **Datum:** RH2000, Sweden's national height system, named in each CSV's notes (`Höjdsystem: RH2000`). SMHI gives the whole record in RH2000, its 19th-century years included, so the series show land uplift and sea-level rise directly. `datums` is empty, and `archive` is `current`.
 - **Flags:** SMHI's G (checked and approved) is `good`. O (unchecked) and Y (roughly checked archive data, and each station's unchecked last two hours) are `preliminary`. SMHI documents no other codes, so any other is `suspect`. SMHI corrects its data every month and marks many values G within the hour, so a value from this calendar month or the last is at most `preliminary`. Much of the oldest data is O and stays `preliminary`: Kungsholmsfort's values from 1886 to 1919 are all O. A closed station whose values are all O, such as Landsort, never finalizes, and nothing marks it.
 - **QC start:** at about 30 stations, most of them the Swedish Maritime Administration's, the CSV's notes say data before 1 July 2019 isn't quality-controlled and automatic checks run from then on ("Data före 2019-07-01 är ej kvalitetskontrollerad"). The store keeps that date as `source_qc_start`. SMHI's own stations state no date, and most are O to the end of 2009 and G from 1 January 2010. Where the notes give no date, the store infers one from the flags, with `source_qc_start_inferred` true: the first G after the station's last run of a month or more of other flags, where that run ended over a year ago. It stays null where that start leaves less than a year of values to judge it by, where more than 5% of the values since aren't G, or where the station has no such run.
 - **Freshness:** SMHI adds each night's values to the archive and corrects it every month. Its latest values arrive in batches, at times more than an hour late, and the poller reads back 12 hours.
+
+## Known limitations
+
 - **Independent checks:** the store holds no other originator's record of an SMHI gauge. UHSLC's Smögen and Göteborg-Torshamnen and CMEMS's Kungsvik are SMHI's own values, which show only that the clock hasn't changed. The one other originator within 10 km of an SMHI gauge, DMI's 30357 against SMHI's Flinten, is a pair of gauges.
 
 ## Running ingest

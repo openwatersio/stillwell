@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createTidePredictor, type HarmonicConstituent } from "@slackwater/engine";
 import type { StoredStation } from "../schema.ts";
 import type { Sample } from "../types.ts";
-import { CANDIDATES } from "./candidates.ts";
+import { LINES } from "./names.ts";
 import {
   othersOf,
   packageVersion,
@@ -18,6 +18,7 @@ import {
   SEASONAL_SIGNIFICANCE,
   tooShort,
 } from "./window.ts";
+import { residualCheck } from "./residual-check.ts";
 import { NODE_CORRECTIONS, scoreHeldOut, tidalResiduals } from "./scores.ts";
 import {
   Busy,
@@ -36,12 +37,13 @@ import {
  */
 
 /**
- * One station's harmonic fit: constants from up to 19 years of final values on
- * the hour, scored on a year the fit didn't read. The method is the published
+ * One station's harmonic fit: constants from up to 19 years of final values,
+ * the one nearest each hour, scored on a year the fit didn't read. The method is the published
  * one: least squares with each constituent's nodal factors applied at each
  * sample's time (Foreman, Cherniawsky and Ballantyne 2009), robust weights
- * (Leffler and Jay 2009), the Rayleigh criterion and SNR ≥ 2 to choose
- * constituents (Foreman 1977; Codiga 2011), and confidence intervals from the
+ * (Leffler and Jay 2009), the Rayleigh criterion and a signal-to-noise ratio
+ * of 12 to choose among the catalog's lines (Foreman 1977; Codiga 2011;
+ * docs/fits.md), and confidence intervals from the
  * residual spectrum (Pawlowicz, Beardsley and Lentz 2002).
  *
  * A fit is a measurement, published whatever its size: nothing here decides
@@ -69,12 +71,17 @@ export interface Fit {
   /** The fit's window, `since` to before `until`. */
   since: string | null;
   until: string | null;
-  /** Hourly values fitted. */
+  /** Values fitted: one for each hour that has one within half an hour. */
   hours: number | null;
   /** The window's mean level, in the station's current datum: what a prediction from the constants is added to. */
   z0_m: number | null;
   /** RMS residual of the fit over its window, under the fit's robust weights. */
   rms_m: number | null;
+  /** Tidal-band RMS of observed minus predicted over the window, after a Godin filter: `held_out_rms_m`'s measure, on the years the fit read. */
+  fitted_rms_m: number | null;
+  /** Lines that stand over the continuum in the spectrum of the window's tidal-band residual, and what they amount to together (`residualCheck`). */
+  residual_lines: number | null;
+  residual_lines_rms_m: number | null;
   /** Calendar years of the window fitted on their own for the yearly scatter. */
   years: number | null;
   node_corrections: string | null;
@@ -84,6 +91,8 @@ export interface Fit {
   held_out_hours: number | null;
   /** Tidal-band RMS of observed minus predicted over the held-out year, after a Godin filter. */
   held_out_rms_m: number | null;
+  /** `held_out_rms_m` over `fitted_rms_m`: well above one where the tide has changed since the fitted years. */
+  held_out_ratio: number | null;
   /** One minus the residual's variance over the observed levels', both after the Godin filter. */
   variance_explained: number | null;
   d1_rms_m: number | null;
@@ -115,9 +124,11 @@ export interface FittedCandidate {
   doodson: number[];
   speed: number;
   kept: boolean;
-  /** Why it wasn't kept: `rayleigh`, `snr`, `nyquist`, `unknown`, `rankDeficient` or `seasonal`. */
+  /** Whether its constants are what the fit's M2 and N2 imply, not fitted to the levels: L2 and 2N2 of a record too short to separate them from their neighbors. */
+  inferred: boolean;
+  /** Why it wasn't kept: `rayleigh`, `snr`, `nyquist`, `unknown`, `rankDeficient`, `seasonal`, or `named` for a line fitted under the name in `conflict`. */
   reason: string | null;
-  /** The constituent a `rayleigh` candidate couldn't be separated from. */
+  /** The constituent a `rayleigh` candidate couldn't be separated from, or the name a `named` line is fitted under. */
   conflict: string | null;
   amplitude_m: number | null;
   /** Greenwich phase lag in degrees, in UTC. */
@@ -154,12 +165,16 @@ const noFit = (id: string, context: FitContext, inputs: Inputs, reason: string):
   hours: null,
   z0_m: null,
   rms_m: null,
+  fitted_rms_m: null,
+  residual_lines: null,
+  residual_lines_rms_m: null,
   years: null,
   node_corrections: null,
   engine: context.engine,
   held_out: null,
   held_out_hours: null,
   held_out_rms_m: null,
+  held_out_ratio: null,
   variance_explained: null,
   d1_rms_m: null,
   d2_rms_m: null,
@@ -226,8 +241,8 @@ export function varianceExplained(
 /**
  * Fit one station. The held-out year is the latest, at or before the source's
  * last year of final values, in which half the station's hours can be scored:
- * an hour counts when the 71 hours around it all have values, as the Godin
- * filter needs. The window is the 19 years before it, or as many as the
+ * an hour counts when it has a value and the 71 hours around it do too, gaps
+ * of up to `MAX_GAP_HOURS` aside where no `GAP_SPAN_HOURS` among them lack more, as the Godin filter needs (`tidalResiduals`). The window is the 19 years before it, or as many as the
  * station has. Returns the fit's row, a row for every candidate and a row for
  * every record in the context's `references`; a station that can't be fitted
  * gets a row that says why and neither. Throws `Busy` while the station's
@@ -264,8 +279,7 @@ export async function fitStation(
         break;
       }
     }
-    if (heldOut === undefined)
-      return none("no year with half its hours final, on the hour and scoreable");
+    if (heldOut === undefined) return none("no year with half its hours final and scoreable");
 
     const start = Math.max(year(first).start, year(heldOut - MAX_FIT_YEARS).start);
     const end = year(heldOut).start;
@@ -286,7 +300,8 @@ export async function fitStation(
       .digest("hex")
       .slice(0, 16);
     const byName = new Map(fitted.fitted.map((c) => [c.name, c]));
-    const rows: FittedCandidate[] = CANDIDATES.map((candidate, index) => {
+    const inferred = new Set(fitted.inferred);
+    const rows: FittedCandidate[] = LINES.map((candidate, index) => {
       const c = byName.get(candidate.name);
       const verdict = fitted.verdicts[index]!;
       const scatter = yearly.constituents[candidate.name];
@@ -298,6 +313,7 @@ export async function fitStation(
         doodson: candidate.doodson,
         speed: candidate.speed,
         kept: verdict.kept,
+        inferred: inferred.has(candidate.name),
         reason: verdict.reason,
         conflict: verdict.conflict,
         amplitude_m: finite(c?.amplitude ?? null),
@@ -311,6 +327,7 @@ export async function fitStation(
       };
     });
 
+    const check = residualCheck(tidalResiduals(constants, samples));
     const span = year(heldOut);
     const references = context.references ?? [];
     const { fit: score, others } = scoreHeldOut(
@@ -329,12 +346,16 @@ export async function fitStation(
         hours: samples.length,
         z0_m: finite(fitted.z0),
         rms_m: finite(fitted.rms),
+        fitted_rms_m: finite(check.rms),
+        residual_lines: finite(check.lines),
+        residual_lines_rms_m: finite(check.linesRms),
         years: yearly.years,
         node_corrections: NODE_CORRECTIONS,
         engine: context.engine,
         held_out: heldOut,
         held_out_hours: score.hours,
         held_out_rms_m: finite(score.rms),
+        held_out_ratio: finite(check.rms > 0 ? score.rms / check.rms : null),
         variance_explained: finite(varianceExplained(constants, heldSamples)),
         d1_rms_m: finite(score.bands.D1),
         d2_rms_m: finite(score.bands.D2),

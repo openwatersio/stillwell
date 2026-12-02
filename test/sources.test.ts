@@ -656,6 +656,125 @@ describe("rws", () => {
   });
 });
 
+describe("rws local reference plane", () => {
+  /** Each datum's answer, by the datum the request asks for; records the datums asked for. */
+  function serveDatums(
+    series: Record<string, [string, number][]>,
+    answers: (datum: string) => boolean = () => true,
+  ): string[] {
+    const asked: string[] = [];
+    setTransport(async (_url, options) => {
+      const datum = JSON.parse(String(options?.body)).AquoPlusWaarnemingMetadata.AquoMetadata
+        .Hoedanigheid.Code;
+      asked.push(datum);
+      if (!answers(datum) || !series[datum]) return "";
+      return JSON.stringify({
+        Succesvol: true,
+        WaarnemingenLijst: [
+          {
+            Locatie: { Code: "x" },
+            AquoMetadata: {
+              Eenheid: { Code: "cm" },
+              Grootheid: { Code: "WATHTE" },
+              Hoedanigheid: { Code: datum },
+            },
+            MetingenLijst: series[datum]!.map(([Tijdstip, value]) => ({
+              Tijdstip,
+              Meetwaarde: { Waarde_Numeriek: value },
+              WaarnemingMetadata: { Statuswaarde: "Ongecontroleerd", Kwaliteitswaardecode: "00" },
+            })),
+          },
+        ],
+      });
+    });
+    return asked;
+  }
+  const read = (location: string, from: string, to: string) =>
+    rws.levels(location, new Date(from), new Date(to));
+  const levels = async (location: string, from: string, to: string) =>
+    (await read(location, from, to)).map((l) => [new Date(l.time).toISOString(), l.level]);
+
+  it("is read as NAP where RWS served the two as one series", async () => {
+    serveDatums({
+      PLAATSLR: [
+        ["2025-10-28T00:00:00.000+00:00", 50],
+        ["2025-10-28T00:10:00.000+00:00", 51],
+        // Past the last value the two series were compared at.
+        ["2025-11-27T00:00:00.000+00:00", 60],
+      ],
+      NAP: [
+        ["2025-10-28T00:10:00.000+00:00", 51],
+        ["2025-10-28T00:20:00.000+00:00", 53],
+      ],
+    });
+    assert.deepEqual(
+      await levels("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-12-01T00:00:00Z"),
+      [
+        ["2025-10-28T00:00:00.000Z", 0.5],
+        ["2025-10-28T00:10:00.000Z", 0.51],
+        ["2025-10-28T00:20:00.000Z", 0.53],
+      ],
+    );
+  });
+
+  it("fails where the two differ at a time they share", async () => {
+    serveDatums({
+      PLAATSLR: [["2025-10-28T00:10:00.000+00:00", 51]],
+      NAP: [["2025-10-28T00:10:00.000+00:00", 52]],
+    });
+    await assert.rejects(
+      read("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      /PLAATSLR 0.51 m and NAP 0.52 m at 2025-10-28T00:10/,
+    );
+  });
+
+  it("leaves out a plane value where NAP marks the value missing", async () => {
+    serveDatums({
+      PLAATSLR: [["2025-10-28T00:10:00.000+00:00", 51]],
+      NAP: [["2025-10-28T00:10:00.000+00:00", 999999999]],
+    });
+    assert.deepEqual(
+      await levels("ramspolkering.ketelmeer", "2025-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      [],
+    );
+  });
+
+  it("compares values that arrive in different chunks", async () => {
+    // The first 365 days end at the shared instant: the plane's value comes with the first
+    // request and NAP's with the second.
+    let plane = 0;
+    let nap = 0;
+    serveDatums(
+      {
+        PLAATSLR: [["2025-10-28T00:00:00.000+00:00", 51]],
+        NAP: [["2025-10-28T00:00:00.000+00:00", 52]],
+      },
+      (datum) => (datum === "NAP" ? ++nap === 2 : ++plane === 1),
+    );
+    await assert.rejects(
+      read("ramspolkering.ketelmeer", "2024-10-28T00:00:00Z", "2025-10-29T00:00:00Z"),
+      /PLAATSLR 0.51 m and NAP 0.52 m/,
+    );
+  });
+
+  it("is read at the gauges the erratum lists", () => {
+    const entry = rwsErrata.errata.find((e) => e.id === "rws-local-plane-nap")!;
+    assert.deepEqual(
+      [...rws.LOCAL_PLANE_IS_NAP].map((code) => `rws/${code}`).sort(),
+      [...entry.stations].sort(),
+    );
+  });
+
+  it("is left alone at other gauges, and once it has ended", async () => {
+    const elsewhere = serveDatums({ PLAATSLR: [["2024-06-10T00:00:00.000+00:00", 50]] });
+    assert.deepEqual(await levels("maaseik", "2024-06-10T00:00:00Z", "2024-06-11T00:00:00Z"), []);
+    assert.deepEqual(elsewhere, ["NAP"]);
+    const later = serveDatums({});
+    await read("ramspolkering.ketelmeer", "2026-06-10T00:00:00Z", "2026-06-11T00:00:00Z");
+    assert.deepEqual(later, ["NAP"]);
+  });
+});
+
 describe("rws hourly means", () => {
   it("are read at the weirs the erratum lists", () => {
     const entry = rwsErrata.errata.find((e) => e.id === "rws-hourly-means-weirs")!;
@@ -1776,13 +1895,19 @@ describe("coops", () => {
     assert.equal(coops.periodOf(["error 01/01/1983 ... 12/31/2001"]), null);
   });
 
-  it("marks a value suspect for its limit flag only while it's preliminary or a high or low water", () => {
+  it("marks a value suspect for a CO-OPS check only while it's preliminary, or for L on a high or low water", () => {
     // Verified 6-minute values keep L from an acquisition check whose limits are stale (erratum `coops-stale-limit-flag`).
     assert.equal(coops.flagOf({ f: "0,0,0,1", q: "v" }), Flag.good);
     assert.equal(coops.flagOf({ f: "0,0,0,1", q: "p" }), Flag.suspect);
-    assert.equal(coops.flagOf({ f: "0,1,0,1", q: "v" }), Flag.suspect);
-    assert.equal(coops.flagOf({ f: "0,0,1,0", q: "v" }), Flag.suspect);
-    assert.equal(coops.flagOf({ f: "5,0,0,0", q: "v" }), Flag.good);
+    // CO-OPS's verification reviews F and R too.
+    assert.equal(coops.flagOf({ f: "0,1,0,1", q: "v" }), Flag.good);
+    assert.equal(coops.flagOf({ f: "0,0,1,0", q: "v" }), Flag.good);
+    assert.equal(coops.flagOf({ f: "0,1,0,0", q: "p" }), Flag.suspect);
+    assert.equal(coops.flagOf({ f: "0,0,1,0", q: "p" }), Flag.suspect);
+    // On a verified value the first flag is inferred; on a preliminary one it counts outliers.
+    assert.equal(coops.flagOf({ f: "1,0,0,0", q: "v" }), Flag.interpolated);
+    assert.equal(coops.flagOf({ f: "1,1,1,0", q: "v" }), Flag.interpolated);
+    assert.equal(coops.flagOf({ f: "5,0,0,0", q: "p" }), Flag.preliminary);
     // Only an explicit `v` counts as verified.
     assert.equal(coops.flagOf({ f: "0,0,0,1" }), Flag.suspect);
     // High and low waters keep L as suspect; I is interpolated.
@@ -4025,6 +4150,91 @@ describe("usgs", () => {
     );
   });
 
+  it("lists a station as not live only where its series' newest row is empty and DISCONTINUED", async () => {
+    const newest = (
+      site: string,
+      parameter: string,
+      value: string | null,
+      qualifier: string[] | null,
+    ) => ({
+      type: "Feature",
+      properties: { time_series_id: `${site}-${parameter}`, value, qualifier },
+      geometry: null,
+    });
+    const sites = ["07047932", "01010000", "01010500", "01011000", "01011500"];
+    serve([
+      [
+        /latest-continuous.*parameter_code=00065/,
+        collection([
+          // 07047932's newest row: empty and marked DISCONTINUED, though its series lists a recent end.
+          newest("07047932", "00065", null, ["DISCONTINUED"]),
+          newest("01010000", "00065", null, ["EQUIP"]),
+          newest("01010500", "00065", null, ["SEASONAL"]),
+          // DISCONTINUED beside a value describes the site, not the series' end.
+          newest("01011000", "00065", "3.2", ["DISCONTINUED"]),
+          // 01011500's gage height is over; the station keeps it though its elevation series reports.
+          newest("01011500", "00065", "", ["DISCONTINUED"]),
+        ]),
+      ],
+      [/latest-continuous/, collection([newest("01011500", "62620", "4.1", null)])],
+      [/statistic_id=00021/, collection([series("07047932", "00065")])],
+      [
+        /time-series-metadata.*parameter_code=00065/,
+        collection(sites.map((s) => series(s, "00065"))),
+      ],
+      [/time-series-metadata.*parameter_code=62620/, collection([series("01011500", "62620")])],
+      // Every parameter has a series somewhere; 01010000 keeps its gage height.
+      [/time-series-metadata/, collection([series("01010000", "63160")])],
+      [/monitoring-locations/, collection(sites.map((s) => location(s, -90, 35, {})))],
+    ]);
+    const listed = new Map((await usgs.stations()).map((s) => [s.source_id, s]));
+    assert.deepEqual(
+      sites.map((s) => [s, listed.get(s)!.status, listed.get(s)!.live, listed.get(s)!.datum]),
+      [
+        ["07047932", "active", false, "GAGE"],
+        ["01010000", "active", true, "GAGE"],
+        ["01010500", "active", true, "GAGE"],
+        ["01011000", "active", true, "GAGE"],
+        ["01011500", "active", false, "GAGE"],
+      ],
+    );
+  });
+
+  it("keeps each station's sublocation in the list, and holds the station to it", async () => {
+    const on = (id: string, sublocation_identifier: string | null) =>
+      series("03612600", "00065", { id, sublocation_identifier });
+    serve([
+      [/latest-continuous/, collection([{ type: "Feature", properties: {}, geometry: null }])],
+      [/statistic_id=00021/, collection([series("03612600", "00065")])],
+      [
+        /time-series-metadata.*parameter_code=00065/,
+        collection([
+          on("head2", "Headwater"),
+          on("a-tail", "Tailwater"),
+          series("01010000", "00065"),
+        ]),
+      ],
+      [/time-series-metadata/, collection([series("01010000", "63160")])],
+      [
+        /monitoring-locations/,
+        collection(["03612600", "01010000"].map((s) => location(s, -90, 35, {}))),
+      ],
+    ]);
+    // USGS dropped the held series' ID, and "a-tail" would rank first on its own.
+    const previous = [
+      {
+        id: "usgs/03612600",
+        source_id: "03612600",
+        time_series_id: "head",
+        sublocation: "Headwater",
+      },
+    ] as never;
+    const listed = new Map((await usgs.stations(previous)).map((s) => [s.source_id, s]));
+    assert.equal(listed.get("03612600")!.time_series_id, "head2");
+    assert.equal(listed.get("03612600")!.sublocation, "Headwater");
+    assert.equal(listed.get("01010000")!.sublocation, "");
+  });
+
   it("takes a series that still reports over a preferred one that stopped years ago", () => {
     const stopped = series("01646500", "00065", { end: "2019-03-01T00:00:00+00:00" }).properties;
     const live = series("01646500", "62620").properties;
@@ -4037,15 +4247,15 @@ describe("usgs", () => {
   });
 
   it("chooses the same series whatever order USGS lists series that rank alike", () => {
-    // 07263883: a headwater and a tailwater series that began at the same minute, both reported in the last year.
-    const headwater = series("07263883", "00065", {
+    // A headwater and a tailwater series that began at the same minute, both reported in the last year, as 07263883's did.
+    const headwater = series("03612600", "00065", {
       id: "5f0ae99f116d4e37a460e54a18ca1590",
       sublocation_identifier: "HEADWATER",
       begin: "2018-11-30T14:45:00.000001",
       end: new Date(Date.now() - 20 * 86_400_000).toISOString(),
     }).properties;
-    const tailwater = series("07263883", "00065", {
-      id: "54c778a685654e7a9d7d7f5e6d43a1d4",
+    const tailwater = series("03612600", "00065", {
+      id: "54-tailwater",
       sublocation_identifier: "TAILWATER",
       begin: "2018-11-30T14:45:00.000001",
       end: new Date(Date.now() - 50 * 86_400_000).toISOString(),
@@ -4054,7 +4264,7 @@ describe("usgs", () => {
       [headwater, tailwater],
       [tailwater, headwater],
     ])
-      assert.equal(usgs.choose(listed).get("USGS-07263883")!.id, tailwater.id);
+      assert.equal(usgs.choose(listed).get("USGS-03612600")!.id, tailwater.id);
     // 09510200: two primary series with the same dates.
     const first = series("09510200", "00065", {
       id: "36860ca78f0b4c428744b5befb3266d1",
@@ -4076,6 +4286,70 @@ describe("usgs", () => {
       [second, first],
     ])
       assert.equal(usgs.choose(listed, holds).get("USGS-09510200")!.id, second.id);
+  });
+
+  it("keeps a station on the sublocation it holds, whatever the others report", () => {
+    // A headwater and a tailwater series, the held headwater quiet and begun later.
+    const headwater = series("03612600", "00065", {
+      id: "head",
+      sublocation_identifier: "Headwater",
+      begin: "2025-03-01T00:00:00Z",
+      end: new Date(Date.now() - 400 * 86_400_000).toISOString(),
+    }).properties;
+    const tailwater = series("03612600", "00065", {
+      id: "tail",
+      sublocation_identifier: "Tailwater",
+      begin: "2023-12-04T00:00:00Z",
+    }).properties;
+    // A series reissued on the held sublocation, in another case, is the one to move to.
+    const reissued = series("03612600", "00065", {
+      id: "head2",
+      sublocation_identifier: "HEADWATER",
+      begin: "2026-11-01T00:00:00Z",
+    }).properties;
+    const holds = new Map([["usgs/03612600", "head"]]);
+    const chosen = (...listed: (typeof headwater)[]) =>
+      usgs.choose(listed, holds).get("USGS-03612600")!.id;
+    assert.equal(chosen(headwater, tailwater), "head");
+    assert.equal(chosen(tailwater, headwater, reissued), "head2");
+    // USGS dropped the held series' ID: the sublocation the list kept still holds the station.
+    const kept = new Map([["usgs/03612600", "Headwater"]]);
+    assert.equal(usgs.choose([tailwater, reissued], holds, kept).get("USGS-03612600")!.id, "head2");
+    assert.equal(usgs.choose([headwater, tailwater]).get("USGS-03612600")!.id, "tail");
+  });
+
+  it("never takes a sublocation that's another water level, and leaves a listed one without a new epoch", () => {
+    const site = "02430161";
+    const on = (id: string, sublocation_identifier: string, begin: string) =>
+      series(site, "00065", { id, sublocation_identifier, begin }).properties;
+    // The barred tailwater under its listed ID and a new one, both beginning before the headwater.
+    const listed = usgs.OTHER_WATER[site]!.listed!;
+    const tails = [listed, "tail2"].map((id) => on(id, "Tailwater", "2023-12-04T00:00:00Z"));
+    const head = on("head", "Headwater", "2025-03-01T00:00:00Z");
+    for (const holds of [listed, "tail2", "gone"])
+      assert.equal(
+        usgs
+          .choose(
+            [...tails, head],
+            new Map([[`usgs/${site}`, holds]]),
+            new Map([[`usgs/${site}`, "TAILWATER"]]),
+          )
+          .get(`USGS-${site}`)!.id,
+        "head",
+      );
+    const station = (time_series_id: string) =>
+      ({
+        id: `usgs/${site}`,
+        source_id: site,
+        datum: "GAGE",
+        datums: {},
+        time_series_id,
+      }) as never;
+    assert.equal(usgs.seriesChanged(station(listed), station("head")), null);
+    // Nor off a barred series under a new ID, which the list's sublocation shows.
+    const reissued = { ...(station("tail2") as object), sublocation: "Tailwater" } as never;
+    assert.equal(usgs.seriesChanged(reissued, station("head")), null);
+    assert.match(usgs.seriesChanged(station("head"), station("head2"))!, /series head is now/);
   });
 
   it("reads the clock once, so a clock that advances between two series' ranks doesn't split a tie", (t) => {
@@ -4368,6 +4642,107 @@ describe("usgs", () => {
     assert.deepEqual(kept, [true, false]);
     assert.match(asked[0]!, /time_series_id=58253edd/);
     assert.match(asked[0]!, /datetime=2024-01-01T00%3A00%3A00.000Z%2F2024-01-01T01%3A00%3A00.000Z/);
+  });
+
+  it("takes DATUMCHANGE values only where the station's epochs are split at a marked move", async () => {
+    // 03364000's zero moved at 20:15 UTC on 24 November 2026, and USGS marks the readings either side.
+    const at = (time: string, value: string, ...qualifier: string[]) => ({
+      type: "Feature",
+      properties: {
+        time,
+        value,
+        approval_status: "Provisional",
+        qualifier: qualifier.length ? qualifier : ["DATUMCHANGE"],
+      },
+      geometry: null,
+    });
+    const marked = [
+      at("2026-11-24T07:15:00+00:00", "-3.44"),
+      at("2026-11-24T20:15:00+00:00", "6.55"),
+      at("2026-11-25T20:15:00+00:00", "6.54"),
+    ];
+    const move = "2026-11-24T20:15:00Z";
+    const station = (id: string, since: string | null, state = "open") =>
+      ({
+        id,
+        epochs: [
+          { id: 1, since: null, state: "closed" },
+          { id: 2, since, state },
+        ],
+      }) as never;
+    const split = station("usgs/03364000", move);
+    const span = [new Date("2026-11-20T00:00:00Z"), new Date("2026-11-30T00:00:00Z")] as const;
+    const read = (s?: never) => usgs.levels("x", ...span, s);
+    serve([[/continuous/, collection(marked)]]);
+    assert.equal((await read(split)).length, 3);
+    // The adapter hands levels() the station, so its epochs count in a backfill.
+    const stored = {
+      ...(split as object),
+      datum: "GAGE",
+      time_series_id: "x",
+      parameter_code: "00065",
+    } as never;
+    assert.equal((await usgs.source.observations!(stored, ...span)).length, 3);
+    // Each marked move names a decision that starts an epoch.
+    const { overrides } = await import("../src/sources/usgs/overrides.ts");
+    for (const key of usgs.MARKED_MOVES) assert.ok(overrides.epochs![key]?.since, key);
+    // No split in the store, a rejected one, another instant, another station or none.
+    for (const other of [
+      station("usgs/03364000", null),
+      station("usgs/03364000", move, "rejected"),
+      station("usgs/03364000", "2026-12-01T00:54:56Z"),
+      station("usgs/03612600", move),
+      undefined,
+    ])
+      await assert.rejects(read(other), /another datum/);
+    // Past two days, or marked DIFFDATUM.
+    for (const value of [
+      at("2026-11-28T00:00:00+00:00", "6.5"),
+      at("2026-11-24T21:00:00+00:00", "6.5", "DIFFDATUM"),
+      at("2026-11-24T21:00:00+00:00", "6.5", "DATUMCHANGE", "DIFFDATUM"),
+    ]) {
+      serve([[/continuous/, collection([value])]]);
+      await assert.rejects(read(split), /another datum/);
+    }
+  });
+
+  it("sweeps DATUMCHANGE values at a station split at a marked move, and fails one that isn't", async () => {
+    serve([
+      [
+        /continuous/,
+        collection([
+          {
+            type: "Feature",
+            properties: {
+              time_series_id: "x",
+              time: "2026-11-24T21:00:00+00:00",
+              value: "6.55",
+              approval_status: "Provisional",
+              qualifier: ["DATUMCHANGE"],
+            },
+            geometry: null,
+          },
+        ]),
+      ],
+    ]);
+    const station = (since: string | null) =>
+      ({
+        id: "usgs/03364000",
+        datum: "GAGE",
+        time_series_id: "x",
+        parameter_code: "00065",
+        epochs: [{ id: 1, since, until: null, state: "open" }],
+      }) as never;
+    const sweep = async (since: string | null) =>
+      (
+        await usgs.recent(
+          [station(since)],
+          new Date("2026-11-24T20:30:00Z"),
+          new Date("2026-11-24T22:00:00Z"),
+        )
+      ).get("usgs/03364000")!;
+    assert.equal(((await sweep("2026-11-24T20:15:00Z")) as unknown[]).length, 1);
+    assert.match(String(await sweep(null)), /another datum/);
   });
 
   it("refuses a series with values measured from another datum", async () => {
@@ -5347,6 +5722,33 @@ describe("refmar", () => {
       values.map((v) => new Date(v.time).toISOString()),
       ["2005-06-30T22:00:00.000Z", "2005-06-30T23:00:00.000Z"],
     );
+  });
+
+  it("asks from before SHOM's first observation where earlier values hold the gauge's zero", async () => {
+    const asked: string[] = [];
+    setTransport(async (url) => {
+      const params = new URL(url).searchParams;
+      if (params.get("sources") !== "1") asked.push(params.get("dtStart")!);
+      return JSON.stringify({ data: [] });
+    });
+    // Each gauge's first month, and the first observation SHOM gives it; a range from the month before asks nothing of it.
+    for (const [source_id, from, first_observation] of [
+      ["804", "2009-11", "2013-01-01"],
+      ["832", "2011-10", "2013-05-22"],
+      ["833", "2010-01", "2013-05-22"],
+      ["6270", "2009-03", "2014-10-01"],
+      ["6271", "2007-05", "2014-10-01"],
+    ] as const) {
+      asked.length = 0;
+      const start = new Date(`${from}-01T00:00:00Z`);
+      start.setUTCMonth(start.getUTCMonth() - 1);
+      await refmar.levels(
+        { source_id, first_observation },
+        start,
+        new Date(`${from}-01T01:00:00Z`),
+      );
+      assert.deepEqual(asked, [`${from}-01T00:00:00Z`], source_id);
+    }
   });
 
   it("drops raw values before a later month's validated ones", async () => {

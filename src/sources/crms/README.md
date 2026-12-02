@@ -2,15 +2,20 @@
 
 Hourly water levels at the surface-water gauges of Louisiana's Coastwide Reference Monitoring System (CRMS), which the Coastal Protection and Restoration Authority (CPRA) runs with USGS. The adapter reads CPRA's weekly export of the whole record, `CRMS_Continuous_Hydrographic.zip`, the "CRMS Data Only" Continuous Hydrographic file on the [Coastal Information Management System's Full Table Exports page](https://cims.coastal.la.gov/FullTableExports.aspx). There's no per-station API: a web form emails a CSV per station.
 
+## Data included
+
 - **Stations:** every hourly CRMS surface-water gauge in CIMS's [monitoring-stations layer](https://cimsgeo3.coastal.louisiana.gov/arcgis/rest/services/prot_rest/monitoring_stations/MapServer/0), `crms/CRMS<site>-H0<n>`, with the layer's position and status. CPRA numbers a gauge it moves at a site anew (`H01`, then `H02`), so a site can have an inactive series and an active one. A site's series follow one another, except CRMS3667's `H01` and `H02`, which overlap by seven months, 0.46 km apart. Left out: marsh wells (`W01`), which measure water in the marsh soil; floating-marsh sensors (`M01`, `M02`); `M100` series, which have no elevations; and `H0X` series, which CPRA's comments say "are the same as" another site's gauge.
 - **Kind:** from the site's vegetation type in CIMS's [CRMS sites layer](https://cimsgeo3.coastal.louisiana.gov/arcgis/rest/services/prot_rest/crms_points/MapServer/0): `lake` at swamp sites, whose water sits still, and `estuary` at the marsh sites, fresh to saline.
 - **Levels:** "Adjusted Water Elevation to Datum (ft)", corrected by CPRA for drift and fouling, rounded to the millimeter. The raw and adjusted "Water Level" columns are measured from the sensor and aren't comparable between stations. CPRA deletes outliers and values from unsurveyed sites by leaving the elevation empty, and those rows are dropped.
+
+## Processing and revisions
+
 - **Times:** Central Standard Time all year (every row's `Time Zone` is `CST`), on the hour, though some stations' stamps fall 4 to 8 seconds past it and a few spans are 15- or 30-minute. Stamps are kept as CPRA gives them. CRMS0002 at Eden Isle, inside Lake Pontchartrain, lags NOAA's Shell Beach (8761305) on Lake Borgne, and Grand Isle (8761724) and Pilots Station East (8760922) by over 6 hours, as tide entering the lake through the Rigolets must.
 - **Datum:** NAVD88, with the geoid model on each row. Every series moved from GEOID99 to GEOID12B at 2013-10-01 00:00 CST. Levels fall across the switch by much more than they move in other years, so it moved each gauge's reference, by an amount CPRA doesn't publish. `archive` is `previous`, and each station's `reference` is `GEOID12B` from 2013-10-01, so the GEOID99 years are an epoch of their own, with no conversion to the current one. No independent record checks either reference.
 - **Flags:** the export has no quality column. A value is `suspect` when its row's `Comments` say the elevation isn't the water's: the water level 0.03 ft or less above the sensor ("Raw water level less than or equal to 0.03", where the elevation is the sensor's own), "low water" as a note of its own, the sonde out of the water, a day's median kept in place of its readings, readings moved to the top of the hour, or a sonde whose desiccant cap kept it from venting, which a pressure gauge's level depends on. Every other value is `good`, including one whose comment is about another measurement ("Drastic SpCond drop likely due to low water level") or only records a correction ("WL to Datum and WL to Marsh Adjusted +0.31 based on field observation"). CPRA re-adjusts recent months after field visits and marks no value preliminary, so the store reads every station's last three years again each month.
 - **Freshness:** CPRA rebuilds the export every Sunday morning, and the store reads it once a month, so a value is as of the export its station's last refetch read. The export's newest values are a few months old.
 
-## Known limits
+## Known limitations
 
 - **Withdrawn months:** a month whose every elevation CPRA later withdraws stays in the store as it was, since a refetch replaces only the months it brings values for. A refetch that brings fewer values for a month replaces that month.
 

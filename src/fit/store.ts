@@ -37,10 +37,14 @@ const FIT_NUMBERS = [
   "hours",
   "z0_m",
   "rms_m",
+  "fitted_rms_m",
+  "residual_lines",
+  "residual_lines_rms_m",
   "years",
   "held_out",
   "held_out_hours",
   "held_out_rms_m",
+  "held_out_ratio",
   "variance_explained",
   "d1_rms_m",
   "d2_rms_m",
@@ -93,6 +97,8 @@ export async function readConstituents(store: string, source: string): Promise<F
     doodson: (r.doodson as { items: unknown[] }).items.map(Number),
     speed: Number(r.speed),
     kept: Boolean(r.kept),
+    // A file written before the column has no inferred constants.
+    inferred: Boolean(r.inferred),
     reason: text(r.reason),
     conflict: text(r.conflict),
     amplitude_m: number(r.amplitude_m),
@@ -217,19 +223,21 @@ export async function dropFits(
 }
 
 /**
- * Whether a station's fit should run again: it has none, another engine
- * version fitted it, anything it depends on has changed (`inputsDigest`: a
- * year file, an epoch, an erratum's decision, the source's final year), or
- * its candidate rows aren't the ones its row names. A station without
- * constants is tried again only when one of those changes.
+ * Whether a station's fit should run again: it has none, anything it depends
+ * on has changed (`inputsDigest`: a year file, an epoch, an erratum's
+ * decision, the source's final year or the station's own last one, the method,
+ * the engine's `fitVersion`),
+ * or its candidate rows aren't the ones its row names. A release of the
+ * engine that leaves `fitVersion` alone doesn't make a fit due; the row's
+ * `engine` says which release fitted it. A station without constants is
+ * tried again only when one of those changes.
  */
 export function due(
   previous: Fit | undefined,
   digest: string,
-  engine: string,
   rows: readonly Pick<FittedCandidate, "version">[] = [],
 ): boolean {
-  if (!previous || previous.engine !== engine) return true;
+  if (!previous) return true;
   let stored: string | undefined;
   try {
     stored = (JSON.parse(previous.inputs) as Inputs).digest;
@@ -286,8 +294,13 @@ export interface FitReport {
   current: number;
 }
 
-/** How many stations are fitted between writes, so a run that stops loses at most these. */
+/** How many stations are scored between writes, so a run that stops loses at most these. */
 const BATCH = 25;
+/**
+ * How many stations are fitted between writes, so a run that is stopped loses
+ * at most these, a few minutes of fits (docs/contributing/ingest.md).
+ */
+const FIT_BATCH = 25;
 
 /**
  * Fit `source`'s stations that are due, or every one with `all`, and write
@@ -422,7 +435,7 @@ export async function fitSource(
       report.waiting.push(s.id);
       continue;
     }
-    if (!options.all && !due(fits.get(s.id), digestOf(s), engine, constituents.get(s.id))) continue;
+    if (!options.all && !due(fits.get(s.id), digestOf(s), constituents.get(s.id))) continue;
     // A years file built from a short listing lacks rows for files the store still holds, and a
     // fit from it would replace constants with ones from less of the record. A file that is
     // really gone, as after `delete-years` or a new epoch, is a change to fit again for.
@@ -455,12 +468,13 @@ export async function fitSource(
   todo.sort((a, b) => tide(b) - tide(a));
 
   if (final === null) {
-    // A source that finalizes and has constants has had a final year, so losing it is a fault in
-    // the years file, such as a rebuild from a short listing, and no reason to take them away.
+    // A source with constants has had a final year, so losing it is a fault and no reason to take
+    // them away: in the years file, such as a rebuild from a short listing, or, for a source that
+    // never finalizes, in a build without the `settles_after_months` its fits were made under.
     const fitted = todo.filter((s) => fits.get(s.id)?.version);
-    if (metadata.finalizes && fitted.length)
+    if (fitted.length)
       throw new Error(
-        `${metadata.id}: ${unfit}, though ${fitted.length} of its stations have constants; check its years file`,
+        `${metadata.id}: ${unfit}, though ${fitted.length} of its stations have constants; check ${metadata.finalizes ? "its years file" : "its `settles_after_months`"}`,
       );
   }
   // A run whose time has passed fits nothing and says how many stations are due. It still takes
@@ -488,12 +502,12 @@ export async function fitSource(
   const fit = options.fit ?? fitInWorker;
   const workers = workerCount(options.concurrency ?? 1);
   let saved = false;
-  for (let i = 0; i < todo.length; i += BATCH) {
+  for (let i = 0; i < todo.length; i += FIT_BATCH) {
     if (clock() > until) {
       report.left += todo.length - i;
       break;
     }
-    const batch = todo.slice(i, i + BATCH);
+    const batch = todo.slice(i, i + FIT_BATCH);
     const late = await poolUntil(
       batch,
       workers,

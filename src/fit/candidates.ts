@@ -1,5 +1,6 @@
 /**
- * The constituents every fit starts from. Foreman's 45 astronomical and 24
+ * The first of the lines every fit starts from (`LINES` in names.ts), which
+ * come before the rest of the engine's catalog. Foreman's 45 astronomical and 24
  * shallow-water constituents in order of frequency within the long-period
  * band and each species (Foreman 1977, Manual for Tidal Heights Analysis and
  * Prediction, Appendix 1), then the lines NOAA's 37 and TICON-4's 50 add, so
@@ -27,8 +28,8 @@ export interface Candidate {
   doodson: number[];
   /** Degrees per hour. */
   speed: number;
-  /** The lists that have the line; `shallow` marks one of `SHALLOW`. */
-  from: ("foreman" | "noaa" | "ticon" | "shallow")[];
+  /** The lists that have the line; `shallow` marks one of `SHALLOW`, and `catalog` one the engine's catalog adds. */
+  from: ("foreman" | "noaa" | "ticon" | "shallow" | "catalog")[];
   /** The candidate the Rayleigh criterion tests this one against. Without one, every candidate kept before it. */
   comparison?: string;
   spellings?: string[];
@@ -123,15 +124,14 @@ export const CANDIDATES: Candidate[] = [
  * The shallow-water compounds NOAA publishes for Anchorage (`coops/9455920`)
  * beyond its 37, on lines `CANDIDATES` doesn't have, largest at Anchorage
  * first. A large tide in shallow water puts energy on them: at Anchorage they
- * carry 123 mm RMS. No fit starts from them. The calibration fits each of its
- * gauges with them after `CANDIDATES` and reports what they change
- * (docs/results/fit-calibration.md), which is the evidence for whether fits
- * should.
+ * carry 123 mm RMS. A fit takes them after `CANDIDATES` and before the rest of
+ * the catalog (`LINES` in names.ts).
  *
  * Not every name NOAA uses at Anchorage is here under that name:
  *
  * - MP1, MNS2, TK1, RP1, KP1 and KJ2 have the speed of a candidate already
- *   listed (tau1, eps2, pi1, psi1, phi1 and eta2) and aren't listed again.
+ *   listed (tau1, eps2, pi1, psi1, phi1 and eta2) and aren't in this list. The
+ *   rest of the catalog has some of them, and selection keeps the earlier name.
  *   RP1 and KJ2 are half a cycle from psi1 and eta2 in phase.
  * - NOAA's SIGMA1 is compared with `sigma1`, though fitted NOAA's way sigma1
  *   is 7.8 mm from NOAA's 47 mm constant there, which the calibration

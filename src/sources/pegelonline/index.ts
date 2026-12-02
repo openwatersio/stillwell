@@ -48,6 +48,7 @@ export const metadata: SourceMetadata = {
   // and a year counts once it ended 12 months ago. That revision isn't dated and sets no upper
   // bound, so a later one can still reach a year a fit has read (#526).
   settles_after_months: 12,
+  settles_basis: "decided",
   // Central European time, standard or summer.
   utc_offsets: [1, 2],
   // The download shows no step at any gauge zero's validFrom it covers (README).

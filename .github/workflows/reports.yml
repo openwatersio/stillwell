@@ -1,0 +1,136 @@
+name: Reports
+
+# After each night's Compact daily, write the site's work-planning reports and publish them to the store as
+# site/reports/<name>.json: the TICON inventory, from slackwater-database's TICON records at the version the repository
+# installs, and the GESLA coverage, from the store. The Site workflow runs when this one finishes, whatever its result,
+# and deploys the site, so the built pages pick up the reports and the store's other changes. A report that fails isn't
+# published, so the store keeps the last good one, and the run fails after publishing the other. Following Compact
+# daily's publish rather than a schedule of its own, it reads the stations.parquet that publish wrote, and GitHub never
+# disables it for want of commits.
+on:
+  workflow_run:
+    workflows: [Compact daily]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, in the order they start, so a later run publishes later.
+concurrency:
+  group: reports
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  # A Compact daily backup run that found the dispatched one ran nothing and finishes within minutes, before the
+  # dispatched run's publish, so a run after Compact daily goes ahead only when that run's publish job ran. One started
+  # by hand always runs.
+  gate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - id: gate
+        run: |
+          if [ "$EVENT" != workflow_run ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Assigned first, so a failed lookup fails the step rather than reading as no publish.
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" --paginate \
+            --jq '.jobs[] | select(.name == "publish" and (.conclusion == "success" or .conclusion == "failure")) | .name')
+          ran=$(printf '%s' "$jobs" | grep -c . || true)
+          echo "Compact daily's publish ran: $ran"
+          echo "run=$([ "$ran" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+
+  # Writes the reports with no store credentials, since it runs slackwater-database's code; the publish job gets them.
+  write:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      ticon: ${{ steps.ticon.outcome }}
+      gesla: ${{ steps.gesla.outcome }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+      - run: npm ci
+      - id: tide
+        run: echo "version=$(node -p "require('./node_modules/@slackwater/database/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: openwatersio/slackwater-database
+          ref: v${{ steps.tide.outputs.version }}
+          path: slackwater-database
+          persist-credentials: false
+      # Each report has its own limit, so one that hangs still leaves time to publish the other.
+      - id: ticon
+        name: Write the TICON inventory
+        continue-on-error: true
+        timeout-minutes: 8
+        run: npm run ticon:inventory
+        env:
+          TIDE_DATABASE: slackwater-database
+      - id: gesla
+        name: Write the GESLA coverage
+        continue-on-error: true
+        timeout-minutes: 8
+        run: npm run gesla:coverage
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: reports
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  publish:
+    needs: [gate, write]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The environment holds the R2 credentials and only runs on main.
+    environment: lake
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+      - run: npm ci
+      # Missing when both reports failed, which the publish then reports.
+      - uses: actions/download-artifact@v8.0.2
+        continue-on-error: true
+        with:
+          name: reports
+          path: reports/
+      - name: Publish the reports to the store
+        run: node scripts/publish-reports.ts
+        env:
+          STILLWELL_STORE: s3://water-levels
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - name: Fail where a report failed
+        if: needs.write.outputs.ticon != 'success' || needs.write.outputs.gesla != 'success'
+        run: |
+          echo "::error::TICON inventory: $TICON, GESLA coverage: $GESLA"
+          exit 1
+        env:
+          TICON: ${{ needs.write.outputs.ticon }}
+          GESLA: ${{ needs.write.outputs.gesla }}

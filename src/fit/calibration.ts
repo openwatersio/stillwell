@@ -7,7 +7,8 @@ import { EMPTY_YEAR, readYearStats } from "../store/parquet.ts";
 import { seriesDir } from "../store/paths.ts";
 import type { YearRow } from "../store/years.ts";
 import { STATIONS } from "./calibration-stations.ts";
-import { CANDIDATES, SHALLOW, type Candidate } from "./candidates.ts";
+import { CANDIDATES, type Candidate } from "./candidates.ts";
+import { LINES } from "./names.ts";
 import type { Verdict } from "./window.ts";
 
 /**
@@ -21,17 +22,17 @@ const RAD = Math.PI / 180;
 
 /**
  * A digest of what the calibration's comparison rests on besides the fit's
- * `METHOD`: the candidate list and the shallow-water compounds, each with its
- * Doodson numbers, spellings and lists, in order, the names not read through
- * the catalog, and the reference stations as pinned. The report records it, and is of other inputs when it
- * changes. It is wider than what `inputsDigest` takes of the candidates, so a
- * new spelling makes the report due without making any stored fit due.
+ * `METHOD`: the fit's lines, each with its Doodson numbers, spellings, lists
+ * and Rayleigh comparison, in order, the names not read through the catalog,
+ * and the reference stations as pinned. The report records it, and is of other
+ * inputs when it changes. It is wider than what `inputsDigest` takes of the
+ * lines, so a new spelling makes the report due without making any stored fit due.
  */
 export function calibrationDigest(): string {
   const list = (candidates: readonly Candidate[]) =>
-    candidates.map((c) => [c.name, c.doodson, c.spellings ?? [], c.from]);
+    candidates.map((c) => [c.name, c.doodson, c.spellings ?? [], c.from, c.comparison ?? null]);
   return createHash("sha256")
-    .update(JSON.stringify([list(CANDIDATES), list(SHALLOW), MISNAMED, STATIONS]))
+    .update(JSON.stringify([list(LINES), MISNAMED, STATIONS]))
     .digest("hex")
     .slice(0, 16);
 }
@@ -44,16 +45,17 @@ export function calibrationDigest(): string {
  */
 export const MISNAMED: readonly string[] = ["4MSL12"];
 
-/** The candidate an agency's name means: its own name, or one of the spellings the candidate lists. */
+/** The line of the fit's an agency's name means: its own name, or one of the spellings the line lists. */
 export function candidateOf(name: string): Candidate | undefined {
-  return CANDIDATES.find((c) => c.name === name || c.spellings?.includes(name));
+  return LINES.find((c) => c.name === name || c.spellings?.includes(name));
 }
 
 /**
  * The fitted constituent to compare with the agency's `name`, or why there is
  * none. Where selection dropped the candidate for one earlier in the list on
- * the same line, with the same Doodson numbers, the fit holds that line under
- * the earlier name, and `sameLine` names it: the two are one frequency, though
+ * the same line, with the same Doodson numbers, or the naming rules fit its
+ * line under another name, the fit holds that line under the other name, and
+ * `sameLine` names it: the two are one frequency, though
  * their nodal corrections can differ.
  */
 export function fittedFor(
@@ -67,7 +69,11 @@ export function fittedFor(
   if (own) return { fitted: own, sameLine: null };
   const verdict = verdicts.find((v) => v.name === candidate.name);
   const other = verdict?.conflict ? candidateOf(verdict.conflict) : undefined;
-  if (verdict?.reason === "rayleigh" && other && sameLine(candidate, other)) {
+  // A line the naming rules fit under another name is held under that name, as one a tie gave to an earlier candidate is.
+  const held =
+    verdict?.reason === "named" ||
+    (verdict?.reason === "rayleigh" && other && sameLine(candidate, other));
+  if (held && other) {
     const fitted = constituents.find((c) => c.name === other.name);
     if (fitted) return { fitted, sameLine: other.name };
   }

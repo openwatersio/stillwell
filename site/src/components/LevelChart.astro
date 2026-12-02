@@ -1,17 +1,21 @@
 ---
-import { currentEpoch } from "../lib/store";
+import type { HarmonicModel } from "../lib/harmonic-fit";
+import { currentEpoch } from "../lib/stations";
 // A station's levels over a date range in any of its datums, read in the browser when the chart scrolls into view.
 
 interface Props {
   station: Record<string, any>;
   years: { epoch: number; year: number }[];
+  harmonic?: HarmonicModel;
+  initialStart?: string;
+  initialEnd?: string;
   /**
    * The station that predicts this one's levels, itself or a linked one: the epoch its predictions are in, the
    * meters to add to them to refer them to this station's datum, and its credit.
    */
   predictor?: { id: string; shift: number; epoch: number; attribution: string };
 }
-const { station: s, years, predictor } = Astro.props;
+const { station: s, years, predictor, harmonic, initialStart, initialEnd } = Astro.props;
 const datums = [s.datum, ...Object.keys(s.datums).filter((d) => d !== s.datum)];
 const config = {
   id: s.id,
@@ -28,6 +32,9 @@ const config = {
   // [epoch, year] pairs; the browser builds each file's URL, which keeps a long record's page small.
   files: years.map((y) => [y.epoch, y.year]),
   predictor,
+  harmonic,
+  initialStart,
+  initialEnd,
 };
 ---
 
@@ -49,11 +56,50 @@ const config = {
         ))}
       </select>
     </label>
+    <fieldset>
+      <legend>Show</legend>
+      <label>
+        <input type="checkbox" name="observed" checked /> Observed
+      </label>
+      {harmonic && (
+        <label>
+          <input type="checkbox" name="harmonic" checked /> Stillwell harmonic prediction
+        </label>
+      )}
+      {predictor && (
+        <label>
+          <input type="checkbox" name="agency" checked /> Agency prediction
+        </label>
+      )}
+    </fieldset>
   </form>
   <div class="chart" aria-live="polite">
     Levels load when you scroll here.
   </div>
-  <p class="summary"></p>
+  <p class="summary" role="status"></p>
+  <p class="prediction-status" role="status"></p>
+  <details>
+    <summary>View values and harmonic residuals as a table</summary>
+    <p class="table-note" role="status">
+      Load observations to view their values here.
+    </p>
+    <div class="data-table" tabindex="0" role="region" aria-label="Observed water levels"></div>
+    <button type="button" data-previous disabled>
+      Previous 100
+    </button>
+    <button type="button" data-next disabled>
+      Next 100
+    </button>
+  </details>
+  <p class="chart-key">
+    Flags: 0 good · 1 interpolated · 2 preliminary · 3 suspect · 4 bad. Times are UTC. Good means no
+    problem flagged by the source and passing Stillwell's applicable quality checks; it does not
+    necessarily mean the source reviewed or verified the value.
+  </p>
+  <noscript>
+    Enable JavaScript to load the interactive chart. The station page and documentation provide
+    links to the data files.
+  </noscript>
 </level-chart>
 
 <style>
@@ -63,9 +109,37 @@ const config = {
     flex-wrap: wrap;
     font-size: var(--sl-text-sm);
   }
+  fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    width: 100%;
+  }
+  legend {
+    font-weight: 600;
+  }
+  fieldset label {
+    display: flex;
+    flex-direction: row;
+    min-height: 44px;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  fieldset input {
+    min-height: auto;
+    height: auto;
+    margin: 0;
+  }
   .chart {
+    --sw-harmonic: #a78bfa;
     min-height: 320px;
     color: var(--sl-color-gray-3);
+  }
+  :global([data-theme="light"]) .chart {
+    --sw-harmonic: #6d28d9;
   }
   .summary {
     font-size: var(--sl-text-sm);
@@ -73,7 +147,6 @@ const config = {
 </style>
 
 <script>
-  import * as Plot from "@observablehq/plot";
   import { readFile, readStation } from "../lib/read";
   import { recentUrls, seriesUrl } from "../lib/paths";
 
@@ -83,31 +156,137 @@ const config = {
   class LevelChart extends HTMLElement {
     config: any;
     form!: HTMLFormElement;
+    request = 0;
+    values: { time: Date; level: number; flag: number }[] = [];
+    predictAt?: (time: Date) => number;
+    page = 0;
+    datum = "";
+    observer?: IntersectionObserver;
+    resize?: ResizeObserver;
+    redraw?: () => void;
+    resizeFrame = 0;
 
     connectedCallback() {
       this.config = JSON.parse(this.dataset.config!);
       this.form = this.querySelector("form")!;
-      const end = this.config.live ? new Date() : new Date(this.config.last ?? Date.now());
-      this.form.start.value = iso(new Date(+end - 30 * DAY));
+      const end = this.config.initialEnd
+        ? new Date(this.config.initialEnd)
+        : this.config.live
+          ? new Date()
+          : new Date(this.config.last ?? Date.now());
+      this.form.start.value = this.config.initialStart ?? iso(new Date(+end - 30 * DAY));
       this.form.stop.value = iso(end);
-      this.form.addEventListener("change", () => this.render());
-      new IntersectionObserver((entries, observer) => {
+      this.form.addEventListener("change", (event) => {
+        if ((event.target as HTMLInputElement).type === "checkbox") {
+          this.redraw?.();
+          this.drawTable();
+        } else this.render();
+      });
+      this.querySelector("details")!.addEventListener("toggle", () => this.drawTable());
+      this.querySelector("[data-previous]")!.addEventListener("click", () => {
+        this.page--;
+        this.drawTable();
+      });
+      this.querySelector("[data-next]")!.addEventListener("click", () => {
+        this.page++;
+        this.drawTable();
+      });
+      this.observer = new IntersectionObserver((entries, observer) => {
         if (entries.some((e) => e.isIntersecting)) {
           observer.disconnect();
           this.render();
         }
-      }).observe(this);
+      });
+      this.observer.observe(this);
+      let width = 0;
+      this.resize = new ResizeObserver(([entry]) => {
+        if (entry.contentRect.width !== width) {
+          width = entry.contentRect.width;
+          cancelAnimationFrame(this.resizeFrame);
+          this.resizeFrame = requestAnimationFrame(() => this.redraw?.());
+        }
+      });
+      this.resize.observe(this.querySelector(".chart")!);
+    }
+
+    disconnectedCallback() {
+      this.observer?.disconnect();
+      this.resize?.disconnect();
+      cancelAnimationFrame(this.resizeFrame);
+      this.request++;
+    }
+
+    shown(name: string) {
+      return (this.form.elements.namedItem(name) as HTMLInputElement | null)?.checked ?? false;
+    }
+
+    drawTable() {
+      const previous = this.querySelector<HTMLButtonElement>("[data-previous]")!;
+      const next = this.querySelector<HTMLButtonElement>("[data-next]")!;
+      previous.disabled = this.page === 0;
+      next.disabled = (this.page + 1) * 100 >= this.values.length;
+      if (!this.querySelector<HTMLDetailsElement>("details")!.open) return;
+      const start = this.page * 100;
+      this.querySelector(".table-note")!.textContent = this.values.length
+        ? `Observations ${start + 1}–${Math.min(start + 100, this.values.length)} of ${this.values.length.toLocaleString("en-US")}. Levels in metres, ${this.datum}, displayed to 3 decimal places.`
+        : "No observations to display.";
+      const table = document.createElement("table");
+      const heading = table.createTHead().insertRow();
+      const compare = this.predictAt && this.shown("harmonic");
+      for (const label of [
+        "Time (UTC)",
+        `Observed (m, ${this.datum})`,
+        "Flag",
+        ...(compare ? ["Harmonic prediction (m)", "Residual (m)"] : []),
+      ])
+        heading.append(
+          Object.assign(document.createElement("th"), { textContent: label, scope: "col" }),
+        );
+      const body = table.createTBody();
+      for (const value of this.values.slice(start, start + 100)) {
+        const row = body.insertRow();
+        const predicted = compare ? this.predictAt!(value.time) : undefined;
+        for (const text of [
+          value.time.toISOString(),
+          value.level.toFixed(3),
+          String(value.flag),
+          ...(predicted === undefined
+            ? []
+            : [
+                predicted.toFixed(3),
+                value.flag <= 2 ? (value.level - predicted).toFixed(3) : "excluded by flag",
+              ]),
+        ])
+          row.insertCell().textContent = text;
+      }
+      this.querySelector(".data-table")!.replaceChildren(table);
     }
 
     async render() {
+      const request = ++this.request;
       const c = this.config;
       const chart = this.querySelector(".chart")!;
       const summary = this.querySelector(".summary")!;
       const start = new Date(this.form.start.value);
       const until = new Date(+new Date(this.form.stop.value) + DAY);
       const datum = this.form.datum.value;
+      this.redraw = undefined;
+      this.values = [];
+      this.predictAt = undefined;
+      this.page = 0;
+      this.datum = datum;
+      this.drawTable();
+      summary.textContent = "";
+      const predictionStatus = this.querySelector(".prediction-status")!;
+      predictionStatus.textContent = "";
+      const notices: string[] = [];
+      if (!Number.isFinite(+start) || !Number.isFinite(+until) || +until <= +start) {
+        chart.textContent = "Choose a valid date range; the end must be on or after the start.";
+        return;
+      }
       chart.textContent = "Loading levels…";
       try {
+        const Plot = await import("@observablehq/plot");
         // Each epoch's levels convert to the current datum by its to_current; outside its since and until they aren't part of the series.
         const epochs = new Map(c.epochs.map((e: any) => [e.id, e]));
         const toDatum = datum === c.datum ? 0 : c.datums[datum];
@@ -121,8 +300,8 @@ const config = {
             (!e.until || d.time < new Date(e.until))
           );
         };
-        // The page lists the year files that existed when it was built; the current epoch's file for this
-        // year may have appeared since, and a missing one reads as empty.
+        // The page lists the year files that existed when it rendered, up to an hour ago; the current epoch's file
+        // for this year may have appeared since, and a missing one reads as empty.
         const thisYear = new Date().getUTCFullYear();
         const pairs: number[][] = c.files.some(
           ([e, y]: number[]) => e === c.current && y === thisYear,
@@ -152,7 +331,12 @@ const config = {
                 ),
               ).then((r) => r.flat())
             : [],
-          c.predictor ? this.predictions(start, until) : [],
+          c.predictor
+            ? this.predictions(start, until).catch((error) => {
+                notices.push(`Agency prediction unavailable: ${error}`);
+                return [];
+              })
+            : [],
         ]);
         // Each value is checked against its own epoch's span before any two are compared.
         const inRange = (d: any) => d.time >= start && d.time < until;
@@ -188,49 +372,102 @@ const config = {
           time: d.time,
           level: d.level_m + c.predictor.shift + toDatum,
         }));
-        chart.replaceChildren(
-          levels.length || predictions.length
-            ? Plot.plot({
-                width: chart.clientWidth || 720,
-                height: 320,
-                x: { type: "utc", label: null },
-                y: { label: `Level (m, ${datum})`, grid: true },
-                color: {
-                  legend: true,
-                  domain: ["observed", "suspect or bad", "predicted"],
-                  range: ["#4e79a7", "#e15759", "#999"],
-                },
-                marks: [
-                  Plot.lineY(predictions, {
-                    x: "time",
-                    y: "level",
-                    stroke: () => "predicted",
-                    strokeDasharray: "3,2",
-                  }),
-                  Plot.lineY(
-                    breakGaps(levels, Math.max(3 * (c.interval_s ?? 3600) * 1000, 3 * 3600e3)),
-                    { x: "time", y: "level", stroke: () => "observed" },
-                  ),
-                  Plot.dot(
-                    levels.filter((d) => d.flag > 2),
-                    { x: "time", y: "level", r: 1.5, fill: () => "suspect or bad" },
-                  ),
-                  Plot.tip(
-                    levels,
-                    Plot.pointerX({
+        if (c.predictor && !predictions.length && !notices.length)
+          notices.push("No agency predictions are published for these dates.");
+        let harmonic: { time: Date; level: number }[] = [];
+        let predictAt: ((time: Date) => number) | undefined;
+        if (c.harmonic) {
+          try {
+            const { harmonicPredictor, harmonicCurve } = await import("../lib/harmonic-prediction");
+            const predict = harmonicPredictor(c.harmonic);
+            const atDatum = (time: Date) => predict(time) + toDatum;
+            harmonic = await harmonicCurve(atDatum, start, until, () => request === this.request);
+            predictAt = atDatum;
+          } catch (error) {
+            notices.push(`Harmonic prediction unavailable: ${error}`);
+          }
+        }
+        if (request !== this.request) return;
+        this.predictAt = predictAt;
+        predictionStatus.textContent = notices.join(" ");
+        this.values = levels;
+        this.drawTable();
+        this.redraw = () =>
+          chart.replaceChildren(
+            levels.length || predictions.length || harmonic.length
+              ? Plot.plot({
+                  width: chart.clientWidth || 720,
+                  height: 320,
+                  x: {
+                    type: "utc",
+                    label: null,
+                    ticks: Math.max(2, Math.floor(chart.clientWidth / 100)),
+                  },
+                  y: { label: `Level (m, ${datum})`, grid: true },
+                  color: {
+                    legend: true,
+                    domain: [
+                      "observed",
+                      "suspect or bad",
+                      ...(predictions.length ? ["Agency prediction"] : []),
+                      ...(harmonic.length ? ["Stillwell harmonic prediction"] : []),
+                    ],
+                    range: [
+                      "var(--sw-observed)",
+                      "var(--sw-flagged)",
+                      ...(predictions.length ? ["var(--sw-predicted)"] : []),
+                      ...(harmonic.length ? ["var(--sw-harmonic)"] : []),
+                    ],
+                  },
+                  marks: [
+                    Plot.lineY(this.shown("agency") ? predictions : [], {
                       x: "time",
                       y: "level",
-                      title: (d: any) =>
-                        `${d.time.toISOString().slice(0, 16).replace("T", " ")} UTC\n${d.level.toFixed(3)} m\nflag ${d.flag}`,
+                      stroke: () => "Agency prediction",
+                      strokeDasharray: "3,2",
                     }),
-                  ),
-                ],
-              })
-            : document.createTextNode("No values in these dates."),
-        );
+                    Plot.lineY(this.shown("harmonic") ? harmonic : [], {
+                      x: "time",
+                      y: "level",
+                      stroke: () => "Stillwell harmonic prediction",
+                      strokeDasharray: "8,3",
+                    }),
+                    Plot.lineY(
+                      breakGaps(
+                        this.shown("observed") ? levels : [],
+                        Math.max(3 * (c.interval_s ?? 3600) * 1000, 3 * 3600e3),
+                      ),
+                      { x: "time", y: "level", stroke: () => "observed" },
+                    ),
+                    Plot.dot(this.shown("observed") ? levels.filter((d) => d.flag > 2) : [], {
+                      x: "time",
+                      y: "level",
+                      r: 1.5,
+                      fill: () => "suspect or bad",
+                    }),
+                    Plot.tip(
+                      this.shown("observed") ? levels : [],
+                      Plot.pointerX({
+                        x: "time",
+                        y: "level",
+                        title: (d: any) =>
+                          `${d.time.toISOString().slice(0, 16).replace("T", " ")} UTC\n${d.level.toFixed(3)} m\nflag ${d.flag}`,
+                      }),
+                    ),
+                  ],
+                })
+              : document.createTextNode("No values in these dates."),
+          );
+        this.redraw();
         const newest = levels.at(-1)?.time;
+        if (harmonic.length)
+          notices.push(
+            "Harmonic curve at 10-minute intervals. Table predictions use each observation's exact UTC time; residuals exclude suspect and bad values.",
+          );
+        predictionStatus.textContent = notices.join(" ");
         summary.textContent = `${levels.length.toLocaleString("en-US")} observed values${predictions.length ? ` and ${predictions.length.toLocaleString("en-US")} predicted by ${c.predictor.id}${c.predictor.id === c.id ? "" : ` (${c.predictor.attribution})`}` : ""}, in ${datum}${toDatum ? `: ${c.datum} ${toDatum >= 0 ? "plus" : "minus"} ${Math.abs(toDatum)} m` : ""}.${unconverted ? ` ${unconverted.toLocaleString("en-US")} values in a datum epoch that doesn't convert to ${c.datum} aren't shown.` : ""}${newest ? ` The newest is from ${newest.toISOString().slice(0, 16).replace("T", " ")} UTC.` : ""}`;
       } catch (error) {
+        if (request !== this.request) return;
         chart.textContent = `Couldn't read the levels: ${error}`;
       }
     }

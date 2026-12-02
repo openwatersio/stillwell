@@ -43,6 +43,10 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
     }
     if (request.method === "GET" && url.pathname === "/last-pass")
       return json({ started: await lastPass(env.LIVE, url.searchParams.get("source") ?? "") });
+    if (request.method === "GET" && url.pathname === "/last-clean-pass")
+      return json({
+        finished: await lastCleanPass(env.LIVE, url.searchParams.get("source") ?? ""),
+      });
     if (request.method === "GET" && url.pathname === "/stations")
       return json({ stations: await stations(env.LIVE, url.searchParams.get("source") ?? "") });
     if (request.method !== "POST") return json({ error: "not found" }, 404);
@@ -219,6 +223,15 @@ export async function lastPass(db: LiveDb, source: string): Promise<number | nul
     .bind(source)
     .all<{ started: number | null }>();
   return results[0]?.started ?? null;
+}
+
+/** When the source's last recorded clean pass finished, or null with none. */
+export async function lastCleanPass(db: LiveDb, source: string): Promise<number | null> {
+  const { results } = await db
+    .prepare("SELECT max(finished) AS finished FROM polls WHERE source = ? AND ok = 1")
+    .bind(source)
+    .all<{ finished: number | null }>();
+  return results[0]?.finished ?? null;
 }
 
 export async function insertPoll(db: LiveDb, row: PollRow): Promise<void> {

@@ -81,10 +81,10 @@ export interface Station {
   first: string | null;
   last: string | null;
   /**
-   * The years of levels the store lacks, from its source's earliest year to
-   * this one (`missingYears` in `src/backfilled.ts`). Empty when the history
-   * is complete, null where it isn't known. Set as `stations.parquet` is
-   * built, never by an adapter.
+   * The years of levels the store lacks, from its source's earliest year on,
+   * as far as `backfillStatus` in `src/backfilled.ts` judges the station.
+   * Empty when the history is complete, null where it isn't known. Set as
+   * `stations.parquet` is built, never by an adapter.
    */
   missing_years?: number[] | null;
   license: string;
@@ -312,6 +312,15 @@ export interface SourceMetadata {
    */
   settles_after_months?: number;
   /**
+   * What `settles_after_months` rests on, set wherever it is: `stated` where
+   * it follows from what the source says of its data, `measured` where it
+   * comes from the store's record of the source's revisions, and `decided`
+   * where the source says nothing that sets it and the figure is chosen for
+   * it, which doesn't mean the source won't revise a year after it. `sources.json`
+   * publishes it beside the figure, and the source's README gives the reason.
+   */
+  settles_basis?: "stated" | "measured" | "decided";
+  /**
    * Whether the adapter answers an outage with an error, never with no values,
    * so a year it returns nothing for has none. A `--skip-written` backfill
    * then records such years and skips them for 30 days (`src/empty-years.ts`).
@@ -375,6 +384,15 @@ export interface Source {
    * does, though its datum's name is unchanged; null when it still does.
    */
   seriesChanged?(committed: Station, listed: ListedStation): string | null;
+  /**
+   * The span of a station's record as the source states it, for one that has
+   * no values outside it and will add none, such as a static release: the UTC
+   * instants it starts and ends, null for an end it doesn't state. It may hold
+   * no values at either one.
+   * Publish judges the station's `missing_years` from the first one's year
+   * through the last one's.
+   */
+  recordSpan?(station: Station): { first: string | null; last: string | null };
   /**
    * Observed levels over [start, end) for many stations in one sweep, by
    * station ID, with an Error for a station the sweep refused, for sources

@@ -2,13 +2,21 @@
 
 Sea levels every 5 minutes from the Irish National Tide Gauge Network, which the Marine Institute runs with harbor authorities and other partners around the coast of Ireland. They're read from the institute's [ERDDAP](https://erddap.marine.ie/erddap/tabledap/IrishNationalTideGaugeNetwork.html) dataset `IrishNationalTideGaugeNetwork`.
 
+## Data included
+
 - **Stations:** each gauge is `marine-institute/<slug>`, a slug of the network's `station_id`, such as `malin-head-portmore-pier` for "Malin Head - Portmore Pier", which is kept as the name. That name is the dataset's only stable identifier, since its numeric `datasourceid` isn't documented, so a renamed gauge is a station of its own. Where a harbor has two gauges, the network lists them apart, such as "Galway Port" and "Galway Port 2", and so does the store. Positions are the dataset's. A gauge with no value for a year is inactive.
 - **Not listed:** Arklow Harbour, Fenit and Roonagh Pier, which the dataset doesn't serve. The river gauges in Mayo, Dublin and Galway are in a separate dataset, `IrishNationalTideGaugeNetworkRiverGauges`, whose `Water_Level` names no datum and has no QC flag.
 - **Levels:** from `Water_Level_OD_Malin`. Sampling starts at irregular minutes in the earliest years and settles on 5-minute marks.
+
+## Processing and revisions
+
 - **Flags:** `QC_Flag` follows the SeaDataNet scheme, which the dataset documents as 0 unknown, 1 good and 9 missing. 1 is a value the institute has checked, `good`. 0 is one it hasn't, `preliminary`. 9 is dropped. Any other value is `suspect`, and none occur. The dataset documents no flag for bad values. The institute's checks are patchy and run years behind at some gauges, and some early stretches are unchecked.
 - **Times:** UTC. Levels fit CMEMS's records of Ballyglass and Sligo and UHSLC's fast-delivery record of Castletownbere within a few minutes.
 - **Datum:** `ODM`, Ordnance Datum Malin, the Irish geodetic datum, which every gauge reports. Most also report LAT, in `Water_Level_LAT`, but the second gauges at Galway, Howth and Union Hall don't. `datums.LAT` is the current LAT less OD Malin, rounded to the millimeter and read at the gauge's last value on each refresh, so it follows LAT's current definition (erratum `marine-institute-lat-2026`). Kinvara ("Kinvara - Unreferenced") gives values only in the OD Malin column, but the network says the gauge isn't tied to a benchmark, so its datum is `ZERO`.
 - **Freshness:** values reach ERDDAP in batches, 10 to 30 minutes after they're measured, and the store reads them hourly. Values the institute checks later reach the store through the monthly refetch.
+
+## Known limitations
+
 - **Independent checks:** the store holds no other originator's record of a Marine Institute gauge. CMEMS's and GESLA's Irish records are the institute's own values, and UHSLC's records from Queen's University Belfast and Dr. James Murphy's near the institute's gauges are other gauges, at 3.5 to 4.0 cm RMS, so the clock and datum are checked only against the institute's own copies, which shows that they haven't changed.
 
 ## Running ingest

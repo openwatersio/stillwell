@@ -35,6 +35,10 @@ export const metadata: SourceMetadata = {
   archive: "current",
   hourly: false,
   finalizes: false,
+  // Decided here, not stated by IGN: the admitted record is a closed set of reviewed years, which
+  // nothing reads again on a schedule.
+  settles_after_months: 0,
+  settles_basis: "decided",
 };
 
 export const pacing = { requestMs: 350 };

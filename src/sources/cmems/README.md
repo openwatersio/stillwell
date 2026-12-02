@@ -2,22 +2,27 @@
 
 Sea levels at tide gauges that Copernicus Marine's In Situ Thematic Assembly Centre (TAC) collects from about 65 national networks and institutes, read from the global near-real-time product [INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030](https://data.marine.copernicus.eu/product/INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030/description) (DOI [10.48670/moi-00036](https://doi.org/10.48670/moi-00036)). Most gauges are in Europe's seas, and SHOM's are worldwide. Many relay networks the store also reads directly, and the network's own series is preferred while it reports. The rest, in Spain, Italy outside ISPRA's network, Greece, Turkey, Estonia, Finland, the Black Sea and elsewhere, have no other open feed.
 
+## Data included
+
 - **Stations:** each gauge is `cmems/<code>`, with its platform code, and the store lists every tide-gauge file (`TG`) with sea level (`SLEV`) in the product's indexes. SHOM splits a gauge's history by sampling interval (`BrestTG_01minute`, `BrestTG_60minute`), and the store lists the gauge once (`BrestTG`). Moorings and buoys that also report sea level aren't listed. A gauge is active while the latest dataset (below) has a file for it. The name is the file's `platform_name`, or the code where that's empty or cut short (erratum `cmems-baltic-names`). The position is the middle of the newest file's span of positions, which is a point at every gauge but Andratx, whose history file spans about 600 m. Stations have no country: the files give only the providing institution's, which isn't the gauge's for SHOM's overseas gauges or JRC's in the Mediterranean.
 - **Levels:** at the provider's interval, from one a minute (Spain, SHOM) to one an hour. Some providers' history holds hourly values where their latest dataset holds minutes, as at Puertos del Estado's Alcudia.
 - **Times:** UTC.
+- **Datasets:** Stillwell reads the product's `latest` and `history` datasets. `latest` holds about the last 30 days, updated several times a day, 24 to 48 hours behind. `history` holds each gauge's whole record to about two months ago, updated about monthly.
+
+## Processing and revisions
+
 - **Datum:** `ZERO`, each provider's own zero. The file's `sea_level_datum` describes it as free text, such as chart datum, `BSCD2000(DVR90)`, `DHHN2016`, `MSL`, `Harbour Local Datum` or `Unknown`, which the store keeps as `datum_information`. A change in that text, other than in case or spacing, opens a datum epoch. Linked series give the offsets to the originator's datum where there is one ([src/links.ts](../../links.ts)).
-- **Datasets:** the product has two. `latest` holds about the last 30 days, updated several times a day, 24 to 48 hours behind. `history` holds each gauge's whole record to about two months ago, updated about monthly. Where both have a value at a time, the history's stands.
 - **Flags:** `value_qc` follows the Copernicus in situ scheme, set by the TAC's automatic checks. 0 (no QC) is `preliminary`. 1 (good), 2 (probably good) and 5 (changed) are `good`. 3 (probably bad) is `suspect`, as is any other code, such as 7 (nominal value). 4 is `bad`, 8 is `interpolated`, and 9 (missing) is dropped. A value from the latest dataset is at least `preliminary` until the history copy replaces it.
-- **Freshness:** values arrive a day or two late, so no station is polled hourly. Monthly's refetch reads them, and replaces the latest dataset's values once the history copy has them.
+- **Overlapping datasets:** where both datasets have a value at a time, the history's stands. A refetch replaces only timestamps it receives; see **Known limitations** for values absent from the history copy.
+- **Freshness and revisions:** upstream values arrive a day or two late. Stillwell does not poll these stations hourly: it refreshes the station list on the 2nd of each month and refetches observations on the 9th, from six months back to next month. This includes stopped gauges whose records overlap that window. The refetch brings in new values and replaces preliminary values where the history copy has them. The scheduled refetch does not retrieve revisions outside that window.
 - **Independent checks:** the [pair check](../../../docs/contributing/checks.md#pair-check) on 72 pairs of a CMEMS record (66 stations) and another originator's record of the same gauge, from CCO, the EA, FMI, IEO, ISPRA, the Marine Institute, PEGELONLINE, SMHI, CO-OPS and the BfG, over the latest year both hold; 4 more pairs hold one record twice. The clocks agree in 71 of the 72. The one that doesn't, Ems Meetpaal against PEGELONLINE's Eemshaven, fits 10 minutes off at 4.4 cm RMS against 6.7 cm, which is the distance between two gauges: PEGELONLINE's own Eemshaven agrees at zero with RWS's harbor gauge. No pair shares a named datum, since each provider's zero is its own, so the datums are unchecked against another originator.
 
-Coruna2TG’s historical timing discrepancies and the identical GESLA copy are flagged by `cmems-coruna-clock-2020` and `cmems-coruna-clock-2022`; their independent controls and uncertainty-window limits are in [errata.ts](errata.ts). No inferred timestamp correction is applied.
-
-## Known limits
+## Known limitations
 
 - **Kept values:** a refetch replaces only the times it fetches, since the latest dataset moves past a month long before the history copy reaches it. So a value the latest dataset had and the history copy drops stays as the latest dataset gave it, `preliminary`. Where a provider's history is coarser than its latest dataset, as at Alcudia, a month holds both, and the minutes the history lacks stay `preliminary`.
 - **No levels:** twelve inactive gauges have no ARCO chunks, so the store has no levels for them. Eleven are SHOM's (`BaieDuLazaretTG`, `LifouTG`, `LorientTG`, `MataUtuTG`, `OuveaTG`, `PapeeteUhslcTG`, `PariacaboTG`, `PointeDesRochesTG`, `PorquerollesTG`, `PortCrosTG`, `PortDeLaRedonneTG`), and REFMAR's series of each has the levels. The twelfth is Emercit's Parus (`073`), whose levels only the native netCDF file holds.
 - **Emden:** CMEMS's copy of PEGELONLINE's Emden gauge holds whole centimeters from July 2025.
+- **Coruña clock:** timing discrepancies in `Coruna2TG` and the identical GESLA copy are flagged by `cmems-coruna-clock-2020` and `cmems-coruna-clock-2022`; their independent controls and the limits of their windows are in [errata.ts](errata.ts). No timestamp is corrected.
 
 ## Running ingest
 
@@ -39,4 +44,4 @@ That's about 790 gauges, asked only within each gauge's record, a chunk of 200 d
 
 ### Scheduled runs
 
-Monthly refreshes the list on the 2nd. Its refetch on the 9th runs `schedule.refetch`, which `node scripts/schedule.ts refetch cmems` prints: every gauge, stopped ones included, from six months back to next month. It brings in the latest dataset's new values, replaces the preliminary ones the history copy has reached, and fills the gap between the two datasets once the history covers it. A gauge stops being active about a month after its last value, while the history copy reaches its last months only later, so stopped gauges are read too. One that stopped before the six months asks for nothing.
+The schedule described under [Processing and revisions](#processing-and-revisions) runs `schedule.refetch`, which `node scripts/schedule.ts refetch cmems` prints. A gauge stops being active about a month after its last value, while the history copy reaches its last months only later, so stopped gauges are read too. One that stopped before the six-month window asks for nothing.

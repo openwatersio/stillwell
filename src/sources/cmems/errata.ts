@@ -161,13 +161,9 @@ export default {
       report: null,
       check: async (store, e) => {
         await flaggedSpan(store, e);
-        // The span has no end, so days of its later years too, before the poller's last week.
+        // Each record has to reach the later years, which its gone files wouldn't show.
         for (const id of e.stations!)
-          for (const day of ["2025-06-15", "2026-05-15"]) {
-            const open = (await levels(store, id, day)).filter((o) => o.flag < Flag.suspect);
-            if (open.length)
-              throw new Error(`${open.length} ${id} values on ${day} aren't suspect`);
-          }
+          for (const day of ["2025-06-15", "2026-05-15"]) await levels(store, id, day);
         // The step itself: the record against Havneby, over the weeks before and after it.
         const against = async (since: string, until: string) => {
           const other = new Map(
@@ -515,6 +511,59 @@ export default {
               `${id} is ${median?.toFixed(3)} m from cco/95 on ${day} at ${diffs.length} shared times, not about 0.093 m`,
             );
         }
+      },
+    },
+    {
+      id: "cmems-cco-repeated-hour",
+      stations: [
+        "cmems/BrightonTG",
+        "cmems/DealPierTG",
+        "cmems/ExmouthTG",
+        "cmems/HastingsPierTG",
+        "cmems/HerneBayTG",
+        "cmems/LymingtonTG",
+        "cmems/PortIsaacTG",
+        "cmems/SandownPierTG",
+        "cmems/ScarboroughTG",
+        "cmems/SecondSevernCrossingTG",
+        "cmems/SwanagePierTG",
+        "cmems/WestBayHarbourTG",
+        "cmems/WhitbyHarbourTG",
+        "gesla/brightontg-bri-gbr-cmems",
+        "gesla/dealpiertg-dea-gbr-cmems",
+        "gesla/exmouthtg-exm-gbr-cmems",
+        "gesla/hastingspiertg-has-gbr-cmems",
+        "gesla/hernebaytg-her-gbr-cmems",
+        "gesla/lymingtontg-lym-gbr-cmems",
+        "gesla/portisaactg-por-gbr-cmems",
+        "gesla/sandownpiertg-san-gbr-cmems",
+        "gesla/scarboroughtg-sca-gbr-cmems",
+        "gesla/secondseverncrossingtg-sec-gbr-cmems",
+        "gesla/swanagepiertg-swa-gbr-cmems",
+        "gesla/westbayharbourtg-wes-gbr-cmems",
+        "gesla/whitbyharbourtg-whi-gbr-cmems",
+      ],
+      days: [
+        ["2024-10-27", "2024-10-28"],
+        ["2025-10-26", "2025-10-27"],
+        ["2026-10-25", "2026-10-26"],
+      ],
+      handling: "flagged",
+      error:
+        "CMEMS's copies of the Channel Coastal Observatory's gauges, and GESLA's copies of those, hold the observatory's misplaced readings on the days UK clocks went back in 2024, 2025 and 2026: readings of 01:00 to 01:59 UTC stamped 00:00 to 00:59, with the second hour empty (erratum `cco-repeated-hour`). GESLA's own records of the observatory's gauges don't, and mostly hold both hours.",
+      response:
+        "Those three days are flagged `suspect` whole, keeping each record's own flag as `source_flag`. The days are listed, not worked out by a rule, so a later year's is added once a copy is seen to hold it.",
+      evidence:
+        "The store's files of every CMEMS and GESLA record within a few hundred meters of a CCO gauge, read on 2026-11-28 against CCO's. The listed stations hold readings in those two hours on 63 station-days of the three, each time six in the first hour and none in the second, and 276 of the 378 are CCO's stored values at the same stamps. Arun Platform's copies hold none there. A harmonic fit of the hours around each puts them an hour later, except Second Severn Crossing's on 27 October 2024, which fits at its stamps and is flagged with the rest, since one hour alone can't be placed from the record.",
+      check: async (store, e) => {
+        // The day before the first run is inside erratum `cmems-west-bay-harbour-offset`'s span at West Bay.
+        const west = e.stations!.filter((id) => /westbay/i.test(id));
+        await flaggedSpan(
+          store,
+          e,
+          e.stations!.filter((id) => !west.includes(id)),
+        );
+        await flaggedSpan(store, e, west, { sinceDay: false });
       },
     },
   ],

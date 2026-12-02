@@ -56,6 +56,12 @@ export interface Erratum {
    */
   since: string | null;
   until: string | null;
+  /**
+   * For an error that comes and goes, the runs of UTC days it's in, each a
+   * `[since, until)` pair, in order. Only these are flagged, and `since` and
+   * `until` are the ends of the first and last.
+   */
+  days?: [string, string][];
   /** What the source publishes wrong. */
   error: string;
   handling: Handling;
@@ -113,49 +119,101 @@ export const dayAfter = (day: string, n: number) =>
   new Date(utcDay(day) + n * DAY_MS).toISOString().slice(0, 10);
 
 /**
+ * A span open at one end as `[from, to)` UTC days, a calendar year at a time: from the
+ * station's first year in its source's years file where it has no start, and through
+ * today where it has no end.
+ */
+async function yearsOfSpan(
+  store: StoreReader,
+  e: Pick<Erratum, "id" | "since" | "until">,
+  station: string,
+): Promise<[string, string][]> {
+  let since = e.since;
+  if (!since) {
+    const years = (await store.rows(`stations/years/${station.split("/")[0]}.parquet`)).flatMap(
+      (r) => (r.id === station && r.year !== null ? [Number(r.year)] : []),
+    );
+    if (!years.length) throw new Error(`the store's years file has no year for ${station}`);
+    since = `${Math.min(...years)}-01-01`;
+  }
+  const until = e.until ?? dayAfter(new Date().toISOString().slice(0, 10), 1);
+  const spans: [string, string][] = [];
+  for (let from = since; from < until;) {
+    const next = `${Number(from.slice(0, 4)) + 1}-01-01`;
+    spans.push([from, next < until ? next : until]);
+    from = next;
+  }
+  return spans;
+}
+
+/**
  * Throws unless a `flagged` entry's span holds each station's levels flagged
- * `suspect` or worse, read on the span's first, middle and last days, and no
- * day just outside it has more than half its levels flagged above a source
- * flag that was good. Inside the span `source_flag` isn't required, since a
+ * `suspect` or worse, and no day just outside it has more than half its levels
+ * flagged above a source flag that was good. A span with both ends is read on
+ * its first, middle and last days. A span open at one end is read whole, a year
+ * at a time, from the station's first year where it has no start and to today
+ * where it has no end, since any year's file can lose its flags on its own. Inside the span `source_flag` isn't required, since a
  * value stored before it was kept and already suspect has none; outside, such
  * a value doesn't count. A day with no levels, such as one in a gap or a
- * dropped span, isn't judged, and a station with none on all three fails.
- * `stations` defaults to every station the entry lists. Pass `outside: false`
+ * dropped span, isn't judged, and a station with none in what's read fails.
+ * An entry with `days` has every run read whole, and the days outside the first
+ * and last.
+ * `stations` defaults to every station the entry lists. Pass `untilDay: false`
  * for a record whose values the day the span ends are suspect for a reason of
- * their own, such as a datum jump GESLA's rule finds there; the day before the
- * span is judged still.
+ * their own, such as a datum jump GESLA's rule finds there, and `sinceDay: false`
+ * where the day before it starts is; the other is judged still.
  */
 export async function flaggedSpan(
   store: StoreReader,
-  e: Pick<Erratum, "id" | "stations" | "since" | "until">,
+  e: Pick<Erratum, "id" | "stations" | "since" | "until" | "days">,
   stations: string[] = e.stations ?? [],
-  { untilDay = true }: { untilDay?: boolean } = {},
+  { sinceDay = true, untilDay = true }: { sinceDay?: boolean; untilDay?: boolean } = {},
 ): Promise<void> {
   if (!e.since && !e.until) throw new Error(`${e.id} has no span`);
   if (!stations.length) throw new Error(`${e.id} names no station to read`);
   // A span's middle day too, so one requalified only at its ends doesn't pass.
-  const middle =
-    e.since && e.until
-      ? new Date((utcDay(e.since) + utcDay(e.until) - DAY_MS) / 2).toISOString().slice(0, 10)
+  const sampled =
+    !e.days && e.since && e.until
+      ? [
+          ...new Set([
+            e.since,
+            new Date((utcDay(e.since) + utcDay(e.until) - DAY_MS) / 2).toISOString().slice(0, 10),
+            dayAfter(e.until, -1),
+          ]),
+        ].map((day): [string, string] => [day, dayAfter(day, 1)])
       : null;
-  const inside = [e.since, middle, e.until && dayAfter(e.until, -1)].filter(
-    (d): d is string => !!d,
-  );
-  const outside = [e.since && dayAfter(e.since, -1), untilDay ? e.until : null].filter(
-    (d): d is string => !!d,
-  );
+  const outside = [
+    sinceDay && e.since ? dayAfter(e.since, -1) : null,
+    untilDay ? e.until : null,
+  ].filter((d): d is string => !!d);
   for (const station of stations) {
+    // Runs of days are read a year at a time, since a read of each would fetch a year's file once a run.
+    const runs = e.days?.map(([a, b]) => [utcDay(a), utcDay(b)] as const);
+    const spans = sampled ?? (await yearsOfSpan(store, e, station));
     let read = 0;
-    for (const day of new Set(inside)) {
-      const rows = await store.levels(station, day, dayAfter(day, 1));
+    for (const [from, to] of spans) {
+      const all = await store.levels(station, from, to);
+      const rows = runs ? all.filter((o) => runs.some(([a, b]) => o.time >= a && o.time < b)) : all;
       read += rows.length;
       const missed = rows.filter((o) => o.flag < Flag.suspect);
-      if (missed.length)
+      if (missed.length) {
+        const first = new Date(missed[0]!.time).toISOString().slice(0, 10);
         throw new Error(
-          `${missed.length} of ${station}'s ${rows.length} levels on ${day} aren't suspect`,
+          `${missed.length} of ${station}'s ${rows.length} levels ${
+            sampled ? `on ${from}` : `from ${from} to ${to}, the first on ${first},`
+          } aren't suspect`,
         );
+      }
     }
-    if (!read) throw new Error(`the store holds no ${station} levels on ${inside.join(" or ")}`);
+    if (!spans.length) throw new Error(`${station}'s years start after ${e.id}'s span`);
+    if (!read)
+      throw new Error(
+        `the store holds no ${station} levels ${
+          sampled
+            ? `on ${spans.map(([from]) => from).join(" or ")}`
+            : `from ${spans[0]![0]} to ${spans.at(-1)![1]}`
+        }`,
+      );
     for (const day of outside) {
       const rows = await store.levels(station, day, dayAfter(day, 1));
       // The source's own suspect flag is its call, not spill from the erratum.
@@ -251,6 +309,8 @@ export interface ErrataFile {
     stations: string[] | "every station";
     since?: string | null;
     until?: string | null;
+    /** Runs of days in place of `since` and `until`. */
+    days?: [string, string][];
     handling: Handling;
     error: string;
     response: string;
@@ -278,6 +338,7 @@ const FIELDS = new Set([
   "stations",
   "since",
   "until",
+  "days",
   "handling",
   "error",
   "response",
@@ -319,6 +380,30 @@ function reader(raw: Record<string, unknown>, at: string) {
   return { text, day };
 }
 
+/** An entry's `days`: real days, each run `[since, until)`, in order and apart. */
+function dayRuns(value: unknown, at: string): [string, string][] {
+  if (!Array.isArray(value) || !value.length) throw new Error(`${at}: "days" holds no runs`);
+  let last = "";
+  return value.map((run) => {
+    if (!Array.isArray(run) || run.length !== 2 || !run.every((d) => typeof d === "string"))
+      throw new Error(`${at}: a run in "days" isn't a pair of days`);
+    const [since, until] = run as [string, string];
+    for (const d of [since, until])
+      try {
+        utcDay(d);
+      } catch {
+        throw new Error(`${at}: "days" holds ${d}, not YYYY-MM-DD`);
+      }
+    // Runs that touch are one run, which would read as a sound day between them.
+    if (since >= until || since <= last)
+      throw new Error(
+        `${at}: the run from ${since} to ${until} in "days" is empty or out of order`,
+      );
+    last = until;
+    return [since, until];
+  });
+}
+
 /** A source's errata and retired IDs from its `errata.ts`, or an Error saying what's wrong. */
 export function parseErrata(
   source: string,
@@ -352,8 +437,13 @@ export function parseErrata(
     // Another source's record is listed only beside the original it copies.
     if (stations?.length && !stations.some((s) => s.startsWith(`${source}/`)))
       throw new Error(`${at}: lists none of ${source}'s stations`);
-    const [since, until] = [day("since"), day("until")];
+    let [since, until] = [day("since"), day("until")];
     if (since && until && since >= until) throw new Error(`${at}: "since" isn't before "until"`);
+    const days = raw.days === undefined ? undefined : dayRuns(raw.days, at);
+    if (days) {
+      if (since || until) throw new Error(`${at}: "days" goes without "since" or "until"`);
+      [since, until] = [days[0]![0], days.at(-1)![1]];
+    }
     if (raw.check !== undefined && typeof raw.check !== "function")
       throw new Error(`${at}: "check" isn't a function`);
     const handling = text("handling", true)!;
@@ -365,6 +455,7 @@ export function parseErrata(
       stations,
       since,
       until,
+      ...(days ? { days } : {}),
       error: text("error", true)!,
       handling: handling as Handling,
       response: text("response", true)!,
@@ -486,7 +577,7 @@ export function readErrata(
 
 /**
  * Spans of a station's values its `flagged` errata mark `suspect`: those that
- * name it, or every station, and bound a span. A flagged erratum without a span, such as GESLA's
+ * name it, or every station, and bound a span, or each run of its `days`. A flagged erratum without a span, such as GESLA's
  * datum jumps, is its adapter's to work out.
  */
 export function spans(station: { id: string }, errata: Erratum[]): [number, number][] {
@@ -497,10 +588,12 @@ export function spans(station: { id: string }, errata: Erratum[]): [number, numb
         (e.stations === null || e.stations.includes(station.id)) &&
         (e.since !== null || e.until !== null),
     )
-    .map((e) => [
-      e.since === null ? -Infinity : Date.parse(`${e.since}T00:00:00Z`),
-      e.until === null ? Infinity : Date.parse(`${e.until}T00:00:00Z`),
-    ]);
+    .flatMap((e) =>
+      (e.days ?? [[e.since, e.until] as const]).map(([since, until]): [number, number] => [
+        since === null ? -Infinity : Date.parse(`${since}T00:00:00Z`),
+        until === null ? Infinity : Date.parse(`${until}T00:00:00Z`),
+      ]),
+    );
 }
 
 /**
@@ -581,6 +674,10 @@ export function published(errata: Erratum[]): object[] {
   }));
 }
 
+/** A run of days as a reader says it: its day, or its first and last. */
+const dayRange = ([since, until]: [string, string]) =>
+  dayAfter(since, 1) === until ? since : `${since} to ${dayAfter(until, -1)}`;
+
 const between = (since: string | null, until: string | null) =>
   since && until
     ? `${since} to before ${until}`
@@ -625,7 +722,7 @@ export function draft(
       block([
         `### ${e.id}`,
         e.error,
-        `Stations: ${stations(e.stations)}${between(e.since, e.until) ? `; values ${between(e.since, e.until)}` : ""}.`,
+        `Stations: ${stations(e.stations)}${between(e.since, e.until) ? `; values ${between(e.since, e.until)}` : ""}${e.days ? `, only on ${e.days.map(dayRange).join(", ")}` : ""}.`,
         e.evidence ?? "",
         `What we do meanwhile: ${e.response}`,
       ]),

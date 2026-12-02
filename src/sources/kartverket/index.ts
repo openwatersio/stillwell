@@ -48,6 +48,7 @@ export const metadata: SourceMetadata = {
   // monthly run reads a year again until then (`schedule`). A later revision can still reach a
   // year a fit has read (#526).
   settles_after_months: 12,
+  settles_basis: "decided",
 };
 
 /** The datum Kartverket's gauges are read against; the only one every station has. */

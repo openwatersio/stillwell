@@ -1,0 +1,80 @@
+---
+title: Harmonic fits
+description: Harmonic constants, fit provenance and scores, reference comparisons, and tidal datums.
+sidebar:
+  order: 4
+---
+
+import Schema from "../../../../components/Schema.astro";
+import QueryResult from "../../../../components/QueryResult.astro";
+
+Stillwell publishes harmonic constants fitted to stored observations, with the evidence needed to assess and reproduce each fit. [Tidal harmonics](/docs/guides/harmonics/) describes how they are obtained. All four files below are per source, with station IDs in `id`.
+
+## Fit records
+
+`fits/<source>.parquet` has a row for each station the store has tried to fit harmonic constants for. A fit reads up to 19 years of final values, the one nearest each UTC hour within half an hour, in the station's current datum, and is scored on the year after them, which it didn't read. The row gives the window, the scores and what the fit read, or the reason the station has no constants. [Tidal harmonics](/docs/guides/harmonics/) explains the inputs, fitting method and constituent selection.
+
+A fit is a measurement, published whatever its size. No row says whether a gauge has enough tide to predict. `mean_range_m`, `variance_explained`, each constituent's `snr` and its scatter between years are there for a reader to set a threshold with.
+
+`held_out_rms_m` and `variance_explained` describe the filtered tidal band, not the raw difference between observed and predicted water levels. `rms_m` is the robust fit's residual over its training window; `fitted_rms_m`, where present, is the tidal-band measure comparable with `held_out_rms_m`. The [overview](/docs/guides/harmonics/#assessing-a-fit) explains the diagnostics.
+
+`engine` and `fitted` record the fitting release and time. `inputs` records the files and their versions, datum epochs and errata used. Retain these with the constants when reproducing a result. Optional diagnostics can be missing in older rows; a missing value is not zero. A file can contain fits produced under different methods while stations are being refreshed, and the rows do not carry an explicit method number.
+
+<Schema resource="fits" />
+
+## Constituents
+
+`constituents/<source>.parquet` has a row for each candidate constituent of each station with constants, in the order of the fit's list of candidates. The rows with `kept` true are the fit's constants. The others say why they were left out. The two files are written one after the other, so join them on `id` and `version`, as the query below does: a station's candidate rows can be a fit ahead of its row in the other file for as long as one run takes to write both.
+
+An optional `inferred` field identifies constants inferred from other constituents rather than fitted independently; these can still have `kept` true. A candidate with `reason = named` was considered under the name in `conflict`; that does not by itself mean the other name was kept. Select by `kept` and `name`, not a fixed candidate count or `rank`. Older files can lack optional fields. Earlier fits used 79 candidates and a selection SNR threshold of 2; current selection is described in the [overview](/docs/guides/harmonics/#constituent-selection).
+
+Kungsvik's ten largest constants:
+
+<QueryResult
+  sql={`SELECT c.name, round(c.amplitude_m * 1000, 1) AS amplitude_mm, round(c.phase_deg, 2) AS phase_deg, round(c.snr) AS snr
+FROM 'https://stillwell.openwaters.io/constituents/smhi.parquet' c
+JOIN 'https://stillwell.openwaters.io/fits/smhi.parquet' f USING (id, version)
+WHERE c.id = 'smhi/2130' AND c.kept
+ORDER BY c.amplitude_m DESC
+LIMIT 10`}
+/>
+
+<Schema resource="constituents" />
+
+## Predicting from a fit
+
+1. Read the fit and its constituent rows joined on `id` and `version`. If the versions differ during publication, read them again later; don't combine them.
+2. Use every constituent with `kept` true, including inferred ones. Amplitudes are in meters and phases are Greenwich lags in degrees, with time in UTC.
+3. Use a predictor that supports the constituent names and the fit's `node_corrections`. Stillwell fits under Schureman's corrections. Preserve names as well as Doodson numbers: lines sharing numbers can have different corrections, such as NO1 and M1.
+4. Sum the predicted constituents and add `z0_m` once. It is the fitted mean level in the station's datum when the fit ran, not a chart-datum offset.
+5. Before comparing with observations, establish a common datum. The fit's `inputs` records its datum epochs; current station metadata can have changed since the fit. Apply a known conversion, as described in [Datums](/docs/guides/datums/), rather than shifting the prediction to match the observations' mean.
+
+These constants generate a harmonic prediction; the files under [`predictions/`](/docs/reference/predictions/) contain the source's own predictions. Observed minus predicted is a residual, which can include weather, river flow, changes in mean level, measurement errors and errors in the harmonic model.
+
+## Reference scores
+
+`fits/references/<source>.parquet` has a row for each fit and each record of constants that [`@slackwater/database`](https://www.npmjs.com/package/@slackwater/database) holds for the same gauge. The record's constants are scored on the fit's held-out year, over the same hours and with the same code as the fit, so `held_out_rms_m` here compares with `held_out_rms_m` in `fits/<source>.parquet`. No row says which constants are better. `variance_difference_se_m2` is the standard error of the fit's residual variance minus the record's.
+
+A record counts as the station's gauge in one of two ways, given in `link`. With `id`, the record carries the station's own ID in its source and lies within 10 km. With `levels`, it carries the ID of a linked series, named in `linked`, whose hourly levels agree with the station's within 1 cm RMS with no lag. A record reached only through a link whose levels haven't been compared has no row.
+
+Each record is predicted under the nodal corrections in `node_corrections`. Where `node_corrections_assumed` is true, the record's source doesn't state which corrections it fitted under, and the score is under the IHO's. `seen` says whether the span the record was analyzed over includes the held-out year, and is null where the record gives no span. `reference_license` and `reference_commercial_use` give the record's terms.
+
+Join on `id`, `version` and `fitted`: a fit's `version` covers its window and constants and not the held-out year's values, and the two files are written one after the other. Kungsvik's fit and the records scored against it:
+
+<QueryResult
+  sql={`SELECT r.reference, r.held_out, round(f.held_out_rms_m * 1000, 2) AS fit_rms_mm, round(r.held_out_rms_m * 1000, 2) AS reference_rms_mm, r.seen, r.reference_license
+FROM 'https://stillwell.openwaters.io/fits/references/smhi.parquet' r
+JOIN 'https://stillwell.openwaters.io/fits/smhi.parquet' f USING (id, version, fitted)
+WHERE r.id = 'smhi/2130'
+ORDER BY r.reference`}
+/>
+
+<Schema resource="references" />
+
+## Tidal datums
+
+`fits/datums/<source>.parquet` has a row for each station with constants: tidal datums reduced from the station's own measured levels, and the datums of a 19-year prediction from its constants, each as a height in meters above the station's `datum` in its current epoch. The observed datums, MHHW, MHW, MSL, MTL, MLW and MLLW, are NOAA's first reduction over the longest run of whole years of complete months the station has from the start of the fit's window to the end of its held-out year, and `reason` says why a station has none. The predicted ones, HAT and LAT among them, cover 2007 through 2025 for every station. Join a row to its fit on `id`, `version` and `fitted`. [Tidal datums](https://github.com/openwatersio/stillwell/blob/main/docs/fits.md#tidal-datums) in the repository gives the method.
+
+<Schema resource="fit-datums" />
+
+These datums aren't the station's `datums` in `stations.parquet`, which come from the source, slackwater-database or a linked series, and which of them is the station's chart datum is slackwater-database's choice.

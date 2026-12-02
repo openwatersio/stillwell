@@ -203,8 +203,10 @@ describe("Monthly workflow", () => {
   it("fits last in the list job, which holds the source's group, with a budget", () => {
     const steps = jobs.lists!.steps;
     const at = steps.findIndex((s) => s.run?.includes("monthly.sh fit"));
-    // After every step that changes the levels or verdicts a fit reads.
-    assert.equal(at, steps.length - 1);
+    // After every step that changes the levels or verdicts a fit reads, and followed only by the steps that
+    // say what it left, for the job that starts the Ingest runs for those.
+    assert.equal(at, steps.length - 3);
+    assert.ok(steps.slice(at + 1).every((s) => !s.run?.includes("monthly.sh")));
     // A refresh of named sources, such as the poller's on a datum change, skips it, as it skips the requalify.
     assert.equal(steps[at]!.if, "${{ !cancelled() && !inputs.sources }}");
     const script = readFileSync("scripts/monthly.sh", "utf8");
@@ -272,7 +274,7 @@ describe("backfill over an empty station list", () => {
 
 describe("concurrency groups", () => {
   it("queue every run that waits on the store, rather than replace the one waiting", () => {
-    const files = ["ingest", "compact-daily", "monthly", "migrations"].map(
+    const files = ["ingest", "compact-daily", "monthly", "migrations", "publish"].map(
       (name) => [name, parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"))] as const,
     );
     for (const [name, workflow] of files) {

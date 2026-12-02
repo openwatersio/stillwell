@@ -80,6 +80,35 @@ export default {
       },
     },
     {
+      id: "usgs-discontinued-series-end",
+      stations: [
+        "usgs/07047932",
+        "usgs/07077700",
+        "usgs/07349500",
+        "usgs/08329700",
+        "usgs/08329720",
+        "usgs/08329835",
+        "usgs/08329840",
+        "usgs/08329870",
+        "usgs/083299377",
+        "usgs/08330200",
+      ],
+      handling: "corrected",
+      error:
+        "The series metadata of these gauges gives an end date after their last value, as late as the day it's read at 07047932, though the series are over: their newest rows are empty and qualified DISCONTINUED. At 07047932 every row since 1 October 2025 is one.",
+      response:
+        "The store reads each series' newest row, and a station whose series ends in an empty DISCONTINUED row isn't live.",
+      evidence:
+        "The series metadata, `latest-continuous` and `continuous` for the ten gauges, read on 28 and 29 November 2026.",
+      check: async (store, e) => {
+        for (const id of e.stations!) {
+          const station = await store.station(id);
+          if (!station) throw new Error(`the store doesn't list ${id}`);
+          if (station.live) throw new Error(`${id} is listed live`);
+        }
+      },
+    },
+    {
       id: "usgs-undated-gage-changes",
       stations: [
         "usgs/06207500",
@@ -99,16 +128,19 @@ export default {
       error:
         "USGS dates none of a gage's changes of series or of listed altitude, so a refresh can say only that the change came after the last refresh that saw the old series and before the one that saw the new. At these ten gages that left the readings between 14:12 UTC on 5 November 2026 and 14:19 on the 16th outside every epoch's span. Eight changed only the series ID, or restated the altitude of a zero that didn't move (06207500 and 09505400). 09505800's new series starts at 22:45 on 10 November, with a step in gage height and a new altitude. 07263883 moved from its headwater series, which stopped on 8 November, to its tailwater series, which stopped on 2 October.",
       response:
-        "The eight that kept their zero have the new epoch rejected, so the old one holds the readings. 09505800's new epoch starts at 22:45 on 10 November, and 07263883's old epoch holds until its headwater's last reading, 20:15 on 8 November. At 07263883 and 09505800 the old epoch's readings stay in its own files and outside the combined series: the headwater and tailwater are different water levels, and how far 09505800's zero moved isn't known, so neither is joined to the new epoch or converted. Each decision's note in `overrides` gives its evidence.",
+        "The eight that kept their zero have the new epoch rejected, so the old one holds the readings. 09505800's new epoch starts at 22:45 on 10 November, and 07263883's old epoch holds until its headwater's last reading, 20:15 on 8 November. At 07263883 and 09505800 the old epoch's readings stay in its own files and outside the combined series: 07263883's later epoch was opened for the tailwater, another water level, and how far 09505800's zero moved isn't known, so neither is joined or converted. 07263883 is listed on its headwater, whose later readings go to the later epoch. Each decision's note in `overrides` gives its evidence.",
       evidence:
         "USGS's current series for each gage against the readings stored for each epoch, to 0.1 mm, the step in gage height across the gap, and NGS's VERTCON 3.0 for the two altitudes in NGVD29, read on 21 November 2026.",
       check: async (store, e) => {
-        const decided = Object.keys(overrides.epochs ?? {}).map((key) => key.split(" ")[0]!);
+        const these = Object.entries(overrides.epochs ?? {}).filter(([key]) =>
+          key.endsWith(" 2026-11-16T14:19:07Z"),
+        );
+        const decided = these.map(([key]) => key.split(" ")[0]!);
         if (decided.sort().join() !== [...e.stations!].sort().join())
           throw new Error(
             `the decisions in overrides name ${decided.join(", ")}, not the entry's stations`,
           );
-        for (const [key, decision] of Object.entries(overrides.epochs ?? {})) {
+        for (const [key, decision] of these) {
           const id = key.split(" ")[0]!;
           const { epochs } = await listed(store, id);
           const start = key.slice(id.length + 1);
@@ -3171,6 +3203,31 @@ export default {
             );
         }
         await noOffsets(store, ...e.stations!);
+      },
+    },
+    {
+      id: "usgs-wild-rice-high-readings",
+      stations: ["usgs/05051530"],
+      since: "2026-11-12",
+      until: "2026-11-13",
+      handling: "corrected",
+      error:
+        "Red River of the North near Wild Rice, North Dakota, published ten gage heights of 1,310.72 ft (399.5075 m), every 15 minutes from 16:00 to 18:15 UTC on 12 November 2026, as Provisional. The readings either side are 24.07 ft at 15:45 and 24.16 ft at 18:30. USGS has since withdrawn the ten and serves nothing at those times.",
+      response:
+        "A refetch of 2026 leaves what USGS serves, so the station has no readings from 16:00 to 18:15 that day.",
+      evidence:
+        "The ten were stored as `bad` with the source flag `preliminary`. USGS's series for the station (gage height, `continuous`, series 33796c97), read on 30 November 2026, serves every other stored time of 2026 and none of the ten.",
+      check: async (store, e) => {
+        const id = e.stations![0]!;
+        const times = (await store.levels(id, e.since!, e.until!)).map((o) => o.time);
+        const [from, to] = [Date.parse("2026-11-12T16:00:00Z"), Date.parse("2026-11-12T18:30:00Z")];
+        const inside = times.filter((t) => t >= from && t < to).length;
+        if (inside)
+          throw new Error(`${id} holds ${inside} levels from 16:00 to 18:15 on ${e.since}`);
+        // The readings either side, so a day the store lost doesn't pass.
+        for (const t of [from - 15 * 60_000, to])
+          if (!times.includes(t))
+            throw new Error(`${id} has no level at ${new Date(t).toISOString()}`);
       },
     },
   ],

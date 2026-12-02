@@ -224,7 +224,7 @@ const STATION_COLUMNS: Column[] = [
     type: "INTEGER[]",
     nullable: true,
     description:
-      "The UTC years of observed levels the store doesn't have yet, from the source's `backfill.since` in `sources.json` to this year for a live station, or for another to the year after its last stored one or the last year a backfill asked for, whichever is later, but not this year. A year counts as had when no backfill can ask the source for it in the station's datum; when its file is in the station's series, and at a source polled hourly from 2026 on a backfill also covered it or compaction carried it from the year's start, since compaction began in November 2026 and writes a station's first year from when it was first polled; or when a backfill asked for it, got nothing, and that answer is sure: the source answers an outage with an error, or the year is before the station's first stored year or, for an inactive station, after its last. An empty year inside the record, or after an active station's, stays listed, since it may have been an outage. Empty when the station's history is complete; null where it isn't known, while a run is writing the station's files, or where the station has no levels.",
+      "The UTC years of observed levels the store doesn't have yet, from the source's `backfill.since` in `sources.json` to this year for a live station, or for another to the year after its last stored one or the last year a backfill asked for, whichever is later, but not this year. Where the source states the span of a station's record and has nothing outside it, as a static release does, only the years of that span are listed, and a station that isn't live is judged through its last. A year counts as had when no backfill can ask the source for it in the station's datum, or it's outside such a span; when its file is in the station's series, and at a source polled hourly from 2026 on a backfill also covered it or compaction carried it from the year's start, since compaction began in November 2026 and writes a station's first year from when it was first polled; or when a backfill asked for it, got nothing, and that answer is sure: the source answers an outage with an error, or the year is before the station's first stored year or, for an inactive station, after its last. An empty year inside the record, or after an active station's, stays listed, since it may have been an outage. Empty when the station's history is complete; null where it isn't known, while a run is writing the station's files, where nothing is stored and the station's stated record ends before the source's `backfill.since`, or where the station has no levels.",
   },
   {
     name: "license",
@@ -540,7 +540,8 @@ export const FILES = {
       {
         name: "since",
         type: "TIMESTAMPTZ",
-        description: "The start of the window compared, in UTC: the first of the years compared.",
+        description:
+          "The start of the window compared, in UTC: the first of the years compared. A year inside the window with too few good or preliminary hours isn't compared.",
       },
       {
         name: "until",
@@ -736,7 +737,8 @@ export const FILES = {
         name: "hours",
         type: "INTEGER",
         nullable: true,
-        description: "How many values the fit read: final values stamped on a UTC hour.",
+        description:
+          "How many values the fit read: of its final values, the one nearest each UTC hour within half an hour, which is the value on the hour where the record has one.",
       },
       {
         name: "z0_m",
@@ -751,6 +753,30 @@ export const FILES = {
         nullable: true,
         description:
           "The RMS of the fit's residual over its window, in meters, under the fit's robust weights, which count surges and spikes for less.",
+      },
+      {
+        name: "fitted_rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "The RMS of the tidal-band residual over the fit's window, in meters: observed minus predicted at the values the fit read, one for each hour, less its slow part by a Godin filter. It is `held_out_rms_m`'s measure on the years the fit read.",
+      },
+      {
+        name: "residual_lines",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description:
+          "How many lines stand in the spectrum of the window's tidal-band residual: bins from 0.5 cycles a day up whose power is at least ln(bins / 0.05) times the continuum around them, which is the running median over ln 2; any bin of white noise reaches that level in 5% of spectra. Null, as `residual_lines_rms_m` is, where the window is too short for a spectrum or holds under half the hours from its first to its last. They are tide the constants don't hold: constituents the fit's list lacks, or ones whose size or timing changed over the window. Noise rises near the large constituents, so a few lines there aren't missing constituents.",
+      },
+      {
+        name: "residual_lines_rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "What the `residual_lines` amount to together, in meters: the root of half the sum of their amplitudes squared.",
       },
       {
         name: "years",
@@ -777,7 +803,7 @@ export const FILES = {
         type: "INTEGER",
         nullable: true,
         description:
-          "The UTC year the fit is scored on, which it didn't read: the latest year of final values in which half the station's hours can be scored, an hour counting when the 71 hours around it all have values.",
+          "The UTC year the fit is scored on, which it didn't read: the latest year of final values in which half the station's hours can be scored, an hour counting when it has a value and so do the 71 hours around it, apart from gaps of up to 3 hours, no more than 3 missing in any 33.",
       },
       {
         name: "held_out_hours",
@@ -790,7 +816,15 @@ export const FILES = {
         type: "DOUBLE",
         nullable: true,
         description:
-          "The RMS of observed minus predicted levels over the held-out year in the tidal band, in meters: hourly, after a Godin filter (running means of 24, 24 and 25 hours) takes out the slower part.",
+          "The RMS of observed minus predicted levels over the held-out year in the tidal band, in meters: at the value nearest each hour, after a Godin filter (running means of 24, 24 and 25 hours) takes out the slower part.",
+      },
+      {
+        name: "held_out_ratio",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "`held_out_rms_m` over `fitted_rms_m`. A fit predicts a later year a little worse than the years it read; a ratio well above one can be a tide that changed between them, as dredging or a moved gauge changes it, or weather or a fault in the held-out year.",
       },
       {
         name: "variance_explained",
@@ -828,7 +862,7 @@ export const FILES = {
         type: "INTEGER",
         nullable: true,
         description:
-          "Observed high and low waters of the held-out year with a predicted one of the same kind within 3 hours. One picker finds the turns of both hourly series.",
+          "Observed high and low waters of the held-out year with a predicted one of the same kind within 3 hours. One picker finds the turns of both series, each read at the times of the value nearest each hour.",
       },
       {
         name: "turns_missed",
@@ -873,7 +907,7 @@ export const FILES = {
         type: "TIMESTAMPTZ",
         nullable: true,
         description:
-          "For a source that never finalizes its values, the instant before which the fit read them as final (`settles_after_months` in `sources.json`); null for a source that finalizes.",
+          "For a source that never finalizes its values, the instant before which the fit read them as final (`settles_after_months` in `sources.json`, whose `settles_basis` says what that figure rests on); null for a source that finalizes.",
       },
       {
         name: "source_qc_start",
@@ -959,7 +993,7 @@ export const FILES = {
         name: "link",
         type: "VARCHAR",
         description:
-          "Why the record counts as the station's gauge: `id`, it carries the station's own ID in its source and is within 10 km; `levels`, it carries the ID of `linked`, another series of the gauge whose hourly levels agree with the station's within 1 cm RMS with no lag in `stations/matches.parquet`, which compares the latest years both hold.",
+          "Why the record counts as the station's gauge: `id`, it carries the station's own ID in its source and is within 10 km; `levels`, it carries the ID of `linked`, another series of the gauge whose hourly levels agree with the station's within 1 cm RMS with no lag in `stations/matches.parquet`, which compares the latest years in which both have good or preliminary values.",
       },
       {
         name: "linked",
@@ -1107,7 +1141,8 @@ export const FILES = {
       {
         name: "name",
         type: "VARCHAR",
-        description: "The constituent's name, as IHO's list spells it.",
+        description:
+          "The constituent's name, as the fitting engine's catalog spells it: IHO's spelling where IHO's list has the line. Two names can share Doodson numbers and differ in their nodal correction.",
       },
       {
         name: "rank",
@@ -1133,17 +1168,25 @@ export const FILES = {
           "Whether the constituent is one of the fit's constants. A prediction uses the kept rows.",
       },
       {
+        name: "inferred",
+        type: "BOOLEAN",
+        optional: true,
+        description:
+          "Whether the constants are what the fit's M2 and N2 imply and not fitted to the levels: L2 and 2N2 of a record under 4.4 years, which can't separate them from the compounds 2MN2 and 2MK2. An inferred row has no intervals and no signal-to-noise ratio.",
+      },
+      {
         name: "reason",
         type: "VARCHAR",
         nullable: true,
         description:
-          "Why a candidate isn't kept: `rayleigh`, the record can't separate it from `conflict`; `snr`, its signal-to-noise ratio is under 2 in a fit without robust weights, which is how candidates are tested; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from the other candidates it holds; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
+          "Why a candidate isn't kept: `rayleigh`, the record can't separate it from `conflict`; `snr`, its signal-to-noise ratio is under 12 in a fit without robust weights, which is how candidates are tested; `named`, its line is fitted under the name in `conflict`, whose nodal correction is the line's; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from the other candidates it holds; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
       },
       {
         name: "conflict",
         type: "VARCHAR",
         nullable: true,
-        description: "The constituent a `rayleigh` candidate couldn't be separated from.",
+        description:
+          "The constituent a `rayleigh` candidate couldn't be separated from, or the name a `named` candidate's line is fitted under.",
       },
       {
         name: "amplitude_m",
@@ -1453,7 +1496,8 @@ export const SOURCES_SCHEMA: JsonSchema = {
       "license",
       "attribution",
       "contact",
-      // `settles_after_months` isn't required, so a file published before it was kept still passes.
+      // `settles_after_months` and `settles_basis` aren't required, so a file published before they
+      // were kept still passes.
       "finalizes",
       "stations",
       "backfill",
@@ -1509,7 +1553,13 @@ export const SOURCES_SCHEMA: JsonSchema = {
       settles_after_months: {
         type: nullable("integer"),
         description:
-          "For a source that never finalizes: how many months after a calendar year ends its values are read as final: the source's own figure where it states one, otherwise one decided for it, from its record of revisions where the store has one. The source's README says which and what it rests on. Null for a source that finalizes, and where none is set.",
+          "For a source that never finalizes: how many months after a calendar year ends its values are read as final. `settles_basis` says what the figure rests on, and the source's README gives the reason. Null for a source that finalizes, and where none is set.",
+      },
+      settles_basis: {
+        type: nullable("string"),
+        enum: ["stated", "measured", "decided", null],
+        description:
+          "What `settles_after_months` rests on: `stated` where it follows from what the source says of its data, `measured` where it comes from the store's record of the source's revisions, and `decided` where the source says nothing that sets it and the figure is chosen for it. A decided figure doesn't mean the source won't revise a year after it. Null where `settles_after_months` is.",
       },
       stations: { type: "integer", description: "How many active stations the source has." },
       backfill: {
@@ -1527,7 +1577,7 @@ export const SOURCES_SCHEMA: JsonSchema = {
           complete: {
             type: "integer",
             description:
-              "How many stations with levels, active or not, have every year from `since` on, or a source's answer that it has none.",
+              "How many stations with levels, active or not, have nothing in `missing_years`: from `since` on, as far as each is judged, the store has every year, the source answered that it has none, or the source can't have it.",
           },
           incomplete: {
             type: "integer",
@@ -1586,6 +1636,12 @@ export const ERRATA_SCHEMA: JsonSchema = {
         description:
           "The UTC day after the last day of values the error is in; null for an open end or none.",
       },
+      days: {
+        type: nullable("array"),
+        items: { type: "array", items: { type: "string", format: "date" } },
+        description:
+          "For an error that comes and goes, the runs of UTC days it's in, each the first day and the day after the last: `since` and `until` are the ends of the first and last run, and values between runs aren't affected. Null for any other erratum.",
+      },
       error: { type: "string", description: "What the source publishes wrong." },
       handling: {
         type: "string",
@@ -1643,7 +1699,9 @@ export function jsonProblems(schema: JsonSchema, value: unknown, at = "$"): stri
   if (schema.anyOf && schema.anyOf.every((s) => jsonProblems(s, value, at).length))
     problems.push(`${at}: fits none of its ${schema.anyOf.length} forms`);
   if (schema.enum && !schema.enum.includes(value))
-    problems.push(`${at}: ${JSON.stringify(value)} isn't one of ${schema.enum.join(", ")}`);
+    problems.push(
+      `${at}: ${JSON.stringify(value)} isn't one of ${schema.enum.map(String).join(", ")}`,
+    );
   if (
     schema.format === "date" &&
     typeof value === "string" &&

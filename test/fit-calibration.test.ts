@@ -37,7 +37,8 @@ describe("candidateOf", () => {
     assert.equal(candidateOf("SIGMA1")?.name, "sigma1");
     // NOAA's 4MSL12 isn't the line the catalog gives that name, and MP1 is on tau1's.
     assert.equal(candidateOf("4MSL12"), undefined);
-    assert.equal(candidateOf("MP1"), undefined);
+    assert.equal(candidateOf("MP1")?.name, "MP1");
+    assert.equal(candidateOf("no such name"), undefined);
   });
 
   it("gives no candidate a spelling the catalog reads as another constituent", () => {
@@ -91,10 +92,16 @@ describe("fittedFor", () => {
     assert.deepEqual(fittedFor("M1", fitted, verdicts), { fitted: fitted[1], sameLine: "NO1" });
   });
 
+  it("gives the line under the name the naming rules fit it by", () => {
+    const held = [...fitted, { name: "2MN2", amplitude: 0.03, phase: 40 }];
+    const named = [...verdicts, { name: "L2", kept: false, reason: "named", conflict: "2MN2" }];
+    assert.deepEqual(fittedFor("L2", held, named), { fitted: held[2], sameLine: "2MN2" });
+  });
+
   it("gives no constituent for one dropped for another line, and says why", () => {
     assert.deepEqual(fittedFor("S2", fitted, verdicts), { reason: "rayleigh (M2)" });
     assert.deepEqual(fittedFor("M4", fitted, verdicts), { reason: "snr" });
-    assert.deepEqual(fittedFor("MP1", fitted, verdicts), { reason: "not a candidate" });
+    assert.deepEqual(fittedFor("no such name", fitted, verdicts), { reason: "not a candidate" });
   });
 });
 

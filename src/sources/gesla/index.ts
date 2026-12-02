@@ -50,6 +50,9 @@ export const metadata: SourceMetadata = {
   // A static release: nothing new arrives and nothing is revised.
   hourly: false,
   finalizes: false,
+  // Nothing in a static release changes, so a year's values stand as they are.
+  settles_after_months: 0,
+  settles_basis: "stated",
   terms:
     "GESLA can be freely used for research; consultancy use of the CMEMS, University of Zagreb and City of Venice records needs those organizations' permission. Cite Haigh et al. (2023), doi:10.1002/gdj3.174, and Woodworth et al. (2017), doi:10.5194/essd-9-1-2017, and acknowledge gesla.org; GESLA asks that users also cite Caldwell et al. (2015) for UHSLC's data. Each station's attribution names its contributor, whose own terms can be stricter.",
 };
@@ -138,6 +141,16 @@ const SFWMD = /-usa-sfwmd$/;
 
 /** The largest clock fix, which a range asked for is widened by. */
 const CLOCK_MARGIN_MS = 13 * HOUR_MS;
+
+/** A labeled time as `clock` fixes it, in milliseconds. */
+function fixed(time: number, clock: Clock | undefined): number {
+  if (!clock || time < (clock.since ?? -Infinity) || time >= (clock.until ?? Infinity)) return time;
+  const more = clock.extra && time >= clock.extra.since && time < clock.extra.until;
+  return (
+    (clock.dayMonth ? swapDayMonth(time) : time) +
+    (clock.hours + (more ? clock.extra!.hours : 0)) * HOUR_MS
+  );
+}
 
 /** The clock fix for `file`, if it has one. */
 export function clockOf(file: string): Clock | undefined {
@@ -482,11 +495,19 @@ function uhslcTerms(file: string): {
   return out;
 }
 
-/** `yyyy/mm/dd hh:mm:ss` as an ISO instant, or null. */
+/**
+ * `yyyy/mm/dd hh:mm:ss` as an ISO instant, or null for none. Anything else
+ * fails the listing, since a record's dates bound what's fetched and judged.
+ */
 function isoOf(text: string): string | null {
-  if (!/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}$/.test(text.trim())) return null;
-  const t = timeOf(text.trim());
-  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+  const stated = text.trim();
+  if (!stated) return null;
+  const t = timeOf(stated);
+  const iso = Number.isFinite(t) ? new Date(t).toISOString() : "";
+  // `Date.UTC` rolls a date such as 2019/02/31 over to another day.
+  if (!iso || iso.slice(0, 19).replaceAll("-", "/").replace("T", " ") !== stated)
+    throw new Error(`GESLA's metadata gives a record date of "${stated}"`);
+  return iso;
 }
 
 function timeOf(s: string, at = 0): number {
@@ -546,10 +567,6 @@ export function parse(text: string, file: string, kind: Kind | null): GeslaRecor
   if (zone !== "0" && file !== "wewak-56070-png-bom")
     throw new Error(`GESLA's ${file} is on UTC${zone}, which the adapter doesn't convert`);
   const clock = clockOf(file);
-  const [shift, since, until] = clock
-    ? [clock.hours * HOUR_MS, clock.since ?? -Infinity, clock.until ?? Infinity]
-    : [0, Infinity, -Infinity];
-  const dayMonth = clock?.dayMonth ?? false;
   // Typed arrays sized by the line count, since the largest records hold 6 million values.
   let lines = 1;
   for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) lines++;
@@ -572,13 +589,7 @@ export function parse(text: string, file: string, kind: Kind | null): GeslaRecor
       if (qc >= 0 && qc <= 4 && fields[0] !== nul) {
         const flag = QC_FLAGS[qc]!;
         const time = timeOf(text, at);
-        const more = clock?.extra && time >= clock.extra.since && time < clock.extra.until;
-        const stamped =
-          time < since || time >= until
-            ? time
-            : (dayMonth ? swapDayMonth(time) : time) +
-              shift +
-              (more ? clock!.extra!.hours * HOUR_MS : 0);
+        const stamped = fixed(time, clock);
         // A level no gauge can read is a fill value, such as CMEMS's 999,999.06 m, so it's
         // missing (erratum `gesla-fill-values`). `levels` counts it for the years it asks for.
         if (!possible(level)) {
@@ -934,6 +945,14 @@ export const source: Source = {
   stations,
   withheld,
   observations: (s, start, end) => levels(s as GeslaStation, start, end),
+  // A static release, so GESLA has nothing outside the record it states, on the clock `parse` fixes.
+  recordSpan: (s) => {
+    const { source_id, file, record_start, record_end } = s as GeslaStation;
+    const clock = clockOf(file ?? source_id);
+    const iso = (label: string | null) =>
+      label === null ? null : new Date(fixed(Date.parse(label), clock)).toISOString();
+    return { first: iso(record_start), last: iso(record_end) };
+  },
   // The datum jumps, from the store's copy of the record. They're judged against
   // the record's longest segment, so a copy that misses either end is refused;
   // a year missing in the middle isn't seen. shortcut: a backfill that failed a

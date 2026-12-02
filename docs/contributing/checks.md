@@ -6,7 +6,7 @@
 npm run ticon:inventory
 ```
 
-Reads a slackwater-database checkout (`TIDE_DATABASE`, default `../slackwater-database`) and the store's station lists (`STILLWELL_STORE`, default the public bucket over HTTPS, so a local store needs every public source refreshed; restricted sources are left out), and writes the TICON inventory to `reports/` (`STILLWELL_REPORTS`): the store series for each TICON record's originator, where there is one, for every record slackwater-database ships, and how far along each one is. The Site workflow writes it before each build, from slackwater-database at the version this repository installs, and the [inventory page](https://openwatersio.github.io/stillwell/reports/ticon-inventory/) shows it. Nothing in the store pipeline reads it.
+Reads a slackwater-database checkout (`TIDE_DATABASE`, default `../slackwater-database`) and the store's station lists (`STILLWELL_STORE`, default the public bucket over HTTPS, so a local store needs every public source refreshed; restricted sources are left out), and writes the TICON inventory to `reports/` (`STILLWELL_REPORTS`): the store series for each TICON record's originator, where there is one, for every record slackwater-database ships, and how far along each one is. The Reports workflow writes it each night, from slackwater-database at the version this repository installs, and the [inventory page](https://stillwell.openwaters.io/reports/ticon-inventory/) shows it. Nothing in the store pipeline reads it.
 
 ## Clock check
 
@@ -92,7 +92,59 @@ It reads a copy of the store in a local directory that `STILLWELL_STORE` names, 
 
 NOAA's constants come from the CO-OPS metadata API at each run, through the adapter's paced requests. Each station's entry pins NOAA's comment on its constants, which names the analysis years, and the run stops where the comment differs by a character, until the entry's years are set from the new one. It also stops on an answer that lacks one of NOAA's standard 37 constituents, names one twice, holds an amplitude under zero or a phase outside 0 to 360, or has another number of constituents than the station's entry expects, and where the store holds under two thirds of the hours of a year NOAA analyzed.
 
-One station takes about seven minutes on one core, on a worker thread with the heap and DuckDB limits the store's own fits have ([`src/fit/workers.ts`](../../src/fit/workers.ts)). `--concurrency` sets how many are fitted at once, four by default. Every run fits every station, so the report's stations share one engine, method and final year, and a run in which any station fails writes nothing. `--report` rewrites the Markdown from the JSON without fitting. A test fails while the JSON names another method, set of nodal corrections, candidate list, list of shallow-water compounds, spelling or pinned station than the code has, until the calibration is run again. It doesn't compare the engine's version, which the report names: after a release of the engine the report is of the earlier one until someone runs it again.
+One station took from 6 to 27 minutes on one core with engine 1.0.0-beta.16, the longest at Anchorage, and the 20 a little over an hour at four at once; the engine the repository pins fits about seven times faster ([the engine check](../results/fit-equivalence.md)). Each station is fitted on a worker thread with the memory limits the store's own fits have ([`src/fit/workers.ts`](../../src/fit/workers.ts)). `--concurrency` sets how many are fitted at once, four by default. Every run fits every station, so the report's stations share one engine, method and final year, and a run in which any station fails writes nothing. `--report` rewrites the Markdown from the JSON without fitting. A test fails while the JSON names another method, set of nodal corrections, list of lines, spelling or pinned station than the code has, until the calibration is run again. It doesn't compare the engine's version, which the report names: after a release of the engine the report is of the earlier one until someone runs it again.
+
+### Short gaps
+
+```bash
+STILLWELL_STORE=https://stillwell.openwaters.io npm run gap-check
+```
+
+Measures what the Godin filter's reading across gaps of up to `MAX_GAP_HOURS`, no denser than that many in `GAP_SPAN_HOURS` ([`src/fit/scores.ts`](../../src/fit/scores.ts)), does to the tidal-band RMS, into [its results](../results/gap-bridging.md): hours removed from six records and read across, and two records scored with and without the reading across their own gaps. It reads each station's good values on the hour from its first epoch's year file, and the constants the store publishes for it at the time, and writes nothing to the store. Run it again before a change to either bound, commit the page, and bring the figures [the fits' page](../fits.md#scores) and the `held_out` column's description quote from it up to date.
+
+### The candidate rule
+
+```bash
+STILLWELL_STORE=<copy> npm run evaluate:fit-rule -- --cache <dir> --extract
+npm run --silent evaluate:fit-rule -- --cache <dir> --list | xargs -P 4 -n 1 npm run --silent evaluate:fit-rule -- --cache <dir> --gauge
+npm run evaluate:fit-rule -- --cache <dir> --report
+```
+
+Runs [the test of the fit's candidate rule](../fit-rule-test.md): the store's own `fitSamples` on 121 gauges' records of 19, 5, 2 and 1 years, by the rule and from the first three lists at a ratio of 2, each scored on the five years after, into [its results](../results/fit-rule-test.md) and their JSON. Run it again before a change to the lines a fit starts from, the naming rules or the cut is merged, and commit both files. The first command reads each gauge's final levels as a fit reads them, one for each hour with how far from the hour it is stamped, from a local copy of the store into the cache directory, checking the copy as the calibration does. A gauge whose cache lacks the stamps (`series/<gauge>.i32`) is read again, and the engine check reads the same cache, so it needs them too. The second fits one gauge a process, four at a time, and keeps each gauge's result in the cache: a gauge took 5 to 25 minutes on one core with engine 1.0.0-beta.16, and its rule's fits take about a seventh of that with the engine the repository pins ([the engine check](../results/fit-equivalence.md)). The third writes the report from what the cache holds, and says whether every criterion passed. NOAA's constants for its gauges come from the CO-OPS metadata API.
+
+### The values a fit reads
+
+```bash
+STILLWELL_STORE=https://stillwell.openwaters.io npm run evaluate:fit-sampling -- --cache <dir> --extract
+npm run --silent evaluate:fit-sampling -- --cache <dir> --list | xargs -P 2 -n 1 npm run --silent evaluate:fit-sampling -- --cache <dir> --gauge
+npm run --silent evaluate:fit-sampling -- --cache <dir> --list --years 19 --ways hour,nearest,godin,mean60,pick30 | xargs -P 2 -n 1 npm run --silent evaluate:fit-sampling -- --cache <dir> --years 19 --ways hour,nearest,godin,mean60,pick30 --gauge
+npm run evaluate:fit-sampling -- --cache <dir> --report
+```
+
+Runs [the test of which values a fit reads](../fit-sampling-test.md) into [its results](../results/fit-sampling.md): each way of reading a record finer than hourly, fitted by `fitSamples` to the years before a held-out year and scored on that year at the record's own interval. Run it again before a change to which values `readSeries` takes for a fit, and commit the page. The first command reads every final value of each gauge's years from the store into the cache directory. The second fits one gauge a process over 5 years, every way, and the third the calibration's gauges over 19 years: a gauge of 6-minute values takes about 5 minutes over 5 years and peaks near 1.7 GB, and one of 1-minute values about 25 minutes and 2.6 GB. A gauge with a result in the cache isn't fitted again. The fourth writes the page, with the rule's verdict worked out from its numbers, and adds what `stamp-lag` printed where the cache holds it as `stamp-lag.md`.
+
+```bash
+npm run stamp-count -- --out <dir>
+npm run stamp-count -- --report <dir>
+```
+
+Counts, for every year file of levels the years files list, the hours that hold a good or preliminary value and how many of those have one on the hour or within 1, 5, 10 or 15 minutes of it, into [its results](../results/stamp-count.md). It reads two columns of each file from the public store, about 12 files a second, and a scan that stops goes on from the files its CSVs already hold.
+
+```bash
+npm run stamp-lag -- 2010 rws/petten.meetraai3=rws/petten.zuid
+```
+
+Measures how far the first record's stamps run from the second's of the same water, month by month, at lags of up to 30 minutes in steps of one, and prints the median month's lag. [Pair check](#pair-check) tests a clock that is wrong by 10 minutes or more; this one shows whether a stamp off the hour, or the stamp of a mean, is the time the level was at. A source's README records what it settles.
+
+### Engine builds
+
+```bash
+npm run evaluate:fit-engine -- --cache <dir> --out <dir> --label reference --run
+npm run evaluate:fit-engine -- --cache <dir> --out <dir> --label candidate --engine <package> --run
+npm run evaluate:fit-engine -- --cache <dir> --out <dir> --compare reference candidate
+```
+
+Checks that another build of `@slackwater/engine` fits as the installed one does, before a change to the engine's arithmetic, such as its solver, is merged. It runs `fitSamples` on the records of every gauge in the candidate rule's [test results](../results/fit-rule-test.md), read from that test's cache, with each engine, and compares the two against the criteria in [`scripts/fit-equivalence.ts`](../../scripts/fit-equivalence.ts): the same constituents kept, amplitudes within 0.01 mm, phases within 0.01° and scores on the years after within 0.01 mm. The first command fits with the installed engine, the second with the package in `<package>` (a directory holding its `package.json` and `dist/`, such as an unpacked `npm pack`), one gauge a process, and each keeps its results in `<out>/<label>`, fitting again only the gauges another build, cut or `src/fit/` fitted. The third writes [the results](../results/fit-equivalence.md), with each length's timings, fails where either run lacks a gauge or a length the rule test fitted, fitted at another cut, or lost a value the other has, or where the rule test's scored years aren't the five after the cut, and refuses two runs of the same build or a run of more than one build or version of `src/fit/`. Commit them with the change.
 
 ### Kartverket
 
@@ -100,11 +152,11 @@ One station takes about seven minutes on one core, on a worker thread with the h
 STILLWELL_STORE=<copy> npm run calibrate:kartverket
 ```
 
-Fits Kartverket's gauges the way Kartverket analyzes them and compares the constants with the ones its tide API publishes, into the [Kartverket calibration](../results/kartverket-calibration.md) and its JSON. `GAUGES` in [`src/fit/kartverket-report.ts`](../../src/fit/kartverket-report.ts) holds the gauges. It reads a copy of the store as the calibration against NOAA does, with the same checks of the copy: `stations/kartverket.parquet`, `stations/years/kartverket.parquet` and each gauge's year files from 1991 on. Kartverket's constants come from its API at each run, and the run stops where a gauge's constants are from another period than the one its gauges were chosen by, or name a constituent the engine's catalog doesn't have at that speed. `--concurrency` and `--report` work as they do there, and a test holds the checked-in Markdown to what its JSON renders to. The JSON records a digest of what is this comparison's alone, byte for byte: the script, the parser and the filter, with the gauges, limits and candidate list (`kartverketDigest` in [`src/fit/kartverket-report.ts`](../../src/fit/kartverket-report.ts)). A test fails when it isn't the code's, and the remedy is a rerun, never a digest set by hand. Code shared with the fits isn't in it, and neither is the engine's version: the report names the engine and `METHOD` it ran with, and describes those until it is run again.
+Fits Kartverket's gauges the way Kartverket analyzes them and compares the constants with the ones its tide API publishes, into the [Kartverket calibration](../results/kartverket-calibration.md) and its JSON. `GAUGES` in [`src/fit/kartverket-report.ts`](../../src/fit/kartverket-report.ts) holds the gauges. It reads a copy of the store as the calibration against NOAA does, with the same checks of the copy: `stations/kartverket.parquet`, `stations/years/kartverket.parquet` and each gauge's year files from 1991 on. Kartverket's constants come from its API at each run, and the run stops where a gauge's constants are from another period than the one its gauges were chosen by, or name a constituent the engine's catalog doesn't have at that speed. `--concurrency` and `--report` work as they do there, and a test holds the checked-in Markdown to what its JSON renders to. The JSON records a digest of what is this comparison's alone, byte for byte: the script, the parser and the filter, with the gauges, limits and the fit's lines (`kartverketDigest` in [`src/fit/kartverket-report.ts`](../../src/fit/kartverket-report.ts)). A test fails when it isn't the code's, and the remedy is a rerun, never a digest set by hand. Code shared with the fits isn't in it, and neither is the engine's version: the report names the engine and `METHOD` it ran with, and describes those until it is run again.
 
 ## Published files
 
-[`src/store/files.ts`](../../src/store/files.ts) defines every file the store publishes: its path, each column's DuckDB type, whether it can be null, a one-line description, and the sort order, with JSON Schemas for `sources.json` and `errata.json`. The writers in [`src/store/parquet.ts`](../../src/store/parquet.ts) take their columns and types from it, [`test/files.test.ts`](../../test/files.test.ts) writes each file and compares it with its definition, and publish writes it to the store as `datapackage.json`, `sources.schema.json` and `errata.schema.json`. To add or change a column, change its definition there, and the docs that describe it. The site's reference pages render their schema tables from the published `datapackage.json`, so they follow once publish has run. The series files (`obs/`, `predictions/`, `extremes/`, `predicted-extremes/` and `recent/`) are copied out of a scratch table in `parquet.ts` (`createTable`, `appendRows`, `copyOut`), and their readers and the `version` hash (`YEAR_STATS`) name its columns too, so a change to one of those columns needs them changed as well. A column older files lack is `optional`, so readers know to use `union_by_name`. The weekly bucket check runs [`scripts/check-files.ts`](../../scripts/check-files.ts) against the public store, which you can run too:
+[`src/store/files.ts`](../../src/store/files.ts) defines every file the store publishes: its path, each column's DuckDB type, whether it can be null, a one-line description, and the sort order, with JSON Schemas for `sources.json` and `errata.json`. The writers in [`src/store/parquet.ts`](../../src/store/parquet.ts) take their columns and types from it, [`test/files.test.ts`](../../test/files.test.ts) writes each file and compares it with its definition, and publish writes it to the store as `datapackage.json`, `sources.schema.json` and `errata.schema.json`, which a merge that changes it does on its own ([Operations](operations.md#ingest-on-r2)). To add or change a column, change its definition there, and the docs that describe it. The site's reference pages render their schema tables from the published `datapackage.json`, so they follow at the site's deploy after that publish. The series files (`obs/`, `predictions/`, `extremes/`, `predicted-extremes/` and `recent/`) are copied out of a scratch table in `parquet.ts` (`createTable`, `appendRows`, `copyOut`), and their readers and the `version` hash (`YEAR_STATS`) name its columns too, so a change to one of those columns needs them changed as well. A column older files lack is `optional`, so readers know to use `union_by_name`, and so the site's build accepts the definition before any file has the column. The weekly bucket check runs [`scripts/check-files.ts`](../../scripts/check-files.ts) against the public store, which you can run too:
 
 ```bash
 node scripts/check-files.ts https://stillwell.openwaters.io

@@ -10,6 +10,7 @@ import {
   type Source,
   type SourceMetadata,
   type Station,
+  type StoredStation,
 } from "../../schema.ts";
 
 /**
@@ -365,9 +366,11 @@ interface Collection<T> {
 export type UsgsStation = ListedStation & {
   time_series_id: string;
   parameter_code: string;
+  /** The series' sublocation, such as HEADWATER, which the station stays on; "" for the gage itself. */
+  sublocation?: string;
   /** When the series began, so backfill doesn't ask for years before it. */
   series_begin: string | null;
-  /** When a series that stopped reporting ended; null while it's live, so the list doesn't change with every refresh. */
+  /** When a series that isn't live ended, as its metadata gives it, which for a discontinued series can keep advancing; null while it's live, so the list doesn't change with every refresh. */
   series_end: string | null;
   /** The site's altitude in meters where it gives no offsets, for the tidal judgment (`judge`). */
   ground_m?: number;
@@ -404,9 +407,29 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
   if (!tidal.size) throw new Error("USGS listed no daily tidal statistics");
   for (const s of series)
     if (TIDAL_PARAMETERS.has(s.parameter_code)) tidal.add(s.monitoring_location_id);
+  // A series USGS has ended can go on listing a recent end date, filled with empty rows qualified DISCONTINUED, so
+  // each series' newest row says whether it's over (erratum `usgs-discontinued-series-end`). An empty value for any other reason, such as a season or broken
+  // equipment, can be followed by readings, so it doesn't count.
+  const discontinued = new Set<string>();
+  for (const [parameter] of PARAMETERS) {
+    const latest = await items<Pick<Value, "value" | "qualifier"> & { time_series_id: string }>(
+      "latest-continuous",
+      new URLSearchParams({
+        parameter_code: parameter,
+        properties: "time_series_id,value,qualifier",
+      }),
+      { fresh: true },
+    );
+    if (!latest.length) throw new Error(`USGS returned no latest ${parameter} values`);
+    for (const v of latest)
+      if ((v.value === null || v.value === "") && qualifiers(v).includes("DISCONTINUED"))
+        discontinued.add(v.time_series_id);
+  }
+
   const chosen = choose(
     series,
     new Map(previous.map((p) => [p.id, (p as Partial<UsgsStation>).time_series_id])),
+    new Map(previous.map((p) => [p.id, (p as Partial<UsgsStation>).sublocation])),
   );
 
   const locations = new Map<string, Collection<ApiLocation>["features"][number]>();
@@ -451,7 +474,10 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
       continue;
     }
     const kind = kindOf(location.properties, tidal.has(id));
-    out.push(toStation(location.properties, location.geometry.coordinates, s, kind, grounds));
+    const ended = discontinued.has(s.id);
+    out.push(
+      toStation(location.properties, location.geometry.coordinates, s, kind, grounds, ended),
+    );
   }
   // A reply that lost its dates would retire stations that had them, live ones included.
   const active = (id: string) => known.get(id)?.status === "active";
@@ -498,7 +524,40 @@ export function checkAltitudes(
 const LOCATION_BATCH = 200;
 
 /**
- * Each site's series of its most preferred parameter: instantaneous values,
+ * Sublocations that are another water level than the one a site's station
+ * records, such as a dam's tailwater where the station is its headwater, by
+ * site number. No series on one is chosen, whatever its ID. `listed` is a
+ * series of one that a stored list may hold, and moving off it opens no datum
+ * epoch, since no zero moved. Each note says what the station reads.
+ */
+export const OTHER_WATER: Record<
+  string,
+  { sublocations: string[]; listed?: string; note: string }
+> = {
+  "02430161": {
+    sublocations: ["TAILWATER", "LOCK"],
+    listed: "447ee9d08183445a9b62cf5b242ac7bc",
+    note: "Tennessee-Tombigbee below Montgomery Lock and Dam: the station is the headwater's, about 100.6 m from 2023 to 30 November 2026. The tailwater reads 9 m lower.",
+  },
+  "02431011": {
+    sublocations: ["TAILWATER", "LOCK CHAMBER"],
+    note: "Tennessee-Tombigbee below Fulton Lock and Dam: the station is the headwater's. The tailwater reads about 8 m lower, and the lock chamber reads the upper or lower pool as it fills and empties.",
+  },
+  "07263883": {
+    sublocations: ["TAILWATER"],
+    listed: "54c778a685654e7a9d7d7f5e6d43a1d4",
+    note: "The station's readings are the headwater's. The tailwater series stopped on 2 October 2026.",
+  },
+};
+
+/** A series' sublocation, such as HEADWATER, or "" for the gage itself. */
+const sublocation = (s: Pick<ApiSeries, "sublocation_identifier">) =>
+  (s.sublocation_identifier ?? "").trim().toUpperCase();
+
+/**
+ * Each site's series. A station that holds one stays on its sublocation, since
+ * another is another water level, however long the held one has been quiet.
+ * Among those, the series of its most preferred parameter: instantaneous values,
  * the primary series before others, the gage itself before a headwater or
  * tailwater sublocation, one reporting now before one that isn't, one that
  * reported in the last year before one that ended earlier (the latest first),
@@ -511,10 +570,28 @@ const LOCATION_BATCH = 200;
 export function choose(
   series: ApiSeries[],
   stored: Map<string, string | undefined> = new Map(),
+  storedSublocations: Map<string, string | undefined> = new Map(),
 ): Map<string, ApiSeries> {
   const now = Date.now();
   const order = PARAMETERS.map(([code]) => code);
+  const station = (s: ApiSeries) => `usgs/${s.monitoring_location_id.replace(/^USGS-/, "")}`;
+  const holds = (s: ApiSeries) => stored.get(station(s)) === s.id;
+  // The sublocation each site's station is on: its held series', or, where USGS no longer lists that series, the one
+  // the list kept.
+  const listedHeld = new Map(
+    series
+      .filter((s) => eligible(s) && holds(s))
+      .map((s) => [s.monitoring_location_id, sublocation(s)]),
+  );
+  const heldOn = (s: ApiSeries) => {
+    const kept = storedSublocations.get(station(s));
+    return (
+      listedHeld.get(s.monitoring_location_id) ??
+      (kept === undefined ? undefined : sublocation({ sublocation_identifier: kept }))
+    );
+  };
   const rank = (s: ApiSeries): (number | string)[] => [
+    (heldOn(s) ?? sublocation(s)) !== sublocation(s) ? 1 : 0,
     // A preferred parameter that stopped more than a year ago doesn't keep a
     // site off the live feed when another of its series still reports.
     recentYear(s, now) ? 0 : 1,
@@ -526,7 +603,7 @@ export function choose(
     // doesn't hand the site to an older series and flag a change that isn't one.
     recentYear(s, now) ? 0 : now - Date.parse(s.end ?? "1900-01-01"),
     s.begin ? Date.parse(s.begin) : Infinity,
-    stored.get(`usgs/${s.monitoring_location_id.replace(/^USGS-/, "")}`) === s.id ? 0 : 1,
+    holds(s) ? 0 : 1,
     s.id,
   ];
   const chosen = new Map<string, ApiSeries>();
@@ -542,7 +619,14 @@ export function choose(
 function eligible(s: ApiSeries): boolean {
   // A few instantaneous series carry no statistic code (Housatonic River at Shelton, 01208760).
   const instantaneous = s.statistic_id === "00011" || s.statistic_id === null;
-  return DATUM_OF.has(s.parameter_code) && instantaneous && s.unit_of_measure === "ft";
+  return (
+    DATUM_OF.has(s.parameter_code) &&
+    instantaneous &&
+    s.unit_of_measure === "ft" &&
+    !OTHER_WATER[s.monitoring_location_id.replace(/^USGS-/, "")]?.sublocations.includes(
+      sublocation(s),
+    )
+  );
 }
 
 /** A series that reported in the last year. */
@@ -600,6 +684,8 @@ function toStation(
   series: ApiSeries,
   kind: Kind,
   grounds: Map<string, number | undefined> = new Map(),
+  /** USGS has ended the series, so it isn't live. */
+  discontinued = false,
 ): UsgsStation {
   const site = location.id.replace(/^USGS-/, "");
   const datum = DATUM_OF.get(series.parameter_code)!;
@@ -641,7 +727,7 @@ function toStation(
       : typeof location.altitude !== "number"
         ? (grounds.get(`usgs/${site}`) ?? null)
         : null;
-  const live = reporting(series);
+  const live = !discontinued && reporting(series);
   return {
     ...stationDefaults(metadata),
     id: `usgs/${site}`,
@@ -667,6 +753,7 @@ function toStation(
     source_url: `https://waterdata.usgs.gov/monitoring-location/${location.id}/`,
     time_series_id: series.id,
     parameter_code: series.parameter_code,
+    sublocation: series.sublocation_identifier ?? "",
     series_begin: series.begin,
     series_end: live ? null : series.end,
   };
@@ -693,8 +780,14 @@ interface Value {
 /**
  * Observed levels in meters over [start, end) from one series, a calendar year
  * per request (the API allows 1,100 days), following each page's `next` link.
+ * `station`'s epochs say which marked moves of the zero it's split at.
  */
-export async function levels(timeSeriesId: string, start: Date, end: Date): Promise<Observation[]> {
+export async function levels(
+  timeSeriesId: string,
+  start: Date,
+  end: Date,
+  station?: Station,
+): Promise<Observation[]> {
   const out: Observation[] = [];
   for (const [from, to] of years(start, end)) {
     const params = new URLSearchParams({
@@ -705,7 +798,7 @@ export async function levels(timeSeriesId: string, start: Date, end: Date): Prom
     });
     for await (const page of pages<Value>("continuous", params, { keep: approved }))
       for (const v of page) {
-        refuseOtherDatum(v, timeSeriesId);
+        refuseOtherDatum(v, timeSeriesId, station);
         const o = toObservation(v);
         if (o) out.push(o);
       }
@@ -744,6 +837,7 @@ export async function recent(
   end: Date,
 ): Promise<Map<string, Observation[] | Error>> {
   const bySeries = new Map<string, string>();
+  const byId = new Map(list.map((s) => [s.id, s]));
   const parameters = new Set<string>();
   const out = new Map<string, Observation[] | Error>();
   for (const station of list) {
@@ -773,7 +867,7 @@ export async function recent(
         const id = bySeries.get(v.time_series_id);
         if (!id || out.has(id)) continue;
         try {
-          refuseOtherDatum(v, v.time_series_id);
+          refuseOtherDatum(v, v.time_series_id, byId.get(id));
         } catch (error) {
           out.set(id, error as Error);
           rows.delete(id);
@@ -803,11 +897,24 @@ export async function recent(
  * A station kept against one series or gage zero, now listed against
  * another: a different `time_series_id` (USGS made another series primary, or
  * reissued it), or a gage datum that moved against its vertical datum. Either
- * way the stored values and new ones aren't measured from the same zero.
+ * way the stored values and new ones aren't measured from the same zero. Leaving
+ * a series `OTHER_WATER` bars, by its ID in `listed` or the sublocation the list
+ * kept, isn't such a change: it was never the station's.
  */
 export function seriesChanged(committed: Station, listed: ListedStation): string | null {
   const [was, now] = [committed, listed] as unknown as Partial<UsgsStation>[];
-  if (was!.time_series_id && now!.time_series_id && was!.time_series_id !== now!.time_series_id)
+  const other = OTHER_WATER[listed.source_id];
+  const barred =
+    was!.time_series_id === other?.listed ||
+    !!other?.sublocations.includes(
+      sublocation({ sublocation_identifier: was!.sublocation ?? null }),
+    );
+  if (
+    was!.time_series_id &&
+    now!.time_series_id &&
+    was!.time_series_id !== now!.time_series_id &&
+    !barred
+  )
     return `series ${was!.time_series_id} is now ${now!.time_series_id}`;
   // A decided gage datum corrects the offset; the zero itself didn't move. A
   // real move shows as USGS listing another altitude, which sets the decision
@@ -856,16 +963,52 @@ function qualifiers(v: Pick<Value, "qualifier">): string[] {
 }
 
 /**
- * A value measured from another datum means the gage datum moved during the
- * series, so the stored values and the new ones may not share a zero. That's
- * for a person to resolve, so the fetch fails rather than mix the two.
+ * Moves of a gage's zero that USGS marks DATUMCHANGE and whose two sides have
+ * been read, as keys of the decisions in `overrides` whose `since` is the first
+ * instant on the new zero.
  */
-function refuseOtherDatum(v: Value, series: string): void {
-  const q = qualifiers(v).find((q) => OTHER_DATUM.has(q));
-  if (q && v.value !== null)
-    throw new Error(
-      `USGS series ${series} has values in another datum (${q}) at ${v.time}; resolve by hand`,
-    );
+export const MARKED_MOVES = [
+  // Marked from 07:15 on 24 November 2026 to 20:15 on the 25th: about -3.45 ft before, 6.55 ft from 20:15 on.
+  "usgs/03364000 2026-12-01T00:54:56Z",
+];
+
+/** How far from a marked move USGS's DATUMCHANGE is taken to be about it. */
+const AROUND_MOVE_MS = 2 * DAY_MS;
+
+/**
+ * Whether `time` is near a move in `MARKED_MOVES` that the station's epochs
+ * are split at, so each side of it goes to its own epoch. A store that hasn't
+ * applied the split still can't take the values.
+ */
+function splitAtMarkedMove(station: Station, time: string): boolean {
+  const key = MARKED_MOVES.find((k) => k.startsWith(`${station.id} `));
+  const move = Date.parse(overrides.epochs?.[key ?? ""]?.since ?? "");
+  const { epochs } = station as Partial<StoredStation>;
+  return (
+    Math.abs(Date.parse(time) - move) <= AROUND_MOVE_MS &&
+    !!epochs?.some(
+      (e) =>
+        (e.state === "open" || e.state === "closed") &&
+        e.since !== null &&
+        Date.parse(e.since) === move,
+    )
+  );
+}
+
+/**
+ * A value measured from another datum means the gage datum moved during the
+ * series, so the stored values and the new ones may not share a zero. Unless
+ * the store is split at the move, that's resolved by hand, so the fetch fails
+ * rather than mix the two.
+ */
+function refuseOtherDatum(v: Value, series: string, station?: Station): void {
+  if (v.value === null) return;
+  const q = qualifiers(v).filter((q) => OTHER_DATUM.has(q));
+  if (!q.length) return;
+  if (station && q.every((x) => x === "DATUMCHANGE") && splitAtMarkedMove(station, v.time)) return;
+  throw new Error(
+    `USGS series ${series} has values in another datum (${q[0]}) at ${v.time}; resolve by hand`,
+  );
 }
 
 /**
@@ -1062,7 +1205,7 @@ export const source: Source = {
   observations: async (s: Station, start, end) => {
     const id = checked(s);
     const range = within(s, start, end);
-    return range ? levels(id, ...range) : [];
+    return range ? levels(id, ...range, s) : [];
   },
   recent,
 };
