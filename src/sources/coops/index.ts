@@ -75,6 +75,8 @@ interface ApiDatums {
   HAT?: number | null;
   /** The spans the tidal datums were reduced over, `MM/DD/YYYY - MM/DD/YYYY`. */
   DatumAnalysisPeriod?: string[] | null;
+  /** The tidal epoch the datums are on, `YYYY-YYYY`. */
+  epoch?: string | null;
 }
 
 /**
@@ -125,8 +127,9 @@ export async function stations(previous: Station[] = []): Promise<ListedStation[
       throw new Error(`CO-OPS datums took longer than ${pacing.refreshBudgetMs / 60_000} minutes`);
     let heights: Record<string, number> | null = null;
     let period: Period | null | undefined;
+    let epoch: string | null | undefined;
     try {
-      ({ heights, period } = await datums(s.id));
+      ({ heights, period, epoch } = await datums(s.id));
       inARow = 0;
     } catch (error) {
       // No offsets this time; the station keeps the ones it had.
@@ -137,9 +140,15 @@ export async function stations(previous: Station[] = []): Promise<ListedStation[
         throw new Error(`CO-OPS datums failed for ${failed.length} stations, e.g. ${failed[0]}`);
     }
     // A refresh keeps a station's offsets when none arrive, so it keeps their period too.
-    if (heights === null || !Object.keys(heights).length)
+    if (heights === null || !Object.keys(heights).length) {
       period = before.get(`coops/${s.id}`)?.datums_period ?? null;
-    stations.push({ ...toStation(s, live.has(s.id), heights), datums_period: period });
+      epoch = before.get(`coops/${s.id}`)?.datums_tidal_epoch ?? null;
+    }
+    stations.push({
+      ...toStation(s, live.has(s.id), heights),
+      datums_period: period,
+      datums_tidal_epoch: epoch,
+    });
   }
   for (const f of failed) console.error(`  coops ${f}`);
   return stations.sort((a, b) => a.id.localeCompare(b.id));
@@ -162,12 +171,13 @@ const DATUM_NAMES: Record<string, string> = {
 
 /**
  * Heights above STND, in meters, for the datums CO-OPS publishes at a station,
- * and the span its tidal datums were reduced over: the first analysis
- * period's start to the last one's end, or null where it gives none.
+ * the span its tidal datums were reduced over: the first analysis
+ * period's start to the last one's end, or null where it gives none; and the
+ * tidal epoch they are on, or null where it names none as a span of years.
  */
 async function datums(
   id: string,
-): Promise<{ heights: Record<string, number>; period: Period | null }> {
+): Promise<{ heights: Record<string, number>; period: Period | null; epoch: string | null }> {
   // Fresh, so a new tidal epoch's datums reach the next refresh.
   const d = await metadataOf<ApiDatums>(`stations/${id}/datums.json?units=metric`, true);
   // CO-OPS answers some failures with 200 and an error body; that's a failure, not "no datums".
@@ -177,7 +187,8 @@ async function datums(
     if (DATUM_NAMES[name] && typeof value === "number") heights[DATUM_NAMES[name]] = value;
   if (typeof d.LAT === "number") heights.LAT = d.LAT;
   if (typeof d.HAT === "number") heights.HAT = d.HAT;
-  return { heights, period: periodOf(d.DatumAnalysisPeriod ?? []) };
+  const epoch = typeof d.epoch === "string" && /^\d{4}-\d{4}$/.test(d.epoch) ? d.epoch : null;
+  return { heights, period: periodOf(d.DatumAnalysisPeriod ?? []), epoch };
 }
 
 /** The span of CO-OPS's datum analysis periods, as ISO dates, or null where none parses. */
@@ -206,6 +217,8 @@ export type CoopsStation = ListedStation & {
   removed: string | null;
   /** The span CO-OPS reduced the station's tidal datums over, which `datums_epoch` gives them. */
   datums_period?: Period | null;
+  /** The tidal epoch CO-OPS says the station's datums are on, such as `1983-2001`, which names its chart datum (`MLLW(1983-2001)`). */
+  datums_tidal_epoch?: string | null;
 };
 
 /** `heights` is null when the datums request failed, so the station keeps the offsets it had. */

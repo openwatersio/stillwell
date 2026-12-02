@@ -27,6 +27,8 @@ import {
   recentDays,
   seriesPath,
   sourcesPath,
+  errataPath,
+  fitDatumsPath,
   stationListPath,
   stationsPath,
   yearsPath,
@@ -36,6 +38,10 @@ import { KINDS } from "../src/kinds.ts";
 import { POSITIONS } from "../src/positions.ts";
 import { LINKS, PREFER, UNLINKS } from "../src/same-as.ts";
 import { commitYears, writeYears } from "../src/store/years.ts";
+import { writeFitDatums, type FitDatums } from "../src/fit/datums.ts";
+import type { Fit } from "../src/fit/fit.ts";
+import { emptyInputs } from "../src/fit/series.ts";
+import { writeFits } from "../src/fit/store.ts";
 import { JUDGE, RULES, writeAnalysis } from "../src/store/analysis.ts";
 import { ERRATA_SCHEMA, FILES, dataPackage } from "../src/store/files.ts";
 import {
@@ -46,12 +52,14 @@ import {
   Refused,
   refreshSource,
   startedListOf,
+  stationsToMeasure,
 } from "../src/refresh.ts";
 import * as pegelonline from "../src/sources/pegelonline/index.ts";
 import {
   Flag,
   type Kind,
   type ListedStation,
+  type StoredStation,
   type Overrides,
   type Source,
   type SourceMetadata,
@@ -648,6 +656,126 @@ describe("publishStations", () => {
     assert.equal((await listOf(store, sourceOf([])))[0]!.interval_s, null);
   });
 
+  /** Writes `test/a`'s fit and its datums to the store, as the fits job leaves them. */
+  const fitA = async (a: StoredStation, row: Partial<FitDatums> = {}) => {
+    const fit = {
+      id: a.id,
+      fitted: NOW,
+      reason: null,
+      version: "v",
+      since: "2006-01-01T00:00:00.000Z",
+      until: "2024-01-01T00:00:00.000Z",
+      z0_m: 1.5,
+      engine: "e",
+      held_out: 2024,
+      inputs: JSON.stringify({
+        ...emptyInputs(),
+        epochs: a.epochs.map(({ id, since, until, to_current, state }) => ({
+          id,
+          since,
+          until,
+          to_current,
+          state,
+        })),
+      }),
+    } as Fit;
+    await writeFits(store, "test", [fit], []);
+    await writeFitDatums(store, "test", [
+      {
+        id: a.id,
+        version: "v",
+        fitted: NOW,
+        reduced: NOW,
+        reason: null,
+        datum: a.datum,
+        epoch: a.epochs.at(-1)!.id,
+        since: "2006-01-01T00:00:00.000Z",
+        until: "2025-01-01T00:00:00.000Z",
+        months: 228,
+        observed_hours: 166_000,
+        inferred_hours: 0,
+        observed: { MSL: 1.5, MHW: 2.5 },
+        predicted_since: "2007-01-01T00:00:00.000Z",
+        predicted_until: "2026-01-01T00:00:00.000Z",
+        predicted: { MSL: 1.49, LAT: 0.2 },
+        ignored: [],
+        package: "@slackwater/datums@0.1.0",
+        digest: "d",
+        ...row,
+      },
+    ]);
+  };
+  const publishedDatums = async () => {
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    return (
+      await db.runAndReadAll(
+        `SELECT id, datums['MSL'] AS msl, datums['LAT'] AS lat, datums_source['LAT'] AS source, strftime(datums_epoch['LAT'].start, '%Y') AS since, chart_datum, frame FROM '${stationsPath(store)}' ORDER BY id`,
+      )
+    ).getRowObjectsJson();
+  };
+  const coastal = () =>
+    ["a", "b"].map((code) => listed(code, { kind: "coastal", country_code: "GB" }));
+  const NO_SET = { msl: null, lat: null, source: null, since: null, chart_datum: null };
+
+  it("publishes a station's set of tidal datums from its own fit in the store", async () => {
+    const { stations } = await refreshSource(store, sourceOf(coastal()), { now: NOW });
+    await fitA(stations.find((s) => s.id === "test/a")!);
+    const result = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("datums" in result);
+    assert.equal(result.datums.fromFit, 1);
+    assert.deepEqual(await publishedDatums(), [
+      // LAT stands on the observed mean level and is dated by the observed years, not the 19 it was predicted over.
+      {
+        id: "test/a",
+        msl: -1.5,
+        lat: -0.21,
+        source: "fit",
+        since: "2006",
+        chart_datum: "LAT",
+        frame: "gauge",
+      },
+      // No fit, so no set and no chart datum.
+      { id: "test/b", ...NO_SET, frame: "unknown" },
+    ]);
+  });
+
+  it("publishes no set from a fit's datums that belong to another fit, or to a river gauge", async () => {
+    const { stations } = await refreshSource(store, sourceOf(coastal()), { now: NOW });
+    await fitA(
+      stations.find((s) => s.id === "test/a")!,
+      { version: "an earlier fit" },
+    );
+    let result = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("datums" in result);
+    assert.deepEqual(result.datums.unused, {
+      "reduced from another fit than the station has now": 1,
+    });
+    assert.deepEqual((await publishedDatums())[0], { id: "test/a", ...NO_SET, frame: "unknown" });
+
+    await refreshSource(store, sourceOf([listed("a", { kind: "river", country_code: "GB" })]), {
+      now: NOW,
+    });
+    await fitA(stations.find((s) => s.id === "test/a")!);
+    result = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("datums" in result);
+    assert.deepEqual(result.datums.unused, { "neither tidal nor on the coast": 1 });
+    assert.deepEqual((await publishedDatums())[0], { id: "test/a", ...NO_SET, frame: "unknown" });
+  });
+
+  it("refuses to publish without a fit file it can't read, and still gives the monthly jobs their stations", async () => {
+    await refreshSource(store, sourceOf(coastal()), { now: NOW });
+    await mkdir(dirname(fitDatumsPath(store, "test")), { recursive: true });
+    await writeFile(fitDatumsPath(store, "test"), "not a parquet file");
+    // Publishing without the file would take every set of its source away.
+    await assert.rejects(publishStations(store, [sourceOf([])], ["test"], []));
+    // `links` and `matches` only choose pairs by it, and go on without it.
+    const measured = await stationsToMeasure(store, [sourceOf([])]);
+    assert.deepEqual(
+      measured.map((s) => s.id),
+      ["test/a", "test/b"],
+    );
+  });
+
   it("publishes every list with its bounds, epochs and links", async () => {
     const { stations } = await refreshSource(
       store,
@@ -674,7 +802,7 @@ describe("publishStations", () => {
         disagree: [],
         shifted: [],
       },
-      datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
+      datums: { joined: 0, fromFit: 0, computed: 0, far: [], unused: {} },
       unknownErrata: [],
       waiting: new Map(),
     });
@@ -844,7 +972,7 @@ describe("publishStations", () => {
     assert.deepEqual(await publishStations(store, [sourceOf([]), other], ["test"], []), {
       count: 0,
       links: { pairs: {}, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] },
-      datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
+      datums: { joined: 0, fromFit: 0, computed: 0, far: [], unused: {} },
       unknownErrata: [],
       waiting: new Map(),
     });

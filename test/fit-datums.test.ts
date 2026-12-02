@@ -12,6 +12,7 @@ import {
   DATUM_SPACING_MS,
   reduceDatums,
   Stale,
+  stationFit,
   writeFitDatums,
   type FitDatums,
 } from "../src/fit/datums.ts";
@@ -107,6 +108,143 @@ async function writeTide(
   }
   return rows;
 }
+
+describe("stationFit", () => {
+  const tidal = (id: string, fields: object = {}) =>
+    ({ ...station(id), tidal: true, kind: "coastal", ...fields }) as StoredStation;
+  const row = (id: string, fields: Partial<FitDatums> = {}): FitDatums => ({
+    id: `test/${id}`,
+    version: "v1",
+    fitted: NOW.toISOString(),
+    reduced: NOW.toISOString(),
+    reason: null,
+    datum: "STND",
+    epoch: 1,
+    since: "2023-01-01T00:00:00.000Z",
+    until: "2025-01-01T00:00:00.000Z",
+    months: 24,
+    observed_hours: 17_000,
+    inferred_hours: 0,
+    observed: { MSL: 2, MHHW: 3, MLLW: 1 },
+    predicted_since: "2007-01-01T00:00:00.000Z",
+    predicted_until: "2026-01-01T00:00:00.000Z",
+    predicted: { MSL: 2.01, MLLW: 1.02, LAT: 0.7, HAT: 3.4 },
+    ignored: [],
+    package: "@slackwater/datums@0.1.0",
+    digest: "d",
+    ...fields,
+  });
+
+  it("gives the observed datums with the ones only a prediction defines, as one set", () => {
+    const fit = stationFit(tidal("a"), fitOf("a"), row("a"));
+    assert.equal(fit.constants, true);
+    assert.equal(fit.unused, null);
+    assert.deepEqual(fit.set!.heights, { MSL: 2, MHHW: 3, MLLW: 1, LAT: 0.69, HAT: 3.39 });
+  });
+
+  it("never fills a datum the levels define from the prediction", () => {
+    // No lower low waters were designated, so the reduction has no MLLW; the synthesis has one.
+    const { set } = stationFit(tidal("a"), fitOf("a"), row("a", { observed: { MSL: 2, MHW: 3 } }));
+    assert.deepEqual(set!.heights, { MSL: 2, MHW: 3, LAT: 0.69, HAT: 3.39 });
+  });
+
+  it("sets the predicted datums on the observed mean level, and dates the whole set by the observed window", () => {
+    // The prediction's mean level is 2.01 and its LAT 0.7: 1.31 below, so 0.69 on the observed 2.
+    const { set } = stationFit(tidal("a"), fitOf("a"), row("a"));
+    assert.equal(set!.heights.LAT, 0.69);
+    assert.deepEqual(set!.periods.MSL, { start: "2023-01-01", end: "2024-12-31" });
+    // Not the 19 years it was predicted over, nor the fit's window.
+    assert.deepEqual(set!.periods.LAT, { start: "2023-01-01", end: "2024-12-31" });
+  });
+
+  it("gives no set whose datums are out of order, as where a river's flow makes the lows", () => {
+    const flow = row("a", { observed: { MSL: 2, MHHW: 3, MLLW: 0.5 } });
+    assert.deepEqual(stationFit(tidal("a"), fitOf("a"), flow), {
+      constants: true,
+      set: null,
+      unused: "its datums are out of order",
+    });
+  });
+
+  it("gives no set where the reduction has no observed datums", () => {
+    const fit = stationFit(
+      tidal("a"),
+      fitOf("a"),
+      row("a", { reason: "no whole year of complete months", observed: null }),
+    );
+    assert.deepEqual(fit, { constants: true, set: null, unused: "no observed datums" });
+    assert.equal(
+      stationFit(tidal("a"), fitOf("a"), undefined).unused,
+      "no datums reduced from its fit",
+    );
+    // A fit with no constants has no datums to wait for.
+    assert.equal(stationFit(tidal("a"), fitOf("a", { version: null }), undefined).unused, null);
+  });
+
+  it("gives a river or a lake no set, though its series has highs, lows and a mean", () => {
+    for (const kind of ["river", "lake", "estuary", null]) {
+      const fit = stationFit(tidal("a", { tidal: false, kind }), fitOf("a"), row("a"));
+      assert.equal(fit.set, null);
+      assert.equal(fit.unused, "neither tidal nor on the coast");
+    }
+    // A tidal river has one, and so has a coast whose tide is too small to count.
+    assert.ok(stationFit(tidal("a", { kind: "river" }), fitOf("a"), row("a")).set);
+    assert.ok(stationFit(tidal("a", { tidal: false }), fitOf("a"), row("a")).set);
+    assert.equal(
+      stationFit(tidal("a", { tidal: null, kind: null }), fitOf("a"), row("a")).set,
+      null,
+    );
+  });
+
+  it("gives no set where the fit's mean level and the observed one stand over half a meter apart", () => {
+    // A gauge's zero moved between the two windows with no datum epoch.
+    const stepped = row("a", { predicted: { MSL: 5.6, LAT: 4.3 } });
+    assert.equal(
+      stationFit(tidal("a"), fitOf("a"), stepped).unused,
+      "its mean level moved between the years its fit read and its observed datums",
+    );
+    // Half a meter exactly is kept, and a tenth of a millimeter more is not.
+    const at = row("a", { predicted: { MSL: 2.5, LAT: 1.2 } });
+    assert.ok(stationFit(tidal("a"), fitOf("a"), at).set);
+    const over = row("a", { predicted: { MSL: 2.5001, LAT: 1.2 } });
+    assert.equal(stationFit(tidal("a"), fitOf("a"), over).set, null);
+    // Without a prediction, the fit's own mean level is the one compared.
+    const bare = row("a", { predicted: null });
+    assert.ok(stationFit(tidal("a"), fitOf("a"), bare).set);
+    assert.equal(stationFit(tidal("a"), fitOf("a", { z0_m: 5.6 }), bare).set, null);
+  });
+
+  it("gives no set from a row of another fit than the station has now", () => {
+    const unused = "reduced from another fit than the station has now";
+    assert.equal(stationFit(tidal("a"), fitOf("a", { version: "v2" }), row("a")).unused, unused);
+    const later = fitOf("a", { fitted: "2026-12-01T00:00:00.000Z" });
+    assert.equal(stationFit(tidal("a"), later, row("a")).unused, unused);
+    // A fit that lost its constants leaves its old row behind.
+    const none = stationFit(tidal("a"), fitOf("a", { version: null }), row("a"));
+    assert.deepEqual(none, { constants: false, set: null, unused });
+    assert.equal(stationFit(tidal("a"), undefined, row("a")).set, null);
+  });
+
+  it("gives no set, and no constants, once the station's epochs have changed", () => {
+    const unused = "reduced before the station's epochs changed";
+    const split = [
+      { ...EPOCHS[0]!, until: "2026-06-01T00:00:00.000Z", to_current: 0.1, state: "closed" },
+      { ...EPOCHS[0]!, id: 2, since: "2026-06-01T00:00:00.000Z" },
+    ];
+    const moved = { ...tidal("a"), epochs: split } as unknown as StoredStation;
+    assert.deepEqual(stationFit(moved, fitOf("a"), row("a")), {
+      constants: false,
+      set: null,
+      unused,
+    });
+    // A row of the current epoch's ID is still no use where the fit read other epochs.
+    assert.equal(stationFit(moved, fitOf("a"), row("a", { epoch: 2 })).unused, unused);
+    // Nor is one in another datum, or from an epoch that is no longer the open one.
+    assert.equal(stationFit(tidal("a"), fitOf("a"), row("a", { datum: "NAVD88" })).unused, unused);
+    assert.equal(stationFit(tidal("a"), fitOf("a"), row("a", { epoch: 2 })).unused, unused);
+    assert.ok(stationFit(moved, fitOf("a", { inputs: inputs(split) }), row("a", { epoch: 2 })).set);
+  });
+});
 
 describe("reduceDatums", () => {
   const store = mkdtempSync(join(tmpdir(), "stillwell-datums-"));

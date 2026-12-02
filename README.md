@@ -5,7 +5,7 @@ Observed and predicted water levels from tide, river and lake gauges around the 
 Data from each agency is fetched, quality checked, and written with:
 
 - **One schema.** Times are UTC and levels are meters. Quality flags run from 0, good, to 4, bad.
-- **Datums.** Each station's levels stay in the datum the source measures them from, with offsets to the other datums the source publishes, and to MSL, LAT and chart datum from [slackwater-database](https://github.com/openwatersio/slackwater-database) where it has the gauge.
+- **Datums.** Each station's levels stay in the datum the source measures them from, with offsets to the height systems the source publishes, to one set of tidal datums from the station's own harmonic fit, its source or a linked series of the gauge, and to the datum charts use there.
 - **Licenses.** Every station carries its license, attribution and whether its terms allow commercial use.
 - **Errata.** Errors, such as UHSLC's Hong Kong heights stamped an hour early, are listed in [`errata.json`](https://stillwell.openwaters.io/errata.json).
 - **Cross references.** When two sources cover the same gauge, such as BSH's predictions and PEGELONLINE's observations at Cuxhaven, their stations link to each other.

@@ -1,3 +1,5 @@
+import { chartDatum } from "./chart-datum/index.ts";
+import type { StationFit } from "./fit/datums.ts";
 import { urlSafe } from "./store/paths.ts";
 import { ID_KM } from "./same-as.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
@@ -6,22 +8,41 @@ import { distanceKm as km } from "./stats.ts";
 import { sources } from "./sources/index.ts";
 
 /**
- * Offsets to MSL, LAT and chart datum for each station, and its link to
- * slackwater-database, worked out as `stations.parquet` is built. Each offset says
- * where it came from (`datums_source`):
+ * Each station's `datums` as `stations.parquet` publishes them, worked out as
+ * the file is built. They hold three things, and `datums_source` says where
+ * each offset came from:
  *
- * - **slackwater-database**: the station's own record in slackwater-database, joined by
- *   provider ID within `ID_KM`, when the record's datums are in the same zero
- *   as the station's levels (`zeroOf`). Its MSL, LAT and chart datum replace
- *   the source's.
- * - **source**: what the source itself gives.
- * - **computed**: carried from another series of the same gauge (`same_as`)
- *   through a reference both give an offset to (`REFERENCES`), such as BSH's
- *   SKN to a PEGELONLINE gauge through NHN, or else through the offset
- *   measured between the two series' levels (`src/links.ts`).
+ * - **One set of tidal datums** (`TIDAL_DATUMS`), taken whole from one place,
+ *   so no agency's value sits beside a fit's, nor one station's beside
+ *   another's:
+ *   1. the station's own harmonic fit (`fit`), where `stationFit` in
+ *      `src/fit/datums.ts` gives it a set;
+ *   2. otherwise the tidal datums its source gives (`source`), as CO-OPS gives
+ *      its own for a station too short to fit;
+ *   3. otherwise the set of a linked series of the gauge within `TIDAL_KM`
+ *      (`computed`), moved through a reference both give an offset to
+ *      (`REFERENCES`) or the offset measured between their levels
+ *      (`src/links.ts`).
+ * - **Height systems and fixed surfaces**, every other name the source gives,
+ *   such as NAVD88, NHN or SKN (`source`), beside whichever set the station
+ *   has. A chart datum fixed for a stretch of coast (`FIXED_CHARTS`) is
+ *   carried from a linked series (`computed`).
+ * - **The chart datum**, a named reference beside the set (`chart_datum`): the
+ *   surface the source's agency fixes (`chart_datum` in its metadata), the
+ *   station's own or one carried from a linked series within `TIDAL_KM`, and
+ *   otherwise the datum charts use in the station's country or sea
+ *   (`src/chart-datum`), where the station has an offset to it. An agency's
+ *   chart datum that shares its name with a tidal datum carries the agency's
+ *   epoch in its name, as `MLLW(1983-2001)` does, so it stands beside the
+ *   set's `MLLW` and the difference between the two is the translation from
+ *   one to the other.
  *
  * Offsets describe the current epoch, as `datums` always has; older epochs
  * reach them through `to_current` (`offsetRows`).
+ *
+ * It also gives each station its `tide_station`, the slackwater-database
+ * record of the same series, joined by provider ID within `ID_KM`. No datum
+ * comes from that record.
  */
 
 /** The part of a slackwater-database station this needs. */
@@ -30,13 +51,8 @@ export interface TideStation {
   source: { id: string };
   latitude: number;
   longitude: number;
-  datums: Record<string, number>;
-  /** Whether the record's terms allow commercial use. */
-  license: { commercial_use: boolean };
   /** The credit slackwater-database asks for wherever the record's values are shown. */
   attribution: string;
-  datum_frame?: "gauge" | "constituent";
-  chart_datum?: string;
   epoch?: Period;
   datum_epoch?: Period;
   /**
@@ -53,9 +69,14 @@ export interface Period {
   end: string;
 }
 
-export type DatumSource = "source" | "slackwater-database" | "computed";
+export type DatumSource = "source" | "fit" | "computed";
 
-/** Where a station's chart-datum offset came from: slackwater-database's record of this series, the source, or none. */
+/**
+ * `gauge` where the station has constants of its own and its chart datum is
+ * the zero of its levels or a datum of its fit; `source` where the chart datum
+ * is the source's or a linked series', or the station has no constants;
+ * `unknown` with no chart datum.
+ */
 export type Frame = "gauge" | "source" | "unknown";
 
 /** The store source whose station IDs each slackwater-database source's records carry. */
@@ -77,9 +98,6 @@ export function seriesOf(record: { id: string; source: { id: string } }): string
   return source && `${source}/${urlSafe(record.source.id)}`;
 }
 
-/** The datums slackwater-database gives a station, besides its chart datum. */
-const FROM_TIDE = ["MSL", "LAT"];
-
 /**
  * References an offset can be carried through between two series of a gauge:
  * national height systems, and Admiralty Chart Datum, which is fixed per UK
@@ -100,13 +118,40 @@ const GESLA_ZEROS: [RegExp, string][] = [
   [/^Admiralty Chart Datum\b/, "ACD"],
 ];
 
-/** Datums a tidal epoch moves, which a source's `datums_period` dates. */
-const TIDAL_DATUMS = ["MHHW", "MHW", "DTL", "MTL", "MSL", "MLW", "MLLW", "LAT", "HAT"];
+/**
+ * Tidal datums: the names a reduction of levels or a prediction gives, which
+ * move with the years they are reduced over and make up a station's set.
+ * Every other name is a height system or a fixed surface.
+ */
+export const TIDAL_DATUMS = [
+  "HAT",
+  "HHWLT",
+  "MHWS",
+  "MHHW",
+  "MHW",
+  "DTL",
+  "MTL",
+  "MSL",
+  "MLW",
+  "MLLW",
+  "MLWS",
+  "NLLW",
+  "ALLW",
+  "TLT",
+  "LLWLT",
+  "LAT",
+];
+const isTidal = (key: string) => TIDAL_DATUMS.includes(key);
 
 /** The span a station's source says it reduced the station's tidal datums over, kept in its list as `datums_period`. */
 const periodOf = (s: StoredStation) => (s as { datums_period?: Period | null }).datums_period;
 
-/** Keys carried between a gauge's series, besides each series' chart datum. */
+/**
+ * Names that show a series has something to carry to another of its gauge,
+ * besides its chart datum: a set of tidal datums, which holds MSL or LAT, or
+ * SKN. `src/links.ts` measures a pair where one series has one of its own and
+ * the other lacks it.
+ */
 export const CARRIED = ["MSL", "LAT", "SKN"];
 
 /** Chart datums fixed for a whole stretch of coast or river, which carry between series of a gauge however far apart. */
@@ -114,9 +159,6 @@ const FIXED_CHARTS = ["SKN", "CD"];
 
 /** Tidal datums such as MSL and LAT carry only between series of a gauge this close, in km. */
 export const TIDAL_KM = 1;
-
-/** Where slackwater-database's value and the source's differ by more than this, publish reports it. */
-const DISAGREE_M = 0.05;
 
 /**
  * The most an epoch a reduction period overlaps may convert by, so datums
@@ -127,179 +169,211 @@ const DISAGREE_M = 0.05;
 const MIXED_M = 0.05;
 
 export interface DatumReport {
-  /** Stations joined to a slackwater-database record, and those whose datums it gave. */
+  /** Stations joined to a slackwater-database record. */
   joined: number;
-  fromTide: number;
+  /** Stations whose set of tidal datums is their own fit's. */
+  fromFit: number;
+  /** Stations with an offset carried from a linked series. */
   computed: number;
   /** ID joins dropped as too far apart: station, record, km. */
   far: string[];
-  /** Where slackwater-database and the source differ by more than `DISAGREE_M`. */
-  disagree: string[];
+  /** Stations whose fit has constants and gives them no set, by the reason (`stationFit`). */
+  unused: Record<string, number>;
 }
 
 /**
- * Each station with its `tide_station`, its `datums` gaining MSL, LAT and
- * chart datum where they can be had, `datums_source`, `datums_epoch`,
- * `chart_datum` and `frame`. Stations must already be linked (`linkGauges`).
- * `shifts` are measured offsets between linked series (`linkShifts`).
+ * Each station with its `tide_station`, its `datums`, `datums_source`,
+ * `datums_epoch`, `datums_attribution`, `chart_datum` and `frame`. Stations
+ * must already be linked (`linkGauges`). `shifts` are measured offsets between
+ * linked series (`linkShifts`), and `fits` what each fitted station's fit
+ * gives it (`stationFit`), by station ID.
  */
 export function withDatums(
   stations: StoredStation[],
   tide: TideStation[],
   shifts: Map<string, number> = new Map(),
+  fits: ReadonlyMap<string, StationFit> = new Map(),
 ): { stations: StoredStation[]; report: DatumReport } {
-  const report: DatumReport = { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] };
+  const report: DatumReport = { joined: 0, fromFit: 0, computed: 0, far: [], unused: {} };
   const byId = new Map(stations.map((s) => [s.id, s]));
-  const records = new Map<string, { record: TideStation; zero: number | undefined }>();
+  const records = new Map<string, TideStation>();
   for (const t of tide) {
     if (dropped(t.id)) continue;
-    const prefix = t.id.split("/")[0]!;
-    const join = (station: StoredStation | undefined, zero: number | undefined) => {
-      if (!station) return;
-      const distance = km(station, { lat: t.latitude, lon: t.longitude });
-      // A position that isn't a number can't vouch for an ID.
-      if (!(distance <= ID_KM)) report.far.push(`${station.id} ${t.id} ${distance.toFixed(1)} km`);
-      else {
-        const joined = {
-          record: t,
-          zero:
-            t.datum_frame !== "constituent" &&
-            allowed(t, station) &&
-            // A record that doesn't say when it was reduced could span any epoch.
-            usable(station, t.datum_epoch ?? t.epoch ?? ALL_TIME)
-              ? zero
-              : undefined,
-        };
-        // A record whose datums can be used wins, then an accepted one over a copy,
-        // then the later reduction, then the lower ID, so the database's order doesn't matter.
-        const rank = (j: typeof joined) => [
-          j.zero !== undefined ? 1 : 0,
-          j.record.redundant === undefined ? 1 : 0,
-          Date.parse((j.record.datum_epoch ?? j.record.epoch)?.end ?? "") || 0,
-        ];
-        const had = records.get(station.id);
-        const order = had && compare(rank(joined), rank(had));
-        if (!had || order! > 0 || (order === 0 && t.id < had.record.id))
-          records.set(station.id, joined);
-      }
-    };
-    const own = byId.get(seriesOf(t) ?? "");
-    if (own) join(own, zeroOf(own, t));
+    const station = byId.get(seriesOf(t) ?? "");
+    if (!station) continue;
+    const distance = km(station, { lat: t.latitude, lon: t.longitude });
+    // A position that isn't a number can't vouch for an ID.
+    if (!(distance <= ID_KM)) {
+      report.far.push(`${station.id} ${t.id} ${distance.toFixed(1)} km`);
+      continue;
+    }
+    // An accepted record wins over a copy, then the later reduction, then the lower ID, so the
+    // database's order doesn't matter.
+    const rank = (r: TideStation) => [
+      r.redundant === undefined ? 1 : 0,
+      Date.parse((r.datum_epoch ?? r.epoch)?.end ?? "") || 0,
+    ];
+    const had = records.get(station.id);
+    const order = had && compare(rank(t), rank(had));
+    if (!had || order! > 0 || (order === 0 && t.id < had.id)) records.set(station.id, t);
   }
   report.joined = records.size;
-  const constituent = new Set(tide.filter((t) => t.datum_frame === "constituent").map((t) => t.id));
 
   const out = new Map<string, StoredStation>();
+  /** Where each station's set of tidal datums came from. A station with none isn't in it. */
+  const sets = new Map<string, DatumSource>();
+  /** Stations whose chart datum is a surface an agency fixes: their own source's, or one carried from a linked series. */
+  const fixed = new Set<string>();
   for (const s of stations) {
-    const { record, zero } = records.get(s.id) ?? {};
-    const datums_source: Record<string, DatumSource> = Object.fromEntries(
-      Object.keys(s.datums).map((k) => [k, "source"]),
-    );
+    const record = records.get(s.id);
     const station: StoredStation = {
       ...s,
-      datums: { ...s.datums },
-      datums_source,
-      // The span a source says it reduced its tidal datums over, as CO-OPS does.
-      datums_epoch: Object.fromEntries(
-        Object.keys(s.datums)
-          .filter((k) => TIDAL_DATUMS.includes(k) && periodOf(s))
-          .map((k) => [k, periodOf(s)!]),
-      ),
+      datums: {},
+      datums_source: {},
+      datums_epoch: {},
       tide_station:
         s.tide_station ?? (record?.redundant === undefined ? record?.id : record.redundant) ?? null,
       datums_attribution: [],
       chart_datum: null,
       frame: "unknown",
     };
-    if (record && zero !== undefined) {
-      const chart = record.chart_datum;
-      let gave = false;
-      for (const key of [...FROM_TIDE, ...(chart ? [chart] : [])]) {
-        const height = record.datums[key];
-        if (height === undefined || key === s.datum) continue;
-        const offset = round(zero - height);
-        const had = s.datums[key];
-        if (had !== undefined && Math.abs(had - offset) > DISAGREE_M)
-          report.disagree.push(`${s.id} ${key}: source ${had}, ${record.id} ${offset}`);
-        station.datums[key] = offset;
-        datums_source[key] = "slackwater-database";
-        gave = true;
-        // The span the source reduced its own values over wins: NOAA's records give the national tidal epoch for CO-OPS's.
-        const period = periodOf(s) ?? record.datum_epoch ?? record.epoch;
-        if (period) station.datums_epoch![key] = period;
-        else delete station.datums_epoch![key];
-        if (!station.datums_attribution!.includes(record.attribution))
-          station.datums_attribution!.push(record.attribution);
-      }
-      if (chart && (chart === s.datum || station.datums[chart] !== undefined))
-        station.chart_datum = chart;
-      if (gave) report.fromTide++;
+    const put = (key: string, offset: number, from: DatumSource, period?: Period | null) => {
+      station.datums[key] = offset;
+      station.datums_source![key] = from;
+      if (period) station.datums_epoch![key] = period;
+    };
+    for (const [key, offset] of Object.entries(s.datums))
+      if (!isTidal(key)) put(key, offset, "source");
+    const fit = fits.get(s.id);
+    if (fit?.unused) report.unused[fit.unused] = (report.unused[fit.unused] ?? 0) + 1;
+    const declared = sources[s.source]?.metadata.chart_datum;
+    const own = Object.entries(s.datums).filter(([key]) => isTidal(key));
+    if (fit?.set) {
+      // Heights above the station's zero. The source says its zero is the datum of its own name,
+      // so the set gives no other offset under that name.
+      for (const [key, height] of Object.entries(fit.set.heights))
+        if (key !== s.datum) put(key, round(-height), "fit", fit.set.periods[key]);
+      sets.set(s.id, "fit");
+      report.fromFit++;
+    } else if (own.length) {
+      for (const [key, offset] of own) put(key, offset, "source", periodOf(s));
+      // A source that gives only its agency's chart datum gives a reference, not a set, so a
+      // linked series' set can still reach the station and take that name's place.
+      if (!(own.length === 1 && own[0]![0] === declared)) sets.set(s.id, "source");
     }
-    // Otherwise the source's own chart datum, before any is carried in.
-    const fallback = sources[s.source]?.metadata.chart_datum;
-    if (!station.chart_datum && fallback && fallback in offsetsOf(station))
-      station.chart_datum = fallback;
+    // The surface the source's agency fixes for its charts, where the source gives the station's
+    // height above it: beside the set, whichever the station has.
+    const offset = declared === undefined || declared === s.datum ? 0 : s.datums[declared];
+    if (declared !== undefined && offset !== undefined) {
+      const name = isTidal(declared) ? `${declared}(${epochName(s)})` : declared;
+      if (name !== s.datum) put(name, offset, "source", isTidal(declared) ? periodOf(s) : null);
+      station.chart_datum = name;
+      fixed.add(s.id);
+    }
     out.set(s.id, station);
   }
 
-  // Carry offsets across each gauge's series until nothing more can be carried.
+  // Carry across each gauge's series until nothing more can be carried. A round reads the sets
+  // as the round before left them, so a set reaches a third series the same way in any order.
   const ordered = [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const rank = (from: DatumSource | undefined) =>
+    from === undefined ? 3 : ["fit", "source", "computed"].indexOf(from);
   for (let changed = true; changed;) {
     changed = false;
+    const had = new Map(sets);
     for (const s of ordered) {
-      for (const otherId of s.same_as) {
-        const other = out.get(otherId);
+      // A series with a set of its own first, a fit's before a source's, and one with none last; then the preferred one.
+      const linked = s.same_as
+        .flatMap((id) => out.get(id) ?? [])
+        .sort(
+          (a, b) =>
+            rank(had.get(a.id)) - rank(had.get(b.id)) ||
+            Number(b.id === s.preferred) - Number(a.id === s.preferred) ||
+            a.id.localeCompare(b.id),
+        );
+      for (const other of linked) {
         // Nothing from a series whose terms bar commercial use reaches one that allows it.
-        if (!other || (s.commercial_use && !other.commercial_use)) continue;
+        if (s.commercial_use && !other.commercial_use) continue;
         const via = sharedReference(s, other);
         const shift = via
           ? offsetsOf(s)[via]! - offsetsOf(other)[via]!
           : shifts.get(`${s.id} ${other.id}`);
         if (shift === undefined) continue;
-        const keys = [...CARRIED, ...(other.chart_datum ? [other.chart_datum] : [])];
-        const near = km(s, other) <= TIDAL_KM;
-        for (const key of keys) {
-          // A tidal datum is the gauge's own; only a fixed chart datum holds along an estuary.
-          if (!near && !FIXED_CHARTS.includes(key)) continue;
-          const there = offsetsOf(other)[key];
-          const period = other.datums_epoch?.[key];
-          if (there === undefined || key in offsetsOf(s) || !usable(s, period)) continue;
-          s.datums[key] = round(shift + there);
+        const carry = (key: string) => {
+          s.datums[key] = round(shift + offsetsOf(other)[key]!);
           s.datums_source![key] = "computed";
+          const period = other.datums_epoch?.[key];
           if (period) s.datums_epoch![key] = period;
-          // The linked station's offsets are used, so its credit goes with them.
+          else delete s.datums_epoch![key];
+          // The linked station's offsets are used, so its credit goes with them: not the station's
+          // own, which comes back where its offsets went to the linked one first.
           for (const credit of [other.attribution, ...other.datums_attribution!])
-            if (credit && !s.datums_attribution!.includes(credit))
+            if (credit && credit !== s.attribution && !s.datums_attribution!.includes(credit))
               s.datums_attribution!.push(credit);
-          if (key === other.chart_datum && !s.chart_datum) s.chart_datum = key;
           changed = true;
+        };
+        const usableFrom = (key: string) => usable(s, other.datums_epoch?.[key]);
+        const near = km(s, other) <= TIDAL_KM;
+        const chart = fixed.has(other.id) ? other.chart_datum : null;
+        // A tidal datum is the gauge's own; only a fixed chart datum holds along an estuary.
+        for (const key of new Set([...FIXED_CHARTS, ...(chart && near ? [chart] : [])])) {
+          if (offsetsOf(other)[key] === undefined || key in offsetsOf(s) || !usableFrom(key))
+            continue;
+          carry(key);
+          if (key === chart && !s.chart_datum) {
+            s.chart_datum = key;
+            fixed.add(s.id);
+          }
         }
+        if (!near || sets.has(s.id) || !had.has(other.id)) continue;
+        const set = Object.keys(other.datums).filter(isTidal);
+        if (!set.every(usableFrom)) continue;
+        // A lone chart datum the source gave under a tidal name gives way to the set, whole.
+        for (const key of Object.keys(s.datums).filter(isTidal)) {
+          delete s.datums[key];
+          delete s.datums_source![key];
+          delete s.datums_epoch![key];
+        }
+        // The source says its zero is the datum of its own name, as with a fit's set.
+        for (const key of set) if (key !== s.datum) carry(key);
+        sets.set(s.id, "computed");
+        changed = true;
       }
     }
   }
 
   for (const s of ordered) {
     if (!s.tide_station) s.tide_station = tideStationOf(s, out);
+    // Where no agency's surface reached the station, the datum charts use in its country or
+    // sea, if the station has an offset to it.
+    const offsets = offsetsOf(s);
+    s.chart_datum ??= chartDatum(
+      s.country_code ?? linkedCountry(s, byId),
+      new Set(Object.keys(offsets)),
+      s.lat,
+      s.lon,
+    );
+    // A reference the source names only in a note, as a GESLA record says its zero is RH 2000,
+    // is an offset of the source's, so `datums[chart_datum]` always has a value.
+    const chart = s.chart_datum;
+    if (chart && chart !== s.datum && s.datums[chart] === undefined) {
+      s.datums[chart] = offsets[chart]!;
+      s.datums_source![chart] = "source";
+    }
     if (Object.values(s.datums_source!).includes("computed")) report.computed++;
-    const joined = records.get(s.id);
-    // Predictions from datums in the constituent frame (MSL = 0) can't be compared with levels in absolute terms.
-    s.frame = constituent.has(s.tide_station ?? "")
-      ? "unknown"
-      : frameOf(s, joined?.zero !== undefined && joined.record.id === s.tide_station);
+    s.frame = frameOf(s, fits.get(s.id)?.constants ?? false);
   }
   return { stations: stations.map((s) => out.get(s.id)!), report };
 }
 
 /**
- * The height of the station's zero in a slackwater-database record's datums, or
- * undefined when the record is in another zero: a record that names the
- * station's datum (NOAA's STND, Kartverket's CD), or a TICON record in its
- * GESLA file's gauge zero, which is the GESLA station's.
+ * What an agency's chart datum is called beside a tidal datum of the same
+ * name: the tidal epoch the station's list says its datums are on
+ * (`datums_tidal_epoch`), or the source's ID where the list gives none. An
+ * epoch the source doesn't state is never assumed.
  */
-function zeroOf(station: StoredStation, record: TideStation): number | undefined {
-  if (record.datums[station.datum] !== undefined) return record.datums[station.datum];
-  if (record.id.startsWith("ticon/") && record.datum_frame === "gauge") return 0;
-  return undefined;
+function epochName(s: StoredStation): string {
+  return (s as { datums_tidal_epoch?: string | null }).datums_tidal_epoch ?? s.source;
 }
 
 /**
@@ -319,9 +393,14 @@ function usable(station: StoredStation, period: Period | undefined): boolean {
   );
 }
 
-/** Whether a record's terms cover the station's: a record that bars commercial use serves only a station that does too. */
-const allowed = (record: TideStation, station: StoredStation) =>
-  record.license.commercial_use || !station.commercial_use;
+/**
+ * The country of a station whose source gives none, as CMEMS gives none: the
+ * one its linked series are in, where they agree.
+ */
+function linkedCountry(s: StoredStation, all: Map<string, StoredStation>): string | null {
+  const countries = new Set(s.same_as.flatMap((id) => all.get(id)?.country_code ?? []));
+  return countries.size === 1 ? [...countries][0]! : null;
+}
 
 /** A station's offsets with its own datum and any name it has for a reference. */
 function offsetsOf(s: StoredStation): Record<string, number> {
@@ -351,14 +430,15 @@ function tideStationOf(s: StoredStation, all: Map<string, StoredStation>): strin
   return null;
 }
 
-/** `own` is whether the station's slackwater-database record is the one its `tide_station` predicts from. */
-function frameOf(s: StoredStation, own: boolean): Frame {
+/** A station's `Frame`, given whether it has constants of its own. */
+function frameOf(s: StoredStation, constants: boolean): Frame {
   const chart = s.chart_datum;
   if (!chart) return "unknown";
-  if (!own) return "source";
-  return chart === s.datum || s.datums_source?.[chart] === "slackwater-database"
-    ? "gauge"
-    : "source";
+  if (!constants) return "source";
+  // The zero of the levels, under the station's own name for it or one its source notes.
+  const zero =
+    chart === s.datum || (s.datums_source?.[chart] === "source" && s.datums[chart] === 0);
+  return zero || s.datums_source?.[chart] === "fit" ? "gauge" : "source";
 }
 
 /** One row of `offsets.parquet`. */
@@ -377,16 +457,26 @@ export interface OffsetRow {
  * so it gets a row only where it is the station's chart datum, as Kartverket's
  * `CD` is, and only in an epoch that converts. A reader takes a level in its
  * own epoch's reference through `to_current`. `datums` never holds a station's
- * own label, so every other row is a real conversion.
+ * own label, so every other row is a real conversion. Where the station's
+ * set of tidal datums isn't its source's, an epoch that doesn't convert has no
+ * row for a tidal datum: its frozen one is the source's, and under one name it
+ * would sit beside the current epoch's from another reduction.
  */
 export function offsetRows(s: StoredStation): OffsetRow[] {
   const current = s.datum === s.chart_datum ? { ...s.datums, [s.datum]: 0 } : s.datums;
+  const set = TIDAL_DATUMS.map((k) => s.datums_source?.[k]).find((from) => from !== undefined);
   // A rejected epoch's levels read as the epoch before it, so frozen offsets are that one's too.
-  const frozen = (e: Epoch) =>
-    e.state === "rejected"
-      ? (s.epochs.filter((b) => b.id < e.id && b.state !== "held" && b.state !== "rejected").at(-1)
-          ?.datums ?? e.datums)
-      : e.datums;
+  const frozen = (e: Epoch) => {
+    const datums =
+      e.state === "rejected"
+        ? (s.epochs
+            .filter((b) => b.id < e.id && b.state !== "held" && b.state !== "rejected")
+            .at(-1)?.datums ?? e.datums)
+        : e.datums;
+    return set === undefined || set === "source"
+      ? datums
+      : Object.fromEntries(Object.entries(datums).filter(([k]) => !isTidal(k)));
+  };
   return s.epochs.flatMap((e: Epoch) =>
     Object.entries(
       e.to_current === null
@@ -399,7 +489,6 @@ export function offsetRows(s: StoredStation): OffsetRow[] {
 }
 
 const DAY_MS = 86_400_000;
-const ALL_TIME: Period = { start: "0000-01-01", end: "9999-12-30" };
 
 /** Compares two lists of numbers, first difference first. */
 const compare = (a: number[], b: number[]) => a.map((x, i) => x - b[i]!).find((d) => d !== 0) ?? 0;
