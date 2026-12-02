@@ -57,6 +57,7 @@ Recommended answers. The plan below assumes them; each can change without reshap
    - **This repo measures, and sets no threshold for publishing.** Every series with enough final record is fitted and published with its measurements, whether or not anyone ships it. How much tide a station needs before it is worth predicting has no single answer: agencies publish tables at some gauges where the tide explains under a fifth of the tidal band's variance and none at others.
    - **slackwater-database decides what ships.** It reads the fit files, as it reads TICON's, and keeps its own gates on range and quality, the gate against TICON on the held-out scores, merges, the choice of chart datum, its license vocabulary, constituent definitions in the database format, and the TCD export. It reads no observations.
    - **Code another project imports goes in an MIT package**, in this repo or the engine's, as [CONTRIBUTING.md](../../CONTRIBUTING.md#license-and-cla) says. The fit files are data, under each station's own terms.
+   - **Data flows one way, from this repo to slackwater-database** (Brandon, 2026-12-02). Once slackwater-database packages the store's constants and datums, anything this repo took back from it would be its own output returned: datums in `stations.parquet` computed from the store's fits, a reference score of a fit against itself, a clock check with no independent clock. So this repo reads no station data from slackwater-database, and builds against no release of it ([the track](#independence-from-slackwater-database-track)). `@slackwater/engine` and `@slackwater/datums` are code, hold no station data, and stay.
    - **A fit never checks the series it came from.** A clock or datum check needs a reference that doesn't share the series' clock: another originator's record of the gauge, a neighbor from another agency, or constants fitted elsewhere. Those checks run here, without slackwater-database's constants (phase 5).
 8. **Constants fitted from restricted observations can still ship** where the operator agrees, as VLIZ did for IOC-derived constituents. So restricted series feed the fits even though the API doesn't serve them, and such a fit goes in the public store only once its operator has agreed.
 9. **Current levels are polled continuously by one container into D1, and the API reads D1 for the last 8 days.** A poller in a Cloudflare Container polls every live station at its source's interval, merges the values it hasn't seen, runs QC, and writes D1 and the daily files `recent/<source>/<YYYY-MM-DD>.parquet` on R2; the API Worker reads D1 and the year files on R2, and never calls a source on a request. The Parquet files on R2 are the record and the public product. Store jobs run in GitHub Actions, and a Migrations workflow runs the store work each merged change needs. See [workers/live](../../workers/live/README.md) and [Operations](../contributing/operations.md).
@@ -118,7 +119,7 @@ Estimate: 4 days.
 - [x] QC v1 ([`src/qc.ts`](../../src/qc.ts)), with rules chosen per station by its measured tide ([stations.md](../stations.md#analysis)) and `requalify` to rerun QC over stored years without fetching again. On 127 tidal station-years from every public source ([qc/scripts/jumps.ts](../qc/scripts/jumps.ts)), residual jumps add 59 flags at 4: Jersey's 0.0 m before a gap, Kilrush Lough's four hours near −5.8 m, Este's 3.20 m before a gap and Bangor's clipped levels in 2005, with 5 of Kilrush's noise; none in the storms and hurricanes the sample holds, nor at Hoek van Holland's seiches. On RWS 2024 at six tide gauges the rules before held levels add 14 flags, all real (a stuck sensor at Vlissingen, jumps at Bath), and none on a clean year. Held levels, on a year at each of 295 stations from every source: at Wangerooge's CMEMS copy in 2024 and 2025 they flag 105 of the 134 values QC passed that PEGELONLINE's copy shows more than 0.2 m off, and none of the rest; elsewhere 7 values at 2 stations, both a reading held while the level moved.
 - [x] Tests: each adapter parses a committed fixture; the writer round-trips through DuckDB; merge and QC cases.
 - [ ] A `restore` command for a station-list snapshot ([stations.md](../stations.md#a-refresh) has the steps by hand).
-- [ ] `tide_station` and series pins in each source's `overrides`, which holds epoch decisions, splits and restarts only.
+- [ ] Series pins in each source's `overrides`, which holds epoch decisions, splits and restarts only.
 
 ### Phase 2: TICON inventory
 
@@ -233,7 +234,7 @@ Running:
 
 - [x] A step of Monthly's list job that fits the stations whose fit is due, when a year file it read has a new version, its record has grown by a year or anything else it depends on has changed, so constants follow the store instead of a TICON release. It works within a budget, the largest tides first, and only at a source with a station that has constants.
 - [ ] A first fit of each source from the Ingest workflow, once the calibration covers it. A source with more stations than a month's budget reaches takes several runs.
-- [ ] A monthly residual report: observed minus predicted at every station with constants, from a fit here or from slackwater-database through `tide_station`. Tidal-band energy in the residual means wrong constants; a step means a datum shift; a whole-hour phase lag means a clock error.
+- [ ] A monthly residual report: observed minus predicted at every station with constants, from a fit here. Tidal-band energy in the residual means wrong constants; a step means a datum shift; a whole-hour phase lag means a clock error.
 
 In slackwater-database:
 
@@ -241,7 +242,7 @@ In slackwater-database:
 - [ ] Each record pins the version of the fit it was built from, and the monthly update arrives as a pull request to review, as the NOAA import's does.
 - [ ] It applies its own gates to the fit's measurements, such as its 2 cm range gate, and keeps the gate against TICON: a fit replaces a TICON record of the same gauge when the published scores say it predicts the held-out year no worse, by `decideHeldOut`, and TICON stays where a score was taken against constants that have since changed.
 - [ ] Convert contributor by contributor, in phase 2's order, with `report:merges` reviewing the result each time. A contributor whose records all convert drops out of the TICON import.
-- [ ] Link stations both ways: slackwater-database records gain the store series ID (subordinate stations take their reference gauge's), `@slackwater/database` exposes it, and the store's `tide_station` is filled from the same table.
+- [ ] Each slackwater-database record names the store series it was built from (a subordinate station names its reference gauge's), and `@slackwater/database` exposes it. The link is kept there and nowhere else: the store holds no column that names a slackwater-database record ([the track](#independence-from-slackwater-database-track)).
 
 Done when Monthly fits every source with tidal gauges, slackwater-database's monthly update builds from the fit files without reading an observation, and TICON supplies only the contributors whose originators phase 2 finds the store can't serve yet.
 
@@ -403,6 +404,60 @@ Publishing:
 - [ ] Move the implementation in [`src/hroi`](../../src/hroi) to `@slackwater/engine`, fitting and prediction together, so the store's fits and every app's predictions share one implementation under the MIT license. This repo then imports it.
 
 slackwater-database's side, in that repo: an HRoI table on a station in the database format, a set of harmonic constants on every HRoI station so readers that predate the table and the TCD export still predict, the rank of a PEGELONLINE fit against TICON's record of the gauge, and a release order of engine, apps and then database.
+
+### Independence from slackwater-database track
+
+In parallel with the phases above. Estimate: 7 days.
+
+slackwater-database is about to take its constants and datums from the store (decision 7), so the store has to stop taking anything from it first, or each would be built from the other. Of the three `@slackwater` packages this repo installs, only `@slackwater/database` is station data.
+
+What this repo takes from it, counted in the store on 2 December 2026:
+
+| Use                                                                       | Where                                                                                                                                                | Size                                                                                                                                                         |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Offsets to MSL, LAT and chart datum in `stations.parquet`                 | [`src/datums.ts`](../../src/datums.ts), in every list refresh                                                                                        | 5,028 stations take them from a record of their own series (GESLA 3,758, CO-OPS 1,237, Kartverket 33), and about 3,700 more are carried from a linked series |
+| `tide_station`, the record of the same gauge                              | [`src/datums.ts`](../../src/datums.ts), the site's station pages and the API design                                                                  | about 9,000 stations                                                                                                                                         |
+| Reference scores: its constants scored on each fit's held-out year        | [`src/fit/reference-links.ts`](../../src/fit/reference-links.ts), [`src/fit/references.ts`](../../src/fit/references.ts), into `fits/references/`    | every fitted source                                                                                                                                          |
+| Clock checks of a new series against a prediction from one of its records | [`scripts/clock-check.ts`](../../scripts/clock-check.ts), from a checkout                                                                            | the independent check a new source needs                                                                                                                     |
+| The TICON inventory                                                       | [`src/ticon.ts`](../../src/ticon.ts), [`scripts/ticon-inventory.ts`](../../scripts/ticon-inventory.ts), the Reports workflow and CI, from a checkout | a nightly report                                                                                                                                             |
+| Two research scripts                                                      | [`scripts/ticon-corrections.ts`](../../scripts/ticon-corrections.ts), a step of [`scripts/fit-rule-test.ts`](../../scripts/fit-rule-test.ts)         |                                                                                                                                                              |
+
+The store's own datums can replace the first. Where a station has both, the depth of LAT below mean sea level differs by a median of 1.2 cm at 28 Kartverket gauges, 2.6 cm at 415 CO-OPS gauges and 5.1 cm at 314 GESLA records, and MLLW by 1.1 cm at 367 CO-OPS gauges. The GESLA records' offsets come from slackwater-database's TICON records, and TICON's constants carry the errors the store's fits were started to get away from, so where the two disagree the fit is the one to keep. Coverage follows the fits: a station gets its offsets when it is fitted, and CO-OPS already gives its published datums for the stations too short to fit.
+
+Until the first step is done, slackwater-database reads only what is the store's alone: `constituents/`, `fits/` and `fits/datums/`. It doesn't read `datums` in `stations.parquet` or anything in `fits/references/`, which hold its own values.
+
+Hold the line first:
+
+- [ ] Pin `@slackwater/database` to the exact release installed, 1.0.1-beta.20261107, which holds nothing fitted here, with Dependabot told to leave it and a test that fails on any other version. A release from before the store fed it is an independent dataset, and stays one however long the steps below take.
+
+Datums, the step that changes what readers get:
+
+- [ ] A station's offsets from, in order, what its source publishes, the reduction of its own fit (`fits/datums/`), and a linked series of the gauge. This is phase 7's last item, [datums go with their harmonics](#datums-go-with-their-harmonics), and it is done with no join to slackwater-database.
+- [ ] `datums_source` says `fit` where it said `slackwater-database`, `frame` no longer depends on a join to a record, and `datums_attribution` credits the station's own source. These are published columns, so the change comes with an upgrade note and a migration.
+- [ ] A committed comparison of every station's offsets before and after: how far each moved, and each station that has an offset before and none after, by name.
+- [ ] Which agencies publish datums with their levels that an adapter doesn't read yet, after CO-OPS, Kartverket and JMA, and read them.
+
+Reference scores:
+
+- [ ] `fits/references/` scores constants read from their originators: NOAA's from its API, as the calibration reads them, Kartverket's from its tide API, and TICON-4 from its published files, which are a dataset of their own whatever slackwater-database does with them. Phase 7's import of official constants supplies the first two.
+- [ ] Until TICON is read directly, the pinned release supplies its records, and a row says which release it is, as it does now.
+
+Clock checks:
+
+- [ ] `clock-check` takes its reference from the store: the fit of another originator's record of the gauge, or of a neighbor from another agency, as phase 5's clock reference describes, with TICON as published for a third. No checkout of slackwater-database.
+
+The link between the two:
+
+- [ ] slackwater-database's records name their store series (phase 6), and the apps ask the API by that ID.
+- [ ] Then `tide_station` leaves `stations.parquet`, the site's station pages, and the API design's filter and fields ([api.md](api.md)), which today let an app ask by a slackwater-database ID.
+
+What is left:
+
+- [ ] The TICON inventory moves to slackwater-database, whose migration it describes, and the Reports workflow and CI stop checking that repository out.
+- [ ] The two research scripts read NOAA's and TICON's constants from their originators.
+- [ ] `@slackwater/database` leaves `package.json`, and a lint rule refuses an import of it.
+
+Done when a build of this repo, its tests and every scheduled job run with no copy of slackwater-database installed or checked out, and nothing in the store names one of its records.
 
 ## Out of scope
 
