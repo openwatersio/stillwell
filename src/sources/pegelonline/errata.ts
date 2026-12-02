@@ -566,8 +566,9 @@ export default {
       why: "The store has no signal for revised values and reads each one once. A change log or a stated limit on how long values can change sets how often the store fetches old months again and how far back, and lets it refetch only what changed instead of downloading each station's months to compare.",
       meanwhile:
         "The store holds each value as first read. The REST API's values for recent days stay in the store, and nothing fetches those months from the download again unless a backfill is run over them.",
-      asked: null,
-      answer: null,
+      asked: "2026-11-07",
+      answer:
+        "The WSV answered on 2026-11-16 that the raw-data download and REST API used different data stores and could therefore give different values at the same timestamp. It was moving the REST API onto the download's data store and recommended the download for an open database. It did not say whether revisions are logged, which periods changed, or how long values can change after publication.",
     },
   ],
   retired: [],
