@@ -1,5 +1,5 @@
 import { chartDatum } from "./chart-datum/index.ts";
-import { APART, MOVED_M, type StationFit } from "./fit/datums.ts";
+import { MOVED_M, type StationFit } from "./fit/datums.ts";
 import { urlSafe } from "./store/paths.ts";
 import { ID_KM } from "./same-as.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
@@ -19,7 +19,8 @@ import { sources } from "./sources/index.ts";
  *      `src/fit/datums.ts` gives it a set;
  *   2. otherwise the tidal datums its source gives (`source`), as CO-OPS gives
  *      its own for a station too short to fit;
- *   3. otherwise the set of a linked series of the gauge within `TIDAL_KM`
+ *   3. otherwise the set of a linked series of the gauge, reduced within
+ *      `TIDAL_KM`
  *      (`computed`), moved through a reference both give an offset to
  *      (`REFERENCES`) or the offset measured between their levels
  *      (`src/links.ts`).
@@ -171,6 +172,9 @@ export const TIDAL_KM = 1;
  */
 const MIXED_M = 0.05;
 
+/** Why a set, a station's fit's or a linked series', that stands further than `MOVED_M` from its agency's chart datum isn't taken. */
+export const CHART_APART = "a set stands over half a meter from its agency's chart datum";
+
 export interface DatumReport {
   /** Stations joined to a slackwater-database record. */
   joined: number;
@@ -182,7 +186,7 @@ export interface DatumReport {
   far: string[];
   /** Stations whose fit has constants and gives them no set, by the reason (`stationFit`). */
   unused: Record<string, number>;
-  /** Stations given no set, their fit's or a linked series', since it stands apart from their agency's chart datum. */
+  /** Stations refused a set, their fit's or a linked series', since it stands apart from their agency's chart datum. Each may hold another. */
   apart: string[];
 }
 
@@ -231,7 +235,7 @@ function build(
     fromFit: 0,
     computed: 0,
     far: [],
-    unused: refused.length ? { [APART]: refused.length } : {},
+    unused: refused.length ? { [CHART_APART]: refused.length } : {},
     apart: refused,
   };
   const byId = new Map(stations.map((s) => [s.id, s]));
@@ -457,8 +461,9 @@ function build(
   // A set whose datum of the chart datum's name stands apart from the agency's.
   const apart = ordered.flatMap((s) => {
     const [chart, theirs] = [s.chart_datum, official.get(s.id)];
-    if (!chart || !theirs || !isTidal(chart) || !sets.has(s.id) || sets.get(s.id) === "source")
-      return [];
+    // Its own source's set is its agency's, and a zero named for the chart datum is in no set.
+    if (!chart || !theirs || !isTidal(chart) || chart === s.datum) return [];
+    if (!sets.has(s.id) || sets.get(s.id) === "source") return [];
     if (round(Math.abs(s.datums[chart]! - theirs.offset)) <= MOVED_M) return [];
     // Its own fit's set, or the one carried from the station it was reduced at.
     return [sets.get(s.id) === "fit" ? s.id : `${s.id} ${origins.get(s.id)!.id}`];

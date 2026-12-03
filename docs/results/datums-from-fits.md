@@ -1,8 +1,8 @@
 # Station datums from the store's own fits
 
-Each station's `datums`, `chart_datum` and `frame` as `stations.parquet` holds them, beside what a publish builds from the store's source lists, fit files and measured links ([`withDatums`](../../src/datums.ts)). [`scripts/datums-check.ts`](../../scripts/datums-check.ts) writes this page from the store, and [datums-from-fits.csv](datums-from-fits.csv) beside it: a row for each offset a station has in the published file and not in the build (`lost`), a row for each station whose chart datum has another name or none (`chart datum`), with its offset under each name, a row for each chart datum that keeps its name and moves by more than 50 cm (`moved`), and a row for each station whose fit gives no set because its mean level moved, its datums are out of order or they stand over half a meter from its source's own (`no set`).
+Each station's `datums`, `chart_datum` and `frame` as `stations.parquet` holds them, beside what a publish builds from the store's source lists, fit files and measured links ([`withDatums`](../../src/datums.ts)). [`scripts/datums-check.ts`](../../scripts/datums-check.ts) writes this page from the store, and [datums-from-fits.csv](datums-from-fits.csv) beside it: a row for each offset a station has in the published file and not in the build (`lost`), a row for each station whose chart datum has another name or none (`chart datum`), with its offset under each name, a row for each chart datum that keeps its name and moves by more than 50 cm (`moved`), and a row for each station whose fit gives no set because its mean level moved, its datums are out of order or they stand over half a meter from its source's own (`no set`), and a row for each station refused a set that stands over half a meter from its agency's chart datum (`refused`).
 
-Of 29477 stations in both the published file and the build (29477 published, 29477 built; 0 only published, 0 only built), 7929 have a fit with constants that read their epochs as they are now, and 5167 take their set of tidal datums from it; 2464 have an offset carried from a linked series. 3432 offsets at 1631 stations are in the published file and not in the build, and the chart datum of 2869 stations has another name or none. 7103 stations keep their chart datum's name, and its offset moves by a median of 0.3 cm, a 90th percentile of 8.0 cm and at most 319.0 cm. In 4 built sets a datum is out of order (LAT above MLLW or MLW, or HAT below MHHW or MHW): coops/8571359, coops/8653244, coops/8655133, coops/9469146. 0 stations have a chart datum with no offset in `datums`. 4359 stations have a chart datum as their agency publishes it (`official_chart_datum_offset_m`).
+Of 29477 stations in both the published file and the build (29477 published, 29477 built; 0 only published, 0 only built), 7948 have a fit with constants that read their epochs as they are now, and 5167 take their set of tidal datums from it; 2464 have an offset carried from a linked series. 3432 offsets at 1631 stations are in the published file and not in the build, and the chart datum of 2869 stations has another name or none. 7103 stations keep their chart datum's name, and its offset moves by a median of 0.3 cm, a 90th percentile of 8.0 cm and at most 319.0 cm. In 4 built sets a datum is out of order (LAT above MLLW or MLW, or HAT below MHHW or MHW): coops/8571359, coops/8653244, coops/8655133, coops/9469146. 0 stations have a chart datum with no offset in `datums`. 4359 stations have a chart datum as their agency publishes it (`official_chart_datum_offset_m`).
 
 ## Fits that give no set
 
@@ -11,11 +11,11 @@ Stations whose fit has constants and gives them no set, by the reason.
 | Reason | Stations |
 | --- | --- |
 | no observed datums | 466 |
-| neither tidal nor on the coast | 2081 |
+| neither tidal nor on the coast | 2082 |
 | its datums are out of order | 123 |
 | its datums stand over half a meter from its source's own | 4 |
 | its mean level moved between the years its fit read and its observed datums | 12 |
-| no datums reduced from its fit | 75 |
+| no datums reduced from its fit | 93 |
 | reduced from another fit than the station has now | 1 |
 
 ## Sets
