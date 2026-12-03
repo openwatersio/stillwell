@@ -16,8 +16,8 @@ The store holds the highest-quality water level readings that exist for each gau
 
 ### Missing values the source serves
 
-- **Evidence:** a fresh fetch of the span returns values the store doesn't hold.
-- **Outcome:** refetch the span. Before dispatching, compare the source's reply with the store month by month, and refetch a month only when the reply holds at least as many values as the store's values for that month that aren't `bad`: a shorter reply looks the same as a withdrawal. [Backfill](ingest.md) doesn't make this comparison. It replaces every month the reply has any value for, except at a source that sets `keepsStored`, so give the run a start and end that leave a shorter month out, and pass `--refetch` where it would otherwise skip a year as complete.
+- **Evidence:** a fresh fetch of the span, with an empty `STILLWELL_CACHE` so that no cached response answers it, returns values the store doesn't hold.
+- **Outcome:** refetch the span. Before dispatching, compare the source's reply with the store month by month, and refetch a month only when the reply holds at least as many values as the store's values for that month that aren't `bad`: a shorter reply looks the same as a withdrawal. [Backfill](ingest.md) doesn't make this comparison. It replaces every month the reply has any value for, though at a source that sets `keepsStored` it keeps the stored levels at times the reply lacks, so give the run a start and end that leave a shorter month out, and pass `--refetch` where it would otherwise skip a year as complete.
 - **Where it belongs:** the source's scheduled re-read. A source that fills gaps late needs a re-read window in its `schedule`, sized to how late it fills them, so that a gap closes without a report. A gap that needs a hand-dispatched refetch is a sign the window is too short or missing, and the fix is the window.
 
 ### Missing values the source doesn't serve
@@ -51,7 +51,7 @@ The store holds the highest-quality water level readings that exist for each gau
 
 - **A network error or timeout at the source:** run it again once: rerun a failed job, or for a migration step dispatch Migrations with `retry`, since re-running a Migrations run does nothing. A second failure is a report.
 - **A migration step that fails its check:** the check is a finding. Fix the migration or the data it describes in a pull request, then retry the step. Only a maintainer marks work done without running it, with `skip` or `baseline`.
-- **A list refresh that returns no stations, or in which the source retires some:** no station leaves the stored list. An empty fetch leaves the list as it was, and a station the source retires stays, marked inactive. An empty list is a defect in the adapter or a change at the source, and gets a fix that makes each skipped gauge log its reason.
+- **A list refresh that returns no stations, or in which the source retires some:** neither takes a station out of the stored list. An empty fetch leaves the list as it was, and a station the source retires stays, marked inactive. An empty list is a defect in the adapter or a change at the source, and gets a fix that makes each skipped gauge log its reason.
 
 ### A defect in a script or a check
 
@@ -69,7 +69,7 @@ An agent working for a maintainer dispatches, reruns and retries this repository
 - Deleting values the source no longer serves.
 - A source's terms, and any message to an agency.
 - A judgment the evidence leaves open after the steps above. The report says what was measured and what would settle it.
-- Merging every pull request, which is where each outcome above is reviewed.
+- Merging every pull request, which is where an outcome that changes the repository is reviewed.
 
 ## Recurring classes
 
