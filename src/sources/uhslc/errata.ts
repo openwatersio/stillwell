@@ -546,8 +546,7 @@ export default {
         "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`, a 30-day median shift of more than 0.75 m) over every record the store lists as coastal, and confirmed by daily-mean differences against UHSLC's Honokohau (`uhslc/430`), 55 km away: the difference is −1.10 m before the date and −0.08 m after.",
       check: async (store, e) => {
         const id = e.stations![0]!;
-        // The record holds nothing from 30 November 2024 10:00 to the span's end.
-        await flaggedSpan(store, { ...e, until: "2024-12-01" });
+        await flaggedSpan(store, e);
         await unflagged(store, id, [e.until!, dayAfter(e.until!, 4)]);
         for (const [span, lo, hi] of [
           [["2024-10-01", "2024-12-01"], -1.3, -0.9],
@@ -575,8 +574,7 @@ export default {
         "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`, a 30-day median shift of more than 0.75 m) over every record the store lists as coastal, and confirmed by daily-mean differences against GESLA's copies of UHSLC's fast-delivery and research-quality records: the series equals the fast-delivery copy before the date and the research-quality copy (`gesla/inhambane-900a-moz-uhslc_rq`) after it, and the fast-delivery copy sits 1.03 m from the series after it. The research-quality copy holds the series' values before the date too, at all 2,042 times the two share, on 143 of the 150 days read in five 30-day pieces spread from the record's start to the date, 295 days in all.",
       check: async (store, e) => {
         const id = e.stations![0]!;
-        // The record holds nothing from 15 April 2012 11:00 to the span's end.
-        await flaggedSpan(store, { ...e, until: "2012-04-16" });
+        await flaggedSpan(store, e);
         await unflagged(store, id, [e.until!, dayAfter(e.until!, 10)]);
         const step =
           (await middle(store, id, ["2012-04-22", "2012-06-01"])) -

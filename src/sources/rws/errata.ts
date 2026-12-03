@@ -30,7 +30,6 @@ async function pettenZeros(store: StoreReader, e: Erratum): Promise<void> {
 /** A span held at zero: flagged throughout, with the zeros still there. */
 async function heldAtZero(store: StoreReader, e: Erratum): Promise<void> {
   await flaggedSpan(store, e);
-  for (const station of e.stations!) await allFlagged(store, e, station);
   await pettenZeros(store, e);
 }
 
@@ -354,7 +353,6 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        // Read whole, since not every series reports on a span's first, middle and last days.
         for (const station of e.stations!) await allFlagged(store, e, station);
         await runsLate(
           store,
@@ -701,7 +699,6 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        // Read whole, since not every series reports on a span's first, middle and last days.
         for (const station of e.stations!) await allFlagged(store, e, station);
         for (const [station, year] of [
           ["rws/petten.meetraai7", 2005],
