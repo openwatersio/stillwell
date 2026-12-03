@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { Flag, type Epoch, type StoredStation } from "../src/schema.ts";
 import { writeObservations, writtenAt } from "../src/store/parquet.ts";
 import { seriesPath, yearsPath } from "../src/store/paths.ts";
-import { unwrittenSplits } from "../src/store/splits.ts";
+import { SOME_DAYS, unwrittenSplits } from "../src/store/splits.ts";
 
 const epoch = (
   id: number,
