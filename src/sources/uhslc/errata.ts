@@ -673,6 +673,34 @@ export default {
         await flaggedSpan(store, e);
       },
     },
+    {
+      id: "uhslc-hiva-oa-2024-zero-drift",
+      stations: ["uhslc/017", "refmar/495", "gesla/hiva_oa-017-fra-uhslc_fd"],
+      since: "2023-12-01",
+      until: "2025-02-01",
+      handling: "flagged",
+      error:
+        "Hiva Oa's levels, UHSLC's (017), REFMAR's and GESLA's copy of UHSLC's alike, drift low from December 2023 to January 2025, by about 0.7 m at the end, and return on 1 February 2025.",
+      response:
+        "1 December 2023 to 31 January 2025 is flagged `suspect` in each, keeping each source's own flag as `source_flag`.",
+      evidence:
+        "REFMAR's Hiva Oa less Ua Pou (`refmar/262`), about 100 km away, at the same hours: daily medians of 1.31 to 1.55 m on 98% of days from March 2022 to October 2023 and from March 2025 on (median 1.43), then monthly 1.54 m in November 2023, 1.43 on 30 November and 1.33 on 1 December, monthly 1.29 m in December 2023, 1.24 in January 2024, 1.15 in March, 0.99 in May, 0.79 in August, 1.05 in November and 0.77 in January 2025, 1.39 on 1 February 2025, and monthly 1.38 m in February and 1.40 in March 2025. Against Papeete (`refmar/383`) it falls the same way where Papeete has values, from 1.60 m in general to 0.96 in January 2025. Ua Pou doesn't move: Nuku Hiva (`refmar/796`), 40 km from it, stays 0.15 to 0.19 m above it by monthly medians from September 2023 to March 2025, in the months they share, and UHSLC's record of Nuku Hiva (`uhslc/031`) stays on REFMAR's. UHSLC runs the gauge, which REFMAR relays: UHSLC's record sits within 0.1 m of 1.59 m below REFMAR's at 8,226 of the 8,258 hours they share in the span, so it carries the same drift. GESLA's fast-delivery record (`gesla/hiva_oa-017-fra-uhslc_fd`) holds UHSLC's values, within 1 mm at 8,364 of its 8,374 hours in the span, all of which UHSLC's record has too; GESLA's other records of the gauge and CMEMS's hold none of the span.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const [id] = e.stations!;
+        // Ua Pou less UHSLC's Hiva Oa: about 0.15 m before the drift, 0.8 m at its end.
+        const [before, end] = [
+          await medianGap(store, id!, "refmar/262", "2023-09-01", "2023-11-01"),
+          await medianGap(store, id!, "refmar/262", "2025-01-01", "2025-01-31"),
+        ];
+        if (end - before < 0.5)
+          throw new Error(
+            `Ua Pou less UHSLC's Hiva Oa is ${before.toFixed(2)} m in autumn 2023 and ${end.toFixed(2)} m in January 2025`,
+          );
+      },
+    },
   ],
   questions: [
     {
@@ -694,6 +722,16 @@ export default {
       why: "The answer says which copy is right, so the entry `uhslc-christmas-island-2009-offset` can flag the other series or retire.",
       meanwhile:
         "Both series are kept as served and neither is flagged; `preferred` is worked out from their lengths and flags as for any pair of copies.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "uhslc-hiva-oa-zero-cause",
+      stations: ["uhslc/017"],
+      question:
+        "Against Ua Pou and Papeete, Hiva Oa's series (017) drifts low from December 2023 to January 2025, by about 0.7 m at the end, and returns on 1 February 2025. Is a sensor fault or drift recorded for the gauge then, and can corrected values be released?",
+      why: "Corrected values would replace the flagged ones and retire erratum `uhslc-hiva-oa-2024-zero-drift`.",
+      meanwhile: "1 December 2023 to 31 January 2025 is flagged `suspect`.",
       asked: null,
       answer: null,
     },
