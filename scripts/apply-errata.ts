@@ -157,7 +157,7 @@ async function plan(): Promise<Plan> {
   const lines: string[] = [];
   const broken: string[] = [];
   for (const source of scheduled()) {
-    // One source that can't be planned, such as a new one with no list yet, doesn't stop the rest.
+    // One source that can't be planned, such as one whose list was lost, doesn't stop the rest.
     try {
       const record = await readRecord(source);
       const found = planSource(source, record, errata, waits);
@@ -377,7 +377,7 @@ async function verify(planned: Plan, outcomes: Map<string, Outcome>): Promise<nu
       continue;
     }
     if (outcome.status === "unread") {
-      later(p.source, `${outcome.reason}: ${outcome.report[0] ?? "a read failed"}`);
+      later(p.source, clean(`${outcome.reason}: ${outcome.report[0] ?? "a read failed"}`));
       continue;
     }
     if (outcome.status !== "applied") {
@@ -504,7 +504,14 @@ async function verify(planned: Plan, outcomes: Map<string, Outcome>): Promise<nu
 async function heldList(): Promise<string[]> {
   const out: string[] = [];
   for (const source of scheduled()) {
-    const held = (await readRecord(source))?.held;
+    let held;
+    try {
+      held = (await readRecord(source))?.held;
+    } catch (error) {
+      // Named rather than passed over, so the issue doesn't close while its hold is unknown.
+      out.push(`${source}: its record can't be read (${clean(message(error))})`);
+      continue;
+    }
     if (held)
       out.push(
         `${source} since ${held.time}: ${held.reason}${held.accepted ? " (accepted, applying next run)" : ""}`,

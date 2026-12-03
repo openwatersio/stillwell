@@ -238,7 +238,7 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
       # Last, so the held sources are said whatever else is wrong. The others went on.
-      - if: ${{ needs.plan.outputs.broken != '' }}
+      - if: ${{ !cancelled() && needs.plan.outputs.broken != '' }}
         run: |
           echo "::error::Couldn't plan: $BROKEN. The plan job's summary says why."
           exit 1

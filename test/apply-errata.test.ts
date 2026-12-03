@@ -705,6 +705,9 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(done.status, 1, done.stdout + done.stderr);
       assert.match(done.stdout, /- rws: not planned, /);
       assert.match(done.stdout, /- sfwmd: applied/);
+      const held = run(root, "held");
+      assert.equal(held.status, 0, held.stderr);
+      assert.match(held.stdout, /rws: its record can't be read/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
