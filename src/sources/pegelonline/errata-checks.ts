@@ -106,12 +106,12 @@ export async function held(
 /** Throws unless QC flags every value reading `level` meters in the years of the entry's span, outside the span. */
 export async function qcFlags(
   store: StoreReader,
-  e: Pick<Erratum, "stations" | "since" | "until">,
+  e: Pick<Erratum, "stations" | "since" | "until" | "from" | "to">,
   level: number,
 ) {
   const station = e.stations![0]!;
   const [since, until] = [e.since!, e.until!];
-  const [from, to] = [Date.parse(since), Date.parse(until)];
+  const [from, to] = [Date.parse(e.from ?? since), Date.parse(e.to ?? until)];
   const years = `${since.slice(0, 4)}-01-01`;
   const yearsEnd = `${Number(dayAfter(until, -1).slice(0, 4)) + 1}-01-01`;
   const not = (await levels(store, station, years, yearsEnd)).filter(
