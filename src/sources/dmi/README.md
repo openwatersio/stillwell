@@ -34,7 +34,7 @@ Observed sea level at DMI's and the Danish Coastal Authority's tide gauges in De
 
 ### Backfill
 
-The first list has to be in the store before anything else runs: the poller and Compact daily skip DMI with a warning until it is, so dispatch Monthly with `sources: dmi` first, with `accept_epochs` checked: the first refresh opens the 36 epochs the May 2002 split gives the Coastal Authority's gauges, more than a first refresh accepts without it. Backfill runs through the Ingest workflow, or locally against a local store. `all` takes active stations only, and most of the record before the 1990s is at gauges DMI has since replaced and lists as ended, such as Hornbæk's 30018 (1891–1991), so a second run names the inactive stations, from the store's list (`SELECT string_agg(source_id, ',') FROM 'stations/dmi.parquet' WHERE status = 'inactive'`):
+The first list has to be in the store before anything else runs: the poller and Compact daily skip DMI with a warning until it is, so dispatch Monthly with `sources: dmi` first. The first refresh opens the 36 epochs the May 2002 split gives the Coastal Authority's gauges. Backfill runs through the Ingest workflow, or locally against a local store. `all` takes active stations only, and most of the record before the 1990s is at gauges DMI has since replaced and lists as ended, such as Hornbæk's 30018 (1891–1991), so a second run names the inactive stations, from the store's list (`SELECT string_agg(source_id, ',') FROM 'stations/dmi.parquet' WHERE status = 'inactive'`):
 
 ```bash
 node scripts/ingest.ts backfill dmi all 1889 2026 --skip-written

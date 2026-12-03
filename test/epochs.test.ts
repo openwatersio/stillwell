@@ -7,6 +7,7 @@ import {
   firstEpochs,
   localDay,
   nextEpochs,
+  splitStarts,
   recentWindow,
   type EpochOptions,
 } from "../src/epochs.ts";
@@ -628,6 +629,35 @@ describe("nextEpochs, with splits", () => {
     assert.equal(again.epochs.length, 2);
   });
 
+  it("splits at an instant, leaving no time between the epochs", () => {
+    const at = "2020-03-06T16:45:00Z";
+    const { epochs, event } = nextEpochs(
+      [epoch()],
+      { datum: "PNP", datums: {} },
+      options({ offsets: [-10, -4], splits: split(at, "2019-01-02") }),
+    );
+    assert.equal(event, "opened");
+    assert.deepEqual(
+      epochs.map((e) => [e.since, e.until]),
+      [
+        [null, "2019-01-02T04:00:00Z"],
+        ["2019-01-02T10:00:00Z", at],
+        [at, null],
+      ],
+    );
+    // Backfill knows the epoch each split closed.
+    assert.ok(splitStarts(split(at)["x/1"], [-10, -4]).has(at));
+    assert.throws(
+      () =>
+        nextEpochs(
+          [epoch()],
+          { datum: "PNP", datums: {} },
+          options({ splits: split("2020-03-06T16:45") }),
+        ),
+      /not an instant/,
+    );
+  });
+
   it("leaves the earlier epoch no offsets where the source's are on the new zero", () => {
     const datums = { NAVD88: 0.013 };
     const { epochs } = nextEpochs(
@@ -919,6 +949,7 @@ describe("USGS's epoch decisions", () => {
       byStart.set(since!, [...(byStart.get(since!) ?? []), station!.slice("usgs/".length)].sort());
     }
     assert.deepEqual(Object.fromEntries(byStart), {
+      start: ["11455315"],
       "2026-11-16T14:19:07Z": [
         "06207500",
         "07263883",

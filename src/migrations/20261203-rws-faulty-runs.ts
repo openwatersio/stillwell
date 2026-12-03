@@ -3,7 +3,6 @@ import { errataReader } from "../store/errata-reader.ts";
 import type { Migration } from "../jobs/migrations.ts";
 
 const IDS = [
-  "rws-petten-meetraai3-2012-zero",
   "rws-petten-meetraai16-2002-march-levels",
   "rws-petten-meetraai17-2009-spring-levels",
   "rws-petten-meetraai18-2009-spring-levels",

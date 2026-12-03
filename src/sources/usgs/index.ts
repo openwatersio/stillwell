@@ -963,34 +963,50 @@ function qualifiers(v: Pick<Value, "qualifier">): string[] {
 }
 
 /**
- * Moves of a gage's zero that USGS marks DATUMCHANGE and whose two sides have
- * been read, as keys of the decisions in `overrides` whose `since` is the first
- * instant on the new zero.
+ * Moves of a gage's zero that USGS marks DATUMCHANGE or DIFFDATUM and whose
+ * marked readings have all been read: `at` is the first instant on the new zero,
+ * which a decision or split in `overrides` starts an epoch at, and `from` to
+ * `to` the marked readings. USGS marks some on each side of a move, so a mark
+ * says only that the zero moved near it, not which zero a reading is on.
  */
-export const MARKED_MOVES = [
-  // Marked from 07:15 on 24 November 2026 to 20:15 on the 25th: about -3.45 ft before, 6.55 ft from 20:15 on.
-  "usgs/03364000 2026-12-01T00:54:56Z",
-];
+export const MARKED_MOVES: Record<string, { at: string; from: string; to: string }> = {
+  "usgs/01029500": move("2022-09-29T18:45:00Z"),
+  "usgs/03115400": move("2022-05-26T19:30:00Z", "2022-05-26T19:30:00Z", "2022-05-27T11:45:00Z"),
+  "usgs/03259000": move("2022-01-01T21:30:00Z"),
+  "usgs/03262700": move("2024-02-05T05:00:00Z"),
+  "usgs/03269500": move("2025-09-16T05:00:00Z"),
+  "usgs/03351350": move("2020-12-29T16:45:00Z", "2020-12-29T16:30:00Z"),
+  "usgs/03364000": move("2026-11-24T20:15:00Z", "2026-11-24T07:15:00Z", "2026-11-25T20:15:00Z"),
+  "usgs/05078500": move("2018-07-13T16:45:00Z", "2018-07-13T14:45:00Z"),
+  "usgs/06803520": move("2023-12-01T06:00:00Z", "2023-12-01T06:00:00Z", "2024-01-04T17:00:00Z"),
+  "usgs/08150700": move("2021-07-07T16:55:00Z", "2021-07-07T16:50:00Z"),
+  "usgs/08412500": move("2024-10-22T22:15:00Z", "2024-10-22T22:00:00Z"),
+  "usgs/14354200": move("2021-09-09T15:15:00Z"),
+};
 
-/** How far from a marked move USGS's DATUMCHANGE is taken to be about it. */
-const AROUND_MOVE_MS = 2 * DAY_MS;
+/** A move at `at`, with USGS's marks from `from` to `to`. */
+function move(at: string, from = at, to = at) {
+  return { at, from, to };
+}
 
 /**
- * Whether `time` is near a move in `MARKED_MOVES` that the station's epochs
- * are split at, so each side of it goes to its own epoch. A store that hasn't
- * applied the split still can't take the values.
+ * Whether `time` is among the marked readings of a move in `MARKED_MOVES` that
+ * the station's epochs are split at, so each side of it goes to its own epoch.
+ * A store that hasn't applied the split still can't take the values.
  */
 function splitAtMarkedMove(station: Station, time: string): boolean {
-  const key = MARKED_MOVES.find((k) => k.startsWith(`${station.id} `));
-  const move = Date.parse(overrides.epochs?.[key ?? ""]?.since ?? "");
+  const marked = MARKED_MOVES[station.id];
+  if (!marked) return false;
+  const t = Date.parse(time);
   const { epochs } = station as Partial<StoredStation>;
   return (
-    Math.abs(Date.parse(time) - move) <= AROUND_MOVE_MS &&
+    t >= Date.parse(marked.from) &&
+    t <= Date.parse(marked.to) &&
     !!epochs?.some(
       (e) =>
         (e.state === "open" || e.state === "closed") &&
         e.since !== null &&
-        Date.parse(e.since) === move,
+        Date.parse(e.since) === Date.parse(marked.at),
     )
   );
 }
@@ -1005,7 +1021,7 @@ function refuseOtherDatum(v: Value, series: string, station?: Station): void {
   if (v.value === null) return;
   const q = qualifiers(v).filter((q) => OTHER_DATUM.has(q));
   if (!q.length) return;
-  if (station && q.every((x) => x === "DATUMCHANGE") && splitAtMarkedMove(station, v.time)) return;
+  if (station && splitAtMarkedMove(station, v.time)) return;
   throw new Error(
     `USGS series ${series} has values in another datum (${q[0]}) at ${v.time}; resolve by hand`,
   );
