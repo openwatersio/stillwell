@@ -485,16 +485,19 @@ describe("dwr", () => {
     assert.ok((await dwr.stations()).some((s) => s.id === "dwr/B91110"));
   });
 
-  it("reads stage at a gauge whose zero changes", async () => {
+  it("reads stage at a gauge whose zero changes, and leaves out one listed in elevation", async () => {
+    const warn = mock.method(console, "warn", () => {});
     serve([
       [/stations\.csv$/, () => fixture("dwr-stations.csv")],
       [/station-trace-download-links\.csv$/, () => fixture("dwr-traces.csv")],
       [/wdlcontinuous/, headFor],
     ]);
+    assert.equal((await dwr.stations()).find((s) => s.id === "dwr/B95325")!.datum, "GZ");
     const previous = [{ source_id: "B95325", parameter: "WaterSurfaceElevationNAVD88" }] as never;
-    const station = (await dwr.stations(previous)).find((s) => s.id === "dwr/B95325")!;
-    assert.equal(station.datum, "GZ");
-    assert.ok(!requests.some(([url]) => url.includes("B95325_WaterSurfaceElevationNAVD88")));
+    assert.ok(!(await dwr.stations(previous)).some((s) => s.id === "dwr/B95325"));
+    assert.ok(
+      warn.mock.calls.some((c) => /B95325 is listed in WaterSurface/.test(String(c.arguments[0]))),
+    );
   });
 
   it("maps quality codes and skips missing readings", () => {

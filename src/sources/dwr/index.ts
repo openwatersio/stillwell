@@ -168,14 +168,23 @@ export async function stations(previous: Station[] = []): Promise<ListedStation[
       console.warn(`WDL lists ${number} from ${station.source}, so it's left out`);
       continue;
     }
-    // NAVD88 where a new station has it, otherwise stage; a gauge in `datum.ts`
-    // reads stage, which its splits are of. Some listed files
+    // A gauge in `datum.ts` reads stage, which its splits are of. One already
+    // listed in elevation is left out: switching it here would open a stage
+    // epoch from today, after every split, so it needs a restart in `overrides`.
+    const was = kept.get(number);
+    if (changesZero(number) && was && was !== "StreamLevel") {
+      console.warn(
+        `dwr/${number} is listed in ${was}, but its zero changes in stage, so it's left out`,
+      );
+      continue;
+    }
+    // NAVD88 where a new station has it, otherwise stage. Some listed files
     // are empty, and answer any range with 416, so the next is tried.
     let trace: Record<string, string> | undefined;
     const choices: Parameter[] = changesZero(number)
       ? ["StreamLevel"]
-      : kept.get(number)
-        ? [kept.get(number)!]
+      : was
+        ? [was]
         : (Object.keys(PARAMETERS) as Parameter[]);
     // Most stations have a trace of only one parameter, so a missing one is
     // reported only where the station is left out.
