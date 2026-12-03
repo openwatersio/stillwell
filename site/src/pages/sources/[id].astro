@@ -47,7 +47,7 @@ const history = (b?: { since: number | null; complete: number; incomplete: numbe
     ? "not known yet"
     : !b.incomplete
       ? `complete from ${b.since} at the ${count(b.complete)} stations with levels judged`
-      : `complete from ${b.since} at ${count(b.complete)} of ${count(b.complete + b.incomplete)} stations with levels; the station list shows how many years each of the rest is missing`;
+      : `complete from ${b.since} at ${count(b.complete)} of ${count(b.complete + b.incomplete)} stations with levels; the station list shows how many years aren't accounted for at each of the rest`;
 const first = list.reduce<Date | undefined>(
   (m, d) => (d.first && (!m || d.first < m) ? d.first : m),
   undefined,
@@ -218,7 +218,9 @@ const first = list.reduce<Date | undefined>(
               cell(datum ?? ""),
               cell(
                 (first ? `${first}–${last}` : "none yet") +
-                  (missing ? `, ${missing} ${missing === 1 ? "year" : "years"} missing` : ""),
+                  (missing
+                    ? `, ${missing} ${missing === 1 ? "year" : "years"} not accounted for`
+                    : ""),
               ),
             );
             tr.firstChild!.appendChild(link);
