@@ -1,4 +1,10 @@
-import { dayAfter, flaggedSpan, type ErrataFile, type StoreReader } from "../../errata.ts";
+import {
+  dayAfter,
+  flaggedSpan,
+  medianGap,
+  type ErrataFile,
+  type StoreReader,
+} from "../../errata.ts";
 import { Flag } from "../../schema.ts";
 import { median } from "../../stats.ts";
 
@@ -244,6 +250,37 @@ export default {
         if (shifted.spread > 0.05 || as.spread < 3 * shifted.spread || shifted.mid <= 3)
           throw new Error(
             `refmar/795 less uhslc/031 spreads ${as.spread.toFixed(2)} m as stamped and ${shifted.spread.toFixed(2)} m two hours later, around ${shifted.mid.toFixed(2)} m`,
+          );
+      },
+    },
+    {
+      id: "refmar-socoa-1998-2001-raw-zero",
+      stations: ["refmar/95"],
+      days: [
+        ["1998-09-22", "1999-08-28"],
+        ["2001-02-27", "2001-05-09"],
+      ],
+      handling: "flagged",
+      error:
+        "REFMAR's Saint-Jean-de-Luz Socoa levels from 22 September 1998 to 27 August 1999 and from 27 February to 8 May 2001, raw values SHOM never validated, move off their zero and back by up to about 0.4 m, mostly low.",
+      response:
+        "22 September 1998 to 27 August 1999 and 27 February to 8 May 2001 are flagged `suspect` whole, keeping SHOM's own flag as `source_flag`. Within them the zero moves in steps and over days, so the days that sit at its usual height aren't told apart.",
+      evidence:
+        "Daily median differences, at the times both gauges have, from Bilbao (`cmems/BilbaoTG`, Puertos del Estado) run from 0.08 to 0.28 m on 98% of the 4,789 days of Socoa's values from July 1992 to 2012 outside 15 September 1998 to 2001, and 29 of those days are under 0.08 m. In the first span they run from −0.27 to 0.37 m, with 182 of 301 days under 0.08 m, and in the second from −0.06 to 0.18 m, with 55 of 69. From 21 to 23 September 1998 the difference falls from 0.29 to 0.02 m, and on 27 February 2001 from 0.19 to −0.01 m. Santander (`gesla/santander-sant-esp-ieo`, IEO) shows the same moves. Bayonne Boucau (`refmar/94`) doesn't make them: on the days of the two spans it shares with Bilbao, it sits 0.15 to 0.28 m above it in the first and 0.21 to 0.38 m in the second, within its range from 1999 to 2004, so Socoa less Boucau's median of −0.17 m and −0.21 m is Socoa's. Boucau, in the Adour's mouth, also reads above Socoa when the river is high, mostly at low water. No other record holds Socoa's values on these days: CMEMS's and GESLA's records of the gauge have none.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const id = e.stations![0]!;
+        const bilbao = (since: string, until: string) =>
+          medianGap(store, id, "cmems/BilbaoTG", since, until);
+        // Bilbao less Socoa: about −0.24 m on validated values, near zero or above it in the spans.
+        const [usual, first, second] = [
+          await bilbao("1998-06-01", "1998-09-01"),
+          await bilbao("1999-03-09", "1999-06-01"),
+          await bilbao("2001-03-01", "2001-05-01"),
+        ];
+        if (usual > -0.18 || first < 0 || second < -0.08)
+          throw new Error(
+            `Bilbao less Socoa is ${usual.toFixed(2)} m in summer 1998, ${first.toFixed(2)} m in spring 1999 and ${second.toFixed(2)} m in spring 2001`,
           );
       },
     },
@@ -718,6 +755,18 @@ export default {
         await flaggedSpan(store, e);
         await dropouts(store, e.stations![0]!, "2026-09-15");
       },
+    },
+  ],
+  questions: [
+    {
+      id: "refmar-socoa-1998-2001-validation",
+      stations: ["refmar/95"],
+      question:
+        "Saint-Jean-de-Luz Socoa's raw values from September 1998 to August 1999 and from February to May 2001 have no validated version. Against Bilbao and Santander the gauge's zero appears to move by up to about 0.4 m in those periods. Is a fault or a change of zero recorded for the gauge then, and can validated values be released for those periods?",
+      why: "Corrected or validated values would replace the flagged ones and retire erratum `refmar-socoa-1998-2001-raw-zero`.",
+      meanwhile: "The two periods are flagged `suspect`.",
+      asked: null,
+      answer: null,
     },
   ],
   retired: [],
