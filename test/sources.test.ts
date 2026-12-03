@@ -4731,9 +4731,18 @@ describe("usgs", () => {
       parameter_code: "00065",
     } as never;
     assert.equal((await usgs.source.observations!(stored, ...span)).length, 3);
-    // Each marked move names a decision that starts an epoch.
+    // Each marked move is where a split or a decision starts an epoch, among the marks read.
     const { overrides } = await import("../src/sources/usgs/overrides.ts");
-    for (const key of usgs.MARKED_MOVES) assert.ok(overrides.epochs![key]?.since, key);
+    for (const [id, { at: moved, from, to }] of Object.entries(usgs.MARKED_MOVES)) {
+      const starts = [
+        ...(overrides.splits![id] ?? []).map((s) => s.since),
+        ...Object.entries(overrides.epochs!)
+          .filter(([key]) => key.startsWith(`${id} `))
+          .map(([, d]) => d.since),
+      ];
+      assert.ok(starts.includes(moved), id);
+      assert.ok(from <= moved && moved <= to, id);
+    }
     // No split in the store, a rejected one, another instant, another station or none.
     for (const other of [
       station("usgs/03364000", null),
@@ -4743,15 +4752,53 @@ describe("usgs", () => {
       undefined,
     ])
       await assert.rejects(read(other), /another datum/);
-    // Past two days, or marked DIFFDATUM.
+    // A mark outside the readings that were read.
     for (const value of [
-      at("2026-11-28T00:00:00+00:00", "6.5"),
-      at("2026-11-24T21:00:00+00:00", "6.5", "DIFFDATUM"),
-      at("2026-11-24T21:00:00+00:00", "6.5", "DATUMCHANGE", "DIFFDATUM"),
+      at("2026-11-24T07:00:00+00:00", "-3.44"),
+      at("2026-11-25T20:30:00+00:00", "6.5"),
+      at("2026-11-28T00:00:00+00:00", "6.5", "DIFFDATUM"),
     ]) {
       serve([[/continuous/, collection([value])]]);
       await assert.rejects(read(split), /another datum/);
     }
+  });
+
+  it("checks that a gage's stored readings step into another epoch at its split", async () => {
+    const { errata } = await import("../src/sources/index.ts");
+    const entry = errata.find((e) => e.id === "usgs-marked-zero-moves")!;
+    const { overrides } = await import("../src/sources/usgs/overrides.ts");
+    const feet: Record<string, number> = {
+      "01029500": 0.07,
+      "03115400": -0.83,
+      "03259000": 0.94,
+      "03262700": 0.32,
+      "03269500": 2.26,
+      "03351350": 7.03,
+      "05078500": 3.23,
+      "06803520": 10,
+      "08150700": 4.98,
+      "08412500": 5,
+      "14354200": 0.94,
+    };
+    const store = (split: boolean) =>
+      ({
+        station: async (id: string) => ({
+          epochs: [
+            { since: null, state: "closed" },
+            { since: overrides.splits![id]![0]!.since, state: "open" },
+          ],
+        }),
+        levels: async (id: string) => {
+          const at = Date.parse(overrides.splits![id]![0]!.since);
+          const step = feet[id.slice(5)]! * 0.3048;
+          return [
+            { time: at - 900_000, level: 1, epoch: 1 },
+            { time: at, level: Math.round((1 + step) * 1e4) / 1e4, epoch: split ? 2 : 1 },
+          ];
+        },
+      }) as never;
+    await entry.check!(store(true), entry);
+    await assert.rejects(async () => entry.check!(store(false), entry), /steps/);
   });
 
   it("sweeps DATUMCHANGE values at a station split at a marked move, and fails one that isn't", async () => {
@@ -5733,6 +5780,34 @@ describe("refmar", () => {
     );
     assert.deepEqual(asked, ["2,3,4", "1", "3,4"]);
     assert.equal(values.length, 3);
+  });
+
+  it("asks for raw 1-minute values from December 1984, and reads only those on a ten-minute mark", async () => {
+    const asked = serveLevels(
+      () => JSON.stringify({ data: [] }),
+      () =>
+        JSON.stringify({
+          data: [
+            row(1, "1984/12/31 23:00:00"),
+            row(1, "1984/12/31 23:01:00"),
+            row(1, "1984/12/31 23:10:04"),
+            row(1, "1984/12/31 23:20:00"),
+          ],
+        }),
+    );
+    const gauge = { source_id: "196", first_observation: "1975-02-05" };
+    await refmar.levels(gauge, new Date("1984-11-01Z"), new Date("1984-12-01Z"));
+    assert.deepEqual(asked, ["2,3,4"]);
+    asked.length = 0;
+    const values = await refmar.levels(gauge, new Date("1984-12-01Z"), new Date("1985-01-01Z"));
+    assert.deepEqual(asked.slice(0, 2), ["2,3,4", "1"]);
+    assert.deepEqual(
+      values.map((v) => [new Date(v.time).toISOString(), v.flag]),
+      [
+        ["1984-12-31T23:00:00.000Z", Flag.preliminary],
+        ["1984-12-31T23:20:00.000Z", Flag.preliminary],
+      ],
+    );
   });
 
   it("asks nothing more after an hourly validated value an hour before the end", async () => {

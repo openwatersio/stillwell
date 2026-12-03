@@ -12,6 +12,7 @@ import {
   wholeYears,
   writeBackfilled,
   type Backfilled,
+  statedYears,
 } from "../src/backfilled.ts";
 import { writeYears } from "../src/store/years.ts";
 import type { Epoch, Source } from "../src/schema.ts";
@@ -514,5 +515,23 @@ describe("backfillStatus's unasked stations", () => {
       Date.UTC(2027, 5, 1),
     );
     assert.deepEqual([...status!.unasked!], ["test/folded"]);
+  });
+});
+
+describe("statedYears", () => {
+  const station = {} as Parameters<typeof statedYears>[1];
+
+  it("gives the years a stated record starts and ends in", () => {
+    const recordSpan = () => ({
+      first: "1983-12-31T23:00:00.000Z",
+      last: "2026-01-01T00:00:00.000Z",
+    });
+    assert.deepEqual(statedYears({ recordSpan }, station), [1983, 2026]);
+  });
+
+  it("leaves an end open where the source states none", () => {
+    assert.deepEqual(statedYears({}, station), [-Infinity, Infinity]);
+    const recordSpan = () => ({ first: null, last: "2006-06-01T00:00:00.000Z" });
+    assert.deepEqual(statedYears({ recordSpan }, station), [-Infinity, 2006]);
   });
 });

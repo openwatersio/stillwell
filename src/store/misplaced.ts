@@ -31,6 +31,42 @@ export interface MisplacedFile {
   emptied: boolean;
 }
 
+/** The open or closed epoch whose span holds `time`: the one a reader takes it from. */
+function ownerOf(station: StoredStation, time: number) {
+  return station.epochs.find((e) => {
+    if (e.state !== "open" && e.state !== "closed") return false;
+    const w = epochWindow(station.epochs, e.id);
+    return w !== null && time >= w[0] && time < w[1];
+  });
+}
+
+/**
+ * The times from an epoch's end on in its levels file of `year` that the file of
+ * the epoch holding each lacks, so that no reader takes a value there. Each file
+ * is read by its path, since a listing that came back short would pass.
+ */
+export async function lacking(
+  store: string,
+  station: StoredStation,
+  epoch: number,
+  year: number,
+): Promise<number[]> {
+  const end = epochWindow(station.epochs, epoch)?.[1];
+  if (end === undefined) return [];
+  const path = (id: number) =>
+    seriesPath(store, "levels", station.source, station.source_id, year, id);
+  const past = (await readTimes(path(epoch))).filter((t) => t >= end);
+  const held = new Map<number, Set<number>>();
+  const out: number[] = [];
+  for (const time of past) {
+    const owner = ownerOf(station, time)?.id;
+    if (owner !== undefined && !held.has(owner))
+      held.set(owner, new Set(await readTimes(path(owner))));
+    if (owner === undefined || !held.get(owner)!.has(time)) out.push(time);
+  }
+  return out;
+}
+
 /** The product, station, epoch and year of a series file under `<dataset>/<source>/`; null for any other path. */
 export function seriesFileKey(
   source: string,
@@ -114,11 +150,7 @@ export async function misplaced(
     const drop: number[] = [];
     const kept: MisplacedFile["kept"] = [];
     for (const time of outside) {
-      const owner = c.station.epochs.find((e) => {
-        if (e.state !== "open" && e.state !== "closed") return false;
-        const w = epochWindow(c.station.epochs, e.id);
-        return w !== null && time >= w[0] && time < w[1];
-      });
+      const owner = ownerOf(c.station, time);
       const target =
         owner && seriesPath(store, c.product, source, c.station.source_id, c.year, owner.id);
       if (target && (await timesOf(target)).has(time)) drop.push(time);

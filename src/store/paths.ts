@@ -31,6 +31,8 @@ import type { Product } from "../schema.ts";
  *   predictions/<source>/<station>/<year>.parquet       the source's predicted curve
  *   predicted-extremes/<source>/<station>/<year>.parquet the source's predicted high and low waters
  *   site/reports/<name>.json                            a work-planning report for the site's page, each night (scripts/publish-reports.ts)
+ *   applied/<source>.json                               the errata spans the source's stored flags were last worked out against (src/jobs/errata.ts)
+ *   applied/baseline.json                               when the Apply errata workflow's record began
  *
  * `<station>` is the station's `source_id`, which `isUrlSafe` keeps to
  * characters a key and a URL both hold as they are. Each datum epoch has
@@ -155,6 +157,16 @@ export function yearsPath(root: string, source: string): string {
 /** The stations a `requalify --budget` run didn't finish, with their years, which the next starts with. */
 export function requalifyLeftPath(root: string, source: string): string {
   return `${root}/stations/requalify/${source}.json`;
+}
+
+/** The errata spans a source's stored flags were last worked out against, by the Apply errata workflow. */
+export function appliedPath(root: string, source: string): string {
+  return `${root}/applied/${source}.json`;
+}
+
+/** Without it, the Apply errata workflow applies nothing. */
+export function appliedBaselinePath(root: string): string {
+  return `${root}/applied/baseline.json`;
 }
 
 export function emptyYearsPath(root: string, source: string): string {

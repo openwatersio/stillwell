@@ -42,6 +42,16 @@ export function words(args: string[]): string[] {
   return out;
 }
 
+/** Whether `id` names a registered source. */
+export function isSource(id: string): boolean {
+  try {
+    sourceOf(id);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The concurrency group an ingest command runs in, as ingest.yml picks it. */
 export function laneOf(args: string[]): string {
   const [command, source] = words(args);

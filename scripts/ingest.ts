@@ -120,6 +120,7 @@ import {
   mergeBackfilled,
   readBackfilled,
   recordWalk,
+  statedYears,
   writeBackfilled,
   type Backfilled,
 } from "../src/backfilled.ts";
@@ -329,6 +330,7 @@ switch (command) {
         stations,
         positive("concurrency"),
         previous,
+        (s) => sources[s.source]?.hourlyMeans?.(s) ?? false,
       );
       // A link by levels lasts while they agree; these won't be linked by them at the next publish.
       const agreeing = new Set(rows.filter(sameByData).map((m) => `${m.a} ${m.b}`));
@@ -854,6 +856,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
       if (stopped) return;
       const spans = spansOf(station);
       const current = epochOf(station);
+      const [firstStated, lastStated] = statedYears(source, station);
       let levels: string | undefined;
       // The years of the station's levels whose fetch failed, or skipped part-written, which go unrecorded.
       const failedYears = new Set<string>();
@@ -938,8 +941,12 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
                 failedYears.add(`${epoch.id} ${from.getUTCFullYear()}`);
               if (rows === "empty") {
                 // A year with a file keeps being asked for, so an outage never blocks its refill.
+                // One outside the station's stated record isn't recorded: publish never judges
+                // it, and a static release has centuries of them, most answered unread.
                 if (
                   empty &&
+                  from.getUTCFullYear() >= firstStated &&
+                  from.getUTCFullYear() <= lastStated &&
                   wholeEndedYear(from, to, now) &&
                   !plan.listed?.has(from.getUTCFullYear())
                 ) {
@@ -1103,9 +1110,27 @@ async function compact(sourceId: string, days: number): Promise<void> {
       rebuildBounds: values["rebuild-bounds"],
     });
   });
-  // A failed fold left its year file as it was; a person should look. Every
-  // live station silent means the daily files are missing, empty or not being written.
-  if (summary.failed.length || (live && summary.stale.length >= live)) process.exitCode = 1;
+  // A failed fold left its year file as it was; a person should look.
+  if (summary.failed.length) process.exitCode = 1;
+  // Every live station silent means the daily files are missing, empty or not being written.
+  else if (live && summary.stale.length >= live) await liveSilent(sourceId);
+}
+
+/**
+ * Fails a compaction that found no live station with values, which the live
+ * poller has to be looked at for. A migration's step goes on instead, saying so
+ * on the run's page: its fold is done, and Compact daily watches the poller.
+ */
+async function liveSilent(sourceId: string): Promise<void> {
+  const migration = process.env.STILLWELL_MIGRATION;
+  if (!migration) {
+    process.exitCode = 1;
+    return;
+  }
+  const note = `compact ${sourceId}: no live station has values in the days folded; ${migration} goes on`;
+  console.log(process.env.GITHUB_ACTIONS ? `::warning title=Live values missing::${note}` : note);
+  const page = process.env.GITHUB_STEP_SUMMARY;
+  if (page) await appendFile(page, `${note}\n`);
 }
 
 /**

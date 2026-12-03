@@ -50,6 +50,8 @@ export const metadata: SourceMetadata = {
   // A static release: nothing new arrives and nothing is revised.
   hourly: false,
   finalizes: false,
+  // Records are read from the release's zip, and a read that fails throws, so a year with no values has none.
+  empty_means_none: true,
   // Nothing in a static release changes, so a year's values stand as they are.
   settles_after_months: 0,
   settles_basis: "stated",
@@ -945,6 +947,9 @@ export const source: Source = {
   stations,
   withheld,
   observations: (s, start, end) => levels(s as GeslaStation, start, end),
+  // WSV's records are hourly means, which `parse` moves to the middle of their hour. Every one
+  // in the release is hourly, and the stored list gives no interval to ask.
+  hourlyMeans: (s) => s.source_id.endsWith("-wsv"),
   // A static release, so GESLA has nothing outside the record it states, on the clock `parse` fixes.
   recordSpan: (s) => {
     const { source_id, file, record_start, record_end } = s as GeslaStation;
@@ -956,7 +961,8 @@ export const source: Source = {
   // The datum jumps, from the store's copy of the record. They're judged against
   // the record's longest segment, so a copy that misses either end is refused;
   // a year missing in the middle isn't seen. shortcut: a backfill that failed a
-  // middle year can shift the longest segment; check each year once GESLA's empty years are recorded.
+  // middle year can shift the longest segment; checking each year needs the
+  // store's backfilled record, which `suspect` isn't given.
   suspect: async (s, record) => {
     if (s.kind !== "coastal") return [];
     const [times, levels, source]: number[][] = [[], [], []];
