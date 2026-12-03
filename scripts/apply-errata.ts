@@ -28,6 +28,7 @@ import {
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import {
+  clean,
   checkReleased,
   describe,
   FIRST_YEAR,
@@ -52,7 +53,7 @@ import {
   type StationYear,
 } from "../src/jobs/errata.ts";
 import { loadMigrations, unfinished, type Record as Migrations } from "../src/jobs/migrations.ts";
-import { listOf } from "../src/refresh.ts";
+import { listOf, startedListOf } from "../src/refresh.ts";
 import { sourcesFor } from "../src/sources/jobs.ts";
 import { errata, errataProblems, sourceOf, sources } from "../src/sources/index.ts";
 import { errataReader, StoreReadError } from "../src/store/errata-reader.ts";
@@ -68,6 +69,8 @@ interface Plan {
   /** Every source the plan read; one not in `sources` had nothing to do. */
   checked: string[];
   sources: Planned[];
+  /** The sources that couldn't be planned for a reason other than having no list yet, which fails the run. */
+  broken: string[];
 }
 /**
  * How a source's apply job ended: `applied`; `held` over the outside limit;
@@ -117,8 +120,8 @@ function summary(lines: string[]): void {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * Whether an error is a failed read or a worker that died, which another run
- * may not meet, rather than something in the data. A worker passes back only
+ * Whether an error is a failed read or a worker that exited, which another run
+ * may not meet, rather than something in the data, as running out of memory is. A worker passes back only
  * the message, so it goes by DuckDB's and Node's words for them.
  */
 const isRead = (text: string) =>
@@ -140,7 +143,7 @@ async function plan(): Promise<Plan> {
     summary([
       `No baseline at ${appliedBaselinePath(STORE)}, so no errata are applied: dispatch Apply errata with \`baseline\` once the store holds what the code's errata say.`,
     ]);
-    return { checked: [], sources: [] };
+    return { checked: [], sources: [], broken: [] };
   }
   // A file that breaks the rules loses its errata, which would read as retired and clear their flags.
   if (errataProblems.length)
@@ -152,6 +155,7 @@ async function plan(): Promise<Plan> {
   const checked: string[] = [];
   const out: Planned[] = [];
   const lines: string[] = [];
+  const broken: string[] = [];
   for (const source of scheduled()) {
     // One source that can't be planned, such as a new one with no list yet, doesn't stop the rest.
     try {
@@ -165,11 +169,19 @@ async function plan(): Promise<Plan> {
         checked.push(source);
         continue;
       }
-      const needsList = !found.skipped && found.work.length > 0;
-      const listed = needsList ? (await listOf(STORE, sourceOf(source))).map((s) => s.id) : [];
-      const { stations, unlisted } = needsList
-        ? reachOf(found.work, listed, thisYear)
-        : { stations: [], unlisted: [] };
+      // A new source has no list until a refresh starts it, and publish leaves its errata out until then.
+      const list = found.skipped ? [] : await startedListOf(STORE, sourceOf(source));
+      if (!list) {
+        lines.push(`- ${source}: not planned, no station list yet`);
+        continue;
+      }
+      const { stations, unlisted } = found.skipped
+        ? { stations: [], unlisted: [] }
+        : reachOf(
+            found.work,
+            list.map((s) => s.id),
+            thisYear,
+          );
       // Before anything can write, since a write may reach the flags and fail before it's verified.
       if (found.work.length) {
         const pending = withPending(record, found);
@@ -183,7 +195,8 @@ async function plan(): Promise<Plan> {
           : `- ${source}: ${found.work.map((w) => `${w.id} ${!w.old.length ? "new" : !w.new ? "retired" : "changed"}`).join(", ") || "errata text only"}; ${stations.length} stations to requalify${unlisted.length ? `; not in its list, so not requalified: ${unlisted.join(", ")}` : ""}${found.accepted ? `; the ${found.accepted} check accepted` : ""}`,
       );
     } catch (error) {
-      lines.push(`- ${source}: not planned, ${message(error)}`);
+      broken.push(source);
+      lines.push(`- ${source}: not planned, ${clean(message(error))}`);
     }
   }
   summary([
@@ -191,7 +204,7 @@ async function plan(): Promise<Plan> {
     "",
     ...(lines.length ? lines : ["Nothing: every source's record matches the code."]),
   ]);
-  return { checked, sources: out };
+  return { checked, sources: out, broken };
 }
 
 /**
@@ -236,7 +249,8 @@ async function apply(p: Planned): Promise<Outcome> {
         if (y.raised + y.cleared)
           outside.push({ station: r.id, year: y.year, raised: y.raised, cleared: y.cleared });
       }
-      adapter[r.id] = result.suspect ?? [];
+      // A station's ranges can fall in different epochs, each with the adapter's spans for its own.
+      adapter[r.id] = [...(adapter[r.id] ?? []), ...(result.suspect ?? [])];
       if (result.unjudged) unjudged.add(r.id);
     } catch (error) {
       errors.push(`${r.id}: ${message(error)}`);
@@ -539,6 +553,7 @@ switch (command) {
     output({
       sources: JSON.stringify(run.filter((p) => p.reach.length).map((p) => p.source)),
       publish: String(run.length > 0),
+      broken: found.broken.join(" "),
     });
     break;
   }
@@ -565,7 +580,7 @@ switch (command) {
     for (const p of found.sources.filter((s) => !s.skipped && s.reach.length))
       outcomes.set(p.source, await apply(p));
     if (found.sources.some((p) => !p.skipped)) publish();
-    if (await verify(found, outcomes)) process.exitCode = 1;
+    if ((await verify(found, outcomes)) || found.broken.length) process.exitCode = 1;
     break;
   }
   case "baseline": {

@@ -678,7 +678,7 @@ describe("apply-errata.ts on a local store", () => {
       // An erratum listing a station the store lacks fails the publish, which holds up no source.
       assert.match(first.stderr, /publish exited nonzero/);
       // A source that can't be planned, with no list, doesn't stop the others.
-      assert.match(first.stdout, /- dwr: not planned, No station list for dwr/);
+      assert.match(first.stdout, /- dwr: not planned, no station list yet/);
       assert.ok(
         (await flags(root, 2001, "2001-03-28", "2001-06-22")).every((f) => f === Flag.suspect),
       );
@@ -692,6 +692,19 @@ describe("apply-errata.ts on a local store", () => {
       const second = run(root, "run");
       assert.equal(second.status, 0, second.stderr);
       assert.doesNotMatch(second.stdout, /- sfwmd:/, "nothing left for sfwmd");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("fails the run over a source it can't plan, and applies the others", async () => {
+    const root = await store();
+    try {
+      writeFileSync(join(root, "applied/rws.json"), "not json");
+      const done = run(root, "run");
+      assert.equal(done.status, 1, done.stdout + done.stderr);
+      assert.match(done.stdout, /- rws: not planned, /);
+      assert.match(done.stdout, /- sfwmd: applied/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
