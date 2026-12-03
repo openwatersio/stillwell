@@ -64,6 +64,15 @@ async function dropouts(store: StoreReader, id: string, day: string) {
     );
 }
 
+/** Throws unless `id` reads over 1.3 m under PORT2000 HAROPA LH at `least` times or more on `day`. */
+async function drops(store: StoreReader, id: string, day: string, least: number) {
+  const off = (await paired(store, "refmar/6367", id, day)).filter((d) => d > 1.3).length;
+  if (off < least)
+    throw new Error(
+      `${id} is over 1.3 m under PORT2000 HAROPA LH at ${off} times on ${day}, not ${least} or more`,
+    );
+}
+
 async function station(store: StoreReader, id: string) {
   const s = await store.station(id);
   if (!s) throw new Error(`the store doesn't list ${id}`);
@@ -266,7 +275,7 @@ export default {
       response:
         "22 September 1998 to 27 August 1999 and 27 February to 8 May 2001 are flagged `suspect` whole, keeping SHOM's own flag as `source_flag`. Within them the zero moves in steps and over days, so the days that sit at its usual height aren't told apart.",
       evidence:
-        "Daily median differences, at the times both gauges have, from Bilbao (`cmems/BilbaoTG`, Puertos del Estado) run from 0.08 to 0.28 m on 98% of the 4,789 days of Socoa's values from July 1992 to 2012 outside 15 September 1998 to 2001, and 29 of those days are under 0.08 m. In the first span they run from −0.27 to 0.37 m, with 182 of 301 days under 0.08 m, and in the second from −0.06 to 0.18 m, with 55 of 69. From 21 to 23 September 1998 the difference falls from 0.29 to 0.02 m, and on 27 February 2001 from 0.19 to −0.01 m. Santander (`gesla/santander-sant-esp-ieo`, IEO) shows the same moves. Bayonne Boucau (`refmar/94`) doesn't make them: on the days of the two spans it shares with Bilbao, it sits 0.15 to 0.28 m above it in the first and 0.21 to 0.38 m in the second, within its range from 1999 to 2004, so Socoa less Boucau's median of −0.17 m and −0.21 m is Socoa's. Boucau, in the Adour's mouth, also reads above Socoa when the river is high, mostly at low water. No other record holds Socoa's values on these days: CMEMS's and GESLA's records of the gauge have none.",
+        "Daily median differences, at the times both gauges have, from Bilbao (`cmems/BilbaoTG`, Puertos del Estado) run from 0.08 to 0.28 m on 98% of the 4,789 days of Socoa's values from July 1992 to 2012 outside 15 September 1998 to 2001, and 29 of those days are under 0.08 m. In the first span they run from −0.27 to 0.37 m, with 182 of 301 days under 0.08 m, and in the second from −0.06 to 0.18 m, with 55 of 69. From 21 to 23 September 1998 the difference falls from 0.29 to 0.02 m, and on 27 February 2001 from 0.19 to −0.01 m. Santander (`gesla/santander-sant-esp-ieo`, IEO) shows the same moves. Bayonne Boucau (`refmar/94`) doesn't make them: on the days of the two spans it shares with Bilbao, it sits 0.15 to 0.28 m above it in the first and 0.21 to 0.38 m in the second, within its range from 1999 to 2004, so Socoa less Boucau's median of −0.17 m and −0.21 m is Socoa's. Boucau, in the Adour's mouth, also reads above Socoa when the river is high, mostly at low water. Socoa's other raw days keep to its usual range or just above it, in daily medians from Bilbao: 0.24 to 0.30 m from 15 to 21 September 1998, 0.16 to 0.22 m from 20 to 26 February 2001, and 0.15 to 0.35 m (median 0.21) from 9 to 29 May 2001. Its raw values stop on 27 August 1999, with none until 20 February 2001, and again on 29 May 2001. No other record holds Socoa's values on the flagged days: CMEMS's and GESLA's records of the gauge have none.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         const id = e.stations![0]!;
@@ -780,7 +789,7 @@ export default {
       response:
         "Each day with such a dropout is flagged `suspect` whole, keeping the source's own flag as `source_flag`.",
       evidence:
-        "Compared with Le Havre (`refmar/4`) at the same times, 5,261 of the 7,482 values on these days are more than 1 m off, 3,818 of them under −2.9 m, and QC had flagged none of 1,356 of the 5,261. On the 15,143 values from 6 August 2023 to 12 January 2024 outside these days, none is more than 1 m off and all but 14 are within 0.3 m (median 0.06 m). Vigie (`refmar/6366`), 2 km away, follows Le Havre through them. CMEMS's record of the gauge (`cmems/EXSH0165`) holds nothing on these days.",
+        "Compared with Le Havre (`refmar/4`) at the same times, 5,261 of the 7,482 values on these days are more than 1 m off, 3,818 of them under −2.9 m, and QC had left 1,356 of the 5,261 unflagged. On the 15,143 values from 6 August 2023 to 12 January 2024 outside these days, none is more than 1 m off and all but 14 are within 0.3 m (median 0.06 m). Vigie (`refmar/6366`), 2 km away, follows Le Havre through them. Over the whole record from July 2019, it is more than 1 m off both Le Havre and, where Vigie has a value, Vigie at 13 values on 9 other days, at most 3 a day, 11 of them flagged by QC. The other two are single values, 0.38 m at 22:50 on 21 June 2022 against Le Havre's 2.80 m, and 10.51 m at 08:30 on 12 June 2025 against 6.87 m; their days aren't flagged, since an erratum marks whole days. CMEMS's record of the gauge (`cmems/EXSH0165`) holds nothing on these days.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         for (const day of ["2023-08-12", "2024-01-05"]) {
@@ -803,7 +812,7 @@ export default {
       response:
         "3 and 4 December 2024 are flagged `suspect` whole, keeping the source's own flag as `source_flag`; levels QC marked `bad` stay `bad`.",
       evidence:
-        "Compared with Le Havre (`refmar/4`) at the same times, 114 of the 253 values on the two days are more than 0.5 m off, all from 13:50 on 3 December to 08:40 on 4 December, all of them over 10 m, and QC had flagged none of 22. PORT2000 HAROPA LH (`refmar/6367`) is within 1 m of Le Havre at all 230 times they share on these days. CMEMS's record of the gauge (`cmems/EXSH0164`) holds nothing on them.",
+        "Compared with Le Havre (`refmar/4`) at the same times, 114 of the 253 values on the two days are more than 0.5 m off, all from 13:50 on 3 December to 08:40 on 4 December, all of them over 10 m, and QC had left 22 of the 114 unflagged. PORT2000 HAROPA LH (`refmar/6367`) is within 1 m of Le Havre at all 230 times they share on these days. CMEMS's record of the gauge (`cmems/EXSH0164`) holds nothing on them.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         const max = Math.max(
@@ -825,40 +834,48 @@ export default {
       evidence:
         "Less Ua Pou (`refmar/262`) at the same hours, daily medians run from −0.58 to 0.43 m from 10 to 22 October 2024, against 0.90 to 1.02 m from 14 to 18 September, before the gap, and 0.90 to 1.12 m from 11 to 17 November, after it. Neither UHSLC's records nor CMEMS's or GESLA's of the gauge hold anything on these days.",
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        // The drift's entry (`uhslc-hiva-oa-2024-zero-drift`) flags the days either side too.
+        await flaggedSpan(store, e, e.stations!, { sinceDay: false, untilDay: false });
         await offset(store, e.stations![0]!, "2024-10-13", "2024-11-13", -0.5);
       },
     },
     {
       id: "refmar-le-havre-2024-2026-drops",
-      stations: ["refmar/4", "cmems/LeHavreTG"],
+      stations: ["refmar/4"],
       days: [
         ["2024-05-17", "2024-05-18"],
         ["2024-06-06", "2024-06-08"],
         ["2026-10-05", "2026-10-07"],
-        ["2026-10-21", "2026-10-22"],
       ],
       handling: "flagged",
       error:
-        "REFMAR's Le Havre levels drop by 1.5 to 4.8 m from one value to the next around high water, and come back as suddenly an hour or a few later, on 17 May, 6 and 7 June 2024, and 5, 6 and 21 October 2026. SHOM's validated values of 2024 carry the drops.",
+        "REFMAR's Le Havre levels drop by 1.5 to 4.8 m from one value to the next around high water, and come back as suddenly up to a few hours later, on 17 May, 6 and 7 June 2024, and 5 and 6 October 2026. SHOM's validated values of 2024 carry the drops. 21 October 2026 has the same fault (erratum `refmar-le-havre-2026-10-21-drop`).",
       response:
         "Each of those days is flagged `suspect` whole, keeping the source's own flag as `source_flag`.",
       evidence:
-        "PORT2000 HAROPA LH (`refmar/6367`) and VIGIE HAROPA LH (`refmar/6366`), within 2 km, were compared with it at the 353,453 times all three share from July 2019 to 2 December 2026. Both are over 1.3 m above it, and within 0.2 m of each other, at 65 times, all on these six days, and QC had flagged none of 15 of them. Elsewhere it departs from both by more than 1 m only singly or by up to 1.23 m: on 7 October 2026 at 05:00 and 05:10 and on 8 November 2026 at 18:50, which QC flags, and on four days from 2019 to 2022. CMEMS's record (`cmems/LeHavreTG`) holds the same values as REFMAR's at all 12 of those times it shares on 21 October 2026, and none of the 2024 drops; GESLA's records (`gesla/le_havre-4-fra-refmar`, `gesla/lehavretg_60minute-leh-fra-cmems`) hold none of them.",
+        "PORT2000 HAROPA LH (`refmar/6367`) and VIGIE HAROPA LH (`refmar/6366`), within 2 km, were compared with it at the 353,453 times all three share from July 2019 to 2 December 2026. Both are over 1.3 m above it, and within 0.2 m of each other, at 65 times, all on these days and 21 October 2026, and QC had left 15 of the 65 unflagged. Elsewhere it differs from both by more than 1 m only at single values or by up to 1.23 m, all flagged by QC: higher than both on 14 December 2019, 4 February and 5 March 2020 and 21 February 2022 (1.0 to 1.1 m), and lower on 7 October 2026 at 05:00 and 05:10 and on 8 November 2026 at 18:50. CMEMS's record (`cmems/LeHavreTG`) holds 61 hourly values on the three days of 2024, each within 4.1 cm of REFMAR's at the same hour and none in the drops, whose hours it lacks, so it isn't listed, and it holds nothing on 5 and 6 October 2026; GESLA's records (`gesla/le_havre-4-fra-refmar`, `gesla/lehavretg_60minute-leh-fra-cmems`) hold none of the drops.",
       check: async (store, e) => {
-        await flaggedSpan(store, e, [e.stations![0]!]);
-        await flaggedSpan(store, e, [e.stations![1]!], { sinceDay: false, untilDay: false });
-        for (const [day, least] of [
-          ["2024-05-17", 15],
-          ["2026-10-21", 9],
-        ] as const) {
-          const diffs = await paired(store, "refmar/6367", e.stations![0]!, day);
-          const off = diffs.filter((d) => d > 1.3).length;
-          if (off < least)
-            throw new Error(
-              `Le Havre is over 1.3 m under PORT2000 HAROPA LH at ${off} times on ${day}, not ${least} or more`,
-            );
-        }
+        await flaggedSpan(store, e);
+        await drops(store, e.stations![0]!, "2024-05-17", 15);
+        // 5 October 2026 holds raw values, which validation may replace.
+        await drops(store, e.stations![0]!, "2026-10-05", 6);
+      },
+    },
+    {
+      id: "refmar-le-havre-2026-10-21-drop",
+      stations: ["refmar/4", "cmems/LeHavreTG"],
+      since: "2026-10-21",
+      until: "2026-10-22",
+      handling: "flagged",
+      error:
+        "Le Havre's levels, REFMAR's and CMEMS's alike, drop by about 4.5 m around high water on the morning of 21 October 2026 and come back as suddenly two hours later.",
+      response:
+        "21 October 2026 is flagged `suspect` whole in both, keeping each source's own flag as `source_flag`.",
+      evidence:
+        "PORT2000 HAROPA LH (`refmar/6367`) and VIGIE HAROPA LH (`refmar/6366`) are over 4.3 m above REFMAR's record at 12 times from 05:00 to 06:50 and within 0.1 m of each other. CMEMS's record (`cmems/LeHavreTG`) holds the same values as REFMAR's at all 12. GESLA's records of the gauge end before the day.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        for (const station of e.stations!) await drops(store, station, e.since!, 9);
       },
     },
   ],
@@ -887,7 +904,7 @@ export default {
       id: "refmar-hiva-oa-2024-10-validation",
       stations: ["refmar/495"],
       question:
-        "Hiva Oa's raw values from 10 to 23 October 2024 sit about 0.8 m low, with spikes. Is a fault or a change of zero recorded for the gauge then, and can validated or corrected values be released?",
+        "Hiva Oa's raw values from 10 to 23 October 2024 sit about 0.7 m under the days around them, with spikes. Is a fault or a change of zero recorded for the gauge then, and can validated or corrected values be released?",
       why: "Corrected values would replace the flagged ones and retire erratum `refmar-hiva-oa-2024-10-low`.",
       meanwhile: "10 to 23 October 2024 is flagged `suspect`.",
       asked: null,
@@ -898,7 +915,7 @@ export default {
       stations: ["refmar/4"],
       question:
         "Le Havre's levels drop by 1.5 to 4.8 m around high water for an hour or a few on 17 May, 6 and 7 June 2024 and 5, 6 and 21 October 2026, while the HAROPA gauges beside it don't. The validated values of 2024 carry the drops. Is a fault recorded for those days, and will the values be corrected?",
-      why: "Corrected values would replace the flagged ones and retire erratum `refmar-le-havre-2024-2026-drops`.",
+      why: "Corrected values would replace the flagged ones and retire errata `refmar-le-havre-2024-2026-drops` and `refmar-le-havre-2026-10-21-drop`.",
       meanwhile: "The six days are flagged `suspect`.",
       asked: null,
       answer: null,
