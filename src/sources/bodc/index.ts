@@ -1,3 +1,4 @@
+import { utcDay } from "../../errata.ts";
 import { yearOf } from "../schedule.ts";
 import { getJson, HttpError } from "../../http.ts";
 import {
@@ -56,11 +57,8 @@ const DATUM = "CD";
 /**
  * Chart datum's height relative to ordnance datum (Newlyn, or the local one
  * where the network uses it), in meters, by BODC's port code, from NTSLF's
- * table (https://ntslf.org/tides/datum). The EA's mAOD readings less BODC's
- * agree to the centimeter where they overlap in unflagged months, except at
- * Kinlochbervie (-2.44), Lerwick (-1.24) and Cromer (-2.77 to -2.81). Harwich
- * and Portbury aren't in the table; the EA's Harwich readings are 2.05 m below
- * BODC's.
+ * table (https://ntslf.org/tides/datum). README.md says how the EA's readings
+ * compare with it. Harwich and Portbury aren't in the table.
  */
 const CD_TO_OD: Record<string, number> = {
   ABE: -2.25,
@@ -109,20 +107,77 @@ const CD_TO_OD: Record<string, number> = {
 const COUNTRY: Record<string, string> = { JER: "JE", IOM: "IM" };
 
 /**
- * The channel BODC's processed series is. Each dataset holds every sensor's
- * channel and marks none as the main one; this one matches GESLA's copy of
- * BODC's processed files within 1.5 mm at nearly every shared time, at every
- * gauge checked. `CHANNELS` names the exceptions.
+ * The channel BODC's processed series is at most gauges. Each dataset holds
+ * every sensor's channel and marks none as the processed one, so the channel is
+ * the one that matches GESLA's copy of BODC's processed files, and where that
+ * copy says nothing, the one BODC's site history of the gauge names (README.md).
+ * `CHANNELS` names the gauges that differ, and the canary compares each
+ * gauge's latest year with its site history (history.ts).
  */
 const LEVEL = "ASLVBG02";
 
+/** A channel and the first UTC day it's read from; the first of a list has none. */
+interface Period {
+  since?: string;
+  channel: string;
+}
+
+/** `LEVEL`, then `channel` from the day BODC's processed series moved to it. */
+const movedTo = (channel: string, since = "2025-09-01"): Period[] => [
+  { channel: LEVEL },
+  { since, channel },
+];
+
 /**
- * Gauges whose processed series is another channel, by port code. Hinkley
- * Point has no `ASLVBG02` values at all; its radar channel matches GESLA's
- * copy of BODC's processed files at every time both hold in 2025 and 2026
- * (erratum `bodc-hinkley-channel`).
+ * Gauges whose processed series isn't `LEVEL` throughout, by port code, each
+ * channel in order (erratum `bodc-erddap-channels`). A channel is read until
+ * the next one's first day. Hinkley Point's two channels never both hold values
+ * in a month, so each is read over the months it has.
  */
-const CHANNELS: Record<string, string> = { HIN: "ASLVRADR" };
+export const CHANNELS: Record<string, Period[]> = {
+  BAR: movedTo("ASLVRADR"),
+  BOU: movedTo("ASLVRADR"),
+  CRO: movedTo("ASLVRADR"),
+  FIS: movedTo("ASLVRADR"),
+  HAR: movedTo("ASLVRADR"),
+  HIN: [
+    { channel: "ASLVTD01" },
+    { since: "2023-01-01", channel: "ASLVRADR" },
+    { since: "2025-01-01", channel: "ASLVTD01" },
+    { since: "2025-07-01", channel: "ASLVRADR" },
+  ],
+  HOL: movedTo("ASLVBG01"),
+  IMM: movedTo("ASLVRADR"),
+  KIN: movedTo("ASLVRADR"),
+  LEI: [{ channel: "ASLVBG01" }, { since: "2025-09-01", channel: LEVEL }],
+  NPO: movedTo("ASLVRADR"),
+  PTB: movedTo("ASLVRADR"),
+  SHE: movedTo("ASLVBG01"),
+  TOB: movedTo("ASLVBG01"),
+  ULL: movedTo("ASLVRADR", "2026-05-01"),
+  WEY: movedTo("ASLVBG01"),
+};
+
+/** A gauge's channels in order, by port code in either case. */
+const periodsOf = (code: string): Period[] => CHANNELS[code.toUpperCase()] ?? [{ channel: LEVEL }];
+
+/** The channels the adapter reads a gauge's values from in a UTC year, sorted. */
+export const channelsIn = (code: string, year: number): string[] =>
+  [
+    ...new Set([...channels(code, Date.UTC(year, 0), Date.UTC(year + 1, 0))].map(([, , c]) => c)),
+  ].sort();
+
+/** [from, to) split where a gauge's processed channel changes, each piece with its channel. */
+function* channels(code: string, from: number, to: number): Generator<[number, number, string]> {
+  const periods = periodsOf(code);
+  for (const [i, { channel }] of periods.entries()) {
+    const next = periods[i + 1]?.since;
+    const since = periods[i]!.since;
+    const a = Math.max(from, since ? utcDay(since) : -Infinity);
+    const b = Math.min(to, next ? utcDay(next) : Infinity);
+    if (a < b) yield [a, b, channel];
+  }
+}
 
 type Cell = string | number | null;
 type Row = Record<string, Cell>;
@@ -142,7 +197,7 @@ function url(dataset: string, variables: string, constraints: string[] = []): st
 }
 
 /** Each gauge's dataset, such as `LER_ukcff_4109_001`, by port code. */
-async function datasets(): Promise<Row[]> {
+export async function datasets(): Promise<Row[]> {
   const rows = rowsOf(
     await request(
       url("allDatasets", "datasetID,title,minLongitude,minLatitude", ['datasetID=~".*_ukcff_.*"']),
@@ -222,8 +277,8 @@ export async function stations(): Promise<ListedStation[]> {
 }
 
 /**
- * Levels over [start, end) in meters above chart datum, a calendar year per
- * request. `code` is the station's `source_id`.
+ * Levels over [start, end) in meters above chart datum, a request per calendar
+ * year and processed channel. `code` is the station's `source_id`.
  */
 export async function levels(
   code: string,
@@ -233,27 +288,28 @@ export async function levels(
 ): Promise<Observation[]> {
   if (datum !== DATUM) throw new Error(`BODC ${code} is measured from ${DATUM}, not ${datum}`);
   const dataset = await datasetOf(code);
-  const channel = CHANNELS[code.toUpperCase()] ?? LEVEL;
   const out: Observation[] = [];
-  for (const [a, b] of years(start.getTime(), end.getTime())) {
-    const rows = rowsOf(
-      await request(
-        // Half a minute either side, so a value stamped just off a year's edge comes with the year it rounds into.
-        url(dataset, `time,${channel},F${channel}`, [
-          `time>=${new Date(a - 30_000).toISOString()}`,
-          `time<${new Date(b - 30_000).toISOString()}`,
-        ]),
-      ),
-    );
-    for (const r of rows) {
-      let flag = flagOf(r[`F${channel}`]);
-      const level = r[channel];
-      if (typeof level !== "number" || flag === null) continue;
-      // An improbable 0 or -1 mm stands in for no reading, at some gauges for years (see README.md).
-      if (qualifier(r[`F${channel}`]) === "M" && Math.abs(level) <= 0.001) flag = Flag.bad;
-      // Times come a few milliseconds off the quarter hour: erratum `bodc-erddap-times`.
-      const time = Math.round(Date.parse(String(r.time)) / 60_000) * 60_000;
-      if (time >= a && time < b) out.push({ time, level, flag });
+  for (const [y, z] of years(start.getTime(), end.getTime())) {
+    for (const [a, b, channel] of channels(code, y, z)) {
+      const rows = rowsOf(
+        await request(
+          // Every time that rounds to a minute in the piece, so a value stamped just off an edge comes with it.
+          url(dataset, `time,${channel},F${channel}`, [
+            `time>=${new Date(a - 30_000).toISOString()}`,
+            `time<${new Date(Math.ceil(b / 60_000) * 60_000 - 30_000).toISOString()}`,
+          ]),
+        ),
+      );
+      for (const r of rows) {
+        let flag = flagOf(r[`F${channel}`]);
+        const level = r[channel];
+        if (typeof level !== "number" || flag === null) continue;
+        // An improbable 0 or -1 mm stands in for no reading, at some gauges for years (see README.md).
+        if (qualifier(r[`F${channel}`]) === "M" && Math.abs(level) <= 0.001) flag = Flag.bad;
+        // Times come a few milliseconds off the quarter hour: erratum `bodc-erddap-times`.
+        const time = Math.round(Date.parse(String(r.time)) / 60_000) * 60_000;
+        if (time >= a && time < b) out.push({ time, level, flag });
+      }
     }
   }
   return out;
@@ -291,7 +347,7 @@ function* years(from: number, to: number): Generator<[number, number]> {
 export const pacing = { requestMs: 1000 };
 let nextSlot = 0;
 
-async function pace(): Promise<void> {
+export async function pace(): Promise<void> {
   const now = Date.now();
   const slot = Math.max(now, nextSlot);
   nextSlot = slot + pacing.requestMs;

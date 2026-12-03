@@ -585,12 +585,18 @@ function coopsStation(id: string, status: "active" | "inactive"): StoredStation 
 }
 
 /** `ingest.ts backfill coops …` against `store`, through the verifying CO-OPS fixture. */
-function backfillCoops(store: string, args: string[], env: Record<string, string> = {}) {
+function backfillCoops(
+  store: string,
+  args: string[],
+  env: Record<string, string> = {},
+  preload: string[] = [],
+) {
   return spawnSync(
     process.execPath,
     [
       "--import",
       "./test/fixtures/coops-verified.ts",
+      ...preload.flatMap((path) => ["--import", path]),
       "scripts/ingest.ts",
       "backfill",
       "coops",
@@ -757,6 +763,20 @@ describe("backfill script", () => {
       ),
       [false, true, true, false],
     );
+  });
+
+  it("with --skip-written, keeps no empty year outside the record a source states", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("9", "active")]);
+    const run = backfillCoops(
+      store,
+      ["9", "2020", "2024", "--skip-written", "--concurrency", "1"],
+      { EMPTY_YEARS: "2020,2021,2022,2023" },
+      ["./test/fixtures/coops-span.ts"],
+    );
+    assert.equal(run.status, 0, run.stderr);
+    const record = await readEmptyYears(store, "coops", Date.now());
+    assert.deepEqual([...record.keys()], ["coops/9 levels 1 2021", "coops/9 levels 1 2022"]);
   });
 
   it("with --skip-written, skips a year it found empty, for 30 days", async () => {

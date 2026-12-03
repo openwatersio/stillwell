@@ -23,6 +23,53 @@ const UNSERVED_YEARS = {
   "9759413": [2024, 2025, 2026],
 } as const satisfies Record<string, readonly number[]>;
 
+/** What an entry's response says of a first or last day only part of which is flagged. */
+function narrowed({
+  since,
+  until,
+  from,
+  to,
+}: Record<"since" | "until", string> & { from?: string; to?: string }) {
+  const time = (t: string) => `${t.slice(11, 16)} UTC on ${t.slice(0, 10)}`;
+  return [from ? `, from ${time(from)}` : "", to ? `, up to ${time(to)}` : ""].join("");
+}
+
+/**
+ * A stretch of preliminary 6-minute values CO-OPS never verified in which the
+ * tide stops: the values rest on a floor or ceiling, or on levels the station
+ * never reaches. Where the first or last day also holds sound values, `from` or
+ * `to` narrows it to the fault.
+ */
+function flatPreliminary(e: {
+  id: string;
+  station: string;
+  since: string;
+  until: string;
+  from?: string;
+  to?: string;
+  error: string;
+  /** The preliminary values CO-OPS answers in the span. */
+  served: string;
+  /** What CO-OPS answers of hourly heights there. */
+  hourly?: string;
+  /** What a neighboring gauge shows over the span. */
+  neighbor?: string;
+}): ErrataFile["errata"][number] {
+  return {
+    id: e.id,
+    stations: [e.station],
+    since: e.since,
+    until: e.until,
+    ...(e.from ? { from: e.from } : {}),
+    ...(e.to ? { to: e.to } : {}),
+    handling: "flagged",
+    error: e.error,
+    response: `The span is flagged \`suspect\`${narrowed(e)}, keeping CO-OPS's own flag as \`source_flag\`.`,
+    evidence: `Found December 2026 by screening every CO-OPS year file from 1994 on (\`docs/qc/scripts/coops-flat-preliminary.py\`) and plotting the stations it listed. CO-OPS's API, with \`datum=STND\`, answers ${e.served} preliminary 6-minute values in the span, no verified one, no high or low water and ${e.hourly ?? "no verified hourly height"}. No GESLA or UHSLC record of the gauge holds a value in the span, each day of it read from the public store.${e.neighbor ? ` ${e.neighbor}` : ""}`,
+    check: (store, entry) => flaggedSpan(store, entry),
+  };
+}
+
 export default {
   errata: [
     {
@@ -349,6 +396,152 @@ export default {
             `8721147's median steps ${step.toFixed(2)} m across the gap, not about −1.4`,
           );
       },
+    },
+    flatPreliminary({
+      id: "coops-bangor-2004-flat-preliminary",
+      station: "coops/8414612",
+      since: "2004-12-06",
+      until: "2005-05-01",
+      from: "2004-12-06T11:24Z",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Bangor lose the tide from 6 December 2004 to 30 April 2005: the values rest on flat levels that step up from 1.26 m to 2.20 m, with short humps above them, where the station's verified days run from about -2.07 to 2.03 m. The fault starts after the last verified value, at 11:18 UTC on 6 December. The store holds no values from 1 May to 11 May, when the tide is whole again.",
+      served: "17,436",
+    }),
+    flatPreliminary({
+      id: "coops-battery-2004-flat-preliminary",
+      station: "coops/8518750",
+      since: "2004-02-01",
+      until: "2004-06-01",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at The Battery lose the tide from February to May 2004: every day sits at 2.76 to 2.81 m, moving less than 5 cm on 117 of the 121 days, where the station's verified days run from about 1.09 to 2.65 m. January and June are verified and tidal.",
+      served: "16,998",
+    }),
+    flatPreliminary({
+      id: "coops-fort-point-2004-flat-preliminary",
+      station: "coops/8423898",
+      since: "2004-01-23",
+      until: "2004-02-01",
+      from: "2004-01-23T05:30Z",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Fort Point lose the tide from 23 to 31 January 2004: the values rest at 3.69 m through most of 23 January and then at 4.08 to 4.09 m, where the station's verified days run from about 0.89 to 3.75 m.",
+      served: "793",
+    }),
+    flatPreliminary({
+      id: "coops-conimicut-2004-flat-preliminary",
+      station: "coops/8452944",
+      since: "2004-01-19",
+      until: "2004-02-01",
+      from: "2004-01-19T06:30Z",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Conimicut Light lose the tide from 19 to 31 January 2004: the values step between flat levels from 6.9 to 7.15 m and rest at 7.09 to 7.10 m from the 25th, where the station's verified days run from about 5.75 to 7.12 m.",
+      served: "1,313",
+    }),
+    flatPreliminary({
+      id: "coops-mattituck-2004-flat-preliminary",
+      station: "coops/8512668",
+      since: "2004-01-10",
+      until: "2004-02-01",
+      from: "2004-01-10T06:12Z",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Mattituck Inlet lose the tide from 10 to 31 January 2004: the values rest on flat levels between 7.1 and 7.7 m, with a median daily range of 1 cm against the 1.70 m of the station's verified days.",
+      served: "2,311",
+    }),
+    flatPreliminary({
+      id: "coops-mattituck-2005-flat-preliminary",
+      station: "coops/8512668",
+      since: "2005-01-19",
+      until: "2005-02-01",
+      from: "2005-01-19T00:18Z",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Mattituck Inlet lose the tide from 19 to 31 January 2005: the values rest on flat levels from 7.79 to 8.23 m, with a median daily range of 2 cm against the 1.70 m of the station's verified days, which reach about 7.95 m.",
+      served: "950",
+    }),
+    flatPreliminary({
+      id: "coops-south-jamesport-2005-flat-preliminary",
+      station: "coops/8512735",
+      since: "2005-01-23",
+      until: "2005-02-01",
+      from: "2005-01-23T14:36Z",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at South Jamesport lose the tide from 23 to 31 January 2005: the values rest at 2.22 m and then 1.46 to 1.48 m, with a median daily range of 1 cm against the 0.98 m of the station's verified days.",
+      served: "528",
+    }),
+    flatPreliminary({
+      id: "coops-mccreadys-creek-2004-flat-preliminary",
+      station: "coops/8571559",
+      since: "2004-01-23",
+      until: "2004-02-05",
+      from: "2004-01-23T09:00Z",
+      to: "2004-02-04T18:00Z",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at McCready's Creek lose the tide from 23 January to 4 February 2004: the values step between flat levels, mostly 2.40 and 2.59 m, with a median daily range of 18 cm against the 0.74 m of the station's verified days.",
+      served: "1,991",
+    }),
+    flatPreliminary({
+      id: "coops-fort-mchenry-marsh-2004-flat-preliminary",
+      station: "coops/8574683",
+      since: "2004-03-24",
+      until: "2004-03-31",
+      to: "2004-03-30T19:00Z",
+      neighbor:
+        "NOAA's Baltimore gauge, 0.75 km away (`gesla/baltimore-8574680-usa-noaa`), agrees with this one to 1 cm (standard deviation, over 1,104 shared hours from 16 April to 31 May 2004, correlation 1.00), and not at all in the span: correlation 0.03 and 20 cm over 139 hours.",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Fort McHenry Marsh lose the tide from 24 to 30 March 2004: the values rest on a floor at 1.07 to 1.09 m and rise no higher than 1.20 m but for isolated spikes, until the level jumps back on the evening of 30 March, a median daily range of 10 cm against the 0.53 m of the station's verified days.",
+      served: "1,379",
+    }),
+    flatPreliminary({
+      id: "coops-wachapreague-2001-ceiling-flat-preliminary",
+      station: "coops/8631044",
+      since: "2001-12-21",
+      until: "2002-03-23",
+      to: "2002-03-22T17:00Z",
+      hourly: "no verified hourly height before 17:00 UTC on 22 March 2002",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Wachapreague lose the tide from 21 December 2001 to 22 March 2002: the values stop again and again at a ceiling near 2.07 m, for hours or days at a time, with parts of the tide between. Verified hourly heights end on 20 December and resume at 17:00 UTC on 22 March, where they match the preliminary values and the span ends.",
+      served: "12,995",
+    }),
+    flatPreliminary({
+      id: "coops-chesapeake-light-2003-flat-preliminary",
+      station: "coops/8638979",
+      since: "2003-07-13",
+      until: "2004-02-16",
+      from: "2003-07-13T01:00Z",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Chesapeake Light lose the tide from 13 July 2003 to 15 February 2004: the values are mostly 0.000 m, with a median daily range of 3 cm, where the station's verified days run from about 2.09 to 3.33 m.",
+      served: "7,976",
+    }),
+    flatPreliminary({
+      id: "coops-galveston-jetty-2002-flat-preliminary",
+      station: "coops/8771416",
+      since: "2002-03-01",
+      until: "2002-05-30",
+      to: "2002-05-29T14:00Z",
+      error:
+        "CO-OPS's preliminary 6-minute water levels at Galveston Bay Entrance, South Jetty lose the tide from March to 29 May 2002: the values are sparse and sit on a floor at 1.39 m, mostly below 1.6 m, where the station's verified days run from about 2.35 to 2.95 m.",
+      served: "2,180",
+    }),
+  ],
+  questions: [
+    {
+      id: "coops-flat-preliminary-verified-values",
+      stations: [
+        "coops/8414612",
+        "coops/8423898",
+        "coops/8452944",
+        "coops/8512668",
+        "coops/8512735",
+        "coops/8518750",
+        "coops/8571559",
+        "coops/8574683",
+        "coops/8631044",
+        "coops/8638979",
+        "coops/8771416",
+      ],
+      question:
+        "Do verified water levels or hourly heights exist for the periods in which your preliminary 6-minute water levels lose the tide at Bangor (December 2004 to April 2005), The Battery (February to May 2004), Wachapreague (December 2001 to March 2002), Chesapeake Light (July 2003 to February 2004), Galveston Bay Entrance (March to May 2002) and the other stations listed, in January to March 2004 and January 2005, and do you know what happened at the gauges?",
+      why: "With verified values, the errata on these periods could be retired and the values read again.",
+      meanwhile:
+        "The periods are flagged `suspect`, with your values kept and your own flag beside the store's.",
     },
   ],
   retired: [],
