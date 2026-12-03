@@ -14,21 +14,21 @@ The store holds the highest-quality water level readings that exist for each gau
 
 ## Rules by class
 
-### Values the store lacks and the source serves
+### Missing values the source serves
 
 - **Evidence:** a fresh fetch of the span returns values the store doesn't hold.
-- **Outcome:** refetch the span. A refetch writes a month only when the source's reply holds at least as many values as the store's values for that month that aren't `bad`; a shorter reply looks the same as a withdrawal and is refused.
-- **Where it belongs:** the source's scheduled re-read. A source that fills gaps late has a re-read window sized to how late it fills them, so a gap is closed without a report. A gap that needed a hand-dispatched refetch is a sign the window is too short or missing, and the fix is the window.
+- **Outcome:** refetch the span. Before dispatching, compare the source's reply with the store month by month, and refetch a month only when the reply holds at least as many values as the store's values for that month that aren't `bad`: a shorter reply looks the same as a withdrawal. [Backfill](ingest.md) doesn't make this comparison. It replaces every month the reply has any value for, except at a source that sets `keepsStored`, so give the run a start and end that leave a shorter month out, and pass `--refetch` where it would otherwise skip a year as complete.
+- **Where it belongs:** the source's scheduled re-read. A source that fills gaps late needs a re-read window in its `schedule`, sized to how late it fills them, so that a gap closes without a report. A gap that needs a hand-dispatched refetch is a sign the window is too short or missing, and the fix is the window.
 
-### Values the store lacks and the source doesn't serve
+### Missing values the source doesn't serve
 
 - **Evidence:** a fresh fetch of the span returns nothing, or the source's own file has no values there.
-- **Outcome:** none to the data. Station pages and `missing_years` say that the years hold no data at the source, not that they are waiting. A span the source once served and withdrew is an erratum, because a reader who has the older values needs to know.
+- **Outcome:** none to the data. Station pages and `missing_years` should show that the years hold no data at the source, not that they are waiting. Check that they do: `missing_years` counts an empty year as had only where the empty answer is sure ([Running ingest](ingest.md)), so a year the source doesn't serve can still show as awaiting backfill. A span the source once served and withdrew is an erratum, because a reader who has the older values needs to know.
 
 ### Stored flags older than the source's
 
 - **Evidence:** the source serves a span with different flags than the store holds, such as a year the store holds `preliminary` that the source has since reviewed.
-- **Outcome:** the same refetch, under the same refusal. Where the source still serves the span unreviewed, nothing changes and the README says how late that source reviews.
+- **Outcome:** the same refetch, under the same month-by-month condition. Where the source still serves the span unreviewed, nothing changes in the data, and the source's README says how late it reviews.
 
 ### A sensor fault the source publishes as good
 
@@ -39,7 +39,7 @@ The store holds the highest-quality water level readings that exist for each gau
 ### A step in a gauge's zero
 
 - **Evidence:** the mean, the low-water envelope and the high-water envelope all move by the same amount between two values, or across a data gap, and stay moved. A change in the mean with the low-water envelope in place is river flow or season, not a step.
-- **Outcome:** a datum epoch at the step, or at the gap when the data can't date it, so each epoch's files hold one zero and fits and datums are computed per epoch. An erratum alone is not enough: it leaves both zeros under one label.
+- **Outcome:** a datum epoch at the step, or at the gap when the data can't date it, so each epoch's files hold one zero, and fits and datums combine epochs only where a `to_current` converts one to the other. An erratum alone is not enough: it leaves both zeros under one label.
 - **Size:** steps of 0.5 m or more are settled from the gauge's own record. Smaller steps need a second record of the same water.
 
 ### A source changes which sensor or series it publishes
@@ -49,9 +49,9 @@ The store holds the highest-quality water level readings that exist for each gau
 
 ### A workflow or migration that fails
 
-- **A network error or timeout at the source:** rerun the step once. A second failure is a report.
-- **A migration step that fails its check:** the check is a finding. Fix the migration or the data it describes in a pull request, then retry the step. A step is skipped or baselined only by a maintainer.
-- **A list refresh that returns no stations or withdraws some:** the stored list stays. An empty list is a defect in the adapter or a change at the source, and gets a fix that makes each skipped gauge log its reason.
+- **A network error or timeout at the source:** run it again once: rerun a failed job, or for a migration step dispatch Migrations with `retry`, since re-running a Migrations run does nothing. A second failure is a report.
+- **A migration step that fails its check:** the check is a finding. Fix the migration or the data it describes in a pull request, then retry the step. Only a maintainer marks work done without running it, with `skip` or `baseline`.
+- **A list refresh that returns no stations, or in which the source retires some:** no station leaves the stored list. An empty fetch leaves the list as it was, and a station the source retires stays, marked inactive. An empty list is a defect in the adapter or a change at the source, and gets a fix that makes each skipped gauge log its reason.
 
 ### A defect in a script or a check
 
@@ -73,4 +73,4 @@ An agent working for a maintainer dispatches, reruns and retries this repository
 
 ## Recurring classes
 
-A class that has needed the same outcome three times gets a check that finds the next case without a report: a scheduled scan, a comparison that runs after each Monthly run, or a re-read window. The check's findings are worked in one batch per source. The alternative, one report and one pull request per gauge, is how a class is handled only until its check exists.
+A class that has needed the same outcome three times gets a check that finds the next case without a report: a scheduled scan, a comparison that runs after each Monthly run, or a re-read window. The check's findings are worked in one batch per source. One report and one pull request per gauge is how a class is handled only until its check exists.
