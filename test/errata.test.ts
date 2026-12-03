@@ -765,6 +765,13 @@ describe("flaggedSpan", () => {
     await released(reader(1), narrowed);
     await assert.rejects(released(reader(2), narrowed), /2 of a\/b's 10 levels/);
     await assert.rejects(released(reader(0, 0), narrowed), /0 of a\/b's 0 levels/);
+    // A value with no source flag counts neither way.
+    const unknown = {
+      levels: async (_id: string, since: string) => [
+        { time: DAY(since), level: 1, flag: Flag.good, epoch: 1 },
+      ],
+    } as unknown as StoreReader;
+    await assert.rejects(released(unknown, narrowed), /0 of a\/b's 0 levels/);
     // Past `to` on the last day, where these values all lie.
     const early = { ...e, until: "2020-01-02", to: "2020-01-01T00:01Z" } as unknown as Erratum;
     await assert.rejects(released(reader(10), early), /9 of a\/b's 9 levels/);

@@ -29,7 +29,8 @@ const IDS = [
 /**
  * Throws unless the part of each narrowed day outside the entry's times reads
  * back unflagged. QC flags a few of those values on its own, so one in ten may
- * stay suspect.
+ * stay suspect. A row with no source flag isn't counted, since whether its flag
+ * is the source's isn't known.
  */
 export async function released(store: StoreReader, e: Erratum) {
   const days = [
@@ -39,7 +40,7 @@ export async function released(store: StoreReader, e: Erratum) {
   for (const station of e.stations!)
     for (const { day, outside } of days) {
       const rows = (await store.levels(station, day, dayAfter(day, 1))).filter(
-        (o) => outside(o.time) && (o.source_flag ?? Flag.good) < Flag.suspect,
+        (o) => outside(o.time) && o.source_flag !== undefined && o.source_flag < Flag.suspect,
       );
       const stuck = rows.filter((o) => o.flag >= Flag.suspect).length;
       if (!rows.length || stuck > rows.length / 10)
