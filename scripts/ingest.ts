@@ -120,6 +120,7 @@ import {
   mergeBackfilled,
   readBackfilled,
   recordWalk,
+  statedYears,
   writeBackfilled,
   type Backfilled,
 } from "../src/backfilled.ts";
@@ -855,6 +856,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
       if (stopped) return;
       const spans = spansOf(station);
       const current = epochOf(station);
+      const [firstStated, lastStated] = statedYears(source, station);
       let levels: string | undefined;
       // The years of the station's levels whose fetch failed, or skipped part-written, which go unrecorded.
       const failedYears = new Set<string>();
@@ -939,8 +941,12 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
                 failedYears.add(`${epoch.id} ${from.getUTCFullYear()}`);
               if (rows === "empty") {
                 // A year with a file keeps being asked for, so an outage never blocks its refill.
+                // One outside the station's stated record isn't recorded: publish never judges
+                // it, and a static release has centuries of them, most answered unread.
                 if (
                   empty &&
+                  from.getUTCFullYear() >= firstStated &&
+                  from.getUTCFullYear() <= lastStated &&
                   wholeEndedYear(from, to, now) &&
                   !plan.listed?.has(from.getUTCFullYear())
                 ) {
