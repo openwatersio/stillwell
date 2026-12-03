@@ -86,7 +86,7 @@ function reads(migration: Migration, row?: Progress): { every: boolean; matches:
 }
 
 /** The first migration that has to declare `touches`. */
-export const DECLARES_SINCE = "20261205";
+export const DECLARES_SINCE = "20261208";
 
 /**
  * What a migration's declaration lacks. `npm test` refuses these, and the

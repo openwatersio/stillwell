@@ -165,13 +165,13 @@ describe("what a migration touches", () => {
 
   it("is declared in full by a migration written since declarations began", () => {
     const m = steps({ ingest: "compact ea" });
-    assert.deepEqual(declarationProblems("20261204-before", m), []);
-    assert.deepEqual(declarationProblems("20261205-a", m), ['declare touches: ["ea"]']);
+    assert.deepEqual(declarationProblems("20261207-before", m), []);
+    assert.deepEqual(declarationProblems("20261208-a", m), ['declare touches: ["ea"]']);
     assert.deepEqual(
-      declarationProblems("20261205-a", { ...m, touches: ["ea", "rws", "links"] }),
+      declarationProblems("20261208-a", { ...m, touches: ["ea", "rws", "links"] }),
       [],
     );
-    assert.deepEqual(declarationProblems("20261205-a", { ...m, touches: ["nope"] }), [
+    assert.deepEqual(declarationProblems("20261208-a", { ...m, touches: ["nope"] }), [
       "touches lacks ea, which its steps write",
       "touches: nope isn't a source, links or matches",
     ]);
