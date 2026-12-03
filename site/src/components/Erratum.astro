@@ -23,9 +23,12 @@ const when =
     : "";
 ---
 
-<details>
+<details class="erratum" id={e.id}>
   <summary>
-    <strong>{e.id}</strong>: {`${e.handling}, ${where}${when}`}
+    <strong>
+      <a href={`#${e.id}`}>{e.id}</a>
+    </strong>
+    : {`${e.handling}, ${where}${when}`}
   </summary>
   <Fragment set:html={markdown(e.error)} />
   <p>
@@ -57,3 +60,14 @@ const when =
     </p>
   )}
 </details>
+
+<script>
+  // A fragment link is an erratum's permalink. Open the folded entry when a page loads at it,
+  // and when someone follows another erratum link without leaving the page.
+  const openTarget = () => {
+    const target = document.querySelector("details.erratum:target");
+    if (target instanceof HTMLDetailsElement) target.open = true;
+  };
+  openTarget();
+  window.addEventListener("hashchange", openTarget);
+</script>

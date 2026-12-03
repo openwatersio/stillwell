@@ -42,6 +42,8 @@ An agent follows this runbook on a schedule, after each full Monthly run and the
    gh pr list --state open --search "errata" --json number,title,headRefName
    ```
 
+5. Reconcile correspondence before generating any agency draft. Read the team's private contact history and sent mail, where available, for every source the report names. Record reports, questions and answers that the errata files are missing, and rerun `npm run errata`; never infer that a message was sent or answered. Keep private thread IDs, staff names and addresses that aren't the agency's published contact out of the public repository and pull request.
+
 ## A failing erratum check
 
 The report quotes each failing check's message. Find out what changed in the store, then which of these it is:
@@ -80,7 +82,26 @@ A copy of a record that `same_as` doesn't link isn't compared; check any the evi
 
 ## Reports to agencies
 
-Run `npm run errata` and put the drafts for errata not yet reported and questions not yet asked in the pull request's description, for a maintainer to approve and send when it merges. Before sending, the maintainer drafts the message again with `npm run errata -- <source>` on `main`, so an entry another pull request's message already sent isn't sent twice. A question for an agency that isn't an error goes in the source's `questions` ([Source errata](sources.md#source-errata)), never in a message of its own, and no work waits on its answer: record what the store does meanwhile and carry on.
+Run `npm run errata` only after correspondence is reconciled. Put the drafts for errata not yet reported and questions not yet asked in the pull request's description, for a maintainer to approve and send when it merges. A question for an agency that isn't an error goes in the source's `questions` ([Source errata](sources.md#source-errata)), never in a message of its own, and no work waits on its answer: record what the store does meanwhile and carry on.
+
+Prepare each agency's outreach this way:
+
+1. Read the team's private contact history. Continue an earlier conversation where that helps the recipient, and say what the earlier exchange was about. Use the agency's published address or the existing agency thread, never a staff address found elsewhere. Do not use reply-all without reviewing every recipient; remove Open Waters addresses and anyone the new report doesn't concern.
+2. Regenerate the message with `npm run errata -- <source>` on `main` immediately before it is sent, so another message or pull request can't make an entry go twice.
+3. Lead with a short summary, then link to the source's errata overview at `https://stillwell.openwaters.io/sources/<source>/#errata`. Name every erratum by its stable ID and link it to `https://stillwell.openwaters.io/sources/<source>/#<erratum-id>`; the fragment opens that entry. Confirm every link resolves after the entry is published before putting it in a draft. Questions aren't published, so include their full text in the message.
+4. Send a small coherent batch, grouped by station, problem or decision the agency can answer together. When a source has more than ten unsent entries, default to a summary and the first batch, not the generated inventory in one message, unless a maintainer approves the whole message. Keep the full evidence on the linked pages.
+5. Match the language and tone of the existing relationship. Treat a reply as collaboration, not adjudication: ask whether the behavior is expected, how the agency recommends handling it, and what evidence would help.
+6. For a contact form, save the exact approved text and the form URL in the team's private contact history before submission, since there will be no Gmail draft or thread.
+
+GESLA is a special case. It is Stillwell's largest source and a potential QC collaborator, not a recipient for a cold bulk report. The first outreach explains how Stillwell's cross-source comparisons, copied-record checks and reproducible errata could help GESLA's work, uses a few representative confirmed errata as evidence, and asks how its team would like findings shared. Only after that conversation should the maintainer send small agreed batches. Errata in a record GESLA copies from an originator still go to the originator unless GESLA itself introduced the error.
+
+### When an agency replies
+
+1. Label the conversation for its source and match each answer to the stable erratum or question ID. Keep one source's correspondence together where practical.
+2. Record only what the agency said. For an erratum, append the answer and channel to `report`; for a question, append it to `answer`. A partial answer says which parts it settled and which remain open; it doesn't mark the other IDs answered.
+3. Open a small source-specific pull request for that bookkeeping and any change the answer supports. An answer that contradicts the data, changes terms or leaves a QC policy judgment goes to a maintainer rather than changing the store by itself.
+4. Use these states when reporting the queue: **drafted** (private draft only), **sent** (`reported` or `asked` has a date), **partially answered** (the response settles only named parts), **answered** (recorded, with any resulting work identified), and **resolved** (the resulting store or documentation change is complete, and a retired entry has moved to `retired` where appropriate).
+5. After a source fixes data, follow the normal failing-check and migration process; never retire an entry from the email alone.
 
 ## Pull requests
 
@@ -99,4 +120,5 @@ End each run with a short report:
 - Each item worked, with the pull request that addresses it or why it was left.
 - The copies added, and the rows left out with the reason.
 - The decisions waiting for a maintainer, with each lead left unfollowed and why, and the drafts waiting to be sent.
+- Agency correspondence by source and state: drafted, sent, partially answered, answered or resolved; name the erratum and question IDs, not private thread IDs or staff.
 - A "Stillwell issues" list: anything in the store's data, docs, access or performance that got in the way, such as a store that couldn't be read, a gap or a flag that looked wrong.
