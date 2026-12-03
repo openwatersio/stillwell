@@ -46,8 +46,8 @@ const history = (b?: { since: number | null; complete: number; incomplete: numbe
   !b || b.since === null || !(b.complete + b.incomplete)
     ? "not known yet"
     : !b.incomplete
-      ? `complete from ${b.since} at the ${count(b.complete)} stations with levels judged`
-      : `complete from ${b.since} at ${count(b.complete)} of ${count(b.complete + b.incomplete)} stations with levels; the station list shows how many years aren't accounted for at each of the rest`;
+      ? `every year judged from ${b.since} is accounted for at the ${count(b.complete)} stations with levels judged`
+      : `every year judged from ${b.since} is accounted for at ${count(b.complete)} of ${count(b.complete + b.incomplete)} stations with levels; the station list shows how many years aren't accounted for at each of the rest`;
 const first = list.reduce<Date | undefined>(
   (m, d) => (d.first && (!m || d.first < m) ? d.first : m),
   undefined,

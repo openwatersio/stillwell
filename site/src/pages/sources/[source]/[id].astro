@@ -283,7 +283,7 @@ ORDER BY time DESC LIMIT 10`
     <p>
       <strong>Years not accounted for: </strong>
       {s.missing_years == null
-        ? "Not currently known; the station may be undergoing an update."
+        ? "Not currently known."
         : s.missing_years.length
           ? s.missing_years.join(", ") +
             ". The store may lack some or all of their values. A backfill may still add them, or the source may have none. Gaps in other stored years aren't listed."
