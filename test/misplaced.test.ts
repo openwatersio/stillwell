@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { Flag, type Epoch, type StoredStation } from "../src/schema.ts";
-import { misplaced, seriesFileKey } from "../src/store/misplaced.ts";
+import { lacking, misplaced, seriesFileKey } from "../src/store/misplaced.ts";
 import { readObservations, writeObservations } from "../src/store/parquet.ts";
 import { seriesPath } from "../src/store/paths.ts";
 import { readYears, writeYears } from "../src/store/years.ts";
@@ -44,6 +44,40 @@ beforeEach(async () => {
   store = await mkdtemp(join(tmpdir(), "misplaced-"));
 });
 afterEach(() => rm(store, { recursive: true, force: true }));
+
+describe("lacking", () => {
+  it("looks for each time past an epoch's end in the file of the epoch that holds it", async () => {
+    const twice = {
+      ...kampen,
+      epochs: [
+        epoch(1, null, "2005-01-01T00:00:00Z"),
+        epoch(2, "2005-01-01T00:00:00Z", "2005-06-01T00:00:00Z"),
+        epoch(3, "2005-06-01T00:00:00Z", null),
+      ],
+    } as unknown as StoredStation;
+    const file = (e: number) => seriesPath(store, "levels", "rws", "kampen.ijssel", 2005, e);
+    const times = ["2005-02-01T00:00:00Z", "2005-07-01T00:00:00Z", "2005-08-01T00:00:00Z"];
+    await writeObservations(
+      file(1),
+      times.map((t) => at(t, 1)),
+      "NAP",
+    );
+    await writeObservations(file(2), [at(times[0]!, 1)], "NAP");
+    await writeObservations(file(3), [at(times[1]!, 1)], "NAP");
+    assert.deepEqual(await lacking(store, twice, 1, 2005), [Date.parse(times[2]!)]);
+    // No reader takes a value from a held epoch, so its file holds nothing for a time in its span.
+    const held = {
+      ...twice,
+      epochs: [...twice.epochs.slice(0, 2), { ...twice.epochs[2]!, state: "held" }],
+    } as unknown as StoredStation;
+    assert.deepEqual(
+      await lacking(store, held, 1, 2005),
+      times.slice(1).map((t) => Date.parse(t)),
+    );
+    // The open epoch has no end for anything to be past.
+    assert.deepEqual(await lacking(store, twice, 3, 2005), []);
+  });
+});
 
 describe("misplaced", () => {
   it("reads a series file's product, station, epoch and year", () => {
