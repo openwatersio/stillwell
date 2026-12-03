@@ -220,8 +220,11 @@ describe("parseErrata", () => {
     refused({ from: "2020-01-01T00:00Z" });
     refused({ to: "2020-12-31T00:00Z" });
     const narrowed = { from: "2020-01-01T06:00Z", to: "2020-12-31T14:00Z" };
-    const [read] = parseErrata("uhslc", file([entry(narrowed)])).errata;
+    const told = { handling: "flagged", response: "Flagged from 06:00 to 14:00 UTC." };
+    const [read] = parseErrata("uhslc", file([entry({ ...narrowed, ...told })])).errata;
     assert.deepEqual({ from: read!.from, to: read!.to }, narrowed);
+    refused({ ...narrowed, ...told, handling: "kept" });
+    refused({ ...narrowed, ...told, response: "Flagged from 06:00 UTC." });
     refused({ until: "2020-01-02", from: "2020-01-01T06:00Z", to: "2020-01-01T06:00Z" });
     assert.throws(() => parseErrata("uhslc", { errata: [] }));
   });

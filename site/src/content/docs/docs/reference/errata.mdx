@@ -29,7 +29,7 @@ It's a JSON array, one object per erratum, which DuckDB reads with `read_json`.
 | `avoided`   | Doesn't use the wrong part, so nothing in the store is affected.         |
 | `kept`      | Keeps them as the source serves them.                                    |
 
-A `flagged` erratum with stations and a span marks those observed levels `suspect`; extremes aren't flagged. An erratum with `days` marks only the runs of days it lists, between its `since` and `until`. Where only part of a span's first or last day is wrong, only that part is marked, and the erratum's `response` gives the time. See [Quality control](/docs/guides/quality-control/) for how that reaches `flag`.
+A `flagged` erratum with stations and a span marks those observed levels `suspect`; extremes aren't flagged. An erratum with `days` marks only the runs of days it lists, between its `since` and `until`. An erratum can also narrow its first or last day to the time the error starts or ends. It then marks only that part of the day, and its `response` gives the time. See [Quality control](/docs/guides/quality-control/) for how that reaches `flag`.
 
 ## Station errata
 

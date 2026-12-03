@@ -495,6 +495,12 @@ export function parseErrata(
     if (to !== null && !isTimeOn(to, until && dayAfter(until, -1)))
       throw new Error(`${at}: "to" isn't a time, YYYY-MM-DDTHH:MMZ, on the day before "until"`);
     if (days && (from || to)) throw new Error(`${at}: "days" goes without "from" or "to"`);
+    // `errata.json` publishes whole days, so `response` is where a reader learns the time.
+    for (const time of [from, to].filter((t) => t !== null))
+      if (raw.handling !== "flagged" || !String(raw.response).includes(time.slice(11, 16)))
+        throw new Error(
+          `${at}: "from" and "to" go on a "flagged" entry whose "response" gives them`,
+        );
     const [lo, hi] = span({ since, until, ...(from ? { from } : {}), ...(to ? { to } : {}) });
     if (lo >= hi) throw new Error(`${at}: "from" and "to" leave an empty span`);
     if (raw.check !== undefined && typeof raw.check !== "function")
