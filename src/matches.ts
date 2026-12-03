@@ -138,29 +138,28 @@ export function pairsToCompare(
 
 /**
  * A series' mean over each UTC hour, by hour since 1970, from its values in
- * time order: the trapezoid mean from the value on the hour to the value on the
- * next, each within a minute, with no gap over `MEAN_GAP_MS` between them.
+ * time order: the trapezoid mean from the value nearest the hour to the value
+ * nearest the next, each within a minute of it, with no gap over `MEAN_GAP_MS`
+ * between them.
  */
 export function hourMeans(times: number[], levels: number[]): Map<number, number> {
-  const out = new Map<number, number>();
-  const onHour = (i: number) =>
-    Math.abs(times[i]! - Math.round(times[i]! / HOUR_MS) * HOUR_MS) <= MINUTE_MS;
-  let [start, area] = [-1, 0];
+  /** The index of the value nearest each hour. */
+  const ends = new Map<number, number>();
+  const off = (i: number, hour: number) => Math.abs(times[i]! - hour * HOUR_MS);
   for (let i = 0; i < times.length; i++) {
-    if (start >= 0) {
-      const step = times[i]! - times[i - 1]!;
-      if (step > MEAN_GAP_MS) start = -1;
-      else area += ((levels[i]! + levels[i - 1]!) / 2) * step;
-    }
-    if (!onHour(i)) continue;
-    if (start >= 0) {
-      const hour = Math.round(times[start]! / HOUR_MS);
-      // A second value within a minute of the same hour starts the hour no later.
-      if (Math.round(times[i]! / HOUR_MS) === hour) continue;
-      if (Math.round(times[i]! / HOUR_MS) === hour + 1)
-        out.set(hour, area / (times[i]! - times[start]!));
-    }
-    [start, area] = [i, 0];
+    const hour = Math.round(times[i]! / HOUR_MS);
+    const best = ends.get(hour);
+    if (off(i, hour) <= MINUTE_MS && (best === undefined || off(i, hour) < off(best, hour)))
+      ends.set(hour, i);
+  }
+  const out = new Map<number, number>();
+  for (const [hour, from] of ends) {
+    const to = ends.get(hour + 1);
+    if (to === undefined) continue;
+    let [area, i] = [0, from + 1];
+    for (; i <= to && times[i]! - times[i - 1]! <= MEAN_GAP_MS; i++)
+      area += ((levels[i]! + levels[i - 1]!) / 2) * (times[i]! - times[i - 1]!);
+    if (i > to) out.set(hour, area / (times[to]! - times[from]!));
   }
   return out;
 }
@@ -176,13 +175,14 @@ export function midHour(times: number[], levels: number[]): Map<number, number> 
 }
 
 /**
- * A year file's good or preliminary levels as `read` takes them by hour, for a
- * pair with hourly means; null when the file is missing, empty when it holds
- * no such value.
+ * A year file's good or preliminary levels from `since` to before `until`, its
+ * epoch's span, as `read` takes them by hour, for a pair with hourly means; null
+ * when the file is missing, empty when it holds no such value.
  */
 async function readByHour(
   path: string,
   year: number,
+  [since, until]: [number, number],
   read: typeof hourMeans,
 ): Promise<Map<number, number> | null> {
   const [times, levels]: [number[], number[]] = [[], []];
@@ -191,7 +191,8 @@ async function readByHour(
     Date.UTC(year, 0, 1),
     Date.UTC(year + 1, 0, 1),
     (time, level, flag) => {
-      if ((flag === Flag.good || flag === Flag.preliminary) && Number.isFinite(level)) {
+      const usable = flag === Flag.good || flag === Flag.preliminary;
+      if (usable && time >= since && time < until && Number.isFinite(level)) {
         times.push(time);
         levels.push(level);
       }
@@ -329,7 +330,7 @@ export async function compareStations(
             hourly =
               how === "hour"
                 ? await readHourly(path)
-                : await readByHour(path, y, how === "mid" ? midHour : hourMeans);
+                : await readByHour(path, y, window, how === "mid" ? midHour : hourMeans);
           } catch (error) {
             // The years file can lag a rewrite that removed the file.
             if (isMissing(error)) return null;

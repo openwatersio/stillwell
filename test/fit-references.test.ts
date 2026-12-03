@@ -65,6 +65,8 @@ describe("spdxLicense", () => {
     assert.equal(spdxLicense("cc-by-nc-4.0"), "CC-BY-NC-4.0");
     assert.equal(spdxLicense("cc0-1.0"), "CC0-1.0");
     assert.equal(spdxLicense("public domain"), "public domain");
+    // No version, so no SPDX ID to write.
+    assert.equal(spdxLicense("cc-by"), "cc-by");
   });
 });
 

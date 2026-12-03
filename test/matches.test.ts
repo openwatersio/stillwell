@@ -256,6 +256,12 @@ describe("hourMeans", () => {
     );
   });
 
+  it("ends each hour on the value nearest it, not the first within a minute", () => {
+    // A ramp of 1 per minute, every minute, so :59 and :01 are within a minute of the hour too.
+    const minutes = Array.from({ length: 181 }, (_, i) => i);
+    assert.deepEqual([...hourMeans(at(minutes), minutes).values()], [30, 90, 150]);
+  });
+
   it("takes none across a gap over 15 minutes, or without both ends", () => {
     const gap = [0, 10, 20, 40, 50, 60, 75, 90, 105, 120, 130, 140, 150, 160, 170];
     assert.deepEqual(
@@ -345,6 +351,50 @@ describe("compareStations", () => {
       assert.equal(rows[0]!.rms_m, 0);
       assert.equal(rows[0]!.lag_h, 0);
       assert.equal(rows[0]!.months, 12);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("takes no hourly mean from a value outside the epoch", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      const until = "2025-07-01T00:00:00Z";
+      const a = station("a/1");
+      const b = station("b/1", {
+        lat: 54.03,
+        epochs: [epoch({ until, state: "closed" })],
+      });
+      const times = Array.from({ length: 8760 * 4 }, (_, i) => START * HOUR_MS + i * 900_000);
+      const means = Array.from({ length: 8760 }, (_, h) => ({
+        time: (START + h + 0.5) * HOUR_MS,
+        level: tide(START + h + 0.5),
+        flag: Flag.good,
+      }));
+      // Values left in the epoch's file from its end on, 10 m off.
+      const fine = times.map((time) => ({
+        time,
+        level: tide(time / HOUR_MS) + (time < Date.parse(until) ? 0 : 10),
+        flag: Flag.good,
+      }));
+      for (const [s, rows] of [
+        [a, means],
+        [b, fine],
+      ] as const) {
+        await writeObservations(
+          seriesPath(dir, "levels", s.source, s.source_id, 2025),
+          rows,
+          "ZERO",
+        );
+        await writeYears(dir, s.source, [
+          { id: s.id, epoch: 1, year: 2025, hours: 8760, version: "v" },
+        ]);
+      }
+      const { rows } = await compareStations(dir, [a, b], 2, [], (s) => s.id === "a/1");
+      // January to June, less the last hour, whose closing value is outside the epoch.
+      assert.equal(rows[0]!.months, 6);
+      assert.equal(rows[0]!.hours, 181 * 24 - 1);
+      assert.ok(rows[0]!.rms_m < 0.05, `${rows[0]!.rms_m}`);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

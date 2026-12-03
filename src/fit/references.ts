@@ -102,7 +102,7 @@ export const ASSUMED: NodeCorrections = "iho";
  * `cc-by-4.0`, and any other, such as `public domain`, as it is.
  */
 export const spdxLicense = (type: string) =>
-  /^cc(0|-by)\b/i.test(type) ? type.toUpperCase() : type;
+  /^cc(0|-by(-[a-z]+)*)-\d/i.test(type) ? type.toUpperCase() : type;
 
 /**
  * A digest of a record's constants, in their order: of the array of
