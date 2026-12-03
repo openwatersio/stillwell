@@ -151,7 +151,8 @@ export async function refreshSource(
   // A fetch whose stations all lack a datum merges to nothing for a new source.
   if (!stations.length) throw new Refused("listed no stations with a datum");
   await renumberAboveFiles(store, stations, previous);
-  const opened = changes.filter((c) => c.event === "opened" || c.event === "held");
+  // Splits are decisions reviewed with the code, so they don't count against the limit on what the source reports.
+  const opened = changes.filter((c) => (c.event === "opened" || c.event === "held") && !c.bySplit);
   // A station already held isn't a new change.
   const limit = Math.max(5, Math.floor(previous.length * 0.02));
   if (opened.length > limit && !options.acceptEpochs)

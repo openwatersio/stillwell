@@ -30,7 +30,6 @@ async function pettenZeros(store: StoreReader, e: Erratum): Promise<void> {
 /** A span held at zero: flagged throughout, with the zeros still there. */
 async function heldAtZero(store: StoreReader, e: Erratum): Promise<void> {
   await flaggedSpan(store, e);
-  for (const station of e.stations!) await allFlagged(store, e, station);
   await pettenZeros(store, e);
 }
 
@@ -177,16 +176,16 @@ export default {
       stations: ["rws/petten.meetraai3", "gesla/petten_meetraai_03-pet-nld-rws"],
       since: "2012-10-22",
       until: "2012-12-14",
+      to: "2012-12-13T06:15Z",
       handling: "flagged",
       error:
         "From 22 October to 13 December 2012, RWS's Petten meetraai 03 series doesn't give the sea level. Until 16 November it holds exactly 0.00 m NAP over and over, a fill value, and on 16 November stays near zero until mid-afternoon. From 17 November into the early hours of 13 December it swings about twice as far as the levels at IJmuiden Buitenhaven. GESLA's copy of the series carries the same values, and holds none from 17 November until 13 December.",
       response:
-        "22 October to 13 December 2012 is flagged `suspect`, keeping each record's own flag as `source_flag`. The span ends with the whole of 13 December, though the series follows the tide from about 06:00 UTC that day, where GESLA's values start again.",
+        "From 22 October to before 06:15 UTC on 13 December 2012 is flagged `suspect`, keeping each record's own flag as `source_flag`. RWS's level steps down 0.57 m between 06:05 and 06:15, from when the series follows the tide, and GESLA's values start again then.",
       evidence:
-        "Found from the station's analysis: the held values counted as drains and judged it not tidal. Counted in the store's levels files for `rws/petten.meetraai3`, which hold 10-minute values with gaps. 22 October to 16 November: 639 of 2,203 values are 0.00 m, and 21 UTC days hold 15 or more, where from 2005 to 2011 0.00 m appears 96 to 148 times a year as the tide passes through it, never more than 6 times a day. On 16 November, until about 15:45 UTC, the levels stay within 0.2 m of zero. 17 November to 12 December: 2,294 values run from −1.89 to 2.14 m NAP, and their standard deviation is 1.14 m against 0.59 m at IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) over the same days, against 0.65 m and 0.64 m from 14 to 31 December. Hourly means still follow IJmuiden's in time, with a daily regression slope of 1.45 to 2.4 on the days from 17 November to 12 December, against 0.9 from January to 21 October 2012. GESLA's copy (`gesla/petten_meetraai_03-pet-nld-rws`) holds 2,159 values from 22 October to 16 November, each as RWS has it, 639 of them 0.00 m, none from 17 November to 12 December, and 99 values on 13 December from 06:15 UTC. From 14 December 2012 to 7 March 2013, 10 March to 13 April and 4 to 15 May, outside the flagged spans, hourly means in both records correlate with IJmuiden's at 0.76 to 0.92 with a regression slope of 0.75 to 0.93, against 0.91 and 0.9 from January to 21 October 2012, the weakest being 4 to 15 May. Day by day there, the correlation is at least 0.58 and the slope 0.58 to 1.09, against at least 0.59 and 0.28 to 1.35 in January to 21 October 2012. No day holds more than 5 values of 0.00 m. In RWS's record there, hourly levels minus IJmuiden's average −0.04 to −0.01 m, against −0.02 m before the span, and 10-minute values correlate best 40 to 50 minutes apart, at 0.95 to 0.97, against 40 minutes and 0.96.",
+        "Found from the station's analysis: the held values counted as drains and judged it not tidal. Counted in the store's levels files for `rws/petten.meetraai3`, which hold 10-minute values with gaps. 22 October to 16 November: 639 of 2,203 values are 0.00 m, and 21 UTC days hold 15 or more, where from 2005 to 2011 0.00 m appears 96 to 148 times a year as the tide passes through it, never more than 6 times a day. On 16 November, until about 15:45 UTC, the levels stay within 0.2 m of zero. 17 November to 12 December: 2,294 values run from −1.89 to 2.14 m NAP, and their standard deviation is 1.14 m against 0.59 m at IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) over the same days, against 0.65 m and 0.64 m from 14 to 31 December. Hourly means still follow IJmuiden's in time, with a daily regression slope of 1.45 to 2.4 on the days from 17 November to 12 December, against 0.9 from January to 21 October 2012. GESLA's copy (`gesla/petten_meetraai_03-pet-nld-rws`) holds 2,159 values from 22 October to 16 November, each as RWS has it, 639 of them 0.00 m, none from 17 November to 12 December, and 99 values on 13 December from 06:15 UTC. From 14 December 2012 to 7 March 2013, 10 March to 13 April and 4 to 15 May, outside the flagged spans, hourly means in both records correlate with IJmuiden's at 0.76 to 0.92 with a regression slope of 0.75 to 0.93, against 0.91 and 0.9 from January to 21 October 2012, the weakest being 4 to 15 May. Day by day there, the correlation is at least 0.58 and the slope 0.58 to 1.09, against at least 0.59 and 0.28 to 1.35 in January to 21 October 2012. No day holds more than 5 values of 0.00 m. In RWS's record there, hourly levels minus IJmuiden's average −0.04 to −0.01 m, against −0.02 m before the span, and 10-minute values correlate best 40 to 50 minutes apart, at 0.95 to 0.97, against 40 minutes and 0.96. Read from the store in December 2026: RWS's series reads 1.00 m at 06:05 UTC on 13 December and 0.43 m at 06:15, and follows the tide from there.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
-        for (const station of e.stations!) await allFlagged(store, e, station);
         await pettenZeros(store, { ...e, until: "2012-11-17" });
         const spread = (levels: { level: number }[]) => {
           const mean = levels.reduce((a, b) => a + b.level, 0) / levels.length;
@@ -236,7 +235,6 @@ export default {
       check: async (store, e) => {
         // 13 April is flagged too, as erratum `rws-petten-zuid-2013-clock`.
         await flaggedSpan(store, e, e.stations!, { sinceDay: false });
-        for (const station of e.stations!) await allFlagged(store, e, station);
         await pettenZeros(store, e);
       },
     },
@@ -354,7 +352,6 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        // Read whole, since not every series reports on a span's first, middle and last days.
         for (const station of e.stations!) await allFlagged(store, e, station);
         await runsLate(
           store,
@@ -701,7 +698,6 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        // Read whole, since not every series reports on a span's first, middle and last days.
         for (const station of e.stations!) await allFlagged(store, e, station);
         for (const [station, year] of [
           ["rws/petten.meetraai7", 2005],

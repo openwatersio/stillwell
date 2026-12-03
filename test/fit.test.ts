@@ -293,6 +293,39 @@ describe("fitStation", () => {
     }
   });
 
+  it("holds out a year after the source's final one where the station's own values are final", async () => {
+    const { years, context } = await store([[2023], [2024], [2025]]);
+    const { fit } = await fitStation(station, context());
+    assert.equal(fit.held_out, 2025);
+    assert.equal(fit.since, "2023-01-01T00:00:00.000Z");
+    assert.equal(fit.until, "2025-01-01T00:00:00.000Z");
+    // A preliminary value in that year leaves the station with its source's year.
+    const key = "test/1 1 2025";
+    const flags = [...years.get(key)!.flags!];
+    flags[2] = 1;
+    years.set(key, { ...years.get(key)!, flags });
+    const capped = await fitStation(station, context());
+    assert.equal(capped.fit.held_out, 2024);
+    // A later final year doesn't open the years between it and the source's to being held out.
+    const between = await store([[2022], [2023], [2024], [2025, 2000]]);
+    const k = "test/1 1 2024";
+    const f = [...between.years.get(k)!.flags!];
+    f[2] = 1;
+    between.years.set(k, { ...between.years.get(k)!, flags: f });
+    const skipped = await fitStation(station, between.context({ finalYear: 2023 }));
+    assert.equal(skipped.fit.held_out, 2023);
+    // A later year with too little before it yields to an earlier one, and the fit stands.
+    const gap = await store([[2003], [2004], [2025]]);
+    const early = await fitStation(station, gap.context({ finalYear: 2020 }));
+    assert.equal(early.fit.held_out, 2004);
+    assert.equal(early.fit.reason, null);
+    // With no earlier one, the row says what the later year lacks.
+    const alone = await store([[2025]]);
+    const none = await fitStation(station, alone.context({ finalYear: 2020 }));
+    assert.equal(none.fit.reason, "under 183 days of final values before 2025");
+    assert.notEqual(JSON.parse(capped.fit.inputs).digest, JSON.parse(fit.inputs).digest);
+  });
+
   it("gives a row with a reason and no candidates where the station has no year files", async () => {
     const { context } = await store([]);
     const { fit, constituents: rows } = await fitStation(station, context());
