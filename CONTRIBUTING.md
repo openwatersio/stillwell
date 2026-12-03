@@ -99,6 +99,7 @@ Read the guide for the task at hand before starting it:
 - [Sources](docs/contributing/sources.md): adding a source, recording a source's errata, and withholding stations.
 - [Operations](docs/contributing/operations.md): the scheduled workflows that write to R2, live polling, migrations, and the weekly canary.
 - [Errata runbook](docs/contributing/errata-runbook.md): working the errata report after each Monthly run, for an agent on a schedule.
+- [Triage rules](docs/contributing/triage.md): the outcome each class of reported store problem gets, the evidence it needs, and what a maintainer decides.
 - [Checks](docs/contributing/checks.md): the TICON inventory, the clock check, the pair check, the cross-station checks, the HRoI evaluations, the fit calibration, and the definitions of published files.
 - [Running the poller](docs/contributing/poller.md): the poller, and the levels API's tests.
 - [Site](site/README.md): building and deploying the site.

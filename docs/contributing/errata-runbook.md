@@ -12,7 +12,7 @@ An agent follows this runbook on a schedule, after each full Monthly run and the
 ## What it never does
 
 - Open, comment on or close an issue, merge a pull request, or send a report to an agency. The errata report is the list of work: an item leaves it once its check passes, the next run no longer finds it, or a reviewed entry settles it.
-- Write to the store from its own machine, or dispatch a workflow that writes to it. Store changes go through a migration after a maintainer merges.
+- Write to the store from its own machine. Store changes go through the workflows: a migration after a maintainer merges, or an Ingest run it dispatches for a refetch that [the triage rules](triage.md) call for.
 - Change an erratum or a check to make an item leave the report without evidence from the data that the change is right. A check that fails is a finding, not an obstacle.
 - Decide a matter of policy, such as a source's terms, or a judgment the evidence leaves open. Those go to a maintainer, as below.
 
