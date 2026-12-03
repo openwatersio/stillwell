@@ -11,7 +11,7 @@ const REPO = "openwatersio/stillwell";
 
 // Keys match the crons in wrangler.jsonc.
 export const DISPATCHES: Record<string, { workflow: string; inputs?: Record<string, string> }> = {
-  // Takes a migration step a cancelled run left, and the next after a failed one is retried.
+  // Takes a migration step a cancelled run left, and the next after a step fails or a failed one is retried.
   "20 * * * *": { workflow: "migrations.yml", inputs: { action: "next" } },
   "40 0 * * *": { workflow: "compact-daily.yml", inputs: { days: "6" } },
   "25 1 2 * *": { workflow: "monthly.yml" },
