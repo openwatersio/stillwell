@@ -20,13 +20,14 @@ export default {
       stations: ["linz/KAIT"],
       since: "2016-11-13",
       until: "2016-11-14",
+      from: "2016-11-13T11:02Z",
       handling: "flagged",
       error:
         "The Kaikoura earthquake of 14 November 2016 NZDT (13 November, 11:02 UTC) lifted the gauge and its benchmark 0.88 m, as the README says, and LINZ's levels carry on from the same zero without a note. Daily means fall from about 3.4 m on 12 November to 2.4 m on 14 November, and the minimum on 13 November is 0.38 m against 1.5 m on 14 November.",
       response:
-        "13 November 2016 is flagged `suspect`, keeping the source's own flag as `source_flag`: from 11:02 UTC its values are on the new zero but stored in the earlier epoch. A datum epoch starts on 14 November, and the levels before it convert to it by the README's 0.88 m, so the series carries on across the lift. The README's chart datum offset is from 2017 and is dropped, since sensors were replaced in 2018.",
+        "13 November 2016 from 11:02 UTC is flagged `suspect`, keeping the source's own flag as `source_flag`: its values from then are on the new zero but stored in the earlier epoch. A datum epoch starts on 14 November, and the levels before it convert to it by the README's 0.88 m, so the series carries on across the lift. The README's chart datum offset is from 2017 and is dropped, since sensors were replaced in 2018.",
       evidence:
-        "Daily means and minimums of the 2016 sensor 40 file, November 2016; the README's note that the station was uplifted 0.88 m.",
+        "Daily means and minimums of the 2016 sensor 40 file, November 2016; the README's note that the station was uplifted 0.88 m. Read from the store in December 2026: the 662 values on 13 November before 11:02 UTC run from 2.47 to 4.17 m as a tide, and the shaking shows from 11:05.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         await epochFrom(store, "linz/KAIT", e.until!).then(({ before, after }) => {
@@ -565,12 +566,15 @@ export default {
       stations: ["linz/RBCT"],
       since: "2014-08-23",
       until: "2015-02-27",
+      from: "2014-08-23T12:00Z",
+      to: "2015-02-26T22:00Z",
       handling: "flagged",
       error:
         "Sensor 40 at Boat Cove fails at about 12:00 UTC on 23 August 2014 and stays bad until about 22:00 UTC on 26 February 2015. It reads 34.5 to 34.8 m from 23 to 25 August, 4.1 to 4.4 m on 26 August, 0.0 to 4.7 m from 27 August to 5 September and daily medians of 33.4 to 33.7 m from 6 September to 2 October, then a constant 4.85 m to 31 December, -4.85 m from 1 January and -4.24 m from 25 February. Sensor 41 reads 0.0 to 35.9 m from 23 August to 14 September, a tide with daily medians of 4.0 to 4.4 m from 15 September to 2 October, and then the same constant 4.85 and -4.85 m as sensor 40 until 24 February, and -4.1 m on 25 and 26 February. Both read a tide again from about 22:00 UTC on 26 February.",
       response:
-        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. Sensor 41 isn't read for it: it is stuck or erratic except from 15 September to 2 October, and its level there is more than 0.25 m from sensor 40's daily medians of 5.8 to 6.0 m before and after. The span's first and last days are whole UTC days, so the 12 hours before the fault on 23 August and the 2 hours after it on 26 February, which read normally, are flagged too.",
-      evidence: "The sensor 40 and 41 files for 2014 and 2015, November 2026.",
+        "The span, from 12:00 UTC on 23 August 2014 to 22:00 UTC on 26 February 2015, is flagged `suspect`, keeping the source's own flag as `source_flag`. Sensor 41 isn't read for it: it is stuck or erratic except from 15 September to 2 October, and its level there is more than 0.25 m from sensor 40's daily medians of 5.8 to 6.0 m before and after.",
+      evidence:
+        "The sensor 40 and 41 files for 2014 and 2015, November 2026. Read from the store in December 2026: the 720 values on 23 August 2014 before 12:00 UTC run from 5.39 to 6.33 m as a tide, the first low spikes follow at 12:01, and the 120 values on 26 February 2015 from 22:00 run from 5.81 to 6.29 m.",
       check: (store, e) => flaggedSpan(store, e),
     },
     {
@@ -578,12 +582,14 @@ export default {
       stations: ["linz/RFRT"],
       since: "2016-12-22",
       until: "2017-03-27",
+      to: "2017-03-26T02:00Z",
       handling: "flagged",
       error:
         "Sensor 40 at Fishing Rock reads daily medians of -4.84 to -4.83 m, with ranges up to 9.3 m, from 22 December 2016 to 02:00 UTC on 26 March 2017, while sensor 41's medians are 3.4 to 4.0 m with ranges of 0.8 to 1.6 m until it sticks at -4.85 m on 25 March. Both read a tide again from 02:00 UTC on 26 March.",
       response:
-        "The span is flagged `suspect`, keeping the source's own flag as `source_flag`. Sensor 41 isn't read for it: its level there is more than 0.25 m from sensor 40's healthy levels on at least one side, or its own. Before it sticks on 25 March, sensor 41's median level is 3.65 m, against sensor 40's 3.16 m in the 60 days before and 3.58 m after. The span's last day is a whole UTC day, so the 22 hours of 26 March after 02:00 UTC, which read normally, are flagged too.",
-      evidence: "The sensor 40 and 41 files for the years, November 2026.",
+        "The span, up to 02:00 UTC on 26 March 2017, is flagged `suspect`, keeping the source's own flag as `source_flag`. Sensor 41 isn't read for it: its level there is more than 0.25 m from sensor 40's healthy levels on at least one side, or its own. Before it sticks on 25 March, sensor 41's median level is 3.65 m, against sensor 40's 3.16 m in the 60 days before and 3.58 m after.",
+      evidence:
+        "The sensor 40 and 41 files for the years, November 2026. Read from the store in December 2026: the last value before 02:00 UTC on 26 March is -4.83 m at 01:58, the store holds none from then until 02:48, and the 1,272 values from 02:48 to the day's end run from 3.09 to 4.13 m as a tide.",
       check: (store, e) => flaggedSpan(store, e),
     },
     {

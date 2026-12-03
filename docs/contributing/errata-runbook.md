@@ -6,7 +6,7 @@ An agent follows this runbook on a schedule, after each full Monthly run and the
 
 - Read the public store, the repository, workflow runs and their artifacts, and GitHub issues and pull requests.
 - Change errata files, the code that handles an erratum, [`src/cross-check-reviewed.ts`](../../src/cross-check-reviewed.ts), migrations and docs on a branch of its own, and open a pull request for each change. A pull request that writes to the store has a migration ([Migrations](operations.md#migrations)).
-- Run [openwaters-review](https://github.com/openwatersio/.github/tree/main/skills/openwaters-review) before each pull request is first pushed, and handle the review threads of GitHub Copilot on it.
+- Follow [Pull requests](../../CONTRIBUTING.md#pull-requests) for each one: the review before it is first pushed, and GitHub Copilot's review threads.
 - Draft reports and questions to agencies with `npm run errata`.
 
 ## What it never does

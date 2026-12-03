@@ -1,3 +1,4 @@
+import type { ConstituentDefinition } from "@slackwater/engine";
 import type { Period } from "../../datums.ts";
 import { Blocked, getJson, getText } from "../../http.ts";
 import { inSpan, possible } from "../../span.ts";
@@ -816,6 +817,92 @@ export function harmonicConstants(id: string): Promise<HarmonicConstants> {
   return metadataOf<HarmonicConstants>(`stations/${id}/harcon.json?units=metric`, true);
 }
 
+/** CO-OPS's answer to a request for a year of hourly predictions. */
+export interface PredictionsAnswer {
+  predictions?: { t: string; v: string }[];
+  error?: { message: string };
+}
+
+/**
+ * A year of NOAA's hourly predictions from CO-OPS's answer: one for each
+ * hour of the UTC year, in order, in meters. Throws on an error, and on an
+ * answer that isn't exactly those hours, such as one cut short, with an hour
+ * twice or with a date that isn't one, so no part of a year is read as the
+ * year.
+ */
+export function yearOfPredictions(
+  id: string,
+  year: number,
+  body: PredictionsAnswer,
+): { time: number; level: number }[] {
+  if (body.error) throw new Error(`CO-OPS predictions ${id}: ${body.error.message.trim()}`);
+  const rows = body.predictions;
+  const hours = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 3_600_000;
+  if (!Array.isArray(rows) || rows.length !== hours)
+    throw new Error(
+      `CO-OPS predictions ${id}: ${Array.isArray(rows) ? rows.length : "no"} predictions for ${year}, which has ${hours} hours`,
+    );
+  return rows.map(({ t, v }, i) => {
+    const time = Date.UTC(year, 0, 1) + i * 3_600_000;
+    // As CO-OPS writes the hour, so a date that isn't one, or an hour out of place, fails.
+    const expected = new Date(time).toISOString().slice(0, 16).replace("T", " ");
+    const level = typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+    if (t !== expected || !Number.isFinite(level))
+      throw new Error(
+        `CO-OPS predictions ${id}: read "${t}" "${v}" where ${expected} was expected`,
+      );
+    return { time, level };
+  });
+}
+
+/**
+ * NOAA's own hourly predictions for a station over a UTC year, in meters
+ * about mean sea level, asked for afresh. They are NOAA's curve from its
+ * published constants, so they show what NOAA's software means by each. The
+ * store holds none of them.
+ */
+export async function hourlyPredictions(
+  id: string,
+  year: number,
+): Promise<{ time: number; level: number }[]> {
+  const params = new URLSearchParams({
+    product: "predictions",
+    station: id,
+    datum: "MSL",
+    units: "metric",
+    time_zone: "gmt",
+    interval: "h",
+    format: "json",
+    application: "openwaters",
+    begin_date: `${year}0101`,
+    end_date: `${year}1231`,
+  });
+  return yearOfPredictions(id, year, await dataOf<PredictionsAnswer>(`${DATA}?${params}`, true));
+}
+
+/**
+ * The constituents of NOAA's constants that NOAA defines otherwise than
+ * `@slackwater/engine`'s catalog defines the name, as the engine takes
+ * definitions. The fit calibration fits and predicts NOAA's constituents
+ * with them, so each name means there what NOAA's analysis meant by it.
+ *
+ * SIGMA1 has the catalog's sigma1 line with O1's nodal correction applied
+ * twice, where the catalog applies it once. No NOAA document says so. The
+ * calibration (docs/results/fit-calibration.md) shows it two ways at
+ * Anchorage (9455920), the one of its stations NOAA publishes SIGMA1 for:
+ * NOAA's method on the store's values gives NOAA's constant under this
+ * definition, and NOAA's own hourly predictions hold the line at NOAA's
+ * published constant under it.
+ */
+export const HARMONIC_DEFINITIONS: ConstituentDefinition[] = [
+  {
+    name: "SIGMA1",
+    speed: 12.9271398,
+    coefficients: [1, -3, 2, 0, 0, 0, 1],
+    members: [["O1", 2]],
+  },
+];
+
 /** Runs a metadata-side request in the queue, a second after the last, waiting out a 403. */
 function paced<T>(request: () => Promise<T>): Promise<T> {
   const next = metadataQueue.then(async () => {
@@ -931,4 +1018,17 @@ export const source: Source = {
   withheld,
   observations: (s: Station, start, end) => levels(checked(s), start, end, s as CoopsStation),
   extremes: (s: Station, start, end) => extremes(checked(s), start, end, s as CoopsStation),
+  // Gauges whose zero moved with no change of datum marked, found from their
+  // values (docs/stations.md, "Unreported zero moves").
+  overrides: {
+    splits: {
+      "coops/8721147": [
+        {
+          since: "2022-02-05",
+          new_offsets: true,
+          note: "The record resumes about 1.3 m lower after a gap from April 2010 (erratum `coops-ponce-inlet-2022-zero`).",
+        },
+      ],
+    },
+  },
 };

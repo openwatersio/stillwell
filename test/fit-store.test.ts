@@ -104,6 +104,7 @@ describe("a fit is due", () => {
       metadata: FINALIZES,
       years: yearsOf([row(2023, "a"), row(2024, "b")]),
       errata: [] as Erratum[],
+      now: NOW,
       finalYear: 2024,
     };
     // Fitted under this release, whose package and fit version the row and digest record.
@@ -149,6 +150,7 @@ describe("inputsDigest", () => {
     metadata: FINALIZES,
     years: yearsOf([row(2023, "a"), row(2024, "b")]),
     errata: [] as Erratum[],
+    now: NOW,
     finalYear: 2024,
   };
   const digest = inputsDigest(a, base);
@@ -198,14 +200,37 @@ describe("inputsDigest", () => {
     );
   });
 
-  it("is the same for another station's file, and for a year after the final one", () => {
-    const more = yearsOf([
-      row(2023, "a"),
-      row(2024, "b"),
-      row(2025, "c"),
-      row(2024, "x", "test/b"),
-    ]);
+  it("is the same for another station's file, and for a year after the final one that has preliminary values", () => {
+    const preliminary = { ...row(2025, "c"), flags: [8000, 0, 760, 0, 0] };
+    const more = yearsOf([row(2023, "a"), row(2024, "b"), preliminary, row(2024, "x", "test/b")]);
     assert.equal(inputsDigest(a, { ...base, years: more }), digest);
+  });
+
+  it("covers a year after the source's final one in which the station has no preliminary values", () => {
+    const rows = [row(2023, "a"), row(2024, "b"), row(2025, "c")];
+    const own = inputsDigest(a, { ...base, years: yearsOf(rows) });
+    assert.notEqual(own, digest);
+    // As it would be were 2025 the source's final year, and it changes with that file.
+    assert.equal(inputsDigest(a, { ...base, years: yearsOf(rows), finalYear: 2025 }), own);
+    assert.notEqual(
+      inputsDigest(a, { ...base, years: yearsOf([...rows.slice(0, 2), row(2025, "c2")]) }),
+      own,
+    );
+    // A year between the source's and the station's own that can't be held out can once the source's reaches it.
+    const pending = { ...row(2024, "b"), flags: [8000, 0, 760, 0, 0] };
+    const between = { ...base, years: yearsOf([row(2023, "a"), pending, row(2025, "c")]) };
+    assert.notEqual(
+      inputsDigest(a, { ...between, finalYear: 2023 }),
+      inputsDigest(a, { ...between, finalYear: 2024 }),
+    );
+    // The current year's file is never final, and a source that never finalizes has one year for every gauge.
+    const current = yearsOf([row(2023, "a"), row(2024, "b"), row(2026, "d")]);
+    assert.equal(inputsDigest(a, { ...base, years: current }), digest);
+    const settles = { ...FINALIZES, finalizes: false, settles_after_months: 12 };
+    assert.equal(
+      inputsDigest(a, { ...base, metadata: settles, years: yearsOf(rows) }),
+      inputsDigest(a, { ...base, metadata: settles }),
+    );
   });
 
   it("changes with an erratum that names the station, and with its handling", () => {

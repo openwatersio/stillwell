@@ -11,7 +11,7 @@ export const GET: APIRoute = async ({ params }) => {
   const list = (await stations())
     .filter((d) => d.source === params.source)
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-    // Rows rather than objects keep the file small: [name, path, source_id, kind, status, live, datum, first year, last year, years missing or null where unknown].
+    // Rows rather than objects keep the file small: [name, path, source_id, kind, status, live, datum, first year, last year, years in missing_years or null where unknown].
     .map((d) => [
       d.name,
       stationPath(d.id),

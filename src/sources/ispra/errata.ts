@@ -12,6 +12,9 @@ export default {
         "The loader asks only for the months the dump lists and skips one that returns 404, so a station's years are partial and the store's coverage is what the repository serves.",
       evidence:
         "Of the 5,138 months the dump lists, 2,714 are served and 2,424 return 404; every served month falls between January 2014 and April 2022. Venezia's 166 listed months, each requested, give 100 served and 66 that return 404. Napoli's October 2023 and Trieste's January and February 2010 are listed and return 404.",
+      reported: "2026-11-15",
+      report:
+        "Sent to ISPRA (reteondametrica@isprambiente.it) on 2026-11-15, in Italian, in a message that also asked about licensing, gauge zeroes, older history and live access. No answer yet.",
       // Venezia's served months run January 2014 to April 2022; the listed months either side return 404.
       check: async (store) => {
         const held = async (since: string, until: string) =>
@@ -36,6 +39,9 @@ export default {
         "A row with a date and no time is read as 00:00 UTC on that date, which the row's place before 00:10 gives.",
       evidence:
         "Of the 2,714 served files, 52 start with one such row, at all 36 gauges, and none holds another. Bari's and Ravenna's January 2015 files hold it first after the header, and every other row has a time.",
+      reported: "2026-11-15",
+      report:
+        "Sent to ISPRA (reteondametrica@isprambiente.it) on 2026-11-15, in Italian, in a message that also asked about licensing, gauge zeroes, older history and live access. No answer yet.",
       check: async (store) => {
         const [first] = await store.levels("ispra/bari", "2015-01-01", "2015-01-02");
         if (
@@ -55,6 +61,9 @@ export default {
         "Neither level of a time that appears with two different levels is stored, since nothing says which is right. A time repeated with the same level is read once.",
       evidence:
         "The adapter's parser read every one of the 2,714 monthly files the repository serves, 11.2 million rows. Fourteen hold a time with two levels: Ginostra June, July, October and November 2018 and April, May and June 2019, Crotone June, October and November 2018, and Carloforte June, July and August 2018 and March 2019. No other file holds one, and none holds a row the parser can't read.",
+      reported: "2026-11-15",
+      report:
+        "Sent to ISPRA (reteondametrica@isprambiente.it) on 2026-11-15, in Italian, with the duplicate levels at Carloforte in March 2019 as the example. No answer yet.",
       check: async (store) => {
         // Each stretch's neighbors are held and its repeated times are not.
         for (const [id, day, held, repeated] of [

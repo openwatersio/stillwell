@@ -224,7 +224,7 @@ const STATION_COLUMNS: Column[] = [
     type: "INTEGER[]",
     nullable: true,
     description:
-      "The UTC years of observed levels the store doesn't have yet, from the source's `backfill.since` in `sources.json` to this year for a live station, or for another to the year after its last stored one or the last year a backfill asked for, whichever is later, but not this year. Where the source states the span of a station's record and has nothing outside it, as a static release does, only the years of that span are listed, and a station that isn't live is judged through its last. A year counts as had when no backfill can ask the source for it in the station's datum, or it's outside such a span; when its file is in the station's series, and at a source polled hourly from 2026 on a backfill also covered it or compaction carried it from the year's start, since compaction began in November 2026 and writes a station's first year from when it was first polled; or when a backfill asked for it, got nothing, and that answer is sure: the source answers an outage with an error, or the year is before the station's first stored year or, for an inactive station, after its last. An empty year inside the record, or after an active station's, stays listed, since it may have been an outage. Empty when the station's history is complete; null where it isn't known, while a run is writing the station's files, where nothing is stored and the station's stated record ends before the source's `backfill.since`, or where the station has no levels.",
+      "The UTC years of observed levels not accounted for: the store may lack some or all of their values. A backfill may still add them, or the source may have none. They run from the source's `backfill.since` in `sources.json` to this year for a live station, or for another to the year after its last stored one or the last year a backfill asked for, whichever is later, but not this year. Where the source states the span of a station's record and has nothing outside it, as a static release does, only the years of that span are listed, and a station that isn't live is judged through its last. A year is accounted for, and not listed, when no backfill can ask the source for it in the station's datum, or it's outside such a span; when its file is in the station's series, and at a source polled hourly from 2026 on a backfill also covered it or compaction carried it from the year's start, since compaction began in November 2026 and writes a station's first year from when it was first polled; or when a backfill asked for it, got nothing, and that answer is sure: the source answers an outage with an error, or the year is before the station's first stored year or, for an inactive station, after its last. At a source that doesn't answer an outage with an error, an empty year inside the record, or after an active station's, stays listed, since it may have been an outage. Empty when every year judged is accounted for; null where it isn't known, while a run is writing the station's files, where nothing is stored and the station's stated record ends before the source's `backfill.since`, or where the station has no levels.",
   },
   {
     name: "license",
@@ -528,7 +528,7 @@ export const FILES = {
     example: "stations/matches.parquet",
     title: "Level matches",
     description:
-      "Pairs of stations within 10 km, and every linked pair, compared once a month by their hourly levels. Publish links a pair whose levels agree within 1 cm.",
+      "Pairs of stations within 10 km, and every linked pair, compared once a month by their hourly levels: each series' value on the hour or, where one holds hourly means stamped at the middle of their hour, those and the other's mean over the same hour, which takes values at least every 15 minutes. Publish links a pair whose levels agree within 1 cm.",
     columns: [
       {
         name: "a",
@@ -803,7 +803,7 @@ export const FILES = {
         type: "INTEGER",
         nullable: true,
         description:
-          "The UTC year the fit is scored on, which it didn't read: the latest year of final values in which half the station's hours can be scored, an hour counting when it has a value and so do the 71 hours around it, apart from gaps of up to 3 hours, no more than 3 missing in any 33.",
+          "The UTC year the fit is scored on, which it didn't read: the latest year in which half the station's hours can be scored, among the years up to its source's last year of final values and later years, before the current one, in which the station has final values and no preliminary ones, other than in a year that ended before its `source_qc_start`, an hour counting when it has a value and so do the 71 hours around it, apart from gaps of up to 3 hours, no more than 3 missing in any 33.",
       },
       {
         name: "held_out_hours",
@@ -964,7 +964,7 @@ export const FILES = {
         name: "reference_license",
         type: "VARCHAR",
         description:
-          "The record's license in slackwater-database, such as `cc-by-4.0`, in its spelling.",
+          "The record's license in slackwater-database. A Creative Commons license is its SPDX ID, such as `CC-BY-4.0`, as in the `license` column of `stations.parquet`; another is as the database writes it, such as `public domain`.",
       },
       {
         name: "reference_commercial_use",
@@ -1628,7 +1628,8 @@ export const ERRATA_SCHEMA: JsonSchema = {
       since: {
         type: nullable("string"),
         format: "date",
-        description: "The first UTC day of values the error is in; null for an open start or none.",
+        description:
+          "The first UTC day of values the error is in; null for an open start or none. Where only part of the first or last day is wrong, `response` gives the time.",
       },
       until: {
         type: nullable("string"),

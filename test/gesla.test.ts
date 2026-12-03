@@ -1008,3 +1008,13 @@ describe("datumJumps", () => {
     assert.deepEqual(gesla.datumJumps(series(200, 2, gesla.JUMP_M * 0.9, 100)), []);
   });
 });
+
+describe("hourlyMeans", () => {
+  it("marks WSV's records, as the stored list holds them, and no other", () => {
+    // The adapter lists no interval; publish fills it in `stations.parquet` only.
+    const means = (source_id: string) =>
+      gesla.source.hourlyMeans!({ source_id, interval_s: null } as Station);
+    assert.equal(means("cuxhavensteubenhft-5990020-deu-wsv"), true);
+    assert.equal(means("cuxhaven_steubenhoft-cux-deu-bfg"), false);
+  });
+});

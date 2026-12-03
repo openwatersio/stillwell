@@ -12,8 +12,14 @@
  * - Standard: the store's published fit (`fitStation`), the 19 years before
  *   the held-out year.
  * - NOAA's method: each of NOAA's years fitted by itself with NOAA's
- *   constituents, f and u taken at mid-year, and the years vector averaged.
- *   It shows which differences come from the method and which from the data.
+ *   constituents as NOAA defines them, f and u taken at mid-year, and the
+ *   years vector averaged. It shows which differences come from the method
+ *   and which from the data.
+ *
+ * NOAA's definitions are the CO-OPS adapter's (`HARMONIC_DEFINITIONS`), for
+ * the names NOAA gives another line or correction than the engine's catalog.
+ * NOAA's own constants are predicted with them too. The store's fits keep
+ * the catalog's.
  *
  * It reads a local copy of the store (STILLWELL_STORE) and NOAA's constants
  * from the CO-OPS metadata API, and writes docs/results/fit-calibration.json
@@ -52,7 +58,9 @@ import {
   analysisYears,
   calibrationDigest,
   MISNAMED,
+  lineIn,
   noaaConstants,
+  scatterOf,
   vectorAverage,
 } from "../src/fit/calibration.ts";
 import {
@@ -83,7 +91,11 @@ import { emptyInputs, finalYear, METHOD, readSeries } from "../src/fit/series.ts
 import { fitSamples, type Verdict } from "../src/fit/window.ts";
 import type { StoredStation } from "../src/schema.ts";
 import { errata, sourceOf } from "../src/sources/index.ts";
-import { harmonicConstants } from "../src/sources/coops/index.ts";
+import {
+  HARMONIC_DEFINITIONS,
+  harmonicConstants,
+  hourlyPredictions,
+} from "../src/sources/coops/index.ts";
 import type { YearRow } from "../src/store/years.ts";
 import type { Sample } from "../src/types.ts";
 
@@ -95,6 +107,8 @@ interface Task {
   station: StoredStation;
   pinned: (typeof STATIONS)[number];
   noaa: Constant[];
+  /** NOAA's own hourly predictions for the years the definitions are checked in; none where NOAA's constants hold no redefined name. */
+  predictions: { year: number; rows: { time: number; level: number }[] }[];
   marked: boolean;
   store: string;
   years: [string, YearRow][];
@@ -108,6 +122,7 @@ const isSeasonal = (name: string) => (SEASONAL as readonly string[]).includes(na
 
 async function calibrate(task: Task): Promise<Result> {
   const { station, pinned, noaa } = task;
+  const definitions = HARMONIC_DEFINITIONS;
   const metadata = sourceOf(SOURCE).metadata;
   const base = {
     store: task.store,
@@ -170,7 +185,9 @@ async function calibrate(task: Task): Promise<Result> {
       }),
     ),
   ];
-  const plain = { nodeCorrections: NODE_CORRECTIONS, dropDependent: true } as const;
+  // NOAA's constituents as NOAA defines them: a definition takes the catalog entry's place under
+  // every name the entry has, so the catalog's name fits NOAA's line and correction.
+  const plain = { nodeCorrections: NODE_CORRECTIONS, dropDependent: true, definitions } as const;
   const whole = [...byYear].filter(([y, rows]) => {
     const span = yearSpan(y);
     return rows.length >= (YEAR_SHARE * (span.end - span.start)) / 3_600_000;
@@ -193,7 +210,7 @@ async function calibrate(task: Task): Promise<Result> {
     });
   };
   // The fits of all years together read what the store's fit of NOAA's years reads, so the step
-  // from them to it changes the constituents and nothing else.
+  // from them to it changes the constituents, with the definitions they carry, and nothing else.
   const together = harmonicSamples(samples);
   const steps: Record<Step, Constant[]> = {
     yearly: averaged("yearly"),
@@ -239,11 +256,15 @@ async function calibrate(task: Task): Promise<Result> {
   });
 
   const heldOut = await read(yearSpan(fit.held_out));
-  const score = (constants: Constant[], seen: boolean): Score => ({
-    variance: varianceExplained(constants, heldOut),
-    rms: rmsOf(tidalResiduals(constants, heldOut)).rms,
-    seen,
-  });
+  // `noaas` marks NOAA's constants and the fits of NOAA's constituents, which mean NOAA's definitions.
+  const score = (constants: Constant[], seen: boolean, noaas = false): Score => {
+    const under = noaas ? { definitions } : {};
+    return {
+      variance: varianceExplained(constants, heldOut, under),
+      rms: rmsOf(tidalResiduals(constants, heldOut, under)).rms,
+      seen,
+    };
+  };
   const seen = pinned.years.includes(fit.held_out);
 
   // The standard window and NOAA's years again from the first three lists alone, at the same
@@ -264,6 +285,98 @@ async function calibrate(task: Task): Promise<Result> {
           seen: false,
         }
       : null;
+  // NOAA's constituents whose definition isn't the catalog's, by what a tide of 1 m in each
+  // predicts under the two, and their constants from each whole year of the standard window.
+  const instants: Date[] = [];
+  for (let t = since; t < Date.parse(fit.until!); t += 30 * 86_400_000) instants.push(new Date(t));
+  const unit = (name: string, own: boolean) => {
+    const predictor = createTidePredictor([{ name, amplitude: 1, phase: 0 }], {
+      offset: false,
+      nodeCorrections: NODE_CORRECTIONS,
+      ...(own ? { definitions } : {}),
+    });
+    return instants.map((time) => predictor.getWaterLevelAtTime({ time }).level);
+  };
+  const differing = listed.filter((c) => {
+    const [ours, theirs] = [unit(c.candidate.name, false), unit(c.candidate.name, true)];
+    return ours.some((level, i) => Math.abs(level - theirs[i]!) > 1e-6);
+  });
+  // The definitions are checked against NOAA's predictions, so a redefined name without them stops the run.
+  if (differing.length && !task.predictions.length)
+    throw new Error(
+      `${station.id}: no predictions of NOAA's to check ${differing.map((c) => c.name).join(", ")} against`,
+    );
+  const windowYears = new Map<number, Sample[]>();
+  if (differing.length)
+    for (const s of await read({ start: since, end: Date.parse(fit.until!) })) {
+      const y = new Date(s.time).getUTCFullYear();
+      if (!windowYears.has(y)) windowYears.set(y, []);
+      windowYears.get(y)!.push(s);
+    }
+  const wholeYears = [...windowYears].filter(([y, rows]) => {
+    const span = yearSpan(y);
+    return rows.length >= (YEAR_SHARE * (span.end - span.start)) / 3_600_000;
+  });
+  const yearly = (own: boolean) =>
+    wholeYears.map(
+      ([, rows]) =>
+        engineFit(harmonicSamples(rows), names, {
+          nodeCorrections: NODE_CORRECTIONS,
+          dropDependent: true,
+          ...(own ? { definitions } : {}),
+        }).constituents,
+    );
+  const [catalogYears, noaaYears] = differing.length ? [yearly(false), yearly(true)] : [[], []];
+  const redefined: Result["redefined"] = differing.map((c) => {
+    const held = (fits: Constant[][]) =>
+      fits.map((f) => f.find((x) => x.name === c.candidate.name));
+    // Only the years both fits hold the line in, so the two scatters are of the same years.
+    const pairs = held(catalogYears).flatMap((ours, i) => {
+      const theirs = held(noaaYears)[i];
+      return ours && theirs ? [{ ours, theirs }] : [];
+    });
+    const definition = definitions.find(
+      (d) => catalog[d.name]?.name === c.candidate.name || d.aliases?.includes(c.name),
+    );
+    // NOAA's other constants, under the names the predictions of NOAA's constants take.
+    const others = noaa
+      .filter((x) => !MISNAMED.includes(x.name) && x.name !== c.name)
+      .map((x) => ({ ...x, name: candidateOf(x.name)?.name ?? x.name }));
+    const read = (rows: { time: number; level: number }[], own: boolean) => {
+      const predictor = (constants: Constant[]) =>
+        createTidePredictor(constants, {
+          offset: false,
+          nodeCorrections: NODE_CORRECTIONS,
+          ...(own ? { definitions } : {}),
+        });
+      const levels = (constants: Constant[]) => {
+        const p = predictor(constants);
+        return rows.map(({ time }) => p.getWaterLevelAtTime({ time: new Date(time) }).level);
+      };
+      const rest = levels(others);
+      const found = lineIn(
+        rows.map(({ level }, i) => level - rest[i]!),
+        levels([{ name: c.candidate.name, amplitude: 1, phase: 0 }]),
+        levels([{ name: c.candidate.name, amplitude: 1, phase: 90 }]),
+      );
+      if (!found) throw new Error(`${station.id}: NOAA's predictions don't span ${c.name}`);
+      return found;
+    };
+    return {
+      name: c.name,
+      candidate: c.candidate.name,
+      members: definition?.members ?? [],
+      years: pairs.length,
+      catalog: scatterOf(pairs.map((x) => x.ours)),
+      noaa: scatterOf(pairs.map((x) => x.theirs)),
+      predictions: task.predictions.map(({ year, rows }) => ({
+        year,
+        catalog: read(rows, false),
+        noaa: read(rows, true),
+      })),
+    };
+  });
+
   const tier: Result["tier"] = {
     year_before: yearBefore,
     rule: { before: scoreBefore(standard.constituents) },
@@ -334,6 +447,7 @@ async function calibrate(task: Task): Promise<Result> {
       .filter((c) => !candidateOf(c.name) && (!catalog[c.name] || MISNAMED.includes(c.name)))
       .map((c) => c.name),
     held_out: fit.held_out,
+    redefined,
     scores: {
       standard: score(standard.constituents, false),
       window: score(window.constituents, seen),
@@ -343,8 +457,9 @@ async function calibrate(task: Task): Promise<Result> {
           .filter((c) => !MISNAMED.includes(c.name))
           .map((c) => ({ ...c, name: candidateOf(c.name)?.name ?? c.name })),
         seen,
+        true,
       ),
-      steps: Object.fromEntries(STEPS.map((k) => [k, score(steps[k], seen)])) as Record<
+      steps: Object.fromEntries(STEPS.map((k) => [k, score(steps[k], seen, true)])) as Record<
         Step,
         Score
       >,
@@ -405,10 +520,22 @@ async function main(): Promise<void> {
       throw new Error(
         `${station.id}: NOAA's comment on its constants read "${pin.comment}" and now reads "${comment}"; set its years from that`,
       );
+    // NOAA's own predictions, where its constants hold a name the adapter defines otherwise: five
+    // years of the 19 the standard window can hold, a quarter of the nodal cycle apart. A node
+    // factor is furthest from 1 in the first, middle and last, and the correction to the phase
+    // is largest in the two between, so the years test both parts of a nodal correction.
+    const redefines = constants.some((c) =>
+      HARMONIC_DEFINITIONS.some((d) => catalog[d.name]?.name === candidateOf(c.name)?.name),
+    );
+    const predictions: Task["predictions"] = [];
+    if (redefines)
+      for (const year of [19, 15, 10, 6, 1].map((back) => copy.final - back))
+        predictions.push({ year, rows: await hourlyPredictions(pin.id, year) });
     tasks.push({
       station,
       pinned: pin,
       noaa: constants,
+      predictions,
       marked: copy.marked.has(station.id),
       store: copy.store,
       years: copy.years,
