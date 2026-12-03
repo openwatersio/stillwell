@@ -16,7 +16,7 @@ import { TIDAL_DATUMS } from "../src/datums.ts";
 import { builtStations } from "../src/refresh.ts";
 import type { StoredStation } from "../src/schema.ts";
 import { sources } from "../src/sources/index.ts";
-import { readStationList } from "../src/store/parquet.ts";
+import { readPublishedEpochs, readStationList } from "../src/store/parquet.ts";
 import { stationsPath } from "../src/store/paths.ts";
 import { STORE } from "../src/store/stores.ts";
 
@@ -28,6 +28,8 @@ const built = await builtStations(
   // Every source the published file holds, as a publish expects them: one whose list can't be
   // read stops the comparison rather than leave its stations out of it.
   [...new Set(published.map((s) => s.source))],
+  // A station whose new epochs aren't written yet keeps its published ones, as at a publish.
+  (await readPublishedEpochs(stationsPath(STORE)))?.epochs,
 );
 if ("missing" in built)
   throw new Error(`${STORE} has no list for ${built.missing.join(", ") || "any source"}`);
