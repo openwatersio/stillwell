@@ -19,6 +19,8 @@ export interface EpochChange {
   reason?: string;
   /** The key a decision on it takes in the source's overrides. */
   key: string;
+  /** Opened or moved by the source's `splits` alone. */
+  bySplit?: boolean;
 }
 
 /**
@@ -113,6 +115,7 @@ export function mergeStationList(
         changes.push({
           id: s.id,
           event: next.event,
+          ...(next.bySplit ? { bySplit: true } : {}),
           from: old.datum,
           to: s.datum ?? old.datum,
           reason: next.reason,
@@ -138,6 +141,7 @@ export function mergeStationList(
           to: s.datum!,
           reason: `split where the zero moved on ${days.join(", ")}; backfill the station from ${days[0]}`,
           key: epochKey(s.id, epochs[0]!.since),
+          bySplit: true,
         });
     }
     const current = currentEpoch(epochs);
