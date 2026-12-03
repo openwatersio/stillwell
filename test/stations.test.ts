@@ -66,6 +66,33 @@ const options = {
 };
 
 describe("mergeStationList", () => {
+  it("keeps the stored dates of offsets it keeps, as for a held epoch", () => {
+    const was = { start: "1996-01-01", end: "2014-12-31" };
+    const now = { start: "2012-01-01", end: "2030-12-31" };
+    const dated = (datums: Record<string, number>, datums_period: typeof was | null) =>
+      ({ ...station("a", { datums }), datums_period }) as ListedStation;
+    const stored = held("a", { datums: { MSL: -1 } });
+    const previous = { ...stored, datums_period: was } as StoredStation;
+    const period = (listed: ListedStation, extra = {}) => {
+      const merged = mergeStationList([previous], [listed], { ...options, ...extra });
+      const s = merged.stations[0] as StoredStation & { datums_period?: typeof was | null };
+      return [s.datums.MSL, s.datums_period];
+    };
+    assert.deepEqual(period(dated({ MSL: -1.1 }, now)), [-1.1, now]);
+    // A reply with no offsets keeps the stored ones, and their dates.
+    assert.deepEqual(period(dated({}, null)), [-1, was]);
+    // A held epoch keeps the open one's offsets, so the fetched period isn't theirs.
+    const moved = { ...dated({ MSL: -1.1 }, now), reference: { id: "later", since: "2020-01-01" } };
+    const twice = {
+      ...previous,
+      epochs: [{ ...previous.epochs[0]!, since: "2026-05-01T00:00:00Z", reference: "first" }],
+    };
+    const merged = mergeStationList([twice], [moved], options);
+    assert.equal(merged.changes[0]?.event, "held");
+    const s = merged.stations[0] as StoredStation & { datums_period?: typeof was | null };
+    assert.deepEqual([s.datums.MSL, s.datums_period], [-1, was]);
+  });
+
   it("names the earlier epoch as the one to decide on when a station's history splits", () => {
     const listed: ListedStation = {
       ...station("a"),

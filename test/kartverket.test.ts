@@ -56,6 +56,7 @@ describe("kartverket", () => {
     assert.equal(bgo.datum, "CD");
     assert.equal(bgo.interval_s, 600);
     assert.deepEqual(bgo.datums, { NN2000: -1.022, MSL: -0.952 });
+    assert.deepEqual(bgo.datums_period, { start: "1996-01-01", end: "2014-12-31" });
     assert.equal(bgo.record_start, "1988-07-13T11:40:00.000Z");
     assert.equal(bgo.license, "CC-BY-4.0");
     assert.equal(bgo.commercial_use, true);
@@ -76,6 +77,7 @@ describe("kartverket", () => {
     const nya = (await kartverket.stations()).find((s) => s.id === "kartverket/NYA")!;
     assert.equal(nya.record_start, null);
     assert.deepEqual(nya.datums, {});
+    assert.equal(nya.datums_period, null);
     assert.equal(nya.datum, "CD");
   });
 
@@ -97,6 +99,7 @@ describe("kartverket", () => {
     ]);
     const kept = (await kartverket.stations(previous)).find((s) => s.id === "kartverket/BGO")!;
     assert.deepEqual(kept.datums, previous[0]!.datums);
+    assert.deepEqual(kept.datums_period, { start: "1996-01-01", end: "2014-12-31" });
     const bgo = previous[0]!;
     const moved = (nn2000: number) => ({ ...bgo, datums: { ...bgo.datums, NN2000: nn2000 } });
     assert.equal(kartverket.seriesChanged(bgo, moved(-1.03)), null);
@@ -221,6 +224,32 @@ describe("kartverket", () => {
     serve([[/stationlevels&stationcode=BGO/, noMsl], ...listRoutes]);
     const without = (await kartverket.stations(previous)).find((s) => s.id === "kartverket/BGO")!;
     assert.equal(without.datums.MSL, undefined);
+  });
+
+  it("dates mean sea level by the period Kartverket names for it", async () => {
+    const period = async (edit: (xml: string) => string) => {
+      const xml = fixture("kartverket-levels-BGO.xml");
+      const edited = edit(xml);
+      serve([[/stationlevels&stationcode=BGO/, edited], ...listRoutes]);
+      const bgo = (await kartverket.stations()).find((s) => s.id === "kartverket/BGO")!;
+      return bgo.datums_period;
+    };
+    const named = { start: "1996-01-01", end: "2014-12-31" };
+    // Bøfjorden's reply gives the years only in the level's name.
+    assert.deepEqual(await period(() => fixture("kartverket-levels-BOH.xml")), named);
+    // A later period is read from the reply.
+    assert.deepEqual(await period((x) => x.replaceAll("1996-2014", "2012-2030")), {
+      start: "2012-01-01",
+      end: "2030-12-31",
+    });
+    const none = [
+      (x: string) => x.replace(' epoch="1996-2014"', "").replace(" (1996-2014)", ""),
+      (x: string) => x.replace('epoch="1996-2014"', 'epoch="2012-2030"'),
+      (x: string) => x.replace('epoch="1996-2014"', 'epoch="1996-2014 (adjusted)"'),
+      (x: string) => x.replaceAll("1996-2014", "2014-1996"),
+      (x: string) => x.replace(/<reflevel code="MSL"[^>]*>/, ""),
+    ];
+    for (const edit of none) assert.equal(await period(edit), null);
   });
 
   it("refuses an empty station list", async () => {

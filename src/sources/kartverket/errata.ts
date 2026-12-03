@@ -5,6 +5,37 @@ export default {
   retired: [],
   questions: [
     {
+      id: "kartverket-monthmean-readings",
+      stations: "every station",
+      question:
+        "The tide API's `monthmean` gives monthly means from before the observations `obstime` and `stationdata` give, back to 1914 at Oslo, 1915 at Bergen and 1988 at Mausund. Can the readings behind those means be had from Kartverket directly, at what interval were they taken, and on which zero?",
+      why: "The API serves no readings for those years. GESLA's copies of Kartverket's records carry earlier years at most gauges, but hourly and in a fixed release, and none of Mausund's from 1988 to 2010.",
+      meanwhile:
+        "The store starts each Kartverket gauge at its first observation in the API, and holds earlier years only as GESLA's records.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "kartverket-msl-derivation",
+      stations: [
+        "kartverket/BOH",
+        "kartverket/BRJ",
+        "kartverket/EYD",
+        "kartverket/KAZ",
+        "kartverket/LEH",
+        "kartverket/SBG",
+        "kartverket/SIE",
+        "kartverket/SOY",
+        "kartverket/TAZ",
+      ],
+      question:
+        '`stationlevels` gives these gauges a "Mean Sea Level (1996-2014)", and `monthmean` has no month in those years for them. How was each derived, from which observations and against which reference gauge?',
+      why: "Where the store publishes Kartverket's mean sea level at one of these gauges, it gives 1996 to 2014 as the level's period, which the gauge's own observations don't cover.",
+      meanwhile: "The period is kept as Kartverket names it.",
+      asked: null,
+      answer: null,
+    },
+    {
       id: "kartverket-constants-clock",
       stations: "every station",
       question:

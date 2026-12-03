@@ -179,7 +179,7 @@ const STATION_COLUMNS: Column[] = [
     name: "datums_epoch",
     type: 'MAP(VARCHAR, STRUCT(start DATE, "end" DATE))',
     description:
-      "The period each tidal datum in `datums` was reduced over, as `start` and `end` dates, where known.",
+      "The period each tidal datum in `datums` was reduced over, or that its source states it for, as `start` and `end` dates, where known.",
   },
   {
     name: "datums_attribution",
