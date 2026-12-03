@@ -35,8 +35,9 @@ export default {
       why: "The comparison scales the fit's amplitudes by that filter's gain, estimated from the published constants themselves, so above four cycles a day it shows only that the constants are consistent with one filter. The stated filter would make it an independent check.",
       meanwhile:
         "The calibration estimates the filter's order and cutoff from the constants at 4.5 cycles a day and faster and says so in its report.",
-      asked: null,
-      answer: null,
+      asked: "2026-11-27",
+      answer:
+        "Kartverket answered on 2026-12-01 that its analysis uses a fourth-order Butterworth filter with a three-hour cutoff, effectively applied as a second-order filter twice; the filtered minute means are then sampled hourly. The tide API's 10-minute observations use a different fourth-order Butterworth filter with a 50-minute cutoff, so they aren't the series used by the harmonic analysis.",
     },
     {
       id: "kartverket-constants-hammerfest",
@@ -46,8 +47,9 @@ export default {
       why: "Hammerfest is the one gauge where the store's fit of Kartverket's period falls outside its intervals for more than one constant, and neither leaving out any year or pair of years nor the gauge's latitude accounts for it.",
       meanwhile:
         "The calibration reports Hammerfest's ten constants as outside and unexplained. The store's values for the gauge are as the API serves them.",
-      asked: null,
-      answer: null,
+      asked: "2026-11-27",
+      answer:
+        "Kartverket answered on 2026-12-01 that none of Hammerfest's constants comes from a neighboring station and that its observations use the same filtering as the other stations. Gaps up to six hours are interpolated with a tidal prediction. Kartverket said it would need to inspect the analysis code further to explain the remaining differences.",
     },
     {
       id: "kartverket-constants-viker-k1",
@@ -57,8 +59,9 @@ export default {
       why: "K1 is one of the constituents the store's comparison with the published constants gives apart, and at Viker there is none to compare.",
       meanwhile:
         "The calibration compares the constituents Viker's answer has and says that K1 isn't among them.",
-      asked: null,
-      answer: null,
+      asked: "2026-11-27",
+      answer:
+        "Kartverket answered on 2026-12-01 that K1 was included in Viker's harmonic analysis but excluded from further use because its signal-to-noise ratio was low.",
     },
   ],
 } satisfies ErrataFile;

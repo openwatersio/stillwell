@@ -318,8 +318,9 @@ export default {
       why: "The store re-reads those two gauges' history through the API once the files are loaded, which drops their placeholder values and brings in the flags, and lets `cco-duplicate-stamps` retire at West Bay Harbour.",
       meanwhile:
         "The store keeps the readings it holds, drops placeholder values and duplicate stamps as the adapter finds them, and leaves the other gauges' history as it is. The history re-read waits until the files are loaded.",
-      asked: null,
-      answer: null,
+      asked: "2026-11-19",
+      answer:
+        "The Channel Coastal Observatory answered on 2026-11-20 that West Bay Harbour's quality-controlled files had not been loaded yet and it would say when they were. For Penarth, it said to use the annual quality-controlled files for 2017 to 2025 and monthly files for 2026: the tide and wave readings share one table and one flag column, so it had not loaded the older tide files into the API and had no date for separating them. On 2026-11-21 it said West Bay Harbour was still unchanged.",
     },
     {
       id: "cco-truncated-answer",
