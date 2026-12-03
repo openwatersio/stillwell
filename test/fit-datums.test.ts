@@ -12,6 +12,7 @@ import {
   DATUM_SPACING_MS,
   reduceDatums,
   Stale,
+  APART,
   stationFit,
   writeFitDatums,
   type FitDatums,
@@ -43,6 +44,7 @@ const station = (id: string, epochs: object[] = EPOCHS) =>
     source: "test",
     source_id: id,
     datum: "STND",
+    datums: {},
     epochs,
   }) as unknown as StoredStation;
 /** A fit's inputs as `readSeries` records them, epochs and all. */
@@ -194,6 +196,16 @@ describe("stationFit", () => {
       stationFit(tidal("a", { tidal: null, kind: null }), fitOf("a"), row("a")).set,
       null,
     );
+  });
+
+  it("gives no set that stands over half a meter from the source's own datums", () => {
+    const mine = stationFit(tidal("a"), fitOf("a"), row("a")).set!.heights;
+    // The source's offsets are the opposite of heights. One 0.4 m from the fit's is another epoch's.
+    const near = tidal("a", { datums: { MSL: -(mine.MSL! - 0.4), NAVD88: -9 } });
+    assert.ok(stationFit(near, fitOf("a"), row("a")).set);
+    const far = tidal("a", { datums: { MSL: -(mine.MSL! - 0.6) } });
+    assert.equal(stationFit(far, fitOf("a"), row("a")).set, null);
+    assert.equal(stationFit(far, fitOf("a"), row("a")).unused, APART);
   });
 
   it("gives no set where the fit's mean level and the observed one stand over half a meter apart", () => {

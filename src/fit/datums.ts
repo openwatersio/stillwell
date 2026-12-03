@@ -172,6 +172,9 @@ const ORDER = ["HAT", "MHHW", "MHW", "MSL", "MLW", "MLLW", "LAT"];
  * only part of the record.
  */
 export const MOVED_M = 0.5;
+
+/** Why a set that stands further than `MOVED_M` from its source's own datums isn't taken. */
+export const APART = "its datums stand over half a meter from its source's own";
 const round = (m: number) => Math.round(m * 1e4) / 1e4;
 /** A window that ends before `until`, as whole days. */
 const period = (since: string, until: string): Period => ({
@@ -196,6 +199,10 @@ const period = (since: string, until: string): Period => ({
  *   series has highs and lows too, and a mean, but they are no tidal datums;
  * - the mean level of the years the fit read stands within `MOVED_M` of the
  *   observed mean sea level;
+ * - no datum of it stands further than `MOVED_M` from the source's own of the
+ *   same name, where the source gives one. Sea level moves an agency's datum
+ *   by centimeters between its epoch and the fit's years, so past this the two
+ *   are not on one zero, or the levels are not what the agency reduced;
  * - its datums stand in the order the tide gives them, HAT down to LAT. Where
  *   a river's flow or the weather makes the highs and lows, the mean of the
  *   lower lows can sit below LAT, and the set describes no tide.
@@ -238,6 +245,17 @@ export function stationFit(
   const fitMean = predictedMean ?? fit.z0_m;
   if (mean !== undefined && fitMean !== null && round(Math.abs(mean - fitMean)) > MOVED_M)
     return none("its mean level moved between the years its fit read and its observed datums");
+  // The source's own datums of the same names, as offsets from the same zero.
+  const apart = ORDER.some((name) => {
+    const [own, theirs] = [set.heights[name], station.datums[name]];
+    return (
+      name !== station.datum &&
+      own !== undefined &&
+      theirs !== undefined &&
+      round(Math.abs(own + theirs)) > MOVED_M
+    );
+  });
+  if (apart) return none(APART);
   const ordered = ORDER.flatMap((name) => set.heights[name] ?? []);
   if (ordered.some((height, i) => i > 0 && height > ordered[i - 1]!))
     return none("its datums are out of order");

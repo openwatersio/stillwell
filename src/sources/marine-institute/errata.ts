@@ -80,7 +80,7 @@ export default {
       error:
         "On 24 March 2026 the network moved LAT by 1 to 5 cm at its gauges without noting it in the dataset; OD Malin is unbroken.",
       response:
-        "Levels are in OD Malin, unaffected. `datums` gives only the current LAT, so a level from before 24 March 2026 converted with it is on the new LAT, not the one in use then.",
+        "Levels are in OD Malin, unaffected. The Institute gives only the current LAT, so a level from before 24 March 2026 converted with it is on the new LAT, not the one in use then.",
       evidence:
         "LAT less OD Malin is constant at each gauge from 2008 until 24 March 2026, then moves by 1 to 5 cm: Ballycotton's from 2.489 m to 2.460 m, Dublin's from 2.505 m to 2.458 m. OD Malin runs through that day unbroken.",
       reported: "2026-11-08",

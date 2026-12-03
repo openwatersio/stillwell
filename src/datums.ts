@@ -229,7 +229,10 @@ export function withDatums(
    * Each station's offset to the chart datum as an agency publishes it, its own source's or one
    * carried from a linked series, with the period the agency reduced it over where it is tidal.
    */
-  const official = new Map<string, { offset: number; period?: Period | null; own?: boolean }>();
+  type Official = { offset: number; period?: Period | null; own?: boolean; from: StoredStation };
+  const official = new Map<string, Official>();
+  /** The station each set was reduced at: the station itself, or the one a carried set started from. */
+  const origins = new Map<string, StoredStation>();
   for (const s of stations) {
     const record = records.get(s.id);
     const station: StoredStation = {
@@ -261,12 +264,16 @@ export function withDatums(
       for (const [key, height] of Object.entries(fit.set.heights))
         if (key !== s.datum) put(key, round(-height), "fit", fit.set.periods[key]);
       sets.set(s.id, "fit");
+      origins.set(s.id, station);
       report.fromFit++;
     } else if (own.length) {
       for (const [key, offset] of own) put(key, offset, "source", periodOf(s));
       // A source that gives only its agency's chart datum gives a reference, not a set, so a
       // linked series' set can still reach the station and take that name's place.
-      if (!(own.length === 1 && own[0]![0] === declared)) sets.set(s.id, "source");
+      if (!(own.length === 1 && own[0]![0] === declared)) {
+        sets.set(s.id, "source");
+        origins.set(s.id, station);
+      }
     }
     // The datum the source's agency charts to, where the source gives the station's offset to
     // it. A tidal one stays in the set under its name, the fit's value where the set is the
@@ -275,19 +282,27 @@ export function withDatums(
     if (declared !== undefined && offset !== undefined) {
       if (!isTidal(declared) && declared !== s.datum) put(declared, offset, "source");
       station.chart_datum = declared;
-      official.set(s.id, { offset, period: isTidal(declared) ? periodOf(s) : null, own: true });
+      official.set(s.id, {
+        offset,
+        period: isTidal(declared) ? periodOf(s) : null,
+        own: true,
+        from: station,
+      });
     }
     out.set(s.id, station);
   }
 
   // Carry across each gauge's series until nothing more can be carried. A round reads the sets
-  // as the round before left them, so a set reaches a third series the same way in any order.
+  // and the agencies' chart datums as the round before left them, so one reaches a third series
+  // the same way in any order. A tidal datum holds within `TIDAL_KM` of the station it was
+  // reduced at, however many series it passes through.
   const ordered = [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
   const rank = (from: DatumSource | undefined) =>
     from === undefined ? 3 : ["fit", "source", "computed"].indexOf(from);
   for (let changed = true; changed;) {
     changed = false;
     const had = new Map(sets);
+    const published = new Map(official);
     for (const s of ordered) {
       // A series with a set of its own first, a fit's before a source's, and one with none last; then the preferred one.
       const linked = s.same_as
@@ -330,26 +345,32 @@ export function withDatums(
             continue;
           carry(key);
         }
+        /** The station's offset to a fixed surface of the linked series, carried where it has none and the surface reaches it. */
+        const fixedSurface = (key: string) => {
+          const reaches = FIXED_CHARTS.includes(key) || near;
+          if (reaches && !(key in offsetsOf(s)) && usableFrom(key)) carry(key);
+          return reaches ? offsetsOf(s)[key] : undefined;
+        };
         // An agency's chart datum reaches a series of its gauge, whichever set either series has:
-        // a tidal one within `TIDAL_KM`, as its own offset beside `datums`, and a fixed surface
-        // as the one value the station has for it.
-        const theirs = official.get(other.id);
+        // a tidal one as its own offset beside `datums`, and a fixed surface as the one value the
+        // station has for it.
+        const theirs = published.get(other.id);
         const chart = other.chart_datum;
-        const reaches = chart && (isTidal(chart) || !FIXED_CHARTS.includes(chart) ? near : true);
-        if (chart && theirs && reaches && !official.has(s.id)) {
-          if (isTidal(chart)) {
-            if (!usable(s, theirs.period ?? undefined)) continue;
-            official.set(s.id, { offset: round(shift + theirs.offset), period: theirs.period });
-          } else {
-            if (!(chart in offsetsOf(s)) && usableFrom(chart)) carry(chart);
-            if (!(chart in offsetsOf(s))) continue;
-            official.set(s.id, { offset: offsetsOf(s)[chart]! });
+        if (chart && theirs && !official.has(s.id)) {
+          const offset = isTidal(chart)
+            ? km(s, theirs.from) <= TIDAL_KM && usable(s, theirs.period ?? undefined)
+              ? round(shift + theirs.offset)
+              : undefined
+            : fixedSurface(chart);
+          if (offset !== undefined) {
+            official.set(s.id, { offset, period: theirs.period, from: theirs.from });
+            s.chart_datum ??= chart;
+            credit(other);
+            changed = true;
           }
-          s.chart_datum ??= chart;
-          credit(other);
-          changed = true;
         }
-        if (!near || sets.has(s.id) || !had.has(other.id)) continue;
+        const origin = origins.get(other.id);
+        if (sets.has(s.id) || !had.has(other.id) || !origin || km(s, origin) > TIDAL_KM) continue;
         const set = Object.keys(other.datums).filter(isTidal);
         if (!set.every(usableFrom)) continue;
         // A lone chart datum the source gave under a tidal name gives way to the set, whole.
@@ -361,6 +382,7 @@ export function withDatums(
         // The source says its zero is the datum of its own name, as with a fit's set.
         for (const key of set) if (key !== s.datum) carry(key);
         sets.set(s.id, "computed");
+        origins.set(s.id, origin);
         changed = true;
       }
     }

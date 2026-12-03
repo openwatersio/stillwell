@@ -9,9 +9,9 @@ import { distanceKm as km } from "./stats.ts";
 /**
  * Offsets measured between linked series of one gauge from their levels, for pairs that share no reference datum to carry offsets through
  * (`sharedReference`), such as PEGELONLINE's gauges and WSV's GESLA files.
- * `measureLinks` writes them to `links.parquet` once a month, and
- * publish carries MSL, LAT and chart datum along a pair that agrees
- * (`linkShifts`).
+ * `measureLinks` writes them to `stations/links.parquet` once a month, and
+ * publish carries a set of tidal datums and an agency's chart datum along a
+ * pair that agrees (`linkShifts`).
  */
 
 /** One measured pair, `a` < `b`, each in its open epoch. */

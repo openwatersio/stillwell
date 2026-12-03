@@ -481,7 +481,6 @@ coops/8423898,lost,DTL,-2.258,,MLLW,MLLW
 coops/8441571,lost,LAT,0.184,,MLLW,MLLW
 coops/8441841,lost,LAT,-0.598,,MLLW,MLLW
 coops/8443970,lost,DTL,-2.64,,MLLW,MLLW
-coops/8447180,lost,DTL,-1.607,,MLLW,MLLW
 coops/8447386,lost,DTL,-7.088,,MLLW,MLLW
 coops/8447435,lost,DTL,-2.065,,MLLW,MLLW
 coops/8447636,lost,DTL,-6.693,,MLLW,MLLW
@@ -988,10 +987,7 @@ coops/9439011,lost,DTL,-2.036,,MLLW,MLLW
 coops/9439040,lost,DTL,-1.993,,MLLW,MLLW
 coops/9439099,lost,DTL,-1.347,,MLLW,MLLW
 coops/9439189,lost,DTL,-1.066,,MLLW,MLLW
-coops/9439201,lost,DTL,-1.037,,MLLW,MLLW
-coops/9440083,lost,DTL,-0.988,,MLLW,MLLW
 coops/9440357,lost,DTL,-2.945,,MLLW,MLLW
-coops/9440422,lost,DTL,-1.392,,MLLW,MLLW
 coops/9440569,lost,DTL,-1.251,,MLLW,MLLW
 coops/9440572,lost,LAT,-0.473,,MLLW,MLLW
 coops/9440581,lost,DTL,-17.161,,MLLW,MLLW
@@ -6311,6 +6307,7 @@ cmems/Spodsbjerg,no set: its datums are out of order,,,,,
 cmems/TimmendorfPoelTG,no set: its datums are out of order,,,,,
 cmems/TravemuendeTG,no set: its datums are out of order,,,,,
 cmems/WismarTG,no set: its datums are out of order,,,,,
+coops/8447180,no set: its datums stand over half a meter from its source's own,,,,,
 coops/8652827,no set: its datums are out of order,,,,,
 coops/8655133,no set: its datums are out of order,,,,,
 coops/8729501,no set: its datums are out of order,,,,,
@@ -6321,6 +6318,9 @@ coops/8762483,no set: its datums are out of order,,,,,
 coops/8764044,no set: its datums are out of order,,,,,
 coops/8773037,no set: its datums are out of order,,,,,
 coops/8774513,no set: its datums are out of order,,,,,
+coops/9439201,no set: its datums stand over half a meter from its source's own,,,,,
+coops/9440083,no set: its datums stand over half a meter from its source's own,,,,,
+coops/9440422,no set: its datums stand over half a meter from its source's own,,,,,
 crms/CRMS0461-H01,no set: its datums are out of order,,,,,
 crms/CRMS2608-H01,no set: its datums are out of order,,,,,
 crms/CRMS2627-H01,no set: its datums are out of order,,,,,
@@ -6440,9 +6440,6 @@ usgs/11447650,no set: its datums are out of order,,,,,
 usgs/11455315,no set: its mean level moved between the years its fit read and its observed datums,,,,,
 usgs/12213145,no set: its datums are out of order,,,,,
 cdec/NMR,moved,MLLW,-4.67,-5.723,MLLW,MLLW
-coops/8447180,moved,MLLW,-0.167,-1.405,MLLW,MLLW
-coops/9439201,moved,MLLW,-0.548,-1.153,MLLW,MLLW
-coops/9440083,moved,MLLW,-0.504,-1.111,MLLW,MLLW
 dwr/B95100,moved,MLLW,-2.3733,-0.885,MLLW,MLLW
 gesla/calcasieu_river_at_cameron_la-8017118-usa-usgs,moved,MLLW,-0.961,-0.202,MLLW,MLLW
 gesla/half_tide_tug_harbour-h060010a-aus-bom,moved,LAT,-0.75,-0.218,LAT,LAT

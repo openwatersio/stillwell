@@ -13,6 +13,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { TIDAL_DATUMS } from "../src/datums.ts";
+import { APART } from "../src/fit/datums.ts";
 import { builtStations } from "../src/refresh.ts";
 import type { StoredStation } from "../src/schema.ts";
 import { sources } from "../src/sources/index.ts";
@@ -36,6 +37,14 @@ if ("missing" in built)
 const before = new Map(published.map((s) => [s.id, s]));
 // A station listed since the last publish, or gone from its list, has nothing to compare.
 const pairs = built.linked.flatMap((a) => (before.has(a.id) ? [[before.get(a.id)!, a]] : []));
+const builtIds = new Set(built.linked.map((s) => s.id));
+/** Stations in one and not the other, which the comparison leaves out. */
+const only = {
+  published: published.filter((s) => !builtIds.has(s.id)).map((s) => s.id),
+  built: built.linked.filter((s) => !before.has(s.id)).map((s) => s.id),
+};
+const named = (ids: string[]) =>
+  ids.length ? ` (${ids.slice(0, 10).join(", ")}${ids.length > 10 ? " and others" : ""})` : "";
 
 const cm = (m: number) => (Number.isFinite(m) ? (m * 100).toFixed(1) : "");
 const quantile = (sorted: number[], q: number) =>
@@ -95,6 +104,7 @@ for (const [b, a] of pairs) {
 const LISTED = [
   "its mean level moved between the years its fit read and its observed datums",
   "its datums are out of order",
+  APART,
 ];
 for (const [id, fit] of built.fits)
   if (fit.unused && LISTED.includes(fit.unused)) csv.push(`${id},no set: ${fit.unused},,,,,`);
@@ -152,9 +162,9 @@ const withSet = [...built.fits.values()].filter((f) => f.set).length;
 const lines = [
   "# Station datums from the store's own fits",
   "",
-  "Each station's `datums`, `chart_datum` and `frame` as `stations.parquet` holds them, beside what a publish builds from the store's source lists, fit files and measured links ([`withDatums`](../../src/datums.ts)). [`scripts/datums-check.ts`](../../scripts/datums-check.ts) writes this page from the store, and [datums-from-fits.csv](datums-from-fits.csv) beside it: a row for each offset a station has in the published file and not in the build (`lost`), a row for each station whose chart datum has another name or none (`chart datum`), with its offset under each name, a row for each chart datum that keeps its name and moves by more than 50 cm (`moved`), and a row for each station whose fit gives no set because its mean level moved or its datums are out of order (`no set`).",
+  "Each station's `datums`, `chart_datum` and `frame` as `stations.parquet` holds them, beside what a publish builds from the store's source lists, fit files and measured links ([`withDatums`](../../src/datums.ts)). [`scripts/datums-check.ts`](../../scripts/datums-check.ts) writes this page from the store, and [datums-from-fits.csv](datums-from-fits.csv) beside it: a row for each offset a station has in the published file and not in the build (`lost`), a row for each station whose chart datum has another name or none (`chart datum`), with its offset under each name, a row for each chart datum that keeps its name and moves by more than 50 cm (`moved`), and a row for each station whose fit gives no set because its mean level moved, its datums are out of order or they stand over half a meter from its source's own (`no set`).",
   "",
-  `Of ${pairs.length} stations in both the published file and the build (${published.length} published, ${built.linked.length} built), ${constants} have a fit with constants that read their epochs as they are now, and ${withSet} take their set of tidal datums from it; ${built.datums.computed} have an offset carried from a linked series. ${csv.filter((l) => l.includes(",lost,")).length} offsets at ${stations.lost.size} stations are in the published file and not in the build, and the chart datum of ${stations.chart.size} stations has another name or none. ${kept.length} stations keep their chart datum's name, and its offset moves by a median of ${cm(quantile(kept, 0.5))} cm, a 90th percentile of ${cm(quantile(kept, 0.9))} cm and at most ${cm(most(kept))} cm. In ${inverted.length} built sets a datum is out of order (LAT above MLLW or MLW, or HAT below MHHW or MHW)${invertedList}. ${unreachable.length} stations have a chart datum with no offset in \`datums\`. ${officialStations} stations have a chart datum as their agency publishes it (\`official_chart_datum_offset_m\`).`,
+  `Of ${pairs.length} stations in both the published file and the build (${published.length} published, ${built.linked.length} built; ${only.published.length} only published${named(only.published)}, ${only.built.length} only built${named(only.built)}), ${constants} have a fit with constants that read their epochs as they are now, and ${withSet} take their set of tidal datums from it; ${built.datums.computed} have an offset carried from a linked series. ${csv.filter((l) => l.includes(",lost,")).length} offsets at ${stations.lost.size} stations are in the published file and not in the build, and the chart datum of ${stations.chart.size} stations has another name or none. ${kept.length} stations keep their chart datum's name, and its offset moves by a median of ${cm(quantile(kept, 0.5))} cm, a 90th percentile of ${cm(quantile(kept, 0.9))} cm and at most ${cm(most(kept))} cm. In ${inverted.length} built sets a datum is out of order (LAT above MLLW or MLW, or HAT below MHHW or MHW)${invertedList}. ${unreachable.length} stations have a chart datum with no offset in \`datums\`. ${officialStations} stations have a chart datum as their agency publishes it (\`official_chart_datum_offset_m\`).`,
   "",
   "## Fits that give no set",
   "",
@@ -230,3 +240,8 @@ const lines = [
 writeFileSync("docs/results/datums-from-fits.md", lines.join("\n"));
 writeFileSync("docs/results/datums-from-fits.csv", `${csv.join("\n")}\n`);
 console.log(`wrote docs/results/datums-from-fits.md and .csv: ${csv.length - 1} rows`);
+// A chart datum with no offset is a fault in the build, not a difference to read.
+if (unreachable.length) {
+  console.error(`${unreachable.length} stations have a chart datum with no offset in datums`);
+  process.exitCode = 1;
+}

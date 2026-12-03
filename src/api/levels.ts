@@ -365,7 +365,9 @@ export function levelsResponse(args: {
     official: conversion.named !== null && conversion.official !== undefined,
     // Each datum's height above the response's, as the tides API gives them: the offsets' opposite.
     datums: Object.fromEntries([...current].map(([name, offset]) => [name, length(base - offset)])),
-    frame: station.frame,
+    // The agency's chart datum is of its own tidal epoch, not of the years the station's constants read.
+    frame:
+      conversion.named !== null && conversion.official !== undefined ? "source" : station.frame,
     status: statusOf(station, args.asOf, args.now),
     as_of: iso(args.asOf),
     updated: iso(args.updated),

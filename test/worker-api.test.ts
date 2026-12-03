@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
+import { DuckDBInstance } from "@duckdb/node-api";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -509,12 +510,17 @@ describe("the Worker", () => {
 
   it("passes the handler's 4xx through and serves nothing but levels", async () => {
     assert.equal((await get(`${PATH}?step=5m`)).status, 400);
+    // `official` reaches the handler: this station has no chart datum of its agency's, and a
+    // value that isn't true or false is refused.
+    assert.equal((await get(`${PATH}?official=true`)).status, 400);
+    assert.equal((await get(`${PATH}?official=maybe`)).status, 400);
     assert.equal(cache.size, 0);
     assert.equal((await get(PATH.replace("coops/9447130", "coops/1"))).status, 404);
     assert.equal((await get(PATH.replace("coops/9447130", "smhi/2130"))).status, 451);
     assert.equal((await get("https://api.openwaters.io/water-levels/stations")).status, 404);
     const post = await worker.fetch(new Request(PATH, { method: "POST" }), env, ctx);
     assert.equal(post.status, 405);
+    assert.equal((await get(`${PATH}?official=false`)).status, 200);
   });
 });
 
@@ -523,7 +529,11 @@ describe("the station list", () => {
     const store = await mkdtemp(join(tmpdir(), "worker-catalog-"));
     try {
       await writeStations(join(store, "stations.parquet"), [
-        station("coops/9447130", { min_interval_s: null, datums_attribution: ["Slackwater"] }),
+        station("coops/9447130", {
+          min_interval_s: null,
+          datums_attribution: ["Slackwater"],
+          official_chart_datum_offset_m: -2.4,
+        }),
       ]);
       await writeOffsets(join(store, "offsets.parquet"), [
         { station: "coops/9447130", epoch: 1, datum: "MLLW", offset_m: 2.5 },
@@ -550,7 +560,16 @@ describe("the station list", () => {
           [2, [["MLLW", 2]]],
         ],
       );
-      await rm(join(store, "offsets.parquet"));
+      // A file from before the agency's chart datum had a column reads with none.
+      assert.equal(seattle.official_chart_datum_offset_m, -2.4);
+      const db = await (await DuckDBInstance.create(":memory:")).connect();
+      await db.run(
+        `COPY (SELECT * EXCLUDE (official_chart_datum_offset_m) FROM '${join(store, "stations.parquet")}') TO '${join(store, "earlier.parquet")}' (FORMAT parquet, COMPRESSION zstd)`,
+      );
+      await rename(join(store, "earlier.parquet"), join(store, "stations.parquet"));
+      const earlier = await loadCatalog(bucket(store, [], { yes: false }));
+      assert.equal(earlier.get("coops/9447130")!.official_chart_datum_offset_m, null);
+      await rm(join(store, "stations/offsets.parquet"));
       await assert.rejects(loadCatalog(bucket(store, [], { yes: false })), /offsets/);
     } finally {
       await rm(store, { recursive: true });

@@ -1,4 +1,5 @@
 import { TIDAL_DATUMS } from "../datums.ts";
+import { currentEpoch } from "../epochs.ts";
 import { readStationList } from "../store/parquet.ts";
 import { stationListPath, stationsPath } from "../store/paths.ts";
 import type { Migration } from "../jobs/migrations.ts";
@@ -16,8 +17,11 @@ export default {
         const coops = await readStationList(stationListPath(store, "coops"));
         if (!stations?.length || !coops?.length)
           throw new Error("no stations.parquet or CO-OPS list");
-        const listed = new Map(coops.map((s) => [s.id, s.datums.MLLW]));
-        let official = 0;
+        const published = new Set(stations.map((s) => s.id));
+        const absent = coops.filter((s) => !published.has(s.id)).map((s) => s.id);
+        if (absent.length)
+          throw new Error(`${absent.length} CO-OPS stations aren't published: ${absent[0]}`);
+        let [official, fitted, zero] = [0, 0, 0];
         for (const s of stations) {
           const chart = s.chart_datum ?? null;
           if (chart !== null && s.datums[chart] === undefined)
@@ -39,13 +43,16 @@ export default {
           for (const value of Object.values(s.datums_source ?? {}))
             if (!["source", "fit", "computed"].includes(value))
               throw new Error(`${s.id}: an offset from ${value}`);
+          if (from.has("fit")) fitted++;
+          if (chart !== null && chart === s.datum && s.datums[chart] === 0) zero++;
           if (from.has("fit") && s.tidal !== true && s.kind !== "coastal")
             throw new Error(`${s.id}: a fit's set at a station neither tidal nor on the coast`);
           if (s.frame === "gauge" && chart === null)
             throw new Error(`${s.id}: the gauge's frame with no chart datum`);
           // A station CO-OPS gives MLLW for has it as its chart datum, and CO-OPS's offset as
-          // the official one, whichever set its `datums` holds.
-          const mllw = s.source === "coops" ? listed.get(s.id) : undefined;
+          // the official one, whichever set its `datums` holds. The offset is its published
+          // current epoch's, which is the list's but while new epochs wait to be written.
+          const mllw = s.source === "coops" ? currentEpoch(s.epochs).datums.MLLW : undefined;
           if (mllw === undefined) continue;
           if (chart !== "MLLW") throw new Error(`${s.id}: chart datum ${chart}, not MLLW`);
           if (s.official_chart_datum_offset_m !== mllw)
@@ -55,6 +62,8 @@ export default {
           official++;
         }
         if (!official) throw new Error("no CO-OPS station has an official chart datum");
+        if (!fitted) throw new Error("no station takes its tidal datums from its fit");
+        if (!zero) throw new Error("no station has the zero of its levels as its chart datum");
       },
     },
   ],

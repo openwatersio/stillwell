@@ -336,9 +336,16 @@ describe("the response", () => {
       asOf: NOW - 6 * MIN,
       updated: NOW - MIN,
       now: NOW,
-    }) as { datum: string; official: boolean; datums: object; levels: { level: number }[] };
+    }) as {
+      datum: string;
+      official: boolean;
+      frame: string;
+      datums: object;
+      levels: { level: number }[];
+    };
     assert.equal(body.datum, "MLLW");
     assert.equal(body.official, true);
+    assert.equal(body.frame, "source");
     assert.deepEqual(
       body.levels.map((l) => l.level),
       [2.6, 2.5],

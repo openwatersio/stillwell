@@ -634,6 +634,51 @@ describe("withDatums with terms and epochs", () => {
     assert.deepEqual(s.datums_attribution, []);
   });
 
+  it("carries a set and an agency's chart datum no further than a tidal datum holds from where it was reduced", () => {
+    // Three series of a gauge in a row along the equator, each about 0.8 km from the next.
+    const a = station("coops/1", {
+      datum: "STND",
+      datums: { MSL: -1, MLLW: -2 },
+      same_as: ["gesla/b-1-usa-noaa"],
+    });
+    const b = station("gesla/b-1-usa-noaa", { lon: 0.007, same_as: ["coops/1", "uhslc/1"] });
+    const c = station("uhslc/1", { lon: 0.014, same_as: ["gesla/b-1-usa-noaa"] });
+    const shifts = new Map([
+      ["gesla/b-1-usa-noaa coops/1", 0],
+      ["uhslc/1 gesla/b-1-usa-noaa", 0],
+    ]);
+    const out = withDatums([a, b, c], [], shifts).stations;
+    assert.deepEqual(byId(out, "gesla/b-1-usa-noaa").datums, { MSL: -1, MLLW: -2 });
+    assert.equal(byId(out, "gesla/b-1-usa-noaa").official_chart_datum_offset_m, -2);
+    // The third is 1.6 km from the gauge the datums were reduced at, though 0.8 km from the second.
+    assert.deepEqual(byId(out, "uhslc/1").datums, {});
+    assert.equal(byId(out, "uhslc/1").official_chart_datum_offset_m, null);
+  });
+
+  it("carries a fit's set to a linked series its agency's chart datum can't reach", () => {
+    const coops = station("coops/1", {
+      datum: "STND",
+      datums: { MSL: -2, MLLW: -1 },
+      datums_period: { start: "1983-01-01", end: "2001-12-31" },
+      same_as: ["cdec/X"],
+    } as Partial<StoredStation>);
+    // Its levels before 2004 are on a zero that doesn't convert, so nothing reduced over them applies.
+    const linked = station("cdec/X", {
+      datum: "NGVD29",
+      same_as: ["coops/1"],
+      epochs: [
+        open("GZ", { until: "2004-01-01T00:00:00.000Z", to_current: null, state: "closed" }),
+        open("NGVD29", { id: 2, since: "2004-01-01T00:00:00.000Z" }),
+      ],
+    });
+    const shifts = new Map([["cdec/X coops/1", 1]]);
+    const row = fitted("coops/1", { MSL: 2.1, MLLW: 1.05 });
+    const s = byId(withDatums([coops, linked], [], shifts, fits(row)).stations, "cdec/X");
+    // The fit read 2006 on, so its set applies; NOAA's MLLW of 1983 to 2001 doesn't.
+    assert.deepEqual(s.datums, { MSL: -1.1, MLLW: -0.05 });
+    assert.equal(s.official_chart_datum_offset_m, null);
+  });
+
   it("carries an agency's chart datum to a linked series that has a set of its own", () => {
     const coops = station("coops/1", {
       datum: "STND",

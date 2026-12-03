@@ -198,6 +198,7 @@ const STATION_COLUMNS: Column[] = [
     name: "official_chart_datum_offset_m",
     type: "DOUBLE",
     nullable: true,
+    optional: true,
     description:
       "Meters to add to a level in the station's current epoch to refer it to the chart datum as the agency publishes it for the station, its own source's or one carried from a linked series. Null where no agency publishes one, which is most stations. It differs from `datums[chart_datum]` where that offset is the station's own fit's, as at a fitted CO-OPS station, whose `datums.MLLW` is reduced from the fit's window and this is NOAA's MLLW on its tidal epoch.",
   },

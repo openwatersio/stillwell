@@ -21,7 +21,7 @@ Chile's entry, `LLWS`, is a datum no set holds: the IHO's list gives lowest low 
 
 A station whose country isn't known takes no country's datum, LAT included.
 
-A datum from this table is the one in the station's set of tidal datums: the fit's MLLW over the years it read, say. It follows the definition the country's charts use, and is not the height an agency surveyed for its charts, which at a US gauge is NOAA's MLLW of its tidal epoch. The two differ by the change in sea level and in the tide's range between the periods: at 20 CO-OPS gauges the fit's mean sea level stood from 46 mm below to 156 mm above NOAA's of 1983–2001 ([how close the fits are](../../docs/plans/plan.md#datums-go-with-their-harmonics)).
+A datum from this table is the one in the station's set of tidal datums: the fit's MLLW over the years it read, say. It follows the definition the country's charts use, and is not the height an agency surveyed for its charts, which at a US gauge is NOAA's MLLW of its tidal epoch. The two differ by the change in sea level and in the tide's range between the periods: at the 362 CO-OPS gauges whose set is their fit's, the fit's MLLW stands a median of 9.3 cm from NOAA's, 18.6 cm at the 90th percentile and 46.8 cm at most ([the comparison](../../docs/results/datums-from-fits.md#official-chart-datums)). The agency's own offset is beside it, in `official_chart_datum_offset_m`.
 
 ## The Baltic
 
