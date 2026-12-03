@@ -945,7 +945,7 @@ export const source: Source = {
   stations,
   withheld,
   observations: (s, start, end) => levels(s as GeslaStation, start, end),
-  // WSV's records are hourly means, which `parseFile` moves to the middle of their hour. Every one
+  // WSV's records are hourly means, which `parse` moves to the middle of their hour. Every one
   // in the release is hourly, and the stored list gives no interval to ask.
   hourlyMeans: (s) => s.source_id.endsWith("-wsv"),
   // A static release, so GESLA has nothing outside the record it states, on the clock `parse` fixes.
