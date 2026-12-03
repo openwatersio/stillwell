@@ -1628,7 +1628,8 @@ export const ERRATA_SCHEMA: JsonSchema = {
       since: {
         type: nullable("string"),
         format: "date",
-        description: "The first UTC day of values the error is in; null for an open start or none.",
+        description:
+          "The first UTC day of values the error is in; null for an open start or none. Where only part of the first or last day is wrong, `response` gives the time.",
       },
       until: {
         type: nullable("string"),

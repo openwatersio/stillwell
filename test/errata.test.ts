@@ -211,6 +211,21 @@ describe("parseErrata", () => {
     // A misspelled until would leave the span open.
     refused({ unitl: "2021-01-01" });
     refused({ check: true });
+    // `from` and `to` are real times on the span's first and last days, in order.
+    refused({ from: "2020-01-01" });
+    refused({ from: "2020-01-02T06:00Z" });
+    refused({ from: "2020-01-01T24:00Z" });
+    refused({ to: "2021-01-01T06:00Z" });
+    refused({ since: null, from: "2020-01-01T06:00Z" });
+    refused({ from: "2020-01-01T00:00Z" });
+    refused({ to: "2020-12-31T00:00Z" });
+    const narrowed = { from: "2020-01-01T06:00Z", to: "2020-12-31T14:00Z" };
+    const told = { handling: "flagged", response: "Flagged from 06:00 to 14:00 UTC." };
+    const [read] = parseErrata("uhslc", file([entry({ ...narrowed, ...told })])).errata;
+    assert.deepEqual({ from: read!.from, to: read!.to }, narrowed);
+    refused({ ...narrowed, ...told, handling: "kept" });
+    refused({ ...narrowed, ...told, response: "Flagged from 06:00 UTC." });
+    refused({ until: "2020-01-02", from: "2020-01-01T06:00Z", to: "2020-01-01T06:00Z" });
     assert.throws(() => parseErrata("uhslc", { errata: [] }));
   });
 
@@ -433,6 +448,14 @@ describe("spans", () => {
     assert.deepEqual(spans({ id: "uhslc/329" }, [erratum({ since: null })]), [
       [-Infinity, DAY("2021-01-01")],
     ]);
+  });
+
+  it("start and end at the times that narrow the first and last days", () => {
+    const narrowed = erratum({ from: "2020-01-01T11:24Z", to: "2020-12-31T14:00Z" });
+    assert.deepEqual(spans({ id: "uhslc/329" }, [narrowed]), [
+      [Date.parse("2020-01-01T11:24Z"), Date.parse("2020-12-31T14:00Z")],
+    ]);
+    assert.ok(!("from" in published([narrowed])[0]!) && !("to" in published([narrowed])[0]!));
   });
 
   it("leave an unflagged or unbounded erratum to the adapter", () => {
@@ -676,6 +699,40 @@ describe("flaggedSpan", () => {
     await flaggedSpan(reader(Flag.suspect), entry);
     assert.deepEqual(asked, ["2020-01-01", "2019-12-31", "2020-02-02"]);
     await assert.rejects(flaggedSpan(reader(Flag.good), entry), /1 of a\/b's 2 levels/);
+  });
+
+  it("judges a narrowed first and last day from their times", async () => {
+    const reader = {
+      levels: async (_id: string, since: string) => {
+        if (since !== "2020-01-01") return [];
+        // Good before 06:00 on the first day, suspect from then.
+        return [0, 6, 7, 12].map((h) => ({
+          time: DAY(since) + h * 3_600_000,
+          level: 1,
+          flag: h ? Flag.suspect : Flag.good,
+          source_flag: Flag.good,
+          epoch: 1,
+        }));
+      },
+    } as unknown as StoreReader;
+    await assert.rejects(flaggedSpan(reader, e), /1 of a\/b's 4 levels/);
+    await flaggedSpan(reader, { ...e, from: "2020-01-01T06:00Z" });
+    // The cut-off part of a narrowed day is judged like a day outside the span.
+    await assert.rejects(
+      flaggedSpan(reader, { ...e, from: "2020-01-01T08:00Z" }),
+      /before the span's `from`, are suspect/,
+    );
+    await assert.rejects(
+      flaggedSpan(reader, { ...e, until: "2020-01-02", to: "2020-01-01T06:00Z" }),
+      /aren't suspect/,
+    );
+    // A last day narrowed to 07:00 leaves two of its three later values flagged.
+    const day = { ...e, until: "2020-01-02" };
+    await assert.rejects(
+      flaggedSpan(reader, { ...day, from: "2020-01-01T06:00Z", to: "2020-01-01T07:00Z" }),
+      /after the span's `to`, are suspect/,
+    );
+    await flaggedSpan(reader, { ...day, from: "2020-01-01T06:00Z", to: "2020-01-01T13:00Z" });
   });
 
   it("fails on suspect levels the days either side of the span", async () => {
