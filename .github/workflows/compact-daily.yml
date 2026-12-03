@@ -152,7 +152,7 @@ jobs:
       - run: npm ci
       - run: node scripts/ingest.ts publish
         env:
-          # A split still waiting on a backfill fails this publish, and no other, so the alert names it.
+          # A split still waiting on a backfill fails this publish, so the alert names it.
           STILLWELL_FAIL_ON_WAITING: "1"
           STILLWELL_STORE: s3://water-levels
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
