@@ -497,4 +497,22 @@ describe("backfillStatus's unasked stations", () => {
     const stations = [station("test/a"), station("test/m")];
     assert.equal((await backfillStatus(store, source, stations, now))?.unasked, null);
   });
+
+  it("takes a compaction-era file at an hourly source as asked only with a range", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    const hourly = { metadata: { ...source.metadata, hourly: true } };
+    await writeYears(store, "test", [row("test/folded", 2026), row("test/walked", 2026)]);
+    await writeBackfilled(
+      store,
+      "test",
+      new Map([["test/walked", new Map([[1, [[2026, 2027]] as [number, number][]]])]]),
+    );
+    const status = await backfillStatus(
+      store,
+      hourly,
+      [station("test/folded"), station("test/walked")],
+      Date.UTC(2027, 5, 1),
+    );
+    assert.deepEqual([...status!.unasked!], ["test/folded"]);
+  });
 });

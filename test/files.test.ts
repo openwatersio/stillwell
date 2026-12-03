@@ -389,13 +389,14 @@ describe("published file definitions", () => {
         sourceEntry(
           s.metadata,
           [{ id: "a", status: "active", commercial_use: true, missing_years: [2003] }],
-          i % 2 ? { since: 1990, unasked: new Set(["a"]) } : undefined,
+          i % 3 ? { since: 1990, unasked: i % 3 === 1 ? new Set(["a"]) : null } : undefined,
         ),
       ),
     );
     const published = JSON.parse(await readFile(path, "utf8"));
     assert.deepEqual(jsonProblems(SOURCES_SCHEMA, published), []);
     assert.equal(published[1].backfill.unasked, 1);
+    assert.equal(published[2].backfill.unasked, null);
     // A file published before the field still fits the schema.
     const { unasked: _, ...before } = published[1].backfill;
     assert.deepEqual(jsonProblems(SOURCES_SCHEMA, [{ ...published[1], backfill: before }]), []);

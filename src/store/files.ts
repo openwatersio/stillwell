@@ -1587,7 +1587,7 @@ export const SOURCES_SCHEMA: JsonSchema = {
           unasked: {
             type: nullable("integer"),
             description:
-              "How many stations with levels have a year, of those judged for `missing_years`, that nothing records as asked of the source: no backfill or compaction recorded it, for some datum epoch the year falls in, and it has no file only backfill can have written. 0 means the source's history run is finished over those years, though stations can still be `incomplete` where an empty answer isn't sure. Null where that can't be told: the source holds nothing yet, or a station couldn't be judged, such as while a run is writing it. Missing from files published before the field.",
+              "How many stations with levels have a year, of those judged for `missing_years`, that nothing records as asked of the source: no backfill or compaction recorded it, for some datum epoch the year falls in, and it has no file only backfill can have written. 0 means the source's history run is finished over those years, though stations can still be `incomplete` where an empty answer isn't sure. Null where that can't be told: the source holds nothing yet, or a station couldn't be judged, such as while a run is writing it or one of its year files can't be read. Missing from files published before the field.",
           },
         },
       },
