@@ -79,10 +79,10 @@ export interface Station {
   first: string | null;
   last: string | null;
   /**
-   * The years of levels the store lacks, from its source's earliest year on,
-   * as far as `backfillStatus` in `src/backfilled.ts` judges the station.
-   * Empty when the history is complete, null where it isn't known. Set as
-   * `stations.parquet` is built, never by an adapter.
+   * The years of levels not accounted for, from its source's earliest year
+   * on, as far as `backfillStatus` in `src/backfilled.ts` judges the station.
+   * Empty when every year judged is accounted for, null where it isn't known.
+   * Set as `stations.parquet` is built, never by an adapter.
    */
   missing_years?: number[] | null;
   license: string;
