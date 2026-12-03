@@ -1,4 +1,10 @@
-import { flaggedSpan, impossibleDropped, type Check, type ErrataFile } from "../../errata.ts";
+import {
+  flaggedSpan,
+  impossibleDropped,
+  type Check,
+  type ErrataFile,
+  medianGap,
+} from "../../errata.ts";
 import { POSITIONS } from "../../positions.ts";
 import { Flag } from "../../schema.ts";
 import { distanceKm, median } from "../../stats.ts";
@@ -1558,6 +1564,41 @@ export default {
       check: async (store, e) => {
         // The days after are flagged by the jump check (erratum `gesla-datum-jumps`).
         await flaggedSpan(store, e, e.stations!, { untilDay: false });
+      },
+    },
+    {
+      id: "gesla-ullapool-2017-offset",
+      stations: ["gesla/ullapool-ull-gbr-bodc", "gesla/ullapool-ull-gbr-cmems"],
+      since: "2017-04-07",
+      until: "2022-04-14",
+      handling: "flagged",
+      error:
+        "GESLA's Ullapool levels from 7 April 2017 to 13 April 2022 are on a zero that reads about 14 cm higher than the rest of the record, and many are flagged good.",
+      response:
+        "The span is flagged `suspect`, keeping the source flag as `source_flag`. A split would leave GESLA's datum-jump check unable to judge either part, and CMEMS's record keeps these readings on a datum epoch of their own (erratum `cmems-ullapool-2017-zero`).",
+      evidence:
+        "The same offset as CMEMS's record of the gauge (erratum `cmems-ullapool-2017-zero`). `gesla/ullapool-ull-gbr-cmems` holds the same values at all 42,466 times the two share, on 1,805 of the span's days. `gesla/ullapool-ull-gbr-bodc`, BODC's processed values, holds 117,240 of its 175,939 as good, and 41,291 of the 42,466 that fall on a CMEMS hour are within 5 cm of CMEMS.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        const [processed, copy] = e.stations!;
+        await flaggedSpan(store, e, [processed!]);
+        // The day the span ends, the copy of CMEMS is flagged for the sensor's failure (erratum `cmems-ullapool-2022-low-readings`).
+        await flaggedSpan(store, e, [copy!], { untilDay: false });
+        const gap = (since: string, until: string) =>
+          medianGap(
+            store,
+            "gesla/kinlochbervie-kin-gbr-bodc",
+            "gesla/ullapool-ull-gbr-bodc",
+            since,
+            until,
+          );
+        const step =
+          (await gap("2020-04-07", "2021-04-07")) - (await gap("2016-04-07", "2017-04-07"));
+        if (step < 0.08 || step > 0.22)
+          throw new Error(
+            `gesla/ullapool-ull-gbr-bodc against Kinlochbervie steps ${step.toFixed(3)} m, not about 0.14`,
+          );
       },
     },
   ],

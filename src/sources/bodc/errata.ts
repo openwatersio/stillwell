@@ -1,4 +1,4 @@
-import { dayAfter, type ErrataFile, type StoreReader } from "../../errata.ts";
+import { dayAfter, medianGap, splitInto, type ErrataFile, type StoreReader } from "../../errata.ts";
 import { POSITIONS } from "../../positions.ts";
 import { Flag } from "../../schema.ts";
 import { distanceKm } from "../../stats.ts";
@@ -172,6 +172,68 @@ export default {
           throw new Error(
             `${off.length} of ${shared.length} Hinkley Point values in October 2025 differ from GESLA's BODC copy by more than 1.5 mm`,
           );
+      },
+    },
+    {
+      id: "bodc-millport-2023-zero",
+      stations: [
+        "bodc/mil",
+        "cmems/Millport",
+        "gesla/millport-mil-gbr-bodc",
+        "gesla/millport-mil-gbr-cmems",
+      ],
+      since: "2023-09-06",
+      until: null,
+      handling: "kept",
+      error:
+        "Millport's levels from 6 September 2023 read about 9.5 cm high against the record before, in one record with one datum. BODC and CMEMS flag them good.",
+      response:
+        "The values stay as served, on one datum epoch. A split would have to carry the surveyed offsets of chart and ordnance datum to the later zero, and they were measured on the earlier one, so it would put the whole record about 9.5 cm off them.",
+      evidence:
+        "Found in December 2026. Against a harmonic tide fitted to each gauge, Millport less Portpatrick, Tobermory, Heysham and Workington rises by 0.09 to 0.14 m from the two years before 6 September 2023 to the year after, low and high waters alike, and stays up through April 2026. A separate comparison with SEPA's gauges at Tarbert, Girvan, Renfrew, Rothesay and Corpach, which this entry's check doesn't read, finds each 9 to 10 cm lower against Millport from the same day. BODC flags July, August and 1 to 5 September 2023 improbable, so the move can't be dated closer than the end of that span. From 6 September 2023, `bodc/mil` is within 5 cm of `cmems/Millport` at 10,859 of the 10,896 hours the two share to February 2026, `gesla/millport-mil-gbr-bodc` at 22,399 of 22,439 to April 2026, and `gesla/millport-mil-gbr-cmems` at all 23,140 to May 2026, each with a median difference of zero.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        for (const id of e.stations!.filter((s) => s !== "cmems/Millport")) {
+          const off = await medianGap(store, "cmems/Millport", id, "2024-03-01", "2024-06-01");
+          if (Math.abs(off) > 0.01)
+            throw new Error(`${id} sits ${off.toFixed(3)} m from CMEMS's record in spring 2024`);
+        }
+        const gap = (since: string, until: string) =>
+          medianGap(store, "cmems/Portpatrick", "cmems/Millport", since, until);
+        const step =
+          (await gap("2023-09-06", "2024-09-06")) - (await gap("2022-09-06", "2023-09-06"));
+        if (step < 0.06 || step > 0.13)
+          throw new Error(
+            `Millport against Portpatrick steps ${step.toFixed(3)} m, not about 0.095`,
+          );
+      },
+    },
+    {
+      id: "bodc-ullapool-2017-zero",
+      stations: ["bodc/ull"],
+      since: null,
+      until: "2022-04-14",
+      handling: "corrected",
+      error:
+        "BODC's Ullapool levels up to 13 April 2022 are on a zero that reads about 14 cm higher than the one after.",
+      response:
+        "`bodc/ull`, which begins in April 2022, splits into a datum epoch on 14 April 2022, and the epoch before converts to today's zero by subtracting 0.14 m. The values stay as served.",
+      evidence:
+        "Found in December 2026. `bodc/ull`'s values from 1 to 13 April 2022 equal CMEMS's record of the gauge within a median 1 mm at 302 shared hours, and the offset is measured on that record (erratum `cmems-ullapool-2017-zero`). BODC flags every value it holds from May 2022 to December 2024 improbable, so nothing of its own measures the later zero.",
+      reported: null,
+      report: null,
+      check: async (store) => {
+        await splitInto(store, "bodc/ull", ["2022-04-14T00:00:00Z"], [-0.14, 0]);
+        const gap = await medianGap(
+          store,
+          "cmems/Ullapool",
+          "bodc/ull",
+          "2022-04-01",
+          "2022-04-14",
+        );
+        if (Math.abs(gap) > 0.02)
+          throw new Error(`bodc/ull sits ${gap.toFixed(3)} m from CMEMS's record in April 2022`);
       },
     },
   ],
