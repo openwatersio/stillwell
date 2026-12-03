@@ -101,92 +101,66 @@ const byId = (stations: StoredStation[], id: string) => stations.find((s) => s.i
 
 // Operator values are the operators' own APIs and tables, read 2026-11-12.
 describe("withDatums against operators' published levels", () => {
-  it("converts CO-OPS Seattle from STND as CO-OPS does, with its fit's set beside NOAA's chart datum", () => {
+  it("gives CO-OPS Seattle its fit's set, with NOAA's chart datum beside it as CO-OPS gives it", () => {
     const seattle = station("coops/9447130", {
       datum: "STND",
       datums: { MSL: -4.443, MLLW: -2.419, NAVD88: -3.134 },
       datums_period: { start: "1983-01-01", end: "2001-12-31" },
-      datums_tidal_epoch: "1983-2001",
     } as Partial<StoredStation>);
     const record = tide("noaa/9447130", { epoch: { start: "1983-01-01", end: "2001-12-31" } });
     const fit = fitted("coops/9447130", { MSL: 4.5, MLLW: 2.47, LAT: 1.2 });
     const { stations, report } = withDatums([seattle], [record], NONE, fits(fit));
     const s = stations[0]!;
+    assert.equal(s.chart_datum, "MLLW");
     // CO-OPS water_level for 2026-11-01 00:00 UTC: 4.994 STND, 2.574 MLLW on its 1983-2001 epoch.
-    assert.equal(s.chart_datum, "MLLW(1983-2001)");
-    assert.ok(Math.abs(convert(s, 4.994, s.chart_datum) - 2.574) <= 0.0015);
+    assert.ok(Math.abs(4.994 + s.official_chart_datum_offset_m! - 2.574) <= 0.0015);
     // The set is the fit's, whole: none of NOAA's 1983-2001 values sits in it.
-    assert.deepEqual(s.datums, {
-      NAVD88: -3.134,
-      MSL: -4.5,
-      MLLW: -2.47,
-      LAT: -1.2,
-      "MLLW(1983-2001)": -2.419,
-    });
-    assert.deepEqual(s.datums_source, {
-      NAVD88: "source",
-      MSL: "fit",
-      MLLW: "fit",
-      LAT: "fit",
-      "MLLW(1983-2001)": "source",
-    });
-    assert.deepEqual(s.datums_epoch, {
-      MSL: PERIOD,
-      MLLW: PERIOD,
-      LAT: PERIOD,
-      "MLLW(1983-2001)": { start: "1983-01-01", end: "2001-12-31" },
-    });
-    // The translation from the fit's MLLW to the chart's.
-    assert.equal(round4(s.datums[s.chart_datum]! - s.datums.MLLW!), 0.051);
-    // NOAA's MLLW is of its own tidal epoch, not of the years the fit read.
-    assert.equal(s.frame, "source");
+    assert.deepEqual(s.datums, { NAVD88: -3.134, MSL: -4.5, MLLW: -2.47, LAT: -1.2 });
+    assert.deepEqual(s.datums_source, { NAVD88: "source", MSL: "fit", MLLW: "fit", LAT: "fit" });
+    assert.deepEqual(s.datums_epoch, { MSL: PERIOD, MLLW: PERIOD, LAT: PERIOD });
+    // The translation from the fit's MLLW to NOAA's.
+    assert.equal(round4(s.official_chart_datum_offset_m! - s.datums.MLLW!), 0.051);
+    // The chart datum's offset in `datums` is the fit's, of the years the fit read.
+    assert.equal(s.frame, "gauge");
     assert.equal(s.tide_station, "noaa/9447130");
     assert.deepEqual(s.datums_attribution, []);
     assert.deepEqual(report, { joined: 1, fromFit: 1, computed: 0, far: [], unused: {} });
   });
 
-  it("gives an unfitted CO-OPS gauge NOAA's set, with its chart datum the same MLLW under the epoch's name", () => {
+  it("gives an unfitted CO-OPS gauge NOAA's set, whose MLLW is its chart datum and the official one", () => {
     const s = station("coops/1", {
       datum: "STND",
       datums: { MSL: -2, MLLW: -1, LAT: -0.8, NAVD88: -1.5 },
       datums_period: { start: "2021-01-01", end: "2021-03-31" },
-      datums_tidal_epoch: "1983-2001",
     } as Partial<StoredStation>);
     const [out] = withDatums([s], []).stations;
-    assert.equal(out!.chart_datum, "MLLW(1983-2001)");
-    assert.equal(out!.datums[out!.chart_datum!]! - out!.datums.MLLW!, 0);
+    assert.equal(out!.chart_datum, "MLLW");
+    assert.equal(out!.datums.MLLW, -1);
+    assert.equal(out!.official_chart_datum_offset_m, -1);
     assert.equal(out!.datums_source!.MSL, "source");
     assert.deepEqual(out!.datums_epoch!.MSL, { start: "2021-01-01", end: "2021-03-31" });
     assert.equal(out!.frame, "source");
   });
 
-  it("names a CO-OPS chart datum by the tidal epoch the station's list gives", () => {
-    const s = station("coops/8761724", {
-      datum: "STND",
-      datums: { MLLW: -1 },
-      datums_tidal_epoch: "2012-2016",
-    } as Partial<StoredStation>);
-    assert.equal(withDatums([s], []).stations[0]!.chart_datum, "MLLW(2012-2016)");
+  it("gives no official chart datum where no agency publishes one", () => {
+    const s = station("gesla/x-1-gbr-y", { country_code: "GB" });
+    const fit = fitted("gesla/x-1-gbr-y", { MSL: 3, LAT: 0.5 });
+    const [out] = withDatums([s], [], NONE, fits(fit)).stations;
+    assert.equal(out!.chart_datum, "LAT");
+    assert.equal(out!.datums.LAT, -0.5);
+    assert.equal(out!.official_chart_datum_offset_m, null);
   });
 
-  it("assumes no epoch a CO-OPS list doesn't give, and names the chart datum after the source", () => {
-    // A list from before the adapter kept the epoch, or a station CO-OPS gives none for.
-    const s = station("coops/1", { datum: "STND", datums: { MSL: -2, MLLW: -1 } });
-    const [out] = withDatums([s], []).stations;
-    assert.equal(out!.chart_datum, "MLLW(coops)");
-    assert.equal(out!.datums["MLLW(coops)"], -1);
-  });
-
-  it("takes a source's lone chart datum as a reference, not a set, so a linked set still reaches the station", () => {
+  it("keeps a source's lone chart datum out of the way of a linked set, and as the official one", () => {
     const mi = station("marine-institute/x", {
       datum: "ODM",
       datums: { LAT: 2.1 },
       same_as: ["gesla/x-1-irl-mi"],
     });
-    assert.deepEqual(withDatums([mi], []).stations[0]!.datums, {
-      LAT: 2.1,
-      "LAT(marine-institute)": 2.1,
-    });
+    const alone = withDatums([mi], []).stations[0]!;
+    assert.deepEqual(alone.datums, { LAT: 2.1 });
+    assert.equal(alone.chart_datum, "LAT");
+    assert.equal(alone.official_chart_datum_offset_m, 2.1);
     const gesla = station("gesla/x-1-irl-mi", { same_as: ["marine-institute/x"] });
     const shifts = new Map([["marine-institute/x gesla/x-1-irl-mi", 3]]);
     const out = withDatums(
@@ -195,32 +169,27 @@ describe("withDatums against operators' published levels", () => {
       shifts,
       fits(fitted("gesla/x-1-irl-mi", { MSL: 3.1, LAT: 0.95 })),
     ).stations;
-    assert.deepEqual(byId(out, "marine-institute/x").datums, {
-      LAT: 2.05,
-      "LAT(marine-institute)": 2.1,
-      MSL: -0.1,
-    });
+    assert.deepEqual(byId(out, "marine-institute/x").datums, { LAT: 2.05, MSL: -0.1 });
     assert.equal(byId(out, "marine-institute/x").datums_source!.LAT, "computed");
-    // A linked set with no LAT takes the source's bare LAT away with it: the set is whole.
+    assert.equal(byId(out, "marine-institute/x").official_chart_datum_offset_m, 2.1);
+    // A linked set with no LAT leaves the chart datum its agency's offset, the only one there is.
     const short = withDatums(
       [mi, gesla],
       [],
       shifts,
       fits(fitted("gesla/x-1-irl-mi", { MSL: 3.1, MHW: 4 })),
     ).stations;
-    assert.deepEqual(byId(short, "marine-institute/x").datums, {
-      "LAT(marine-institute)": 2.1,
-      MSL: -0.1,
-      MHW: -1,
-    });
+    assert.deepEqual(byId(short, "marine-institute/x").datums, { MSL: -0.1, MHW: -1, LAT: 2.1 });
+    assert.equal(byId(short, "marine-institute/x").datums_source!.LAT, "source");
   });
 
-  it("names the Marine Institute's LAT after the source, which gives no epoch", () => {
+  it("gives a fitted Marine Institute gauge its fit's LAT, with the Institute's as the official one", () => {
     const s = station("marine-institute/x", { datum: "ODM", datums: { LAT: 2.1 } });
     const fit = fitted("marine-institute/x", { MSL: 0.1, LAT: -2.05 });
     const [out] = withDatums([s], [], NONE, fits(fit)).stations;
-    assert.equal(out!.chart_datum, "LAT(marine-institute)");
-    assert.deepEqual(out!.datums, { MSL: -0.1, LAT: 2.05, "LAT(marine-institute)": 2.1 });
+    assert.equal(out!.chart_datum, "LAT");
+    assert.deepEqual(out!.datums, { MSL: -0.1, LAT: 2.05 });
+    assert.equal(out!.official_chart_datum_offset_m, 2.1);
   });
 
   it("carries a CO-OPS set to a linked station only where every epoch in its period converts", () => {
@@ -276,8 +245,10 @@ describe("withDatums against operators' published levels", () => {
     // With its fit, the height systems stay Kartverket's and the set is the fit's.
     const fit = fitted("kartverket/BGO", { MSL: 0.97, LAT: 0.02 });
     const [fittedBergen] = withDatums([bergen], [], NONE, fits(fit)).stations;
-    assert.deepEqual(fittedBergen!.datums, { NN2000: -1.022, MSL: -0.97, LAT: -0.02 });
+    // Chart datum is the zero of its levels, so `datums` holds it at zero, as Kartverket has it.
+    assert.deepEqual(fittedBergen!.datums, { NN2000: -1.022, MSL: -0.97, LAT: -0.02, CD: 0 });
     assert.equal(fittedBergen!.chart_datum, "CD");
+    assert.equal(fittedBergen!.official_chart_datum_offset_m, 0);
   });
 
   it("gives a PEGELONLINE gauge BSH's SKN through NHN", () => {
@@ -391,12 +362,12 @@ describe("withDatums with a station's own fit", () => {
       datum: "STND",
       country_code: "US",
       datums: { MSL: -1, MLLW: -0.2, DTL: -1.1 },
-      datums_tidal_epoch: "1983-2001",
-    } as Partial<StoredStation>);
+    });
     const row = fitted("coops/1", { MSL: 1.2, MLLW: 0.4, LAT: 0.25 });
     const { stations, report } = withDatums([s], [], NONE, fits(row));
     const out = stations[0]!;
-    assert.deepEqual(out.datums, { MSL: -1.2, MLLW: -0.4, LAT: -0.25, "MLLW(1983-2001)": -0.2 });
+    assert.deepEqual(out.datums, { MSL: -1.2, MLLW: -0.4, LAT: -0.25 });
+    assert.equal(out.official_chart_datum_offset_m, -0.2);
     assert.ok(out.datums.LAT! >= out.datums.MLLW!);
     assert.equal(report.fromFit, 1);
   });
@@ -435,6 +406,9 @@ describe("withDatums with a station's own fit", () => {
     });
     const out = withDatums([smhi], [], NONE, fits(fitted("smhi/2507", { MSL: 0.12, LAT: -0.1 })));
     assert.equal(out.stations[0]!.chart_datum, "RH2000");
+    // The zero of its levels is in `datums` at zero, and no agency publishes it as a chart datum.
+    assert.equal(out.stations[0]!.datums.RH2000, 0);
+    assert.equal(out.stations[0]!.official_chart_datum_offset_m, null);
     assert.equal(out.stations[0]!.datums.MSL, -0.12);
     // GESLA's copy says its zero is RH 2000 only in a note, and still has an offset to its chart datum.
     const copy = station("gesla/stockholm-2507-swe-smhi", {
@@ -635,14 +609,38 @@ describe("withDatums with terms and epochs", () => {
     assert.deepEqual(byId(out, "uhslc/1").datums, { MSL: -1.1, LAT: -0.3 });
   });
 
+  it("carries no agency's tidal chart datum to a linked series further than a tidal datum holds", () => {
+    const coops = station("coops/1", {
+      datum: "STND",
+      datums: { MSL: -2, MLLW: -1 },
+      same_as: ["gesla/h-1-usa-noaa"],
+    });
+    // About 2 km north.
+    const gesla = station("gesla/h-1-usa-noaa", {
+      country_code: "US",
+      lat: 0.018,
+      same_as: ["coops/1"],
+    });
+    const shifts = new Map([["gesla/h-1-usa-noaa coops/1", 1]]);
+    const row = fitted("gesla/h-1-usa-noaa", { MSL: 1.05, MLLW: 0.04 });
+    const s = byId(
+      withDatums([coops, gesla], [], shifts, fits(row)).stations,
+      "gesla/h-1-usa-noaa",
+    );
+    // Its chart datum is its country's, from its own fit, and no agency's reaches it.
+    assert.equal(s.chart_datum, "MLLW");
+    assert.equal(s.datums.MLLW, -0.04);
+    assert.equal(s.official_chart_datum_offset_m, null);
+    assert.deepEqual(s.datums_attribution, []);
+  });
+
   it("carries an agency's chart datum to a linked series that has a set of its own", () => {
     const coops = station("coops/1", {
       datum: "STND",
       datums: { MSL: -2, MLLW: -1 },
-      datums_tidal_epoch: "1983-2001",
       same_as: ["gesla/h-1-usa-noaa"],
       attribution: "NOAA",
-    } as Partial<StoredStation>);
+    });
     const gesla = station("gesla/h-1-usa-noaa", { country_code: "US", same_as: ["coops/1"] });
     const shifts = new Map([["gesla/h-1-usa-noaa coops/1", 1]]);
     const row = fitted("gesla/h-1-usa-noaa", { MSL: 1.05, MLLW: 0.04 });
@@ -650,11 +648,11 @@ describe("withDatums with terms and epochs", () => {
       withDatums([coops, gesla], [], shifts, fits(row)).stations,
       "gesla/h-1-usa-noaa",
     );
-    // Its set stays its fit's, and its chart datum is the surface NOAA fixes, not the rule's MLLW.
-    assert.deepEqual(s.datums, { MSL: -1.05, MLLW: -0.04, "MLLW(1983-2001)": 0 });
-    assert.equal(s.chart_datum, "MLLW(1983-2001)");
-    assert.equal(s.datums_source![s.chart_datum], "computed");
-    assert.equal(s.frame, "source");
+    // Its set stays its fit's, and NOAA's MLLW reaches it as the official chart datum.
+    assert.deepEqual(s.datums, { MSL: -1.05, MLLW: -0.04 });
+    assert.equal(s.chart_datum, "MLLW");
+    assert.equal(s.official_chart_datum_offset_m, 0);
+    assert.equal(s.frame, "gauge");
     assert.deepEqual(s.datums_attribution, ["NOAA"]);
   });
 
@@ -752,8 +750,7 @@ describe("the published files", () => {
           station("coops/9447130", {
             datum: "STND",
             datums: { NAVD88: -3.134, MLLW: -2.419 },
-            datums_tidal_epoch: "1983-2001",
-          } as Partial<StoredStation>),
+          }),
         ],
         [tide("noaa/9447130")],
         NONE,
@@ -764,12 +761,13 @@ describe("the published files", () => {
       const db = await (await DuckDBInstance.create(":memory:")).connect();
       const [row] = (
         await db.runAndReadAll(
-          `SELECT chart_datum, frame, datums_source['MSL'] AS msl_source, strftime(datums_epoch['MSL'].start, '%Y-%m-%d') AS msl_start, datums_attribution FROM '${join(dir, "stations.parquet")}'`,
+          `SELECT chart_datum, official_chart_datum_offset_m, frame, datums_source['MSL'] AS msl_source, strftime(datums_epoch['MSL'].start, '%Y-%m-%d') AS msl_start, datums_attribution FROM '${join(dir, "stations.parquet")}'`,
         )
       ).getRowObjectsJson();
       assert.deepEqual(row, {
-        chart_datum: "MLLW(1983-2001)",
-        frame: "source",
+        chart_datum: "MLLW",
+        official_chart_datum_offset_m: -2.419,
+        frame: "gauge",
         msl_source: "fit",
         msl_start: "2006-01-01",
         datums_attribution: [],
@@ -779,8 +777,6 @@ describe("the published files", () => {
       ).getRowObjectsJson();
       assert.deepEqual(offsets, [
         { datum: "MLLW", offset_m: -2.47 },
-        // The name's parentheses survive the file, as a realization's do.
-        { datum: "MLLW(1983-2001)", offset_m: -2.419 },
         { datum: "MSL", offset_m: -4.5 },
         { datum: "NAVD88", offset_m: -3.134 },
       ]);

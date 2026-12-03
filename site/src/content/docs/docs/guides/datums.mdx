@@ -44,7 +44,7 @@ Tidal datums belong together: MHHW, MSL, MLLW and LAT of one reduction describe 
 
 A fitted station's `datums` therefore hold none of its source's tidal datums. Those stay in the current epoch's own `datums`, in [`epochs`](#datum-epochs). Height systems and fixed surfaces, such as NAVD88, NHN, SKN or `CD`, are the source's at every station, beside whichever set it has. A station's levels can already be in a datum of a tidal name, as RWS measures its offshore platforms from `MSL`: the source says its zero is that surface, so the set gives no other offset under that name.
 
-A set is carried only between stations within 1 km, since tidal datums change along an estuary, and only to a station with no set of its own. SKN and `CD`, the chart datum of Admiralty charts and of Kartverket, hold for a whole stretch of coast, so they carry along any link. Another agency's chart datum, such as `ZH` or `MLLW(1983-2001)`, carries within 1 km. Nothing is carried from a station whose terms bar commercial use to one whose terms allow it. RWS's 2005 revision of NAP moved most Dutch gauges by up to 3 cm, so a datum reduced across 2005 can be off by up to that much. Offsets carried from another station owe that station's credit, in [`datums_attribution`](/docs/reference/stations/#column-datums_attribution). [Terms](/docs/guides/terms/) explains how to show them.
+A set is carried only between stations within 1 km, since tidal datums change along an estuary, and only to a station with no set of its own. SKN and `CD`, the chart datum of Admiralty charts and of Kartverket, hold for a whole stretch of coast, so they carry along any link. Another agency's chart datum, such as `ZH` or NOAA's MLLW, carries within 1 km. Nothing is carried from a station whose terms bar commercial use to one whose terms allow it. RWS's 2005 revision of NAP moved most Dutch gauges by up to 3 cm, so a datum reduced across 2005 can be off by up to that much. Offsets carried from another station owe that station's credit, in [`datums_attribution`](/docs/reference/stations/#column-datums_attribution). [Terms](/docs/guides/terms/) explains how to show them.
 
 <QueryResult
   sql={`SELECT key AS datum, datums[key] AS offset_m, datums_source[key] AS source,
@@ -61,19 +61,34 @@ A tidal datum such as MSL is an average over a period, and it moves as sea level
 
 ## Chart datum
 
-[`chart_datum`](/docs/reference/stations/#column-chart_datum) names the surface charts are drawn on at the station, and `datums[chart_datum]` is the offset to it. It is a reference beside the station's set of tidal datums, chosen in this order:
+[`chart_datum`](/docs/reference/stations/#column-chart_datum) is the plain name of the datum the station's waters are charted to, and `datums[chart_datum]` is the offset to it. It is chosen in this order:
 
-1. **The surface the source's agency fixes**, where the source gives the station's height above it, under the agency's name for it, such as Kartverket's `CD`. Where the agency's chart datum is a tidal datum, its name carries the agency's tidal epoch, so it can stand beside the set's datum of the same name: `MLLW(1983-2001)` at a CO-OPS gauge on the 1983–2001 National Tidal Datum Epoch. Where the source states no epoch the name carries the source's ID, as `LAT(marine-institute)` does: no epoch is assumed. At a fitted CO-OPS gauge, `datums['MLLW(1983-2001)'] - datums['MLLW']` is the translation from the fit's MLLW to the chart's; at an unfitted one it is zero.
-2. **That surface carried from a linked station**, as a GESLA record of a CO-OPS gauge takes `MLLW(1983-2001)`.
+1. **The datum the source's agency charts to**, where the source gives the station's offset to it: a fixed surface such as Kartverket's `CD`, BSH's `SKN` or REFMAR's `ZH`, or a tidal datum such as CO-OPS's `MLLW`. Where it is the zero of the station's levels, as `CD` is at a Kartverket gauge, `datums` holds it at zero.
+2. **That datum carried from a linked station**, as a GESLA record of a CO-OPS gauge takes `MLLW`.
 3. **The datum of the definition charts use in the station's country**, where the station has an offset to it: `MLLW` in the United States, `LLWLT` in Canada, and `LAT`, the IHO's recommendation, where a country has none of its own ([the table and its sources](https://github.com/openwatersio/stillwell/tree/main/src/chart-datum)). Its offset is the one in the station's set, so at a fitted station it is the fit's datum over the years the fit read. That is the same definition as the charts' datum, not the height an agency surveyed for them, and the two differ by the change in sea level and in the tide's range between the periods: at 20 CO-OPS gauges the fit's mean sea level stood from 5 cm below to 16 cm above NOAA's of 1983–2001. A station whose country isn't known takes none.
 4. **Around the Baltic and in Denmark's inner waters**, the country's realization of Baltic Sea Chart Datum 2000 in place of rule 3, such as `RH2000` in Sweden. Charts there are drawn on these height systems, not on a mean of recent sea level, which stands up to 25 cm from them. A station of a country whose height system no source gives an offset to has no chart datum. The sea areas are the IHO's, simplified, from Marine Regions (Flanders Marine Institute (2018), IHO Sea Areas, version 3, https://doi.org/10.14284/323, CC BY 4.0).
 
-It is null where the station has no offset to that surface: no other datum stands in for the one its waters are charted to. To show levels as a chart does, add `datums[chart_datum]`. Where `chart_datum` is null, fall back to `datum`.
+It is null where the station has no offset to that datum: no other datum stands in for the one its waters are charted to. To show levels on the chart's datum, add `datums[chart_datum]`. Where `chart_datum` is null, fall back to `datum`.
+
+### The agency's own chart datum
+
+Where the chart datum is a tidal datum and the station has a fit, `datums[chart_datum]` is the fit's, as every tidal datum in `datums` is: reduced from the years the fit read. An agency fixes its chart datum for its charts on a tidal epoch of its own, so its value stands apart from the fit's by the change in sea level between the two. At a fitted CO-OPS gauge, `datums.MLLW` is the fit's, and NOAA's MLLW on the National Tidal Datum Epoch stands below it by about the rise in sea level since.
+
+[`official_chart_datum_offset_m`](/docs/reference/stations/#column-official_chart_datum_offset_m) is the offset to the chart datum as the agency publishes it for the station: the meters to add to a level in the station's current epoch. It is null where no agency publishes one, which is most stations, and it equals `datums[chart_datum]` wherever the store has no value of its own beside the agency's. Use it where a level has to agree with a charted depth:
+
+```sql
+SELECT id, chart_datum, datums[chart_datum] AS own_m, official_chart_datum_offset_m AS official_m
+FROM 'https://stillwell.openwaters.io/stations.parquet'
+WHERE official_chart_datum_offset_m IS NOT NULL
+  AND official_chart_datum_offset_m <> datums[chart_datum]
+```
+
+The rest of what an agency publishes for a station, such as NOAA's whole set of tidal datums, is in its source's station list, [`stations/<source>.parquet`](/docs/reference/files/#source-station-lists).
 
 [`frame`](/docs/reference/stations/#column-frame) says whether the chart datum is of the station's own [constants](/docs/reference/harmonics/):
 
 - `gauge`: the station has constants fitted to its levels as they are now, and its chart datum is the zero of those levels or a datum of its fit's set. Levels and predictions from its constants, both referred to `chart_datum`, describe the same years.
-- `source`: the chart datum is the source's or carried from another station, or the station has no constants of its own. An agency's datum is of its own epoch: `MLLW(1983-2001)` is of the National Tidal Datum Epoch, not of the years the fit read, so a prediction referred to it sits above or below the levels by the change in sea level since.
+- `source`: the chart datum's offset is the source's or carried from another station, or the station has no constants of its own.
 - `unknown`: there's no `chart_datum`.
 
 <QueryResult

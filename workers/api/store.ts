@@ -140,6 +140,7 @@ const STATION_COLUMNS = [
   "name",
   "datum",
   "chart_datum",
+  "official_chart_datum_offset_m",
   "frame",
   "commercial_use",
   "attribution",

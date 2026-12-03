@@ -27,15 +27,18 @@ import { sources } from "./sources/index.ts";
  *   such as NAVD88, NHN or SKN (`source`), beside whichever set the station
  *   has. A chart datum fixed for a stretch of coast (`FIXED_CHARTS`) is
  *   carried from a linked series (`computed`).
- * - **The chart datum**, a named reference beside the set (`chart_datum`): the
- *   surface the source's agency fixes (`chart_datum` in its metadata), the
- *   station's own or one carried from a linked series within `TIDAL_KM`, and
- *   otherwise the datum charts use in the station's country or sea
- *   (`src/chart-datum`), where the station has an offset to it. An agency's
- *   chart datum that shares its name with a tidal datum carries the agency's
- *   epoch in its name, as `MLLW(1983-2001)` does, so it stands beside the
- *   set's `MLLW` and the difference between the two is the translation from
- *   one to the other.
+ * - **The chart datum** (`chart_datum`), the plain name of the datum the
+ *   station's waters are charted to, with its offset under that name in
+ *   `datums`: the datum the source's agency charts to (`chart_datum` in its
+ *   metadata), the station's own or one carried from a linked series within
+ *   `TIDAL_KM`, and otherwise the datum charts use in the station's country or
+ *   sea (`src/chart-datum`), where the station has an offset to it. Where it
+ *   is a tidal datum and the station's set is its fit's, the offset is the
+ *   fit's, as every tidal datum's is.
+ *
+ * The store's own values are what `datums` gives. The chart datum as the
+ * agency publishes it for the station is beside them, in
+ * `official_chart_datum_offset_m`, null where no agency publishes one.
  *
  * Offsets describe the current epoch, as `datums` always has; older epochs
  * reach them through `to_current` (`offsetRows`).
@@ -222,8 +225,11 @@ export function withDatums(
   const out = new Map<string, StoredStation>();
   /** Where each station's set of tidal datums came from. A station with none isn't in it. */
   const sets = new Map<string, DatumSource>();
-  /** Stations whose chart datum is a surface an agency fixes: their own source's, or one carried from a linked series. */
-  const fixed = new Set<string>();
+  /**
+   * Each station's offset to the chart datum as an agency publishes it, its own source's or one
+   * carried from a linked series, with the period the agency reduced it over where it is tidal.
+   */
+  const official = new Map<string, { offset: number; period?: Period | null; own?: boolean }>();
   for (const s of stations) {
     const record = records.get(s.id);
     const station: StoredStation = {
@@ -235,6 +241,7 @@ export function withDatums(
         s.tide_station ?? (record?.redundant === undefined ? record?.id : record.redundant) ?? null,
       datums_attribution: [],
       chart_datum: null,
+      official_chart_datum_offset_m: null,
       frame: "unknown",
     };
     const put = (key: string, offset: number, from: DatumSource, period?: Period | null) => {
@@ -261,14 +268,14 @@ export function withDatums(
       // linked series' set can still reach the station and take that name's place.
       if (!(own.length === 1 && own[0]![0] === declared)) sets.set(s.id, "source");
     }
-    // The surface the source's agency fixes for its charts, where the source gives the station's
-    // height above it: beside the set, whichever the station has.
+    // The datum the source's agency charts to, where the source gives the station's offset to
+    // it. A tidal one stays in the set under its name, the fit's value where the set is the
+    // fit's, and the agency's own offset is kept beside `datums`.
     const offset = declared === undefined || declared === s.datum ? 0 : s.datums[declared];
     if (declared !== undefined && offset !== undefined) {
-      const name = isTidal(declared) ? `${declared}(${epochName(s)})` : declared;
-      if (name !== s.datum) put(name, offset, "source", isTidal(declared) ? periodOf(s) : null);
-      station.chart_datum = name;
-      fixed.add(s.id);
+      if (!isTidal(declared) && declared !== s.datum) put(declared, offset, "source");
+      station.chart_datum = declared;
+      official.set(s.id, { offset, period: isTidal(declared) ? periodOf(s) : null, own: true });
     }
     out.set(s.id, station);
   }
@@ -299,31 +306,48 @@ export function withDatums(
           ? offsetsOf(s)[via]! - offsetsOf(other)[via]!
           : shifts.get(`${s.id} ${other.id}`);
         if (shift === undefined) continue;
+        // The linked station's offsets are used, so its credit goes with them: not the station's
+        // own, which comes back where its offsets went to the linked one first.
+        const credit = (from: StoredStation) => {
+          for (const line of [from.attribution, ...from.datums_attribution!])
+            if (line && line !== s.attribution && !s.datums_attribution!.includes(line))
+              s.datums_attribution!.push(line);
+        };
         const carry = (key: string) => {
           s.datums[key] = round(shift + offsetsOf(other)[key]!);
           s.datums_source![key] = "computed";
           const period = other.datums_epoch?.[key];
           if (period) s.datums_epoch![key] = period;
           else delete s.datums_epoch![key];
-          // The linked station's offsets are used, so its credit goes with them: not the station's
-          // own, which comes back where its offsets went to the linked one first.
-          for (const credit of [other.attribution, ...other.datums_attribution!])
-            if (credit && credit !== s.attribution && !s.datums_attribution!.includes(credit))
-              s.datums_attribution!.push(credit);
+          credit(other);
           changed = true;
         };
         const usableFrom = (key: string) => usable(s, other.datums_epoch?.[key]);
         const near = km(s, other) <= TIDAL_KM;
-        const chart = fixed.has(other.id) ? other.chart_datum : null;
-        // A tidal datum is the gauge's own; only a fixed chart datum holds along an estuary.
-        for (const key of new Set([...FIXED_CHARTS, ...(chart && near ? [chart] : [])])) {
+        // A chart datum fixed for a stretch of coast holds along an estuary.
+        for (const key of FIXED_CHARTS) {
           if (offsetsOf(other)[key] === undefined || key in offsetsOf(s) || !usableFrom(key))
             continue;
           carry(key);
-          if (key === chart && !s.chart_datum) {
-            s.chart_datum = key;
-            fixed.add(s.id);
+        }
+        // An agency's chart datum reaches a series of its gauge, whichever set either series has:
+        // a tidal one within `TIDAL_KM`, as its own offset beside `datums`, and a fixed surface
+        // as the one value the station has for it.
+        const theirs = official.get(other.id);
+        const chart = other.chart_datum;
+        const reaches = chart && (isTidal(chart) || !FIXED_CHARTS.includes(chart) ? near : true);
+        if (chart && theirs && reaches && !official.has(s.id)) {
+          if (isTidal(chart)) {
+            if (!usable(s, theirs.period ?? undefined)) continue;
+            official.set(s.id, { offset: round(shift + theirs.offset), period: theirs.period });
+          } else {
+            if (!(chart in offsetsOf(s)) && usableFrom(chart)) carry(chart);
+            if (!(chart in offsetsOf(s))) continue;
+            official.set(s.id, { offset: offsetsOf(s)[chart]! });
           }
+          s.chart_datum ??= chart;
+          credit(other);
+          changed = true;
         }
         if (!near || sets.has(s.id) || !had.has(other.id)) continue;
         const set = Object.keys(other.datums).filter(isTidal);
@@ -353,27 +377,22 @@ export function withDatums(
       s.lat,
       s.lon,
     );
-    // A reference the source names only in a note, as a GESLA record says its zero is RH 2000,
-    // is an offset of the source's, so `datums[chart_datum]` always has a value.
+    // `datums[chart_datum]` always has a value: zero where the chart datum is the zero of the
+    // station's levels, a reference the source names only in a note, as a GESLA record says its
+    // zero is RH 2000, and an agency's tidal chart datum at a station with no set to hold it.
     const chart = s.chart_datum;
-    if (chart && chart !== s.datum && s.datums[chart] === undefined) {
-      s.datums[chart] = offsets[chart]!;
-      s.datums_source![chart] = "source";
+    if (chart && s.datums[chart] === undefined) {
+      const mine = official.get(s.id);
+      const own = offsets[chart] !== undefined || mine!.own;
+      s.datums[chart] = offsets[chart] ?? mine!.offset;
+      s.datums_source![chart] = own ? "source" : "computed";
+      if (offsets[chart] === undefined && mine!.period) s.datums_epoch![chart] = mine!.period;
     }
+    s.official_chart_datum_offset_m = official.get(s.id)?.offset ?? null;
     if (Object.values(s.datums_source!).includes("computed")) report.computed++;
     s.frame = frameOf(s, fits.get(s.id)?.constants ?? false);
   }
   return { stations: stations.map((s) => out.get(s.id)!), report };
-}
-
-/**
- * What an agency's chart datum is called beside a tidal datum of the same
- * name: the tidal epoch the station's list says its datums are on
- * (`datums_tidal_epoch`), or the source's ID where the list gives none. An
- * epoch the source doesn't state is never assumed.
- */
-function epochName(s: StoredStation): string {
-  return (s as { datums_tidal_epoch?: string | null }).datums_tidal_epoch ?? s.source;
 }
 
 /**
@@ -454,16 +473,16 @@ export interface OffsetRow {
  * epoch that converts to the current one reaches every current offset through
  * its `to_current`; one that doesn't has only its frozen offsets. A station's
  * own label (RWS's offshore `MSL`, `NAP`, `STND`) isn't the datum of that name,
- * so it gets a row only where it is the station's chart datum, as Kartverket's
- * `CD` is, and only in an epoch that converts. A reader takes a level in its
- * own epoch's reference through `to_current`. `datums` never holds a station's
- * own label, so every other row is a real conversion. Where the station's
+ * so `datums` holds it, and it gets a row, only where it is the station's
+ * chart datum, as Kartverket's `CD` is, and only in an epoch that converts. A
+ * reader takes a level in its own epoch's reference through `to_current`.
+ * Every other row is a real conversion. Where the station's
  * set of tidal datums isn't its source's, an epoch that doesn't convert has no
  * row for a tidal datum: its frozen one is the source's, and under one name it
  * would sit beside the current epoch's from another reduction.
  */
 export function offsetRows(s: StoredStation): OffsetRow[] {
-  const current = s.datum === s.chart_datum ? { ...s.datums, [s.datum]: 0 } : s.datums;
+  const current = s.datums;
   const set = TIDAL_DATUMS.map((k) => s.datums_source?.[k]).find((from) => from !== undefined);
   // A rejected epoch's levels read as the epoch before it, so frozen offsets are that one's too.
   const frozen = (e: Epoch) => {

@@ -167,7 +167,7 @@ const STATION_COLUMNS: Column[] = [
     name: "datums",
     type: "MAP(VARCHAR, DOUBLE)",
     description:
-      "Meters to add to a level in `datum` to refer it to each other datum, in the station's current epoch: one set of tidal datums, the height systems and fixed surfaces the source gives, and the chart datum.",
+      "Meters to add to a level in `datum` to refer it to each other datum, in the station's current epoch: one set of tidal datums, the height systems and fixed surfaces the source gives, and the chart datum, at zero where it is the zero of the station's levels.",
   },
   {
     name: "datums_source",
@@ -192,7 +192,14 @@ const STATION_COLUMNS: Column[] = [
     type: "VARCHAR",
     nullable: true,
     description:
-      "The surface charts are drawn on at the station, by its name in `datums`: the one the source's agency fixes, such as `CD`, `SKN` or `MLLW(1983-2001)`, an agency's tidal datum carrying its epoch, or else the datum of the definition charts use in the station's country or sea, such as `LAT`, `MLLW` or `RH2000`, from the station's own set of tidal datums or height systems. Null where the station has no offset to it or its country isn't known. The seas around the Baltic are the IHO's sea areas from Marine Regions, simplified (Flanders Marine Institute, 2018, https://doi.org/10.14284/323, CC BY 4.0).",
+      "The datum the station's waters are charted to, by its plain name, with its offset under that name in `datums`: the datum the source's agency charts to, such as `CD`, `SKN` or CO-OPS's `MLLW`, or else the datum charts use in the station's country or sea, such as `LAT`, `MLLW` or `RH2000`. Where it is a tidal datum and the station's set is its fit's, the offset is the fit's. Null where the station has no offset to it or its country isn't known. The seas around the Baltic are the IHO's sea areas from Marine Regions, simplified (Flanders Marine Institute, 2018, https://doi.org/10.14284/323, CC BY 4.0).",
+  },
+  {
+    name: "official_chart_datum_offset_m",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "Meters to add to a level in the station's current epoch to refer it to the chart datum as the agency publishes it for the station, its own source's or one carried from a linked series. Null where no agency publishes one, which is most stations. It differs from `datums[chart_datum]` where that offset is the station's own fit's, as at a fitted CO-OPS station, whose `datums.MLLW` is reduced from the fit's window and this is NOAA's MLLW on its tidal epoch.",
   },
   {
     name: "frame",
@@ -341,6 +348,7 @@ const NOT_IN_LISTS = new Set([
   "datums_epoch",
   "datums_attribution",
   "chart_datum",
+  "official_chart_datum_offset_m",
   "frame",
   ...IN_LIST_EXTRA,
 ]);

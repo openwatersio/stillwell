@@ -56,6 +56,7 @@ const STATION: Required<StoredStation> = {
   datums_epoch: { MSL: { start: "2001-01-01", end: "2019-12-31" } },
   datums_attribution: [],
   chart_datum: "LAT",
+  official_chart_datum_offset_m: null,
   frame: "source",
   products: ["levels"],
   first: "2001-01-01T00:00:00Z",

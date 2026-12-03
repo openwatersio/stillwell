@@ -63,11 +63,18 @@ export interface Station {
   /** The credits owed for offsets in `datums` carried from another series of the gauge, one per series. */
   datums_attribution?: string[];
   /**
-   * The surface charts are drawn on at the station, by its name in `datums`,
-   * such as `CD`, `MLLW(1983-2001)` or `LAT`, or null when it has no offset to
-   * one.
+   * The datum the station's waters are charted to, by its plain name, such as
+   * `CD`, `MLLW` or `LAT`, with its offset under that name in `datums`, or null
+   * when the station has no offset to it (src/datums.ts).
    */
   chart_datum?: string | null;
+  /**
+   * Meters to add to a stored level to refer it to the chart datum as the
+   * agency publishes it for the station, its own source's or one carried from
+   * a linked series, or null where no agency publishes one. It differs from
+   * `datums[chart_datum]` where that is the station's own fit's.
+   */
+  official_chart_datum_offset_m?: number | null;
   /**
    * `gauge` when the station has constants fitted to its levels as they are
    * now and its chart datum is the zero of those levels or a datum of its fit;
@@ -361,10 +368,8 @@ export interface SourceMetadata {
   /**
    * The surface the source's agency fixes for its charts, by the name the
    * source's stations give their levels or an offset in. A station that has it
-   * takes it as its `chart_datum` (src/datums.ts). Where it is a tidal datum's
-   * name, such as CO-OPS's MLLW, the station's chart datum carries the tidal
-   * epoch its list gives (`datums_tidal_epoch`), as `MLLW(1983-2001)`, or the
-   * source's ID where the list gives none.
+   * takes it as its `chart_datum`, with the source's offset to it as its
+   * `official_chart_datum_offset_m` (src/datums.ts).
    */
   chart_datum?: string;
   /**
