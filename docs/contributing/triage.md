@@ -2,6 +2,10 @@
 
 A report of something wrong in the store gets one of the outcomes below, chosen by what the data shows. Whoever triages it, a person or an agent, applies the rule for its class and records the outcome where the rule says. A report that fits no class goes to a maintainer, and the answer becomes a rule here. Every rule in [CONTRIBUTING.md](../../CONTRIBUTING.md) applies, [Rigor](../../CONTRIBUTING.md#rigor) first: an outcome that hides a problem is worse than one that leaves it visible.
 
+## The test
+
+The store holds the highest-quality water level readings that exist for each gauge. Every outcome below is judged by that: a change is made when it brings the store closer to it, at whatever size, and refused when it would replace a better reading with a worse one or with none. Size, cost and the number of stations are reasons to schedule a change, not to ask whether to make it.
+
 ## Before applying a rule
 
 1. Read the store as it is today. A report describes the store when it was written, and many are fixed or changed by the time they are read.
