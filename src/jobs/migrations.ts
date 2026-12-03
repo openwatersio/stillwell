@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { INGEST_OPTIONS } from "../ingest-options.ts";
-import { MAX_TIMEOUT, commandProblems, laneOf, words } from "./commands.ts";
+import { MAX_TIMEOUT, commandProblems, isSource, laneOf, words } from "./commands.ts";
 
 /**
  * The work a merged change needs done to the store, which the Migrations
@@ -10,6 +10,12 @@ import { MAX_TIMEOUT, commandProblems, laneOf, words } from "./commands.ts";
  */
 export interface Migration {
   description: string;
+  /**
+   * What the migration writes, which a migration that fails holds back and one
+   * waiting for it shares: each source its steps name, `links` and `matches`
+   * (`written`), and any other source whose state it depends on.
+   */
+  touches?: string[];
   steps: Step[];
 }
 
@@ -36,6 +42,67 @@ function option(args: string[], name: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What a migration's steps write: the source each ingest step names, and
+ * `links` or `matches` for a step that rewrites that file whole. `publish`
+ * isn't counted: it rebuilds its files from whatever the lists hold, as
+ * Compact daily and Monthly do whether or not a migration is stopped, and
+ * nearly every migration has one.
+ */
+export function written(migration: Migration): string[] {
+  const out = (migration.steps ?? []).flatMap((step) => {
+    if (!("ingest" in step)) return [];
+    const [command, source] = words(argsOf(step));
+    if (command === "links" || command === "matches") return [command];
+    return command === "publish" || !source ? [] : [source];
+  });
+  return [...new Set(out)].sort();
+}
+
+/** What a migration holds or waits for: what it declares, what its steps write, and what its record names. */
+function touched(migration: Migration, row?: Progress): string[] {
+  return [
+    ...new Set([...written(migration), ...(migration.touches ?? []), ...(row?.touches ?? [])]),
+  ].sort();
+}
+
+/**
+ * What a migration's remaining steps read beyond what it touches: measuring
+ * `links` or `matches` whole reads every source, and `links` follows the pairs
+ * `matches` agreed.
+ */
+function reads(migration: Migration, row?: Progress): { every: boolean; matches: boolean } {
+  const measured = (migration.steps ?? []).slice(row?.step ?? 0).flatMap((step) => {
+    if (!("ingest" in step)) return [];
+    const args = argsOf(step);
+    const [command] = words(args);
+    return (command === "links" || command === "matches") && !args.includes("--prune")
+      ? [command]
+      : [];
+  });
+  return { every: measured.length > 0, matches: measured.includes("links") };
+}
+
+/** The first migration that has to declare `touches`. */
+export const DECLARES_SINCE = "20261205";
+
+/**
+ * What a migration's declaration lacks. `npm test` refuses these, and the
+ * workflow doesn't, since it goes by what the steps write whatever is
+ * declared: a stop here would hold every migration back.
+ */
+export function declarationProblems(id: string, migration: Migration): string[] {
+  if (id < DECLARES_SINCE) return [];
+  if (!migration.touches) return [`declare touches: ${JSON.stringify(written(migration))}`];
+  const out: string[] = [];
+  const missing = written(migration).filter((t) => !migration.touches!.includes(t));
+  if (missing.length) out.push(`touches lacks ${missing.join(", ")}, which its steps write`);
+  for (const t of migration.touches)
+    if (t !== "links" && t !== "matches" && !isSource(t))
+      out.push(`touches: ${t} isn't a source, links or matches`);
+  return out;
 }
 
 /** Why a migration can't run unattended, or nothing when it can. */
@@ -128,6 +195,10 @@ export interface Progress {
   state: "running" | "done" | "failed";
   error: string | null;
   updated: string;
+  /** What the migration writes, as of the last step recorded; absent on rows recorded without it. */
+  touches?: string[];
+  /** Set by a retry until a step succeeds: a migration under way that shares something goes first. */
+  retried?: boolean;
 }
 
 /**
@@ -139,18 +210,32 @@ export interface Record {
   migrations: Progress[];
 }
 
-/** What runs next: a step, a stop with why, or nothing. */
-export type Next =
+/** A step to run. */
+export type Run =
   | { id: string; step: number; kind: "ingest"; args: string[]; lane: string; timeout: number }
-  | { id: string; step: number; kind: "check"; lane: "check"; timeout: number }
-  /** `since` is when a failed step failed. A stop of any other kind has no time on record. */
-  | { stopped: string; since?: string }
-  | null;
+  | { id: string; step: number; kind: "check"; lane: "check"; timeout: number };
 
 /**
- * The next step to run, whatever order migrations were written or merged in: a failed migration stops every one
- * until it's retried or skipped; otherwise a migration partway through its steps finishes first, so another's steps
- * never run between its own; and then the first, by name, that the record doesn't have.
+ * What the workflow does next: a stop of every migration, with why; or the step
+ * to run, if any, the failed migrations, and those waiting, each behind one that
+ * touches the same.
+ */
+export type Next =
+  | { stopped: string }
+  | {
+      run: Run | null;
+      failed: { id: string; error: string | null; since: string }[];
+      waiting: { id: string; behind: string; over: string }[];
+    };
+
+/**
+ * The next step to run. A failed migration waits for a retry or a skip, and
+ * holds back every other that shares something it touches (`touched`); so does
+ * one waiting behind it, for those after it. A migration with a `links` or
+ * `matches` step still to measure whole also waits while any source is held,
+ * and a `links` one while `matches` is. Of the rest, a migration partway through
+ * its steps goes first: those not retried, then retried ones, any that measures
+ * after any that doesn't. Then the first, by name, that the record doesn't have.
  */
 export function next(migrations: [string, Migration][], record: Record): Next {
   const rows = new Map(record.migrations.map((r) => [r.id, r]));
@@ -162,15 +247,47 @@ export function next(migrations: [string, Migration][], record: Record): Next {
     return {
       stopped: `the record has ${lost.id} ${lost.state}, but src/migrations/ has no such file: restore it, or skip ${lost.id}`,
     };
-  const known = migrations.filter(([id]) => rows.has(id));
-  const failed = known.find(([id]) => rows.get(id)!.state === "failed");
-  if (failed) {
-    const row = rows.get(failed[0])!;
-    return { stopped: `${failed[0]} failed: ${row.error}`, since: row.updated };
+  const state = (id: string) => rows.get(id)?.state;
+  const failed = migrations.filter(([id]) => state(id) === "failed");
+  // What each held thing waits on.
+  const held = new Map<string, string>();
+  const hold = (id: string, migration: Migration) => {
+    for (const t of touched(migration, rows.get(id))) if (!held.has(t)) held.set(t, id);
+  };
+  for (const [id, migration] of failed) hold(id, migration);
+  // A sort keeps the order by name within each rank.
+  const rank = ([id, migration]: [string, Migration]) => {
+    const row = rows.get(id)!;
+    return (row.retried ? 2 : 0) + (reads(migration, row).every ? 1 : 0);
+  };
+  const queue = [
+    ...migrations.filter(([id]) => state(id) === "running").sort((a, b) => rank(a) - rank(b)),
+    ...migrations.filter(([id]) => !rows.has(id)),
+  ];
+  const waiting: { id: string; behind: string; over: string }[] = [];
+  let first: [string, Migration] | undefined;
+  for (const [id, migration] of queue) {
+    const reading = reads(migration, rows.get(id));
+    const over =
+      touched(migration, rows.get(id)).find((t) => held.has(t)) ??
+      (reading.every ? [...held.keys()].find(isSource) : undefined) ??
+      (reading.matches && held.has("matches") ? "matches" : undefined);
+    if (over === undefined) first ??= [id, migration];
+    else {
+      waiting.push({ id, behind: held.get(over)!, over });
+      hold(id, migration);
+    }
   }
-  const running = known.find(([id]) => rows.get(id)!.state === "running");
-  const [id, migration] = running ?? migrations.find(([id]) => !rows.has(id)) ?? [];
-  if (!id || !migration) return null;
+  const out = {
+    failed: failed.map(([id]) => ({
+      id,
+      error: rows.get(id)!.error,
+      since: rows.get(id)!.updated,
+    })),
+    waiting,
+  };
+  if (!first) return { run: null, ...out };
+  const [id, migration] = first;
   const found = problems(migration);
   if (found.length) return { stopped: `${id} can't run: ${found.join("; ")}` };
   const index = rows.get(id)?.step ?? 0;
@@ -180,15 +297,21 @@ export function next(migrations: [string, Migration][], record: Record): Next {
       stopped: `${id} has ${migration.steps.length} steps, but its record is at step ${index}`,
     };
   if ("check" in step)
-    return { id, step: index, kind: "check", lane: "check", timeout: step.timeout ?? 30 };
+    return {
+      run: { id, step: index, kind: "check", lane: "check", timeout: step.timeout ?? 30 },
+      ...out,
+    };
   const args = argsOf(step);
   return {
-    id,
-    step: index,
-    kind: "ingest",
-    args,
-    lane: laneOf(args),
-    timeout: step.timeout ?? 180,
+    run: {
+      id,
+      step: index,
+      kind: "ingest",
+      args,
+      lane: laneOf(args),
+      timeout: step.timeout ?? 180,
+    },
+    ...out,
   };
 }
 
@@ -237,25 +360,50 @@ export function done(
     state: last ? "done" : "running",
     error: null,
     updated: now.toISOString(),
+    touches: touched(migration, row),
   });
 }
 
-/** The record after step `step` of `id` failed, which stops every migration not yet done. */
+/** The record after step `step` of `id` failed, which holds back every migration that touches what it touches. */
 export function fail(
   record: Record,
+  migrations: [string, Migration][],
   id: string,
   step: number,
   error: string,
   now = new Date(),
 ): Record {
-  return put(record, { id, step, state: "failed", error, updated: now.toISOString() });
+  const migration = migrations.find(([m]) => m === id)?.[1];
+  const row = record.migrations.find((r) => r.id === id);
+  return put(record, {
+    id,
+    step,
+    state: "failed",
+    error,
+    updated: now.toISOString(),
+    // A failure is recorded even where its file is gone, with what the record had.
+    touches: migration ? touched(migration, row) : row?.touches,
+  });
 }
 
 /** The record with a failed migration set to run its failed step again. */
 export function retry(record: Record, id: string, now = new Date()): Record {
   const row = record.migrations.find((r) => r.id === id);
   if (row?.state !== "failed") throw new Error(`${id} hasn't failed`);
-  return put(record, { ...row, state: "running", error: null, updated: now.toISOString() });
+  return put(record, {
+    ...row,
+    state: "running",
+    error: null,
+    updated: now.toISOString(),
+    retried: true,
+  });
+}
+
+/** The record with every failed migration set to run its failed step again, as after a failure they share. */
+export function retryAll(record: Record, now = new Date()): Record {
+  const failed = record.migrations.filter((r) => r.state === "failed");
+  if (!failed.length) throw new Error("no migration has failed");
+  return failed.reduce((out, r) => retry(out, r.id, now), record);
 }
 
 /**

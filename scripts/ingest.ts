@@ -1110,9 +1110,27 @@ async function compact(sourceId: string, days: number): Promise<void> {
       rebuildBounds: values["rebuild-bounds"],
     });
   });
-  // A failed fold left its year file as it was; a person should look. Every
-  // live station silent means the daily files are missing, empty or not being written.
-  if (summary.failed.length || (live && summary.stale.length >= live)) process.exitCode = 1;
+  // A failed fold left its year file as it was; a person should look.
+  if (summary.failed.length) process.exitCode = 1;
+  // Every live station silent means the daily files are missing, empty or not being written.
+  else if (live && summary.stale.length >= live) await liveSilent(sourceId);
+}
+
+/**
+ * Fails a compaction that found no live station with values, which the live
+ * poller has to be looked at for. A migration's step goes on instead, saying so
+ * on the run's page: its fold is done, and Compact daily watches the poller.
+ */
+async function liveSilent(sourceId: string): Promise<void> {
+  const migration = process.env.STILLWELL_MIGRATION;
+  if (!migration) {
+    process.exitCode = 1;
+    return;
+  }
+  const note = `compact ${sourceId}: no live station has values in the days folded; ${migration} goes on`;
+  console.log(process.env.GITHUB_ACTIONS ? `::warning title=Live values missing::${note}` : note);
+  const page = process.env.GITHUB_STEP_SUMMARY;
+  if (page) await appendFile(page, `${note}\n`);
 }
 
 /**

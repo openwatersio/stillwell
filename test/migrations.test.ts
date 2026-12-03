@@ -12,19 +12,27 @@ import {
   type Migration,
   type Record,
   begin,
+  declarationProblems,
   done,
   fail,
   loadMigrations,
   next,
   problems,
   retry,
+  retryAll,
   skip,
+  written,
 } from "../src/jobs/migrations.ts";
 
 const NOW = new Date("2026-11-16T00:00:00Z");
 const words = (s: string) => s.split(" ");
 const steps = (...s: Migration["steps"]): Migration => ({ description: "", steps: s });
 const ok = async () => {};
+/** The step `next` picks, or undefined when none runs. */
+const run = (migrations: [string, Migration][], record: Record) => {
+  const found = next(migrations, record);
+  return "stopped" in found ? undefined : (found.run ?? undefined);
+};
 
 describe("commands", () => {
   it("skips the flags ingest.yml's group job knows take no value", () => {
@@ -142,6 +150,39 @@ describe("migration problems", () => {
   });
 });
 
+describe("what a migration touches", () => {
+  it("is each source its steps name, and the links and matches files, but not what publish rebuilds", () => {
+    const m = steps(
+      { ingest: "stations usgs --no-publish" },
+      { ingest: "requalify ea all 2026 2027" },
+      { ingest: "matches --concurrency 16" },
+      { ingest: "links --prune" },
+      { ingest: "publish" },
+      { check: "c", verify: ok },
+    );
+    assert.deepEqual(written(m), ["ea", "links", "matches", "usgs"]);
+  });
+
+  it("is declared in full by a migration written since declarations began", () => {
+    const m = steps({ ingest: "compact ea" });
+    assert.deepEqual(declarationProblems("20261204-before", m), []);
+    assert.deepEqual(declarationProblems("20261205-a", m), ['declare touches: ["ea"]']);
+    assert.deepEqual(
+      declarationProblems("20261205-a", { ...m, touches: ["ea", "rws", "links"] }),
+      [],
+    );
+    assert.deepEqual(declarationProblems("20261205-a", { ...m, touches: ["nope"] }), [
+      "touches lacks ea, which its steps write",
+      "touches: nope isn't a source, links or matches",
+    ]);
+  });
+
+  it("is declared by every migration in src/migrations that has to", async () => {
+    for (const [id, migration] of await loadMigrations())
+      assert.deepEqual(declarationProblems(id, migration), [], id);
+  });
+});
+
 describe("the record", () => {
   const all: [string, Migration][] = [
     ["20261101-a", steps({ ingest: "compact ea" }, { check: "c", verify: ok, timeout: 10 })],
@@ -151,7 +192,7 @@ describe("the record", () => {
 
   it("runs each step of each migration in order, then nothing", () => {
     let record = empty;
-    assert.deepEqual(next(all, record), {
+    assert.deepEqual(run(all, record), {
       id: "20261101-a",
       step: 0,
       kind: "ingest",
@@ -160,7 +201,7 @@ describe("the record", () => {
       timeout: 180,
     });
     record = done(record, all, "20261101-a", 0, NOW);
-    assert.deepEqual(next(all, record), {
+    assert.deepEqual(run(all, record), {
       id: "20261101-a",
       step: 1,
       kind: "check",
@@ -169,21 +210,21 @@ describe("the record", () => {
     });
     record = done(record, all, "20261101-a", 1, NOW);
     assert.equal(record.migrations.find((r) => r.id === "20261101-a")?.state, "done");
-    assert.equal((next(all, record) as { lane: string }).lane, "store-usgs");
+    assert.equal(run(all, record)?.lane, "store-usgs");
     record = done(record, all, "20261102-b", 0, NOW);
-    assert.equal(next(all, record), null);
+    assert.equal(run(all, record), undefined);
   });
 
   it("begins with the migrations up to the baseline done, and runs one merged later under an earlier name", () => {
-    assert.equal((next(all, begin(all, "20261101-a", NOW)) as { id: string }).id, "20261102-b");
-    assert.equal(next(all, begin(all, "20261102-b", NOW)), null);
-    assert.equal((next(all, begin(all, "", NOW)) as { id: string }).id, "20261101-a");
+    assert.equal(run(all, begin(all, "20261101-a", NOW))?.id, "20261102-b");
+    assert.equal(run(all, begin(all, "20261102-b", NOW)), undefined);
+    assert.equal(run(all, begin(all, "", NOW))?.id, "20261101-a");
     const late: [string, Migration][] = [
       ["20261100-late", steps({ ingest: "compact ea" })],
       ...all,
     ];
     // One merged after the record began, under an earlier name, runs.
-    assert.equal((next(late, begin(all, "20261102-b", NOW)) as { id: string }).id, "20261100-late");
+    assert.equal(run(late, begin(all, "20261102-b", NOW))?.id, "20261100-late");
   });
 
   it("stops at a migration with fewer steps than its record", () => {
@@ -192,17 +233,26 @@ describe("the record", () => {
     assert.match((next(shorter, record) as { stopped: string }).stopped, /record is at step 1/);
   });
 
-  it("stops at a failed step until it's retried, then runs it again, or until it's skipped", () => {
-    const failed = fail(empty, "20261101-a", 0, "exit 1", NOW);
+  it("holds a failed step until it's retried, then runs it again, or until it's skipped", () => {
+    const failed = fail(empty, all, "20261101-a", 0, "exit 1", NOW);
     assert.deepEqual(next(all, failed), {
-      stopped: "20261101-a failed: exit 1",
-      since: NOW.toISOString(),
+      run: {
+        id: "20261102-b",
+        step: 0,
+        kind: "ingest",
+        args: words("requalify usgs all 2026 2027"),
+        lane: "store-usgs",
+        timeout: 300,
+      },
+      failed: [{ id: "20261101-a", error: "exit 1", since: NOW.toISOString() }],
+      waiting: [],
     });
-    assert.equal((next(all, retry(failed, "20261101-a", NOW)) as { step: number }).step, 0);
-    assert.equal(
-      (next(all, skip(failed, all, "20261101-a", NOW)) as { id: string }).id,
-      "20261102-b",
-    );
+    assert.equal(run(all, retry(failed, "20261101-a", NOW))?.step, 0);
+    assert.deepEqual(next(all, skip(failed, all, "20261101-a", NOW)), {
+      run: run(all, failed),
+      failed: [],
+      waiting: [],
+    });
     assert.throws(() => retry(empty, "20261101-a", NOW), /hasn't failed/);
     // A re-run of the failed step's old attempt can't undo the skip, or record a step the row isn't at.
     assert.throws(
@@ -217,7 +267,7 @@ describe("the record", () => {
 
   it("runs a migration merged after one named later has run", () => {
     const later = done(empty, all, "20261102-b", 0, NOW);
-    assert.equal((next(all, later) as { id: string }).id, "20261101-a");
+    assert.equal(run(all, later)?.id, "20261101-a");
   });
 
   it("finishes a migration partway through its steps before starting one merged since", () => {
@@ -226,7 +276,7 @@ describe("the record", () => {
       ...all,
     ];
     const partway = done(empty, all, "20261101-a", 0, NOW);
-    assert.deepEqual(next(late, partway), {
+    assert.deepEqual(run(late, partway), {
       id: "20261101-a",
       step: 1,
       kind: "check",
@@ -235,20 +285,158 @@ describe("the record", () => {
     });
   });
 
-  it("stops every migration not yet done while one has failed, whatever its name", () => {
-    const late: [string, Migration][] = [
-      ["20261100-late", steps({ ingest: "compact ea" })],
-      ...all,
+  /** Migrations on the sources `of` names, one step each, in name order. */
+  const on = (...of: string[]): [string, Migration][] =>
+    of.map((s, i) => [
+      `2026110${i + 1}-${i}`,
+      steps(...s.split(",").map((id) => ({ ingest: `compact ${id}` }))),
+    ]);
+  const held = (found: ReturnType<typeof next>) => {
+    assert.ok(!("stopped" in found));
+    return [found.run?.id, found.waiting.map((w) => `${w.id} behind ${w.behind} (${w.over})`)];
+  };
+
+  it("holds back what touches a failed migration's sources, whatever its name, and runs the rest", () => {
+    const all = on("ea", "usgs", "ea");
+    const failed = fail(empty, all, "20261103-2", 0, "exit 1", NOW);
+    // The one named earlier touches the same source, so it waits too.
+    assert.deepEqual(held(next(all, failed)), [
+      "20261102-1",
+      ["20261101-0 behind 20261103-2 (ea)"],
+    ]);
+    const after = done(failed, all, "20261102-1", 0, NOW);
+    assert.equal(run(all, after), undefined);
+    assert.equal(run(all, retry(after, "20261103-2", NOW))?.id, "20261103-2");
+    assert.equal(run(all, skip(after, all, "20261103-2", NOW))?.id, "20261101-0");
+  });
+
+  it("keeps migrations behind a waiting one in name order", () => {
+    // The second shares ea with the failed first, so the third, sharing usgs with the second, waits for it.
+    const all = on("ea", "ea,usgs", "usgs", "bom");
+    const failed = fail(empty, all, "20261101-0", 0, "exit 1", NOW);
+    assert.deepEqual(held(next(all, failed)), [
+      "20261104-3",
+      ["20261102-1 behind 20261101-0 (ea)", "20261103-2 behind 20261102-1 (usgs)"],
+    ]);
+  });
+
+  it("goes on with one under way, ahead of a retried one beside it", () => {
+    const two: [string, Migration][] = [
+      ["20261101-a", steps({ ingest: "compact ea" }, { ingest: "compact ea" })],
+      ["20261102-b", steps({ ingest: "compact bom" }, { ingest: "compact bom" })],
     ];
-    const failed = fail(empty, "20261102-b", 0, "exit 1", NOW);
-    assert.deepEqual(next(late, failed), {
-      stopped: "20261102-b failed: exit 1",
-      since: NOW.toISOString(),
-    });
+    const partway = done(
+      fail(empty, two, "20261101-a", 0, "exit 1", NOW),
+      two,
+      "20261102-b",
+      0,
+      NOW,
+    );
+    assert.equal(run(two, partway)?.id, "20261102-b");
+    const both = retry(partway, "20261101-a", NOW);
+    assert.equal(run(two, both)?.id, "20261102-b");
+    assert.equal(run(two, done(both, two, "20261102-b", 1, NOW))?.id, "20261101-a");
+  });
+
+  it("holds what the record says a migration touched, though its file no longer does", () => {
+    const before = on("ea", "ea");
+    const failed = fail(empty, before, "20261101-0", 0, "exit 1", NOW);
+    assert.deepEqual(failed.migrations[0]!.touches, ["ea"]);
+    // The fix leaves only a publish in the failed migration's steps.
+    const fixed: [string, Migration][] = [["20261101-0", steps({ ingest: "publish" })], before[1]!];
+    assert.deepEqual(held(next(fixed, failed)), [undefined, ["20261102-1 behind 20261101-0 (ea)"]]);
+    assert.deepEqual(retry(failed, "20261101-0", NOW).migrations[0]!.touches, ["ea"]);
+  });
+
+  it("holds what a migration declares beyond its steps, and the links and matches files", () => {
+    const all: [string, Migration][] = [
+      ["20261101-a", { ...steps({ ingest: "matches" }), touches: ["matches", "rws"] }],
+      ["20261102-b", steps({ ingest: "matches --prune" })],
+      ["20261103-c", steps({ ingest: "compact rws" })],
+      ["20261104-d", steps({ ingest: "links --prune" }, { ingest: "publish" })],
+      // Measured whole, so it reads rws, which is held.
+      ["20261105-e", steps({ ingest: "links --concurrency 4" })],
+    ];
+    const failed = fail(empty, all, "20261101-a", 0, "exit 1", NOW);
+    assert.deepEqual(held(next(all, failed)), [
+      "20261104-d",
+      [
+        "20261102-b behind 20261101-a (matches)",
+        "20261103-c behind 20261101-a (rws)",
+        "20261105-e behind 20261101-a (rws)",
+      ],
+    ]);
+  });
+
+  it("lets one under way finish before a retried one that now shares with it", () => {
+    const before: [string, Migration][] = [
+      ["20261101-a", steps({ ingest: "compact ea" })],
+      ["20261102-b", steps({ ingest: "compact bom" }, { ingest: "compact bom" })],
+    ];
+    const failed = fail(empty, before, "20261101-a", 0, "exit 1", NOW);
+    const partway = done(failed, before, "20261102-b", 0, NOW);
+    // The fix to the failed step reaches into the source the other is partway through.
+    const fixed: [string, Migration][] = [
+      ["20261101-a", steps({ ingest: "compact bom" })],
+      before[1]!,
+    ];
+    const again = retry(partway, "20261101-a", NOW);
+    assert.equal(run(fixed, again)?.id, "20261102-b");
+    const finished = done(again, fixed, "20261102-b", 1, NOW);
+    assert.equal(run(fixed, finished)?.id, "20261101-a");
+  });
+
+  it("measures only after what's partway through, and only waits for measuring still to do", () => {
+    const all: [string, Migration][] = [
+      ["20261101-a", steps({ ingest: "compact ea" }, { ingest: "links" })],
+      ["20261102-b", steps({ ingest: "compact bom" }, { ingest: "compact bom" })],
+    ];
+    // Both fail, the second partway, and both are retried: the second finishes before the first measures.
+    const first = fail(done(empty, all, "20261101-a", 0, NOW), all, "20261101-a", 1, "x", NOW);
+    const second = fail(done(first, all, "20261102-b", 0, NOW), all, "20261102-b", 1, "x", NOW);
+    const both = retryAll(second, NOW);
+    assert.equal(run(all, both)?.id, "20261102-b");
+    assert.equal(run(all, done(both, all, "20261102-b", 1, NOW))?.id, "20261101-a");
+    // Once its measuring is done, a failed later step holds nothing it only read.
+    const measured: [string, Migration][] = [
+      ["20261101-a", steps({ ingest: "matches" }, { check: "c", verify: ok })],
+      ["20261102-b", steps({ ingest: "compact bom" })],
+    ];
+    const check = fail(
+      done(empty, measured, "20261101-a", 0, NOW),
+      measured,
+      "20261101-a",
+      1,
+      "x",
+      NOW,
+    );
+    const other = fail(check, measured, "20261102-b", 0, "x", NOW);
+    assert.equal(run(measured, retry(other, "20261101-a", NOW))?.id, "20261101-a");
+  });
+
+  it("holds a full links measurement while matches is held", () => {
+    const all: [string, Migration][] = [
+      ["20261101-a", steps({ ingest: "matches" })],
+      ["20261102-b", steps({ ingest: "links" })],
+    ];
+    assert.deepEqual(held(next(all, fail(empty, all, "20261101-a", 0, "x", NOW))), [
+      undefined,
+      ["20261102-b behind 20261101-a (matches)"],
+    ]);
+  });
+
+  it("retries every failed migration at once, after a failure they share", () => {
+    const all = on("ea", "bom");
+    const two = fail(fail(empty, all, "20261101-0", 0, "x", NOW), all, "20261102-1", 0, "x", NOW);
+    assert.deepEqual(
+      retryAll(two, NOW).migrations.map((r) => r.state),
+      ["running", "running"],
+    );
+    assert.throws(() => retryAll(empty, NOW), /no migration has failed/);
   });
 
   it("stops every migration while a failed or unfinished one's file is gone", () => {
-    const renamed = fail(empty, "20261099-old-name", 0, "exit 1", NOW);
+    const renamed = fail(empty, all, "20261099-old-name", 0, "exit 1", NOW);
     assert.match((next(all, renamed) as { stopped: string }).stopped, /20261099-old-name failed/);
     const partway: Record = {
       baseline: "",
@@ -257,19 +445,14 @@ describe("the record", () => {
       ],
     };
     assert.match((next(all, partway) as { stopped: string }).stopped, /no such file/);
-    // The row's time is when it last ran, not when its file went, so the stop has no time.
-    assert.equal((next(all, renamed) as { since?: string }).since, undefined);
     // Skipping it clears the stop, though its file is gone.
-    assert.equal(
-      (next(all, skip(partway, all, "20261099-old-name", NOW)) as { id: string }).id,
-      "20261101-a",
-    );
+    assert.equal(run(all, skip(partway, all, "20261099-old-name", NOW))?.id, "20261101-a");
     // A done migration whose file is gone is history, and stops nothing.
     const gone: Record = {
       baseline: "",
       migrations: [{ id: "20261099-old-name", step: 1, state: "done", error: null, updated: "" }],
     };
-    assert.equal((next(all, gone) as { id: string }).id, "20261101-a");
+    assert.equal(run(all, gone)?.id, "20261101-a");
   });
 
   it("stops at a migration that can't run", () => {
@@ -284,12 +467,20 @@ describe("the stopped job", () => {
   const NOW = Date.parse("2026-11-28T12:00:00Z");
   const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
   /** The `gh` calls the job's script makes at NOW with no issue open. */
-  async function calls(env: { ID?: string; STOPPED?: string; SINCE?: string }): Promise<string> {
+  async function calls(
+    env: { ID?: string; STOPPED?: string; SINCE?: string },
+    open = "",
+    { fails = "", status = 0 } = {},
+  ): Promise<string> {
     const dir = await mkdtemp(join(tmpdir(), "migrations-stopped-"));
     try {
       const log = join(dir, "gh.log");
       await writeFile(log, "");
-      await writeFile(join(dir, "gh"), '#!/bin/sh\necho "$1 $2" >> "$GH_LOG"\n');
+      // `issue list` answers with issue 1 where one is open, and `issue view` with its body.
+      await writeFile(
+        join(dir, "gh"),
+        '#!/bin/sh\necho "$1 $2" >> "$GH_LOG"\n[ "$2" != "$FAILS" ] || exit 1\n[ -z "$BODY" ] || case "$2" in list) echo 1 ;; view) echo "$BODY" ;; esac\n',
+      );
       // A fixed clock that reads `-d` as the runner's GNU `date` does, failing on a time it can't read.
       await writeFile(
         join(dir, "date"),
@@ -308,10 +499,14 @@ describe("the stopped job", () => {
           ID: "",
           STOPPED: "",
           SINCE: "",
+          WAITING: "",
+          BODY: open,
+          FAILS: fails,
+          FAILED: "Help.",
           ...env,
         },
       });
-      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.status, status, run.stderr);
       return readFileSync(log, "utf8");
     } finally {
       await rm(dir, { recursive: true, force: true });
@@ -329,8 +524,57 @@ describe("the stopped job", () => {
     assert.match(await calls({ STOPPED, SINCE: "unknown" }), /issue create/);
   });
 
-  it("leaves issues alone when the run takes a step", async () => {
+  it("leaves issues alone when the run takes a step and nothing has failed", async () => {
     assert.equal(await calls({ ID: "20261101-a" }), "");
+  });
+
+  it("rewrites an open issue and comments when the failures change, and not otherwise", async () => {
+    const body = (failures: string) => `Migrations have failed since x: ${failures}. Help. More.`;
+    const same = await calls({ STOPPED, SINCE: ago(1) }, body(STOPPED));
+    assert.doesNotMatch(same, /issue (edit|comment)/);
+    // One of two it names is gone.
+    const gone = await calls({ STOPPED, SINCE: ago(1) }, body(`${STOPPED}; 20261102-b failed: x`));
+    assert.match(gone, /issue comment\nissue edit/);
+  });
+
+  it("keeps a run that takes a step green when an issue call fails, and not one that takes none", async () => {
+    const taking = { ID: "20261102-b", STOPPED, SINCE: ago(7200) };
+    for (const fails of ["list", "create"]) await calls(taking, "", { fails });
+    for (const fails of ["view", "comment", "edit"]) await calls(taking, "another", { fails });
+    await calls({ STOPPED, SINCE: ago(7200) }, "", { fails: "list", status: 1 });
+    // A comment that fails leaves the body as it was, so the next run says it again.
+    assert.doesNotMatch(await calls(taking, "another", { fails: "comment" }), /issue edit/);
+  });
+
+  it("opens one for a failed migration while another's step runs", async () => {
+    assert.match(await calls({ ID: "20261102-b", STOPPED, SINCE: ago(7200) }), /issue create/);
+  });
+});
+
+describe("migrations.ts next", () => {
+  it("names every failure and what waits, with the oldest failure's time", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "migrations-"));
+    try {
+      const all = await loadMigrations();
+      const [older, newer] = ["20261129-coops-verified-flags", "20261202-unmarked-zero-steps"];
+      let record = begin(all, all.at(-1)![0], NOW);
+      record = fail(record, all, newer!, 0, "second", new Date("2026-11-16T02:00:00Z"));
+      record = fail(record, all, older!, 0, "first", new Date("2026-11-16T01:00:00Z"));
+      await writeFile(join(dir, "migrations.json"), JSON.stringify(record));
+      const found = spawnSync(process.execPath, ["scripts/migrations.ts", "next"], {
+        env: { ...process.env, STILLWELL_STORE: dir, GITHUB_OUTPUT: "" },
+        encoding: "utf8",
+      });
+      assert.equal(found.status, 0, found.stderr);
+      assert.match(
+        found.stdout,
+        new RegExp(`stopped=${older} failed: first; ${newer} failed: second`),
+      );
+      assert.match(found.stdout, /stopped_since=2026-11-16T01:00:00.000Z/);
+      assert.match(found.stdout, /^waiting=$/m);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
