@@ -72,9 +72,20 @@ describe("errata files", () => {
     for (const [name, source] of Object.entries(sources))
       for (const [station, splits] of Object.entries(source.overrides?.splits ?? {}))
         for (const split of splits) {
-          assert.match(split.since, /^\d{4}-\d{2}-\d{2}$/, `${station} ${split.since}`);
-          // Date rolls 2026-02-30 over to March, so a day must come back the same.
-          for (const day of [split.since, ...(split.from ? [split.from] : [])])
+          const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(split.since);
+          // `from` moves an epoch to an earlier day; the end before it keeps the day's allowance.
+          assert.ok(!instant || !split.from, `${station} gives from with an instant`);
+          // Date rolls 2026-02-30 over to March, and hour 24 into the next day, so each must come back the same.
+          if (instant)
+            assert.equal(
+              new Date(split.since).toISOString().replace(".000Z", "Z"),
+              split.since,
+              station,
+            );
+          for (const day of [
+            instant ? split.since.slice(0, 10) : split.since,
+            ...(split.from ? [split.from] : []),
+          ])
             assert.ok(
               /^\d{4}-\d{2}-\d{2}$/.test(day) &&
                 new Date(`${day}T00:00:00Z`).toISOString().startsWith(day),
