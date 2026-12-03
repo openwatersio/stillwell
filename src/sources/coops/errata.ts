@@ -1,5 +1,6 @@
-import { flaggedSpan, type ErrataFile } from "../../errata.ts";
+import { flaggedSpan, splitInto, type ErrataFile } from "../../errata.ts";
 import { Flag } from "../../schema.ts";
+import { median } from "../../stats.ts";
 
 // The day after the last day probed against the data API, which the evidence dates.
 const PROBED_UNTIL = "2026-11-23";
@@ -314,6 +315,39 @@ export default {
               `${preliminary} of ${id}'s ${rows.length} levels from ${since} are preliminary`,
             );
         }
+      },
+    },
+    {
+      id: "coops-ponce-inlet-2022-zero",
+      stations: ["coops/8721147"],
+      since: null,
+      until: "2022-02-05",
+      handling: "kept",
+      error:
+        "NOAA serves Ponce de Leon Inlet South's (8721147) water levels from 2006 to 2010 on a station datum about 1.3 m from the one it measures from since 2022, with no change marked. Its published datums fit only the later one.",
+      response:
+        "The record splits into a datum epoch on 5 February 2022, as it resumes, and the epoch before has no offset to today's zero and none of the station's offsets. The values stay as served.",
+      evidence:
+        "The record holds nothing from 27 April 2010 to 5 February 2022. Monthly means are 1.01 to 1.55 m from March 2006 to April 2010 and −0.26 to 0.30 m from February 2022. NOAA's datums for the station were reduced over March 2022 to January 2023, and several of its benchmarks date from 2 February 2022. GESLA's copy holds the same values at all but one of the 71,112 times the two share, and its jump check flags 2006 to 2010. The store holds no record of the water from both spans to measure the offset.",
+      reported: null,
+      report:
+        "Not sent. To ask NOAA CO-OPS: what is the offset between the station datum of 8721147's water levels of 2006 to 2010 and the one since 2022?",
+      check: async (store) => {
+        await splitInto(store, "coops/8721147", ["2022-02-05T00:00:00Z"], [null, 0]);
+        const offsets = (await store.station("coops/8721147"))!.epochs[0]!.datums;
+        if (Object.keys(offsets).length)
+          throw new Error(`8721147's epoch before 2022 holds offsets: ${JSON.stringify(offsets)}`);
+        const middle = async (since: string, until: string) => {
+          const rows = await store.levels("coops/8721147", since, until);
+          if (!rows.length) throw new Error(`the store holds no 8721147 levels from ${since}`);
+          return median(rows.map((o) => o.level));
+        };
+        const step =
+          (await middle("2022-03-01", "2022-05-01")) - (await middle("2010-03-01", "2010-04-27"));
+        if (step < -1.7 || step > -1.1)
+          throw new Error(
+            `8721147's median steps ${step.toFixed(2)} m across the gap, not about −1.4`,
+          );
       },
     },
   ],

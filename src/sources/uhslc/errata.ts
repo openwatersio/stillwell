@@ -1,4 +1,4 @@
-import { dayAfter, flaggedSpan, medianGap, type ErrataFile } from "../../errata.ts";
+import { dayAfter, flaggedSpan, medianGap, splitInto, type ErrataFile } from "../../errata.ts";
 import { POSITIONS } from "../../positions.ts";
 import { distanceKm, median } from "../../stats.ts";
 import { lateBy, middle, read, unflagged } from "./checks.ts";
@@ -592,12 +592,16 @@ export default {
       error:
         "UHSLC's Qaqortoq levels from June 2008 on are on a zero about 5 m from the record's earlier one, with no change of datum marked.",
       response:
-        "The store keeps the values as served: the store holds no independent record of the gauge to show which zero is wrong, so nothing is flagged.",
+        "The record splits into a datum epoch on 1 June 2008, as it resumes, and the epoch before has no offset to today's zero, so it stays out of the combined series, readable on its own zero. The values stay as served.",
       evidence:
-        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`) over every record the store lists as coastal; the store holds no other record of the gauge or gauge nearby to compare, so this rests on the record's own medians. Yearly medians are 1.59 to 1.81 m from 1991 to 1998 and 6.74 to 6.81 m from 2008 on, across a gap from 1999 to 2007. No other gauge in the store lies within 150 km; GESLA's copies hold the same values.",
+        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`) over every record the store lists as coastal; the store holds no other record of the gauge or gauge nearby to compare, so this rests on the record's own medians. Yearly medians are 1.59 to 1.81 m from 1991 to 1998 and 6.38 to 6.81 m from 2008 on, across a gap from 1999 to May 2008. UHSLC's documentation of the 1991 to 1998 record (https://uhslc.soest.hawaii.edu/rqds/atlantic/doc/qa299a.dmt) refers it to LAT, Greenland's chart datum, and covers nothing later. No other gauge in the store lies within 150 km. GESLA holds the two spans as two records, with the same values as UHSLC's.",
       since: "2008-06-01",
+      reported: null,
+      report:
+        "Not sent. To ask UHSLC: what datum are Qaqortoq's fast-delivery levels from 2008 on measured from, and what is its offset from the LAT of the research-quality record to 1998?",
       check: async (store, e) => {
         const id = e.stations![0]!;
+        await splitInto(store, id, ["2008-06-01T00:00:00Z"], [null, 0]);
         await unflagged(store, id, ["2009-01-01", "2010-01-01"]);
         const step =
           (await middle(store, id, ["2009-01-01", "2010-01-01"])) -
@@ -652,6 +656,23 @@ export default {
           throw new Error(
             `Gibraltar's (289) median steps ${step.toFixed(2)} m from 2000 to 2024, not about 1.5`,
           );
+      },
+    },
+    {
+      id: "uhslc-qaqortoq-1996-reading",
+      stations: ["uhslc/299", "gesla/qaqortoq-299a-dnk-uhslc_rq"],
+      days: [["1996-12-04", "1996-12-05"]],
+      handling: "flagged",
+      error:
+        "UHSLC's Qaqortoq record (299) holds one value of −4.37 m at 13:00 UTC on 4 December 1996, alone in a gap, where the tide runs from about 0 to 3.5 m.",
+      response:
+        "4 December 1996 is flagged `suspect`, keeping the source's own flag as `source_flag`.",
+      evidence:
+        "UHSLC's documentation (https://uhslc.soest.hawaii.edu/rqds/atlantic/doc/qa299a.dmt) lists days 267 to 340 of 1996 as missing, and 4 December is day 339. No other value of 1991 to 1998 is under −0.2 m.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
       },
     },
   ],

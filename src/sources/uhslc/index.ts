@@ -581,4 +581,16 @@ export const source: Source = {
   stations,
   withheld,
   observations: (s, start, end) => levels(s.source_id, start, end, s as UhslcStation),
+  // Gauges whose zero moved with no change of datum marked, found from their
+  // values (docs/stations.md, "Unreported zero moves").
+  overrides: {
+    splits: {
+      "uhslc/299": [
+        {
+          since: "2008-06-01",
+          note: "The record resumes about 5 m higher after a gap from 1999 (erratum `uhslc-qaqortoq-2008-datum`).",
+        },
+      ],
+    },
+  },
 };

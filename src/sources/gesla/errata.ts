@@ -942,6 +942,9 @@ export default {
         "gesla/ominato-hd04-jpn-jodc_jcg",
         "gesla/gorge_at_craigflower_bc-7124-can-meds",
         "gesla/papeeteuhslctg_01minute-pap-fra-cmems",
+        "gesla/tadotsu-7319-jpn-jodc_pahb",
+        "gesla/soma-gs18-jpn-jodc_giaj",
+        "gesla/ponce_de_leon_inlet_south-8721147-usa-noaa",
       ],
       handling: "flagged",
       error:
@@ -949,7 +952,7 @@ export default {
       response:
         "The adapter checks every coastal record's raw levels for jumps of more than 0.75 m in the 30-day median, and flags each segment that sits more than 0.75 m from the record's longest segment as suspect, keeping GESLA's own flag in `source_flag`. The stations listed are the ones found so far; the check covers any other coastal record. `datumJumps` takes daily means of the usable values on days they span at least 12 hours of, finds where the median of the next 30 such days differs from the previous 30 days (as few as 5 near the record's ends) by more than 0.75 m, places the jump at the largest day-to-day step nearby (at least half of 0.75 m, since a jump partway through a day splits across two days), and flags every segment whose median is more than 0.75 m from the longest segment's. Values in another erratum's span are suspect already, so requalify leaves them out of the medians, and erratic readings, such as Holyhead's in February 2026, don't flag the sound ones around them. Rivers and lakes aren't checked, tidal ones included, since their floods move monthly medians that far: the check would flag 30% of the Connecticut at Hartford's values and 15% of the Columbia at Vancouver's. It leaves the earthquake steps at Ayukawa and Onahama (Tōhoku, 2011), Kaikōura and Wellington (2016) alone.",
       evidence:
-        "Monthly means of the usable values (QC flag 1, use flag 1):\n\n| Record | Off segment | Main level |\n| --- | --- | --- |\n| Cape d'Or, MEDS 240 | 1965-06 to 1965-10: 23.5 to 32.3 m | 5.7 to 6.3 m, 1969 to 1979 |\n| Mazatlán float, UNAM 16 | 2021-06-20 to 2021-11-24: −0.1 to 1.5 m | 2.2 to 2.4 m |\n| Mazatlán radar, UNAM 16 | to 2021-11-25: 2.8 to 3.4 m | 2.2 to 2.6 m |\n| Ōminato, JCG HD04 | 1952: 3.6 to 3.8 m | 1.4 to 1.8 m, 1953 on |\n| Gorge at Craigflower, MEDS 7124 | 1969: 2.0 to 2.3 m | 0.8 m, 2011 |\n| Papeete, UHSLC's gauge, from CMEMS | 2010-09-14 to 2011-09-12: 1.43 to 1.52 m | 0.44 to 0.56 m, 2009 to 2012 |\n\nGESLA's metadata marks Cape d'Or and the Mazatlán float record \"Possible datum and quality control issues\", and Ōminato and Gorge at Craigflower \"Possible datum issues\", but leaves the values usable. The check found Ōminato and Gorge at Craigflower in a random sample of 80 coastal records, and nothing in the other 78. Papeete's CMEMS record of UHSLC's gauge (`papeeteuhslctg_01minute-pap-fra-cmems`) has the same 0.95 m step, on the same days, as REFMAR's own record of that gauge (erratum `refmar-papeete-uhslc-2010-offset`), and the check flags it in the store. GESLA's other Papeete records covering 2010 and 2011 (UHSLC's 015 and 015B, REFMAR's 383 and CMEMS's copy of it) don't have it.",
+        "Monthly means of the usable values (QC flag 1, use flag 1):\n\n| Record | Off segment | Main level |\n| --- | --- | --- |\n| Cape d'Or, MEDS 240 | 1965-06 to 1965-10: 23.5 to 32.3 m | 5.7 to 6.3 m, 1969 to 1979 |\n| Mazatlán float, UNAM 16 | 2021-06-20 to 2021-11-24: −0.1 to 1.5 m | 2.2 to 2.4 m |\n| Mazatlán radar, UNAM 16 | to 2021-11-25: 2.8 to 3.4 m | 2.2 to 2.6 m |\n| Ōminato, JCG HD04 | 1952: 3.6 to 3.8 m | 1.4 to 1.8 m, 1953 on |\n| Gorge at Craigflower, MEDS 7124 | 1969: 2.0 to 2.3 m | 0.8 m, 2011 |\n| Papeete, UHSLC's gauge, from CMEMS | 2010-09-14 to 2011-09-12: 1.43 to 1.52 m | 0.44 to 0.56 m, 2009 to 2012 |\n| Tadotsu, JODC 7319 | 2021 on: about 3.2 m | about 2.0 m, 2011 to 2020 |\n| Soma, JODC GS18 | 2015-09 on: about 3.6 m | about 2.7 m, 1973 to 2011 |\n| Ponce de Leon Inlet, NOAA 8721147 | 2006 to 2010: about 1.3 m | about −0.1 m, 2022 on |\n\nGESLA's metadata marks Cape d'Or and the Mazatlán float record \"Possible datum and quality control issues\", and Ōminato and Gorge at Craigflower \"Possible datum issues\", but leaves the values usable. The check found Ōminato and Gorge at Craigflower in a random sample of 80 coastal records, and nothing in the other 78. Papeete's CMEMS record of UHSLC's gauge (`papeeteuhslctg_01minute-pap-fra-cmems`) has the same 0.95 m step, on the same days, as REFMAR's own record of that gauge (erratum `refmar-papeete-uhslc-2010-offset`), and the check flags it in the store. GESLA's other Papeete records covering 2010 and 2011 (UHSLC's 015 and 015B, REFMAR's 383 and CMEMS's copy of it) don't have it.",
       check: async (store, e) => {
         // The entry has no span, so each record's off segment is one. Ōminato's runs from the record's start to 31 October 1952, and its values resume, clear, on 19 November.
         const ominato = "gesla/ominato-hd04-jpn-jodc_jcg";
@@ -964,6 +967,24 @@ export default {
           { id: e.id, stations: null, since: "2010-09-14", until: "2011-09-13" },
           ["gesla/papeeteuhslctg_01minute-pap-fra-cmems"],
         );
+        // A year of each off segment of the records the store also splits at their originals.
+        for (const [id, year] of [
+          ["gesla/tadotsu-7319-jpn-jodc_pahb", 2022],
+          ["gesla/soma-gs18-jpn-jodc_giaj", 2016],
+          ["gesla/ponce_de_leon_inlet_south-8721147-usa-noaa", 2007],
+        ] as const)
+          await flaggedSpan(
+            store,
+            {
+              id: e.id,
+              stations: null,
+              since: null,
+              until: `${year + 1}-01-01`,
+              days: [[`${year}-01-01`, `${year + 1}-01-01`]],
+            },
+            [id],
+            { untilDay: false },
+          );
       },
     },
     {
@@ -1501,6 +1522,43 @@ export default {
       evidence:
         "ISPRA's RDF dump gives its Sciacca tide gauge at 37.50454, 13.07646, and Copernicus's In Situ TAC lists RMN-Sciacca at 37.5045, 13.0765; GESLA's own record of the Copernicus copy (`gesla/rmn_sciacca-rmn-ita-cmems`) is at 37.5045, 13.0765. Only GESLA's ISPRA record differs, checked in November 2026.",
       check: atPositions,
+    },
+    {
+      id: "gesla-liberty-island-2015-2019-zero",
+      stations: ["gesla/liberty_island_at_approx_cntr_s_end-lib-usa-cdwr"],
+      since: "2015-01-30",
+      until: "2019-10-09",
+      handling: "flagged",
+      error:
+        "GESLA's copy of CDEC's Liberty Island stage from January 2015 to 8 October 2019 reads 5.19 m higher than on the zero its later values are on (erratum `cdec-lib-2019-zero`).",
+      response:
+        "30 January 2015 to 8 October 2019 is flagged `suspect`, keeping GESLA's own flag in `source_flag`, since GESLA's record has one datum.",
+      evidence:
+        "The copy's values equal CDEC's within 5 mm at all but 20 of the 108,372 times the two share, from December 2010 to May 2025.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        // The days before are flagged by erratum `cdec-lib-early-zero-moves`.
+        await flaggedSpan(store, e, e.stations!, { sinceDay: false });
+      },
+    },
+    {
+      id: "gesla-soma-2011-zero",
+      stations: ["gesla/soma-gs18-jpn-jodc_giaj"],
+      since: "2011-06-15",
+      until: "2015-09-01",
+      handling: "flagged",
+      error:
+        "GESLA's copy of JODC's Soma record from June 2011 to August 2015 is on other zeros than its values before the 2011 tsunami (erratum `jodc-soma-zero-moves`).",
+      response:
+        "15 June 2011 to 31 August 2015 is flagged `suspect`, keeping GESLA's own flag in `source_flag`. The step of about 0.7 m in 2011 is under what the jump check (erratum `gesla-datum-jumps`) catches; the check flags the values from September 2015 on.",
+      evidence: "The copy's values equal JODC's at all 427,813 times the two share.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        // The days after are flagged by the jump check (erratum `gesla-datum-jumps`).
+        await flaggedSpan(store, e, e.stations!, { untilDay: false });
+      },
     },
   ],
   retired: [
