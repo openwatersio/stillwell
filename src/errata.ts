@@ -259,6 +259,26 @@ export async function medianGap(
 }
 
 /**
+ * Throws unless the store lists `station` in these datum epochs: one starting at
+ * each instant of `starts` after the first, each with its `to_current`.
+ */
+export async function splitInto(
+  store: StoreReader,
+  station: string,
+  starts: string[],
+  toCurrent: (number | null)[],
+): Promise<void> {
+  const epochs = (await store.station(station))?.epochs ?? [];
+  const found = JSON.stringify([
+    epochs.slice(1).map((e) => e.since),
+    epochs.map((e) => e.to_current),
+  ]);
+  const expected = JSON.stringify([starts, toCurrent]);
+  if (found !== expected)
+    throw new Error(`${station}'s epochs start and convert as ${found}, not ${expected}`);
+}
+
+/**
  * Throws unless the store holds `station`'s levels in `year` with no level
  * outside the store's span beside possible ones: those are dropped, and a year
  * file of nothing else keeps them flagged `bad`.

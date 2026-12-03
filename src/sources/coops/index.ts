@@ -1018,4 +1018,17 @@ export const source: Source = {
   withheld,
   observations: (s: Station, start, end) => levels(checked(s), start, end, s as CoopsStation),
   extremes: (s: Station, start, end) => extremes(checked(s), start, end, s as CoopsStation),
+  // Gauges whose zero moved with no change of datum marked, found from their
+  // values (docs/stations.md, "Unreported zero moves").
+  overrides: {
+    splits: {
+      "coops/8721147": [
+        {
+          since: "2022-02-05",
+          new_offsets: true,
+          note: "The record resumes about 1.3 m lower after a gap from April 2010 (erratum `coops-ponce-inlet-2022-zero`).",
+        },
+      ],
+    },
+  },
 };

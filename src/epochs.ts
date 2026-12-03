@@ -182,7 +182,7 @@ function applySplits(
       first ??= before;
     }
   }
-  for (const { since: day } of days) {
+  for (const { since: day, new_offsets } of days) {
     const at = dayStart(day, options.offsets);
     const since = iso(at);
     const parent = currentEpoch(epochs);
@@ -203,6 +203,7 @@ function applySplits(
     // The old zero's last instant is the day's earliest start, as for a dated change.
     parent.until = iso(dayStartEarliest(day, options.offsets));
     parent.state = "closed";
+    if (new_offsets) parent.datums = {};
     first ??= parent;
     opened.push(day);
   }

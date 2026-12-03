@@ -218,6 +218,12 @@ export interface EpochSplit {
    * Where no epoch starts at that day, it does nothing.
    */
   from?: string;
+  /**
+   * The offsets the source publishes were measured on the new zero, so the
+   * epoch before the split keeps none, rather than a copy that reads as its own.
+   * It applies as the split opens the epoch, not to one a store already holds.
+   */
+  new_offsets?: boolean;
   note: string;
 }
 
