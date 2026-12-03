@@ -73,6 +73,29 @@ describe("Migrations", () => {
   });
 });
 
+describe("Apply errata", () => {
+  const workflow = () => parse(readFileSync(".github/workflows/apply-errata.yml", "utf8"));
+
+  it("requalifies in each source's group, publishes from main in the store group, and runs once a run", () => {
+    const { jobs, concurrency } = workflow();
+    assert.equal(concurrency.group, "apply-errata");
+    for (const [name, job] of Object.entries(jobs) as [string, { if: string }][])
+      assert.match(job.if, /github\.run_attempt == 1/, name);
+    assert.match(jobs.apply.concurrency.group, /format\('store-\{0\}', matrix\.source\)/);
+    assert.match(jobs.publish.concurrency.group, /'store'/);
+    const checkouts = (jobs.publish.steps as Step[]).filter((s) =>
+      s.uses?.startsWith("actions/checkout@"),
+    );
+    assert.deepEqual(
+      checkouts.map((s) => s.with?.ref),
+      ["main"],
+    );
+    assert.ok(
+      jobs.publish.steps.some((s: { run?: string }) => s.run === "node scripts/ingest.ts publish"),
+    );
+  });
+});
+
 describe("Ingest", () => {
   it("checks out main as it is when the job starts for a publish only", () => {
     const workflow = parse(readFileSync(".github/workflows/ingest.yml", "utf8"));

@@ -2,6 +2,8 @@
 
 Each file here is the work a merged change needs done to the public store, which the [Migrations workflow](../../.github/workflows/migrations.yml) runs once, one step at a time, after the merge ([Operations](../../docs/contributing/operations.md#migrations)).
 
+A change to a `flagged` erratum's span or stations, a new one, or one that retires or stops being `flagged`, needs no migration: the [Apply errata workflow](../../docs/contributing/operations.md#errata) requalifies and publishes it, and waits for any migration not yet done that touches the source. A migration is for the rest: a datum epoch or split in a source's `overrides`, a refetch, an erratum whose handling is `corrected`, `dropped` or `refused`, `delete-years`, `withhold`, `drop`, `matches`, `links` and the bounds.
+
 Name a file `YYYYMMDD-what-it-does.ts`, with the date it's written. A migration runs once after it merges, whatever its name, and migrations that touch the same thing run in name order. The record knows a migration by its name, so never rename or reuse the name of one that has started: a new name runs again, and a failed or unfinished migration whose file is gone stops every migration until it's restored or skipped. It exports a `Migration` from [`src/jobs/migrations.ts`](../jobs/migrations.ts):
 
 ```ts

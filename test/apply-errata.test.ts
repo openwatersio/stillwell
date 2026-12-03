@@ -1,0 +1,571 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { parseErrata, type Erratum, type StoreReader } from "../src/errata.ts";
+import {
+  checkReleased,
+  FIRST_YEAR,
+  hold,
+  OUTSIDE_LIMIT,
+  overLimit,
+  planSource,
+  reachOf,
+  releasedSpans,
+  specsOf,
+  verified,
+  workOf,
+  type Applied,
+  type Spec,
+} from "../src/jobs/errata.ts";
+import { begin, loadMigrations, unfinished, type Migration } from "../src/jobs/migrations.ts";
+import { withSourceFlag } from "../src/qc.ts";
+import { Flag, type Observation, type Source, type StoredStation } from "../src/schema.ts";
+import { readObservationFile, writeObservations, writeStationList } from "../src/store/parquet.ts";
+import { seriesPath, stationListPath } from "../src/store/paths.ts";
+import { requalify } from "../src/store/requalify.ts";
+
+const HOUR = 3_600_000;
+const day = (d: string) => Date.parse(`${d}T00:00:00Z`);
+
+/** Errata as a source's file has them, parsed as the registry does. */
+function errataOf(source: string, entries: object[]): Erratum[] {
+  const check = async () => {};
+  return parseErrata(source, {
+    errata: entries.map((e) => ({
+      handling: "flagged",
+      error: "e",
+      response: "r",
+      check,
+      ...e,
+    })),
+    retired: [],
+  }).errata;
+}
+
+const record = (source: string, errata: Spec[], published = ""): Applied => ({
+  source,
+  errata,
+  published,
+  time: "2026-12-01T00:00:00.000Z",
+  outside: [],
+  held: null,
+});
+
+describe("the plan", () => {
+  const petten = errataOf("rws", [
+    {
+      id: "rws-petten",
+      stations: ["rws/petten", "gesla/petten-copy"],
+      since: "2012-10-22",
+      until: "2012-12-14",
+    },
+  ]);
+
+  it("lists a copy in another source in that source's specs only", () => {
+    assert.deepEqual(
+      specsOf("rws", petten).map((s) => s.stations),
+      [["rws/petten"]],
+    );
+    assert.deepEqual(
+      specsOf("gesla", petten).map((s) => s.stations),
+      [["gesla/petten-copy"]],
+    );
+    assert.deepEqual(specsOf("refmar", petten), []);
+  });
+
+  it("applies a new erratum over its years, and nothing once the record has it", () => {
+    const found = planSource("rws", record("rws", []), petten, new Map())!;
+    assert.deepEqual(
+      found.work.map((w) => [w.id, w.old, !!w.new]),
+      [["rws-petten", null, true]],
+    );
+    const { stations } = reachOf(found.work, ["rws/petten", "rws/other"], 2026);
+    assert.deepEqual(stations, [
+      {
+        id: "rws/petten",
+        ranges: [[2012, 2013]],
+        spans: [[day("2012-10-22"), day("2012-12-14")]],
+      },
+    ]);
+    assert.equal(
+      planSource("rws", verified(found, []), petten, new Map()),
+      null,
+      "applied: nothing to do",
+    );
+  });
+
+  it("requalifies the union of an edit's old and new years, shrinking or growing, and a rollback alike", () => {
+    const old: Spec = {
+      id: "rws-petten",
+      stations: ["rws/petten"],
+      since: "2010-05-01",
+      until: "2011-02-01",
+    };
+    for (const [since, until, years] of [
+      // Shrinks into the old span's last year, grows past it, and rolls back to an older span.
+      ["2010-12-01", "2011-01-15", [[2010, 2012]]],
+      ["2010-05-01", "2013-01-01", [[2010, 2013]]],
+      ["2012-10-22", "2012-12-14", [[2010, 2013]]],
+    ] as const) {
+      const now = errataOf("rws", [{ id: "rws-petten", stations: ["rws/petten"], since, until }]);
+      const found = planSource("rws", record("rws", [old]), now, new Map())!;
+      assert.equal(found.work.length, 1);
+      const { stations } = reachOf(found.work, ["rws/petten"], 2026);
+      assert.deepEqual(stations[0]!.ranges, years, `${since} to ${until}`);
+      // Changes in either span count as inside.
+      assert.equal(stations[0]!.spans.length, 2);
+    }
+  });
+
+  it("requalifies a retired erratum's old span, and one whose handling leaves flagged", () => {
+    const old: Spec = {
+      id: "rws-gone",
+      stations: ["rws/petten"],
+      since: "2001-03-01",
+      until: "2001-03-05",
+    };
+    const kept = errataOf("rws", [
+      {
+        id: "rws-gone",
+        stations: ["rws/petten"],
+        since: "2001-03-01",
+        until: "2001-03-05",
+        handling: "kept",
+      },
+    ]);
+    for (const errata of [[], kept]) {
+      const found = planSource("rws", record("rws", [old]), errata, new Map())!;
+      assert.deepEqual(found.work, [{ id: "rws-gone", old, new: null }]);
+      assert.deepEqual(reachOf(found.work, ["rws/petten"], 2026).stations[0]!.ranges, [
+        [2001, 2002],
+      ]);
+      assert.deepEqual(verified(found, []).errata, [], "dropped from the record");
+    }
+  });
+
+  it("reaches back from the first year for an open start, and through this year for an open end", () => {
+    const now = errataOf("rws", [
+      { id: "rws-open-start", stations: ["rws/a"], until: "1999-01-01" },
+      { id: "rws-open-end", stations: ["rws/b"], since: "2024-12-31" },
+    ]);
+    const found = planSource("rws", record("rws", []), now, new Map())!;
+    const { stations } = reachOf(found.work, ["rws/a", "rws/b"], 2026);
+    assert.deepEqual(
+      stations.map((s) => [s.id, s.ranges]),
+      [
+        ["rws/a", [[FIRST_YEAR, 1999]]],
+        ["rws/b", [[2024, 2027]]],
+      ],
+    );
+  });
+
+  it("reaches every listed station of the erratum's own source for `every station`, and names an unlisted one", () => {
+    const now = errataOf("rws", [
+      { id: "rws-all", stations: "every station", since: "2020-01-01", until: "2020-02-01" },
+      { id: "rws-gone-station", stations: ["rws/gone"], since: "2020-01-01", until: "2020-02-01" },
+    ]);
+    assert.deepEqual(specsOf("gesla", now), [], "not another source's");
+    const found = planSource("rws", record("rws", []), now, new Map())!;
+    const { stations, unlisted } = reachOf(found.work, ["rws/a", "rws/b"], 2026);
+    assert.deepEqual(
+      stations.map((s) => s.id),
+      ["rws/a", "rws/b"],
+    );
+    assert.deepEqual(unlisted, ["rws/gone"]);
+  });
+
+  it("publishes a change to an erratum's text alone, with nothing to requalify", () => {
+    const applied = planSource("rws", record("rws", []), petten, new Map())!;
+    const reworded = errataOf("rws", [
+      {
+        id: "rws-petten",
+        stations: ["rws/petten", "gesla/petten-copy"],
+        since: "2012-10-22",
+        until: "2012-12-14",
+        response: "reworded",
+      },
+    ]);
+    const found = planSource("rws", verified(applied, []), reworded, new Map());
+    assert.deepEqual(found?.work, [], "planned, with nothing to requalify");
+    // A `kept` erratum never changes flags, but `stations.parquet` and `errata.json` list it.
+    const kept = [
+      ...petten,
+      ...errataOf("rws", [{ id: "rws-note", stations: ["rws/petten"], handling: "kept" }]),
+    ];
+    assert.deepEqual(planSource("rws", verified(applied, []), kept, new Map())!.work, []);
+  });
+
+  it("finds no difference in errata the record lists in another order", () => {
+    assert.deepEqual(workOf(specsOf("rws", petten), [...specsOf("rws", petten)].reverse()), []);
+  });
+});
+
+describe("holds", () => {
+  const errata = errataOf("rws", [
+    { id: "rws-petten", stations: ["rws/petten"], since: "2012-10-22", until: "2012-12-14" },
+  ]);
+  const tried = planSource("rws", record("rws", []), errata, new Map())!;
+
+  it("holds a source over the limit of changes outside its spans in one station-year", () => {
+    assert.equal(OUTSIDE_LIMIT, 100);
+    const counts = [
+      { station: "rws/petten", year: 2012, raised: 59, cleared: 41 },
+      { station: "rws/petten", year: 2013, raised: 0, cleared: 101 },
+    ];
+    assert.deepEqual(overLimit(counts), [counts[1]]);
+  });
+
+  it("waits while held with the same specs, runs once accepted, and tries changed specs again", () => {
+    const held = hold(record("rws", []), tried, "outside the spans", [
+      "rws/petten 2013: 101 cleared",
+    ]);
+    assert.match(planSource("rws", held, errata, new Map())!.skipped!, /^held: outside the spans/);
+    const accepted = { ...held, held: { ...held.held!, accepted: true } };
+    const run = planSource("rws", accepted, errata, new Map())!;
+    assert.equal(run.skipped, null);
+    assert.equal(run.accepted, true);
+    const edited = errataOf("rws", [
+      { id: "rws-petten", stations: ["rws/petten"], since: "2012-10-23", until: "2012-12-14" },
+    ]);
+    const again = planSource("rws", held, edited, new Map())!;
+    assert.equal(again.skipped, null);
+    assert.equal(again.accepted, false, "an acceptance is for the specs it was given");
+    assert.equal(planSource("rws", { ...accepted }, edited, new Map())!.accepted, false);
+  });
+
+  it("keeps what the record applied while held, and clears the hold once verified", () => {
+    const applied = verified(tried, []);
+    const held = hold(applied, tried, "verify failed", []);
+    assert.deepEqual(held.errata, applied.errata);
+    assert.equal(verified(tried, []).held, null);
+  });
+});
+
+describe("yielding to migrations", () => {
+  const step = { ingest: "requalify rws petten 2012 2013" };
+  const migrations: [string, Migration][] = [
+    ["20261201-a", { description: "a", steps: [step] }],
+    ["20261202-b", { description: "b", touches: ["gesla"], steps: [{ ingest: "publish" }] }],
+    ["20261203-c", { description: "c", steps: [{ ingest: "compact refmar" }] }],
+    ["20261204-d", { description: "d", steps: [{ ingest: "compact cco" }] }],
+  ];
+
+  it("waits for a source a failed, running or unstarted migration touches, not a done one", () => {
+    const record = {
+      baseline: "",
+      migrations: [
+        { id: "20261201-a", step: 0, state: "failed" as const, error: "x", updated: "" },
+        { id: "20261202-b", step: 0, state: "running" as const, error: null, updated: "" },
+        { id: "20261204-d", step: 1, state: "done" as const, error: null, updated: "" },
+      ],
+    };
+    const waits = unfinished(migrations, record);
+    assert.deepEqual(Object.fromEntries(waits), {
+      rws: "20261201-a",
+      gesla: "20261202-b",
+      refmar: "20261203-c",
+    });
+    const errata = errataOf("rws", [
+      { id: "rws-petten", stations: ["rws/petten"], since: "2012-10-22", until: "2012-12-14" },
+    ]);
+    assert.equal(planSource("rws", null, errata, waits)!.skipped, "waits for migration 20261201-a");
+    // With no record, no migration has run.
+    assert.equal(unfinished(migrations, null).get("cco"), "20261204-d");
+  });
+});
+
+describe("the release check", () => {
+  const station = "rws/a";
+  const rows = (d: string, flags: [Flag, Flag | undefined][]): Observation[] =>
+    flags.map(([flag, source_flag], i) => ({
+      time: day(d) + i * HOUR,
+      level: 1,
+      flag,
+      ...(source_flag === undefined ? {} : { source_flag }),
+    }));
+  const reader = (levels: Observation[]): StoreReader => ({
+    levels: async (_, since, until) =>
+      levels
+        .filter((o) => o.time >= day(since) && o.time < day(until))
+        .map((o) => ({ ...o, epoch: 1 })),
+    station: async () => null,
+    rows: async () => [],
+  });
+
+  it("passes a station-day with one in ten still suspect, and fails one with more", async () => {
+    const good = (n: number) => Array<[Flag, Flag]>(n).fill([Flag.good, Flag.good]);
+    const suspect = (n: number) => Array<[Flag, Flag]>(n).fill([Flag.suspect, Flag.good]);
+    const released: [number, number][] = [[day("2020-01-01"), day("2020-01-03")]];
+    const ok = reader([
+      ...rows("2020-01-01", [...good(9), ...suspect(1)]),
+      // Without a source flag, whose flag it is isn't known.
+      ...rows("2020-01-02", [
+        ...good(5),
+        ...Array<[Flag, undefined]>(5).fill([Flag.suspect, undefined]),
+      ]),
+    ]);
+    assert.equal(await checkReleased(ok, station, released, 2020), 2);
+    const stuck = reader(rows("2020-01-02", [...good(8), ...suspect(2)]));
+    await assert.rejects(
+      checkReleased(stuck, station, released, 2020),
+      /2 of rws\/a's 10 levels on 2020-01-02/,
+    );
+    // A value the source itself flags suspect isn't released.
+    const own = reader(rows("2020-01-01", [[Flag.suspect, Flag.suspect], ...good(1)]));
+    assert.equal(await checkReleased(own, station, released, 2020), 1);
+  });
+
+  it("releases an erratum's old span less its new one and less whatever else the code flags there", () => {
+    const work = [
+      {
+        id: "rws-x",
+        old: { id: "rws-x", stations: [station], since: "2020-01-01", until: "2020-01-10" },
+        new: { id: "rws-x", stations: [station], since: "2020-01-03", until: "2020-01-10" },
+      },
+    ];
+    const other = errataOf("rws", [
+      { id: "rws-y", stations: [station], since: "2020-01-02", until: "2020-01-03" },
+    ]);
+    assert.deepEqual(releasedSpans(work, station, []), [[day("2020-01-01"), day("2020-01-03")]]);
+    assert.deepEqual(releasedSpans(work, station, other), [[day("2020-01-01"), day("2020-01-02")]]);
+    assert.deepEqual(releasedSpans(work, "rws/b", []), []);
+  });
+});
+
+const epoch = {
+  id: 1,
+  datum: "NGVD29",
+  since: null,
+  until: null,
+  seen: null,
+  reference: null,
+  reference_since: null,
+  datums: {},
+  to_current: 0,
+  state: "open",
+};
+const stationOf = (source: string, id: string) =>
+  ({
+    id: `${source}/${id}`,
+    source,
+    source_id: id,
+    name: id,
+    lat: 25.2,
+    lon: -80.4,
+    country_code: "US",
+    datum: "NGVD29",
+    datums: {},
+    license: "public domain",
+    attribution: "SFWMD",
+    tide_station: null,
+    same_as: [],
+    first: null,
+    last: null,
+    products: ["levels"],
+    status: "active",
+    live: false,
+    interval_s: 3600,
+    kind: "coastal",
+    commercial_use: true,
+    epochs: [epoch],
+  }) as unknown as StoredStation;
+
+/** A year of hourly tide, the source's flag kept, with `suspect` over [from, to) and at `extra` other hours. */
+function year(y: number, suspect: [number, number] = [0, 0], extra = 0): Observation[] {
+  const rows = withSourceFlag(
+    Array.from({ length: (Date.UTC(y + 1, 0, 1) - Date.UTC(y, 0, 1)) / HOUR }, (_, i) => {
+      const time = Date.UTC(y, 0, 1) + i * HOUR;
+      return { time, level: Math.sin((2 * Math.PI * time) / (12.42 * HOUR)), flag: Flag.good };
+    }),
+  );
+  return rows.map((r, i) =>
+    (r.time >= suspect[0] && r.time < suspect[1]) || i < extra ? { ...r, flag: Flag.suspect } : r,
+  );
+}
+
+describe("the dry run", () => {
+  it("counts what the write changes, inside and outside the spans, and writes nothing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-apply-"));
+    try {
+      const station = stationOf("test", "1");
+      const span: [number, number] = [day("2024-03-01"), day("2024-03-05")];
+      const path = seriesPath(root, "levels", "test", "1", 2024);
+      // 30 hours QC has no reason to flag, outside the span: drift a requalify clears.
+      await writeObservations(path, year(2024, [0, 0], 30), "NGVD29");
+      const before = readFileSync(path);
+      const source = {
+        metadata: { id: "test" },
+        stations: async () => [],
+        suspect: async () => [span],
+      } as unknown as Source;
+      const dry = await requalify(source, station, root, 2024, 2025, undefined, {
+        dryRun: true,
+        spans: [span],
+      });
+      assert.deepEqual(readFileSync(path), before, "the dry run wrote nothing");
+      assert.deepEqual(dry.years, [{ year: 2024, inside: 96, raised: 0, cleared: 30 }]);
+      const written = await requalify(source, station, root, 2024, 2025, undefined, {
+        spans: [span],
+      });
+      assert.deepEqual(written.years, dry.years);
+      assert.equal(written.changed, dry.changed);
+      const { rows } = await readObservationFile(path);
+      assert.equal(rows.filter((r) => r.flag === Flag.suspect).length, 96);
+      const again = await requalify(source, station, root, 2024, 2025, undefined, {
+        dryRun: true,
+        spans: [span],
+      });
+      assert.deepEqual(again.years, []);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("apply-errata.ts on a local store", () => {
+  // sfwmd-tpts-2001-offset flags 28 March to 21 June 2001 at TPTS; its check is `flaggedSpan`.
+  const TPTS = "TPTS";
+  const run = (root: string, ...args: string[]) =>
+    spawnSync(process.execPath, ["scripts/apply-errata.ts", ...args], {
+      env: { ...process.env, STILLWELL_STORE: root, GITHUB_OUTPUT: "", GITHUB_STEP_SUMMARY: "" },
+      encoding: "utf8",
+    });
+  const recordOf = (root: string): Applied =>
+    JSON.parse(readFileSync(join(root, "applied/sfwmd.json"), "utf8"));
+  const flags = async (root: string, y: number, from: string, until: string) =>
+    (await readObservationFile(seriesPath(root, "levels", "sfwmd", TPTS, y))).rows
+      .filter((r) => r.time >= day(from) && r.time < day(until))
+      .map((r) => r.flag);
+
+  /** A store baselined with the code's errata, then set back to before the TPTS erratum and with a retired one applied. */
+  async function store(drift = 0, before = Infinity): Promise<string> {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-apply-"));
+    // Every station the source's errata name, so `publish` finds none missing.
+    await writeStationList(
+      stationListPath(root, "sfwmd"),
+      ["MBTS", TPTS, "S123_T"].map((id) => stationOf("sfwmd", id)),
+    );
+    const retired: [number, number] = [day("2000-02-01"), day("2000-02-03")];
+    await writeObservations(
+      seriesPath(root, "levels", "sfwmd", TPTS, 2000),
+      year(2000, retired),
+      "NGVD29",
+    );
+    await writeObservations(
+      seriesPath(root, "levels", "sfwmd", TPTS, 2001),
+      year(2001, [0, 0], drift).filter((r) => r.time < before),
+      "NGVD29",
+    );
+    await writeObservations(seriesPath(root, "levels", "sfwmd", TPTS, 2002), year(2002), "NGVD29");
+    const all = await loadMigrations();
+    writeFileSync(join(root, "migrations.json"), JSON.stringify(begin(all, all.at(-1)![0])));
+    const base = run(root, "baseline");
+    assert.equal(base.status, 0, base.stderr);
+    const applied = recordOf(root);
+    applied.errata = [
+      ...applied.errata.filter((e) => e.id !== "sfwmd-tpts-2001-offset"),
+      {
+        id: "sfwmd-zz-retired",
+        stations: [`sfwmd/${TPTS}`],
+        since: "2000-02-01",
+        until: "2000-02-03",
+      },
+    ];
+    writeFileSync(join(root, "applied/sfwmd.json"), JSON.stringify(applied));
+    return root;
+  }
+
+  it("requalifies, publishes and verifies, then has nothing left to do", async () => {
+    const root = await store();
+    try {
+      const first = run(root, "run");
+      assert.equal(first.status, 0, first.stdout + first.stderr);
+      assert.match(
+        first.stdout,
+        /sfwmd: sfwmd-tpts-2001-offset new, sfwmd-zz-retired retired; 1 stations to requalify/,
+      );
+      assert.match(first.stdout, /sfwmd-tpts-2001-offset: its check passed/);
+      assert.match(first.stdout, /- sfwmd: applied/);
+      assert.ok(
+        (await flags(root, 2001, "2001-03-28", "2001-06-22")).every((f) => f === Flag.suspect),
+      );
+      assert.ok(
+        (await flags(root, 2000, "2000-02-01", "2000-02-03")).every((f) => f === Flag.good),
+      );
+      const applied = recordOf(root);
+      assert.equal(applied.held, null);
+      assert.ok(applied.errata.some((e) => e.id === "sfwmd-tpts-2001-offset"));
+      assert.ok(!applied.errata.some((e) => e.id === "sfwmd-zz-retired"));
+      const second = run(root, "run");
+      assert.equal(second.status, 0, second.stderr);
+      assert.match(second.stdout, /Nothing: every source's record matches the code/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("holds a source that would change too much outside its spans, writing nothing, until accepted", async () => {
+    const root = await store(OUTSIDE_LIMIT + 1);
+    try {
+      const held = run(root, "run");
+      assert.equal(held.status, 1, held.stdout + held.stderr);
+      assert.match(held.stdout, /sfwmd\/TPTS 2001: 0 raised, 101 cleared outside the spans/);
+      assert.match(held.stdout, /- sfwmd: held, 1 station-years change more than the limit/);
+      assert.ok(
+        (await flags(root, 2001, "2001-03-28", "2001-06-22")).every((f) => f === Flag.good),
+        "nothing written",
+      );
+      assert.equal(recordOf(root).held?.report.length, 1);
+      assert.match(run(root, "run").stdout, /- sfwmd: held: 1 station-years/, "not tried again");
+      assert.match(run(root, "held").stdout, /^held=sfwmd since .*: 1 station-years/m);
+      assert.equal(run(root, "accept", "sfwmd").status, 0);
+      const accepted = run(root, "run");
+      assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+      assert.match(accepted.stdout, /- sfwmd: applied/);
+      assert.deepEqual(recordOf(root).outside, [
+        { station: "sfwmd/TPTS", year: 2001, raised: 0, cleared: 101 },
+      ]);
+      assert.match(run(root, "held").stdout, /^held=$/m);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("holds a source whose erratum's check fails, keeping what it last applied", async () => {
+    // No levels in the span, so `flaggedSpan` has nothing to read.
+    const root = await store(0, day("2001-03-01"));
+    try {
+      const held = run(root, "run");
+      assert.equal(held.status, 1, held.stdout + held.stderr);
+      assert.match(
+        held.stdout,
+        /- sfwmd: held, sfwmd-tpts-2001-offset's check failed: the store holds no sfwmd\/TPTS levels/,
+      );
+      const applied = recordOf(root);
+      assert.ok(!applied.errata.some((e) => e.id === "sfwmd-tpts-2001-offset"));
+      assert.match(applied.held!.reason, /check failed/);
+      assert.equal(run(root, "retry", "sfwmd").status, 0);
+      assert.equal(recordOf(root).held, null);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does nothing without a baseline, and says so", () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-apply-"));
+    try {
+      const found = run(root, "plan");
+      assert.equal(found.status, 0, found.stderr);
+      assert.match(
+        found.stdout,
+        /No baseline at .*applied\/baseline\.json, so no errata are applied/,
+      );
+      assert.match(found.stdout, /^sources=\[\]$/m);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
