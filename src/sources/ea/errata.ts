@@ -68,7 +68,7 @@ export default {
         // Erratum `ea-holyhead-2026-erratic` flags the day after the span.
         await flaggedSpan(store, e, e.stations!, { untilDay: false });
         for (const id of e.stations!) await allSuspect(store, id, e.since!, e.until!);
-        // BODC's processed series, on another sensor, runs well below the EA's in the worst days.
+        // BODC's processed series, on another sensor, is far from the EA's on the worst days.
         const gap =
           (await dayMedian(store, "ea/E70539", "2026-01-26")) +
           3.05 -
@@ -90,7 +90,7 @@ export default {
       response:
         "1 to 20 February 2026 is flagged `suspect`, keeping the EA's own flag as `source_flag`. Spans are whole days, so the readings between the erratic ones are flagged with them.",
       evidence:
-        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`, a 30-day median shift of more than 0.75 m) over every record the store lists as coastal, and read back in November 2026 value by value. The readings agree with CMEMS's Holyhead (`cmems/Holyhead`) at −3.05 m, its datum difference, through 31 January, and with the good values of BODC's record (`bodc/hol`) at −3.05 m within 3 cm on 20 February from 02:00 UTC, so the EA's gauge isn't off by a constant after. Late January's departure from the tide is erratum `ea-holyhead-2026-january`. They go wrong from 01:15 UTC on 1 February to 01:45 UTC on 20 February, and agree again from 02:00 UTC on 20 February. CMEMS's copy of the gauge carries the same readings. BODC's record of the gauge (`bodc/hol`), whose values stay between 0.4 and 6.2 m chart datum on those days, follows a tide that neaps on 10 February and springs on 19 February.",
+        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`, a 30-day median shift of more than 0.75 m) over every record the store lists as coastal, and read back in November 2026 value by value. The readings agree with CMEMS's Holyhead (`cmems/Holyhead`) at −3.05 m, its datum difference, through 31 January, and with the good values of BODC's record (`bodc/hol`) at −3.05 m within 3 cm on 20 February from 02:00 UTC, so the EA's gauge isn't off by a constant after. Late January's departure from the tide is erratum `ea-holyhead-2026-january`. They go wrong from 01:15 UTC on 1 February to 01:45 UTC on 20 February, and agree again from 02:00 UTC on 20 February. CMEMS's copy of the gauge carries the same readings. BODC's `ASLVBG02` on ERDDAP, a sensor the store doesn't read there, follows a tide that neaps on 10 February and springs on 19 February, its good values between 0.4 and 6.2 m chart datum.",
       reported: null,
       report: null,
       check: async (store, e) => {

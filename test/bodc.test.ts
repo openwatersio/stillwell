@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { fetchText, HttpError, setTransport } from "../src/http.ts";
 import { correctPositions } from "../src/positions.ts";
 import { Flag } from "../src/schema.ts";
+import { historyChannel } from "../src/sources/bodc/history.ts";
 import * as bodc from "../src/sources/bodc/index.ts";
 
 const fixture = (name: string) =>
@@ -146,6 +147,63 @@ describe("bodc", () => {
       "ASLVTD01 2024-12",
       "ASLVRADR 2025-06",
     ]);
+  });
+
+  it("asks for a reading that rounds to a minute before an end between minutes", async () => {
+    const asked: string[] = [];
+    setTransport(async (url) => {
+      const query = decodeURIComponent(url);
+      if (query.includes("allDatasets")) return fixture("bodc-datasets.json");
+      asked.push(/time<([^&]+)/.exec(query)![1]!);
+      return JSON.stringify({ table: { columnNames: [], rows: [] } });
+    });
+    await bodc.levels("abe", new Date("2025-08-31T23:59:45Z"), new Date("2025-09-01T00:00:15Z"));
+    assert.deepEqual(asked, ["2025-09-01T00:00:30.000Z"]);
+  });
+
+  it("moves each switched gauge to the channel of its processed series", () => {
+    assert.deepEqual(
+      Object.fromEntries(Object.keys(bodc.CHANNELS).map((c) => [c, bodc.latestChannel(c)])),
+      {
+        BAR: "ASLVRADR",
+        BOU: "ASLVRADR",
+        CRO: "ASLVRADR",
+        FIS: "ASLVRADR",
+        HAR: "ASLVRADR",
+        HIN: "ASLVRADR",
+        HOL: "ASLVBG01",
+        IMM: "ASLVRADR",
+        KIN: "ASLVRADR",
+        LEI: "ASLVBG02",
+        NPO: "ASLVRADR",
+        PTB: "ASLVRADR",
+        SHE: "ASLVBG01",
+        TOB: "ASLVBG01",
+        ULL: "ASLVRADR",
+        WEY: "ASLVBG01",
+      },
+    );
+    assert.equal(bodc.latestChannel("abe"), "ASLVBG02");
+  });
+
+  it("reads the latest processed channel from a site history", () => {
+    const table = (rows: string[][]) =>
+      `<table>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
+    const html =
+      table([["Station Name", "Harwich"]]) +
+      table([
+        ["Period", "Parameters", "Completeness index (%)", "Sample interval"],
+        ["2024", "ASLVBG02", "January - December", "15 minutes"],
+        [
+          "2025",
+          "ASLVBG02<br/>ASLVRADR",
+          "January - August<br/>September - December",
+          "15 minutes",
+        ],
+        ["2026", "ASLVRADR", "January", "15 minutes"],
+      ]);
+    assert.deepEqual(historyChannel(html), { year: 2026, channel: "ASLVRADR" });
+    assert.equal(historyChannel(table([["Station Name", "Mumbles"]])), null);
   });
 
   it("marks bad the zeros BODC flags improbable, as at Portbury", async () => {

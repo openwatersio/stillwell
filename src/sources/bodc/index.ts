@@ -57,12 +57,8 @@ const DATUM = "CD";
 /**
  * Chart datum's height relative to ordnance datum (Newlyn, or the local one
  * where the network uses it), in meters, by BODC's port code, from NTSLF's
- * table (https://ntslf.org/tides/datum). The EA's mAOD readings less BODC's
- * equal it where the EA publishes the sensor of BODC's processed series,
- * except at Cromer from April 2026 (-2.80). Lerwick's, of another sensor,
- * differ from it by 2 to 3 cm. Harwich and Portbury aren't in the table; the
- * EA's Harwich readings are 2.02 m below BODC's through March 2026 and 2.01 m
- * from April 2026.
+ * table (https://ntslf.org/tides/datum). README.md says how the EA's readings
+ * compare with it. Harwich and Portbury aren't in the table.
  */
 const CD_TO_OD: Record<string, number> = {
   ABE: -2.25,
@@ -113,9 +109,10 @@ const COUNTRY: Record<string, string> = { JER: "JE", IOM: "IM" };
 /**
  * The channel BODC's processed series is at most gauges. Each dataset holds
  * every sensor's channel and marks none as the processed one, so the channel is
- * the one that matches GESLA's copy of BODC's processed files, and the EA's
- * readings of the gauge after that copy ends (README.md). `CHANNELS` names the
- * gauges that differ.
+ * the one that matches GESLA's copy of BODC's processed files, and where that
+ * copy says nothing, the one BODC's site history of the gauge names (README.md).
+ * `CHANNELS` names the gauges that differ, and the canary compares each
+ * gauge's latest with its site history (history.ts).
  */
 const LEVEL = "ASLVBG02";
 
@@ -125,37 +122,51 @@ interface Period {
   channel: string;
 }
 
-/** The bubbler, then the radar from the day BODC's processed series moved to it. */
-const toRadar = (since: string): Period[] => [{ channel: LEVEL }, { since, channel: "ASLVRADR" }];
+/** `LEVEL`, then `channel` from the day BODC's processed series moved to it. */
+const movedTo = (channel: string, since = "2025-09-01"): Period[] => [
+  { channel: LEVEL },
+  { since, channel },
+];
 
 /**
  * Gauges whose processed series isn't `LEVEL` throughout, by port code, each
- * channel in order (erratum `bodc-erddap-channels`). A channel begins with the
- * first month the processed files hold its values, and the one before it is
- * read until then. Hinkley Point's two channels never both hold values in a
- * month, so each is read over the months it has.
+ * channel in order (erratum `bodc-erddap-channels`). A channel is read until
+ * the next one's first day. Hinkley Point's two channels never both hold values
+ * in a month, so each is read over the months it has.
  */
-const CHANNELS: Record<string, Period[]> = {
-  BAR: toRadar("2025-09-01"),
-  BOU: toRadar("2025-09-01"),
-  CRO: toRadar("2025-09-01"),
-  FIS: toRadar("2025-09-01"),
-  HAR: toRadar("2025-09-01"),
+export const CHANNELS: Record<string, Period[]> = {
+  BAR: movedTo("ASLVRADR"),
+  BOU: movedTo("ASLVRADR"),
+  CRO: movedTo("ASLVRADR"),
+  FIS: movedTo("ASLVRADR"),
+  HAR: movedTo("ASLVRADR"),
   HIN: [
     { channel: "ASLVTD01" },
     { since: "2023-01-01", channel: "ASLVRADR" },
     { since: "2025-01-01", channel: "ASLVTD01" },
     { since: "2025-07-01", channel: "ASLVRADR" },
   ],
-  HOL: [{ channel: LEVEL }, { since: "2025-09-01", channel: "ASLVBG01" }],
-  IMM: toRadar("2025-09-01"),
-  KIN: toRadar("2025-10-01"),
-  LEI: [{ channel: "ASLVBG01" }, { since: "2025-10-01", channel: LEVEL }],
+  HOL: movedTo("ASLVBG01"),
+  IMM: movedTo("ASLVRADR"),
+  KIN: movedTo("ASLVRADR"),
+  LEI: [{ channel: "ASLVBG01" }, { since: "2025-09-01", channel: LEVEL }],
+  NPO: movedTo("ASLVRADR"),
+  PTB: movedTo("ASLVRADR"),
+  SHE: movedTo("ASLVBG01"),
+  TOB: movedTo("ASLVBG01"),
+  ULL: movedTo("ASLVRADR", "2026-05-01"),
+  WEY: movedTo("ASLVBG01"),
 };
+
+/** A gauge's channels in order, by port code in either case. */
+const periodsOf = (code: string): Period[] => CHANNELS[code.toUpperCase()] ?? [{ channel: LEVEL }];
+
+/** The channel the adapter reads a gauge's newest values from. */
+export const latestChannel = (code: string): string => periodsOf(code).at(-1)!.channel;
 
 /** [from, to) split where a gauge's processed channel changes, each piece with its channel. */
 function* channels(code: string, from: number, to: number): Generator<[number, number, string]> {
-  const periods = CHANNELS[code.toUpperCase()] ?? [{ channel: LEVEL }];
+  const periods = periodsOf(code);
   for (const [i, { channel }] of periods.entries()) {
     const next = periods[i + 1]?.since;
     const since = periods[i]!.since;
@@ -183,7 +194,7 @@ function url(dataset: string, variables: string, constraints: string[] = []): st
 }
 
 /** Each gauge's dataset, such as `LER_ukcff_4109_001`, by port code. */
-async function datasets(): Promise<Row[]> {
+export async function datasets(): Promise<Row[]> {
   const rows = rowsOf(
     await request(
       url("allDatasets", "datasetID,title,minLongitude,minLatitude", ['datasetID=~".*_ukcff_.*"']),
@@ -279,10 +290,10 @@ export async function levels(
     for (const [a, b, channel] of channels(code, y, z)) {
       const rows = rowsOf(
         await request(
-          // Half a minute either side, so a value stamped just off an edge comes with the piece it rounds into.
+          // Every time that rounds to a minute in the piece, so a value stamped just off an edge comes with it.
           url(dataset, `time,${channel},F${channel}`, [
             `time>=${new Date(a - 30_000).toISOString()}`,
-            `time<${new Date(b - 30_000).toISOString()}`,
+            `time<${new Date(Math.ceil(b / 60_000) * 60_000 - 30_000).toISOString()}`,
           ]),
         ),
       );
@@ -333,7 +344,7 @@ function* years(from: number, to: number): Generator<[number, number]> {
 export const pacing = { requestMs: 1000 };
 let nextSlot = 0;
 
-async function pace(): Promise<void> {
+export async function pace(): Promise<void> {
   const now = Date.now();
   const slot = Math.max(now, nextSlot);
   nextSlot = slot + pacing.requestMs;
