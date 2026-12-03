@@ -1,0 +1,246 @@
+name: Apply errata
+
+# Brings the store's flags to the `flagged` errata spans the code has (docs/contributing/operations.md#errata):
+# requalifies each source whose record in the store, applied/<source>.json, differs from the code, publishes, reads the
+# store back, and moves each verified source's record. A push to main starts it, and a schedule picks up sources that
+# waited for a migration.
+run-name: Apply errata ${{ inputs.action || '' }} ${{ inputs.source || '' }}
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "50 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "run; baseline, which records the code's errata as applied; retry the held source named below; or accept a source held for changes outside its spans or by the release check, and apply it"
+        required: true
+        default: run
+        type: choice
+        options: [run, baseline, retry, accept]
+      source:
+        description: "The source to retry or accept"
+        required: false
+
+# One run at a time, so two never plan from the same record, and runs wait in order.
+concurrency:
+  group: apply-errata
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  # Every job runs only on a first attempt: a re-run keeps the first attempt's plan, which is older than the record.
+  # Dispatch `run`, `retry` or `accept` instead.
+  plan:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: lake
+    permissions:
+      contents: read
+    outputs:
+      sources: ${{ steps.plan.outputs.sources }}
+      publish: ${{ steps.plan.outputs.publish }}
+      broken: ${{ steps.plan.outputs.broken }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+      - run: npm ci
+      - if: inputs.action == 'baseline' || inputs.action == 'retry' || inputs.action == 'accept'
+        run: node scripts/apply-errata.ts "$ACTION" "$SOURCE"
+        # The store's credentials reach only the steps that read or write it, not npm ci's install scripts.
+        env:
+          ACTION: ${{ inputs.action }}
+          SOURCE: ${{ inputs.source }}
+          STILLWELL_STORE: s3://water-levels
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - id: plan
+        run: node scripts/apply-errata.ts plan --out plan.json
+        env:
+          STILLWELL_STORE: s3://water-levels
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: plan
+          path: plan.json
+
+  # Each source in its own group, which its scheduled jobs and Ingest runs take too, so nothing rewrites its files
+  # between the dry run and the requalify.
+  apply:
+    needs: plan
+    if: github.run_attempt == 1 && needs.plan.outputs.sources != '[]'
+    runs-on: ubuntu-latest
+    environment: lake
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        source: ${{ fromJSON(needs.plan.outputs.sources) }}
+    concurrency:
+      group: ${{ matrix.source && format('store-{0}', matrix.source) || format('skipped-apply-{0}', github.run_id) }}
+      cancel-in-progress: false
+      queue: max
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: plan
+      - run: node scripts/apply-errata.ts apply "$SOURCE" --plan plan.json --out "outcome/$SOURCE.json"
+        env:
+          SOURCE: ${{ matrix.source }}
+          STILLWELL_STORE: s3://water-levels
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # A source with no outcome is left unverified, and the next run takes it again.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: outcome-${{ matrix.source }}
+          path: outcome/
+          if-no-files-found: ignore
+
+  # `publish` takes main as it is when this job starts, as every publish does, so a run that waited doesn't put older
+  # definitions back or drop a source registered since. `verify` reads back what it wrote, whatever its result: it
+  # exits 1 after writing when an erratum names a station the store lacks, which needn't hold up any source.
+  publish:
+    needs: [plan, apply]
+    if: always() && github.run_attempt == 1 && needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: lake
+    permissions:
+      contents: read
+    concurrency:
+      group: ${{ needs.plan.outputs.publish == 'true' && 'store' || format('skipped-publish-{0}', github.run_id) }}
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+      - run: npm ci
+      - run: node scripts/ingest.ts publish
+        env:
+          STILLWELL_STORE: s3://water-levels
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+
+  # Reads the store back and moves each verified source's record, or holds the source. Fails the run when a source
+  # is held or left unverified for the next run, such as one whose outcome is missing.
+  verify:
+    needs: [plan, apply, publish]
+    if: always() && github.run_attempt == 1 && needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: lake
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: plan
+      # None where no source had stations to requalify; a source whose outcome is missing isn't verified this run.
+      - uses: actions/download-artifact@v8.0.2
+        continue-on-error: true
+        with:
+          pattern: outcome-*
+          path: outcome
+          merge-multiple: true
+      - run: node scripts/apply-errata.ts verify --plan plan.json --outcomes outcome
+        env:
+          STILLWELL_STORE: s3://water-levels
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+
+  # One issue lists the held sources. It opens when a run ends with any held, takes each change to the list, and
+  # closes when a run ends with none. The run that holds a source is red; later runs that only find it held stay
+  # green, unless the issue can't be read while one is held.
+  held:
+    needs: [plan, verify]
+    if: always() && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: lake
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+      - run: npm ci
+      - id: held
+        run: node scripts/apply-errata.ts held
+        env:
+          STILLWELL_STORE: s3://water-levels
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - run: |
+          title="Errata are held"
+          # Said before any issue call, so an API error can't lose it.
+          if [ -n "$HELD" ]; then
+            echo "::warning::Errata are held: $HELD"
+            printf 'Errata are held: %s.\n\n%s\n' "$HELD" "$HELP" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # With nothing held, an API error only leaves the issue for the next run, so the run stays green.
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty") || { [ -z "$HELD" ] && exit 0; exit 1; }
+          if [ -z "$HELD" ]; then
+            [ -z "$open" ] || gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "No source is held after [this run]($RUN)." || echo "::warning::Couldn't close issue #$open"
+            exit 0
+          fi
+          body="Errata are held: $HELD. $HELP This issue closes on its own once a run ends with no source held."
+          # An open issue that already names these holds keeps any edits.
+          if [ -n "$open" ]; then
+            current=$(gh issue view "$open" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            case "$current" in
+              *": $HELD. $HELP"*) ;;
+              *)
+                # An edit notifies nobody. First, so a comment that fails is tried again by the next run.
+                gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "Errata are held: $HELD."
+                gh issue edit "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+                ;;
+            esac
+            exit 0
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+        env:
+          HELD: ${{ steps.held.outputs.held }}
+          HELP: "A held source's errata aren't applied until its specs change or it's dispatched again: fix the cause, merged to `main`, then run the Apply errata workflow with `retry` and the source, or, where it's held for changing flags outside the errata spans or by the release check and the store is right, with `accept` and the source (docs/contributing/operations.md#errata)."
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+      # Last, so the held sources are said whatever else is wrong. The others went on.
+      - if: ${{ !cancelled() && needs.plan.outputs.broken != '' }}
+        run: |
+          echo "::error::Couldn't plan: $BROKEN. The plan job's summary says why."
+          exit 1
+        env:
+          BROKEN: ${{ needs.plan.outputs.broken }}

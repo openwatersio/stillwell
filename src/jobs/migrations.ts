@@ -315,6 +315,29 @@ export function next(migrations: [string, Migration][], record: Record): Next {
   };
 }
 
+/**
+ * What each migration not yet done touches, by the first such migration: one
+ * failed, running, or not started. With no record, no migration has run, so
+ * every one counts.
+ */
+export function unfinished(
+  migrations: [string, Migration][],
+  record: Record | null,
+): Map<string, string> {
+  const rows = new Map(record?.migrations.map((r) => [r.id, r]) ?? []);
+  const out = new Map<string, string>();
+  for (const [id, migration] of migrations) {
+    const row = rows.get(id);
+    if (row?.state === "done") continue;
+    for (const t of touched(migration, row)) if (!out.has(t)) out.set(t, id);
+  }
+  // One whose file is gone still holds what its record names.
+  for (const row of record?.migrations ?? [])
+    if (row.state !== "done" && !migrations.some(([id]) => id === row.id))
+      for (const t of row.touches ?? []) if (!out.has(t)) out.set(t, row.id);
+  return out;
+}
+
 function put(record: Record, row: Progress): Record {
   return { ...record, migrations: [...record.migrations.filter((r) => r.id !== row.id), row] };
 }
