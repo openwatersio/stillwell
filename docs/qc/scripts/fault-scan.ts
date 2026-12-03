@@ -85,7 +85,8 @@ const fileOf = (sid: string, epoch: number, year: number) => {
 
 async function read(file: string): Promise<Observation[]> {
   const r = await con.runAndReadAll(
-    `select epoch_ms(time)::double, level_m::double, flag::int, source_flag::int from read_parquet('${file}') order by time`,
+    // As the store's reader: the empty row names `source_flag` for files written before it was kept.
+    `select epoch_ms(time)::double, level_m::double, flag::int, source_flag::int from (select null::timestamptz as time, null::float as level_m, null::utinyint as flag, null::utinyint as source_flag where false union all by name select * from read_parquet('${file}', union_by_name = true)) where level_m is not null order by time`,
   );
   return r.getRows().map(([time, level, flag, source]) => ({
     time: time as number,
