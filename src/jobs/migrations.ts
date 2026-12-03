@@ -136,8 +136,12 @@ export const DECLARES_SINCE = "20261208";
  */
 export function declarationProblems(id: string, migration: Migration): string[] {
   if (id < DECLARES_SINCE) return [];
-  if (!migration.touches) return [`declare touches: ${JSON.stringify(written(migration))}`];
   const out: string[] = [];
+  // `misplaced` drops rows only once the published list has stood for hours (src/store/misplaced.ts), longer than a
+  // migration's steps are apart, and fails while any waits.
+  if ((migration.steps ?? []).some((s) => "ingest" in s && words(argsOf(s))[0] === "misplaced"))
+    out.push("run `misplaced` from the Ingest workflow after the publish, not as a step");
+  if (!migration.touches) return [...out, `declare touches: ${JSON.stringify(written(migration))}`];
   const missing = written(migration).filter((t) => !migration.touches!.includes(t));
   if (missing.length) out.push(`touches lacks ${missing.join(", ")}, which its steps write`);
   for (const t of migration.touches)

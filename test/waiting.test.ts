@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { parse } from "yaml";
 import { answersFor, loadMigrations, waitingFails } from "../src/jobs/migrations.ts";
 
-// A gage the USGS zero-move migration splits, and which publish keeps on its published epochs.
+// A gage that the USGS zero-move migration splits and that a publish keeps on its published epochs.
 const WAITING = ["usgs/01029500"];
 
 describe("a publish that keeps a station on its published epochs", () => {
