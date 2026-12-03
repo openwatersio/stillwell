@@ -36,6 +36,49 @@ async function heldAtZero(store: StoreReader, e: Erratum): Promise<void> {
 
 const MINUTE = 60_000;
 
+/** Throws unless at least `least` of `station`'s values from `since` to before `until` stand over `meters` m from `petten.zuid`'s. */
+async function farFromZuid(
+  store: StoreReader,
+  station: string,
+  [since, until]: [string, string],
+  meters: number,
+  least: number,
+): Promise<void> {
+  const [rows, zuid] = await Promise.all([
+    store.levels(station, since, until),
+    store.levels("rws/petten.zuid", since, until),
+  ]);
+  const far = rows.filter((o) => {
+    const level = levelAt(zuid, o.time);
+    return level !== null && Math.abs(o.level - level) > meters;
+  }).length;
+  if (far < least)
+    throw new Error(
+      `${far} of ${station}'s ${rows.length} values from ${since} to ${until} stand over ${meters} m from petten.zuid, not ${least}`,
+    );
+}
+
+/** A faulty run: every value of each record flagged, and `least` of them still over `meters` m from `petten.zuid`. */
+const faultyRun =
+  (meters: number, least: number) =>
+  async (store: StoreReader, e: Erratum): Promise<void> => {
+    for (const station of e.stations!) {
+      await allFlagged(store, e, station);
+      await farFromZuid(store, station, [e.since!, e.until!], meters, least);
+    }
+  };
+
+/** Petten meetraai 03's stray days: flagged, and each day still holding its odd values. */
+async function strayDays(store: StoreReader, e: Erratum): Promise<void> {
+  await flaggedSpan(store, e);
+  for (const station of e.stations!) {
+    await farFromZuid(store, station, ["1999-02-17", "1999-02-18"], 0.5, 20);
+    await farFromZuid(store, station, ["2001-03-05", "2001-03-06"], 1, 5);
+    await farFromZuid(store, station, ["2009-02-21", "2009-02-23"], 1, 10);
+    await farFromZuid(store, station, ["2013-03-21", "2013-03-22"], 1.5, 1);
+  }
+}
+
 /** `reference`'s level at `time`, along a line between its values at most 20 minutes apart. */
 function levelAt(reference: { time: number; level: number }[], time: number): number | null {
   let [lo, hi] = [0, reference.length];
@@ -175,15 +218,15 @@ export default {
     {
       id: "rws-petten-meetraai3-2012-zero",
       stations: ["rws/petten.meetraai3", "gesla/petten_meetraai_03-pet-nld-rws"],
-      since: "2012-10-22",
+      since: "2012-10-17",
       until: "2012-12-14",
       handling: "flagged",
       error:
-        "From 22 October to 13 December 2012, RWS's Petten meetraai 03 series doesn't give the sea level. Until 16 November it holds exactly 0.00 m NAP over and over, a fill value, and on 16 November stays near zero until mid-afternoon. From 17 November into the early hours of 13 December it swings about twice as far as the levels at IJmuiden Buitenhaven. GESLA's copy of the series carries the same values, and holds none from 17 November until 13 December.",
+        "From 17 October to 13 December 2012, RWS's Petten meetraai 03 series doesn't give the sea level. From 17 to 21 October it scatters up to 1 m from the sea beside it, with 0.00 m NAP among the values. From 22 October to 16 November it holds exactly 0.00 m NAP over and over, a fill value, and on 16 November stays near zero until mid-afternoon. From 17 November into the early hours of 13 December it swings about twice as far as the levels at IJmuiden Buitenhaven. GESLA's copy of the series carries the same values, and holds none from 17 November until 13 December.",
       response:
-        "22 October to 13 December 2012 is flagged `suspect`, keeping each record's own flag as `source_flag`. The span ends with the whole of 13 December, though the series follows the tide from about 06:00 UTC that day, where GESLA's values start again.",
+        "17 October to 13 December 2012 is flagged `suspect`, keeping each record's own flag as `source_flag`. The span ends with the whole of 13 December, though the series follows the tide from about 06:00 UTC that day, where GESLA's values start again.",
       evidence:
-        "Found from the station's analysis: the held values counted as drains and judged it not tidal. Counted in the store's levels files for `rws/petten.meetraai3`, which hold 10-minute values with gaps. 22 October to 16 November: 639 of 2,203 values are 0.00 m, and 21 UTC days hold 15 or more, where from 2005 to 2011 0.00 m appears 96 to 148 times a year as the tide passes through it, never more than 6 times a day. On 16 November, until about 15:45 UTC, the levels stay within 0.2 m of zero. 17 November to 12 December: 2,294 values run from −1.89 to 2.14 m NAP, and their standard deviation is 1.14 m against 0.59 m at IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) over the same days, against 0.65 m and 0.64 m from 14 to 31 December. Hourly means still follow IJmuiden's in time, with a daily regression slope of 1.45 to 2.4 on the days from 17 November to 12 December, against 0.9 from January to 21 October 2012. GESLA's copy (`gesla/petten_meetraai_03-pet-nld-rws`) holds 2,159 values from 22 October to 16 November, each as RWS has it, 639 of them 0.00 m, none from 17 November to 12 December, and 99 values on 13 December from 06:15 UTC. From 14 December 2012 to 7 March 2013, 10 March to 13 April and 4 to 15 May, outside the flagged spans, hourly means in both records correlate with IJmuiden's at 0.76 to 0.92 with a regression slope of 0.75 to 0.93, against 0.91 and 0.9 from January to 21 October 2012, the weakest being 4 to 15 May. Day by day there, the correlation is at least 0.58 and the slope 0.58 to 1.09, against at least 0.59 and 0.28 to 1.35 in January to 21 October 2012. No day holds more than 5 values of 0.00 m. In RWS's record there, hourly levels minus IJmuiden's average −0.04 to −0.01 m, against −0.02 m before the span, and 10-minute values correlate best 40 to 50 minutes apart, at 0.95 to 0.97, against 40 minutes and 0.96.",
+        "From 17 to 21 October, 640 of the five days' 664 values are `good` as RWS flags them, they hold 0.00 m 70 times, 9 to 19 a day, and each day some stand 0.78 to 1.06 m from `rws/petten.zuid`; `petten.meetraai6` follows it over the same days except at low water. GESLA's copy holds the same 664 values. Found from the station's analysis: the held values counted as drains and judged it not tidal. Counted in the store's levels files for `rws/petten.meetraai3`, which hold 10-minute values with gaps. 22 October to 16 November: 639 of 2,203 values are 0.00 m, and 21 UTC days hold 15 or more, where from 2005 to 2011 0.00 m appears 96 to 148 times a year as the tide passes through it, never more than 6 times a day. On 16 November, until about 15:45 UTC, the levels stay within 0.2 m of zero. 17 November to 12 December: 2,294 values run from −1.89 to 2.14 m NAP, and their standard deviation is 1.14 m against 0.59 m at IJmuiden Buitenhaven (`rws/ijmuiden.buitenhaven`) over the same days, against 0.65 m and 0.64 m from 14 to 31 December. Hourly means still follow IJmuiden's in time, with a daily regression slope of 1.45 to 2.4 on the days from 17 November to 12 December, against 0.9 from January to 21 October 2012. GESLA's copy (`gesla/petten_meetraai_03-pet-nld-rws`) holds 2,159 values from 22 October to 16 November, each as RWS has it, 639 of them 0.00 m, none from 17 November to 12 December, and 99 values on 13 December from 06:15 UTC. From 14 December 2012 to 7 March 2013, 10 March to 13 April and 4 to 15 May, outside the flagged spans, hourly means in both records correlate with IJmuiden's at 0.76 to 0.92 with a regression slope of 0.75 to 0.93, against 0.91 and 0.9 from January to 21 October 2012, the weakest being 4 to 15 May. Day by day there, the correlation is at least 0.58 and the slope 0.58 to 1.09, against at least 0.59 and 0.28 to 1.35 in January to 21 October 2012. No day holds more than 5 values of 0.00 m. In RWS's record there, hourly levels minus IJmuiden's average −0.04 to −0.01 m, against −0.02 m before the span, and 10-minute values correlate best 40 to 50 minutes apart, at 0.95 to 0.97, against 40 minutes and 0.96.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         for (const station of e.stations!) await allFlagged(store, e, station);
@@ -812,6 +855,160 @@ export default {
           [55, 65],
         );
       },
+    },
+    {
+      id: "rws-petten-meetraai16-2002-march-levels",
+      stations: ["rws/petten.meetraai16", "gesla/petten_meetraai_16-pet-nld-rws"],
+      since: "2002-03-09",
+      until: "2002-03-20",
+      handling: "flagged",
+      error:
+        "From the evening of 9 March to 19 March 2002, RWS's Petten meetraai 16 series doesn't give the sea level. It jumps to about 7 m NAP, holds 7.09 to 7.14 m for hours while the tide moves, and on 16 March runs up to 1.4 m from the sea beside it. QC's rules left 49 values above 6 m `good`.",
+      response:
+        "9 to 19 March 2002 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Compared with `rws/petten.zuid`, 25 to 500 m away. From 20:15 UTC on 9 March the series leaves it, reaching 7.07 m at 22:55. From 23:15 on 15 March to 10:55 on 16 March its values stand −1.40 to 1.09 m from it, and from 17 March to its last value of the run, at 08:35 on 19 March, they hold near 7.1 m. `petten.meetraai3`, `meetraai6` and `meetraai17` follow the sea over those days. The series next reports on 28 March, back on it. GESLA's copy holds the same values at all 265 times from 9 to 19 March, on all 6 days that have values.",
+      reported: null,
+      report: null,
+      check: faultyRun(0.5, 100),
+    },
+    {
+      id: "rws-petten-meetraai17-2009-spring-levels",
+      stations: ["rws/petten.meetraai17", "gesla/petten_meetraai_17-pet-nld-rws"],
+      since: "2009-03-21",
+      until: "2009-05-01",
+      handling: "flagged",
+      error:
+        "From 21 March to 30 April 2009, RWS's Petten meetraai 17 series scatters between −9.6 and 8.9 m NAP and doesn't give the sea level. QC's rules left 254 values above 4 m `good`.",
+      response:
+        "21 March to 30 April 2009 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "The series follows `rws/petten.zuid` within 10 cm until the evening of 21 March. Of its 1,190 values from 23 March on, 21 lie within 20 cm of it. `petten.meetraai3`, `meetraai6` and `meetraai16` follow the sea over the same weeks. The series has no values from May to 29 September, and follows the sea again from October. GESLA's copy holds the same values at all 1,385 times, on all 36 days that have values.",
+      reported: null,
+      report: null,
+      check: faultyRun(1, 500),
+    },
+    {
+      id: "rws-petten-meetraai18-2009-spring-levels",
+      stations: ["rws/petten.meetraai18", "gesla/petten_meetraai_18-pet-nld-rws"],
+      since: "2009-03-10",
+      until: "2009-05-01",
+      handling: "flagged",
+      error:
+        "From 10 March to 30 April 2009, RWS's Petten meetraai 18 series climbs away from the sea, jumps to as much as 6.25 m NAP on 15 to 17 March, and from 15 April reads about 10 m below it.",
+      response:
+        "10 March to 30 April 2009 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Compared with `rws/petten.zuid`. The daily median difference is within 8 cm to 9 March, then 13, 14, 16, 22 and 23 cm on 10 to 14 March, with the largest differences growing to 42 cm, then over 2 m on 16 and 17 March. The values from 15 to 30 April, which QC's rules already mark, stand 4 to 12 m below. The series has no values from May to 29 September. The day the climb starts is the first with a median over 10 cm, so it isn't sharp. GESLA's copy holds the same values at all 1,327 times, on all 19 days that have values.",
+      reported: null,
+      report: null,
+      check: faultyRun(0.05, 300),
+    },
+    {
+      id: "rws-petten-meetraai18-2003-may-levels",
+      stations: ["rws/petten.meetraai18", "gesla/petten_meetraai_18-pet-nld-rws"],
+      since: "2003-05-03",
+      until: "2003-05-16",
+      handling: "flagged",
+      error:
+        "From 3 to 15 May 2003, RWS's Petten meetraai 18 series climbs steadily away from the sea, by 15 May standing about 1.7 m above it.",
+      response:
+        "3 to 15 May 2003 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Daily median differences from `rws/petten.zuid` are within 2 cm in late April, 7 cm on 2 May, then 14 cm on 3 May and rising every day to 1.67 m on 15 May, the series' last value for weeks. All 1,711 values from 3 to 15 May were `good`. The day the climb starts is the first with a median over 10 cm, so it isn't sharp. GESLA's copy holds the same values at all 1,711 times, on all 13 days.",
+      reported: null,
+      report: null,
+      check: faultyRun(0.1, 1400),
+    },
+    {
+      id: "rws-petten-meetraai16-2012-levels",
+      stations: ["rws/petten.meetraai16", "gesla/petten_meetraai_16-pet-nld-rws"],
+      since: "2012-02-18",
+      until: "2012-05-01",
+      handling: "flagged",
+      error:
+        "On 18 February 2012, RWS's Petten meetraai 16 series jumps about 3 m above the sea, to 3.68 m NAP, and sinks back over weeks, then runs above and below the sea until its values stop at the end of April.",
+      response:
+        "18 February to 30 April 2012 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Compared with `rws/petten.zuid`, which `petten.meetraai3` and `meetraai17` follow within 4 cm in 99% of the span. The jump starts at about 08:30 UTC on 18 February. Daily median differences are 2.4 m on 19 February, 42 cm on 1 March, −2 cm on 10 March, 26 cm on 14 March, −13 cm on 30 March and −30 cm on 27 April. The series has no values from May to October, and follows the sea again in November. GESLA's copy holds the same values at all 10,489 times, on all 73 days that have values.",
+      reported: null,
+      report: null,
+      check: faultyRun(0.1, 5000),
+    },
+    {
+      id: "rws-petten-meetraai3-stray-days",
+      stations: ["rws/petten.meetraai3"],
+      days: [
+        ["1999-02-16", "1999-02-18"],
+        ["2001-03-05", "2001-03-06"],
+        ["2009-02-21", "2009-02-23"],
+        ["2013-03-21", "2013-03-22"],
+      ],
+      handling: "flagged",
+      error:
+        "On a few days RWS's Petten meetraai 03 series holds values, `good` by its flags and QC's, that the sea at the gauge beside it rules out: a flattened tide on 17 February 1999, 3.6 m NAP on 5 March 2001, −2.3 m on 21 and 22 February 2009 and −2.5 m on 21 March 2013.",
+      response:
+        "16 and 17 February 1999, 5 March 2001, 21 and 22 February 2009 and 21 March 2013 are flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Compared with `rws/petten.zuid`. From 23:05 UTC on 16 February 1999 to 22:55 on 17 February the series stays between 0.57 and 0.99 m while the sea runs from −0.29 to 1.83 m. On 5 March 2001, 21 values are above 1.8 m among values that follow the sea, 2 of them still `good`. On 21 and 22 February 2009, 39 values are over 50 cm from the sea, 37 of them `good`. At 05:25 on 21 March 2013 one value is 1.8 m below the sea. Whole days are flagged, since an entry's spans are days. GESLA's `meetraai 03` holds the same values wherever the two share a time on these days, and none of the odd ones: it has no values on 17 February 1999.",
+      reported: null,
+      report: null,
+      check: strayDays,
+    },
+    {
+      id: "rws-petten-meetraai3-2012-january-levels",
+      stations: ["rws/petten.meetraai3", "gesla/petten_meetraai_03-pet-nld-rws"],
+      since: "2012-01-17",
+      until: "2012-01-18",
+      handling: "flagged",
+      error:
+        "On 17 January 2012, RWS's Petten meetraai 03 series returns from a gap at 5.74 m NAP and takes over an hour to fall to the sea's level.",
+      response:
+        "17 January 2012 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "The series reads 5.74 m at 09:15 UTC, 4.51 m at 09:45, 1.43 m at 10:25 and 0.31 m at 10:35. `rws/petten.zuid` has no values until 10:45, where the two agree, and `petten.meetraai6`, `meetraai16` and `meetraai17` read below 1 m. GESLA's copy holds the same values at all 84 times of the day.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        for (const station of e.stations!) {
+          const rows = await allFlagged(store, e, station);
+          if (!rows.some((o) => o.level > 5.5))
+            throw new Error(`${station} no longer holds 5.74 m on 17 January 2012`);
+        }
+      },
+    },
+    {
+      id: "rws-petten-meetraai6-1995-held",
+      stations: ["rws/petten.meetraai6"],
+      since: "1994-12-31",
+      until: "1995-01-02",
+      handling: "flagged",
+      error:
+        "On 31 December 1994 and 1 January 1995, RWS's Petten meetraai 06 series stops falling at about 1.57 m NAP while the sea goes on down, for hours at a time, up to 1.7 m above it.",
+      response:
+        "31 December 1994 and 1 January 1995 are flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "Compared with `rws/petten.zuid`: 75 of the series' 140 values on the two days stand over 50 cm above it, all `good`, as around 09:00 UTC on 1 January, when the series reads 1.58 m and the sea 0.36 to 0.48 m. `petten.meetraai3` follows the sea. GESLA's `meetraai 06` holds other values then, which follow the sea.",
+      reported: null,
+      report: null,
+      check: faultyRun(0.5, 50),
+    },
+    {
+      id: "rws-petten-meetraai18-2005-value",
+      stations: ["rws/petten.meetraai18", "gesla/petten_meetraai_18-pet-nld-rws"],
+      since: "2005-04-04",
+      until: "2005-04-05",
+      handling: "flagged",
+      error:
+        "RWS's Petten meetraai 18 series holds one value on 4 April 2005, 1.97 m NAP, 1.7 m above the sea.",
+      response:
+        "4 April 2005 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "At 15:25 UTC `rws/petten.zuid`, beside it, reads 0.26 m. It is the series' only value that day. GESLA's copy holds it too.",
+      reported: null,
+      report: null,
+      check: faultyRun(1.5, 1),
     },
     {
       id: "rws-petten-transects-small-lags",

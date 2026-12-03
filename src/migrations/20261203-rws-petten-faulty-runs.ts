@@ -1,0 +1,39 @@
+import { errata } from "../sources/index.ts";
+import { errataReader } from "../store/errata-reader.ts";
+import type { Migration } from "../jobs/migrations.ts";
+
+const IDS = [
+  "rws-petten-meetraai3-2012-zero",
+  "rws-petten-meetraai16-2002-march-levels",
+  "rws-petten-meetraai17-2009-spring-levels",
+  "rws-petten-meetraai18-2009-spring-levels",
+  "rws-petten-meetraai18-2003-may-levels",
+  "rws-petten-meetraai16-2012-levels",
+  "rws-petten-meetraai3-stray-days",
+  "rws-petten-meetraai3-2012-january-levels",
+  "rws-petten-meetraai6-1995-held",
+  "rws-petten-meetraai18-2005-value",
+];
+
+const meetraai = ["3", "6", "16", "17", "18"].map((n) => `petten.meetraai${n}`).join(",");
+const copies = ["03", "16", "17", "18"].map((n) => `petten_meetraai_${n}-pet-nld-rws`).join(",");
+
+export default {
+  description: "Flag more faulty water levels at the Petten gauges",
+  steps: [
+    { ingest: `requalify rws ${meetraai} 1994 2014` },
+    { ingest: `requalify gesla ${copies} 1999 2014` },
+    { ingest: "publish" },
+    {
+      check: "the new Petten errata read back",
+      async verify(store) {
+        const reader = errataReader(() => store, store);
+        for (const id of IDS) {
+          const e = errata.find((x) => x.id === id);
+          if (!e?.check) throw new Error(`no erratum ${id} with a check`);
+          await e.check(reader, e);
+        }
+      },
+    },
+  ],
+} satisfies Migration;
