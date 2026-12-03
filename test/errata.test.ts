@@ -703,6 +703,27 @@ describe("flaggedSpan", () => {
     );
   });
 
+  it("reads every year of a span with both ends", async () => {
+    // A middle year's file lost its flags, away from the span's first, middle and last days.
+    const lost = "2021-02-03";
+    const reader = {
+      levels: async (_id: string, since: string, until: string) =>
+        ["2020-01-01", lost, "2024-12-31"]
+          .filter((d) => d >= since && d < until)
+          .map((d) => ({
+            time: DAY(d),
+            level: 1,
+            flag: d === lost ? Flag.good : Flag.suspect,
+            source_flag: Flag.good,
+            epoch: 1,
+          })),
+    } as unknown as StoreReader;
+    await assert.rejects(
+      flaggedSpan(reader, { ...e, until: "2025-01-01" }),
+      new RegExp(`from 2021-01-01 to 2022-01-01, the first on ${lost}`),
+    );
+  });
+
   it("reads every level of a span with no end, in each year through this one", async () => {
     const thisYear = new Date().getUTCFullYear();
     // One value a year later than the span's start lost its flag, away from any day sampled.

@@ -329,6 +329,7 @@ switch (command) {
         stations,
         positive("concurrency"),
         previous,
+        (s) => sources[s.source]?.hourlyMeans?.(s) ?? false,
       );
       // A link by levels lasts while they agree; these won't be linked by them at the next publish.
       const agreeing = new Set(rows.filter(sameByData).map((m) => `${m.a} ${m.b}`));

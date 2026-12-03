@@ -267,12 +267,9 @@ export default {
       check: async (store, e) => {
         const [id, ...copies] = e.stations!;
         await flaggedSpan(store, e, [id!]);
-        // The copies hold only a few weeks of the span.
-        for (const copy of copies) {
-          const rows = await levels(store, copy, "2018-03-29", "2018-04-05");
-          if (rows.some((o) => o.flag < Flag.suspect))
-            throw new Error(`${copy} holds unflagged values from 29 March to 4 April 2018`);
-        }
+        // The copies hold only a few weeks of the span, 29 March to 4 April among them, and may hold sound values just outside it.
+        await flaggedSpan(store, e, copies, { sinceDay: false, untilDay: false });
+        for (const copy of copies) await levels(store, copy, "2018-03-29", "2018-04-05");
         const d = median(await paired(store, e.stations![0]!, "refmar/94", "2018-06-15"));
         if (d >= -0.15)
           throw new Error(

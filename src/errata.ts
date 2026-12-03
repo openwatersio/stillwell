@@ -119,9 +119,9 @@ export const dayAfter = (day: string, n: number) =>
   new Date(utcDay(day) + n * DAY_MS).toISOString().slice(0, 10);
 
 /**
- * A span open at one end as `[from, to)` UTC days, a calendar year at a time: from the
- * station's first year in its source's years file where it has no start, and through
- * today where it has no end.
+ * A span as `[from, to)` UTC days, a calendar year at a time: from the station's first
+ * year in its source's years file where it has no start, and through today where it has
+ * no end.
  */
 async function yearsOfSpan(
   store: StoreReader,
@@ -149,19 +149,17 @@ async function yearsOfSpan(
 /**
  * Throws unless a `flagged` entry's span holds each station's levels flagged
  * `suspect` or worse, and no day just outside it has more than half its levels
- * flagged above a source flag that was good. A span with both ends is read on
- * its first, middle and last days. A span open at one end is read whole, a year
- * at a time, from the station's first year where it has no start and to today
- * where it has no end, since any year's file can lose its flags on its own. Inside the span `source_flag` isn't required, since a
- * value stored before it was kept and already suspect has none; outside, such
- * a value doesn't count. A day with no levels, such as one in a gap or a
- * dropped span, isn't judged, and a station with none in what's read fails.
- * An entry with `days` has every run read whole, and the days outside the first
- * and last.
- * `stations` defaults to every station the entry lists. Pass `untilDay: false`
- * for a record whose values the day the span ends are suspect for a reason of
- * their own, such as a datum jump GESLA's rule finds there, and `sinceDay: false`
- * where the day before it starts is; the other is judged still.
+ * flagged above a source flag that was good. The span is read whole, a year at a
+ * time, since any year's file can lose its flags on its own: from the station's
+ * first year where it has no start, and to today where it has no end. Inside the
+ * span `source_flag` isn't required, since a value stored before it was kept and
+ * already suspect has none; outside, such a value doesn't count. A day with no
+ * levels, such as one in a gap or a dropped span, isn't judged, and a station with
+ * none in the span fails. An entry with `days` has every run read whole, and the
+ * days outside the first and last. `stations` defaults to every station the entry
+ * lists. Pass `untilDay: false` for a record whose values the day the span ends are
+ * suspect for a reason of their own, such as a datum jump GESLA's rule finds there,
+ * and `sinceDay: false` where the day before it starts is; the other is judged still.
  */
 export async function flaggedSpan(
   store: StoreReader,
@@ -171,17 +169,6 @@ export async function flaggedSpan(
 ): Promise<void> {
   if (!e.since && !e.until) throw new Error(`${e.id} has no span`);
   if (!stations.length) throw new Error(`${e.id} names no station to read`);
-  // A span's middle day too, so one requalified only at its ends doesn't pass.
-  const sampled =
-    !e.days && e.since && e.until
-      ? [
-          ...new Set([
-            e.since,
-            new Date((utcDay(e.since) + utcDay(e.until) - DAY_MS) / 2).toISOString().slice(0, 10),
-            dayAfter(e.until, -1),
-          ]),
-        ].map((day): [string, string] => [day, dayAfter(day, 1)])
-      : null;
   const outside = [
     sinceDay && e.since ? dayAfter(e.since, -1) : null,
     untilDay ? e.until : null,
@@ -189,7 +176,8 @@ export async function flaggedSpan(
   for (const station of stations) {
     // Runs of days are read a year at a time, since a read of each would fetch a year's file once a run.
     const runs = e.days?.map(([a, b]) => [utcDay(a), utcDay(b)] as const);
-    const spans = sampled ?? (await yearsOfSpan(store, e, station));
+    const spans = await yearsOfSpan(store, e, station);
+    if (!spans.length) throw new Error(`${station}'s years start after ${e.id}'s span`);
     let read = 0;
     for (const [from, to] of spans) {
       const all = await store.levels(station, from, to);
@@ -199,20 +187,13 @@ export async function flaggedSpan(
       if (missed.length) {
         const first = new Date(missed[0]!.time).toISOString().slice(0, 10);
         throw new Error(
-          `${missed.length} of ${station}'s ${rows.length} levels ${
-            sampled ? `on ${from}` : `from ${from} to ${to}, the first on ${first},`
-          } aren't suspect`,
+          `${missed.length} of ${station}'s ${rows.length} levels from ${from} to ${to}, the first on ${first}, aren't suspect`,
         );
       }
     }
-    if (!spans.length) throw new Error(`${station}'s years start after ${e.id}'s span`);
     if (!read)
       throw new Error(
-        `the store holds no ${station} levels ${
-          sampled
-            ? `on ${spans.map(([from]) => from).join(" or ")}`
-            : `from ${spans[0]![0]} to ${spans.at(-1)![1]}`
-        }`,
+        `the store holds no ${station} levels from ${spans[0]![0]} to ${spans.at(-1)![1]}`,
       );
     for (const day of outside) {
       const rows = await store.levels(station, day, dayAfter(day, 1));
