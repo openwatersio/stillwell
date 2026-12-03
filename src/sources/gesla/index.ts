@@ -946,6 +946,8 @@ export const source: Source = {
   withheld,
   observations: (s, start, end) => levels(s as GeslaStation, start, end),
   // A static release, so GESLA has nothing outside the record it states, on the clock `parse` fixes.
+  // WSV's hourly means, which `parseFile` moves to the middle of their hour.
+  hourlyMeans: (s) => s.source_id.endsWith("-wsv") && s.interval_s === 3600,
   recordSpan: (s) => {
     const { source_id, file, record_start, record_end } = s as GeslaStation;
     const clock = clockOf(file ?? source_id);

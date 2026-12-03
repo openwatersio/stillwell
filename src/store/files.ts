@@ -528,7 +528,7 @@ export const FILES = {
     example: "stations/matches.parquet",
     title: "Level matches",
     description:
-      "Pairs of stations within 10 km, and every linked pair, compared once a month by their hourly levels. Publish links a pair whose levels agree within 1 cm.",
+      "Pairs of stations within 10 km, and every linked pair, compared once a month by their hourly levels: each series' value on the hour or, where one holds hourly means stamped at the middle of their hour, those and the other's mean over the same hour, which takes values at least every 15 minutes. Publish links a pair whose levels agree within 1 cm.",
     columns: [
       {
         name: "a",
@@ -964,7 +964,7 @@ export const FILES = {
         name: "reference_license",
         type: "VARCHAR",
         description:
-          "The record's license in slackwater-database, such as `cc-by-4.0`, in its spelling.",
+          "The record's license in slackwater-database. A Creative Commons license is its SPDX ID, such as `CC-BY-4.0`, as in the `license` column of `stations.parquet`; another is as the database writes it, such as `public domain`.",
       },
       {
         name: "reference_commercial_use",

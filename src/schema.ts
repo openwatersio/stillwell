@@ -389,6 +389,12 @@ export interface Source {
    */
   recordSpan?(station: Station): { first: string | null; last: string | null };
   /**
+   * Whether a station's observed levels are means over a UTC hour, each stamped
+   * at its middle, half past. Level matching (src/matches.ts) compares them with
+   * another series' mean over the same hour, not its value on the hour.
+   */
+  hourlyMeans?(station: Station): boolean;
+  /**
    * Observed levels over [start, end) for many stations in one sweep, by
    * station ID, with an Error for a station the sweep refused, for sources
    * where asking each station would take too many requests. `recent` uses it
