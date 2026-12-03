@@ -1,4 +1,5 @@
 import { firstOfMonth, unsettledFrom } from "../schedule.ts";
+import type { Period } from "../../datums.ts";
 import { DatumChanged } from "../../epochs.ts";
 import { getText } from "../../http.ts";
 import {
@@ -63,12 +64,16 @@ const DAY_MS = 86_400_000;
 const CACHE_AFTER_MS = 365 * DAY_MS;
 
 /** A Kartverket station as listed, with its first observation the API has, which a backfill keeps to. */
-export type KartverketStation = ListedStation & { record_start: string | null };
+export type KartverketStation = ListedStation & {
+  record_start: string | null;
+  /** The period Kartverket names for the station's mean sea level, which `datums_epoch` gives it. */
+  datums_period?: Period | null;
+};
 
 /**
  * Every permanent tide gauge the API lists, with its first observation and its
- * datum offsets. A gauge whose first observation can't be read keeps the one
- * `previous` has.
+ * datum offsets. A gauge whose first observation or offsets can't be read
+ * keeps the ones `previous` has.
  */
 export async function stations(previous: Station[] = []): Promise<KartverketStation[]> {
   const known = new Map(previous.map((s) => [s.id, s as Partial<KartverketStation>]));
@@ -91,14 +96,15 @@ export async function stations(previous: Station[] = []): Promise<KartverketStat
     // Offsets that can't be read are kept from the store's list, and so is NN2000
     // when a reply leaves it out, so `seriesChanged` keeps its baseline. Other
     // offsets aren't, since a new epoch mustn't start with the old datum's.
-    const previousDatums = known.get(`kartverket/${code}`)?.datums;
+    const previousStation = known.get(`kartverket/${code}`);
+    const previousDatums = previousStation?.datums;
     const read = await offsets(code).catch(
       (error: Error) => void console.warn(`  kartverket ${code}: no levels: ${error.message}`),
     );
     const datums: Record<string, number> = read
       ? {
-          ...read,
-          ...(read.NN2000 === undefined && previousDatums?.NN2000 !== undefined
+          ...read.datums,
+          ...(read.datums.NN2000 === undefined && previousDatums?.NN2000 !== undefined
             ? { NN2000: previousDatums.NN2000 }
             : {}),
         }
@@ -117,6 +123,8 @@ export async function stations(previous: Station[] = []): Promise<KartverketStat
       interval_s: INTERVAL_MS / 1000,
       datum: DATUM,
       datums,
+      // The period goes with the MSL it dates, so offsets kept from the store's list keep theirs.
+      datums_period: (read ? read.period : previousStation?.datums_period) ?? null,
       products: ["levels"],
       first: null,
       last: null,
@@ -136,11 +144,17 @@ export async function stations(previous: Station[] = []): Promise<KartverketStat
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** A station's other datums, and the period `stationlevels` names for its mean sea level. */
+interface Levels {
+  datums: Record<string, number>;
+  period: Period | null;
+}
+
 /**
  * The other datums' heights relative to chart datum, from `stationlevels`, or
  * null when it doesn't give them against chart datum in centimeters.
  */
-async function offsets(code: string): Promise<Record<string, number> | null> {
+async function offsets(code: string): Promise<Levels | null> {
   const xml = await request(
     { tide_request: "stationlevels", stationcode: code, refcode: "cd", lang: "en" },
     true,
@@ -148,12 +162,32 @@ async function offsets(code: string): Promise<Record<string, number> | null> {
   const head = elements(xml, "locationlevel")[0];
   if (head?.reflevel !== DATUM || head.unit !== "cm") return null;
   const datums: Record<string, number> = {};
+  let period: Period | null = null;
   for (const r of elements(xml, "reflevel")) {
     const value = Number(r.value);
-    if (r.code && OTHER_DATUMS[r.code] && r.value && Number.isFinite(value))
+    if (r.code && OTHER_DATUMS[r.code] && r.value && Number.isFinite(value)) {
       datums[OTHER_DATUMS[r.code]!] = -Math.round(value * 10) / 1000;
+      if (r.code === "MSL") period = periodOf(r);
+    }
   }
-  return datums;
+  return { datums, period };
+}
+
+/**
+ * The whole years Kartverket names for a level: its `epoch` attribute, or the
+ * years in its name, as in "Mean Sea Level (1996-2014)", since not every
+ * station's reply has the attribute. Null where it names none, or two that differ.
+ */
+function periodOf(level: Record<string, string | undefined>): Period | null {
+  const named = [
+    /^(\d{4})-(\d{4})$/.exec(level.epoch ?? ""),
+    /\((\d{4})-(\d{4})\)/.exec(level.name ?? ""),
+  ].flatMap((m) => (m ? [`${m[1]}-${m[2]}`] : []));
+  // An `epoch` in another form says something the name may not, so it isn't passed over.
+  if (level.epoch !== undefined && !/^\d{4}-\d{4}$/.test(level.epoch)) return null;
+  if (new Set(named).size !== 1) return null;
+  const [first, last] = named[0]!.split("-") as [string, string];
+  return first <= last ? { start: `${first}-01-01`, end: `${last}-12-31` } : null;
 }
 
 /**
@@ -177,7 +211,7 @@ async function checkChartDatum(
 ): Promise<void> {
   let offsetsNow = asked.get(code);
   if (!offsetsNow) {
-    offsetsNow = offsets(code);
+    offsetsNow = offsets(code).then((levels) => levels?.datums ?? null);
     asked.set(code, offsetsNow);
     // A request that failed is asked again next time.
     offsetsNow.catch(() => asked.delete(code));
