@@ -205,7 +205,7 @@ export default {
       response:
         "3 to 20 February 2026 is flagged `suspect`, keeping the source flag as `source_flag`. QC flags 14 of the 86 values above 7 m, so the span flags the rest and the readings between them.",
       evidence:
-        "Found in November 2026 while reading back the EA's Holyhead record (`ea/E70539`), whose readings from 1 to 20 February are erratic, between the −3.05 m floor and 8.94 m above Ordnance Datum, 3.46 m being the highest water in the rest of 2026. CMEMS's values agree with the EA's at −3.05 m, its datum difference, through 31 January and from 21 February. The store holds no CMEMS value on 1 February and 9 on 2 February, all within the tide, and GESLA's copy of the CMEMS record (`gesla/holyhead-hol-gbr-cmems`) holds the same values at all 421 times the two share, on all 18 days of the span. BODC's record of the gauge (`bodc/hol`) stays between 0.4 and 6.2 m on those days.",
+        "Found in November 2026 while reading back the EA's Holyhead record (`ea/E70539`), whose readings from 1 to 20 February are erratic, between the −3.05 m floor and 8.94 m above Ordnance Datum, 3.46 m being the highest water in the rest of 2026. CMEMS's values agree with the EA's at −3.05 m, its datum difference, through 31 January and from 21 February. The store holds no CMEMS value on 1 February and 9 on 2 February, all within the tide, and GESLA's copy of the CMEMS record (`gesla/holyhead-hol-gbr-cmems`) holds the same values at all 421 times the two share, on all 18 days of the span. The good values of BODC's `ASLVBG02` on ERDDAP, a sensor the store doesn't read there, stay between 0.4 and 6.2 m on those days.",
       reported: null,
       report: null,
       check: async (store, e) => {

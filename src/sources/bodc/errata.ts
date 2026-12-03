@@ -1,4 +1,4 @@
-import { dayAfter, type ErrataFile, type StoreReader } from "../../errata.ts";
+import { dayAfter, flaggedSpan, type ErrataFile, type StoreReader } from "../../errata.ts";
 import { POSITIONS } from "../../positions.ts";
 import { Flag } from "../../schema.ts";
 import { distanceKm } from "../../stats.ts";
@@ -9,6 +9,23 @@ async function levels(store: StoreReader, id: string, since: string, until = day
   if (!rows.length) throw new Error(`the store holds no ${id} levels from ${since} to ${until}`);
   return rows;
 }
+
+/** Gauges whose switch the store holds, GESLA's BODC copy of each, and a month of each channel the copy holds. */
+const COPIES: [string, string, string[]][] = [
+  ["bodc/bar", "gesla/barmouth-bar-gbr-bodc", ["2025-10"]],
+  ["bodc/bou", "gesla/bournemouth-bou-gbr-bodc", ["2025-10"]],
+  ["bodc/cro", "gesla/cromer-cro-gbr-bodc", ["2025-08", "2025-10"]],
+  ["bodc/fis", "gesla/fishguard-fis-gbr-bodc", ["2025-10"]],
+  ["bodc/har", "gesla/harwich-har-gbr-bodc", ["2025-08", "2025-10"]],
+  ["bodc/hin", "gesla/hinkley_point-hin-gbr-bodc", ["2025-01", "2025-10"]],
+  ["bodc/hol", "gesla/holyhead-hol-gbr-bodc", ["2025-08", "2025-10"]],
+  ["bodc/imm", "gesla/immingham-imm-gbr-bodc", ["2025-10"]],
+  ["bodc/kin", "gesla/kinlochbervie-kin-gbr-bodc", ["2025-03", "2025-10"]],
+  ["bodc/lei", "gesla/leith-lei-gbr-bodc", ["2025-03", "2025-10"]],
+];
+
+/** The first day of the month after `month` (`YYYY-MM`). */
+const monthAfter = (month: string) => `${dayAfter(`${month}-01`, 31).slice(0, 7)}-01`;
 
 export default {
   errata: [
@@ -146,34 +163,111 @@ export default {
       },
     },
     {
-      id: "bodc-hinkley-channel",
-      stations: ["bodc/hin"],
+      id: "bodc-erddap-channels",
+      stations: [
+        "bodc/bar",
+        "bodc/bou",
+        "bodc/cro",
+        "bodc/fis",
+        "bodc/har",
+        "bodc/hin",
+        "bodc/hol",
+        "bodc/imm",
+        "bodc/kin",
+        "bodc/lei",
+        "bodc/npo",
+        "bodc/ptb",
+        "bodc/she",
+        "bodc/tob",
+        "bodc/ull",
+        "bodc/wey",
+      ],
       handling: "corrected",
       error:
-        "BODC's processed dataset for Hinkley Point (`HIN_ukcff_4602_001`) has no values in `ASLVBG02`, the channel that holds the processed series at every other gauge with values in it, and marks no channel as the processed one. Hinkley Point's processed series is in `ASLVRADR`, the radar channel, from January 2023.",
+        "BODC's ERDDAP datasets for the UK National Tide Gauge Network hold a channel per sensor and mark none as the processed one, and BODC's processed series isn't one channel. `ASLVBG02` holds it at most gauges. It moves to the radar channel, `ASLVRADR`, at Barmouth, Bournemouth, Cromer, Fishguard, Harwich, Immingham, Kinlochbervie, Newport and Portbury from September 2025 and at Ullapool from May 2026; and to `ASLVBG01` at Holyhead, Sheerness, Tobermory and Weymouth from September 2025. Leith's goes from `ASLVBG01` to `ASLVBG02` in September 2025, and Hinkley Point's is in `ASLVTD01` or `ASLVRADR`, which never both hold values in a month. The channel left behind often goes on holding values, flagged good in many months, centimeters or meters off the processed series.",
       response:
-        "The adapter reads `ASLVRADR` at Hinkley Point (`CHANNELS` in `src/sources/bodc/index.ts`) and `ASLVBG02` everywhere else.",
+        "The adapter reads each gauge's processed channel by period (`CHANNELS` in `src/sources/bodc/index.ts`), all in chart datum with no datum epoch (README.md). The weekly canary fails when a gauge's site history names other channels for its latest year.",
       evidence:
-        "In November 2026, Hinkley Point's `ASLVBG02` has no values in any year. Its `ASLVRADR` matches the store's copy of GESLA's BODC record of the gauge (`gesla/hinkley_point-hin-gbr-bodc`) within 1.5 mm at all 5,563 quarter hours both hold in 2025 and 2026, sits on the same zero as GESLA's CMEMS record (`gesla/hinkley-hin-gbr-cmems`) in each year from 2023 (median difference under 1 mm), and matches the EA's chart datum series (`ea/E72524`) within 5 mm at 99% of times in 2026.",
+        "Each channel of all 42 datasets, 2022 to 2026, was compared in December 2026 with the store's copy of GESLA's BODC record of the gauge, month by month, leaving out GESLA's bad values and its 0 and -1 mm placeholders. Within 1.5 mm, the channels the adapter reads match at every shared time but for 88 at Aberdeen in June 2024, which its channel lacks, six at Bournemouth (five from September 2025 and one in March 2025), and one each at Harwich, Holyhead and Ilfracombe.\n\n| Gauge | Channel, months, and shared times it matches |\n| --- | --- |\n| Barmouth | `ASLVBG02` to April 2024, 27,288; `ASLVRADR` from September 2025, 18,792 |\n| Bournemouth | `ASLVRADR` from September 2025, 19,501 of 19,506 |\n| Cromer | `ASLVBG02` to August 2025, 73,011; `ASLVRADR` from September 2025, 19,601 |\n| Fishguard | `ASLVBG02` in April 2022, 2,788; `ASLVRADR` from September 2025, 18,907 |\n| Harwich | `ASLVBG02` to August 2025, 71,563; `ASLVRADR` from September 2025, 18,921 of 18,922 |\n| Hinkley Point | `ASLVTD01` in April 2022 and January, February and May 2025, 11,150; `ASLVRADR` from October 2025, 16,697 |\n| Holyhead | `ASLVBG02` to August 2025, 72,480; `ASLVBG01` from September 2025, 18,909 of 18,910 |\n| Immingham | `ASLVBG02` to August 2023, 22,513; `ASLVRADR` from September 2025, 18,975 |\n| Kinlochbervie | `ASLVBG02` to March 2025, 59,155; `ASLVRADR` from October 2025, 14,029 |\n| Leith | `ASLVBG01` to March 2025, 58,996; `ASLVBG02` from October 2025, 14,028 |\n\nBODC's site history of each gauge, linked from its dataset, names the channels of its processed data by year. It names the same channels and months of change, from September 2025, and adds Newport, Portbury, Sheerness, Tobermory, Weymouth and Ullapool, whose datasets on ERDDAP end in December 2024. It differs from GESLA's copy at Leith, where it names `ASLVBG02` for 2022 to 2024, and at Hinkley Point, where it names `ASLVBG02` for 2022, which ERDDAP doesn't hold there, and no processed data from January to September 2025; the adapter follows the copy's values.\n\nGESLA's copy ends on 30 April 2026. From May to September 2026 the channel read equals the EA's readings of the gauge a constant apart, within 1.5 mm: at all 13,872 shared times at Harwich (`ea/E71439`, 2.01 m) and 13,871 at Cromer (`ea/E71239`, 2.80 m), 13,880 of 13,881 at Holyhead (`ea/E70539`, 3.05 m), all 13,546 at Fishguard (`ea/E73139`, 2.44 m) and 13,507 at Immingham (`ea/E71139`, 3.90 m), 13,533 of 13,539 at Barmouth (`ea/E73239`, 2.44 m), 13,635 of 13,645 at Bournemouth (`ea/E71939`, 1.40 m) and 13,607 of 13,728 at Hinkley Point (`ea/E72539`, 5.90 m). ERDDAP has nothing for Kinlochbervie and Leith after February 2026; through April 2026 GESLA's copy of them is 2.50 and 2.90 m above the EA's (`ea/E70339`, `ea/E70839`). Hinkley Point's `ASLVRADR` of 2023 and 2024, and its `ASLVTD01` from January to June 2025, sit on the zero of GESLA's CMEMS record (`gesla/hinkley-hin-gbr-cmems`), with median differences of 1 cm or less in each month read.",
+      reported: null,
+      check: async (store) => {
+        // A month of each channel GESLA's copy holds, either side of a gauge's switch where it holds both.
+        for (const [id, copy, months] of COPIES)
+          for (const month of months) {
+            const since = `${month}-01`;
+            const until = monthAfter(month);
+            const gesla = new Map(
+              (await store.levels(copy, since, until))
+                .filter((o) => o.flag !== Flag.bad && Math.abs(o.level) > 0.0015)
+                .map((o) => [o.time, o.level]),
+            );
+            const shared = (await levels(store, id, since, until)).filter((o) => gesla.has(o.time));
+            const off = shared.filter((o) => Math.abs(o.level - gesla.get(o.time)!) > 0.0015);
+            if (shared.length < 500 || off.length > shared.length / 200)
+              throw new Error(
+                `${off.length} of ${shared.length} ${id} values in ${month} differ from GESLA's BODC copy by more than 1.5 mm`,
+              );
+          }
+      },
+    },
+    {
+      id: "bodc-holyhead-2026-january-18",
+      stations: ["bodc/hol", "gesla/holyhead-hol-gbr-bodc"],
+      since: "2026-01-18",
+      until: "2026-01-19",
+      handling: "flagged",
+      error:
+        "BODC's processed series for Holyhead has 12 readings flagged good from 03:30 to 17:15 UTC on 18 January 2026 that sit about 0.7 m above the tide.",
+      response:
+        "18 January 2026 is flagged `suspect`, keeping BODC's own flag as `source_flag`. BODC flags the day's other readings improbable.",
+      evidence:
+        "Found in December 2026 while comparing the channels of BODC's ERDDAP at Holyhead. The 12 values of `ASLVBG01` flagged good, which GESLA's copy (`gesla/holyhead-hol-gbr-bodc`) also holds and flags good, sit 0.66 to 0.71 m above `ASLVBG02` at the same times. Less constituents fitted to 2023 to August 2025, their residuals are a median 0.71 m above those of BODC's Port Erin (`bodc/iom`), while `ASLVBG02`'s are within 0.09 m of Port Erin's.",
       reported: null,
       check: async (store, e) => {
-        const gesla = new Map(
-          (await store.levels("gesla/hinkley_point-hin-gbr-bodc", "2025-10-01", "2025-11-01")).map(
-            (o) => [o.time, o.level],
-          ),
+        await flaggedSpan(store, e);
+        const [ours, ea] = [
+          await levels(store, e.stations![0]!, e.since!),
+          await levels(store, "ea/E70539", e.since!),
+        ];
+        const at = new Map(ea.map((o) => [o.time, o.level]));
+        const high = ours.filter(
+          (o) => o.source_flag === Flag.good && at.has(o.time) && o.level - at.get(o.time)! > 3.65,
         );
-        const shared = (await levels(store, e.stations![0]!, "2025-10-01", "2025-11-01")).filter(
-          (o) => gesla.has(o.time),
-        );
-        if (!shared.length)
-          throw new Error("Hinkley Point and GESLA's BODC copy share no times in October 2025");
-        const off = shared.filter((o) => Math.abs(o.level - gesla.get(o.time)!) > 0.0015);
-        if (off.length)
+        if (high.length !== 12)
           throw new Error(
-            `${off.length} of ${shared.length} Hinkley Point values in October 2025 differ from GESLA's BODC copy by more than 1.5 mm`,
+            `${high.length} of ${e.stations![0]}'s good values on ${e.since} sit more than 0.6 m above the EA's, not 12`,
           );
       },
     },
   ],
-  retired: ["bodc-ilfracombe-2023-offsets"],
+  questions: [
+    {
+      id: "bodc-processed-channel",
+      stations: "every station",
+      question:
+        "Can each UK National Tide Gauge Network dataset on ERDDAP mark which channel holds the processed series, month by month? And are the site histories right to name `ASLVBG02` for Leith from 2022 to 2024 and for Hinkley Point in 2022, where GESLA's copy of your processed files holds `ASLVBG01` and `ASLVTD01`?",
+      why: "The store chooses each gauge's channel from GESLA's copy and the site histories, which a mark in the data would replace.",
+      meanwhile:
+        "The adapter reads the channels listed in `CHANNELS` in `src/sources/bodc/index.ts`, following GESLA's copy where the two differ.",
+    },
+    {
+      id: "bodc-radar-outside-processed",
+      stations: ["bodc/bar", "bodc/bou", "bodc/fis", "bodc/imm"],
+      question:
+        "ERDDAP's `ASLVRADR` has readings, many flagged good, at Bournemouth and Fishguard from 2023 to August 2025, while your site histories name `ASLVBG02`, which holds only placeholder zeros, and at Barmouth and Immingham in months of 2023 to 2025, when the histories have both gauges off the network. Are those radar readings fit to use, and will they join the processed series?",
+      why: "The store would hold up to two and a half more years of levels at Bournemouth and Fishguard, and parts of 2024 and 2025 at Barmouth and Immingham.",
+      meanwhile:
+        "The adapter reads the radar at those gauges only from September 2025, when the processed series moves to it. Some radar readings flagged good at Immingham in April and June 2024 are meters off CMEMS's record of the gauge.",
+    },
+    {
+      id: "bodc-april-2026-offsets",
+      stations: ["bodc/cro", "bodc/har"],
+      question:
+        "From 09:15 UTC on 31 March 2026 your processed levels at Cromer less the Environment Agency's readings change from 2.75 to 2.80 m, and at Harwich, between 09:30 that day and 08:00 on 8 April, from 2.02 to 2.01 m. Did chart datum, your processing or the Agency's zero change at either gauge?",
+      why: "It decides whether either series needs a datum epoch from 31 March 2026.",
+      meanwhile:
+        "The store keeps both series as served, each in one datum, and measures the offsets between them from their levels.",
+    },
+  ],
+  retired: ["bodc-ilfracombe-2023-offsets", "bodc-hinkley-channel"],
 } satisfies ErrataFile;
