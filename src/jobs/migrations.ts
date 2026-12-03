@@ -1,7 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { INGEST_OPTIONS } from "../ingest-options.ts";
-import { sourceOf } from "../sources/index.ts";
 import { MAX_TIMEOUT, commandProblems, isSource, laneOf, words } from "./commands.ts";
 
 /**
@@ -64,26 +63,21 @@ export function written(migration: Migration): string[] {
 
 /**
  * Whether a migration's own steps answer for a station's new epochs: a
- * `backfill` step that names the station, or takes `all` or `preliminary` of
- * its source, or a `stations` step of its source where the source's
- * `overrides.splits` lists the station, since those are the splits a refresh
- * applies with the change that carries them. An epoch a source reported
- * itself, which a refresh before the migration may have opened, isn't one.
+ * `backfill` step names it. A step that takes `all` or `preliminary`, or a
+ * `stations` step, names no station, and may be unable to write what one waits
+ * on.
  */
 export function answersFor(migration: Migration): (station: string) => boolean {
   const ids = new Set<string>();
-  const whole = new Set<string>();
   for (const step of migration.steps ?? []) {
     if (!("ingest" in step)) continue;
     const [command, source, which] = words(argsOf(step));
-    if (!source || !isSource(source)) continue;
-    if (command === "backfill" && which) {
-      if (which === "all" || which === "preliminary") whole.add(source);
-      else for (const id of which.split(",")) ids.add(`${source}/${id}`);
-    } else if (command === "stations")
-      for (const id of Object.keys(sourceOf(source).overrides?.splits ?? {})) ids.add(id);
+    if (command !== "backfill" || !source || !which) continue;
+    // As backfill takes them, with the source or without.
+    for (const id of which.split(","))
+      ids.add(id.startsWith(`${source}/`) ? id : `${source}/${id}`);
   }
-  return (station) => ids.has(station) || whole.has(station.slice(0, station.indexOf("/")));
+  return (station) => ids.has(station);
 }
 
 /**

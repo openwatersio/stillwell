@@ -25,11 +25,11 @@ describe("a publish that keeps a station on its published epochs", () => {
     assert.equal(await waitingFails(WAITING, env("20991231-gone")), false);
   });
 
-  it("answers for what backfill steps name or take whole, and the splits a stations step applies", async () => {
+  it("answers only for the stations backfill steps name", async () => {
     const answers = answersFor({
       description: "",
       steps: [
-        { ingest: "backfill rws a,b 2020 2027" },
+        { ingest: "backfill rws a,rws/b 2020 2027" },
         { ingest: "backfill coops all 2026 2027" },
         { ingest: "stations linz --no-publish" },
         { ingest: "requalify smhi 2130 2020 2021" },
@@ -37,10 +37,8 @@ describe("a publish that keeps a station on its published epochs", () => {
       ],
     });
     assert.deepEqual(
-      ["rws/a", "rws/b", "rws/c", "coops/8721147", "linz/WLGT", "linz/AUCT", "smhi/2130"].map(
-        answers,
-      ),
-      [true, true, false, true, true, false, false],
+      ["rws/a", "rws/b", "rws/c", "coops/8721147", "linz/WLGT", "smhi/2130"].map(answers),
+      [true, true, false, false, false, false],
     );
   });
 

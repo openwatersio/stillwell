@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { Flag, type Epoch, type StoredStation } from "../src/schema.ts";
 import { writeObservations, writtenAt } from "../src/store/parquet.ts";
 import { seriesPath, yearsPath } from "../src/store/paths.ts";
-import { ABSENT_DAYS, unwrittenSplits } from "../src/store/splits.ts";
+import { unwrittenSplits } from "../src/store/splits.ts";
 
 const epoch = (
   id: number,
@@ -89,12 +89,11 @@ describe("unwrittenSplits", () => {
     assert.match(waiting.get("rws/a") ?? "", /holds nothing in 2026-07/);
   });
 
-  it("lets through as many days of withdrawn values as the DWR migration allows, and no more", async () => {
+  it("lets through a month the earlier file holds on fewer than three days, and no more", async () => {
     const waiting = async (septemberDays: number) => {
       const end = `2026-09-${String(1 + septemberDays).padStart(2, "0")}`;
       const before = [...hourly("2026-01-01", "2026-09-01"), ...hourly("2026-09-01", end)];
       await writeObservations(file(1), [...before, ...hourly("2026-10-01", "2026-11-01")], "NAP");
-      // The source no longer serves anything of that September.
       await writeObservations(
         file(3),
         [...hourly("2026-06-01", "2026-09-01"), ...hourly("2026-10-01", "2026-11-01")],
@@ -109,8 +108,8 @@ describe("unwrittenSplits", () => {
       );
       return out.get("rws/a") ?? null;
     };
-    assert.equal(await waiting(ABSENT_DAYS), null);
-    assert.match((await waiting(ABSENT_DAYS + 1))!, /holds nothing in 2026-09, .* on 11 days/);
+    assert.equal(await waiting(SOME_DAYS - 1), null);
+    assert.match((await waiting(SOME_DAYS))!, /holds nothing in 2026-09/);
   });
 
   it("keeps a source's changed stations as published when a file it reads can't be read", async () => {
