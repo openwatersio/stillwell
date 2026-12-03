@@ -61,6 +61,47 @@ export function written(migration: Migration): string[] {
   return [...new Set(out)].sort();
 }
 
+/**
+ * Whether a migration's own steps answer for a station's new epochs: a
+ * `backfill` step names it. A step that takes `all` or `preliminary`, or a
+ * `stations` step, names no station, and may be unable to write what one waits
+ * on.
+ */
+export function answersFor(migration: Migration): (station: string) => boolean {
+  const ids = new Set<string>();
+  for (const step of migration.steps ?? []) {
+    if (!("ingest" in step)) continue;
+    const [command, source, which] = words(argsOf(step));
+    if (command !== "backfill" || !source || !which) continue;
+    // As backfill takes them, with the source or without.
+    for (const id of which.split(","))
+      ids.add(id.startsWith(`${source}/`) ? id : `${source}/${id}`);
+  }
+  return (station) => ids.has(station);
+}
+
+/**
+ * Whether stations a publish kept on their published epochs (`waiting`) fail
+ * it: in a migration (`STILLWELL_MIGRATION`), one its own steps answer for
+ * (`answersFor`); outside one, any, where the run asks
+ * (`STILLWELL_FAIL_ON_WAITING`, which Compact daily sets). So a station that
+ * waits on a backfill nobody has run fails the nightly publish, and never an
+ * unrelated migration.
+ */
+export async function waitingFails(
+  waiting: string[],
+  env: NodeJS.ProcessEnv = process.env,
+  migrations?: [string, Migration][],
+): Promise<boolean> {
+  if (!waiting.length) return false;
+  const id = env.STILLWELL_MIGRATION;
+  if (!id) return Boolean(env.STILLWELL_FAIL_ON_WAITING);
+  const migration = (migrations ?? (await loadMigrations())).find(([m]) => m === id)?.[1];
+  if (!migration) return false;
+  const answers = answersFor(migration);
+  return waiting.some(answers);
+}
+
 /** What a migration holds or waits for: what it declares, what its steps write, and what its record names. */
 function touched(migration: Migration, row?: Progress): string[] {
   return [
@@ -95,8 +136,12 @@ export const DECLARES_SINCE = "20261208";
  */
 export function declarationProblems(id: string, migration: Migration): string[] {
   if (id < DECLARES_SINCE) return [];
-  if (!migration.touches) return [`declare touches: ${JSON.stringify(written(migration))}`];
   const out: string[] = [];
+  // `misplaced` drops rows only once the published list has stood for hours (src/store/misplaced.ts), longer than a
+  // migration's steps are apart, and fails while any waits.
+  if ((migration.steps ?? []).some((s) => "ingest" in s && words(argsOf(s))[0] === "misplaced"))
+    out.push("run `misplaced` from the Ingest workflow after the publish, not as a step");
+  if (!migration.touches) return [...out, `declare touches: ${JSON.stringify(written(migration))}`];
   const missing = written(migration).filter((t) => !migration.touches!.includes(t));
   if (missing.length) out.push(`touches lacks ${missing.join(", ")}, which its steps write`);
   for (const t of migration.touches)
