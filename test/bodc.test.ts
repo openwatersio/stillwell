@@ -85,34 +85,67 @@ describe("bodc", () => {
     );
   });
 
-  it("reads Hinkley Point's radar channel, which holds its processed series", async () => {
+  it("reads each gauge's processed channel over the days it holds the series", async () => {
+    const asked: string[] = [];
+    const answer = (channel: string, rows: [string, number][]) =>
+      JSON.stringify({
+        table: {
+          columnNames: ["time", channel, `F${channel}`],
+          rows: rows.map(([time, level]) => [time, level, "''"]),
+        },
+      });
     serve([
       datasets,
       [
-        /HIN_ukcff_.*\.json\?time,ASLVRADR,FASLVRADR&/,
-        JSON.stringify({
-          table: {
-            columnNames: ["time", "ASLVRADR", "FASLVRADR"],
-            rows: [
-              ["2026-06-01T00:00:00Z", 6.733, "''"],
-              ["2026-06-01T00:14:59.973Z", 6.512, "'M'"],
-            ],
-          },
-        }),
+        /HAR_ukcff_.*\.json\?time,ASLVBG02,FASLVBG02&time>=2025-08-31T22:59:30/,
+        () => {
+          asked.push("bubbler");
+          // The second value rounds into September, which is the radar's.
+          return answer("ASLVBG02", [
+            ["2025-08-31T23:45:00Z", 1.684],
+            ["2025-08-31T23:59:59.973Z", 1.763],
+          ]);
+        },
+      ],
+      [
+        /HAR_ukcff_.*\.json\?time,ASLVRADR,FASLVRADR&time>=2025-08-31T23:59:30/,
+        () => {
+          asked.push("radar");
+          return answer("ASLVRADR", [["2025-08-31T23:59:59.973Z", 1.697]]);
+        },
       ],
     ]);
     const levels = await bodc.levels(
-      "hin",
-      new Date("2026-06-01T00:00:00Z"),
-      new Date("2026-06-01T00:30:00Z"),
+      "har",
+      new Date("2025-08-31T23:00:00Z"),
+      new Date("2025-09-01T00:30:00Z"),
     );
+    assert.deepEqual(asked, ["bubbler", "radar"]);
     assert.deepEqual(
-      levels.map((o) => [new Date(o.time).toISOString(), o.level, o.flag]),
+      levels.map((o) => [new Date(o.time).toISOString(), o.level]),
       [
-        ["2026-06-01T00:00:00.000Z", 6.733, Flag.good],
-        ["2026-06-01T00:15:00.000Z", 6.512, Flag.suspect],
+        ["2025-08-31T23:45:00.000Z", 1.684],
+        ["2025-09-01T00:00:00.000Z", 1.697],
       ],
     );
+  });
+
+  it("reads Hinkley Point's tide gauge and radar channels in turn", async () => {
+    const asked: string[] = [];
+    setTransport(async (url) => {
+      const query = decodeURIComponent(url);
+      if (query.includes("allDatasets")) return fixture("bodc-datasets.json");
+      asked.push(`${/time,(ASLV\w+),/.exec(query)![1]} ${/time>=(\d{4}-\d\d)/.exec(query)![1]}`);
+      return JSON.stringify({ table: { columnNames: [], rows: [] } });
+    });
+    await bodc.levels("hin", new Date("2022-01-01T00:00Z"), new Date("2026-01-01T00:00Z"));
+    assert.deepEqual(asked, [
+      "ASLVTD01 2021-12",
+      "ASLVRADR 2022-12",
+      "ASLVRADR 2023-12",
+      "ASLVTD01 2024-12",
+      "ASLVRADR 2025-06",
+    ]);
   });
 
   it("marks bad the zeros BODC flags improbable, as at Portbury", async () => {

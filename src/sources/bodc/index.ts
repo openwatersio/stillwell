@@ -1,3 +1,4 @@
+import { utcDay } from "../../errata.ts";
 import { yearOf } from "../schedule.ts";
 import { getJson, HttpError } from "../../http.ts";
 import {
@@ -57,10 +58,11 @@ const DATUM = "CD";
  * Chart datum's height relative to ordnance datum (Newlyn, or the local one
  * where the network uses it), in meters, by BODC's port code, from NTSLF's
  * table (https://ntslf.org/tides/datum). The EA's mAOD readings less BODC's
- * agree to the centimeter where they overlap in unflagged months, except at
- * Kinlochbervie (-2.44), Lerwick (-1.24) and Cromer (-2.77 to -2.81). Harwich
- * and Portbury aren't in the table; the EA's Harwich readings are 2.05 m below
- * BODC's.
+ * equal it where the EA publishes the sensor of BODC's processed series,
+ * except at Cromer from April 2026 (-2.80). Lerwick's, of another sensor,
+ * differ from it by 2 to 3 cm. Harwich and Portbury aren't in the table; the
+ * EA's Harwich readings are 2.02 m below BODC's through March 2026 and 2.01 m
+ * from April 2026.
  */
 const CD_TO_OD: Record<string, number> = {
   ABE: -2.25,
@@ -109,20 +111,59 @@ const CD_TO_OD: Record<string, number> = {
 const COUNTRY: Record<string, string> = { JER: "JE", IOM: "IM" };
 
 /**
- * The channel BODC's processed series is. Each dataset holds every sensor's
- * channel and marks none as the main one; this one matches GESLA's copy of
- * BODC's processed files within 1.5 mm at nearly every shared time, at every
- * gauge checked. `CHANNELS` names the exceptions.
+ * The channel BODC's processed series is at most gauges. Each dataset holds
+ * every sensor's channel and marks none as the processed one, so the channel is
+ * the one that matches GESLA's copy of BODC's processed files, and the EA's
+ * readings of the gauge after that copy ends (README.md). `CHANNELS` names the
+ * gauges that differ.
  */
 const LEVEL = "ASLVBG02";
 
+/** A channel and the first UTC day it's read from; the first of a list has none. */
+interface Period {
+  since?: string;
+  channel: string;
+}
+
+/** The bubbler, then the radar from the day BODC's processed series moved to it. */
+const toRadar = (since: string): Period[] => [{ channel: LEVEL }, { since, channel: "ASLVRADR" }];
+
 /**
- * Gauges whose processed series is another channel, by port code. Hinkley
- * Point has no `ASLVBG02` values at all; its radar channel matches GESLA's
- * copy of BODC's processed files at every time both hold in 2025 and 2026
- * (erratum `bodc-hinkley-channel`).
+ * Gauges whose processed series isn't `LEVEL` throughout, by port code, each
+ * channel in order (erratum `bodc-erddap-channels`). A channel begins with the
+ * first month the processed files hold its values, and the one before it is
+ * read until then. Hinkley Point's two channels never both hold values in a
+ * month, so each is read over the months it has.
  */
-const CHANNELS: Record<string, string> = { HIN: "ASLVRADR" };
+const CHANNELS: Record<string, Period[]> = {
+  BAR: toRadar("2025-09-01"),
+  BOU: toRadar("2025-09-01"),
+  CRO: toRadar("2025-09-01"),
+  FIS: toRadar("2025-09-01"),
+  HAR: toRadar("2025-09-01"),
+  HIN: [
+    { channel: "ASLVTD01" },
+    { since: "2023-01-01", channel: "ASLVRADR" },
+    { since: "2025-01-01", channel: "ASLVTD01" },
+    { since: "2025-07-01", channel: "ASLVRADR" },
+  ],
+  HOL: [{ channel: LEVEL }, { since: "2025-09-01", channel: "ASLVBG01" }],
+  IMM: toRadar("2025-09-01"),
+  KIN: toRadar("2025-10-01"),
+  LEI: [{ channel: "ASLVBG01" }, { since: "2025-10-01", channel: LEVEL }],
+};
+
+/** [from, to) split where a gauge's processed channel changes, each piece with its channel. */
+function* channels(code: string, from: number, to: number): Generator<[number, number, string]> {
+  const periods = CHANNELS[code.toUpperCase()] ?? [{ channel: LEVEL }];
+  for (const [i, { channel }] of periods.entries()) {
+    const next = periods[i + 1]?.since;
+    const since = periods[i]!.since;
+    const a = Math.max(from, since ? utcDay(since) : -Infinity);
+    const b = Math.min(to, next ? utcDay(next) : Infinity);
+    if (a < b) yield [a, b, channel];
+  }
+}
 
 type Cell = string | number | null;
 type Row = Record<string, Cell>;
@@ -222,8 +263,8 @@ export async function stations(): Promise<ListedStation[]> {
 }
 
 /**
- * Levels over [start, end) in meters above chart datum, a calendar year per
- * request. `code` is the station's `source_id`.
+ * Levels over [start, end) in meters above chart datum, a request per calendar
+ * year and processed channel. `code` is the station's `source_id`.
  */
 export async function levels(
   code: string,
@@ -233,27 +274,28 @@ export async function levels(
 ): Promise<Observation[]> {
   if (datum !== DATUM) throw new Error(`BODC ${code} is measured from ${DATUM}, not ${datum}`);
   const dataset = await datasetOf(code);
-  const channel = CHANNELS[code.toUpperCase()] ?? LEVEL;
   const out: Observation[] = [];
-  for (const [a, b] of years(start.getTime(), end.getTime())) {
-    const rows = rowsOf(
-      await request(
-        // Half a minute either side, so a value stamped just off a year's edge comes with the year it rounds into.
-        url(dataset, `time,${channel},F${channel}`, [
-          `time>=${new Date(a - 30_000).toISOString()}`,
-          `time<${new Date(b - 30_000).toISOString()}`,
-        ]),
-      ),
-    );
-    for (const r of rows) {
-      let flag = flagOf(r[`F${channel}`]);
-      const level = r[channel];
-      if (typeof level !== "number" || flag === null) continue;
-      // An improbable 0 or -1 mm stands in for no reading, at some gauges for years (see README.md).
-      if (qualifier(r[`F${channel}`]) === "M" && Math.abs(level) <= 0.001) flag = Flag.bad;
-      // Times come a few milliseconds off the quarter hour: erratum `bodc-erddap-times`.
-      const time = Math.round(Date.parse(String(r.time)) / 60_000) * 60_000;
-      if (time >= a && time < b) out.push({ time, level, flag });
+  for (const [y, z] of years(start.getTime(), end.getTime())) {
+    for (const [a, b, channel] of channels(code, y, z)) {
+      const rows = rowsOf(
+        await request(
+          // Half a minute either side, so a value stamped just off an edge comes with the piece it rounds into.
+          url(dataset, `time,${channel},F${channel}`, [
+            `time>=${new Date(a - 30_000).toISOString()}`,
+            `time<${new Date(b - 30_000).toISOString()}`,
+          ]),
+        ),
+      );
+      for (const r of rows) {
+        let flag = flagOf(r[`F${channel}`]);
+        const level = r[channel];
+        if (typeof level !== "number" || flag === null) continue;
+        // An improbable 0 or -1 mm stands in for no reading, at some gauges for years (see README.md).
+        if (qualifier(r[`F${channel}`]) === "M" && Math.abs(level) <= 0.001) flag = Flag.bad;
+        // Times come a few milliseconds off the quarter hour: erratum `bodc-erddap-times`.
+        const time = Math.round(Date.parse(String(r.time)) / 60_000) * 60_000;
+        if (time >= a && time < b) out.push({ time, level, flag });
+      }
     }
   }
   return out;
