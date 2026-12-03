@@ -47,6 +47,7 @@ describe("dwr", () => {
   afterEach(() => {
     setTransport(fetchText);
     mock.timers.reset();
+    mock.restoreAll();
   });
 
   it("converts the NAD27 positions WDL lists, and refuses any other", () => {
@@ -164,7 +165,7 @@ describe("dwr", () => {
     serve([
       [/stations\.csv$/, () => fixture("dwr-stations.csv")],
       [/station-trace-download-links\.csv$/, () => fixture("dwr-traces.csv")],
-      // WDL's file for B95580 carries B95500's header, with no notes.
+      // A header naming another station, with no notes, as WDL has published.
       [
         /B95325_StreamLevel/,
         () =>
@@ -195,12 +196,93 @@ describe("dwr", () => {
     }
   });
 
-  it("refuses an empty station or trace list", async () => {
+  it("refuses a station or trace list without rows or a column, quoting what it got", async () => {
+    const traces = fixture("dwr-traces.csv");
+    const cases: [string, string, RegExp][] = [
+      [
+        fixture("dwr-stations.csv"),
+        traces.slice(0, traces.indexOf("\n") + 1),
+        /station-trace-download-links\.csv has no rows; it begins "station_number,/,
+      ],
+      // A page sent with a 200 status in place of the CSV.
+      [
+        "<!DOCTYPE html>\n<title>Just a moment...</title>\n",
+        traces,
+        /stations\.csv has no column station_number, .*it begins "<!DOCTYPE html>/,
+      ],
+      [
+        fixture("dwr-stations.csv"),
+        traces.replace("start_time", "start_date"),
+        /station-trace-download-links\.csv has no column start_time;/,
+      ],
+    ];
+    for (const [stationList, traceList, message] of cases) {
+      serve([
+        [/stations\.csv$/, () => stationList],
+        [/station-trace-download-links\.csv$/, () => traceList],
+      ]);
+      await assert.rejects(dwr.stations(), message);
+    }
+  });
+
+  it("says why it leaves out each gauge", async () => {
+    const warn = mock.method(console, "warn", () => {});
     serve([
       [/stations\.csv$/, () => fixture("dwr-stations.csv")],
-      [/station-trace-download-links\.csv$/, () => "station_number,parameter\n"],
+      // Daily means alone, so no gauge has a raw trace.
+      [
+        /station-trace-download-links\.csv$/,
+        () => fixture("dwr-traces.csv").replace(/,RAW,/g, ",X,"),
+      ],
     ]);
-    await assert.rejects(dwr.stations(), /no stations or traces/);
+    assert.deepEqual(await dwr.stations(), []);
+    const warnings = warn.mock.calls.map((c) => String(c.arguments[0]));
+    for (const number of dwr.TIDAL)
+      assert.equal(warnings.filter((w) => w.includes(` ${number}`)).length, 1, number);
+    assert.ok(
+      warnings.includes(
+        "WDL has no usable raw level file for B95325 (no raw WaterSurfaceElevationNAVD88 or StreamLevel trace with times), so it's left out",
+      ),
+    );
+    assert.ok(warnings.includes("WDL lists no station B95620, so it's left out"));
+  });
+
+  it("says why it leaves out a gauge with no name, or whose one trace names a bad file", async () => {
+    const warn = mock.method(console, "warn", () => {});
+    serve([
+      [
+        /stations\.csv$/,
+        () => fixture("dwr-stations.csv").replace("Sacramento River at Collinsville", ""),
+      ],
+      [/station-trace-download-links\.csv$/, () => fixture("dwr-traces.csv")],
+      [
+        /B95325_StreamLevel/,
+        () => {
+          throw new Error("GET … returned 416");
+        },
+      ],
+      [/wdlcontinuous/, headFor],
+    ]);
+    await dwr.stations();
+    const warnings = warn.mock.calls.map((c) => String(c.arguments[0]));
+    assert.ok(warnings.includes("WDL lists no name for B91110, so it's left out"));
+    assert.deepEqual(
+      warnings.filter((w) => w.includes("B95325")),
+      [
+        "WDL's StreamLevel file for B95325 is empty",
+        "WDL has no usable raw level file for B95325 (no raw WaterSurfaceElevationNAVD88 trace with times), so it's left out",
+      ],
+    );
+    // A listed station is offered its own parameter alone.
+    warn.mock.resetCalls();
+    await dwr.stations([{ source_id: "B95325", parameter: "StreamLevel" }] as never);
+    assert.deepEqual(
+      warn.mock.calls.map((c) => String(c.arguments[0])).filter((w) => w.includes("B95325")),
+      [
+        "WDL's StreamLevel file for B95325 is empty",
+        "WDL has no usable raw level file for B95325, so it's left out",
+      ],
+    );
   });
 
   it("reads quoted CSV fields with commas", () => {
