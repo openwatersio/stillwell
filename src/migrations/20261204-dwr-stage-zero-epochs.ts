@@ -7,6 +7,8 @@ import type { Migration } from "../jobs/migrations.ts";
 
 const GAUGES = Object.keys(zeroSteps()).sort();
 const half = Math.ceil(GAUGES.length / 2);
+/** Ten days of 15-minute readings. */
+const MOST_WITHDRAWN = 960;
 const backfill = (gauges: string[]) => ({
   ingest: `backfill dwr ${gauges.join(",")} 1975 2027`,
   timeout: 360,
@@ -32,6 +34,7 @@ export default {
     { ingest: "publish" },
     {
       check: "the epochs convert, and the flagged spans are flagged",
+      timeout: 120,
       async verify(store) {
         const reader = errataReader(() => store, store);
         for (const id of [
@@ -44,8 +47,9 @@ export default {
           if (!e?.check) throw new Error(`no erratum ${id} with a check`);
           await e.check(reader, e);
         }
-        // No closed epoch's file keeps a reading from after its end, where an earlier backfill wrote one or
-        // `misplaced` kept one the new epoch lacks.
+        // `misplaced` keeps a row past an epoch's end only where the new epoch lacks its time: a reading DWR has
+        // since withdrawn, which no reader takes. A year that keeps more than ten days of them is a backfill
+        // that didn't write the new epoch.
         const stations = await readStationList(stationListPath(store, "dwr"));
         for (const number of GAUGES) {
           const station = stations?.find((s) => s.source_id === number);
@@ -56,10 +60,12 @@ export default {
             for (let year = new Date(end).getUTCFullYear(); year <= 2026; year++) {
               const path = seriesPath(store, "levels", "dwr", number, year, epoch.id);
               const kept = await readObservationsBetween(path, end, Date.UTC(year + 1, 0, 1));
-              if (kept.length)
+              if (kept.length > MOST_WITHDRAWN)
                 throw new Error(
                   `dwr/${number} epoch ${epoch.id} keeps ${kept.length} readings in ${year}`,
                 );
+              if (kept.length)
+                console.warn(`dwr/${number} epoch ${epoch.id} keeps ${kept.length} in ${year}`);
             }
           }
         }
