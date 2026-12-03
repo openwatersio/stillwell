@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -70,6 +78,18 @@ describe("Migrations", () => {
       checkouts.map((s) => s.with?.ref),
       ["${{ needs.plan.outputs.args == 'publish' && 'main' || github.sha }}"],
     );
+  });
+});
+
+describe("Monthly's keepalive", () => {
+  // GitHub disables a scheduled workflow after 60 days without a commit, so each needs enabling.
+  it("enables every workflow that runs on a schedule", () => {
+    const steps: { run?: string }[] = parse(readFileSync(".github/workflows/monthly.yml", "utf8"))
+      .jobs.keepalive.steps;
+    const loop = steps.map((s) => s.run ?? "").join("\n");
+    for (const file of readdirSync(".github/workflows").filter((f) => f.endsWith(".yml")))
+      if (parse(readFileSync(`.github/workflows/${file}`, "utf8")).on?.schedule)
+        assert.match(loop, new RegExp(`\\b${file.replace(".", "\\.")}\\b`), file);
   });
 });
 

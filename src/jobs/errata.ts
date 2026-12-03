@@ -38,14 +38,22 @@ export interface StationYear {
   cleared: number;
 }
 
+/**
+ * What holds a source: changes outside the spans over the limit, a release check
+ * or an erratum's check that failed, or a dry run or requalify that failed for a
+ * reason other than a read. `accept` lets the first two through.
+ */
+export type HoldKind = "outside" | "release" | "check" | "failed";
+
 /** Why a source's errata aren't applied, and the specs they were tried with. */
 export interface Held {
+  kind: HoldKind;
   reason: string;
   /** `hashOf` the plan tried; another is tried again on its own. */
   specs: string;
   time: string;
   report: string[];
-  /** Set by `accept`: the next run applies these specs whatever changes outside them. */
+  /** Set by `accept`: the next run lets these specs through the check that held them, once. */
   accepted?: boolean;
 }
 
@@ -53,6 +61,12 @@ export interface Held {
 export interface Applied {
   source: string;
   errata: Spec[];
+  /**
+   * Specs a run has tried and not yet verified, which may have reached the
+   * store's flags: recorded before the first write, kept across attempts, and
+   * cleared once one verifies.
+   */
+  pending: Spec[];
   /** `publishedHash` of the source's errata as `stations.parquet` and `errata.json` were last published with them. */
   published: string;
   time: string;
@@ -66,7 +80,34 @@ export const OUTSIDE_LIMIT = 100;
 /** Where an open start reaches back to: requalify reads only the years a station has files for. */
 export const FIRST_YEAR = 1700;
 
-const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+/** JSON with object keys sorted, so two equal values read the same. */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v,
+  );
+
+const sha = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
+
+/**
+ * JSON that keeps an open end's `Infinity` and `-Infinity`, which `JSON.stringify`
+ * writes as null, for the plan and outcome files the workflow's jobs hand on.
+ */
+export function toJson(value: unknown): string {
+  return JSON.stringify(value, (_, v: unknown) =>
+    v === Infinity ? "Infinity" : v === -Infinity ? "-Infinity" : v,
+  );
+}
+
+export function fromJson<T>(text: string): T {
+  return JSON.parse(text, (_, v: unknown) =>
+    v === "Infinity" ? Infinity : v === "-Infinity" ? -Infinity : v,
+  ) as T;
+}
+
+/** Error text as the public record keeps it: a URL, such as the store's endpoint in a read error, left out. */
+export const clean = (text: string) => text.replace(/[a-z][a-z0-9+.-]*:\/\/\S*/gi, "<url>");
 
 /**
  * The spans of `flagged` errata on `source`'s stations: each that names one of
@@ -111,21 +152,36 @@ export function publishedHash(source: string, errata: Erratum[]): string {
 /** What a hold is tried with: the specs and the published errata. */
 export const hashOf = (specs: Spec[], published: string) => sha({ specs, published });
 
-/** One erratum's change on a source: new (`old` null), retired (`new` null) or edited. */
+/**
+ * One erratum's change on a source: new (`old` empty), retired (`new` null) or
+ * edited. `old` holds what the record applied and every spec a run tried since.
+ */
 export interface Work {
   id: string;
-  old: Spec | null;
+  old: Spec[];
   new: Spec | null;
 }
 
-/** Every difference between what the record applied and what the code says, either way. */
-export function workOf(applied: Spec[], specs: Spec[]): Work[] {
-  const old = new Map(applied.map((s) => [s.id, s]));
+/**
+ * Every difference between what the store's flags may hold, the record's
+ * applied and pending specs, and what the code says, either way.
+ */
+export function workOf(applied: Spec[], pending: Spec[], specs: Spec[]): Work[] {
   const now = new Map(specs.map((s) => [s.id, s]));
-  return [...new Set([...old.keys(), ...now.keys()])]
-    .sort()
-    .filter((id) => sha(old.get(id) ?? null) !== sha(now.get(id) ?? null))
-    .map((id) => ({ id, old: old.get(id) ?? null, new: now.get(id) ?? null }));
+  const ids = new Set([...applied, ...pending, ...specs].map((s) => s.id));
+  return [...ids].sort().flatMap((id) => {
+    const old = [
+      ...new Map(
+        [...applied, ...pending].filter((s) => s.id === id).map((s) => [sha(s), s]),
+      ).values(),
+    ];
+    const next = now.get(id) ?? null;
+    // Done only once the record applied what the code says: a pending spec that matches it isn't verified yet.
+    const done =
+      sha(applied.find((s) => s.id === id) ?? null) === sha(next) &&
+      pending.every((s) => s.id !== id || sha(s) === sha(next));
+    return done ? [] : [{ id, old, new: next }];
+  });
 }
 
 /** A spec's `[from, to)` times in ms, as the registry flags them. */
@@ -167,6 +223,8 @@ export interface Reach {
 const reaches = (spec: Spec | null, station: string) =>
   !!spec && (spec.stations === null || spec.stations.includes(station));
 
+const specsIn = (w: Work) => [...w.old, ...(w.new ? [w.new] : [])];
+
 /**
  * Each station the work reaches, with the years of the union of its old and
  * new spans. `listed` is the source's list: a spec naming every station
@@ -178,14 +236,12 @@ export function reachOf(
   listed: string[],
   thisYear: number,
 ): { stations: Reach[]; unlisted: string[] } {
-  const named = new Set(
-    work.flatMap((w) => [...(w.old?.stations ?? []), ...(w.new?.stations ?? [])]),
-  );
-  const every = work.some((w) => w.old?.stations === null || w.new?.stations === null);
+  const named = new Set(work.flatMap((w) => specsIn(w).flatMap((s) => s.stations ?? [])));
+  const every = work.some((w) => specsIn(w).some((s) => s.stations === null));
   const known = new Set(listed);
   const ids = every ? listed : [...named].filter((s) => known.has(s));
   const stations = [...ids].sort().map((id) => {
-    const specs = work.flatMap((w) => [w.old, w.new].filter((s) => reaches(s, id))) as Spec[];
+    const specs = work.flatMap((w) => specsIn(w).filter((s) => reaches(s, id)));
     return {
       id,
       ranges: ranges(specs.flatMap((s) => yearsOf(s, thisYear))),
@@ -207,14 +263,14 @@ export interface SourcePlan {
   work: Work[];
   /** Why it waits, when it does. */
   skipped: string | null;
-  /** Whether a held source runs because a maintainer accepted its changes outside the spans. */
-  accepted: boolean;
+  /** The check a maintainer accepted, which lets the source through it once. */
+  accepted: "outside" | "release" | null;
 }
 
 /**
- * What a source needs, or null when its record matches the code. It waits
- * while a migration not yet done touches it (`unfinished`), or while it's held
- * with the specs it has now.
+ * What a source needs, or null when its record matches the code and nothing is
+ * pending. It waits while a migration not yet done touches it (`unfinished`),
+ * or while it's held with the specs it has now.
  */
 export function planSource(
   source: string,
@@ -225,7 +281,7 @@ export function planSource(
   const specs = specsOf(source, errata);
   const pub = publishedHash(source, errata);
   const hash = hashOf(specs, pub);
-  const work = workOf(record?.errata ?? [], specs);
+  const work = workOf(record?.errata ?? [], record?.pending ?? [], specs);
   if (!work.length && pub === record?.published) return null;
   const migration = unfinished.get(source);
   const held = record?.held?.specs === hash ? record.held : null;
@@ -241,7 +297,8 @@ export function planSource(
     hash,
     work,
     skipped,
-    accepted: !!held?.accepted,
+    accepted:
+      held?.accepted && (held.kind === "outside" || held.kind === "release") ? held.kind : null,
   };
 }
 
@@ -254,11 +311,52 @@ export function describe(o: StationYear): string {
   return `${o.station} ${o.year}: ${o.raised} raised, ${o.cleared} cleared outside the spans`;
 }
 
-/** The record once the plan is applied and verified. */
-export function verified(plan: SourcePlan, outside: StationYear[], now = new Date()): Applied {
+const empty = (source: string, now: Date): Applied => ({
+  source,
+  errata: [],
+  pending: [],
+  published: "",
+  time: now.toISOString(),
+  outside: [],
+  held: null,
+});
+
+const bySpec = (list: Spec[]) =>
+  [...new Map(list.map((s) => [sha(s), s])).values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+
+/** The record with the plan's new specs pending, written before anything that could reach the flags. */
+export function withPending(record: Applied | null, plan: SourcePlan, now = new Date()): Applied {
+  const base = record ?? empty(plan.source, now);
+  return {
+    ...base,
+    pending: bySpec([...(base.pending ?? []), ...plan.work.flatMap((w) => (w.new ? [w.new] : []))]),
+  };
+}
+
+/** The record of a source with nothing left to do: nothing pending, and no hold. */
+export function settled(record: Applied): Applied {
+  return { ...record, pending: [], held: null };
+}
+
+/**
+ * The record once the plan is applied and verified. An erratum whose check
+ * still waits for another source (`waiting`) keeps what the record had, and
+ * its tried specs stay pending, so a later run applies and checks it again.
+ */
+export function verified(
+  record: Applied | null,
+  plan: SourcePlan,
+  outside: StationYear[],
+  waiting = new Set<string>(),
+  now = new Date(),
+): Applied {
   return {
     source: plan.source,
-    errata: plan.specs,
+    errata: bySpec([
+      ...plan.specs.filter((s) => !waiting.has(s.id)),
+      ...(record?.errata ?? []).filter((s) => waiting.has(s.id)),
+    ]),
+    pending: (record?.pending ?? []).filter((s) => waiting.has(s.id)),
     published: plan.published,
     time: now.toISOString(),
     outside,
@@ -266,23 +364,24 @@ export function verified(plan: SourcePlan, outside: StationYear[], now = new Dat
   };
 }
 
-/** The record with the source held, keeping what it last applied. */
+/** The record with the source held, keeping what it last applied and what's pending. */
 export function hold(
   record: Applied | null,
   plan: SourcePlan,
+  kind: HoldKind,
   reason: string,
   report: string[],
   now = new Date(),
 ): Applied {
   return {
-    ...(record ?? {
-      source: plan.source,
-      errata: [],
-      published: "",
+    ...(record ?? empty(plan.source, now)),
+    held: {
+      kind,
+      reason: clean(reason),
+      specs: plan.hash,
       time: now.toISOString(),
-      outside: [],
-    }),
-    held: { reason, specs: plan.hash, time: now.toISOString(), report },
+      report: report.map(clean),
+    },
   };
 }
 
@@ -302,19 +401,27 @@ export function subtract(a: [number, number][], b: [number, number][]): [number,
 }
 
 /**
- * The times at `station` that the old specs flagged and nothing in the code
- * flags now: an erratum's old span less its new one, less every span the code's
- * errata flag at the station.
+ * The times at `station` that the old specs flagged and nothing flags now: an
+ * erratum's old spans less its new one, less every span the code's errata flag
+ * at the station, less the spans its adapter flags itself (`adapter`), such as
+ * GESLA's datum jumps.
  */
 export function releasedSpans(
   work: Work[],
   station: string,
   errata: Erratum[],
+  adapter: [number, number][] = [],
 ): [number, number][] {
-  const old = work.flatMap((w) => (reaches(w.old, station) ? specSpans(w.old!) : []));
+  const source = station.slice(0, station.indexOf("/"));
+  const old = work.flatMap((w) => w.old.filter((s) => reaches(s, station)).flatMap(specSpans));
   const now = [
     ...work.flatMap((w) => (reaches(w.new, station) ? specSpans(w.new!) : [])),
-    ...spans({ id: station }, errata),
+    // As the registry flags them: another source's errata only where they name this station.
+    ...spans(
+      { id: station },
+      errata.filter((e) => covers(e, source)),
+    ),
+    ...adapter,
   ];
   return subtract(old, now);
 }
@@ -367,6 +474,46 @@ export async function checkReleased(
     }
   }
   return days;
+}
+
+/**
+ * What `errata.json` and `stations.parquet` don't hold as the code would
+ * publish them for `source`: the errata that cover it, each with only the
+ * source's stations, since another source's copies are listed only once it has
+ * a list, and each of its stations' `errata`.
+ */
+export function unpublished(
+  errataRows: object[],
+  stationRows: Record<string, unknown>[],
+  source: string,
+  errata: Erratum[],
+): string[] {
+  const own = (rows: object[]) =>
+    new Map(
+      (rows as Erratum[])
+        .filter((e) => covers(e, source))
+        .map((e) => [
+          e.id,
+          // The file is written through DuckDB, which gives every entry each field any has, as null where it has none.
+          sha(
+            Object.fromEntries(
+              Object.entries({
+                ...e,
+                stations: e.stations && e.stations.filter((s) => s.startsWith(`${source}/`)),
+              }).filter(([, v]) => v !== null && v !== undefined),
+            ),
+          ),
+        ]),
+    );
+  const [has, should] = [own(errataRows), own(published(errata.filter((e) => covers(e, source))))];
+  const out = [...new Set([...has.keys(), ...should.keys()])]
+    .filter((id) => has.get(id) !== should.get(id))
+    .sort()
+    .map(
+      (id) =>
+        `errata.json ${has.has(id) ? (should.has(id) ? "differs on" : "still lists") : "lacks"} ${id}`,
+    );
+  return [...out, ...misListed(stationRows, source, errata).map((m) => `stations.parquet: ${m}`)];
 }
 
 /**

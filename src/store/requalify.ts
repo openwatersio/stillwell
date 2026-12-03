@@ -40,6 +40,10 @@ export async function requalify(
   warnings: string[];
   /** With `spans`, each year with a changed flag. */
   years?: YearChanges[];
+  /** With `spans`, the spans the source flags in the record, its errata's included. */
+  suspect?: [number, number][];
+  /** With `spans`, whether the source couldn't judge an epoch, whose flags only get worse. */
+  unjudged?: boolean;
 }> {
   // Every epoch's datums and errata spans first, so a file to resolve by hand,
   // or a source's error, stops the station before any is written.
@@ -133,7 +137,19 @@ export async function requalify(
     }
   }
   const years = [...counts.values()].filter((c) => c.inside + c.raised + c.cleared > 0);
-  return { files, changed, dropped, warnings, ...(spans ? { years } : {}) };
+  return {
+    files,
+    changed,
+    dropped,
+    warnings,
+    ...(spans
+      ? {
+          years,
+          suspect: plans.flatMap((p) => p.suspect),
+          unjudged: plans.some((p) => p.unjudged),
+        }
+      : {}),
+  };
 }
 
 export interface RequalifyOptions {
