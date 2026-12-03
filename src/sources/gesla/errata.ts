@@ -18,8 +18,195 @@ const atPositions: Check = async (store, e) => {
   }
 };
 
+/**
+ * A GESLA copy of a DWR gauge against DWR's record as the store keeps it, on
+ * each epoch's own zero: the entry's span is flagged, and in each window, from
+ * an instant to before another, the median of GESLA less DWR is as given, in
+ * meters. `inside` marks an entry inside a longer flagged span, whose days
+ * either side are flagged too.
+ */
+const dwrCopy =
+  (dwr: string, windows: [string, string, number][], inside = false): Check =>
+  async (store, e) => {
+    await flaggedSpan(store, e, e.stations!, { sinceDay: !inside, untilDay: !inside });
+    const id = station(e);
+    for (const [from, to, expected] of windows) {
+      const [start, end] = [Date.parse(from), Date.parse(to)];
+      const days = [
+        from.slice(0, 10),
+        new Date(end + 86_400_000).toISOString().slice(0, 10),
+      ] as const;
+      const [copy, original] = await Promise.all([
+        levels(store, id, ...days),
+        levels(store, dwr, ...days),
+      ]);
+      const at = new Map(original.map((o) => [o.time, o.level]));
+      const gaps = copy.flatMap((o) =>
+        o.time >= start && o.time < end && at.has(o.time) ? [o.level - at.get(o.time)!] : [],
+      );
+      if (gaps.length < 20) throw new Error(`${id} and ${dwr} share ${gaps.length} times`);
+      const got = median(gaps);
+      if (Math.abs(got - expected) > 0.02)
+        throw new Error(`${id} is ${got} m above ${dwr} from ${from}, not ${expected}`);
+    }
+  };
+
 export default {
   errata: [
+    {
+      id: "gesla-dwr-antioch-before-1995",
+      stations: ["gesla/san_joaquin_river_at_antioch-b95020-usa-cdwr"],
+      since: null,
+      until: "1995-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Antioch gauge carries the change of zero in DWR's file on 1 October 1995, so its earlier readings are on a zero about 7.5 cm from its later one.",
+      response:
+        "Everything before 2 October 1995 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings in a datum epoch of their own.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95020`), compared with GESLA's copy at shared times, December 2026. GESLA less the file is -0.034 m on both sides of 00:00 PST on 1 October 1995, where the file steps down 0.075 m against the other DWR gauges. NOAA's Port Chicago (9415144) shows the step too.",
+      check: dwrCopy("dwr/B95020", [
+        ["1995-08-01T08:00:00Z", "1995-09-01T08:00:00Z", -0.034],
+        ["1995-11-01T08:00:00Z", "1995-12-01T08:00:00Z", -0.034],
+      ]),
+    },
+    {
+      id: "gesla-dwr-miner-slough-before-1996",
+      stations: ["gesla/miner_slough_at_five_points-b91475-usa-cdwr"],
+      since: null,
+      until: "1996-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Miner Slough gauge carries the change of zero in DWR's file on 1 October 1996, a step of about 1.2 m that nothing measures closely.",
+      response:
+        "Everything before 2 October 1996 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings in a datum epoch of their own.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B91475`), compared with GESLA's copy at shared times, December 2026. GESLA holds the file's values on both sides of 00:00 PST on 1 October 1996, where the file steps up about 1.2 m.",
+      check: dwrCopy("dwr/B91475", [
+        ["1996-08-01T08:00:00Z", "1996-09-01T08:00:00Z", 0],
+        ["1996-11-01T08:00:00Z", "1996-12-01T08:00:00Z", 0],
+      ]),
+    },
+    {
+      id: "gesla-dwr-bryte-before-1988",
+      stations: ["gesla/sacramento_river_at_bryte_lab-a02104-usa-cdwr"],
+      since: null,
+      until: "1988-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Bryte gauge changes zero on 1 October 1988, as DWR's file does, by an amount nothing measures closely.",
+      response:
+        "Everything before 2 October 1988 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings in a datum epoch of their own.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/A02104`), compared with GESLA's copy at shared times, December 2026. GESLA less the file is 0 m before 00:00 PST on 1 October 1988 and -0.165 m, the NAVD88 adjustment, after it, while the file steps up about 0.74 m, so GESLA steps about 0.58 m.",
+      check: dwrCopy("dwr/A02104", [
+        ["1988-08-01T08:00:00Z", "1988-09-01T08:00:00Z", 0],
+        ["1988-11-01T08:00:00Z", "1988-12-01T08:00:00Z", -0.165],
+      ]),
+    },
+    {
+      id: "gesla-dwr-antioch-zero-day-early",
+      stations: ["gesla/san_joaquin_river_at_antioch-b95020-usa-cdwr"],
+      since: "1985-09-30",
+      until: "1985-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Antioch gauge moves between zeros a day before DWR's record does, so it is about 0.91 m low on 30 September 1985 (PST).",
+      response:
+        "30 September and 1 October 1985 (UTC) are flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95020`), compared with GESLA's copy at shared times, December 2026. The file steps up 3 ft at 00:00 PST on 1 October 1985. GESLA less the file is 0.881 m before 30 September, -0.034 m from 00:00 PST that day, and stays there.",
+      check: dwrCopy(
+        "dwr/B95020",
+        [["1985-09-30T08:00:00Z", "1985-10-01T08:00:00Z", -0.034]],
+        true,
+      ),
+    },
+    {
+      id: "gesla-dwr-union-point-zero-day-early",
+      stations: ["gesla/middle_river_at_union_point-b95500-usa-cdwr"],
+      since: "1987-09-30",
+      until: "1987-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Middle River at Union Point gauge moves between zeros a day before DWR's record does, so it is about 0.91 m low on 30 September 1987 (PST).",
+      response:
+        "30 September and 1 October 1987 (UTC) are flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95500`), compared with GESLA's copy at shared times, December 2026. The file steps up 3 ft at 00:00 PST on 1 October 1987. GESLA less the file is 0.771 m before 30 September, -0.143 m from 00:00 PST that day, and stays there.",
+      check: dwrCopy("dwr/B95500", [
+        ["1987-09-30T08:00:00Z", "1987-10-01T08:00:00Z", -0.143],
+        ["1987-09-01T08:00:00Z", "1987-09-29T08:00:00Z", 0.771],
+      ]),
+    },
+    {
+      id: "gesla-dwr-old-river-head-zero-early",
+      stations: ["gesla/old_river_head-b95400-usa-cdwr"],
+      since: "1987-07-21",
+      until: "1987-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Old River at Head gauge moves between zeros on 21 July 1987, ten weeks before DWR's record does, so it is about 0.91 m low until 1 October.",
+      response:
+        "21 July to 1 October 1987 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95400`), compared with GESLA's copy at shared times, December 2026. The file steps up 3 ft at 00:00 PST on 1 October 1987. GESLA less the file is 0.756 m before 21 July, -0.158 m from that day, and stays there.",
+      check: dwrCopy("dwr/B95400", [
+        ["1987-08-01T08:00:00Z", "1987-09-01T08:00:00Z", -0.158],
+        ["1987-07-01T08:00:00Z", "1987-07-20T08:00:00Z", 0.756],
+      ]),
+    },
+    {
+      id: "gesla-dwr-san-andreas-low",
+      stations: ["gesla/san_joaquin_river_at_san_andreas_landing_ssa-b95100-usa-cdwr"],
+      since: "2022-09-02",
+      until: null,
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's San Andreas gauge is about 1.5 m below DWR's record from the record's resumption on 2 September 2022, after a gap.",
+      response:
+        "2 September 2022 on is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95100`), compared with GESLA's copy at shared times, December 2026. The two are equal before the gap and 1.475 m apart after it. Across the gap DWR's file falls about 0.17 m against five neighboring DWR gauges, and GESLA's copy about 1.6 m.",
+      check: dwrCopy("dwr/B95100", [
+        ["2023-01-01T00:00:00Z", "2023-03-01T00:00:00Z", -1.475],
+        ["2020-06-01T00:00:00Z", "2020-07-01T00:00:00Z", 0],
+      ]),
+    },
+    {
+      id: "gesla-dwr-middle-river-high",
+      stations: ["gesla/middle_river_at_middle_river-b95468-usa-cdwr"],
+      since: "2025-01-30",
+      until: null,
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Middle River at Middle River gauge is about 0.85 m or more above DWR's record from 30 January 2025.",
+      response:
+        "30 January 2025 on is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95468`), compared with GESLA's copy at shared times, December 2026. The two are equal until 21:00 UTC on 30 January 2025 and mostly 0.85 m apart after. DWR's file stays within 1 cm of its neighbor at Bacon Island (`dwr/B95460`) across that day.",
+      check: dwrCopy("dwr/B95468", [
+        ["2025-02-01T00:00:00Z", "2025-03-01T00:00:00Z", 0.85],
+        ["2025-01-01T00:00:00Z", "2025-01-29T00:00:00Z", 0],
+      ]),
+    },
+    {
+      id: "gesla-dwr-i-street-before-2016",
+      stations: ["gesla/sacramento_river_at_sacramento_i_street-a02100-usa-cdwr"],
+      since: null,
+      until: "2016-09-08",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Sacramento at I Street gauge reads 7 cm low before September 2016: it adds 0.649 m to DWR's earlier readings, where DWR lists 0.722 m to its later zero.",
+      response:
+        "Everything before 8 September 2016 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/A02100`), compared with GESLA's copy at shared times, December 2026. The file steps up about 0.71 m at midday on 6 September 2016, DWR's page of October 2016 lists 2.37 ft (0.722 m), and daily means against DWR's Bryte gauge 1.2 km upstream (`dwr/A02104`) rise 0.714 m between the 30 days before and after. GESLA less the file is 0.649 m before the step and zero from 7 September.",
+      check: dwrCopy("dwr/A02100", [
+        ["2015-01-01T00:00:00Z", "2015-03-01T00:00:00Z", 0.649],
+        ["2016-10-01T00:00:00Z", "2016-11-01T00:00:00Z", 0],
+      ]),
+    },
     {
       id: "gesla-wsv-hourly-means-early",
       stations: [
