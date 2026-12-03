@@ -16,20 +16,23 @@ const IDS = [
   "rws-petten-meetraai6-low-water-floor",
   "rws-petten-meetraai67-low-water-floor",
   "rws-nieuwegein-doorslag-flow-meter",
+  "rws-2009-not-water-levels",
 ];
 
 const meetraai = ["3", "6", "16", "17", "18", "67"].map((n) => `petten.meetraai${n}`).join(",");
 const copies = ["03", "16", "17", "18"].map((n) => `petten_meetraai_${n}-pet-nld-rws`).join(",");
 
 export default {
-  description: "Flag more faulty water levels at the Petten and Nieuwegein gauges",
+  description: "Flag more faulty water levels at Rijkswaterstaat gauges",
   steps: [
     { ingest: `requalify rws ${meetraai} 1994 2014` },
     { ingest: `requalify gesla ${copies} 1999 2014` },
     { ingest: "requalify rws nieuwegein.doorslag 2021 2025" },
+    { ingest: "requalify rws alblasserdam,delden.sluis.schuif1,haringvlietbrug.1 2009 2010" },
+    { ingest: "requalify gesla alblasserdam-alb-nld-rws,haringvlietbrug_1-har-nld-rws 2009 2010" },
     { ingest: "publish" },
     {
-      check: "the new Petten and Nieuwegein errata read back",
+      check: "the new errata read back",
       async verify(store) {
         const reader = errataReader(() => store, store);
         for (const id of IDS) {

@@ -1153,6 +1153,33 @@ export default {
       },
     },
     {
+      id: "rws-2009-not-water-levels",
+      stations: [
+        "rws/alblasserdam",
+        "rws/delden.sluis.schuif1",
+        "rws/haringvlietbrug.1",
+        "gesla/alblasserdam-alb-nld-rws",
+        "gesla/haringvlietbrug_1-har-nld-rws",
+      ],
+      since: "2009-06-21",
+      until: "2009-07-08",
+      handling: "flagged",
+      error:
+        "From 21 June to 7 July 2009, the only series RWS serves as water level at Alblasserdam, Delden sluis schuif 1 and Haringvlietbrug 1 are a flow meter's (`MeetApparaat` 10086), a status contact's (10246) and a turbidity meter's (10068). Alblasserdam's swing between −12.1 and 12.7 m NAP, Delden's hold 1.00 m and Haringvlietbrug's run from 0.41 to 4.36 m. These are each record's only values.",
+      response:
+        "21 June to 7 July 2009 is flagged `suspect`, keeping RWS's own flag as `source_flag`.",
+      evidence:
+        "RWS names each series' instrument in its metadata: `Debietmeter - type FLOW2000`, `statuscontact` and `Troebelheidsmeter - Endress & Hauser type CUM151-R01`. All 2,200, 2,190 and 2,103 values the store holds equal them; 2,198 of Alblasserdam's and 2,090 of Haringvlietbrug's were `good`, and 1,834 of Alblasserdam's are beyond 4 m. GESLA's `alblasserdam` and `haringvlietbrug_1` hold the same values at all 2,200 and 2,103 times.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        for (const station of e.stations!) await allFlagged(store, e, station);
+        const rows = await store.levels("rws/alblasserdam", e.since!, e.until!);
+        if (!rows.some((o) => o.level > 10))
+          throw new Error("Alblasserdam no longer holds a level above 10 m");
+      },
+    },
+    {
       id: "rws-petten-transects-small-lags",
       stations: [
         "rws/petten.meetraai3",
