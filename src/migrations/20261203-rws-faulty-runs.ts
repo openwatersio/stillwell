@@ -17,9 +17,17 @@ const IDS = [
   "rws-petten-meetraai67-low-water-floor",
   "rws-nieuwegein-doorslag-flow-meter",
   "rws-2009-not-water-levels",
+  "rws-zuidwillemsvaart-sluis11-three-waters",
+  "rws-sluis15-zuidwillemsvaart-two-waters",
+  "rws-wilhelminakanaal-two-waters",
+  "rws-wilhelminakanaal-sluisi-other-water",
+  "rws-westervoort-geul-2013-ijssel",
+  "rws-eisdenmazenhove-2026-swap",
+  "rws-eemdijk-flow-meter",
 ];
 
 const meetraai = ["3", "6", "16", "17", "18", "67"].map((n) => `petten.meetraai${n}`).join(",");
+const eisden = ["maas", "maesbempdergreend"].map((n) => `eisdenmazenhove.${n}`).join(",");
 const copies = ["03", "16", "17", "18"].map((n) => `petten_meetraai_${n}-pet-nld-rws`).join(",");
 
 export default {
@@ -30,6 +38,15 @@ export default {
     { ingest: "requalify rws nieuwegein.doorslag 2021 2025" },
     { ingest: "requalify rws alblasserdam,delden.sluis.schuif1,haringvlietbrug.1 2009 2010" },
     { ingest: "requalify gesla alblasserdam-alb-nld-rws,haringvlietbrug_1-har-nld-rws 2009 2010" },
+    { ingest: "requalify rws zuidwillemsvaart.sluis11,sluis15.zuidwillemsvaart 1987 2015" },
+    {
+      ingest:
+        "requalify rws wilhelminakanaal.sluisi,wilhelminakanaal.sluisiii,wilhelminakanaal.sluisiv 2003 2015",
+    },
+    { ingest: "requalify rws westervoort.hondsbroekschepleij.geul 2013 2014" },
+    { ingest: `requalify rws ${eisden} 2026 2027` },
+    // Reads the float gauge in place of the flow meter, whose values the stored years hold.
+    { ingest: "backfill rws eemdijk 2021 2025 --refetch", timeout: 120 },
     { ingest: "publish" },
     {
       check: "the new errata read back",

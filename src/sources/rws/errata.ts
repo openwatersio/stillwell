@@ -79,6 +79,35 @@ async function strayDays(store: StoreReader, e: Erratum): Promise<void> {
   }
 }
 
+/** The median of `station`'s levels from `since` to before `until`. */
+async function medianOf(store: StoreReader, station: string, since: string, until: string) {
+  const rows = await store.levels(station, since, until);
+  if (!rows.length) throw new Error(`the store holds no ${station} levels from ${since}`);
+  return median(rows.map((o) => o.level));
+}
+
+/**
+ * A record that switches between waters under one code: flagged throughout, with the medians of
+ * two of each station's years still at least `meters` m apart.
+ */
+const twoWaters =
+  (years: Record<string, [number, number]>, meters: number) =>
+  async (store: StoreReader, e: Erratum): Promise<void> => {
+    for (const station of e.stations!) {
+      await allFlagged(store, e, station);
+      const [a, b] = await Promise.all(
+        years[station]!.map((y) => medianOf(store, station, `${y}-01-01`, `${y + 1}-01-01`)),
+      );
+      if (!(Math.abs(a! - b!) > meters))
+        throw new Error(
+          `${station}'s medians in ${years[station]!.join(" and ")} are ${a} and ${b} m, not ${meters} m apart`,
+        );
+    }
+  };
+
+const TWO_WATERS_RESPONSE =
+  "The record is flagged `suspect` over the span, keeping RWS's own flag as `source_flag`: the series carry the same metadata, so nothing says which water is the location's.";
+
 /** `reference`'s level at `time`, along a line between its values at most 20 minutes apart. */
 function levelAt(reference: { time: number; level: number }[], time: number): number | null {
   let [lo, hi] = [0, reference.length];
@@ -759,6 +788,158 @@ export default {
       },
     },
     {
+      id: "rws-zuidwillemsvaart-sluis11-three-waters",
+      stations: ["rws/zuidwillemsvaart.sluis11"],
+      since: "1987-12-31",
+      until: "2014-05-02",
+      handling: "flagged",
+      error:
+        "RWS serves up to three water levels at once under the code `zuidwillemsvaart.sluis11`, about 28.6, 25.1 and 22.6 m NAP, and the record switches between them, mostly by the year.",
+      response: TWO_WATERS_RESPONSE,
+      evidence:
+        "RWS's answer for 1 to 8 March 1999 holds three series with the same metadata (`MeetApparaat` 10042), with medians of 28.64, 25.10 and 22.58 m. The 28.6 m series runs to 2002 and the others to 2014. The store's record mostly follows 28.6 m in 1991, 1993 to 1995 and 2002, 22.6 m in 1996, 1997, 2003, 2007, 2009 and 2010, and 25.1 m in the other years.",
+      reported: null,
+      report: null,
+      check: twoWaters({ "rws/zuidwillemsvaart.sluis11": [2005, 2007] }, 2),
+    },
+    {
+      id: "rws-sluis15-zuidwillemsvaart-two-waters",
+      stations: ["rws/sluis15.zuidwillemsvaart"],
+      since: "1998-05-28",
+      until: "2014-11-20",
+      handling: "flagged",
+      error:
+        "RWS serves two water levels at once under the code `sluis15.zuidwillemsvaart`, about 33.6 and 31.8 m NAP, and the record switches between them by the year.",
+      response: TWO_WATERS_RESPONSE,
+      evidence:
+        "RWS's answer for 1 to 8 March 2006 holds two series with the same metadata, with medians of 33.65 and 31.71 m, and the two share 137,550 times. The store's record follows 31.8 m in 2002, 2006 and 2012 and 33.6 m in the other years.",
+      reported: null,
+      report: null,
+      check: twoWaters({ "rws/sluis15.zuidwillemsvaart": [2005, 2006] }, 1),
+    },
+    {
+      id: "rws-wilhelminakanaal-two-waters",
+      stations: ["rws/wilhelminakanaal.sluisiii", "rws/wilhelminakanaal.sluisiv"],
+      since: "2003-06-30",
+      until: "2014-05-02",
+      handling: "flagged",
+      error:
+        "From 2003 to 2014, RWS serves two water levels at once under each of the codes `wilhelminakanaal.sluisiii`, about 7.7 and 12.6 m NAP, and `wilhelminakanaal.sluisiv`, about 15.0 and 12.6 m, and each record switches between them by the year.",
+      response: TWO_WATERS_RESPONSE,
+      evidence:
+        "RWS's answers for 1 to 8 March 2008 hold two series with the same metadata at each, with medians of 7.75 and 12.61 m at sluis III and 14.99 and 12.60 m at sluis IV; each pair shares over 94,000 times. The 12.6 m water is the one between the two locks. The store's record follows 12.6 m at sluis III in 2005, 2006, 2012 and 2013, and at sluis IV in 2006, 2010, 2011, 2013 and 2014.",
+      reported: null,
+      report: null,
+      check: twoWaters(
+        {
+          "rws/wilhelminakanaal.sluisiii": [2004, 2005],
+          "rws/wilhelminakanaal.sluisiv": [2005, 2006],
+        },
+        2,
+      ),
+    },
+    {
+      id: "rws-wilhelminakanaal-sluisi-other-water",
+      stations: ["rws/wilhelminakanaal.sluisi"],
+      since: null,
+      until: null,
+      days: [
+        ["2003-08-06", "2003-08-08"],
+        ["2003-08-10", "2003-08-12"],
+        ["2005-12-13", "2005-12-14"],
+        ["2006-05-11", "2006-05-12"],
+        ["2006-12-03", "2006-12-05"],
+        ["2007-04-09", "2007-04-11"],
+        ["2009-11-02", "2009-11-04"],
+        ["2009-11-09", "2009-11-17"],
+      ],
+      handling: "flagged",
+      error:
+        "Where `wilhelminakanaal.sluisi`'s level of about 5.2 m NAP has gaps from 2003 to 2009, its record takes values of about 0.5 m from a second series under the same code.",
+      response: "The days are flagged `suspect`, keeping RWS's own flag as `source_flag`.",
+      evidence:
+        "RWS serves a pressure sensor's series (`MeetApparaat` 155) beside the 10042 gauge's from 2003 to 2010, with medians of 0.53 and 5.18 m over 54,745 shared times. The 10042 gauge's level is the one the record holds before 2003 and after 2010. On these days the store holds 228 values below 3 m.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const rows = await store.levels(e.stations![0]!, e.since!, e.until!);
+        const low = rows.filter((o) => o.level < 3);
+        if (low.length < 200 || low.some((o) => o.flag < Flag.suspect))
+          throw new Error(
+            `sluis I holds ${low.length} values below 3 m, not 200 or more, all flagged`,
+          );
+      },
+    },
+    {
+      id: "rws-westervoort-geul-2013-ijssel",
+      stations: ["rws/westervoort.hondsbroekschepleij.geul"],
+      since: "2013-06-12",
+      until: "2014-01-01",
+      handling: "flagged",
+      error:
+        "From June to December 2013, the record of `westervoort.hondsbroekschepleij.geul` follows the IJssel's level, as served under the same code, in place of the side channel's.",
+      response: "The span is flagged `suspect`, keeping RWS's own flag as `source_flag`.",
+      evidence:
+        "RWS serves two series with the same metadata under the code from June to December 2013: one holds about 10.42 m NAP, as the record does from January 2014, and one follows the river, from 7.02 to 10.66 m with a median of 8.2 m, as `westervoort.hondsbroekschepleij.ijssel` does. The two part on 12 June as the river falls. The store's record follows the river.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        const id = e.stations![0]!;
+        await allFlagged(store, e, id);
+        const during = await medianOf(store, id, e.since!, e.until!);
+        const after = await medianOf(store, id, "2014-01-01", "2014-02-01");
+        if (!(after - during > 1.5))
+          throw new Error(
+            `the geul's median is ${during} m in 2013 and ${after} m in January 2014`,
+          );
+      },
+    },
+    {
+      id: "rws-eisdenmazenhove-2026-swap",
+      stations: ["rws/eisdenmazenhove.maas", "rws/eisdenmazenhove.maesbempdergreend"],
+      since: "2026-07-25",
+      until: "2026-09-12",
+      handling: "flagged",
+      error:
+        "From 25 July to 11 September 2026, RWS serves `eisdenmazenhove.maas` and `eisdenmazenhove.maesbempdergreend` each with the other's levels.",
+      response:
+        "Both records are flagged `suspect` over the span, whose first and last days also hold some levels from before and after the swap, keeping RWS's own flag as `source_flag`.",
+      evidence:
+        "Before and after, `eisdenmazenhove.maas` follows the Meuse, about 27 m NAP and restless, and `maesbempdergreend` holds a still water at about 29.0 to 29.1 m. Between, RWS's answers give `maas` two identical series of 6,861 values with a median of 28.98 m, on the line `maesbempdergreend` was on, and give `maesbempdergreend` the river, with a median of 27.06 m.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        for (const station of e.stations!) await allFlagged(store, e, station);
+        const [maas, greend] = await Promise.all(
+          e.stations!.map((id) => medianOf(store, id, "2026-07-26", "2026-09-11")),
+        );
+        if (!(maas! > 28.8 && greend! < 27.5))
+          throw new Error(`the Meuse reads ${maas} m and the Greend ${greend} m, not swapped`);
+      },
+    },
+    {
+      id: "rws-eemdijk-flow-meter",
+      stations: ["rws/eemdijk"],
+      since: "2021-01-17",
+      until: "2024-09-30",
+      handling: "avoided",
+      error:
+        "From January 2021 to September 2024, RWS serves a flow meter's values as water levels under `eemdijk`, beside the float gauge's.",
+      response:
+        "A flow meter's series ranks after every water level gauge's, and its values are flagged `suspect`, so the record reads the float gauge wherever it has a value.",
+      evidence:
+        "The flow meter's series (`MeetApparaat` 10086) holds 0.09 m throughout 2021 and then swings by meters, with a 5th to 95th percentile of 0.34 to 5.13 m in January 2023, while the float gauge's (10042) stays within −0.57 to 0.21 m in the same months sampled, as a lake held near −0.3 m does. The two share 176,182 times, and 662 have the flow meter's value alone.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        const rows = await store.levels(e.stations![0]!, e.since!, e.until!);
+        const out = rows.filter((o) => o.flag < Flag.suspect && Math.abs(o.level) > 1.5).length;
+        if (rows.length < 150_000 || out > 20)
+          throw new Error(`${out} of Eemdijk's ${rows.length} levels are unflagged beyond 1.5 m`);
+      },
+    },
+    {
       id: "rws-borndiep-three-series",
       stations: ["rws/borndiep", "gesla/borndiep-bor-nld-rws"],
       since: "2007-11-28",
@@ -1329,6 +1510,36 @@ export default {
     },
   ],
   questions: [
+    {
+      id: "rws-several-waters-one-code",
+      stations: [
+        "rws/zuidwillemsvaart.sluis11",
+        "rws/sluis15.zuidwillemsvaart",
+        "rws/wilhelminakanaal.sluisi",
+        "rws/wilhelminakanaal.sluisiii",
+        "rws/wilhelminakanaal.sluisiv",
+        "rws/westervoort.hondsbroekschepleij.geul",
+        "rws/eisdenmazenhove.maas",
+        "rws/eisdenmazenhove.maesbempdergreend",
+      ],
+      question:
+        "Where a location code holds two or three series with the same metadata that stand meters apart, as at the locks of the Zuid-Willemsvaart and Wilhelminakanaal, which series is the location's, and what are the others? Are the levels of the two Eisden-Mazenhove locations from 25 July to 11 September 2026 swapped?",
+      why: "Knowing each series' water would let the store read one throughout and clear the flags.",
+      meanwhile: "The affected spans are flagged `suspect`.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "rws-instrument-offsets",
+      stations: ["rws/maastricht.sintpieter", "rws/tennesseehaven"],
+      question:
+        "At Maastricht Sint Pieter a radar gauge (`MeetApparaat` 10244) stands about 10 cm off the float gauge (10042) from 2016 to 2020 and agrees with it from 2021, and at Tennesseehaven two series (10244 and 10297) stand about 25 cm apart from 2010 to 2013. Which of each pair gives the water level?",
+      why: "The store reads one of each pair, and would read the other if it is the better one.",
+      meanwhile:
+        "The store reads the float gauge at Maastricht Sint Pieter and the 10297 series at Tennesseehaven.",
+      asked: null,
+      answer: null,
+    },
     {
       id: "rws-local-reference-plane",
       stations: [

@@ -476,6 +476,35 @@ describe("rws", () => {
     assert.equal(levels.length, 30 - 2 + 24 + 1);
   });
 
+  it("ranks a series that doesn't measure a level last, and flags its values", async () => {
+    const at = (m: number) => `2023-03-01T01:${String(m).padStart(2, "0")}:00.000+01:00`;
+    serve([
+      [
+        /OphalenWaarnemingen/,
+        answer(
+          // A flow meter with more values, a minute apart, as at Eemdijk.
+          [{ ...nap, MeetApparaat: { Code: "10086" } }, [0, 1, 2, 3, 10].map((m) => [at(m), 90])],
+          [{ ...nap, MeetApparaat: { Code: "10042" } }, [0, 10].map((m) => [at(m), -30])],
+        ),
+      ],
+    ]);
+    const levels = await rws.levels(
+      "x",
+      new Date("2023-03-01T00:00:00Z"),
+      new Date("2023-03-02T00:00:00Z"),
+    );
+    assert.deepEqual(
+      levels.map((l) => [new Date(l.time).getUTCMinutes(), l.level, l.flag]),
+      [
+        [0, -0.3, Flag.good],
+        [1, 0.9, Flag.suspect],
+        [2, 0.9, Flag.suspect],
+        [3, 0.9, Flag.suspect],
+        [10, -0.3, Flag.good],
+      ],
+    );
+  });
+
   it("ranks extremes selections by real values, not by entries", async () => {
     const t = (h: number) => `2024-01-01T${String(h).padStart(2, "0")}:00:00.000+01:00`;
     serve([
