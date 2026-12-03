@@ -1,0 +1,46 @@
+import { errata } from "../sources/index.ts";
+import { errataReader } from "../store/errata-reader.ts";
+import { Flag } from "../schema.ts";
+import type { Migration } from "../jobs/migrations.ts";
+
+const IDS = [
+  "refmar-socoa-1998-2001-raw-zero",
+  "refmar-port-2000-2023-2025-dropouts",
+  "refmar-vigie-le-havre-2024-12-readings",
+  "refmar-hiva-oa-2024-10-low",
+];
+
+export default {
+  description: "Flag faulty levels at Saint-Jean-de-Luz Socoa, two Le Havre gauges and Hiva Oa",
+  steps: [
+    { ingest: "requalify refmar 95 1998 2002" },
+    { ingest: "requalify refmar 6367 2023 2026" },
+    { ingest: "requalify refmar 6366 2024 2025" },
+    { ingest: "requalify refmar 495 2024 2025" },
+    { ingest: "publish" },
+    {
+      check:
+        "each entry is listed at its station, its check passes and every value in it is flagged",
+      async verify(store) {
+        const reader = errataReader(() => store, store);
+        const stations = await reader.rows("stations.parquet");
+        for (const id of IDS) {
+          const e = errata.find((x) => x.id === id);
+          if (!e?.check) throw new Error(`no erratum ${id} with a check`);
+          const station = e.stations![0]!;
+          const listed = JSON.stringify(stations.find((r) => r.id === station)?.errata ?? null);
+          if (!listed.includes(id)) throw new Error(`stations.parquet lists no ${id}`);
+          await e.check(reader, e);
+          // The entry's check can sample its span; this reads that no run of it is empty.
+          for (const [since, until] of e.days ?? [[e.since!, e.until!] as const]) {
+            const rows = await reader.levels(station, since, until);
+            if (!rows.length || rows.some((o) => o.flag < Flag.suspect))
+              throw new Error(
+                `${station} from ${since} holds ${rows.length} values, not all flagged`,
+              );
+          }
+        }
+      },
+    },
+  ],
+} satisfies Migration;
