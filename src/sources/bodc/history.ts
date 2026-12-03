@@ -60,8 +60,8 @@ async function historyOf(dataset: string): Promise<string> {
 }
 
 /**
- * The gauges whose site histories were read. Throws where a gauge's has no
- * table of channels, or names other channels for its latest year than the
+ * The gauges whose site histories were read. Throws where a gauge's history
+ * has no table of channels, or names other channels for its latest year than the
  * adapter reads in it.
  */
 export async function checkChannels(): Promise<string[]> {
