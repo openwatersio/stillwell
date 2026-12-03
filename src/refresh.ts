@@ -435,7 +435,7 @@ const INGEST_ONLY = new Set([
 ]);
 
 /** What `sources.json` takes from a source's `backfillStatus`. */
-type History = { since: number | null; unasked: Set<string> };
+type History = { since: number | null; unasked: Set<string> | null };
 
 /**
  * A source's entry in `sources.json`: its metadata less what only ingest uses,
@@ -465,7 +465,7 @@ export function sourceEntry(
           since: history.since,
           complete,
           incomplete: judged.length - complete,
-          unasked: judged.filter((st) => history.unasked.has(st.id)).length,
+          unasked: history.unasked && stations.filter((st) => history.unasked!.has(st.id)).length,
         }
       : null,
   };

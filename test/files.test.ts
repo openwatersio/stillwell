@@ -395,6 +395,10 @@ describe("published file definitions", () => {
     );
     const published = JSON.parse(await readFile(path, "utf8"));
     assert.deepEqual(jsonProblems(SOURCES_SCHEMA, published), []);
+    assert.equal(published[1].backfill.unasked, 1);
+    // A file published before the field still fits the schema.
+    const { unasked: _, ...before } = published[1].backfill;
+    assert.deepEqual(jsonProblems(SOURCES_SCHEMA, [{ ...published[1], backfill: before }]), []);
     // What a window rests on is published beside it, and null where there is none.
     const entry = (id: string) => published.find((s: { id: string }) => s.id === id);
     assert.deepEqual(

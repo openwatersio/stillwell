@@ -202,10 +202,12 @@ export function missingYears(
  * its last. One with nothing stored whose stated record ends before `since`
  * has no year to judge, so it gets none. A station a run marked in the years file may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
- * has any. `unasked` holds the stations with a missing year some epoch it falls
- * in has no range for: no run has recorded asking for it, where the others were
- * asked and are missing for want of a sure answer or a file. Null where the
- * source has no years file, so which years it holds isn't known.
+ * has any. `unasked` holds the stations with a year, of those judged, that
+ * some epoch reaching into it has neither a range for nor a file only backfill
+ * can have written: nothing records that its values were asked for. It's null
+ * where that can't be told of the whole source, which holds nothing yet or has
+ * a station that couldn't be judged for a mark or its epochs. The status is
+ * null where the source has no years file, so which years it holds isn't known.
  */
 export async function backfillStatus(
   store: string,
@@ -215,7 +217,7 @@ export async function backfillStatus(
 ): Promise<{
   since: number | null;
   missing: Map<string, number[]>;
-  unasked: Set<string>;
+  unasked: Set<string> | null;
 } | null> {
   const id = source.metadata.id;
   const rows = await readYears(store, id);
@@ -238,11 +240,16 @@ export async function backfillStatus(
   }
   const since = Number.isFinite(first) ? first : null;
   const missing = new Map<string, number[]>();
+  if (since === null) return { since, missing, unasked: null };
   const unasked = new Set<string>();
-  if (since === null) return { since, missing, unasked };
+  let told = true;
   const current = new Date(now).getUTCFullYear();
   for (const s of stations) {
-    if (!s.products.includes("levels") || marked.has(s.id)) continue;
+    if (!s.products.includes("levels")) continue;
+    if (marked.has(s.id)) {
+      told = false;
+      continue;
+    }
     // What a backfill from `since` to now would walk; a station with no open epoch has none.
     let spans: { epoch: number; from: number; to: number }[];
     try {
@@ -254,6 +261,7 @@ export async function backfillStatus(
         splitStarts(source.overrides?.splits?.[s.id], source.metadata.utc_offsets ?? [0, 0]),
       ).map(({ epoch, from, to }) => ({ epoch: epoch.id, from: from.getTime(), to: to.getTime() }));
     } catch {
+      told = false;
       continue;
     }
     // The whole years of the station's stated record, outside which its source has nothing.
@@ -272,11 +280,15 @@ export async function backfillStatus(
     const ranges = record.get(s.id) ?? new Map<number, Ranges>();
     const files = new Set<number>();
     const stored = new Set<number>();
+    /** `<epoch> <year>` for each file in its epoch's span. */
+    const written = new Set<string>();
     for (const { epoch, year } of byFile.get(s.id) ?? []) {
       stored.add(year);
       // A file outside the span a walk of its epoch reaches, as after a split, isn't in the station's series.
-      if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year)))
+      if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year))) {
         files.add(year);
+        written.add(`${epoch} ${year}`);
+      }
     }
     const covered = (epoch: number, y: number) =>
       (ranges.get(epoch) ?? []).some(([a, b]) => y >= a && y < b);
@@ -307,10 +319,13 @@ export async function backfillStatus(
       through,
     );
     missing.set(s.id, years);
-    // A year two epochs share was asked for only where both were.
-    const walked = (y: number) =>
-      spans.every((span) => !into(span.from, span.to, y) || covered(span.epoch, y));
-    if (!years.every(walked)) unasked.add(s.id);
+    // Epoch by epoch, since a year two share can hold a file or a range for one alone.
+    const recorded = (epoch: number, y: number) =>
+      covered(epoch, y) ||
+      (written.has(`${epoch} ${y}`) && (y < COMPACTED_SINCE || !source.metadata.hourly));
+    for (let y = since; y <= through; y++)
+      if (spans.some((span) => into(span.from, span.to, y) && !recorded(span.epoch, y)))
+        unasked.add(s.id);
   }
-  return { since, missing, unasked };
+  return { since, missing, unasked: told ? unasked : null };
 }

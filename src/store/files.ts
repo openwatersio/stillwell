@@ -1567,7 +1567,7 @@ export const SOURCES_SCHEMA: JsonSchema = {
         description:
           "How much of the source's history the store has, from `stations.parquet`'s `missing_years`; null where that isn't known.",
         additionalProperties: false,
-        required: ["since", "complete", "incomplete", "unasked"],
+        required: ["since", "complete", "incomplete"],
         properties: {
           since: {
             type: nullable("integer"),
@@ -1585,9 +1585,9 @@ export const SOURCES_SCHEMA: JsonSchema = {
               "How many stations with levels have a year in `missing_years`. A station a run is writing, whose `missing_years` is null, is in neither count.",
           },
           unasked: {
-            type: "integer",
+            type: nullable("integer"),
             description:
-              "How many of the `incomplete` stations have a missing year that no backfill or compaction has recorded asking the source for. 0 means every missing year has been asked for, so the source's history run is finished; stations can still be `incomplete` where an empty answer isn't sure. A source whose backfills ran before its record was kept counts those years as not asked until a run records them.",
+              "How many stations with levels have a year, of those judged for `missing_years`, that nothing records as asked of the source: no backfill or compaction recorded it, for some datum epoch the year falls in, and it has no file only backfill can have written. 0 means the source's history run is finished over those years, though stations can still be `incomplete` where an empty answer isn't sure. Null where that can't be told: the source holds nothing yet, or a station couldn't be judged, such as while a run is writing it. Missing from files published before the field.",
           },
         },
       },

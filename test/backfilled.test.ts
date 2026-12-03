@@ -395,7 +395,13 @@ describe("backfillStatus's unasked stations", () => {
       live: false,
       status: "inactive" as const,
       epochs: epochs.map(
-        (e) => ({ datum: "A", state: e.until ? "closed" : "open", ...e }) as Epoch,
+        (e) =>
+          ({
+            datum: "A",
+            reference_since: null,
+            state: e.until ? "closed" : "open",
+            ...e,
+          }) as Epoch,
       ),
       products: ["levels" as const],
     }) as Parameters<typeof backfillStatus>[2][number];
@@ -456,6 +462,39 @@ describe("backfillStatus's unasked stations", () => {
       Date.UTC(2003, 5, 1),
     );
     assert.deepEqual(status?.missing.get("test/asked"), [2001]);
-    assert.deepEqual([...status!.unasked].sort(), ["test/half", "test/none", "test/not"]);
+    assert.deepEqual([...status!.unasked!].sort(), ["test/half", "test/none", "test/not"]);
+  });
+
+  it("counts a split year with a file on one side only, which no year is missing for", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    await writeYears(store, "test", [row("test/s", 2000), row("test/s", 2001, 2)]);
+    const split = [
+      { id: 1, since: null, until: "2001-07-01T00:00:00Z" },
+      { id: 2, since: "2001-07-01T00:00:00Z", until: null },
+    ];
+    // A source that serves past values in their own reference, so the closed epoch is walked.
+    const archive = { metadata: { ...source.metadata, archive: "previous" as const } };
+    const status = await backfillStatus(
+      store,
+      archive,
+      [station("test/s", split)],
+      Date.UTC(2002, 5, 1),
+    );
+    assert.deepEqual(status?.missing.get("test/s"), []);
+    assert.deepEqual([...status!.unasked!], ["test/s"]);
+  });
+
+  it("can't tell for a source with a station a run has marked, or with nothing stored", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    await writeYears(store, "test", []);
+    const now = Date.UTC(2003, 5, 1);
+    assert.equal((await backfillStatus(store, source, [station("test/a")], now))?.unasked, null);
+    await writeYears(store, "test", [
+      row("test/a", 2000),
+      row("test/m", 2000),
+      { id: "test/m", epoch: null, year: null },
+    ]);
+    const stations = [station("test/a"), station("test/m")];
+    assert.equal((await backfillStatus(store, source, stations, now))?.unasked, null);
   });
 });
