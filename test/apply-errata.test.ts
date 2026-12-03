@@ -796,6 +796,10 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(missing.status, 1);
       assert.match(missing.stdout, /- sfwmd: not verified, its apply job left no outcome/);
       assert.equal(recordOf(root).held, null);
+      // A plan made before a refresh listed the station: apply works its stations out again.
+      const stale = JSON.parse(readFileSync(plan, "utf8"));
+      for (const s of stale.sources) if (s.source === "sfwmd") s.reach[0].id = "sfwmd/gone";
+      writeFileSync(plan, JSON.stringify(stale));
       const applied = run(
         root,
         "apply",

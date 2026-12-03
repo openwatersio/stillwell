@@ -232,7 +232,13 @@ async function apply(p: Planned): Promise<Outcome> {
   const unjudged = new Set<string>();
   let inside = 0;
   const errors: string[] = [];
-  const tasks = p.reach.flatMap((r) => r.ranges.map((range) => ({ r, range })));
+  // Worked out again under the source's lock, since a refresh may have changed the list since the plan.
+  const reach = reachOf(
+    p.work,
+    list.map((s) => s.id),
+    new Date().getUTCFullYear(),
+  ).stations;
+  const tasks = reach.flatMap((r) => r.ranges.map((range) => ({ r, range })));
   await pool(tasks, 4, async ({ r, range: [start, end] }) => {
     try {
       const result = await requalifyInWorker(
@@ -286,7 +292,7 @@ async function apply(p: Planned): Promise<Outcome> {
     };
   // Each run of years once, over every station it covers: `all` where that's the whole list.
   const groups = Map.groupBy(
-    p.reach.flatMap((r) => r.ranges.map(([start, end]) => ({ id: r.id, key: `${start} ${end}` }))),
+    reach.flatMap((r) => r.ranges.map(([start, end]) => ({ id: r.id, key: `${start} ${end}` }))),
     (g) => g.key,
   );
   for (const [key, group] of groups) {
@@ -344,7 +350,7 @@ async function verify(planned: Plan, outcomes: Map<string, Outcome>): Promise<nu
   >();
   const later = (source: string, why: string) => {
     failed++;
-    lines.push(`- ${source}: not verified, ${why}; the next run applies it again`);
+    lines.push(`- ${source}: not verified, ${clean(why)}; the next run applies it again`);
   };
   let published: { errata: object[]; stations: Record<string, unknown>[] } | Error;
   try {
@@ -377,7 +383,7 @@ async function verify(planned: Plan, outcomes: Map<string, Outcome>): Promise<nu
       continue;
     }
     if (outcome.status === "unread") {
-      later(p.source, clean(`${outcome.reason}: ${outcome.report[0] ?? "a read failed"}`));
+      later(p.source, `${outcome.reason}: ${outcome.report[0] ?? "a read failed"}`);
       continue;
     }
     if (outcome.status !== "applied") {
