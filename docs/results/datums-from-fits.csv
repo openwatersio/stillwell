@@ -3152,9 +3152,9 @@ gesla/le_marquis-669-fra-refmar,chart datum,,0.333,0,LAT,ZH
 gesla/le_pellerin-398-fra-refmar,chart datum,,-0.446,0,LAT,ZH
 gesla/le_robert-224-fra-refmar,lost,MSL,-0.551,,ZH,ZH
 gesla/le_robert-224-fra-refmar,lost,LAT,-0.061,,ZH,ZH
-gesla/le_robert-270a-fra-uhslc_rq,lost,MSL,-0.551,,LAT,ZH
-gesla/le_robert-270a-fra-uhslc_rq,lost,LAT,-0.061,,LAT,ZH
-gesla/le_robert-270a-fra-uhslc_rq,chart datum,,-0.061,0,LAT,ZH
+gesla/le_robert-270a-fra-uhslc_rq,lost,MSL,-0.551,,LAT,
+gesla/le_robert-270a-fra-uhslc_rq,lost,LAT,-0.061,,LAT,
+gesla/le_robert-270a-fra-uhslc_rq,chart datum,,-0.061,,LAT,
 gesla/leava-501-fra-refmar,chart datum,,-0.196,0,LAT,ZH
 gesla/leava_futuna_island-453-fra-uhslc_fd,chart datum,,-0.206,0,LAT,ZH
 gesla/leavatg_60minute-lea-fra-cmems,chart datum,,-0.196,0,LAT,ZH

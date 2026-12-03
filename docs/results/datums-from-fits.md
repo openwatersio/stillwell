@@ -2,7 +2,7 @@
 
 Each station's `datums`, `chart_datum` and `frame` as `stations.parquet` holds them, beside what a publish builds from the store's source lists, fit files and measured links ([`withDatums`](../../src/datums.ts)). [`scripts/datums-check.ts`](../../scripts/datums-check.ts) writes this page from the store, and [datums-from-fits.csv](datums-from-fits.csv) beside it: a row for each offset a station has in the published file and not in the build (`lost`), a row for each station whose chart datum has another name or none (`chart datum`), with its offset under each name, a row for each chart datum that keeps its name and moves by more than 50 cm (`moved`), and a row for each station whose fit gives no set because its mean level moved, its datums are out of order or they stand over half a meter from its source's own (`no set`).
 
-Of 29477 stations in both the published file and the build (29477 published, 29477 built; 0 only published, 0 only built), 7913 have a fit with constants that read their epochs as they are now, and 5167 take their set of tidal datums from it; 2465 have an offset carried from a linked series. 3432 offsets at 1631 stations are in the published file and not in the build, and the chart datum of 2869 stations has another name or none. 7103 stations keep their chart datum's name, and its offset moves by a median of 0.3 cm, a 90th percentile of 8.0 cm and at most 319.0 cm. In 4 built sets a datum is out of order (LAT above MLLW or MLW, or HAT below MHHW or MHW): coops/8571359, coops/8653244, coops/8655133, coops/9469146. 0 stations have a chart datum with no offset in `datums`. 4360 stations have a chart datum as their agency publishes it (`official_chart_datum_offset_m`).
+Of 29477 stations in both the published file and the build (29477 published, 29477 built; 0 only published, 0 only built), 7929 have a fit with constants that read their epochs as they are now, and 5167 take their set of tidal datums from it; 2464 have an offset carried from a linked series. 3432 offsets at 1631 stations are in the published file and not in the build, and the chart datum of 2869 stations has another name or none. 7103 stations keep their chart datum's name, and its offset moves by a median of 0.3 cm, a 90th percentile of 8.0 cm and at most 319.0 cm. In 4 built sets a datum is out of order (LAT above MLLW or MLW, or HAT below MHHW or MHW): coops/8571359, coops/8653244, coops/8655133, coops/9469146. 0 stations have a chart datum with no offset in `datums`. 4359 stations have a chart datum as their agency publishes it (`official_chart_datum_offset_m`).
 
 ## Fits that give no set
 
@@ -15,7 +15,7 @@ Stations whose fit has constants and gives them no set, by the reason.
 | its datums are out of order | 123 |
 | its datums stand over half a meter from its source's own | 4 |
 | its mean level moved between the years its fit read and its observed datums | 12 |
-| no datums reduced from its fit | 59 |
+| no datums reduced from its fit | 75 |
 | reduced from another fit than the station has now | 1 |
 
 ## Sets
@@ -193,7 +193,7 @@ For each name: stations with an offset before, stations with one after, and for 
 | `Shom53` | 1 | 1 | 0.0 | 0.0 | 0.0 |
 | `SKN` | 384 | 394 | 0.0 | 0.0 | 0.0 |
 | `TLT` | 30 | 6277 | 2.1 | 4.2 | 5.4 |
-| `ZH` | 287 | 394 | 0.0 | 0.0 | 0.1 |
+| `ZH` | 287 | 393 | 0.0 | 0.0 | 0.1 |
 
 ## Offsets lost
 
@@ -273,10 +273,10 @@ Stations whose chart datum has another name or none, by source.
 | Source | Before | After | Stations |
 | --- | --- | --- | --- |
 | gesla | MLLW | none | 367 |
-| gesla | LAT | none | 233 |
+| gesla | LAT | none | 234 |
 | gesla | MSL | none | 224 |
 | gesla | LAT | CD | 181 |
-| gesla | LAT | ZH | 175 |
+| gesla | LAT | ZH | 174 |
 | crms | none | MLLW | 111 |
 | gesla | LAT | SKN | 101 |
 | gesla | none | LAT | 100 |
@@ -362,7 +362,7 @@ Stations with a chart datum as their agency publishes it, by source: how many, a
 | Source | Stations | Own differs | Apart, median | 90th percentile | Most |
 | --- | --- | --- | --- | --- | --- |
 | coops | 2096 | 362 | 9.3 | 18.6 | 46.8 |
-| gesla | 1414 | 276 | 6.6 | 15.0 | 26.9 |
+| gesla | 1413 | 276 | 6.6 | 15.0 | 26.9 |
 | cmems | 195 | 15 | 3.6 | 18.0 | 20.2 |
 | bsh | 171 | 0 |  |  |  |
 | uhslc | 123 | 101 | 7.3 | 13.5 | 26.9 |
@@ -388,9 +388,9 @@ Stations with a chart datum as their agency publishes it, by source: how many, a
 | coops | gauge | source | 880 |
 | coops | source | source | 855 |
 | coops | unknown | unknown | 764 |
-| gesla | gauge | source | 587 |
 | rws | unknown | unknown | 587 |
-| gesla | gauge | unknown | 569 |
+| gesla | gauge | source | 586 |
+| gesla | gauge | unknown | 570 |
 | pegelonline | unknown | unknown | 532 |
 | uhslc | source | gauge | 510 |
 | gesla | source | unknown | 365 |

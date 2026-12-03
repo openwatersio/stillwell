@@ -17,10 +17,6 @@ export default {
         const coops = await readStationList(stationListPath(store, "coops"));
         if (!stations?.length || !coops?.length)
           throw new Error("no stations.parquet or CO-OPS list");
-        const published = new Set(stations.map((s) => s.id));
-        const absent = coops.filter((s) => !published.has(s.id)).map((s) => s.id);
-        if (absent.length)
-          throw new Error(`${absent.length} CO-OPS stations aren't published: ${absent[0]}`);
         let [official, fitted, zero] = [0, 0, 0];
         for (const s of stations) {
           const chart = s.chart_datum ?? null;

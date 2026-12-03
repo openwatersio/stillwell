@@ -124,7 +124,14 @@ describe("withDatums against operators' published levels", () => {
     assert.equal(s.frame, "gauge");
     assert.equal(s.tide_station, "noaa/9447130");
     assert.deepEqual(s.datums_attribution, []);
-    assert.deepEqual(report, { joined: 1, fromFit: 1, computed: 0, far: [], unused: {} });
+    assert.deepEqual(report, {
+      joined: 1,
+      fromFit: 1,
+      computed: 0,
+      far: [],
+      unused: {},
+      apart: [],
+    });
   });
 
   it("gives an unfitted CO-OPS gauge NOAA's set, whose MLLW is its chart datum and the official one", () => {
@@ -653,6 +660,46 @@ describe("withDatums with terms and epochs", () => {
     // The third is 1.6 km from the gauge the datums were reduced at, though 0.8 km from the second.
     assert.deepEqual(byId(out, "uhslc/1").datums, {});
     assert.equal(byId(out, "uhslc/1").official_chart_datum_offset_m, null);
+  });
+
+  it("carries an agency's chart datum that isn't fixed for a coast no further than 1 km from its station", () => {
+    const refmar = station("refmar/1", { datum: "ZI", datums: { ZH: 2 }, same_as: ["gesla/b"] });
+    const b = station("gesla/b", { lon: 0.007, same_as: ["refmar/1", "uhslc/1"] });
+    const c = station("uhslc/1", { lon: 0.014, same_as: ["gesla/b"] });
+    const shifts = new Map([
+      ["gesla/b refmar/1", 0],
+      ["uhslc/1 gesla/b", 0],
+    ]);
+    const out = withDatums([refmar, b, c], [], shifts).stations;
+    assert.equal(byId(out, "gesla/b").chart_datum, "ZH");
+    assert.equal(byId(out, "gesla/b").official_chart_datum_offset_m, 2);
+    assert.equal(byId(out, "uhslc/1").chart_datum, null);
+    assert.deepEqual(byId(out, "uhslc/1").datums, {});
+  });
+
+  it("gives no set that stands over half a meter from the agency's chart datum carried to the station", () => {
+    const coops = station("coops/1", {
+      datum: "STND",
+      datums: { MSL: -2, MLLW: -1 },
+      same_as: ["gesla/h-1-usa-noaa", "uhslc/9"],
+    });
+    const gesla = station("gesla/h-1-usa-noaa", { same_as: ["coops/1", "uhslc/9"] });
+    const third = station("uhslc/9", { same_as: ["coops/1", "gesla/h-1-usa-noaa"] });
+    // The copy's fit puts MLLW 0.7 m from NOAA's on the same zero.
+    const row = fitted("gesla/h-1-usa-noaa", { MSL: 2.7, MLLW: 1.7 });
+    const shifts = new Map([
+      ["gesla/h-1-usa-noaa coops/1", 0],
+      ["uhslc/9 coops/1", 0],
+      ["uhslc/9 gesla/h-1-usa-noaa", 0],
+    ]);
+    const { stations, report } = withDatums([coops, gesla, third], [], shifts, fits(row));
+    // It takes NOAA's set in place of its fit's, and so does the series that would have taken the fit's.
+    assert.deepEqual(byId(stations, "gesla/h-1-usa-noaa").datums, { MSL: -2, MLLW: -1 });
+    assert.equal(byId(stations, "gesla/h-1-usa-noaa").datums_source!.MLLW, "computed");
+    assert.deepEqual(byId(stations, "uhslc/9").datums, { MSL: -2, MLLW: -1 });
+    // The third series took the copy's set in the first pass, so it is named too.
+    assert.deepEqual(report.apart, ["gesla/h-1-usa-noaa", "uhslc/9"]);
+    assert.equal(report.fromFit, 0);
   });
 
   it("carries a fit's set to a linked series its agency's chart datum can't reach", () => {

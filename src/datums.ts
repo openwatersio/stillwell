@@ -1,5 +1,5 @@
 import { chartDatum } from "./chart-datum/index.ts";
-import type { StationFit } from "./fit/datums.ts";
+import { APART, MOVED_M, type StationFit } from "./fit/datums.ts";
 import { urlSafe } from "./store/paths.ts";
 import { ID_KM } from "./same-as.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
@@ -182,6 +182,8 @@ export interface DatumReport {
   far: string[];
   /** Stations whose fit has constants and gives them no set, by the reason (`stationFit`). */
   unused: Record<string, number>;
+  /** Stations given no set, their fit's or a linked series', since it stands apart from their agency's chart datum. */
+  apart: string[];
 }
 
 /**
@@ -197,7 +199,41 @@ export function withDatums(
   shifts: Map<string, number> = new Map(),
   fits: ReadonlyMap<string, StationFit> = new Map(),
 ): { stations: StoredStation[]; report: DatumReport } {
-  const report: DatumReport = { joined: 0, fromFit: 0, computed: 0, far: [], unused: {} };
+  // A set can't be judged against an agency's chart datum until that has been carried to the
+  // station, so the stations are built again without each set found to stand apart from one,
+  // until none does. A station without its set gives none to another, so each pass can find more.
+  const barred = new Set<string>();
+  for (;;) {
+    const built = build(stations, tide, shifts, fits, barred);
+    if (!built.apart.length) return { stations: built.stations, report: built.report };
+    for (const id of built.apart) barred.add(id);
+  }
+}
+
+/**
+ * `withDatums` without the sets in `barred`, a station's ID for its own fit's
+ * and its ID with another's for the set reduced at that one, and the sets, as
+ * `barred` names them, that stand apart from their station's agency's chart
+ * datum: a set whose datum of the chart datum's name is further than `MOVED_M`
+ * from the offset the agency publishes, as a copy of a gauge's levels can have
+ * where the gauge's own fit was refused for it (`stationFit`).
+ */
+function build(
+  stations: StoredStation[],
+  tide: TideStation[],
+  shifts: Map<string, number>,
+  fits: ReadonlyMap<string, StationFit>,
+  barred: ReadonlySet<string>,
+): { stations: StoredStation[]; report: DatumReport; apart: string[] } {
+  const refused = [...new Set([...barred].map((key) => key.split(" ")[0]!))].sort();
+  const report: DatumReport = {
+    joined: 0,
+    fromFit: 0,
+    computed: 0,
+    far: [],
+    unused: refused.length ? { [APART]: refused.length } : {},
+    apart: refused,
+  };
   const byId = new Map(stations.map((s) => [s.id, s]));
   const records = new Map<string, TideStation>();
   for (const t of tide) {
@@ -256,13 +292,14 @@ export function withDatums(
       if (!isTidal(key)) put(key, offset, "source");
     const fit = fits.get(s.id);
     if (fit?.unused) report.unused[fit.unused] = (report.unused[fit.unused] ?? 0) + 1;
+    const mine = barred.has(s.id) ? null : fit?.set;
     const declared = sources[s.source]?.metadata.chart_datum;
     const own = Object.entries(s.datums).filter(([key]) => isTidal(key));
-    if (fit?.set) {
+    if (mine) {
       // Heights above the station's zero. The source says its zero is the datum of its own name,
       // so the set gives no other offset under that name.
-      for (const [key, height] of Object.entries(fit.set.heights))
-        if (key !== s.datum) put(key, round(-height), "fit", fit.set.periods[key]);
+      for (const [key, height] of Object.entries(mine.heights))
+        if (key !== s.datum) put(key, round(-height), "fit", mine.periods[key]);
       sets.set(s.id, "fit");
       origins.set(s.id, station);
       report.fromFit++;
@@ -346,8 +383,10 @@ export function withDatums(
           carry(key);
         }
         /** The station's offset to a fixed surface of the linked series, carried where it has none and the surface reaches it. */
-        const fixedSurface = (key: string) => {
-          const reaches = FIXED_CHARTS.includes(key) || near;
+        const fixedSurface = (key: string, from: StoredStation) => {
+          // A surface fixed for a stretch of coast reaches any series of the gauge, and another
+          // only within `TIDAL_KM` of the station its agency gives it for.
+          const reaches = FIXED_CHARTS.includes(key) || km(s, from) <= TIDAL_KM;
           if (reaches && !(key in offsetsOf(s)) && usableFrom(key)) carry(key);
           return reaches ? offsetsOf(s)[key] : undefined;
         };
@@ -361,7 +400,7 @@ export function withDatums(
             ? km(s, theirs.from) <= TIDAL_KM && usable(s, theirs.period ?? undefined)
               ? round(shift + theirs.offset)
               : undefined
-            : fixedSurface(chart);
+            : fixedSurface(chart, theirs.from);
           if (offset !== undefined) {
             official.set(s.id, { offset, period: theirs.period, from: theirs.from });
             s.chart_datum ??= chart;
@@ -371,6 +410,7 @@ export function withDatums(
         }
         const origin = origins.get(other.id);
         if (sets.has(s.id) || !had.has(other.id) || !origin || km(s, origin) > TIDAL_KM) continue;
+        if (barred.has(`${s.id} ${origin.id}`)) continue;
         const set = Object.keys(other.datums).filter(isTidal);
         if (!set.every(usableFrom)) continue;
         // A lone chart datum the source gave under a tidal name gives way to the set, whole.
@@ -414,7 +454,16 @@ export function withDatums(
     if (Object.values(s.datums_source!).includes("computed")) report.computed++;
     s.frame = frameOf(s, fits.get(s.id)?.constants ?? false);
   }
-  return { stations: stations.map((s) => out.get(s.id)!), report };
+  // A set whose datum of the chart datum's name stands apart from the agency's.
+  const apart = ordered.flatMap((s) => {
+    const [chart, theirs] = [s.chart_datum, official.get(s.id)];
+    if (!chart || !theirs || !isTidal(chart) || !sets.has(s.id) || sets.get(s.id) === "source")
+      return [];
+    if (round(Math.abs(s.datums[chart]! - theirs.offset)) <= MOVED_M) return [];
+    // Its own fit's set, or the one carried from the station it was reduced at.
+    return [sets.get(s.id) === "fit" ? s.id : `${s.id} ${origins.get(s.id)!.id}`];
+  });
+  return { stations: stations.map((s) => out.get(s.id)!), report, apart };
 }
 
 /**

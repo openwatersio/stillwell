@@ -802,7 +802,7 @@ describe("publishStations", () => {
         disagree: [],
         shifted: [],
       },
-      datums: { joined: 0, fromFit: 0, computed: 0, far: [], unused: {} },
+      datums: { joined: 0, fromFit: 0, computed: 0, far: [], unused: {}, apart: [] },
       unknownErrata: [],
       waiting: new Map(),
     });
@@ -972,7 +972,7 @@ describe("publishStations", () => {
     assert.deepEqual(await publishStations(store, [sourceOf([]), other], ["test"], []), {
       count: 0,
       links: { pairs: {}, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] },
-      datums: { joined: 0, fromFit: 0, computed: 0, far: [], unused: {} },
+      datums: { joined: 0, fromFit: 0, computed: 0, far: [], unused: {}, apart: [] },
       unknownErrata: [],
       waiting: new Map(),
     });

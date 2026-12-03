@@ -108,6 +108,8 @@ const LISTED = [
 ];
 for (const [id, fit] of built.fits)
   if (fit.unused && LISTED.includes(fit.unused)) csv.push(`${id},no set: ${fit.unused},,,,,`);
+// A set, the station's fit's or a linked series', that stands apart from its agency's chart datum.
+for (const id of built.datums.apart) csv.push(`${id},no set: ${APART},,,,,`);
 /** Further than this, in meters, a chart datum that keeps its name is listed by station. */
 const FAR_M = 0.5;
 for (const [b, a] of pairs) {
