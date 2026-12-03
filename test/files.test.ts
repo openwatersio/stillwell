@@ -388,8 +388,8 @@ describe("published file definitions", () => {
       Object.values(sources).map((s, i) =>
         sourceEntry(
           s.metadata,
-          [{ status: "active", commercial_use: true, missing_years: [2003] }],
-          i % 2 ? 1990 : undefined,
+          [{ id: "a", status: "active", commercial_use: true, missing_years: [2003] }],
+          i % 2 ? { since: 1990, unasked: new Set(["a"]) } : undefined,
         ),
       ),
     );

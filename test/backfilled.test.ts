@@ -384,3 +384,78 @@ describe("backfillStatus", () => {
     assert.equal(await backfillStatus(store, source(), [], NOW), null);
   });
 });
+
+describe("backfillStatus's unasked stations", () => {
+  const source = {
+    metadata: { id: "test", empty_means_none: false, hourly: false },
+  } as unknown as Pick<Source, "metadata" | "overrides" | "recordSpan">;
+  const station = (id: string, epochs: Partial<Epoch>[] = [{ id: 1, since: null, until: null }]) =>
+    ({
+      id,
+      live: false,
+      status: "inactive" as const,
+      epochs: epochs.map(
+        (e) => ({ datum: "A", state: e.until ? "closed" : "open", ...e }) as Epoch,
+      ),
+      products: ["levels" as const],
+    }) as Parameters<typeof backfillStatus>[2][number];
+  const row = (id: string, year: number, epoch = 1) => ({
+    id,
+    epoch,
+    year,
+    hours: 1,
+    flags: [1, 0, 0, 0, 0],
+    version: "v",
+  });
+
+  it("names those with a missing year no run recorded asking for", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    // Each holds 2000 and 2002, so 2001 is missing at all of them.
+    await writeYears(
+      store,
+      "test",
+      ["test/asked", "test/not", "test/none", "test/half"].flatMap((id) => [
+        row(id, 2000),
+        row(id, 2002, id === "test/half" ? 2 : 1),
+      ]),
+    );
+    await writeBackfilled(
+      store,
+      "test",
+      new Map([
+        ["test/asked", new Map([[1, [[2000, 2003]] as [number, number][]]])],
+        [
+          "test/not",
+          new Map([
+            [
+              1,
+              [
+                [2000, 2001],
+                [2002, 2003],
+              ] as [number, number][],
+            ],
+          ]),
+        ],
+        // Both epochs hold part of 2001, and only the first was asked for it.
+        ["test/half", new Map([[1, [[2000, 2002]] as [number, number][]]])],
+      ]),
+    );
+    const split = [
+      { id: 1, datum: "A", since: null, until: "2001-07-01T00:00:00Z" },
+      { id: 2, datum: "A", since: "2001-07-01T00:00:00Z", until: null },
+    ];
+    const status = await backfillStatus(
+      store,
+      source,
+      [
+        station("test/asked"),
+        station("test/not"),
+        station("test/none"),
+        station("test/half", split),
+      ],
+      Date.UTC(2003, 5, 1),
+    );
+    assert.deepEqual(status?.missing.get("test/asked"), [2001]);
+    assert.deepEqual([...status!.unasked].sort(), ["test/half", "test/none", "test/not"]);
+  });
+});

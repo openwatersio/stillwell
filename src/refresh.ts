@@ -273,7 +273,7 @@ export async function publishStations(
 > {
   const built = await linkedStations(store, all, expected);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since } = built;
+  const { gauges, listed, report, steps, history } = built;
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
@@ -313,7 +313,7 @@ export async function publishStations(
       sourceEntry(
         s.metadata,
         linked.filter((st) => st.source === s.metadata.id),
-        since.get(s.metadata.id),
+        history.get(s.metadata.id),
       ),
     ),
   );
@@ -350,8 +350,8 @@ async function linkedStations(
       report: LinkReport;
       /** Each station's measured step where its source gives no interval. */
       steps: Map<string, number>;
-      /** Each source's `backfillStatus` `since`, absent where it isn't known. */
-      since: Map<string, number | null>;
+      /** Each source's `backfillStatus` beyond its stations' years, absent where it isn't known. */
+      history: Map<string, History>;
     }
   | { missing: string[] }
 > {
@@ -360,7 +360,7 @@ async function linkedStations(
   const missing: string[] = [];
   const usable = new Map<string, number>();
   const steps = new Map<string, number>();
-  const since = new Map<string, number | null>();
+  const history = new Map<string, History>();
   const now = Date.now();
   for (const source of all) {
     const list = await readStationList(stationListPath(store, source.metadata.id));
@@ -382,7 +382,7 @@ async function linkedStations(
       console.warn(`${source.metadata.id}: no backfill status: ${String(error)}`);
       return null;
     });
-    if (status) since.set(source.metadata.id, status.since);
+    if (status) history.set(source.metadata.id, status);
     stations.push(...kept.map((s) => ({ ...s, missing_years: status?.missing.get(s.id) ?? null })));
     for (const s of list) {
       const step = analysis.get(s.id)?.step_s;
@@ -403,7 +403,7 @@ async function linkedStations(
     usable,
     await readMatches(store),
   );
-  return { gauges, listed, report, steps, since };
+  return { gauges, listed, report, steps, history };
 }
 
 /**
@@ -434,17 +434,20 @@ const INGEST_ONLY = new Set([
   "datum_aliases",
 ]);
 
+/** What `sources.json` takes from a source's `backfillStatus`. */
+type History = { since: number | null; unasked: Set<string> };
+
 /**
  * A source's entry in `sources.json`: its metadata less what only ingest uses,
  * the number of its `stations` that are active, and its `backfill`, from
- * `since` and the stations' `missing_years`, null where `since` isn't known.
+ * `history` and the stations' `missing_years`, null where `history` isn't known.
  * `license.commercial_use` is true only where every station allows it,
  * inactive ones too, since their series stay.
  */
 export function sourceEntry(
   metadata: SourceMetadata,
-  stations: Pick<Station, "status" | "commercial_use" | "missing_years">[],
-  since?: number | null,
+  stations: Pick<Station, "id" | "status" | "commercial_use" | "missing_years">[],
+  history?: History,
 ): object {
   const judged = stations.filter((st) => st.missing_years);
   const complete = judged.filter((st) => !st.missing_years!.length).length;
@@ -457,8 +460,14 @@ export function sourceEntry(
     settles_after_months: metadata.settles_after_months ?? null,
     settles_basis: metadata.settles_basis ?? null,
     stations: stations.filter((st) => st.status === "active").length,
-    backfill:
-      since === undefined ? null : { since, complete, incomplete: judged.length - complete },
+    backfill: history
+      ? {
+          since: history.since,
+          complete,
+          incomplete: judged.length - complete,
+          unasked: judged.filter((st) => history.unasked.has(st.id)).length,
+        }
+      : null,
   };
 }
 

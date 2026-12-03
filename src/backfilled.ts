@@ -202,15 +202,21 @@ export function missingYears(
  * its last. One with nothing stored whose stated record ends before `since`
  * has no year to judge, so it gets none. A station a run marked in the years file may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
- * has any. Null where the source has no years file, so which years it holds
- * isn't known.
+ * has any. `unasked` holds the stations with a missing year some epoch it falls
+ * in has no range for: no run has recorded asking for it, where the others were
+ * asked and are missing for want of a sure answer or a file. Null where the
+ * source has no years file, so which years it holds isn't known.
  */
 export async function backfillStatus(
   store: string,
   source: Pick<Source, "metadata" | "overrides" | "recordSpan">,
   stations: Pick<StoredStation, "id" | "products" | "epochs" | "live" | "status">[],
   now: number,
-): Promise<{ since: number | null; missing: Map<string, number[]> } | null> {
+): Promise<{
+  since: number | null;
+  missing: Map<string, number[]>;
+  unasked: Set<string>;
+} | null> {
   const id = source.metadata.id;
   const rows = await readYears(store, id);
   if (!rows) return null;
@@ -232,7 +238,8 @@ export async function backfillStatus(
   }
   const since = Number.isFinite(first) ? first : null;
   const missing = new Map<string, number[]>();
-  if (since === null) return { since, missing };
+  const unasked = new Set<string>();
+  if (since === null) return { since, missing, unasked };
   const current = new Date(now).getUTCFullYear();
   for (const s of stations) {
     if (!s.products.includes("levels") || marked.has(s.id)) continue;
@@ -271,12 +278,10 @@ export async function backfillStatus(
       if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year)))
         files.add(year);
     }
+    const covered = (epoch: number, y: number) =>
+      (ranges.get(epoch) ?? []).some(([a, b]) => y >= a && y < b);
     const asked = (y: number) =>
-      spans.some(
-        (span) =>
-          into(span.from, span.to, y) &&
-          (ranges.get(span.epoch) ?? []).some(([a, b]) => y >= a && y < b),
-      );
+      spans.some((span) => into(span.from, span.to, y) && covered(span.epoch, y));
     if (!stored.size && lastYear !== -Infinity && lastYear < since) continue;
     let end = lastYear;
     for (const y of stored) end = Math.max(end, y + 1);
@@ -288,22 +293,24 @@ export async function backfillStatus(
       since,
       s.live ? live : Math.min(current - 1, end === -Infinity ? current : end),
     );
-    missing.set(
-      s.id,
-      missingYears(
-        {
-          files,
-          stored,
-          asked,
-          reachable: (y) => spans.some((span) => into(span.from, span.to, y)),
-          closed: s.status === "inactive",
-          compacted: source.metadata.hourly,
-        },
-        source.metadata.empty_means_none ?? false,
-        since,
-        through,
-      ),
+    const years = missingYears(
+      {
+        files,
+        stored,
+        asked,
+        reachable: (y) => spans.some((span) => into(span.from, span.to, y)),
+        closed: s.status === "inactive",
+        compacted: source.metadata.hourly,
+      },
+      source.metadata.empty_means_none ?? false,
+      since,
+      through,
     );
+    missing.set(s.id, years);
+    // A year two epochs share was asked for only where both were.
+    const walked = (y: number) =>
+      spans.every((span) => !into(span.from, span.to, y) || covered(span.epoch, y));
+    if (!years.every(walked)) unasked.add(s.id);
   }
-  return { since, missing };
+  return { since, missing, unasked };
 }
