@@ -8,7 +8,7 @@ The lists hold three kinds of thing:
 
 - **What the source says**: name, position, products, intervals, datums. The next refresh fetches it again, and moves the few stations a source places away from their gauge (below).
 - **State a refresh carries forward**: stations the source stopped listing (kept inactive so an ID is never reused), datums the source left out this time (unless it marks them wrong with `no_datums`, which clears them), and fields such as CO-OPS `established`/`removed` and the period its datums were reduced over, and USACE `series`.
-- **Decisions**: hand-entered gauge zero dates ([`src/sources/usace/zeros.ts`](../src/sources/usace/zeros.ts)), positions corrected in `POSITIONS` ([`src/positions.ts`](../src/positions.ts)), kinds set in `KINDS` ([`src/kinds.ts`](../src/kinds.ts)) where a source doesn't say, USGS gage datums in `GAGE_DATUMS` ([`src/sources/usgs/index.ts`](../src/sources/usgs/index.ts)) where USGS's altitude isn't the gage's zero, the sublocations a USGS station never takes in `OTHER_WATER` there, and epoch decisions in each source's `overrides`. Decisions live in code, where a PR reviews them.
+- **Decisions**: gauge zero dates recorded in a table ([`src/sources/usace/zeros.ts`](../src/sources/usace/zeros.ts)), positions corrected in `POSITIONS` ([`src/positions.ts`](../src/positions.ts)), kinds set in `KINDS` ([`src/kinds.ts`](../src/kinds.ts)) where a source doesn't say, USGS gage datums in `GAGE_DATUMS` ([`src/sources/usgs/index.ts`](../src/sources/usgs/index.ts)) where USGS's altitude isn't the gage's zero, the sublocations a USGS station never takes in `OTHER_WATER` there, and epoch decisions in each source's `overrides`. Decisions live in code, where a PR reviews them.
 
 ## Datum epochs
 
@@ -40,7 +40,7 @@ A refresh opens an epoch for a station when:
 
 - the source reports another datum label;
 - the source reports a new `reference` under the same label: PEGELONLINE's `gaugeZero.validFrom` changing. A changed `gaugeZero.value` under the same `validFrom` is a re-survey of the zero's height, not a moved zero, so it only updates `datums`, like any other offset. A station's first refresh to see a `reference` records it without opening an epoch, unless its date is less than 180 days old: the zero may have moved since the station was last checked, so the refresh opens a `held` epoch from that date for a decision, as at PEGELONLINE's Wachendorf ([#72](https://github.com/openwatersio/stillwell/issues/72));
-- a hand-entered reset moves a station's reference later: USACE's [`zeros.ts`](../src/sources/usace/zeros.ts), whose dates the adapter reports as the station's `reference`;
+- a reset recorded in a table moves a station's reference later: USACE's [`zeros.ts`](../src/sources/usace/zeros.ts), whose dates the adapter reports as the station's `reference`;
 - a split in the source's `overrides` names a day the zero moved though the source never said.
 
 **When it began.** The new epoch's `since` is the first of these that exists:
