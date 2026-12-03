@@ -13,10 +13,12 @@ const IDS = [
   "rws-petten-meetraai3-2012-january-levels",
   "rws-petten-meetraai6-1995-held",
   "rws-petten-meetraai18-2005-value",
+  "rws-petten-meetraai6-low-water-floor",
+  "rws-petten-meetraai67-low-water-floor",
   "rws-nieuwegein-doorslag-flow-meter",
 ];
 
-const meetraai = ["3", "6", "16", "17", "18"].map((n) => `petten.meetraai${n}`).join(",");
+const meetraai = ["3", "6", "16", "17", "18", "67"].map((n) => `petten.meetraai${n}`).join(",");
 const copies = ["03", "16", "17", "18"].map((n) => `petten_meetraai_${n}-pet-nld-rws`).join(",");
 
 export default {
