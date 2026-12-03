@@ -819,14 +819,46 @@ export default {
       until: "2024-10-24",
       handling: "flagged",
       error:
-        "REFMAR's Hiva Oa levels from the evening of 10 October to the morning of 23 October 2024, between two gaps, sit about 0.8 m low, more at the start, with scattered spikes, and climb past their usual height in their last hours.",
+        "REFMAR's Hiva Oa levels from the evening of 10 October to the morning of 23 October 2024, between two gaps, sit about 0.7 m under the days around them, more at the start, with scattered spikes, and jump about in their last hours.",
       response:
-        "10 to 23 October 2024 is flagged `suspect` whole, keeping the source's own flag as `source_flag`.",
+        "10 to 23 October 2024 is flagged `suspect` whole, keeping the source's own flag as `source_flag`. The span lies inside the gauge's drift of December 2023 to January 2025 (erratum `uhslc-hiva-oa-2024-zero-drift`).",
       evidence:
-        "The span's daily medians run from 0.24 to 1.19 m, against about 1.8 m in the days before the gap that starts on 18 September and after the one that ends on 11 November (1.82 m on 15 September, 1.06 m on 13 October, 1.86 m on 13 November). Against a tide of 13 constituents fitted to UHSLC's 2024 record of the gauge (`uhslc/017`), moved to REFMAR's zero by the 1.59 m the two differ by from July to August, the daily median residual is −1.85 m on 10 October, −1.52 m on the 11th and −0.83 to −1.12 m from the 12th to the 22nd, against −0.21 to −0.36 m on days either side of the gaps. From 01:00 on 23 October the hourly residual climbs from −0.93 to 0.67 m. Neither UHSLC's records nor CMEMS's or GESLA's of the gauge hold anything on these days.",
+        "Less Ua Pou (`refmar/262`) at the same hours, daily medians run from −0.58 to 0.43 m from 10 to 22 October 2024, against 0.90 to 1.02 m from 14 to 18 September, before the gap, and 0.90 to 1.12 m from 11 to 17 November, after it. Neither UHSLC's records nor CMEMS's or GESLA's of the gauge hold anything on these days.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         await offset(store, e.stations![0]!, "2024-10-13", "2024-11-13", -0.5);
+      },
+    },
+    {
+      id: "refmar-le-havre-2024-2026-drops",
+      stations: ["refmar/4", "cmems/LeHavreTG"],
+      days: [
+        ["2024-05-17", "2024-05-18"],
+        ["2024-06-06", "2024-06-08"],
+        ["2026-10-05", "2026-10-07"],
+        ["2026-10-21", "2026-10-22"],
+      ],
+      handling: "flagged",
+      error:
+        "REFMAR's Le Havre levels drop by 1.5 to 4.8 m from one value to the next around high water, and come back as suddenly an hour or a few later, on 17 May, 6 and 7 June 2024, and 5, 6 and 21 October 2026. SHOM's validated values of 2024 carry the drops.",
+      response:
+        "Each of those days is flagged `suspect` whole, keeping the source's own flag as `source_flag`.",
+      evidence:
+        "PORT2000 HAROPA LH (`refmar/6367`) and VIGIE HAROPA LH (`refmar/6366`), within 2 km, were compared with it at the 353,453 times all three share from July 2019 to 2 December 2026. Both are over 1.3 m above it, and within 0.2 m of each other, at 65 times, all on these six days, and QC had flagged none of 15 of them. Elsewhere it departs from both by more than 1 m only singly or by up to 1.23 m: on 7 October 2026 at 05:00 and 05:10 and on 8 November 2026 at 18:50, which QC flags, and on four days from 2019 to 2022. CMEMS's record (`cmems/LeHavreTG`) holds the same values as REFMAR's at all 12 of those times it shares on 21 October 2026, and none of the 2024 drops; GESLA's records (`gesla/le_havre-4-fra-refmar`, `gesla/lehavretg_60minute-leh-fra-cmems`) hold none of them.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e, [e.stations![0]!]);
+        await flaggedSpan(store, e, [e.stations![1]!], { sinceDay: false, untilDay: false });
+        for (const [day, least] of [
+          ["2024-05-17", 15],
+          ["2026-10-21", 9],
+        ] as const) {
+          const diffs = await paired(store, "refmar/6367", e.stations![0]!, day);
+          const off = diffs.filter((d) => d > 1.3).length;
+          if (off < least)
+            throw new Error(
+              `Le Havre is over 1.3 m under PORT2000 HAROPA LH at ${off} times on ${day}, not ${least} or more`,
+            );
+        }
       },
     },
   ],
@@ -858,6 +890,26 @@ export default {
         "Hiva Oa's raw values from 10 to 23 October 2024 sit about 0.8 m low, with spikes. Is a fault or a change of zero recorded for the gauge then, and can validated or corrected values be released?",
       why: "Corrected values would replace the flagged ones and retire erratum `refmar-hiva-oa-2024-10-low`.",
       meanwhile: "10 to 23 October 2024 is flagged `suspect`.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "refmar-le-havre-2024-2026-drops-cause",
+      stations: ["refmar/4"],
+      question:
+        "Le Havre's levels drop by 1.5 to 4.8 m around high water for an hour or a few on 17 May, 6 and 7 June 2024 and 5, 6 and 21 October 2026, while the HAROPA gauges beside it don't. The validated values of 2024 carry the drops. Is a fault recorded for those days, and will the values be corrected?",
+      why: "Corrected values would replace the flagged ones and retire erratum `refmar-le-havre-2024-2026-drops`.",
+      meanwhile: "The six days are flagged `suspect`.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "refmar-hiva-oa-2024-drift-cause",
+      stations: ["refmar/495"],
+      question:
+        "Against Ua Pou and Papeete, Hiva Oa's levels drift low from December 2023 to January 2025, by about 0.7 m at the end, and return on 1 February 2025. Is a sensor fault or a change of zero recorded for the gauge then, and can corrected values be released?",
+      why: "Corrected values would replace the flagged ones and retire erratum `uhslc-hiva-oa-2024-zero-drift`.",
+      meanwhile: "1 December 2023 to 31 January 2025 is flagged `suspect`.",
       asked: null,
       answer: null,
     },
