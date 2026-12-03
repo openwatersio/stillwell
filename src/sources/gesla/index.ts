@@ -50,6 +50,8 @@ export const metadata: SourceMetadata = {
   // A static release: nothing new arrives and nothing is revised.
   hourly: false,
   finalizes: false,
+  // Records are read from the release's zip, and a read that fails throws, so a year with no values has none.
+  empty_means_none: true,
   // Nothing in a static release changes, so a year's values stand as they are.
   settles_after_months: 0,
   settles_basis: "stated",

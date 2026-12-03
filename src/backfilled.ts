@@ -128,6 +128,22 @@ export function recordWalk(
         recordYear(record, id, epoch.id, y);
 }
 
+/**
+ * The first and last UTC years of the record a source states for a station
+ * (`recordSpan`), outside which it has nothing; infinite for an end it
+ * doesn't state.
+ */
+export function statedYears(
+  source: Pick<Source, "recordSpan">,
+  station: StoredStation,
+): [number, number] {
+  const stated = source.recordSpan?.(station);
+  return [
+    stated?.first ? new Date(stated.first).getUTCFullYear() : -Infinity,
+    stated?.last ? new Date(stated.last).getUTCFullYear() : Infinity,
+  ];
+}
+
 /** What `missingYears` knows of one station. */
 export type StationYears = {
   /** Years with a file of levels inside its epoch's span. */
@@ -250,9 +266,9 @@ export async function backfillStatus(
       continue;
     }
     // The whole years of the station's stated record, outside which its source has nothing.
-    const stated = source.recordSpan?.(s as StoredStation);
-    const firstYear = stated?.first ? new Date(stated.first).getUTCFullYear() : -Infinity;
-    const lastYear = stated?.last ? new Date(stated.last).getUTCFullYear() : -Infinity;
+    const [firstYear, statedLast] = statedYears(source, s as StoredStation);
+    // -Infinity where no last year is stated, so it sets no year to judge through.
+    const lastYear = Number.isFinite(statedLast) ? statedLast : -Infinity;
     const from = Number.isFinite(firstYear) ? Date.UTC(firstYear, 0, 1) : -Infinity;
     const to = Number.isFinite(lastYear) ? Date.UTC(lastYear + 1, 0, 1) : Infinity;
     spans = spans
