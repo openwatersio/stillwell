@@ -57,6 +57,12 @@ The store holds the highest-quality water level readings that exist for each gau
 
 - **Outcome:** a pull request with a test. Small ones are batched. A defect in a check that could let a wrong value pass, such as a check that samples part of a span, comes before the others.
 
+## Running workflows
+
+An agent working for a maintainer dispatches, reruns and retries this repository's workflows without asking: an Ingest run for a refetch or a publish that a rule above calls for, a failed job, and `retry` or `next` on Migrations. It watches the run to its end, reads the result back from the public store, and says what it ran in its report. It never asks a maintainer whether to dispatch, and never tells another agent to ask.
+
+`skip` and `baseline` on Migrations mark work as done without running it, so a maintainer runs those.
+
 ## What a maintainer decides
 
 - A change to a published column, a QC rule, or what a flag means.
