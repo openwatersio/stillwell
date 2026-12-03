@@ -704,13 +704,15 @@ export default {
       stations: ["refmar/6372"],
       since: "2026-09-14",
       until: "2026-09-18",
+      from: "2026-09-14T20:30Z",
+      to: "2026-09-17T01:41Z",
       handling: "flagged",
       error:
         "REFMAR's TGB HAROPA LH levels at Le Havre drop toward 0 m on their zero again from 20:30 on 14 September to 01:40 on 17 September 2026.",
       response:
-        "14 to 17 September 2026 is flagged `suspect` whole, keeping the source's own flag as `source_flag`. The wrong values are SHOM's raw ones; once its validated values for the span replace them, this entry can be retired.",
+        "From 20:30 UTC on 14 September to before 01:41 UTC on 17 September 2026 is flagged `suspect`, keeping the source's own flag as `source_flag`. The wrong values are SHOM's raw ones; once its validated values for the span replace them, this entry can be retired.",
       evidence:
-        "Compared with VIGIE HAROPA LH (`refmar/6366`), 1 km away on the same zero (ZI), which agrees with this gauge to a median of 0.085 m in June 2026. Over the span, 311 of 572 values are more than 0.3 m off it, all of them SHOM's raw values, stored as preliminary. After 01:40 on 17 September the two agree again.",
+        "Compared with VIGIE HAROPA LH (`refmar/6366`), 1 km away on the same zero (ZI), which agrees with this gauge to a median of 0.085 m in June 2026. From 14 to 17 September, 311 of 572 values are more than 0.3 m off it, all of them SHOM's raw values, stored as preliminary. After 01:40 on 17 September the two agree again. Read from the store in December 2026: before 20:30 UTC on 14 September and from 01:41 on 17 September the gauge is within 0.22 m of VIGIE HAROPA LH, and inside those times on the two days every shared value is more than 0.3 m off.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         await dropouts(store, e.stations![0]!, "2026-09-15");

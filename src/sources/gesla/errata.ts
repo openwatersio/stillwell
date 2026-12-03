@@ -1327,13 +1327,15 @@ export default {
       ],
       since: "2025-10-05",
       until: "2025-10-06",
+      from: "2025-10-05T04:40Z",
+      to: "2025-10-05T08:50Z",
       handling: "flagged",
       error:
         "GESLA's CMEMS records of Kornwerderzand fall slowly from 1.60 m at 04:40 UTC to 1.49 m at 08:30 UTC on 5 October 2025, with GESLA's good flag, through a storm high water of about 2.75 m, as CMEMS's own records do.",
       response:
-        "5 October 2025 is flagged `suspect` in both CMEMS records, keeping GESLA's own flag as `source_flag`. Errata spans are whole days, so the day's other values are flagged too. GESLA's RWS record (`gesla/kornwerderzand_waddenzee_buitenhaven-kor-nld-rws`) reads the storm as RWS does, so it isn't listed.",
+        "5 October 2025 is flagged `suspect` from 04:40 to before 08:50 UTC in both CMEMS records, keeping GESLA's own flag as `source_flag`. GESLA's RWS record (`gesla/kornwerderzand_waddenzee_buitenhaven-kor-nld-rws`) reads the storm as RWS does, so it isn't listed.",
       evidence:
-        "In the store, checked in November 2026: both records hold the same 10-minute values as CMEMS's on that morning (erratum `cmems-kornwerderzand-2025-10-05-ramp`), 1.59 m at 05:00 UTC and 1.49 m at 08:30 UTC, while GESLA's RWS record reads 2.75 m and 1.83 m and RWS Harlingen peaks at 2.86 m at 05:30 UTC. GESLA's CMEMS records rise again from 08:40 UTC and match the RWS record at 09:00 UTC. They end on 2026-05-31, before CMEMS's July 2026 offsets.",
+        "In the store, checked in November 2026: both records hold the same 10-minute values as CMEMS's on that morning (erratum `cmems-kornwerderzand-2025-10-05-ramp`), 1.59 m at 05:00 UTC and 1.49 m at 08:30 UTC, while GESLA's RWS record reads 2.75 m and 1.83 m and RWS Harlingen peaks at 2.86 m at 05:30 UTC. GESLA's CMEMS records rise again from 08:40 UTC and match the RWS record from 08:50 UTC. They end on 2026-05-31, before CMEMS's July 2026 offsets. Read from the store in December 2026: both records equal RWS's own again from 08:50 UTC, 1.72 m.",
       check: (store, e) => flaggedSpan(store, e),
     },
     {

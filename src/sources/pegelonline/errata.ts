@@ -422,13 +422,14 @@ export default {
       stations: ["pegelonline/9420040"],
       since: "2026-10-26",
       until: "2026-10-30",
+      to: "2026-10-29T13:44Z",
       handling: "flagged",
       error:
         "From the storm surge of 25 October 2026 to 29 October, PEGELONLINE's Wangerooge West gauge reads −2.40 m, 7.5 m below its median and 6 m below any low water, whenever the water is below about 7.1 m, and all day on 27 and 28 October.",
       response:
-        "26 to 29 October 2026 is flagged `suspect`, keeping the source flag as `source_flag`. The −2.40 m values from 20:28 UTC on 25 October are flagged by QC once the station is judged tidal: with this span, its last year has one hold that drains count, and tidal QC flags every −2.40 m value of 2026.",
+        "From 26 October to before 13:44 UTC on 29 October 2026 is flagged `suspect`, keeping the source flag as `source_flag`. The −2.40 m values from 20:28 UTC on 25 October are flagged by QC once the station is judged tidal: with this span, its last year has one hold that drains count, and tidal QC flags every −2.40 m value of 2026.",
       evidence:
-        "Found from the station's analysis, November 2026: the held values counted as drains and judged the gauge not tidal. 5,086 values read −2.40 m from 25 October 20:28 to 29 October 13:43 UTC, each run starting with a drop of up to 10 m in a minute. Wilhelmshaven Alter Vorhafen (`pegelonline/9440020`) reads normal tides throughout, with a high water of 8.83 m on 25 October. CMEMS's copy carries the same values (erratum `cmems-wangerooge-west-2026-dropout`). Every value from 30 October to 14 November is a normal tide.",
+        "Found from the station's analysis, November 2026: the held values counted as drains and judged the gauge not tidal. 5,086 values read −2.40 m from 25 October 20:28 to 29 October 13:43 UTC, each run starting with a drop of up to 10 m in a minute. Wilhelmshaven Alter Vorhafen (`pegelonline/9440020`) reads normal tides throughout, with a high water of 8.83 m on 25 October. CMEMS's copy carries the same values (erratum `cmems-wangerooge-west-2026-dropout`). Every value from 30 October to 14 November is a normal tide. Read from the store in December 2026: the last −2.40 m value is at 13:43 UTC on 29 October, and the values from 13:44 to the day's end run from 3.52 to 6.50 m as a tide.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         await held(store, e.stations![0]!, dayAfter(e.since!, 1), -2.4, 1200);
@@ -440,13 +441,15 @@ export default {
       stations: ["pegelonline/9430030"],
       since: "2026-10-26",
       until: "2026-11-14",
+      from: "2026-10-26T02:47Z",
+      to: "2026-11-13T06:21Z",
       handling: "flagged",
       error:
         "From 26 October to 13 November 2026, after the storm surge of 25 October, PEGELONLINE's Schillig gauge reads −2.50 m, 7.6 m below its median, for most of each day and all of some. Single values and runs of up to a few hours read −2.50 m from 13 July.",
       response:
-        "26 October to 13 November 2026 is flagged `suspect`, keeping the source flag as `source_flag`. The earlier −2.50 m values are flagged by QC once the station is judged tidal: with this span, its last year has no hold that drains count, and tidal QC flags every −2.50 m value of 2026.",
+        "From 02:47 UTC on 26 October to before 06:21 UTC on 13 November 2026 is flagged `suspect`, keeping the source flag as `source_flag`. The earlier −2.50 m values are flagged by QC once the station is judged tidal: with this span, its last year has no hold that drains count, and tidal QC flags every −2.50 m value of 2026.",
       evidence:
-        "Found from the station's analysis, November 2026: the held values counted as drains and judged the gauge not tidal. 22,411 values read −2.50 m in 2026, 22,014 of them from 26 October 02:47 to 13 November 06:20 UTC. Wilhelmshaven Alter Vorhafen (`pegelonline/9440020`), 12 km away, reads normal tides throughout. Every value from 14 November is a normal tide.",
+        "Found from the station's analysis, November 2026: the held values counted as drains and judged the gauge not tidal. 22,411 values read −2.50 m in 2026, 22,014 of them from 26 October 02:47 to 13 November 06:20 UTC. Wilhelmshaven Alter Vorhafen (`pegelonline/9440020`), 12 km away, reads normal tides throughout. Every value from 14 November is a normal tide. Read from the store in December 2026: the 167 values on 26 October before 02:47 UTC run from 6.34 to 8.09 m as a tide, and the values on 13 November from 06:21 from 3.89 to 7.22 m, none of them −2.50 m.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         await held(store, e.stations![0]!, "2026-11-01", -2.5, 720);
@@ -476,12 +479,15 @@ export default {
       stations: ["pegelonline/4970030"],
       since: "2026-11-11",
       until: "2026-11-12",
+      from: "2026-11-11T08:33Z",
+      to: "2026-11-11T11:29Z",
       handling: "flagged",
       error:
         "From 08:33 to about 11:30 UTC on 11 November 2026 PEGELONLINE's Rechtenfleth gauge falls from 3.17 to 0.15 m in ten minutes, holds 0.56 m for 40 minutes, then holds 10.56 m for about two hours, above any other value of its year.",
-      response: "11 November 2026 is flagged `suspect`, keeping the source flag as `source_flag`.",
+      response:
+        "11 November 2026 is flagged `suspect` from 08:33 to before 11:29 UTC, when the level is back on the tide, keeping the source flag as `source_flag`.",
       evidence:
-        "Found from the dropouts at Wangerooge West and Schillig, November 2026: 0.1% of Rechtenfleth's values before November 2026 are below 2.14 m and 0.1% above 8.24 m. QC flags 7 values of the episode: the holds are shorter than the 6-hour flatline, and the outlier check judges them against a spread they widen. The tide before 08:33 and from 12:00 is normal.",
+        "Found from the dropouts at Wangerooge West and Schillig, November 2026: 0.1% of Rechtenfleth's values before November 2026 are below 2.14 m and 0.1% above 8.24 m. QC flags 7 values of the episode: the holds are shorter than the 6-hour flatline, and the outlier check judges them against a spread they widen. The tide before 08:33 and from 12:00 is normal. Read from the store in December 2026: the values before 08:33 UTC follow the tide, the 10.55 m hold ends at 11:27, 11:28 reads 4.28 m, and the values from 11:29, 6.00 m, rise with the tide through 12:00.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         const day = e.since!;
@@ -491,6 +497,13 @@ export default {
         );
         const count = (low: number, high: number) =>
           values.filter((o) => o.level >= low && o.level < high).length;
+        const left = values.filter(
+          (o) =>
+            ((o.level >= 10.4 && o.level < 10.7) || (o.level >= 0.5 && o.level < 0.6)) &&
+            o.flag < Flag.suspect,
+        );
+        if (left.length)
+          throw new Error(`${left.length} of Rechtenfleth's held values on ${day} aren't suspect`);
         if (count(10.4, 10.7) < 60 || count(0.5, 0.6) < 20)
           throw new Error(`Rechtenfleth doesn't hold 0.56 m then 10.56 m for long on ${day}`);
       },

@@ -20,6 +20,8 @@ import {
 } from "../src/errata.ts";
 import { Flag, Unjudged, type Observation, type Source, type Station } from "../src/schema.ts";
 import { errata, errataFiles, errataProblems, sources, withinSpan } from "../src/sources/index.ts";
+import { released } from "../src/migrations/20261203-narrow-errata-times.ts";
+import { qcFlags } from "../src/sources/pegelonline/errata-checks.ts";
 
 const entry = (fields: Record<string, unknown> = {}) => ({
   id: "uhslc-hong-kong-hour-early",
@@ -744,6 +746,41 @@ describe("flaggedSpan", () => {
       /after the span's `to`, are suspect/,
     );
     await flaggedSpan(reader, { ...day, from: "2020-01-01T06:00Z", to: "2020-01-01T13:00Z" });
+  });
+
+  it("passes a released day only where at most one in ten sound values stay suspect", async () => {
+    // Ten values before `from` on the first day, the first `stuck` of them still suspect.
+    const reader = (stuck: number, count = 10) =>
+      ({
+        levels: async (_id: string, since: string) =>
+          Array.from({ length: count }, (_, i) => ({
+            time: DAY(since) + i * 60_000,
+            level: 1,
+            flag: i < stuck ? Flag.suspect : Flag.good,
+            source_flag: Flag.good,
+            epoch: 1,
+          })),
+      }) as unknown as StoreReader;
+    const narrowed = { ...e, from: "2020-01-01T06:00Z" } as unknown as Erratum;
+    await released(reader(1), narrowed);
+    await assert.rejects(released(reader(2), narrowed), /2 of a\/b's 10 levels/);
+    await assert.rejects(released(reader(0, 0), narrowed), /0 of a\/b's 0 levels/);
+    // Past `to` on the last day, where these values all lie.
+    const early = { ...e, until: "2020-01-02", to: "2020-01-01T00:01Z" } as unknown as Erratum;
+    await assert.rejects(released(reader(10), early), /9 of a\/b's 9 levels/);
+  });
+
+  it("asks QC to flag a held level outside a narrowed span's times", async () => {
+    const reader = {
+      levels: async () => [
+        { time: DAY("2020-01-01") + 3_600_000, level: -2.5, flag: Flag.good, epoch: 1 },
+      ],
+    } as unknown as StoreReader;
+    await qcFlags(reader, e, -2.5);
+    await assert.rejects(
+      qcFlags(reader, { ...e, from: "2020-01-01T06:00Z" }, -2.5),
+      /outside the span aren't flagged suspect/,
+    );
   });
 
   it("fails on suspect levels the days either side of the span", async () => {
