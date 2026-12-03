@@ -58,7 +58,7 @@ export interface Station {
    * `stations.parquet` is built, as are `datums_epoch`, `chart_datum` and `frame`.
    */
   datums_source?: Record<string, "source" | "fit" | "computed">;
-  /** The period each tidal datum in `datums` was reduced over, where known. */
+  /** The period each tidal datum in `datums` was reduced over, or that its source states it for, where known. */
   datums_epoch?: Record<string, { start: string; end: string }>;
   /** The credits owed for offsets in `datums` carried from another series of the gauge, one per series. */
   datums_attribution?: string[];

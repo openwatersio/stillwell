@@ -235,8 +235,8 @@ describe("kartverket", () => {
       return bgo.datums_period;
     };
     const named = { start: "1996-01-01", end: "2014-12-31" };
-    // Some stations' replies give the years only in the level's name.
-    assert.deepEqual(await period((x) => x.replace(' epoch="1996-2014"', "")), named);
+    // Bøfjorden's reply gives the years only in the level's name.
+    assert.deepEqual(await period(() => fixture("kartverket-levels-BOH.xml")), named);
     // A later period is read from the reply.
     assert.deepEqual(await period((x) => x.replaceAll("1996-2014", "2012-2030")), {
       start: "2012-01-01",

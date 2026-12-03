@@ -57,7 +57,7 @@ ORDER BY datum`}
 
 ### Reduction periods
 
-A tidal datum such as MSL is an average over a period, and it moves as sea level rises. [`datums_epoch`](/docs/reference/stations/#column-datums_epoch) gives the `start` and `end` of the period each tidal datum was reduced over, where the source says, and for every datum of a fit: the years of levels its observed datums were reduced from. A predicted one, such as LAT, is taken as its height above the prediction's mean sea level and set on the observed one, so the whole set stands on one mean level and carries the same years. It is empty for height systems and for most sources' own offsets. Don't confuse it with a station's datum epochs, below: a reduction period belongs to one offset, while a datum epoch is a span of the station's own levels.
+A tidal datum such as MSL is an average over a period, and it moves as sea level rises. [`datums_epoch`](/docs/reference/stations/#column-datums_epoch) gives the `start` and `end` of the period each tidal datum was reduced over, or that its source states it for, which need not be years the station measured, and for every datum of a fit: the years of levels its observed datums were reduced from. A predicted one, such as LAT, is taken as its height above the prediction's mean sea level and set on the observed one, so the whole set stands on one mean level and carries the same years. It is empty for height systems and for most sources' own offsets. Don't confuse it with a station's datum epochs, below: a reduction period belongs to one offset, while a datum epoch is a span of the station's own levels.
 
 ## Chart datum
 

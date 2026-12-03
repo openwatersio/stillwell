@@ -21,6 +21,24 @@ export interface EpochChange {
   key: string;
 }
 
+/** Fields of a source's list that date its offsets: the tidal datums' period and epoch. */
+const DATES = ["datums_period", "datums_tidal_epoch"];
+
+/**
+ * The stored dates, for a station that keeps stored offsets, as one whose epoch
+ * is held does: the fetched ones date the offsets that weren't taken.
+ */
+function datesOf(old: object, fetched: object): Record<string, unknown> {
+  const before = old as Record<string, unknown>;
+  return Object.fromEntries(
+    DATES.filter((key) => key in before || key in fetched).map((key) => [key, before[key] ?? null]),
+  );
+}
+
+const sameOffsets = (a: Record<string, number>, b: Record<string, number>) =>
+  Object.keys(a).length === Object.keys(b).length &&
+  Object.entries(a).every(([key, value]) => b[key] === value);
+
 /**
  * Merge a source's fresh station list into the store's. A station the source
  * stopped listing stays, marked inactive and not live, so its ID is never reused. The
@@ -143,6 +161,7 @@ export function mergeStationList(
     const current = currentEpoch(epochs);
     merged.push({
       ...s,
+      ...(old && !sameOffsets(current.datums, s.datums) ? datesOf(old, s) : {}),
       datum: current.datum,
       datums: current.datums,
       first: null,
