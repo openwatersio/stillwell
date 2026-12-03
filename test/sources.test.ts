@@ -5735,6 +5735,34 @@ describe("refmar", () => {
     assert.equal(values.length, 3);
   });
 
+  it("asks for raw 1-minute values from December 1984, and reads only those on a ten-minute mark", async () => {
+    const asked = serveLevels(
+      () => JSON.stringify({ data: [] }),
+      () =>
+        JSON.stringify({
+          data: [
+            row(1, "1984/12/31 23:00:00"),
+            row(1, "1984/12/31 23:01:00"),
+            row(1, "1984/12/31 23:10:04"),
+            row(1, "1984/12/31 23:20:00"),
+          ],
+        }),
+    );
+    const gauge = { source_id: "196", first_observation: "1975-02-05" };
+    await refmar.levels(gauge, new Date("1984-11-01Z"), new Date("1984-12-01Z"));
+    assert.deepEqual(asked, ["2,3,4"]);
+    asked.length = 0;
+    const values = await refmar.levels(gauge, new Date("1984-12-01Z"), new Date("1985-01-01Z"));
+    assert.deepEqual(asked.slice(0, 2), ["2,3,4", "1"]);
+    assert.deepEqual(
+      values.map((v) => [new Date(v.time).toISOString(), v.flag]),
+      [
+        ["1984-12-31T23:00:00.000Z", Flag.preliminary],
+        ["1984-12-31T23:20:00.000Z", Flag.preliminary],
+      ],
+    );
+  });
+
   it("asks nothing more after an hourly validated value an hour before the end", async () => {
     const asked = serveLevels(() => JSON.stringify({ data: [row(4, "1990/01/31 23:00:00")] }));
     const values = await refmar.levels(
