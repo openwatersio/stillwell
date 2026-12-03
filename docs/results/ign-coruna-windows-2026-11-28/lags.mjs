@@ -2,6 +2,7 @@
 // node docs/results/ign-coruna-windows-2026-11-28/lags.mjs <store holding ign/ACOR1> <output.json>
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { spansFrom } from "./spans.mjs";
 
 const [ignStore, output] = process.argv.slice(2);
 if (!ignStore || !output) throw new Error("Usage: node lags.mjs <ign store> <output.json>");
@@ -75,23 +76,4 @@ for (let year = 2000; year <= 2023; year++)
       month: `${year}-${String(m + 1).padStart(2, "0")}`,
       ...row(Date.UTC(year, m, 1) / HOUR, Date.UTC(year, m + 1, 1) / HOUR, 400),
     });
-// The rule for the flagged spans: a week counts where every reference with data puts IGN at least
-// 8 minutes off in one direction; counting weeks at most 1 week apart form a span; a span needs 4 of them.
-const counts = (week) => {
-  const offsets = [week["ign~ieo"], week["ign~redmar"]].filter(Boolean).map((x) => x.lag);
-  return offsets.length > 0 && (offsets.every((x) => x >= 8) || offsets.every((x) => x <= -8));
-};
-const runs = [];
-weeks.forEach((week, i) => {
-  if (!counts(week)) return;
-  const run = runs.at(-1);
-  if (run && i - run.at(-1) <= 2) run.push(i);
-  else runs.push([i]);
-});
-const spans = runs
-  .filter((run) => run.length >= 4)
-  .map((run) => [
-    weeks[run[0]].from,
-    new Date(Date.parse(weeks[run.at(-1)].from) + 7 * 24 * HOUR).toISOString().slice(0, 10),
-  ]);
-await writeFile(output, JSON.stringify({ spans, weeks, months }, null, 1) + "\n");
+await writeFile(output, JSON.stringify({ spans: spansFrom(weeks), weeks, months }, null, 1) + "\n");

@@ -57,7 +57,6 @@ describe("IGN", () => {
       "ign-coruna-clock-2000-10",
       "ign-coruna-clock-2000-11",
       "ign-coruna-clock-2004-03",
-      "ign-coruna-clock-2004-09",
       "ign-coruna-clock-2006-03",
       "ign-coruna-clock-2006-11",
       "ign-coruna-clock-2007-12",
@@ -82,16 +81,17 @@ describe("IGN", () => {
     );
   });
 
-  it("flags only the spans the weekly clock fits' rule derives", () => {
+  it("flags only the spans the weekly clock fits' rule derives", async () => {
     assert.deepEqual(ign.CORUNA_PERIOD, [Date.UTC(2000, 0, 1), Date.UTC(2024, 0, 1)]);
     assert.equal(errata.find((e) => e.id === "ign-coruna-clock")!.handling, "kept");
-    const { spans: derived } = JSON.parse(
-      readFileSync(
-        new URL("../docs/results/ign-coruna-windows-2026-11-28/lags.json", import.meta.url),
-        "utf8",
-      ),
-    ) as { spans: [string, string][] };
-    assert.equal(derived.length, 8);
+    const results = new URL("../docs/results/ign-coruna-windows-2026-11-28/", import.meta.url);
+    const { spans: written, weeks } = JSON.parse(
+      readFileSync(new URL("lags.json", results), "utf8"),
+    ) as { spans: [string, string][]; weeks: unknown[] };
+    const { spansFrom } = await import(new URL("spans.mjs", results).href);
+    const derived: [string, string][] = spansFrom(weeks);
+    assert.deepEqual(written, derived);
+    assert.equal(derived.length, 7);
     assert.deepEqual(
       spans({ id: "ign/ACOR1" }, errata),
       derived.map(([from, to]) => [Date.parse(from), Date.parse(to)]),
@@ -204,6 +204,11 @@ describe("IGN", () => {
     assert.equal(rows.length, 209_544);
     const store = (levels: Observation[]) => ({ levels: async () => levels }) as never;
     await entry.check!(store(rows), entry);
+    // A withdrawn hour keeps its row, and a withdrawal of a missing hour adds none, so counts hold.
+    await entry.check!(
+      store(rows.with(0, { ...rows[0]!, flag: Flag.bad, source_flag: Flag.bad })),
+      entry,
+    );
     for (const levels of [
       rows.slice(0, -1),
       [...rows, { ...rows.at(-1)!, time: Date.UTC(2023, 0, 1) }],

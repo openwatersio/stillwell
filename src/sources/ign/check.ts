@@ -31,21 +31,12 @@ export const CORUNA_CLOCK_WINDOWS = [
   {
     id: "ign-coruna-clock-2004-03",
     since: "2004-03-27",
-    until: "2004-04-24",
-    offset: "8 to 9 minutes early",
-    gauges: "REDMAR's gauge alone, since IEO's has no data then",
-    reference: "cmems/CorunaTG",
-    probe: "2004-04-03",
-    lag: 10,
-  },
-  {
-    id: "ign-coruna-clock-2004-09",
-    since: "2004-09-25",
     until: "2004-11-27",
-    offset: "9 to 12 minutes early",
-    gauges: "REDMAR's gauge, and IEO's in the one week it has data",
+    offset: "7 to 12 minutes early",
+    gauges:
+      "REDMAR's gauge, since IEO's has no data or is unsteady in all but one week, which disagrees",
     reference: "cmems/CorunaTG",
-    probe: "2004-10-16",
+    probe: "2004-07-24",
     lag: 10,
   },
   {

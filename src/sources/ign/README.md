@@ -10,12 +10,12 @@ IGN’s [tide-gauge network](https://www.ign.es/web/gds-red-mareografos) publish
 ## Processing and revisions
 
 - **Times:** labels are stored as UTC with no shift. IGN has not confirmed its historical clock convention. Its server README describes temporal-phase correction without naming UTC (erratum `ign-coruna-clock`).
-- **Flags:** reviewed numeric readings keep source flag 0. A source withdrawal retains the prior numeric value with bad quality and source flags, and numeric -9999 hourly aggregates are unusable gaps (`ign-coruna-hourly-gaps`). Spans where the gauge's clock runs off its neighbors by 8 to 20 minutes are `suspect`, one erratum each; [the weekly clock fits](../../../docs/results/ign-coruna-windows-2026-11-28.md) give the rule and list them.
+- **Flags:** reviewed numeric readings keep source flag 0. A source withdrawal retains the prior numeric value with bad quality and source flags, and numeric -9999 hourly aggregates are unusable gaps (`ign-coruna-hourly-gaps`). Spans where the gauge's clock runs off its neighbors by 7 to 20 minutes are `suspect`, one erratum each; [the weekly clock fits](../../../docs/results/ign-coruna-windows-2026-11-28.md) give the rule and list them.
 - **When values count as final:** IGN states no revision window. A harmonic fit reads a year as soon as it has ended (`settles_after_months` 0), a figure decided here: the admitted record is a closed set of reviewed years, and nothing reads it again on a schedule.
 
 ## Known limitations
 
-- **Clock:** values outside the flagged spans keep their ordinary flags, which does not certify their times: smaller offsets and single-reference ones remain, including April to September 2004.
+- **Clock:** values outside the flagged spans keep their ordinary flags, which does not certify their times: smaller offsets and single-reference ones remain, including October 2003 to March 2004.
 - **Independent check:** the spans come from fits against IEO's and REDMAR's gauges. UHSLC's contributor documentation names IEO, so UHSLC and IEO are one reference. CMEMS Coruna2TG is IGN's own copy and shows only processing consistency. Its own timing windows are `cmems-coruna-clock-2020` and `cmems-coruna-clock-2022`. The preferred CMEMS series has a shorter history, with usable coverage past 2023; the direct archive is available by its own ID.
 
 ## Running ingest
