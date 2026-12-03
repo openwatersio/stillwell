@@ -16,9 +16,9 @@ The store holds the highest-quality water level readings that exist for each gau
 
 ### Missing values the source serves
 
-- **Evidence:** a fresh fetch of the span, with an empty `STILLWELL_CACHE` so that no cached response answers it, returns values the store doesn't hold.
-- **Outcome:** refetch the span. Before dispatching, compare the source's reply with the store month by month, and refetch a month only when the reply holds at least as many values as the store's values for that month that aren't `bad`: a shorter reply looks the same as a withdrawal. [Backfill](ingest.md) doesn't make this comparison. It replaces every month the reply has any value for, though at a source that sets `keepsStored` it keeps the stored levels at times the reply lacks, so give the run a start and end that leave a shorter month out, and pass `--refetch` where it would otherwise skip a year as complete.
-- **Where it belongs:** the source's scheduled re-read. A source that fills gaps late needs a re-read window in its `schedule`, sized to how late it fills them, so that a gap closes without a report. A gap that needs a hand-dispatched refetch is a sign the window is too short or missing, and the fix is the window.
+- **Evidence:** a fresh fetch of the span, with `STILLWELL_CACHE` pointed at an empty directory so that no cached response answers it, returns values the store doesn't hold.
+- **Outcome:** refetch the span, on two conditions that whoever triages checks before dispatching, since [backfill](ingest.md) checks neither. In every month the run writes, the source's reply loses no stored timestamp whose value isn't `bad`, and replaces no good stored value with one that fails QC's limit rule or its range rule, the outlier check against the series' own range ([`src/qc.ts`](../../src/qc.ts)). A station with a month that fails either condition is left out of the run, by naming only the other stations, and reported. Backfill replaces every month the reply has any value for, though at a source that sets `keepsStored` it keeps the stored levels at times the reply lacks. Pass `--refetch` where backfill would otherwise skip a year as complete.
+- **Where it belongs:** the source's scheduled re-read. A source that fills gaps late needs a re-read window in its `schedule`, sized to how late it fills them, so that a gap closes without a report. A gap that needs a hand-dispatched refetch is a sign the window is too short or missing, and the fix is the window. A scheduled re-read doesn't check the two conditions.
 
 ### Missing values the source doesn't serve
 
@@ -28,7 +28,7 @@ The store holds the highest-quality water level readings that exist for each gau
 ### Stored flags older than the source's
 
 - **Evidence:** the source serves a span with different flags than the store holds, such as a year the store holds `preliminary` that the source has since reviewed.
-- **Outcome:** the same refetch, under the same month-by-month condition. Where the source still serves the span unreviewed, nothing changes in the data, and the source's README says how late it reviews.
+- **Outcome:** the same refetch, under the same conditions. Where the source still serves the span unreviewed, nothing changes in the data, and the source's README says how late it reviews.
 
 ### A sensor fault the source publishes as good
 
