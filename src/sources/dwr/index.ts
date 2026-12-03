@@ -1,4 +1,5 @@
 import { yearOf } from "../schedule.ts";
+import { changesZero, zeroOverrides } from "./datum.ts";
 import { getText } from "../../http.ts";
 import {
   Flag,
@@ -167,12 +168,15 @@ export async function stations(previous: Station[] = []): Promise<ListedStation[
       console.warn(`WDL lists ${number} from ${station.source}, so it's left out`);
       continue;
     }
-    // NAVD88 where a new station has it, otherwise stage. Some listed files
+    // NAVD88 where a new station has it, otherwise stage; a gauge in `datum.ts`
+    // reads stage, which its splits are of. Some listed files
     // are empty, and answer any range with 416, so the next is tried.
     let trace: Record<string, string> | undefined;
-    const choices = kept.get(number)
-      ? [kept.get(number)!]
-      : (Object.keys(PARAMETERS) as Parameter[]);
+    const choices: Parameter[] = changesZero(number)
+      ? ["StreamLevel"]
+      : kept.get(number)
+        ? [kept.get(number)!]
+        : (Object.keys(PARAMETERS) as Parameter[]);
     // Most stations have a trace of only one parameter, so a missing one is
     // reported only where the station is left out.
     const untraced: Parameter[] = [];
@@ -530,5 +534,6 @@ export const source: Source = {
     ],
   },
   stations,
+  overrides: zeroOverrides(metadata.id),
   observations: async (s, start, end) => levels(wantedOf(s), start, end),
 };

@@ -290,6 +290,8 @@ export function nextEpochs(
   reason?: string;
   /** The epoch a decision would apply to, when it isn't the held or newest one. */
   decide?: Epoch;
+  /** Whether the event comes from `splits` alone, a decision rather than anything the source reported. */
+  bySplit?: boolean;
 } {
   const epochs = previous.map((e) => ({ ...e, datums: { ...e.datums } }));
   let reason: string | undefined;
@@ -435,6 +437,7 @@ export function nextEpochs(
     }
   }
 
+  const bySplit = event === null;
   const person = applySplits(epochs, options);
   if (person.moved.length) {
     event ??= "opened";
@@ -453,7 +456,13 @@ export function nextEpochs(
     event = "waiting";
     reason = "waiting for a decision in the source's overrides";
   }
-  return { epochs: withToCurrent(epochs, options), event, reason, decide };
+  return {
+    epochs: withToCurrent(epochs, options),
+    event,
+    reason,
+    decide,
+    ...(bySplit && (person.opened.length || person.moved.length) ? { bySplit } : {}),
+  };
 }
 
 /**

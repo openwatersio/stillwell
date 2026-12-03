@@ -300,6 +300,31 @@ describe("refreshSource", () => {
     assert.equal(report.epochs.filter((e) => e.event === "opened").length, 10);
   });
 
+  it("opens any number of the source's own splits at once", async () => {
+    const stations = Array.from({ length: 10 }, (_, i) => listed(String(i)));
+    const splits = Object.fromEntries(
+      stations.map((s) => [s.id, [{ since: "2020-03-06", note: "the zero moved" }]]),
+    );
+    // A first refresh opens them too, for stations the list doesn't have yet.
+    const first = await refreshSource(`${store}/new`, sourceOf(stations, { splits }), { now: NOW });
+    assert.equal(first.report.epochs.length, 10);
+    await refreshSource(store, sourceOf(stations), { now: NOW });
+    const { report } = await refreshSource(store, sourceOf(stations, { splits }), { now: LATER });
+    assert.equal(report.epochs.filter((e) => e.event === "opened").length, 10);
+    // A change the source reports counts, split stations among them.
+    await assert.rejects(
+      refreshSource(
+        store,
+        sourceOf(
+          stations.map((s) => ({ ...s, datum: "MSL" })),
+          { splits },
+        ),
+        { now: "2027-01-05T00:00:00Z" },
+      ),
+      /10 stations changed datum at once \(limit 5\)/,
+    );
+  });
+
   it("numbers a new epoch above any epoch files already in the store", async () => {
     await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
     // Files from an epoch 3 that a restored list no longer knows about.
