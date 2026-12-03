@@ -424,7 +424,13 @@ export async function fitSource(
 
   const base = { store, metadata, years, errata: options.errata, now: options.now, engine };
   const digestOf = (station: StoredStation) =>
-    inputsDigest(station, { metadata, years, errata: options.errata, finalYear: final });
+    inputsDigest(station, {
+      metadata,
+      years,
+      errata: options.errata,
+      now: options.now,
+      finalYear: final,
+    });
   const until = options.until ?? Infinity;
   const clock = options.clock ?? Date.now;
   const todo: StoredStation[] = [];
