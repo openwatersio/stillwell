@@ -1011,6 +1011,31 @@ export default {
       check: faultyRun(1.5, 1),
     },
     {
+      id: "rws-nieuwegein-doorslag-flow-meter",
+      stations: ["rws/nieuwegein.doorslag"],
+      since: "2021-05-11",
+      until: "2024-09-30",
+      handling: "flagged",
+      error:
+        "From 11 May 2021 to 29 September 2024, the only NAP levels RWS serves for Nieuwegein Doorslag come from a flow meter (`MeetApparaat` 10086, `Debietmeter - type FLOW2000`) and swing between about −4.2 and 4.1 m NAP, on water the float gauge there holds within centimeters of 0.58 m. The float gauge's values for those years are served only against a local reference plane (`Hoedanigheid` `PLAATSLR`).",
+      response:
+        "11 May 2021 to 29 September 2024 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The float gauge's local-plane values aren't read.",
+      evidence:
+        "All 175,875 values the store holds in the span equal the flow meter's, 171,512 of them `good`, and the float gauge has no NAP value among them. The float gauge's `PLAATSLR` series has medians of 0.58 to 0.59 m in 2021 to 2024, with 98% of values between 0.50 and 0.70 m. At the 144,186 times the two share, they differ by a median of 77 cm. The float gauge's NAP series reads about the same as its local-plane series on either side of the span, with a median of 0.58 m in 2020 and 0.59 m in 2026, but the two never share a time.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        for (const station of e.stations!) {
+          const rows = await allFlagged(store, e, station);
+          const far = rows.filter((o) => Math.abs(o.level - 0.58) > 0.5).length;
+          if (far < rows.length / 3)
+            throw new Error(
+              `${far} of ${station}'s ${rows.length} values in the span are over 50 cm from 0.58 m`,
+            );
+        }
+      },
+    },
+    {
       id: "rws-petten-transects-small-lags",
       stations: [
         "rws/petten.meetraai3",
@@ -1166,6 +1191,7 @@ export default {
         "rws/malden.maaswaalkanaal.inlaatteersesluispolder",
         "rws/nijmegen.maaswaalkanaal.inlaatlandsweijer",
         "rws/nijmegen.maaswaalkanaal.inlaatweurt",
+        "rws/nieuwegein.doorslag",
         "rws/ramspolkering.ketelmeer",
         "rws/shertogenbosch.poeldonk.aa",
         "rws/shertogenbosch.poeldonk.zuidwillemsvaart",
@@ -1179,7 +1205,7 @@ export default {
         "rws/werkendam.vogelenzang",
       ],
       question:
-        "Up to 26 November 2025 these gauges' levels were served against the local reference plane (PLAATSLR), and from 28 October 2025 also against NAP, with the same values. Was the local plane equal to NAP for the whole of each PLAATSLR record? If not, what offset applied at which gauge, and from when to when?",
+        "Up to 26 November 2025 these gauges' levels were served against the local reference plane (PLAATSLR), and from 28 October 2025 also against NAP, with the same values. Was the local plane equal to NAP for the whole of each PLAATSLR record? If not, what offset applied at which gauge, and from when to when? At Nieuwegein Doorslag, from May 2021 to September 2024 the NAP series is a flow meter's and the float gauge is served only against the local plane: is the local plane equal to NAP there, and can the float gauge's values be served against NAP? Harderwijk IJsselmeer, Laar and the Marker Wadden measuring post have only local-plane series: what is each plane's height against NAP?",
       why: "The answer confirms the NAP reading of four gauges' older levels, and says whether the other ten's can be read as NAP, or with which offsets.",
       meanwhile:
         "The store reads the older levels as NAP at the four gauges where a neighboring NAP gauge agrees, and leaves the other ten's unread.",
