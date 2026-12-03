@@ -19,7 +19,7 @@ import {
   tooShort,
 } from "./window.ts";
 import { residualCheck } from "./residual-check.ts";
-import { NODE_CORRECTIONS, scoreHeldOut, tidalResiduals } from "./scores.ts";
+import { NODE_CORRECTIONS, scoreHeldOut, tidalResiduals, type Under } from "./scores.ts";
 import {
   Busy,
   emptyInputs,
@@ -224,14 +224,16 @@ const variance = (xs: number[]) => {
 /**
  * The share of the tidal band's variance the constants explain over
  * `observed`: one minus the residual's variance over the observed levels',
- * both after the Godin filter. Null where no hour can be scored or the
- * observed levels don't vary.
+ * both after the Godin filter, with the constants predicted under `under`
+ * (`tidalResiduals`). Null where no hour can be scored or the observed levels
+ * don't vary.
  */
 export function varianceExplained(
   constituents: HarmonicConstituent[],
   observed: readonly Sample[],
+  under: Under = {},
 ): number | null {
-  const residual = [...tidalResiduals(constituents, observed).values()];
+  const residual = [...tidalResiduals(constituents, observed, under).values()];
   const levels = [...tidalResiduals([], observed).values()];
   if (!residual.length || !levels.length) return null;
   const total = variance(levels);
