@@ -48,10 +48,12 @@ for sid, y, e, label in sorted(jobs):
                 ).fetchall()
             )
         )
-    except Exception:
+    except Exception as x:  # printed, so a missing control shows
+        print(f"skip {sid} {y}: {str(x)[:80]}", file=sys.stderr)
         continue
     ok = fl < 3
     if ok.sum() < 1000:
+        print(f"skip {sid} {y}: {int(ok.sum())} values the store passes", file=sys.stderr)
         continue
     p1, p99 = np.percentile(l[ok], [1, 99])
     span = p99 - p1

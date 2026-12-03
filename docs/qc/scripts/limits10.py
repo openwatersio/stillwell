@@ -94,13 +94,13 @@ for sid, epoch, year in sorted(judged):
     )[:10]
     if not hist:
         continue
-    n, lo, hi = 0, [], []
+    n, lo, hi, read = 0, [], [], 0
     for y in hist:
         a, b, c = tail(sid, epoch, y)
-        n, lo, hi = n + a, lo + b, hi + c
+        n, lo, hi, read = n + a, lo + b, hi + c, read + (a > 0)
     k = int(0.001 * n)
     if n < 2000 or k >= len(lo) or k >= len(hi):
         continue
     # One JSON line per station-year, so a stopped shard keeps what it did.
-    print(json.dumps({f"{sid}|{epoch}|{year}": [sorted(lo)[k], sorted(hi)[-1 - k], len(hist)]}), flush=True)
-    print(f"{sid} {year}: {len(hist)} years", file=sys.stderr, flush=True)
+    print(json.dumps({f"{sid}|{epoch}|{year}": [sorted(lo)[k], sorted(hi)[-1 - k], read]}), flush=True)
+    print(f"{sid} {year}: {read} of {len(hist)} years read", file=sys.stderr, flush=True)

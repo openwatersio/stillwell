@@ -1,4 +1,4 @@
-// Dumps every `flagged` erratum with stations and a span as JSON, for the fault-scan benchmark.
+// Dumps every `flagged` erratum as JSON, for the fault-scan benchmark. Entries with no span are kept; fault-scan-truth.tsv marks them unscored.
 //   node docs/qc/scripts/errata-dump.ts > errata.json
 import { errataFiles } from "../../../src/sources/index.ts";
 const out = [];

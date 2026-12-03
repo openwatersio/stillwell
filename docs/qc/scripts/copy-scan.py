@@ -8,8 +8,9 @@ run of up to three shared years. For docs/qc/fault-scan-benchmark.md.
 `plan` prints the files to copy to <dir>/obs (as the store lays them out); `run` reads
 them. <dir> holds stations.parquet and pairs.parquet (every linked pair and the years
 both hold, from the years files). Steps are cross-check's `steps` (src/cross-check.ts),
-ported: 10-day windows, 2 cm, three times the spread, on the daily median of hourly
-differences of values the store passes (flag under 3), 12 or more shared hours a day.
+ported: 10-day windows, 2 cm, three times the spread, on the daily median of the differences
+at the instants both records hold, of values the store passes (flag under 3), on days with
+12 or more shared instants.
 """
 
 import json
@@ -36,15 +37,15 @@ sample = random.sample(keys, min(N, len(keys)))
 
 
 def block(rows):
-    """The latest run of up to three consecutive shared years."""
-    rows = sorted(rows)
-    out = [rows[-1]]
-    for r in reversed(rows[:-1]):
-        if r[0] == out[0][0] - 1 and len(out) < 3:
-            out.insert(0, r)
+    """The latest run of up to three consecutive shared years, every epoch pair of each."""
+    years = sorted({r[0] for r in rows})
+    keep = [years[-1]]
+    for y in reversed(years[:-1]):
+        if y == keep[0] - 1 and len(keep) < 3:
+            keep.insert(0, y)
         else:
             break
-    return out
+    return sorted(r for r in rows if r[0] in keep)
 
 
 def path(sid, epoch, year):
@@ -60,16 +61,17 @@ if mode == "plan":
     sys.exit()
 
 
-def hourly(sid, files):
-    files = [f"{dir_}/{f}" for f in files if os.path.exists(f"{dir_}/{f}")]
-    if not files:
-        return {}
-    rows = con.execute(
-        "select (epoch_ms(time) // 3600000)::bigint, avg(level_m)::double from read_parquet(?, union_by_name = true) "
-        "where flag < 3 and level_m is not null group by 1",
-        [files],
-    ).fetchall()
-    return dict(rows)
+def series(name, files):
+    """Loads one record's values the store passes into a temp table `name` (t in ms, l)."""
+    have = [f"{dir_}/{f}" for f in files if os.path.exists(f"{dir_}/{f}")]
+    con.execute(f"create or replace temp table {name} (t bigint, l double)")
+    if have:
+        con.execute(
+            f"insert into {name} select epoch_ms(time), level_m::double from read_parquet(?, union_by_name = true) "
+            "where flag < 3 and level_m is not null",
+            [have],
+        )
+    return len(files) - len(have)
 
 
 def median(v):
@@ -126,13 +128,14 @@ for sid, epochs in con.execute(f"select id, epochs from '{dir_}/stations.parquet
 
 for a, b in sample:
     blk = block(by[(a, b)])
-    ha = hourly(a, [path(a, ea, y) for y, ea, _ in blk])
-    hb = hourly(b, [path(b, eb, y) for y, _, eb in blk])
-    per = {}
-    for h, x in ha.items():
-        if h in hb:
-            per.setdefault(h // 24, []).append(x - hb[h])
-    daily = {d: median(v) for d, v in per.items() if len(v) >= 12}
+    missing = series("A", [path(a, ea, y) for y, ea, _ in blk]) + series("B", [path(b, eb, y) for y, _, eb in blk])
+    # Differences at the instants both records hold, never bin means: a 6-minute record's hourly mean lags an
+    # hourly record's instant value by about half an hour, which in a large tide is tens of centimeters.
+    daily = dict(
+        con.execute(
+            "select floor(A.t / 86400000)::bigint, median(A.l - B.l) from A join B using (t) group by 1 having count(*) >= 12"
+        ).fetchall()
+    )
     found = []
     for d, size, spread in steps(daily):
         why = [w for sid in (a, b) for (e, w) in edges.get(sid, []) if abs(e - d) <= 10]
@@ -146,7 +149,7 @@ for a, b in sample:
         )
     print(
         json.dumps(
-            {"a": a, "b": b, "years": [y for y, *_ in blk], "days": len(daily),
+            {"a": a, "b": b, "years": sorted({y for y, *_ in blk}), "days": len(daily), "missing": missing,
              "offset": round(median(list(daily.values())), 4) if daily else None,
              "steps": found}
         ),

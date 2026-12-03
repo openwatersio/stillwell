@@ -42,9 +42,16 @@ for (const x of plan.extra as { id: string; station: string; spans: [string, str
     until: x.spans.at(-1)![1],
     days: x.spans,
   });
-// Ten-year limits from limits10.py, by `station|epoch|year`, where LIMITS10 names the file.
+// Ten-year limits from limits10.py, by `station|epoch|year`, where LIMITS10 names its output: one JSON
+// object per line, from one or more shards concatenated.
 const limits10: Record<string, [number, number, number]> = process.env.LIMITS10
-  ? JSON.parse(readFileSync(process.env.LIMITS10, "utf8"))
+  ? Object.assign(
+      {},
+      ...readFileSync(process.env.LIMITS10, "utf8")
+        .split("\n")
+        .filter((l) => l.trim())
+        .map((l) => JSON.parse(l)),
+    )
   : {};
 const day = (x: string | null | undefined, open: number) =>
   x ? Date.parse(`${x}T00:00:00Z`) : open;

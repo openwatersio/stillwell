@@ -1,4 +1,4 @@
-# Each flagged erratum on main at 0c8985ba, by fault class: plateau (stuck, fill or out-of-range values), offset (a bounded block off the station's zero; offset-small under 0.3 m), datum (a zero that differs before or after a day, open at one end), attenuation (a lost, shrunken or floored tide), spike (single values or erratic scatter), clock, other (not the gauge's own water: another series, a marsh well, a copy that disagrees), not-fault (real change).
+# Each flagged erratum on main at 0c8985ba, by fault class: plateau (stuck, fill or out-of-range values), offset (a bounded block off the station's zero; offset-small under 0.3 m), datum (a zero that differs before or after a day, open at one end), attenuation (a lost, shrunken or floored tide), spike (single values or erratic scatter), clock, other (not the gauge's own water: another series, a marsh well, a copy that disagrees), not-fault (real change), unscored (no span, so every value of the record would count: the adapter works the span out; or a zero change the store can't place).
 bom-majuro-2005-2008-values	other
 bom-stony-point-november-2007-timing	clock
 cco-repeated-hour	clock
@@ -33,7 +33,7 @@ ea-washpile-2026-offset	datum
 ea-dover-2026-offset	offset
 ea-immingham-aod-offset	offset
 gesla-cape-ferguson-clock-drift	clock
-gesla-datum-jumps	datum
+gesla-datum-jumps	unscored
 gesla-usgs-nj-2003-daylight-time	clock
 gesla-crms0008-marsh-well	other
 gesla-crms0058-marsh-well	other

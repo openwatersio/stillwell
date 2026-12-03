@@ -92,9 +92,9 @@ for e in errata:
             add(sid, y)
         truth.append({"erratum": e["id"], "station": sid, "years": spread(ys)})
 
-# Faults the store holds with no erratum on main yet, from the sessions working them: id, station,
+# Faults the store holds with no erratum on main yet, from reports on the sources: id, station,
 # class, spans [since, until), years judged, context years (for steps across gaps). A step's span is
-# 60 days either side of it, since either side may be the wrong one.
+# 60 days either side of it, since either side may be the wrong one; across a long gap, the stretch after it.
 def around(day):
     from datetime import date, timedelta
     d = date.fromisoformat(day)
@@ -121,7 +121,8 @@ extra = [
     ("extra-coops-8721147-gap-step", "coops/8721147", "step", [["2022-01-01", "2023-01-01"]], [2022], [2010]),
     ("extra-usgs-02176603-gap-step", "usgs/02176603", "step", [["2023-01-01", "2024-01-01"]], [2023], [2013]),
     ("extra-linz-cpit-2021-gap-step", "linz/CPIT", "step", [["2021-05-01", "2022-01-01"]], [2021], [2020]),
-    ("extra-uhslc-299-gap-step", "uhslc/299", "step", [["2008-01-01", "2009-01-01"]], [2008], [1998]),
+    # uhslc-qaqortoq-2008-datum (handling "kept"): the zero moved, and the store can't tell which side is wrong.
+    ("extra-uhslc-299-gap-step", "uhslc/299", "unscored", [["2008-01-01", "2009-01-01"]], [2008], [1998]),
 ]
 for eid, sid, c, sp, ys, ctx in extra:
     if sid in st:
