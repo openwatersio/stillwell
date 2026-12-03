@@ -179,9 +179,9 @@ export type StationYears = {
  * - or a range covers it with no file, and the empty answer is sure: the
  *   source answers an outage with an error (`emptyMeansNone`), or the year is
  *   before the station's first stored year or, for an inactive station, after
- *   its last, outside its record. An empty year within the record may be an
- *   outage, so it stays missing, and so does every year of a station with
- *   nothing stored, but at a source whose empty answer is sure. An outage that answers empty at either end of a record
+ *   its last, outside its record. At a source whose empty answer isn't sure,
+ *   an empty year within the record may be an outage, so it stays missing, and
+ *   so does every year of a station with nothing stored. An outage that answers empty at either end of a record
  *   goes unnoticed.
  */
 export function missingYears(

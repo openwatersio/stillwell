@@ -327,7 +327,8 @@ export interface SourceMetadata {
   /**
    * Whether the adapter answers an outage with an error, never with no values,
    * so a year it returns nothing for has none. A `--skip-written` backfill
-   * then records such years and skips them for 30 days (`src/empty-years.ts`).
+   * then records such years, but for those outside a stated record
+   * (`recordSpan`), and skips them for 30 days (`src/empty-years.ts`).
    */
   empty_means_none?: boolean;
   /**

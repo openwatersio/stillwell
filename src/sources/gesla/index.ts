@@ -958,7 +958,8 @@ export const source: Source = {
   // The datum jumps, from the store's copy of the record. They're judged against
   // the record's longest segment, so a copy that misses either end is refused;
   // a year missing in the middle isn't seen. shortcut: a backfill that failed a
-  // middle year can shift the longest segment; check each year once GESLA's empty years are recorded.
+  // middle year can shift the longest segment; checking each year needs the
+  // store's backfilled record, which `suspect` isn't given.
   suspect: async (s, record) => {
     if (s.kind !== "coastal") return [];
     const [times, levels, source]: number[][] = [[], [], []];

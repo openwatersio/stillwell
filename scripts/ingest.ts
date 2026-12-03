@@ -940,8 +940,8 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
                 failedYears.add(`${epoch.id} ${from.getUTCFullYear()}`);
               if (rows === "empty") {
                 // A year with a file keeps being asked for, so an outage never blocks its refill.
-                // One outside the station's stated record isn't recorded: a source answers it
-                // without a request, and a static release has centuries of them.
+                // One outside the station's stated record isn't recorded: publish never judges
+                // it, and a static release has centuries of them, most answered unread.
                 if (
                   empty &&
                   from.getUTCFullYear() >= firstStated &&

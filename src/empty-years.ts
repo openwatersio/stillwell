@@ -2,7 +2,7 @@
  * Years with no file that a `--skip-written` backfill asked a source for and
  * got nothing back, including years outside a series' dates, which adapters
  * answer without a request, but not those outside a record the source states
- * (`recordSpan`). A year that has a file is never recorded, so an empty answer
+ * (`recordSpan`), which publish never judges. A year that has a file is never recorded, so an empty answer
  * can't block its refill.
  *
  * Such a year writes no file, so without a record each run of a campaign asks
