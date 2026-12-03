@@ -148,7 +148,7 @@ export type StationYears = {
 };
 
 /**
- * The years from `since` to `through`, inclusive, that a station is missing.
+ * The years from `since` to `through`, inclusive, not accounted for at a station.
  * A year counts as had when:
  *
  * - no epoch's span reaches into it, so no backfill can ask for it, as before

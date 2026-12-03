@@ -14,6 +14,8 @@ Three fits of the store's hourly final values are compared with them:
 - **Standard.** The fit the store publishes, `fitStation`: the 19 years before the held-out year. Its differences also hold whatever the tide has changed by between the two periods.
 - **NOAA's method.** Each of NOAA's years fitted by itself, without robust weights, with NOAA's constituents and the node factors at mid-year, and the years vector averaged. It is a diagnostic: where it agrees with NOAA and the store's method doesn't, the method is the cause and not the data.
 
+NOAA's method and the predictions from NOAA's constants take each constituent as NOAA defines it, which for the names in the CO-OPS adapter's [`HARMONIC_DEFINITIONS`](../../src/sources/coops/index.ts) is another line or nodal correction than the engine's catalog gives the name. The store's fits take the catalog's definitions, so the step to the store's constituents is also a step to those. The two differ for SIGMA1 at Anchorage, and for no other constituent compared here.
+
 A constituent is **outside** where its amplitude or phase differs from NOAA's by more than the fit's 95% interval, widened in quadrature by half of NOAA's last digit (0.5 mm and 0.05°). NOAA publishes no intervals, so the test has only the fit's. The ratio in the tables is the difference over that widened half-width, the larger of amplitude's and phase's. The vector difference is the length of the difference of the two constants as vectors, which is the amplitude of the curve the two would predict apart. Constituents slower than 2.5° an hour are counted apart, since NOAA's are from other years.
 
 ## Summary
@@ -32,7 +34,7 @@ The major constituents are M2, S2, N2, K2, K1, O1, P1, Q1. Long-period constitue
 
 ### What agrees
 
-- **NOAA's method on the store's values gives NOAA's constants.** Fitted NOAA's way, 578 of 681 short-period constants are within 0.5 mm of NOAA's as vectors, which is half of NOAA's last digit, and 664 are within 1 mm. The major constituents of 1 cm or more differ by a median of 0.32% in amplitude and 0.04° in phase, and at most by 4.28% and 1.12°. Those constants score within 0.2 mm RMS of NOAA's own on the held-out year at each of the 20 stations. The comparison reads the store's hourly values with Schureman's corrections as the engine has them and Greenwich phase lags in UTC, so an error in any of the three would show here as a difference from NOAA.
+- **NOAA's method on the store's values gives NOAA's constants.** Fitted NOAA's way, 579 of 681 short-period constants are within 0.5 mm of NOAA's as vectors, which is half of NOAA's last digit, and 665 are within 1 mm. The major constituents of 1 cm or more differ by a median of 0.32% in amplitude and 0.04° in phase, and at most by 4.28% and 1.12°. Those constants score within 0.2 mm RMS of NOAA's own on the held-out year at each of the 20 stations. The comparison reads the store's hourly values with Schureman's corrections as the engine has them and Greenwich phase lags in UTC, so an error in any of the three would show here as a difference from NOAA.
 - **The store's method over NOAA's years, on the major constituents.** Their amplitudes differ by a median of 0.50% and their phases by 0.21°. 28 of 147 are outside the fit's interval, and the next section says which steps of the method move them.
 - **The standard fit predicts the held-out year better than NOAA's constants at 18 of 18 stations** whose NOAA analysis didn't read that year. It explains 72.1% to 99.9% of the tidal band's variance, the least at Baltimore.
 
@@ -42,20 +44,21 @@ The major constituents are M2, S2, N2, K2, K1, O1, P1, Q1. Long-period constitue
 
 In the fit of NOAA's years, 160 of 623 short-period constants are outside the fit's interval, counting the 5 NOAA publishes as zero, which the counts by constituent here leave out. The constituents most often outside are M1 (18), L2 (11), M2 (10), S1 (8), M4 (8), 2MK3 (8), P1 (6). [Where the differences come from](#where-the-differences-come-from) takes the method apart one step at a time, and the counts here are of the step that moves a constant furthest:
 
-- **Robust weights.** With them the amplitude is higher than in the same fit without them for M2 at 15 of 20 (median +0.16%), S2 at 15 of 20 (median +0.17%), O1 at 15 of 20 (median +0.42%), M4 at 18 of 20 (median +2.70%). M2 moves most at Philadelphia (11.4 mm of 826), Anchorage (6.4 mm of 3505), The Battery (6.2 mm of 671). They are the largest of the four steps for 10 of M2's 10 outside and 8 of M4's 8 outside. On the held-out year they leave the tidal-band RMS lower at 7 and higher at 6 of 18, from −1.7 to +0.8 mm, a change under 0.1 mm counting as neither. NOAA's analysis has no such weights.
+- **Robust weights.** With them the amplitude is higher than in the same fit without them for M2 at 15 of 20 (median +0.15%), S2 at 15 of 20 (median +0.17%), O1 at 15 of 20 (median +0.42%), M4 at 18 of 20 (median +2.70%). M2 moves most at Philadelphia (11.4 mm of 826), Anchorage (6.4 mm of 3505), The Battery (6.2 mm of 671). They are the largest of the four steps for 10 of M2's 10 outside and 8 of M4's 8 outside. On the held-out year they leave the tidal-band RMS lower at 7 and higher at 6 of 18, from −1.7 to +0.8 mm, a change under 0.1 mm counting as neither. NOAA's analysis has no such weights.
 - **L2 is held as 2MN2.** The fit's lines have the line under both names, and selection keeps the earlier one or the one the naming rules give, with the node factor the engine gives that name and not NOAA's for L2. 11 of 19 are outside, and the step to the store's own lines is the largest for 7 of L2's 11 outside. That step changes the rest of the list too, so the fit of NOAA's years was run again with only the name changed back: as L2, 7 of 19 are outside. The name alone doesn't account for the difference.
 - **2MK3 is held as MO3.** The fit's lines have the line under both names, and selection keeps the earlier one or the one the naming rules give, with the node factor the engine gives that name and not NOAA's for 2MK3. 8 of 15 are outside, and the step to the store's own lines is the largest for 7 of 2MK3's 8 outside. That step changes the rest of the list too, so the fit of NOAA's years was run again with only the name changed back: as 2MK3, 1 of 15 are outside. The name accounts for most of the difference.
 - **Node factors at each sample.** K1's node factor changes within a year. Held at its mid-year value, as NOAA holds it, a K1 of 1 m alone leaves 5.7 to 8.3 mm in S1 and 3.0 to 4.2 mm in P1 in a one-year fit, depending on the year, and a K2 of 1 m leaves 12.7 to 18.9 mm in R2. With node factors at each sample the same fits leave at most 0.00 mm. A year fitted NOAA's way therefore puts that part of K1 and K2 into S1, P1 and R2. It is the largest step for 7 of S1's 8 outside, 4 of P1's 6 outside and 3 of R2's 3 outside: most of S1's, P1's and R2's.
 - **One fit of all years.** Fitting the years together in place of averaging yearly fits is the largest step for 4 of L2's 11 outside, half or fewer, so it doesn't account for L2's.
 - **The standard fit reads other years.** 491 of 678 of its constants are outside the interval, which 19 years make narrow. [Constituents across stations](#constituents-across-stations) gives how far the standard fit is from the store's own fit of NOAA's years, which is what the two periods differ by under one method: M2 is a median 2.5 mm from one period's fit to the other's and K1 1.6 mm.
+- **NOAA defines SIGMA1 at Anchorage otherwise than the catalog.** NOAA's SIGMA1 is taken here as the catalog's sigma1 line with the nodal correction of O1 × 2, where the catalog's has another. No NOAA document gives the definition. NOAA's own hourly predictions for the gauge show which definition NOAA's software uses, since it makes them from its published constant of 47.0 mm at 24.4°. With NOAA's other constants taken out of them, the line left in them is 47.0 mm at 24.3° in 2006, 46.9 mm at 24.6° in 2010, 46.6 mm at 24.3° in 2015, 46.9 mm at 24.2° in 2019 and 46.9 mm at 24.3° in 2024 read under NOAA's definition, and 55.6 mm at 24.4° in 2006, 49.8 mm at 34.4° in 2010, 37.7 mm at 25.6° in 2015, 45.3 mm at 13.3° in 2019 and 55.3 mm at 22.6° in 2024 under the catalog's. The years are a quarter of the nodal cycle apart, so they hold the years in which the node factor is furthest from 1 and those in which the correction to the phase is largest. NOAA's definition gives NOAA's constant back within 0.40 mm in each year, inside NOAA's last digit of 1 mm, and the catalog's is up to 9.3 mm from it, so NOAA's predictions are made with the definition given here. The store's fit of NOAA's years holds the line as sigma1 under the catalog's, 9.4 mm from NOAA's 47 mm, and NOAA's method under NOAA's definition is 0.28 mm from it. Fitted to each of 19 whole years of the standard window by itself, with NOAA's constituents and node factors at each sample, the constant's amplitude has a standard deviation of 3.3 mm and its phase of 5.4° under the catalog's definition, and 5.0 mm and 12.3° under NOAA's; as vectors the years stand 5.0 and 9.8 mm from their average. A nodal correction a line doesn't follow leaves the 18.6-year cycle in its yearly constants, though the scatter also holds whatever else changed from year to year at this one gauge. The yearly constants scatter less under the catalog's definition, as those of a line that follows its correction would, and the store's fits keep the catalog's.
 - **Long-period constituents.** NOAA takes Sa, Ssa, Mm, Msf and Mf from other spans than its analysis years, as each station's comment says, or publishes zero for them. They are in each station's table and in no count.
-- **NOAA's method misses NOAA's constants by over 1 mm for 17 constants:** 11 at Boston, 5 at Anchorage, 1 at South Beach. At Boston and Anchorage it is five or more, and this report doesn't find why. The least complete of Boston's years in the store is 2017, with 8,583 of 8,760 hours. The least complete of Anchorage's years in the store is 2013, with 8,760 of 8,760 hours.
+- **NOAA's method misses NOAA's constants by over 1 mm for 16 constants:** 11 at Boston, 4 at Anchorage, 1 at South Beach. At Boston it is five or more, and this report doesn't find why. The least complete of Boston's years in the store is 2017, with 8,583 of 8,760 hours.
 
 ### Defects
 
 - **Lines held under another name take that name's node factor.** L2 is fitted as 2MN2, 2MK3 is fitted as MO3, MP1 is fitted as tau1, MNS2 is fitted as eps2, MLN2S2 is fitted as 3M2S2, 2ML2S2 is fitted as MnuS2, 2MLS4 is fitted as Mnu4, ML4 is fitted as 3MN4, SL4 is fitted as 2MSN4, 2NMLS6 is fitted as 3MNS6, MSL6 is fitted as 3MSN6, 2ML6 is fitted as 4MN6, 2MLNS6 is fitted as 4MS6, 3MLS6 is fitted as 2Mnu6, 4MLS8 is fitted as 3Mnu8, TK1 is fitted as pi1 and KP1 is fitted as phi1, under Schureman's corrections as the engine gives them for those names. With NOAA's names in their place and nothing else changed, the fit of NOAA's years scores the held-out year lower at 4 and higher at 2 of 18, from −2.0 to +5.7 mm, a change under 0.1 mm counting as neither.
 - **Over NOAA's years the catalog's lines under the store's selection predict no worse than NOAA's constituents at any station**, by 1 mm RMS or more on the held-out year.
-- **None shown in the engine's solver, in Schureman's corrections for the names NOAA uses, or in the phase convention.** NOAA's method run through them gives NOAA's constants, as above, except at Boston and at Anchorage, which are open. Each step from it to the store's method is a choice [Harmonic fits](../fits.md) makes, with its effect in the tables here.
+- **None shown in the engine's solver, in Schureman's corrections for the names NOAA uses, or in the phase convention.** NOAA's method run through them gives NOAA's constants, as above, except at Boston, which is open. Each step from it to the store's method is a choice [Harmonic fits](../fits.md) makes, with its effect in the tables here.
 
 ## Stations
 
@@ -109,7 +112,7 @@ The share of the tidal band's variance each set of constants explains on the sta
 | `coops/9410170` San Diego | 2025 | 99.88% | 99.85% | 99.79% | 18.1 | 20.5 | 24.2 |
 | `coops/9435380` South Beach | 2025 | 99.85% | 99.84% | 99.78% | 29.2 | 30.4 | 36.0 |
 | `coops/9449880` Friday Harbor | 2025 | 99.76% | 99.73% | 99.52% | 40.1 | 43.0 | 57.3 |
-| `coops/9455920` Anchorage | 2025 | 99.79% | 99.73% | 99.57% | 122.1 | 139.6 | 175.6 |
+| `coops/9455920` Anchorage | 2025 | 99.79% | 99.73% | 99.57% | 122.1 | 139.6 | 175.9 |
 | `coops/9462620` Unalaska | 2025 | 99.23% | 99.08% | 98.96% | 34.0 | 37.1 | 39.5 |
 | `coops/9751639` Charlotte Amalie | 2025 | 96.80% | 96.59% | 96.33% | 16.2 | 16.8 | 17.4 |
 
@@ -125,7 +128,7 @@ For each of NOAA's constituents, over the stations where NOAA's amplitude is abo
 | MSF | 1 | 3.60 | 2.7 | 0.37 | 3.71 | 0 | 2 | 6.65 | 0 | 4.36 | 2.26 |
 | MF | 2 | 0.48 | 4.0 | 3.59 | 0.88 | 0 | 8 | 2.02 | 0 | 1.14 | 1.39 |
 | 2Q1 | 11 | 0.36 | 8.0 | 5.12 | 0.47 | 0 | 17 | 0.82 | 11 | 0.68 | 0.17 |
-| SIGMA1 | 1 | 6.98 | 14.9 | 8.31 | 9.40 | 1 | 1 | 7.92 | 1 | 2.05 | 7.84 |
+| SIGMA1 | 1 | 6.98 | 14.9 | 8.31 | 9.40 | 1 | 1 | 7.92 | 1 | 2.05 | 0.28 |
 | Q1 | 20 | 0.44 | 2.0 | 0.77 | 0.57 | 1 | 20 | 0.94 | 15 | 0.67 | 0.28 |
 | RHO | 15 | 0.35 | 5.2 | 2.84 | 0.49 | 0 | 20 | 0.60 | 9 | 0.36 | 0.30 |
 | O1 | 20 | 0.42 | 0.5 | 0.15 | 0.56 | 4 | 20 | 1.09 | 17 | 0.93 | 0.36 |
@@ -239,39 +242,39 @@ The store's fit of NOAA's years differs from NOAA's method in four ways, taken h
 
 | Constituent | Stations | NOAA's method against NOAA (mm) | Node factors at each sample (mm) | One fit of all years (mm) | Robust weights (mm) | The store's constituents (mm) | The store's fit against NOAA (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| SA | 17 | 11.80 | 0.01 | 0.23 | 5.01 | 0.36 | 13.78 |
+| SA | 17 | 11.80 | 0.01 | 0.23 | 4.98 | 0.36 | 13.78 |
 | SSA | 13 | 4.81 | 0.01 | 0.23 | 2.48 | 0.15 | 5.55 |
 | MM | 1 | 7.52 | 0.02 | 0.89 | 2.89 | 0.34 | 5.69 |
-| MSF | 1 | 4.10 | 0.14 | 0.53 | 2.27 | 1.38 | 3.71 |
+| MSF | 1 | 4.10 | 0.14 | 0.53 | 2.25 | 1.38 | 3.71 |
 | MF | 2 | 0.38 | 0.07 | 0.54 | 0.33 | 0.06 | 0.88 |
 | 2Q1 | 11 | 0.17 | 0.02 | 0.11 | 0.24 | 0.12 | 0.47 |
-| SIGMA1 | 1 | 7.84 | 0.16 | 1.07 | 1.35 | 0.31 | 9.40 |
+| SIGMA1 | 1 | 0.28 | 0.31 | 0.48 | 1.70 | 7.93 | 9.40 |
 | Q1 | 20 | 0.28 | 0.04 | 0.12 | 0.48 | 0.10 | 0.57 |
 | RHO | 15 | 0.29 | 0.02 | 0.12 | 0.26 | 0.13 | 0.49 |
 | O1 | 20 | 0.36 | 0.07 | 0.15 | 0.68 | 0.12 | 0.56 |
-| MP1 | 1 | 0.43 | 1.66 | 0.20 | 1.52 | 10.05 | 7.03 |
+| MP1 | 1 | 0.43 | 1.66 | 0.20 | 1.53 | 10.06 | 7.03 |
 | M1 | 20 | 0.28 | 1.60 | 0.32 | 0.24 | 0.11 | 1.83 |
-| CHI1 | 1 | 0.30 | 1.56 | 2.81 | 0.38 | 0.61 | 2.87 |
-| TK1 | 1 | 1.40 | 1.83 | 0.08 | 0.71 | 1.22 | 1.47 |
-| P1 | 20 | 0.37 | 0.39 | 0.03 | 0.56 | 0.17 | 0.89 |
+| CHI1 | 1 | 0.30 | 1.57 | 2.81 | 0.39 | 0.60 | 2.87 |
+| TK1 | 1 | 1.40 | 1.83 | 0.08 | 0.72 | 1.21 | 1.47 |
+| P1 | 20 | 0.37 | 0.39 | 0.03 | 0.54 | 0.17 | 0.89 |
 | S1 | 17 | 0.24 | 0.73 | 0.03 | 0.79 | 0.18 | 1.25 |
 | K1 | 20 | 0.27 | 0.07 | 0.16 | 0.43 | 0.23 | 0.63 |
-| KP1 | 1 | 1.53 | 2.94 | 0.39 | 0.97 | 0.93 | 4.25 |
-| THETA1 | 1 | 0.24 | 0.12 | 0.38 | 0.45 | 0.61 | 1.04 |
+| KP1 | 1 | 1.53 | 2.94 | 0.39 | 0.98 | 0.94 | 4.25 |
+| THETA1 | 1 | 0.24 | 0.12 | 0.38 | 0.41 | 0.60 | 1.04 |
 | J1 | 17 | 0.30 | 0.03 | 0.10 | 0.30 | 0.15 | 0.45 |
-| 2PO1 | 1 | 0.21 | 0.34 | 0.35 | 2.42 | 0.57 | 2.12 |
-| SO1 | 1 | 0.23 | 0.30 | 0.39 | 2.44 | 0.64 | 3.35 |
+| 2PO1 | 1 | 0.21 | 0.34 | 0.35 | 2.45 | 0.60 | 2.12 |
+| SO1 | 1 | 0.23 | 0.30 | 0.39 | 2.34 | 0.73 | 3.35 |
 | OO1 | 15 | 0.28 | 0.07 | 0.26 | 0.20 | 0.12 | 0.43 |
-| 2NS2 | 1 | 0.53 | 0.65 | 0.79 | 0.84 | 1.90 | 1.79 |
-| MLN2S2 | 1 | 0.11 | 0.10 | 1.17 | 1.11 | 79.98 | 79.82 |
-| OO2 | 1 | 0.07 | 0.13 | 0.13 | 2.06 | 1.39 | 0.85 |
-| MNS2 | 1 | 0.23 | 0.59 | 0.92 | 2.01 | 3.25 | 2.45 |
-| 2ML2S2 | 1 | 0.24 | 0.22 | 0.20 | 0.38 | 51.89 | 51.88 |
+| 2NS2 | 1 | 0.53 | 0.65 | 0.79 | 0.83 | 1.91 | 1.79 |
+| MLN2S2 | 1 | 0.11 | 0.10 | 1.17 | 1.11 | 79.99 | 79.82 |
+| OO2 | 1 | 0.07 | 0.13 | 0.13 | 2.04 | 1.37 | 0.85 |
+| MNS2 | 1 | 0.23 | 0.59 | 0.92 | 2.03 | 3.26 | 2.45 |
+| 2ML2S2 | 1 | 0.24 | 0.22 | 0.20 | 0.36 | 51.90 | 51.88 |
 | 2N2 | 19 | 0.26 | 0.02 | 0.07 | 0.37 | 0.29 | 0.45 |
 | MU2 | 20 | 0.21 | 0.01 | 0.18 | 0.44 | 0.12 | 0.51 |
 | N2 | 20 | 0.26 | 0.01 | 0.09 | 0.39 | 0.14 | 0.31 |
 | NU2 | 20 | 0.24 | 0.03 | 0.15 | 0.48 | 0.14 | 0.52 |
-| OP2 | 1 | 0.27 | 3.93 | 2.29 | 4.17 | 4.53 | 3.03 |
+| OP2 | 1 | 0.27 | 3.94 | 2.29 | 4.16 | 4.52 | 3.03 |
 | M2 | 20 | 0.41 | 0.06 | 0.08 | 1.60 | 0.58 | 1.03 |
 | MKS2 | 1 | 0.53 | 3.89 | 0.77 | 1.81 | 3.24 | 3.34 |
 | LAM2 | 15 | 0.17 | 0.40 | 0.38 | 0.41 | 0.20 | 0.56 |
@@ -280,77 +283,77 @@ The store's fit of NOAA's years differs from NOAA's method in four ways, taken h
 | S2 | 20 | 0.27 | 0.13 | 0.04 | 0.29 | 0.15 | 0.47 |
 | R2 | 9 | 0.32 | 0.83 | 0.05 | 0.22 | 0.29 | 0.95 |
 | K2 | 20 | 0.28 | 0.04 | 0.10 | 0.24 | 0.19 | 0.46 |
-| MSN2 | 1 | 0.13 | 0.15 | 0.06 | 0.67 | 0.70 | 1.41 |
+| MSN2 | 1 | 0.13 | 0.15 | 0.06 | 0.67 | 0.71 | 1.41 |
 | 2SM2 | 7 | 0.27 | 0.04 | 0.07 | 0.34 | 0.13 | 0.44 |
-| SKM2 | 1 | 0.36 | 0.12 | 0.55 | 1.10 | 0.13 | 0.71 |
-| NO3 | 1 | 0.34 | 0.07 | 0.11 | 0.47 | 0.42 | 0.42 |
+| SKM2 | 1 | 0.36 | 0.12 | 0.55 | 1.09 | 0.15 | 0.71 |
+| NO3 | 1 | 0.34 | 0.07 | 0.11 | 0.44 | 0.44 | 0.42 |
 | 2MK3 | 15 | 0.33 | 0.00 | 0.03 | 0.30 | 0.30 | 0.48 |
 | M3 | 16 | 0.25 | 0.00 | 0.02 | 0.14 | 0.05 | 0.38 |
-| SO3 | 1 | 0.34 | 0.37 | 0.32 | 0.88 | 0.59 | 0.71 |
+| SO3 | 1 | 0.34 | 0.37 | 0.32 | 0.84 | 0.59 | 0.71 |
 | MK3 | 17 | 0.20 | 0.01 | 0.02 | 0.21 | 0.08 | 0.37 |
-| SK3 | 1 | 0.34 | 0.11 | 0.13 | 0.35 | 0.37 | 0.69 |
-| N4 | 1 | 0.08 | 0.05 | 0.11 | 0.64 | 0.55 | 0.62 |
+| SK3 | 1 | 0.34 | 0.11 | 0.13 | 0.32 | 0.38 | 0.69 |
+| N4 | 1 | 0.08 | 0.05 | 0.11 | 0.63 | 0.53 | 0.62 |
 | 3MS4 | 1 | 0.50 | 0.06 | 0.98 | 1.21 | 1.74 | 0.94 |
 | MN4 | 19 | 0.13 | 0.00 | 0.02 | 0.21 | 0.08 | 0.37 |
-| 2MLS4 | 1 | 0.20 | 0.25 | 0.58 | 1.67 | 58.95 | 58.44 |
+| 2MLS4 | 1 | 0.20 | 0.25 | 0.58 | 1.68 | 58.97 | 58.44 |
 | M4 | 20 | 0.22 | 0.00 | 0.02 | 0.31 | 0.12 | 0.38 |
-| SN4 | 1 | 0.03 | 0.49 | 0.44 | 0.24 | 0.64 | 0.94 |
-| ML4 | 1 | 0.43 | 0.08 | 0.82 | 0.61 | 54.62 | 55.11 |
+| SN4 | 1 | 0.03 | 0.49 | 0.44 | 0.27 | 0.66 | 0.94 |
+| ML4 | 1 | 0.43 | 0.08 | 0.82 | 0.60 | 54.62 | 55.11 |
 | MS4 | 20 | 0.24 | 0.00 | 0.01 | 0.14 | 0.06 | 0.33 |
-| MK4 | 1 | 0.10 | 0.27 | 0.20 | 0.46 | 0.84 | 0.70 |
-| SL4 | 1 | 0.10 | 0.03 | 0.55 | 1.16 | 39.60 | 40.61 |
+| MK4 | 1 | 0.10 | 0.27 | 0.20 | 0.48 | 0.85 | 0.70 |
+| SL4 | 1 | 0.10 | 0.03 | 0.55 | 1.18 | 39.59 | 40.61 |
 | S4 | 17 | 0.26 | 0.00 | 0.00 | 0.13 | 0.06 | 0.26 |
-| MNO5 | 1 | 0.23 | 0.03 | 0.01 | 1.12 | 1.29 | 0.07 |
-| 2MO5 | 1 | 0.17 | 0.08 | 0.25 | 1.56 | 0.81 | 0.65 |
-| 3MP5 | 1 | 0.11 | 0.10 | 0.07 | 1.56 | 0.69 | 0.81 |
-| MNK5 | 1 | 0.34 | 0.06 | 0.13 | 0.57 | 0.55 | 0.47 |
-| 2MP5 | 1 | 0.33 | 0.31 | 0.08 | 0.45 | 0.26 | 0.72 |
-| 2MK5 | 1 | 0.17 | 0.12 | 0.03 | 0.86 | 0.64 | 0.80 |
-| MSK5 | 1 | 0.26 | 0.14 | 0.01 | 0.25 | 0.77 | 0.97 |
-| 3KM5 | 1 | 0.19 | 0.16 | 0.07 | 0.84 | 0.54 | 0.45 |
-| 2NMLS6 | 1 | 0.53 | 0.10 | 0.77 | 2.05 | 45.83 | 48.12 |
-| 2NM6 | 1 | 0.24 | 0.58 | 0.76 | 0.26 | 0.66 | 0.99 |
-| 2MLNS6 | 1 | 0.21 | 0.03 | 0.32 | 1.32 | 62.74 | 63.76 |
-| 2MN6 | 1 | 0.50 | 0.48 | 0.33 | 0.69 | 0.73 | 0.72 |
-| 3MLS6 | 1 | 0.10 | 0.11 | 0.41 | 0.58 | 62.07 | 61.75 |
+| MNO5 | 1 | 0.23 | 0.03 | 0.01 | 1.15 | 1.32 | 0.07 |
+| 2MO5 | 1 | 0.17 | 0.08 | 0.25 | 1.57 | 0.83 | 0.65 |
+| 3MP5 | 1 | 0.11 | 0.10 | 0.07 | 1.53 | 0.67 | 0.81 |
+| MNK5 | 1 | 0.34 | 0.06 | 0.13 | 0.58 | 0.55 | 0.47 |
+| 2MP5 | 1 | 0.33 | 0.31 | 0.08 | 0.46 | 0.27 | 0.72 |
+| 2MK5 | 1 | 0.17 | 0.12 | 0.03 | 0.82 | 0.61 | 0.80 |
+| MSK5 | 1 | 0.26 | 0.14 | 0.01 | 0.25 | 0.78 | 0.97 |
+| 3KM5 | 1 | 0.19 | 0.16 | 0.07 | 0.83 | 0.53 | 0.45 |
+| 2NMLS6 | 1 | 0.53 | 0.10 | 0.77 | 2.03 | 45.84 | 48.12 |
+| 2NM6 | 1 | 0.24 | 0.58 | 0.76 | 0.27 | 0.65 | 0.99 |
+| 2MLNS6 | 1 | 0.21 | 0.03 | 0.32 | 1.31 | 62.75 | 63.76 |
+| 2MN6 | 1 | 0.50 | 0.48 | 0.33 | 0.68 | 0.72 | 0.72 |
+| 3MLS6 | 1 | 0.10 | 0.11 | 0.41 | 0.59 | 62.08 | 61.75 |
 | M6 | 16 | 0.23 | 0.00 | 0.01 | 0.14 | 0.07 | 0.24 |
-| MSN6 | 1 | 0.23 | 0.45 | 0.77 | 1.28 | 0.31 | 0.54 |
-| 2ML6 | 1 | 0.15 | 0.11 | 0.49 | 0.27 | 49.06 | 48.31 |
-| 2MS6 | 1 | 0.43 | 0.23 | 0.11 | 0.74 | 1.05 | 1.43 |
+| MSN6 | 1 | 0.23 | 0.45 | 0.77 | 1.28 | 0.32 | 0.54 |
+| 2ML6 | 1 | 0.15 | 0.11 | 0.49 | 0.27 | 49.05 | 48.31 |
+| 2MS6 | 1 | 0.43 | 0.23 | 0.11 | 0.72 | 1.05 | 1.43 |
 | 2MK6 | 1 | 0.38 | 0.41 | 0.22 | 0.49 | 1.29 | 1.06 |
-| MSL6 | 1 | 0.59 | 0.06 | 0.80 | 1.28 | 62.69 | 64.08 |
-| 2SM6 | 1 | 0.33 | 0.09 | 0.05 | 0.42 | 0.43 | 0.79 |
-| MSK6 | 1 | 0.21 | 0.01 | 0.23 | 1.01 | 0.88 | 0.21 |
+| MSL6 | 1 | 0.59 | 0.06 | 0.80 | 1.29 | 62.68 | 64.08 |
+| 2SM6 | 1 | 0.33 | 0.09 | 0.05 | 0.42 | 0.44 | 0.79 |
+| MSK6 | 1 | 0.21 | 0.01 | 0.23 | 0.99 | 0.86 | 0.21 |
 | S6 | 9 | 0.29 | 0.00 | 0.00 | 0.18 | 0.12 | 0.39 |
-| 2MNO7 | 1 | 0.48 | 0.03 | 0.09 | 0.83 | 0.92 | 0.47 |
-| 2NMK7 | 1 | 0.30 | 0.05 | 0.21 | 0.61 | 0.65 | 0.52 |
-| 2MSO7 | 1 | 0.21 | 0.08 | 0.07 | 0.91 | 1.03 | 1.26 |
-| MSKO7 | 1 | 0.29 | 0.18 | 0.74 | 0.22 | 1.06 | 1.44 |
-| 2MN8 | 1 | 0.59 | 0.03 | 0.11 | 0.24 | 0.62 | 1.41 |
+| 2MNO7 | 1 | 0.48 | 0.03 | 0.09 | 0.82 | 0.92 | 0.47 |
+| 2NMK7 | 1 | 0.30 | 0.05 | 0.21 | 0.60 | 0.65 | 0.52 |
+| 2MSO7 | 1 | 0.21 | 0.08 | 0.07 | 0.90 | 1.02 | 1.26 |
+| MSKO7 | 1 | 0.29 | 0.18 | 0.74 | 0.23 | 1.06 | 1.44 |
+| 2MN8 | 1 | 0.59 | 0.03 | 0.11 | 0.24 | 0.63 | 1.41 |
 | 3MN8 | 1 | 0.20 | 0.22 | 0.21 | 0.05 | 0.61 | 0.86 |
-| 4MLS8 | 1 | 0.05 | 0.09 | 0.21 | 0.67 | 29.22 | 28.71 |
+| 4MLS8 | 1 | 0.05 | 0.09 | 0.21 | 0.67 | 29.21 | 28.71 |
 | M8 | 11 | 0.23 | 0.01 | 0.01 | 0.14 | 0.08 | 0.40 |
 | 2MSN8 | 1 | 0.07 | 0.13 | 0.64 | 0.53 | 0.80 | 0.82 |
-| 3ML8 | 1 | 0.33 | 0.08 | 0.26 | 0.54 | 0.82 | 1.36 |
-| 3MS8 | 1 | 0.36 | 0.09 | 0.05 | 0.18 | 0.60 | 0.96 |
-| 3MK8 | 1 | 0.21 | 0.25 | 0.08 | 0.61 | 0.99 | 1.02 |
-| 2MSL8 | 1 | 0.07 | 0.06 | 0.36 | 0.57 | 0.91 | 0.48 |
-| 2MS8 | 1 | 0.52 | 0.08 | 0.04 | 0.55 | 0.56 | 0.70 |
-| 2MSK8 | 1 | 0.44 | 0.05 | 0.12 | 1.22 | 1.11 | 0.73 |
+| 3ML8 | 1 | 0.33 | 0.08 | 0.26 | 0.53 | 0.82 | 1.36 |
+| 3MS8 | 1 | 0.36 | 0.09 | 0.05 | 0.17 | 0.61 | 0.96 |
+| 3MK8 | 1 | 0.21 | 0.25 | 0.08 | 0.60 | 0.99 | 1.02 |
+| 2MSL8 | 1 | 0.07 | 0.06 | 0.36 | 0.56 | 0.91 | 0.48 |
+| 2MS8 | 1 | 0.52 | 0.08 | 0.04 | 0.55 | 0.58 | 0.70 |
+| 2MSK8 | 1 | 0.44 | 0.05 | 0.13 | 1.20 | 1.10 | 0.73 |
 | 2M2NK9 | 1 | 0.08 | 0.03 | 0.01 | 1.43 | 1.25 | 0.15 |
-| 3MNK9 | 1 | 0.23 | 0.07 | 0.02 | 1.02 | 0.72 | 0.69 |
-| 4MK9 | 1 | 0.19 | 0.11 | 0.01 | 1.57 | 1.11 | 0.66 |
+| 3MNK9 | 1 | 0.23 | 0.07 | 0.02 | 1.02 | 0.71 | 0.69 |
+| 4MK9 | 1 | 0.19 | 0.11 | 0.01 | 1.56 | 1.10 | 0.66 |
 | 3MSK9 | 1 | 0.45 | 0.05 | 0.01 | 0.15 | 0.52 | 0.96 |
 | 4MN10 | 1 | 0.22 | 0.03 | 0.04 | 0.49 | 1.10 | 0.63 |
 | M10 | 1 | 0.09 | 0.03 | 0.10 | 0.32 | 0.72 | 0.57 |
 | 3MNS10 | 1 | 0.53 | 0.01 | 0.07 | 0.86 | 0.62 | 1.22 |
-| 4MS10 | 1 | 0.08 | 0.02 | 0.05 | 0.69 | 0.47 | 0.25 |
-| 3MSL10 | 1 | 0.33 | 0.05 | 0.11 | 0.66 | 0.27 | 0.60 |
-| 3M2S10 | 1 | 0.27 | 0.02 | 0.03 | 0.70 | 0.28 | 0.91 |
-| 4MSK11 | 1 | 0.60 | 0.05 | 0.01 | 0.55 | 0.48 | 0.14 |
+| 4MS10 | 1 | 0.08 | 0.02 | 0.05 | 0.69 | 0.48 | 0.25 |
+| 3MSL10 | 1 | 0.33 | 0.05 | 0.11 | 0.66 | 0.26 | 0.60 |
+| 3M2S10 | 1 | 0.27 | 0.02 | 0.03 | 0.71 | 0.30 | 0.91 |
+| 4MSK11 | 1 | 0.60 | 0.05 | 0.01 | 0.55 | 0.47 | 0.14 |
 | 4MNS12 | 1 | 0.47 | 0.01 | 0.03 | 0.79 | 0.20 | 0.77 |
 | 5MS12 | 1 | 0.32 | 0.00 | 0.04 | 0.79 | 0.04 | 0.40 |
-| 4M2S12 | 1 | 0.03 | 0.03 | 0.04 | 0.57 | 0.39 | 0.86 |
+| 4M2S12 | 1 | 0.03 | 0.03 | 0.04 | 0.57 | 0.41 | 0.86 |
 
 The same steps scored on the held-out year: the tidal-band RMS of observed minus predicted, in millimeters, for the constants each step gives. The steps before the last hold every constituent NOAA publishes for the station that the engine's catalog has, and the last two columns hold what the store's selection keeps of the catalog's lines. A figure in brackets is from constants fitted from years that include the held-out one.
 
@@ -373,11 +376,11 @@ The same steps scored on the held-out year: the tidal-band RMS of observed minus
 | `coops/9410170` San Diego | 24.2 | 24.2 | 23.0 | 22.9 | 22.9 | 20.5 | 18.1 |
 | `coops/9435380` South Beach | 36.0 | 35.8 | 34.7 | 34.7 | 35.0 | 30.4 | 29.2 |
 | `coops/9449880` Friday Harbor | 57.3 | 57.4 | 56.1 | 55.9 | 56.6 | 43.0 | 40.1 |
-| `coops/9455920` Anchorage | 175.6 | 175.5 | 173.7 | 172.6 | 171.7 | 139.6 | 122.1 |
+| `coops/9455920` Anchorage | 175.9 | 175.8 | 174.0 | 172.8 | 172.0 | 139.6 | 122.1 |
 | `coops/9462620` Unalaska | 39.5 | 39.5 | 38.8 | 39.0 | 39.1 | 37.1 | 34.0 |
 | `coops/9751639` Charlotte Amalie | 17.4 | 17.3 | 17.4 | 17.4 | 17.3 | 16.8 | 16.2 |
 
-From each step to the next, over the 18 stations whose NOAA years don't include the held-out one, the RMS is: with node factors at each sample, lower at 7 and higher at 1, from −1.8 to +0.1 mm; with one fit of all years, lower at 8 and higher at 1, from −1.1 to +0.2 mm; with robust weights, lower at 7 and higher at 6, from −1.7 to +0.8 mm; and with the store's constituents, lower at 17 and higher at 1, from −32.2 to +0.6 mm. A change under 0.1 mm counts as neither.
+From each step to the next, over the 18 stations whose NOAA years don't include the held-out one, the RMS is: with node factors at each sample, lower at 7 and higher at 1, from −1.8 to +0.1 mm; with one fit of all years, lower at 8 and higher at 1, from −1.2 to +0.2 mm; with robust weights, lower at 7 and higher at 6, from −1.7 to +0.8 mm; and with the store's constituents, lower at 17 and higher at 1, from −32.4 to +0.6 mm. A change under 0.1 mm counts as neither.
 
 ## The first three lists alone
 
@@ -1172,7 +1175,7 @@ NOAA: "5-year (2012-2016) Vector Averaged. Mm, Msf, Mf from average of 20 years 
 | MSF | 135 | 39.6 | +3.6 | +2.7 | +0.4 | 3.7 | 14.2 | 5.9 | 0.3 | +1.6 | +2.0 | 4.9 | 0.6 | 4.1 |
 | MF | 25 | 94.7 | snr |  |  |  |  |  |  | +4.5 | +10.6 | 6.7 | 0.8 | 11.8 |
 | 2Q1 | 5 | 328.4 | snr |  |  |  |  |  |  | +1.3 | +11.3 | 1.7 | **1.6** | 0.1 |
-| SIGMA1 | 47 | 24.4 | −7.0 | −14.9 | +8.3 | 9.4 | 2.6 | 3.7 | **2.6** | −6.8 | +5.4 | 7.9 | **7.3** | 7.8 |
+| SIGMA1 | 47 | 24.4 | −7.0 | −14.9 | +8.3 | 9.4 | 2.6 | 3.7 | **2.6** | −6.8 | +5.4 | 7.9 | **7.3** | 0.3 |
 | Q1 | 60 | 330.6 | −0.5 | −0.9 | −0.5 | 0.7 | 2.6 | 2.5 | 0.2 | +3.2 | −2.9 | 4.5 | **4.1** | 0.4 |
 | RHO | 14 | 296.2 | −0.0 | −0.3 | +6.3 | 1.5 | 2.6 | 10.7 | 0.6 | +2.1 | −3.6 | 2.3 | **2.2** | 0.1 |
 | O1 | 371 | 325.0 | +0.2 | +0.0 | +0.2 | 1.5 | 2.6 | 0.4 | 0.6 | +6.2 | −2.0 | 14.3 | **15.4** | 0.5 |

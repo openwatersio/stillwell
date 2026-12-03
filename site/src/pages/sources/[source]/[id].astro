@@ -281,15 +281,15 @@ ORDER BY time DESC LIMIT 10`
   )}
   {observed && (
     <p>
-      <strong>Years awaiting backfill: </strong>
+      <strong>Years not accounted for: </strong>
       {s.missing_years == null
-        ? "Not currently known; the station may be undergoing an update."
+        ? "Not currently known."
         : s.missing_years.length
           ? s.missing_years.join(", ") +
-            ". These years are not yet accounted for by backfill; they are separate from gaps within stored year files."
+            ". The store may lack some or all of their values. A backfill may still add them, or the source may have none. Gaps in other stored years aren't listed."
           : "None listed. This does not establish that stored years are gap-free."}{" "}
       <a href="/docs/reference/sources/#how-complete-a-sources-history-is">
-        How backfill completeness is assessed
+        How years are accounted for
       </a>
       .
     </p>

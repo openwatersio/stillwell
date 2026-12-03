@@ -1,4 +1,4 @@
-import { impossibleDropped, type ErrataFile, type StoreReader } from "../../errata.ts";
+import { flaggedSpan, impossibleDropped, type ErrataFile, type StoreReader } from "../../errata.ts";
 import { POSITIONS } from "../../positions.ts";
 import type { StoredStation } from "../../schema.ts";
 import { distanceKm } from "../../stats.ts";
@@ -327,6 +327,43 @@ export default {
       evidence:
         "November 2026. A scan of the range of levels in every year file of every source in the store (335,320 files) found 383 holding a level outside the span, which were then read in full; each of them also has a `bad` value, as QC flags every level outside the span.",
       check: (store) => impossibleDropped(store, "usace/MVK.Helena", 2026),
+    },
+    {
+      id: "usace-ihnc-lock-low-readings",
+      stations: ["usace/MVN.IHNC_Lock"],
+      since: "2020-11-22",
+      until: "2021-05-13",
+      handling: "flagged",
+      error:
+        "USACE's IHNC Lock gage (01340) repeatedly reads near −1.4 m between normal readings of 0.5 to 2 m from 22 November 2020 to 12 May 2021, and holds values in between for hours, mostly marked good.",
+      response:
+        "22 November 2020 to 12 May 2021 is flagged `suspect`, keeping the source's own flag as `source_flag`, since the readings between can't be told from sound ones.",
+      evidence:
+        "The first −1.39 m reading, at 22:00 UTC on 22 November 2020, follows 0.72 m an hour before. 1,348 of the 2,970 values from 22 November 2020 to 12 May 2021 are under −0.8 m. Against Seabrook Bridge on the same canal (76060), whose gage zero differs, the readings over 0.5 m have a median difference of 1.19 m, those from −0.8 to 0.5 m one of −0.42 m, and those under −0.8 m one of −1.43 m. The gage has no values from 13 May 2021 to May 2022.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+      },
+    },
+    {
+      id: "usace-calcasieu-lock-2025-readings",
+      stations: ["usace/MVN.Calcasieu_Lock-West", "usace/MVN.Calcasieu_Lock-East"],
+      since: "2025-01-11",
+      until: "2025-02-11",
+      handling: "flagged",
+      error:
+        "USACE's two Calcasieu Lock gages hold no real levels from 11 January to 10 February 2025: the west one reads 16.1 to 17.6 m and the east one exactly 0.0 m, the west one's marked good.",
+      response:
+        "11 January to 10 February 2025 is flagged `suspect` at both, keeping the source's own flag as `source_flag`.",
+      evidence:
+        "All 707 values the west gage holds from 23:00 UTC on 11 January to 14:00 on 10 February are 16.08 to 17.59 m, where it reads under 1.3 m when it resumes in March 2025, and all 712 of the east gage's from the same hour are 0.0 m, where it reads 0.6 to 1.3 m in March. Neither gage has values in the weeks either side.",
+      reported: null,
+      report:
+        "Not sent. To ask USACE New Orleans District: what the Calcasieu Lock gages were reporting from 11 January to 10 February 2025, and whether corrected levels exist.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+      },
     },
   ],
   retired: [],

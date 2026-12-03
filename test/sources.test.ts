@@ -1557,6 +1557,54 @@ describe("coops", () => {
   coops.pacing.dataMs = 0;
   coops.pacing.blockedMs = 0;
 
+  describe("a year of NOAA's predictions", () => {
+    // 2023 as CO-OPS answers: an hour to a row, written `YYYY-MM-DD HH:MM`, the level as text.
+    const year = (): { t: string; v: string }[] =>
+      Array.from({ length: 8760 }, (_, h) => ({
+        t: new Date(Date.UTC(2023, 0, 1) + h * 3_600_000)
+          .toISOString()
+          .slice(0, 16)
+          .replace("T", " "),
+        v: (h / 1000).toFixed(3),
+      }));
+    const read = (predictions: { t: string; v: string }[]) =>
+      coops.yearOfPredictions("9455920", 2023, { predictions });
+
+    it("is each hour of the year, in order, in meters", () => {
+      const rows = read(year());
+      assert.equal(rows.length, 8760);
+      assert.deepEqual(rows[0], { time: Date.UTC(2023, 0, 1), level: 0 });
+      assert.deepEqual(rows.at(-1), { time: Date.UTC(2023, 11, 31, 23), level: 8.759 });
+      // A leap year has 24 more, so 2023's hours aren't 2024's.
+      assert.throws(
+        () => coops.yearOfPredictions("9455920", 2024, { predictions: year() }),
+        /8760 predictions for 2024, which has 8784 hours/,
+      );
+    });
+
+    it("refuses an answer cut short, an hour twice or out of place, and a date that isn't one", () => {
+      assert.throws(() => read(year().slice(0, 744)), /744 predictions for 2023/);
+      const twice = year();
+      twice[10] = twice[9]!;
+      assert.throws(() => read(twice), /where 2023-01-01 10:00 was expected/);
+      // `Date.parse` would roll this over to 3 March.
+      const rolled = year();
+      rolled[59 * 24]!.t = "2023-02-31 00:00";
+      assert.throws(() => read(rolled), /read "2023-02-31 00:00"/);
+      const blank = year();
+      blank[5]!.v = "";
+      assert.throws(() => read(blank), /where 2023-01-01 05:00 was expected/);
+    });
+
+    it("refuses an error, and an answer with no predictions", () => {
+      assert.throws(
+        () => coops.yearOfPredictions("9455920", 2023, { error: { message: " No Predictions " } }),
+        /CO-OPS predictions 9455920: No Predictions$/,
+      );
+      assert.throws(() => coops.yearOfPredictions("9455920", 2023, {}), /no predictions for 2023/);
+    });
+  });
+
   describe("data API pacing", () => {
     const realFetch = globalThis.fetch;
     // The last two hours at a live station: one water_level request, no metadata.
@@ -4683,9 +4731,18 @@ describe("usgs", () => {
       parameter_code: "00065",
     } as never;
     assert.equal((await usgs.source.observations!(stored, ...span)).length, 3);
-    // Each marked move names a decision that starts an epoch.
+    // Each marked move is where a split or a decision starts an epoch, among the marks read.
     const { overrides } = await import("../src/sources/usgs/overrides.ts");
-    for (const key of usgs.MARKED_MOVES) assert.ok(overrides.epochs![key]?.since, key);
+    for (const [id, { at: moved, from, to }] of Object.entries(usgs.MARKED_MOVES)) {
+      const starts = [
+        ...(overrides.splits![id] ?? []).map((s) => s.since),
+        ...Object.entries(overrides.epochs!)
+          .filter(([key]) => key.startsWith(`${id} `))
+          .map(([, d]) => d.since),
+      ];
+      assert.ok(starts.includes(moved), id);
+      assert.ok(from <= moved && moved <= to, id);
+    }
     // No split in the store, a rejected one, another instant, another station or none.
     for (const other of [
       station("usgs/03364000", null),
@@ -4695,15 +4752,53 @@ describe("usgs", () => {
       undefined,
     ])
       await assert.rejects(read(other), /another datum/);
-    // Past two days, or marked DIFFDATUM.
+    // A mark outside the readings that were read.
     for (const value of [
-      at("2026-11-28T00:00:00+00:00", "6.5"),
-      at("2026-11-24T21:00:00+00:00", "6.5", "DIFFDATUM"),
-      at("2026-11-24T21:00:00+00:00", "6.5", "DATUMCHANGE", "DIFFDATUM"),
+      at("2026-11-24T07:00:00+00:00", "-3.44"),
+      at("2026-11-25T20:30:00+00:00", "6.5"),
+      at("2026-11-28T00:00:00+00:00", "6.5", "DIFFDATUM"),
     ]) {
       serve([[/continuous/, collection([value])]]);
       await assert.rejects(read(split), /another datum/);
     }
+  });
+
+  it("checks that a gage's stored readings step into another epoch at its split", async () => {
+    const { errata } = await import("../src/sources/index.ts");
+    const entry = errata.find((e) => e.id === "usgs-marked-zero-moves")!;
+    const { overrides } = await import("../src/sources/usgs/overrides.ts");
+    const feet: Record<string, number> = {
+      "01029500": 0.07,
+      "03115400": -0.83,
+      "03259000": 0.94,
+      "03262700": 0.32,
+      "03269500": 2.26,
+      "03351350": 7.03,
+      "05078500": 3.23,
+      "06803520": 10,
+      "08150700": 4.98,
+      "08412500": 5,
+      "14354200": 0.94,
+    };
+    const store = (split: boolean) =>
+      ({
+        station: async (id: string) => ({
+          epochs: [
+            { since: null, state: "closed" },
+            { since: overrides.splits![id]![0]!.since, state: "open" },
+          ],
+        }),
+        levels: async (id: string) => {
+          const at = Date.parse(overrides.splits![id]![0]!.since);
+          const step = feet[id.slice(5)]! * 0.3048;
+          return [
+            { time: at - 900_000, level: 1, epoch: 1 },
+            { time: at, level: Math.round((1 + step) * 1e4) / 1e4, epoch: split ? 2 : 1 },
+          ];
+        },
+      }) as never;
+    await entry.check!(store(true), entry);
+    await assert.rejects(async () => entry.check!(store(false), entry), /steps/);
   });
 
   it("sweeps DATUMCHANGE values at a station split at a marked move, and fails one that isn't", async () => {

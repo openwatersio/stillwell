@@ -85,8 +85,9 @@ export default {
         "2023 and 2024 are flagged `suspect`, keeping SHOM's own flag as `source_flag`. The entry can end once `scripts/clock-check.ts`, with the entry taken out locally, finds 2023 and 2024 each within 10 minutes of the TICON records, as it does 2020 to 2022.",
       evidence:
         "`scripts/clock-check.ts`, fitting the predictions from the constants of the gauge's three TICON records (`pointe_a_pitre-125-fra-refmar`, `pointeapitretg_60minute-poi-fra-cmems`, `pointe_pitre-272a-fra-uhslc_rq`) to SHOM's levels: within 10 minutes in 2020 to 2022 (r 0.92 to 0.94); by month 10 or 20 minutes through 2022, 20 in June, October and December, which is the scatter of a one-month fit; within 10 minutes in 2025 and, against UHSLC's record, in 2015 and 2018; 30 minutes in January to March 2023, 40 in April to June and 90 in July to December, 60 to 70 minutes across 2023 against all three; r 0.15 in 2024, from 23,319 values, 6,336 of them from July to December; 170 minutes in January to March and 180 in July to December. An earlier report to SHOM gave r 0.36 for 2020; 2020 to 2022 match SHOM's current values to the millimeter and fit the TICON records (r 0.92 to 0.94). CMEMS's record (`cmems/PointeAPitreTG`) and GESLA's copies of REFMAR's and CMEMS's (`gesla/pointe_a_pitre-125-fra-refmar` and `gesla/pointeapitretg_60minute-poi-fra-cmems`) hold REFMAR's values, within 0.3 cm RMS at the 1,406 to 1,440 times each shares with REFMAR's, on 59 or 60 of the 150 days read in five 30-day pieces spread over the span's 731.",
-      reported: null,
-      report: null,
+      reported: "2026-11-06",
+      report:
+        "Sent to REFMAR (refmar@shom.fr) on 2026-11-06, in French, with a fuller follow-up on 2026-11-07. No answer yet.",
       // The store holds no independent record of the gauge for 2023 (CMEMS's copy is SHOM's), so this reads only the flags.
       check: async (store, e) => {
         await flaggedSpan(store, e);
@@ -266,12 +267,9 @@ export default {
       check: async (store, e) => {
         const [id, ...copies] = e.stations!;
         await flaggedSpan(store, e, [id!]);
-        // The copies hold only a few weeks of the span.
-        for (const copy of copies) {
-          const rows = await levels(store, copy, "2018-03-29", "2018-04-05");
-          if (rows.some((o) => o.flag < Flag.suspect))
-            throw new Error(`${copy} holds unflagged values from 29 March to 4 April 2018`);
-        }
+        // The copies hold only a few weeks of the span, 29 March to 4 April among them, and may hold sound values just outside it.
+        await flaggedSpan(store, e, copies, { sinceDay: false, untilDay: false });
+        for (const copy of copies) await levels(store, copy, "2018-03-29", "2018-04-05");
         const d = median(await paired(store, e.stations![0]!, "refmar/94", "2018-06-15"));
         if (d >= -0.15)
           throw new Error(

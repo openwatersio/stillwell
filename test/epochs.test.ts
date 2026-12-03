@@ -7,10 +7,15 @@ import {
   firstEpochs,
   localDay,
   nextEpochs,
+  splitStarts,
   recentWindow,
   type EpochOptions,
 } from "../src/epochs.ts";
 import type { Epoch } from "../src/schema.ts";
+import { source as cdec } from "../src/sources/cdec/index.ts";
+import { source as coops } from "../src/sources/coops/index.ts";
+import { source as uhslc } from "../src/sources/uhslc/index.ts";
+import { source as jodc } from "../src/sources/jodc/index.ts";
 import { source as refmar } from "../src/sources/refmar/index.ts";
 
 const options = (fields: Partial<EpochOptions> = {}): EpochOptions => ({
@@ -95,6 +100,67 @@ describe("firstEpochs", () => {
       ],
     );
   });
+
+  for (const [source, station, expected] of [
+    [
+      cdec,
+      "cdec/LIB",
+      [
+        [null, null],
+        ["2011-10-20T08:00:00Z", null],
+        ["2015-01-29T08:00:00Z", -5.188],
+        ["2019-10-08T08:00:00Z", 0],
+      ],
+    ],
+    [
+      jodc,
+      "jodc/GS18",
+      [
+        [null, null],
+        ["2011-06-14T21:00:00Z", null],
+        ["2015-08-31T21:00:00Z", 0],
+      ],
+    ],
+    [
+      coops,
+      "coops/8721147",
+      [
+        [null, null],
+        ["2022-02-05T00:00:00Z", 0],
+      ],
+    ],
+    [
+      uhslc,
+      "uhslc/299",
+      [
+        [null, null],
+        ["2008-06-01T00:00:00Z", 0],
+      ],
+    ],
+    [
+      jodc,
+      "jodc/7319",
+      [
+        [null, 1.218],
+        ["2020-12-31T21:00:00Z", 0],
+      ],
+    ],
+  ] as const)
+    it(`opens ${station}'s epochs and converts them under its source's own overrides`, () => {
+      const epochs = firstEpochs(
+        { datum: "GZ", datums: {}, reference: null },
+        options({
+          station,
+          offsets: source.metadata.utc_offsets ?? [0, 0],
+          splits: source.overrides!.splits,
+          decisions: source.overrides!.epochs ?? {},
+        }),
+      );
+      assert.deepEqual(
+        epochs.map((e) => [e.since, e.to_current]),
+        expected,
+      );
+    });
 
   it("keeps the start of a zero dated ahead, even when the source's history is in today's reference", () => {
     const fetched = {
@@ -563,6 +629,62 @@ describe("nextEpochs, with splits", () => {
     assert.equal(again.epochs.length, 2);
   });
 
+  it("splits at an instant, leaving no time between the epochs", () => {
+    const at = "2020-03-06T16:45:00Z";
+    const { epochs, event } = nextEpochs(
+      [epoch()],
+      { datum: "PNP", datums: {} },
+      options({ offsets: [-10, -4], splits: split(at, "2019-01-02") }),
+    );
+    assert.equal(event, "opened");
+    assert.deepEqual(
+      epochs.map((e) => [e.since, e.until]),
+      [
+        [null, "2019-01-02T04:00:00Z"],
+        ["2019-01-02T10:00:00Z", at],
+        [at, null],
+      ],
+    );
+    // Backfill knows the epoch each split closed.
+    assert.ok(splitStarts(split(at)["x/1"], [-10, -4]).has(at));
+    assert.throws(
+      () =>
+        nextEpochs(
+          [epoch()],
+          { datum: "PNP", datums: {} },
+          options({ splits: split("2020-03-06T16:45") }),
+        ),
+      /not an instant/,
+    );
+  });
+
+  it("leaves the earlier epoch no offsets where the source's are on the new zero", () => {
+    const datums = { NAVD88: 0.013 };
+    const { epochs } = nextEpochs(
+      [epoch({ datums })],
+      { datum: "PNP", datums },
+      options({
+        splits: { "x/1": [{ since: "2022-02-05", new_offsets: true, note: "a new zero" }] },
+      }),
+    );
+    assert.deepEqual(
+      epochs.map((e) => e.datums),
+      [{}, datums],
+    );
+  });
+
+  it("leaves CO-OPS's Ponce de Leon Inlet no offsets before 2022 under its own overrides", () => {
+    const datums = { NAVD88: 0.013 };
+    const epochs = firstEpochs(
+      { datum: "STND", datums, reference: null },
+      options({ station: "coops/8721147", splits: coops.overrides!.splits }),
+    );
+    assert.deepEqual(
+      epochs.map((e) => e.datums),
+      [{}, datums],
+    );
+  });
+
   it("moves the epoch a list holds at a split's `from` day to the split's earlier day, once", () => {
     const decisions = { [epochKey("x/1", null)]: { to_current: 1.35, note: "measured" } };
     const made = nextEpochs(
@@ -827,6 +949,7 @@ describe("USGS's epoch decisions", () => {
       byStart.set(since!, [...(byStart.get(since!) ?? []), station!.slice("usgs/".length)].sort());
     }
     assert.deepEqual(Object.fromEntries(byStart), {
+      start: ["11455315"],
       "2026-11-16T14:19:07Z": [
         "06207500",
         "07263883",

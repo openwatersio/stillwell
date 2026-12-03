@@ -79,10 +79,10 @@ export interface Station {
   first: string | null;
   last: string | null;
   /**
-   * The years of levels the store lacks, from its source's earliest year on,
-   * as far as `backfillStatus` in `src/backfilled.ts` judges the station.
-   * Empty when the history is complete, null where it isn't known. Set as
-   * `stations.parquet` is built, never by an adapter.
+   * The years of levels not accounted for, from its source's earliest year
+   * on, as far as `backfillStatus` in `src/backfilled.ts` judges the station.
+   * Empty when every year judged is accounted for, null where it isn't known.
+   * Set as `stations.parquet` is built, never by an adapter.
    */
   missing_years?: number[] | null;
   license: string;
@@ -205,19 +205,30 @@ export interface EpochDecision {
 }
 
 /**
- * A day a station's zero moved though the source never said, found
+ * A day or instant a station's zero moved though the source never said, found
  * from its values, against another record of the gauge or a neighbor where
  * the store has one. Never removed once applied, as backfill reads it.
  */
 export interface EpochSplit {
-  /** YYYY-MM-DD: the first local day on the new zero. */
+  /**
+   * The first local day on the new zero (YYYY-MM-DD), or, where the values show
+   * it, the first instant on it (`2016-10-01T05:00:00Z`). A day leaves the
+   * hours a local day may start in outside both epochs; an instant leaves none.
+   */
   since: string;
   /**
    * YYYY-MM-DD: a day a store's list may already hold this split's epoch at.
    * That epoch moves to `since`, earlier, and the one before it ends there.
-   * Where no epoch starts at that day, it does nothing.
+   * Where no epoch starts at that day, it does nothing. Only with a `since`
+   * that is a day.
    */
   from?: string;
+  /**
+   * The offsets the source publishes were measured on the new zero, so the
+   * epoch before the split keeps none, rather than a copy that reads as its own.
+   * It applies as the split opens the epoch, not to one a store already holds.
+   */
+  new_offsets?: boolean;
   note: string;
 }
 
@@ -239,7 +250,7 @@ export interface Overrides {
   epochs?: Record<string, EpochDecision>;
   /** By station (`EpochRestart`). */
   restarts?: Record<string, EpochRestart>;
-  /** By station: where to split its epochs, each split opening an epoch from that day. */
+  /** By station: where to split its epochs, each split opening an epoch from that day or instant. */
   splits?: Record<string, EpochSplit[]>;
 }
 
@@ -388,6 +399,12 @@ export interface Source {
    * through the last one's.
    */
   recordSpan?(station: Station): { first: string | null; last: string | null };
+  /**
+   * Whether a station's observed levels are means over a UTC hour, each stamped
+   * at its middle, half past. Level matching (src/matches.ts) compares them with
+   * another series' mean over the same hour, not its value on the hour.
+   */
+  hourlyMeans?(station: Station): boolean;
   /**
    * Observed levels over [start, end) for many stations in one sweep, by
    * station ID, with an Error for a station the sweep refused, for sources

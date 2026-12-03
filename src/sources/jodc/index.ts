@@ -286,4 +286,32 @@ export const source: Source = {
   metadata,
   stations,
   observations: (s, start, end) => levels(s.source_id, start, end, s),
+  // Gauges whose zero moved with no change of datum marked, found from their
+  // values (docs/stations.md, "Unreported zero moves").
+  overrides: {
+    splits: {
+      "jodc/7319": [
+        {
+          since: "2021-01-01",
+          note: "The levels rise about 1.2 m at 00:00 JST, onto the zero JODC's station page gives (erratum `jodc-tadotsu-2021-zero`).",
+        },
+      ],
+      "jodc/GS18": [
+        {
+          since: "2011-06-15",
+          note: "The record resumes at a temporary gauge after the tsunami of March 2011 (erratum `jodc-soma-zero-moves`).",
+        },
+        {
+          since: "2015-09-01",
+          note: "The new Soma station opens, and the levels rise about 1.6 m (erratum `jodc-soma-zero-moves`).",
+        },
+      ],
+    },
+    epochs: {
+      "jodc/7319 start": {
+        to_current: 1.218,
+        note: "JODC's station page moves Tadotsu's zero from 174.6 to 296.4 cm below T.P. Against Yoshima (`7315`) and JMA's Uno and Takamatsu, the yearly median difference steps by 1.20 to 1.23 m from 2020 to 2021–2023.",
+      },
+    },
+  },
 };
