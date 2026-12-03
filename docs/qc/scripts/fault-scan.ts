@@ -42,6 +42,10 @@ for (const x of plan.extra as { id: string; station: string; spans: [string, str
     until: x.spans.at(-1)![1],
     days: x.spans,
   });
+// Ten-year limits from limits10.py, by `station|epoch|year`, where LIMITS10 names the file.
+const limits10: Record<string, [number, number, number]> = process.env.LIMITS10
+  ? JSON.parse(readFileSync(process.env.LIMITS10, "utf8"))
+  : {};
 const day = (x: string | null | undefined, open: number) =>
   x ? Date.parse(`${x}T00:00:00Z`) : open;
 const spansOf = (sid: string) =>
@@ -173,6 +177,7 @@ function judge(
   history: Observation[],
   neighbors: Observation[][],
   others: Observation[],
+  limits?: [number, number, number],
 ) {
   const options = qcFor(station as Parameters<typeof qcFor>[0]);
   const start = fromSource(rows);
@@ -447,6 +452,21 @@ function judge(
           mask(`R9 limits ${label}`)[i] = 1;
   }
 
+  // R9 with ten years of history (recommendation 9 as proposed), where limits10.py gave them.
+  if (limits) {
+    const [lo, hi] = limits;
+    const margins: [string, number][] = [
+      ["0.5m", 0.5],
+      ["1m", 1],
+      ["2m", 2],
+      ["tide+1m", (station.tide_m ?? 0) + 1],
+    ];
+    for (const [label, M] of margins)
+      for (let i = 0; i < n; i++)
+        if (usable(i) && (s.lv[i]! < lo - M || s.lv[i]! > hi + M))
+          mask(`R9 10y limits ${label}`)[i] = 1;
+  }
+
   // R7a: GESLA's datumJumps on daily means of this and the other fetched years of the epoch, threshold J.
   {
     const all = [...others.filter(ok), ...cur.filter((_, i) => usable(i))].sort(
@@ -670,7 +690,14 @@ for (const [sid, ys] of jobs) {
       if (rows.length) nbs.push(rows.sort((a, b) => a.time - b.time));
     }
     try {
-      const { s, masks, info, curF, curNoJF, res } = judge(station, rows, history, nbs, others);
+      const { s, masks, info, curF, curNoJF, res } = judge(
+        station,
+        rows,
+        history,
+        nbs,
+        others,
+        limits10[`${sid}|${epoch}|${year}`],
+      );
       // Scores against each erratum span in the series: values the source passed (src) and of those,
       // the ones production QC passes (P, or P5 without the jump rule), and each rule's hits in them.
       const spans = spansOf(sid!);

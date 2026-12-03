@@ -263,3 +263,68 @@ python -I docs/qc/scripts/fault-scan-report.py <dir>/plan.json <dir>/results.jso
 ```
 
 A run keeps one worker within about 3.5 GB; two at once were stopped by this machine's memory watchdog while other jobs ran.
+
+## Addendum: copy steps at scale, ten-year limits and near-zero placeholders
+
+Three follow-up measurements, on the same store copy and controls.
+
+### Copy steps at scale
+
+**Coverage.** The store links 12,025 pairs of records as one gauge (`same_as`), sharing 234,446 station-years. 11,308 of the 27,032 stations with data (42%) have a linked record that shares a year, which bounds what this detector can see. Coverage is near complete for the coastal agencies and GESLA's copies (BODC, CDEC, ISPRA, JODC, SMHI, BOM, LINZ, CCO 100%; UHSLC 99%; REFMAR, DWR, Marine Institute, EA, SFWMD 94 to 96%; CMEMS 92%; GESLA 77%) and thin inland (CO-OPS 48%, USACE 45%, RWS 44%, CRMS 28%, PEGELONLINE 21%, USGS 9%, BSH and UNAM none). 3,993 pairs share 2026.
+
+**Sample.** 400 pairs drawn with a fixed seed, each over its latest run of up to three shared years, 387 of them with 20 or more shared days (1,044 pair-years). Steps are cross-check's `steps` with 10-day windows, 2 cm and three times the spread, on the daily median of hourly differences of values the store passes, so erratum spans the store already flags are left out ([scripts/copy-scan.py](scripts/copy-scan.py)).
+
+| Pair of sources                   | Pairs | With a step | Steps |
+| --------------------------------- | ----: | ----------: | ----: |
+| GESLA and UHSLC                   |    62 |           2 |     6 |
+| CO-OPS and GESLA                  |    60 |           6 |     7 |
+| GESLA and GESLA                   |    50 |           3 |     5 |
+| CMEMS and GESLA                   |    37 |           2 |     3 |
+| USACE and USGS                    |    31 |          11 |    64 |
+| GESLA and USGS                    |    30 |           7 |    23 |
+| 14 other source pairs with a step |    40 |          16 |    35 |
+| 18 source pairs with none         |    90 |           0 |     0 |
+| All                               |   400 |          47 |   143 |
+
+47 pairs (12%) hold 143 steps: 90 under 5 cm, 36 from 5 to 30 cm and 17 of 30 cm or more. None falls within 10 days of an erratum span's edge or a datum epoch's, since the store flags those spans and opens epochs at those changes.
+
+**Hand check of ten.** Six are clean steps that one record holds and the other doesn't:
+
+- USACE Cypress Bayou Lake reads about 0.9 m above USGS 07349815 from 27 May 2025, USGS steady (and adds about 24 readings a day from 31 May that QC flags).
+- USACE Parker against USGS 03031500: a block of exactly −6.1 cm (0.2 ft) from 21 February to 31 March 2026.
+- CO-OPS Pettegrove Point against GESLA's NOAA copy: −0.15 m from 5 September 2010, then +0.54 m on 11 September, back by 11 October.
+- CMEMS Cuxhaven against PEGELONLINE 5990020: about 4 cm on and off, six steps from May 2025 to August 2026.
+- CMEMS Honningsvåg moves −2.2 cm on 3 November 2025, against two other records, so the CMEMS copy moved.
+- CMEMS Westkapelle against GESLA's RWS copy: a 2.0 cm difference goes to 0.0 on 12 September 2024, exactly.
+
+Two are pairs that don't track each other closely enough to be one sensor (BODC Aberdeen against GESLA's CMEMS copy, ±0.2 m from day to day; DWR B95341Q against B95340), and two of the sample, USACE Jasper against USGS and CMEMS Sheerness against the EA, had steps only while values QC flags were compared and none on what the store passes. Jasper's two records part by up to 1.9 m with the river, so they are not one sensor either.
+
+**Load.** 0.14 steps per pair-year: about 550 a year over the pairs that share 2026, or 45 a month, before steps that several pairs at one gauge share are grouped. USACE and USGS pairs give 64 of the 143. A pair whose daily difference wanders by more than about a centimeter outside its steps is not a copy; judging only pairs whose difference holds to a centimeter would leave out pairs like Jasper and Aberdeen. That gate is not measured here.
+
+### Ten-year limits
+
+Per-station limits with up to ten years of history, the nearest other years of the same datum epoch that no erratum touches, in place of two ([scripts/limits10.py](scripts/limits10.py)). 1,054 judged station-years have them, 796 with the full ten; of the controls, only two GESLA MEDS station-years from 1978 and 2001 have no history.
+
+| Margin beyond the 0.1st to 99.9th percentile | History  | Plateau | Offset | Step | Spike | Recall | Tidal | Still | Storms |
+| -------------------------------------------- | -------- | ------: | -----: | ---: | ----: | -----: | ----: | ----: | -----: |
+| 0.5 m                                        | 2 years  |   10/41 | 30/107 | 6/12 |  6/19 |    28% |   10% |   19% |      5 |
+| 0.5 m                                        | 10 years |   14/41 | 31/107 | 0/12 |  5/19 |    26% |    9% |    5% |      6 |
+| 1 m                                          | 2 years  |    8/41 | 23/107 | 4/12 |  3/19 |    19% |    5% |   12% |      4 |
+| 1 m                                          | 10 years |   13/41 | 22/107 | 0/12 |  5/19 |    21% |    3% |    2% |      3 |
+| 2 m                                          | 2 years  |    8/41 | 12/107 | 3/12 |  3/19 |    13% |    1% |    3% |      0 |
+| 2 m                                          | 10 years |   13/41 | 10/107 | 0/12 |  2/19 |    13% |    1% |    0% |      0 |
+| tide + 1 m                                   | 10 years |   13/41 | 14/107 | 0/12 |  2/19 |    15% |    1% |    2% |      0 |
+
+At 2 m with ten years, the one tidal control station-year is Calcasieu Lock-West's 16.7 m, a fault; no still-water, river-flow or river station-year has a run, and no storm or tsunami window does. In the yield run it flags five station-years, all faults: Kilrush Lough's −5.9 m in 2022, REFMAR Vigie HAROPA LH's 19 to 21 m on 3 and 4 December 2024, Hiva Oa's 5.74 m on 13 September 2024, and single values at Royan (8.44 m) and Mare (4.74 m). At 1 m it reaches Ian, Sally and Ida. Ten years catch more plateaus than two but no zero step: a step's other side sits in the history and widens the limits, so steps stay with R7a, R13 and R14. This makes 2 m with ten years the production figure for the decision on `suspect`: 13% recall, every tidal and yield finding a fault, none at still water.
+
+### Near-zero placeholders
+
+CO-OPS Chesapeake Light (`coops/8638979`) holds 101 values of 0.001 to 0.004 m between tidal values of about 2 to 3.5 m from February to July 2003, all preliminary and unflagged. The rule tested flags values within E of 0 m that the store passes, in runs of at most ten, where the median of the other values within an hour either side is more than K times the year's 1st to 99th percentile range from zero ([scripts/near-zero.py](scripts/near-zero.py)).
+
+| Setting        | Chesapeake Light 2003 | Tidal controls (127) | Still, river, flow (58) | Seiche, tsunami, 1-minute (14) | Erratum station-years (321) |  Yield (468) |
+| -------------- | --------------------: | -------------------: | ----------------------: | -----------------------------: | --------------------------: | -----------: |
+| E 5 mm, K 0.5  |             85 values |                    0 |                       0 |                              0 |               6 values in 4 |            0 |
+| E 5 mm, K 0.25 |                    85 |                    0 |                       0 |                  7 values in 2 |                     12 in 6 | 1 value in 1 |
+| E 1 cm, K 0.25 |                    85 |                    0 | 1 river year, 10 values |                         9 in 2 |                     22 in 8 |       1 in 1 |
+
+The 16 Chesapeake values it leaves are in runs beside other near-zero values or with too few neighbors within the hour. 102 of the station-years judged have their 1st percentile within 0.3 m of zero, where real low water sits near zero, and none of them is flagged at either K but Chesapeake Light. At K 0.25 the extra values are at two ISPRA gauges of small range (Ancona 2017, Livorno 2015) and one at UHSLC 291 in 2023, unchecked. At K 0.5 the erratum station-year values are 0.0 m readings in CMEMS's and GESLA's copies of Whitby in 2025 and 2026. The rule judges single values, so it belongs in per-value QC beside the limit rule, where it could set `suspect` at E 5 mm and K 0.5, rather than in the scan.
