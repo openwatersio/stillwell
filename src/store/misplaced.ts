@@ -107,11 +107,12 @@ export function seriesFileKey(
 /**
  * How long `stations.parquet` stands before `misplaced` drops rows that an
  * earlier one read: longer than the levels Worker answers from a list it read
- * before (`CATALOG_MAX_AGE_MS`) and than Cloudflare keeps a station page, with
+ * before (`CATALOG_MAX_AGE_MS`), than Cloudflare keeps a station page, with
  * its epochs, for the browser to read year files by (`maxAge` and `swr` in
- * `site/astro.config.mjs`), with time for the reads a request starts.
+ * `site/astro.config.mjs`), and than the zone's Browser Cache TTL of 4 hours
+ * (`workers/api/index.ts`), with time for the reads a request starts.
  */
-export const PUBLISHED_FOR_MS = 2 * 60 * 60_000;
+export const PUBLISHED_FOR_MS = 5 * 60 * 60_000;
 
 const span = (from: number, to: number, year: number) =>
   from <= Date.UTC(year, 0, 1) && to >= Date.UTC(year + 1, 0, 1);

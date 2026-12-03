@@ -252,6 +252,8 @@ describe("misplaced", () => {
     const rule = /"\/sources\/\[source\]\/\[id\]": \{ maxAge: (\d+), swr: (\d+) \}/.exec(config);
     assert.ok(rule, "the station page's cache rule");
     assert.ok(PUBLISHED_FOR_MS > (Number(rule[1]) + Number(rule[2])) * 1000);
+    // The zone raises a cached response's max-age to its Browser Cache TTL.
+    assert.ok(PUBLISHED_FOR_MS > 4 * 3_600_000);
   });
 
   it("fails a run that leaves rows waiting, so a step that did nothing doesn't pass", async () => {
@@ -276,7 +278,7 @@ describe("misplaced", () => {
       },
     });
     assert.equal(run.status, 1, run.stdout + run.stderr);
-    assert.match(run.stdout, /1 rows wait until stations\.parquet has stood two hours/);
+    assert.match(run.stdout, /1 rows wait until stations\.parquet has stood five hours/);
   });
 
   it("drops a year of minutes from a file and keeps the rest", async () => {

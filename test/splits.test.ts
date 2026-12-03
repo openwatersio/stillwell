@@ -72,6 +72,23 @@ describe("unwrittenSplits", () => {
     assert.deepEqual([...waiting], []);
   });
 
+  it("keeps a station as published while a month between the new file's ends is empty", async () => {
+    await writeObservations(file(1), hourly("2026-01-01", "2026-11-01"), "NAP");
+    await writeObservations(
+      file(3),
+      [...hourly("2026-06-01", "2026-07-01"), ...hourly("2026-10-31", "2026-11-01")],
+      "NAP",
+    );
+    const waiting = await unwrittenSplits(
+      store,
+      "rws",
+      [station],
+      new Map([["rws/a", published]]),
+      Date.parse("2026-12-01T00:00:00Z"),
+    );
+    assert.match(waiting.get("rws/a") ?? "", /holds nothing in 2026-07/);
+  });
+
   it("keeps a source's changed stations as published when a file it reads can't be read", async () => {
     await mkdir(dirname(yearsPath(store, "rws")), { recursive: true });
     await writeFile(yearsPath(store, "rws"), "not parquet");

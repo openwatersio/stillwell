@@ -45,6 +45,19 @@ function extent(times: number[], [a, b]: Span): { count: number; first: number; 
   return { count, first, last };
 }
 
+/** The months of `span` in which `times` fall on at least this many days, as `YYYY-MM`. */
+const SOME_DAYS = 3;
+function months(times: number[], [a, b]: Span, days: number): Set<string> {
+  const seen = new Map<string, Set<number>>();
+  for (const t of times)
+    if (t >= a && t < b) {
+      const month = new Date(t).toISOString().slice(0, 7);
+      if (!seen.has(month)) seen.set(month, new Set());
+      seen.get(month)!.add(Math.floor(t / 86_400_000));
+    }
+  return new Set([...seen].filter(([, d]) => d.size >= days).map(([m]) => m));
+}
+
 /** Whether two lists of epochs give every epoch's files the same span. */
 export function sameSpans(a: Epoch[], b: Epoch[]): boolean {
   const ids = new Set([...a, ...b].map((e) => e.id));
@@ -60,8 +73,10 @@ export function sameSpans(a: Epoch[], b: Epoch[]): boolean {
  * where O's file of that year holds values, now falls in another open or
  * closed epoch E's span, and E's file of that year doesn't hold values from
  * within `EDGE_MS` of O's first value there to within `EDGE_MS` of its last.
- * It lets through values E lacks between its first and last, which a whole
- * backfill also leaves where the source no longer serves them.
+ * Nor may E's file be empty in a month in which O's holds values on
+ * `SOME_DAYS` days or more. It lets through other values E lacks between its
+ * first and last, which a whole backfill also leaves where the source no
+ * longer serves them.
  */
 export async function unwritten(
   store: string,
@@ -111,15 +126,22 @@ export async function unwritten(
             Math.min(part[1], startOf(year + 1)),
           ];
           if (inYear[0] >= inYear[1]) continue;
-          const theirs = extent(await readTimes(file(old.id, year)), inYear);
+          const earlier = await readTimes(file(old.id, year));
+          const theirs = extent(earlier, inYear);
           if (!theirs.count) continue;
-          const ours = extent(await readTimes(file(next.id, year)), inYear);
+          const later = await readTimes(file(next.id, year));
+          const ours = extent(later, inYear);
           if (
             ours.count &&
             ours.first <= theirs.first + EDGE_MS &&
             ours.last >= theirs.last - EDGE_MS
-          )
-            continue;
+          ) {
+            // Reaching both ends isn't enough where a backfill of part of the year left months out between.
+            const filled = months(later, inYear, 1);
+            const empty = [...months(earlier, inYear, SOME_DAYS)].find((m) => !filled.has(m));
+            if (!empty) continue;
+            return `epoch ${next.id}'s ${year} file holds nothing in ${empty}, where epoch ${old.id}'s holds values`;
+          }
           const at = new Date(theirs.first).toISOString();
           return ours.count
             ? `epoch ${next.id}'s ${year} file doesn't reach from ${at} to ${new Date(theirs.last).toISOString()}, where epoch ${old.id}'s holds ${theirs.count} values`
