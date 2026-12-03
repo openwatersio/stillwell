@@ -49,7 +49,7 @@ export default {
       ingest:
         "requalify gesla liberty_island_at_approx_cntr_s_end-lib-usa-cdwr,soma-gs18-jpn-jodc_giaj,qaqortoq-299a-dnk-uhslc_rq 1996 2024",
     },
-    // Six days, as Compact daily folds: one day fails when the poller got nothing from CDEC for it.
+    // Six days, as Compact daily folds: one day fails when the poller got nothing from CDEC for it (#742).
     { ingest: "compact cdec --days 6 --rebuild-bounds" },
     { ingest: "compact jodc --rebuild-bounds" },
     { ingest: "compact coops --rebuild-bounds" },
