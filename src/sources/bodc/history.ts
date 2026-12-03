@@ -2,7 +2,9 @@
  * BODC's site history of each gauge, a web page linked from its dataset, which
  * names the channels of the processed series by year. The canary compares each
  * gauge's latest year with the channels the adapter reads in it, since nothing
- * in a dataset says when the processed series moves.
+ * in a dataset says when the processed series moves. It doesn't read the months,
+ * so a move back to a channel already read that year, or another month for a
+ * move, passes until a later year's row shows it.
  */
 import { getJson, getText } from "../../http.ts";
 import { channelsIn, datasets, pace } from "./index.ts";
@@ -68,17 +70,19 @@ export async function checkChannels(): Promise<string[]> {
   for (const r of await datasets()) {
     const dataset = String(r.datasetID);
     const code = dataset.split("_")[0]!;
-    const named = historyChannels(await getText(await historyOf(dataset), { fresh: true, pace }));
-    if (!named) {
-      wrong.push(`${code}: its site history has no table of channels`);
-      continue;
+    // One gauge's failure doesn't stop the rest from being checked.
+    try {
+      const named = historyChannels(await getText(await historyOf(dataset), { fresh: true, pace }));
+      if (!named) throw new Error("its site history has no table of channels");
+      read.push(code);
+      const ours = channelsIn(code, named.year);
+      if (named.channels.join() !== ours.join())
+        throw new Error(
+          `${named.channels.join(" and ")} in ${named.year}, where the adapter reads ${ours.join(" and ")}`,
+        );
+    } catch (error) {
+      wrong.push(`${code}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    read.push(code);
-    const ours = channelsIn(code, named.year);
-    if (named.channels.join() !== ours.join())
-      wrong.push(
-        `${code}: ${named.channels.join(" and ")} in ${named.year}, where the adapter reads ${ours.join(" and ")}`,
-      );
   }
   if (wrong.length)
     throw new Error(`BODC's site histories don't match the channels read: ${wrong.join("; ")}`);

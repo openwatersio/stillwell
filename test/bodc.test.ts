@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { fetchText, HttpError, setTransport } from "../src/http.ts";
 import { correctPositions } from "../src/positions.ts";
 import { Flag } from "../src/schema.ts";
-import { historyChannels } from "../src/sources/bodc/history.ts";
+import { checkChannels, historyChannels } from "../src/sources/bodc/history.ts";
 import * as bodc from "../src/sources/bodc/index.ts";
 
 const fixture = (name: string) =>
@@ -215,6 +215,49 @@ describe("bodc", () => {
     assert.deepEqual(historyChannels(page(["2004", "N/A"], moved))?.year, 2025);
     assert.throws(() => historyChannels(page(moved, ["2026", "N/A"])), /no channel for 2026/);
     assert.equal(historyChannels(table([["Station Name", "Mumbles"]])), null);
+  });
+
+  it("names every gauge whose site history it can't read or doesn't match", async () => {
+    const head = "<tr><td>Period</td><td>Parameters</td></tr>";
+    const histories: Record<string, string> = {
+      ABE: `<table>${head}<tr><td>2026</td><td>ASLVBG02</td></tr></table>`,
+      HAR: `<table>${head}<tr><td>2026</td><td>ASLVBG02</td></tr></table>`,
+      LER: `<table>${head}<tr><td>2026</td><td>radar</td></tr></table>`,
+      WEY: "<p>No table</p>",
+    };
+    setTransport(async (url) => {
+      const query = decodeURIComponent(url);
+      if (query.includes("allDatasets"))
+        return JSON.stringify({
+          table: {
+            columnNames: ["datasetID"],
+            rows: Object.keys(histories).map((code) => [`${code}_ukcff_1_001`]),
+          },
+        });
+      const info = /info\/(\w{3})_ukcff/.exec(query);
+      if (info)
+        return JSON.stringify({
+          table: {
+            rows: [
+              [
+                "attribute",
+                "NC_GLOBAL",
+                "tide_gauge_station_benchmark",
+                "String",
+                `See http://www.bodc.ac.uk/data/documents/nodb/${Object.keys(histories).indexOf(info[1]!)}/`,
+              ],
+            ],
+          },
+        });
+      return Object.values(histories)[Number(/nodb\/(\d+)/.exec(query)![1])]!;
+    });
+    await assert.rejects(checkChannels(), (error: Error) => {
+      assert.match(error.message, /HAR: ASLVBG02 in 2026, where the adapter reads ASLVRADR/);
+      assert.match(error.message, /LER: a site history row reads "2026" and "radar"/);
+      assert.match(error.message, /WEY: its site history has no table/);
+      assert.doesNotMatch(error.message, /ABE/);
+      return true;
+    });
   });
 
   it("marks bad the zeros BODC flags improbable, as at Portbury", async () => {
