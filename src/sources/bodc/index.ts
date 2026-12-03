@@ -112,7 +112,7 @@ const COUNTRY: Record<string, string> = { JER: "JE", IOM: "IM" };
  * the one that matches GESLA's copy of BODC's processed files, and where that
  * copy says nothing, the one BODC's site history of the gauge names (README.md).
  * `CHANNELS` names the gauges that differ, and the canary compares each
- * gauge's latest with its site history (history.ts).
+ * gauge's latest year with its site history (history.ts).
  */
 const LEVEL = "ASLVBG02";
 
@@ -161,8 +161,11 @@ export const CHANNELS: Record<string, Period[]> = {
 /** A gauge's channels in order, by port code in either case. */
 const periodsOf = (code: string): Period[] => CHANNELS[code.toUpperCase()] ?? [{ channel: LEVEL }];
 
-/** The channel the adapter reads a gauge's newest values from. */
-export const latestChannel = (code: string): string => periodsOf(code).at(-1)!.channel;
+/** The channels the adapter reads a gauge's values from in a UTC year, sorted. */
+export const channelsIn = (code: string, year: number): string[] =>
+  [
+    ...new Set([...channels(code, Date.UTC(year, 0), Date.UTC(year + 1, 0))].map(([, , c]) => c)),
+  ].sort();
 
 /** [from, to) split where a gauge's processed channel changes, each piece with its channel. */
 function* channels(code: string, from: number, to: number): Generator<[number, number, string]> {

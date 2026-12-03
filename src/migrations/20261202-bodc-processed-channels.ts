@@ -8,7 +8,7 @@ const STATIONS = ["bar", "bou", "cro", "fis", "har", "hin", "hol", "imm", "kin",
   .map((code) => `bodc/${code}`)
   .join(",");
 
-// Every stretch GESLA's copy of BODC's processed files holds on the channel read, with a floor under the values
+// Every stretch GESLA's copy of BODC's processed files holds on a changed channel, with a floor under the values
 // the two then share, a little under those a local run shared. A month the channel read returns nothing keeps the
 // rows it had, so each stretch is compared whole.
 const COPIED: [string, string, string, string, number][] = [
@@ -17,6 +17,7 @@ const COPIED: [string, string, string, string, number][] = [
   ["bodc/cro", "gesla/cromer-cro-gbr-bodc", "2025-09-01", "2026-05-01", 18_600],
   ["bodc/fis", "gesla/fishguard-fis-gbr-bodc", "2025-09-01", "2026-05-01", 18_000],
   ["bodc/har", "gesla/harwich-har-gbr-bodc", "2025-09-01", "2026-05-01", 18_000],
+  ["bodc/hin", "gesla/hinkley_point-hin-gbr-bodc", "2022-04-01", "2022-05-01", 2_600],
   ["bodc/hin", "gesla/hinkley_point-hin-gbr-bodc", "2025-01-01", "2025-07-01", 7_500],
   ["bodc/hin", "gesla/hinkley_point-hin-gbr-bodc", "2025-10-01", "2026-05-01", 15_800],
   ["bodc/hol", "gesla/holyhead-hol-gbr-bodc", "2025-09-01", "2026-05-01", 18_000],
