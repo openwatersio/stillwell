@@ -624,7 +624,9 @@ export const HOURLY_MEANS = new Set(
  * `MeetApparaat` codes of instruments that don't measure a water level: a flow meter (10086),
  * turbidity meters (10068, 10165) and a status contact (10246). RWS serves their values as levels
  * at a few locations (errata `rws-eemdijk-flow-meter`, `rws-nieuwegein-doorslag-flow-meter` and
- * `rws-2009-not-water-levels`).
+ * `rws-2009-not-water-levels`; 10165's at Moerdijk brug are all missing-value sentinels). The
+ * `suspect` the adapter gives a fetched value is its `source_flag` too, since requalify can't tell
+ * a stored value's instrument.
  */
 const NOT_LEVEL_GAUGES = new Set(["10086", "10068", "10165", "10246"]);
 

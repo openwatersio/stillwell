@@ -68,6 +68,51 @@ const faultyRun =
     }
   };
 
+/**
+ * A low-water floor: flagged on its days, with at least `least` values on them still over 50 cm
+ * above `petten.zuid` while that is below −0.5 m NAP.
+ */
+const lowWaterFloor =
+  (least: number) =>
+  async (store: StoreReader, e: Erratum): Promise<void> => {
+    await flaggedSpan(store, e);
+    const days = e.days!.map(([a, b]) => [Date.parse(a), Date.parse(b)] as const);
+    for (const station of e.stations!) {
+      const [rows, zuid] = await Promise.all([
+        store.levels(station, e.since!, e.until!),
+        store.levels("rws/petten.zuid", e.since!, e.until!),
+      ]);
+      const above = rows.filter((o) => {
+        if (!days.some(([a, b]) => o.time >= a && o.time < b)) return false;
+        const level = levelAt(zuid, o.time);
+        return level !== null && level < -0.5 && o.level - level > 0.5;
+      }).length;
+      if (above < least)
+        throw new Error(
+          `${above} of ${station}'s values on the days stand over 50 cm above a low petten.zuid, not ${least}`,
+        );
+    }
+  };
+
+/** The median of `station`'s levels less `reference`'s, from `since` to before `until`. */
+async function offsetFrom(
+  store: StoreReader,
+  station: string,
+  reference: string,
+  [since, until]: [string, string],
+): Promise<number> {
+  const [rows, other] = await Promise.all([
+    store.levels(station, since, until),
+    store.levels(reference, since, until),
+  ]);
+  const gaps = rows.flatMap((o) => {
+    const level = levelAt(other, o.time);
+    return level === null ? [] : [o.level - level];
+  });
+  if (gaps.length < 100) throw new Error(`${station} and ${reference} share too few levels`);
+  return median(gaps);
+}
+
 /** Petten meetraai 03's stray days: flagged, and each day still holding its odd values. */
 async function strayDays(store: StoreReader, e: Erratum): Promise<void> {
   await flaggedSpan(store, e);
@@ -858,7 +903,7 @@ export default {
         "Where `wilhelminakanaal.sluisi`'s level of about 5.2 m NAP has gaps from 2003 to 2009, its record takes values of about 0.5 m from a second series under the same code.",
       response: "The days are flagged `suspect`, keeping RWS's own flag as `source_flag`.",
       evidence:
-        "RWS serves a pressure sensor's series (`MeetApparaat` 155) beside the 10042 gauge's from 2003 to 2010, with medians of 0.53 and 5.18 m over 54,745 shared times. The 10042 gauge's level is the one the record holds before 2003 and after 2010. On these days the store holds 228 values below 3 m.",
+        "RWS serves a pressure sensor's series (`MeetApparaat` 155) beside the 10042 gauge's from 2003 to 2010, with medians of 0.53 and 5.18 m over 54,745 shared times. The 10042 gauge's level is the one the record holds before 2003 and after 2010. On these days the store holds 228 values below 3 m, and none from 2010 on.",
       reported: null,
       report: null,
       check: async (store, e) => {
@@ -923,20 +968,76 @@ export default {
       stations: ["rws/eemdijk"],
       since: "2021-01-17",
       until: "2024-09-30",
-      handling: "avoided",
+      handling: "corrected",
       error:
         "From January 2021 to September 2024, RWS serves a flow meter's values as water levels under `eemdijk`, beside the float gauge's.",
       response:
-        "A flow meter's series ranks after every water level gauge's, and its values are flagged `suspect`, so the record reads the float gauge wherever it has a value.",
+        "A flow meter's series ranks after every water level gauge's, and its values are flagged `suspect`, so the record reads the float gauge wherever it has a value. The times only the flow meter has keep its values.",
       evidence:
-        "The flow meter's series (`MeetApparaat` 10086) holds 0.09 m throughout 2021 and then swings by meters, with a 5th to 95th percentile of 0.34 to 5.13 m in January 2023, while the float gauge's (10042) stays within −0.57 to 0.21 m in the same months sampled, as a lake held near −0.3 m does. The two share 176,182 times, and 662 have the flow meter's value alone.",
+        "From January 2021 to September 2024, 90% of the float gauge's (`MeetApparaat` 10042) values lie between −0.62 and 0.14 m NAP, and 1 of its 176,358 below −1.5 or above 1.0 m. The flow meter's series (10086) holds 0.09 m at all 48,374 times of 2021 and then swings by meters, with 39,051 of its 176,844 values below −1.5 or above 1.0 m. The two share 176,182 times, and 662 have the flow meter's value alone.",
       reported: null,
       report: null,
       check: async (store, e) => {
         const rows = await store.levels(e.stations![0]!, e.since!, e.until!);
-        const out = rows.filter((o) => o.flag < Flag.suspect && Math.abs(o.level) > 1.5).length;
-        if (rows.length < 150_000 || out > 20)
-          throw new Error(`${out} of Eemdijk's ${rows.length} levels are unflagged beyond 1.5 m`);
+        const kept = rows.filter((o) => o.flag < Flag.suspect).map((o) => o.level);
+        const out = kept.filter((level) => Math.abs(level) > 1.5).length;
+        if (kept.length < 160_000 || out > 20 || !(median(kept) < 0))
+          throw new Error(
+            `Eemdijk holds ${kept.length} unflagged of ${rows.length} levels, ${out} beyond 1.5 m, median ${median(kept)} m: not the float gauge's`,
+          );
+      },
+    },
+    {
+      id: "rws-maastricht-sintpieter-float-high",
+      stations: ["rws/maastricht.sintpieter"],
+      since: "2016-01-01",
+      until: "2020-12-15",
+      handling: "flagged",
+      error:
+        "From 1 January 2016 to 14 December 2020, the float gauge's levels RWS serves for Maastricht Sint Pieter read about 11 cm high.",
+      response:
+        "1 January 2016 to 14 December 2020 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The levels are kept as served: the record reads the float gauge (`MeetApparaat` 10042), and the radar gauge (10244) where the float has none.",
+      evidence:
+        "The daily median of the float gauge less the radar gauge is 0 cm to 31 December 2015, 11 to 12 cm from 1 January 2016 to 14 December 2020, and 0 cm again from 15 December. Against `rws/maastricht.borgharen.julianakanaal`, on the same reach, the float gauge's yearly median difference is 12 to 13 cm from 2016 to 2020, and 1 to 5 cm in 2012 to 2015 and 2021 to 2023, where the radar gauge's is 1 to 3 cm in every year from 2016 to 2023. `rws/smeermaas.zuidwillemsvaart` shows the same step. The store holds the float gauge's value at all 529,320 times it has one.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        const id = e.stations![0]!;
+        await allFlagged(store, e, id);
+        const reference = "rws/maastricht.borgharen.julianakanaal";
+        const during = await offsetFrom(store, id, reference, ["2018-01-01", "2019-01-01"]);
+        const after = await offsetFrom(store, id, reference, ["2021-01-01", "2022-01-01"]);
+        if (!(during - after > 0.07))
+          throw new Error(
+            `Sint Pieter stands ${during} m above Borgharen in 2018 and ${after} m in 2021`,
+          );
+      },
+    },
+    {
+      id: "rws-tennesseehaven-hour-early",
+      stations: ["rws/tennesseehaven", "gesla/tennesseehaven-ten-nld-rws"],
+      since: "2005-12-31",
+      until: "2022-12-31",
+      handling: "flagged",
+      error:
+        "From the record's start at the end of 2005 to 30 December 2022, RWS's Tennesseehaven levels are stamped an hour early.",
+      response:
+        "31 December 2005 to 30 December 2022, whose last hour is on time, is flagged `suspect`, keeping RWS's own flag as `source_flag`. The times and levels are kept as served.",
+      evidence:
+        "In every year from 2006 to 2022 the values differ least from `rws/europahaven`, 4 km off, at a lag of 60 minutes, with a spread of 1.5 to 2.5 cm against 39 to 41 cm at none, and in 2023 and 2024 at none. Against `rws/hoekvanholland` they differ least at 60 minutes in every year from 2007 to 2022 too. RWS serves an hourly series (`MeetApparaat` 10244) beside the 10-minute one (10297) from 2010 to 2013 that fits Europahaven at no lag and the 10-minute one at 60 minutes. The change is at 23:00 UTC on 30 December 2022: the values to 22:50 match Europahaven's of an hour later, and those from 23:00 its values at the same time. GESLA's copy holds the same values at all the times they share from 2005 to 2022.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        for (const station of e.stations!) {
+          await allFlagged(store, e, station);
+          await runsLate(
+            store,
+            station,
+            "rws/europahaven",
+            ["2011-05-01", "2011-06-01"],
+            [-70, -50],
+          );
+        }
       },
     },
     {
@@ -1083,7 +1184,7 @@ export default {
         "Compared with `rws/petten.zuid`. The daily median difference is within 8 cm to 9 March, then 13, 14, 16, 22 and 23 cm on 10 to 14 March, with the largest differences growing to 42 cm, then over 2 m on 16 and 17 March. The values from 15 to 30 April, which QC's rules already mark, stand 4 to 12 m below. The series has no values from May to 29 September. The day the climb starts is the first with a median over 10 cm, so it isn't sharp. GESLA's copy holds the same values at all 1,327 times, on all 19 days that have values.",
       reported: null,
       report: null,
-      check: faultyRun(0.05, 300),
+      check: faultyRun(1, 400),
     },
     {
       id: "rws-petten-meetraai18-2003-may-levels",
@@ -1099,7 +1200,7 @@ export default {
         "Daily median differences from `rws/petten.zuid` are within 2 cm in late April, 7 cm on 2 May, then 14 cm on 3 May and rising every day to 1.67 m on 15 May, the series' last value for weeks. All 1,711 values from 3 to 15 May were `good`. The day the climb starts is the first with a median over 10 cm, so it isn't sharp. GESLA's copy holds the same values at all 1,711 times, on all 13 days.",
       reported: null,
       report: null,
-      check: faultyRun(0.1, 1400),
+      check: faultyRun(1, 400),
     },
     {
       id: "rws-petten-meetraai16-2012-levels",
@@ -1115,7 +1216,7 @@ export default {
         "Compared with `rws/petten.zuid`, which `petten.meetraai3` and `meetraai17` follow within 4 cm in 99% of the span. The jump starts at about 08:30 UTC on 18 February. Daily median differences are 2.4 m on 19 February, 42 cm on 1 March, −2 cm on 10 March, 26 cm on 14 March, −13 cm on 30 March and −30 cm on 27 April. The series has no values from May to October, and follows the sea again in November. GESLA's copy holds the same values at all 10,489 times, on all 73 days that have values.",
       reported: null,
       report: null,
-      check: faultyRun(0.1, 5000),
+      check: faultyRun(1, 500),
     },
     {
       id: "rws-petten-meetraai3-stray-days",
@@ -1200,7 +1301,7 @@ export default {
       error:
         "From 11 May 2021 to 29 September 2024, the only NAP levels RWS serves for Nieuwegein Doorslag come from a flow meter (`MeetApparaat` 10086, `Debietmeter - type FLOW2000`) and swing between about −4.2 and 4.1 m NAP, on water the float gauge there holds within centimeters of 0.58 m. The float gauge's values for those years are served only against a local reference plane (`Hoedanigheid` `PLAATSLR`).",
       response:
-        "11 May 2021 to 29 September 2024 is flagged `suspect`, keeping RWS's own flag as `source_flag`. The float gauge's local-plane values aren't read.",
+        "11 May 2021 to 29 September 2024 is flagged `suspect`. A stored value keeps RWS's own flag as `source_flag`, and one fetched from the flow meter has `suspect` there too, since the adapter maps the instrument to it. The float gauge's local-plane values aren't read.",
       evidence:
         "All 175,875 values the store holds in the span equal the flow meter's, 171,512 of them `good`, and the float gauge has no NAP value among them. The float gauge's `PLAATSLR` series has medians of 0.58 to 0.59 m in 2021 to 2024, with 98% of values between 0.50 and 0.70 m. At the 144,186 times the two share, they differ by a median of 77 cm. The float gauge's NAP series reads about the same as its local-plane series on either side of the span, with a median of 0.58 m in 2020 and 0.59 m in 2026, but the two never share a time.",
       reported: null,
@@ -1302,11 +1403,7 @@ export default {
         "Compared with `rws/petten.zuid`, 25 to 500 m away: 125 days, in 72 runs, hold 1,409 such values. The days hold 16,049 `good` values, about 5% of the record's 307,742, most of them sound, since an entry's spans are days. Smaller differences at low water, as where the series stops near −0.9 m on a tide that goes lower, stay unflagged. GESLA's `meetraai 06` holds none of these values: it differs at all 140 of those times that the two share.",
       reported: null,
       report: null,
-      check: async (store, e) => {
-        await flaggedSpan(store, e);
-        for (const station of e.stations!)
-          await farFromZuid(store, station, [e.since!, e.until!], 0.5, 1000);
-      },
+      check: lowWaterFloor(1300),
     },
     {
       id: "rws-petten-meetraai67-low-water-floor",
@@ -1327,11 +1424,7 @@ export default {
         "Compared with `rws/petten.zuid`: 8 days, in 5 runs, hold 37 such values, among 907 `good` values on those days, most of them sound, since an entry's spans are days. GESLA's `meetraai 67` holds the same values at all 887 times of those days that the two share, and none of the 37.",
       reported: null,
       report: null,
-      check: async (store, e) => {
-        await flaggedSpan(store, e);
-        for (const station of e.stations!)
-          await farFromZuid(store, station, [e.since!, e.until!], 0.5, 30);
-      },
+      check: lowWaterFloor(30),
     },
     {
       id: "rws-2009-not-water-levels",
@@ -1348,7 +1441,7 @@ export default {
       error:
         "From 21 June to 7 July 2009, the only series RWS serves as water level at Alblasserdam, Delden sluis schuif 1 and Haringvlietbrug 1 are a flow meter's (`MeetApparaat` 10086), a status contact's (10246) and a turbidity meter's (10068). Alblasserdam's swing between −12.1 and 12.7 m NAP, Delden's hold 1.00 m and Haringvlietbrug's run from 0.41 to 4.36 m. These are each record's only values.",
       response:
-        "21 June to 7 July 2009 is flagged `suspect`, keeping RWS's own flag as `source_flag`.",
+        "21 June to 7 July 2009 is flagged `suspect`. A stored value keeps RWS's own flag as `source_flag`, and one fetched from these instruments has `suspect` there too, since the adapter maps them to it.",
       evidence:
         "RWS names each series' instrument in its metadata: `Debietmeter - type FLOW2000`, `statuscontact` and `Troebelheidsmeter - Endress & Hauser type CUM151-R01`. All 2,200, 2,190 and 2,103 values the store holds equal them; 2,198 of Alblasserdam's and 2,090 of Haringvlietbrug's were `good`, and 1,834 of Alblasserdam's are beyond 4 m. GESLA's `alblasserdam` and `haringvlietbrug_1` hold the same values at all 2,200 and 2,103 times.",
       reported: null,
@@ -1530,13 +1623,13 @@ export default {
       answer: null,
     },
     {
-      id: "rws-instrument-offsets",
+      id: "rws-sintpieter-tennesseehaven",
       stations: ["rws/maastricht.sintpieter", "rws/tennesseehaven"],
       question:
-        "At Maastricht Sint Pieter a radar gauge (`MeetApparaat` 10244) stands about 10 cm off the float gauge (10042) from 2016 to 2020 and agrees with it from 2021, and at Tennesseehaven two series (10244 and 10297) stand about 25 cm apart from 2010 to 2013. Which of each pair gives the water level?",
-      why: "The store reads one of each pair, and would read the other if it is the better one.",
+        "Did the float gauge at Maastricht Sint Pieter (`MeetApparaat` 10042) read about 11 cm high from 1 January 2016 to 14 December 2020, as the radar gauge (10244) and neighboring gauges suggest, and are Tennesseehaven's 10-minute levels (10297) from 2006 to 2022 stamped an hour early? Can either be corrected?",
+      why: "A confirmation would let the store read corrected values and clear the flags.",
       meanwhile:
-        "The store reads the float gauge at Maastricht Sint Pieter and the 10297 series at Tennesseehaven.",
+        "Both spans are flagged `suspect` (errata `rws-maastricht-sintpieter-float-high` and `rws-tennesseehaven-hour-early`).",
       asked: null,
       answer: null,
     },
@@ -1560,10 +1653,10 @@ export default {
         "rws/werkendam.vogelenzang",
       ],
       question:
-        "Up to 26 November 2025 these gauges' levels were served against the local reference plane (PLAATSLR), and from 28 October 2025 also against NAP, with the same values. Was the local plane equal to NAP for the whole of each PLAATSLR record? If not, what offset applied at which gauge, and from when to when? At Nieuwegein Doorslag, from May 2021 to September 2024 the NAP series is a flow meter's and the float gauge is served only against the local plane: is the local plane equal to NAP there, and can the float gauge's values be served against NAP? Harderwijk IJsselmeer, Laar and the Marker Wadden measuring post have only local-plane series: what is each plane's height against NAP?",
-      why: "The answer confirms the NAP reading of four gauges' older levels, and says whether the other ten's can be read as NAP, or with which offsets.",
+        "Up to 26 November 2025 these gauges' levels were served against the local reference plane (PLAATSLR), and from 28 October 2025 also against NAP, with the same values. Was the local plane equal to NAP for the whole of each PLAATSLR record? If not, what offset applied at which gauge, and from when to when? At Nieuwegein Doorslag, from May 2021 to September 2024 the NAP series is a flow meter's and the float gauge is served only against the local plane: is the local plane equal to NAP there, and can the float gauge's values be served against NAP? Harderwijk IJsselmeer (`harderwijk.ijsselmeer`), Laar (`laar`) and the Marker Wadden measuring post (`markerwadden.meetpaal`) have only local-plane series: what is each plane's height against NAP?",
+      why: "The answer confirms the NAP reading of four gauges' older levels, and says whether the other local-plane records can be read as NAP, or with which offsets.",
       meanwhile:
-        "The store reads the older levels as NAP at the four gauges where a neighboring NAP gauge agrees, and leaves the other ten's unread.",
+        "The store reads the older levels as NAP at the four gauges where a neighboring NAP gauge agrees, and leaves the other local-plane records unread.",
       asked: null,
       answer: null,
     },

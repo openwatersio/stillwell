@@ -24,6 +24,8 @@ const IDS = [
   "rws-westervoort-geul-2013-ijssel",
   "rws-eisdenmazenhove-2026-swap",
   "rws-eemdijk-flow-meter",
+  "rws-maastricht-sintpieter-float-high",
+  "rws-tennesseehaven-hour-early",
 ];
 
 const meetraai = ["3", "6", "16", "17", "18", "67"].map((n) => `petten.meetraai${n}`).join(",");
@@ -45,6 +47,9 @@ export default {
     },
     { ingest: "requalify rws westervoort.hondsbroekschepleij.geul 2013 2014" },
     { ingest: `requalify rws ${eisden} 2026 2027` },
+    { ingest: "requalify rws maastricht.sintpieter 2016 2021" },
+    { ingest: "requalify rws tennesseehaven 2005 2023" },
+    { ingest: "requalify gesla tennesseehaven-ten-nld-rws 2005 2023" },
     // Reads the float gauge in place of the flow meter, whose values the stored years hold.
     { ingest: "backfill rws eemdijk 2021 2025 --refetch", timeout: 120 },
     { ingest: "publish" },
