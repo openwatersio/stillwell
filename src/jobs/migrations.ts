@@ -1,6 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { INGEST_OPTIONS } from "../ingest-options.ts";
+import { sourceOf } from "../sources/index.ts";
 import { MAX_TIMEOUT, commandProblems, isSource, laneOf, words } from "./commands.ts";
 
 /**
@@ -59,6 +60,52 @@ export function written(migration: Migration): string[] {
     return command === "publish" || !source ? [] : [source];
   });
   return [...new Set(out)].sort();
+}
+
+/**
+ * Whether a migration's own steps answer for a station's new epochs: a
+ * `backfill` step that names the station, or takes `all` or `preliminary` of
+ * its source, or a `stations` step of its source where the source's
+ * `overrides.splits` lists the station, since those are the splits a refresh
+ * applies with the change that carries them. An epoch a source reported
+ * itself, which a refresh before the migration may have opened, isn't one.
+ */
+export function answersFor(migration: Migration): (station: string) => boolean {
+  const ids = new Set<string>();
+  const whole = new Set<string>();
+  for (const step of migration.steps ?? []) {
+    if (!("ingest" in step)) continue;
+    const [command, source, which] = words(argsOf(step));
+    if (!source || !isSource(source)) continue;
+    if (command === "backfill" && which) {
+      if (which === "all" || which === "preliminary") whole.add(source);
+      else for (const id of which.split(",")) ids.add(`${source}/${id}`);
+    } else if (command === "stations")
+      for (const id of Object.keys(sourceOf(source).overrides?.splits ?? {})) ids.add(id);
+  }
+  return (station) => ids.has(station) || whole.has(station.slice(0, station.indexOf("/")));
+}
+
+/**
+ * Whether stations a publish kept on their published epochs (`waiting`) fail
+ * it: in a migration (`STILLWELL_MIGRATION`), one its own steps answer for
+ * (`answersFor`); outside one, any, where the run asks
+ * (`STILLWELL_FAIL_ON_WAITING`, which Compact daily sets). So a station that
+ * waits on a backfill nobody has run fails the nightly publish, and never an
+ * unrelated migration.
+ */
+export async function waitingFails(
+  waiting: string[],
+  env: NodeJS.ProcessEnv = process.env,
+  migrations?: [string, Migration][],
+): Promise<boolean> {
+  if (!waiting.length) return false;
+  const id = env.STILLWELL_MIGRATION;
+  if (!id) return Boolean(env.STILLWELL_FAIL_ON_WAITING);
+  const migration = (migrations ?? (await loadMigrations())).find(([m]) => m === id)?.[1];
+  if (!migration) return false;
+  const answers = answersFor(migration);
+  return waiting.some(answers);
 }
 
 /** What a migration holds or waits for: what it declares, what its steps write, and what its record names. */

@@ -154,7 +154,7 @@ import { commitYears, markYears, readYears, reconcileYears } from "../src/store/
 import { loadReferences } from "../src/fit/reference-links.ts";
 import { datumsSource } from "../src/fit/datums-store.ts";
 import { fitSource, readFits } from "../src/fit/store.ts";
-import { loadMigrations, written } from "../src/jobs/migrations.ts";
+import { waitingFails } from "../src/jobs/migrations.ts";
 import { chainOutputs, fitCounts, requalifyCounts, type Counts } from "../src/jobs/chain.ts";
 import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
 import {
@@ -632,7 +632,11 @@ async function publish(store: string): Promise<void> {
     // A typo in an erratum's stations tags nothing, one in a question's names the wrong gauge to its agency, and a bad errata file leaves
     // its errata out, so fail the run to say so, after publishing: holding back
     // every source's list for it would cost more.
-    if (result.unknownErrata.length || errataProblems.length || (await splitsFail(result.waiting)))
+    if (
+      result.unknownErrata.length ||
+      errataProblems.length ||
+      (await waitingFails([...result.waiting.keys()]))
+    )
       process.exitCode = 1;
   } else {
     console.error(
@@ -640,21 +644,6 @@ async function publish(store: string): Promise<void> {
     );
     process.exitCode = 1;
   }
-}
-
-/**
- * Whether stations kept on their published epochs fail this publish: in a
- * migration, one of a source it writes, whose split it hasn't published; and
- * outside one, only where the run asks (`STILLWELL_FAIL_ON_WAITING`, which
- * Compact daily sets), so one waiting station doesn't stop unrelated work.
- */
-async function splitsFail(waiting: Map<string, string>): Promise<boolean> {
-  if (!waiting.size) return false;
-  const id = process.env.STILLWELL_MIGRATION;
-  if (!id) return Boolean(process.env.STILLWELL_FAIL_ON_WAITING);
-  const migration = (await loadMigrations()).find(([m]) => m === id)?.[1];
-  const own = new Set(migration ? written(migration) : []);
-  return [...waiting.keys()].some((station) => own.has(station.split("/")[0]!));
 }
 
 async function backfill(sourceId: string, ids: string, start: Date, end: Date): Promise<void> {
@@ -1576,8 +1565,8 @@ async function misplacedRows(sourceId: string): Promise<void> {
     ...(files.some((f) => f.waiting)
       ? [
           settles === null
-            ? `${sourceId}: ${files.reduce((n, f) => n + f.waiting, 0)} rows wait for a publish whose epochs read them from the right files; publish once each station's new epochs are written, then run this again at least five hours later`
-            : `${sourceId}: ${files.reduce((n, f) => n + f.waiting, 0)} rows wait until stations.parquet has stood five hours, which it has at ${iso(settles)}; run this again then`,
+            ? `${sourceId}: ${files.reduce((n, f) => n + f.waiting, 0)} rows wait for a publish whose epochs read them from the right files; publish once each station's new epochs are written, then run this again at least six hours later`
+            : `${sourceId}: ${files.reduce((n, f) => n + f.waiting, 0)} rows wait until stations.parquet has stood six hours, which it has at ${iso(settles)}; run this again then`,
         ]
       : []),
     ...(unlisted.length

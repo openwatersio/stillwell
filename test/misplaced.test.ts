@@ -7,7 +7,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { Flag, type Epoch, type StoredStation } from "../src/schema.ts";
-import { lacking, misplaced, PUBLISHED_FOR_MS, seriesFileKey } from "../src/store/misplaced.ts";
+import {
+  BROWSER_CACHE_MS,
+  lacking,
+  misplaced,
+  PUBLISHED_FOR_MS,
+  seriesFileKey,
+} from "../src/store/misplaced.ts";
 import {
   readObservations,
   writeObservations,
@@ -251,9 +257,10 @@ describe("misplaced", () => {
     const config = readFileSync("site/astro.config.mjs", "utf8");
     const rule = /"\/sources\/\[source\]\/\[id\]": \{ maxAge: (\d+), swr: (\d+) \}/.exec(config);
     assert.ok(rule, "the station page's cache rule");
-    assert.ok(PUBLISHED_FOR_MS > (Number(rule[1]) + Number(rule[2])) * 1000);
-    // The zone raises a cached response's max-age to its Browser Cache TTL.
-    assert.ok(PUBLISHED_FOR_MS > 4 * 3_600_000);
+    // A page Cloudflare serves at the end of its time can then stay in a browser for the zone's Browser Cache TTL.
+    assert.match(readFileSync("workers/api/index.ts", "utf8"), /max-age to 4 hours/);
+    assert.equal(BROWSER_CACHE_MS, 4 * 3_600_000);
+    assert.ok(PUBLISHED_FOR_MS > (Number(rule[1]) + Number(rule[2])) * 1000 + BROWSER_CACHE_MS);
   });
 
   it("fails a run that leaves rows waiting, so a step that did nothing doesn't pass", async () => {
@@ -278,7 +285,7 @@ describe("misplaced", () => {
       },
     });
     assert.equal(run.status, 1, run.stdout + run.stderr);
-    assert.match(run.stdout, /1 rows wait until stations\.parquet has stood five hours/);
+    assert.match(run.stdout, /1 rows wait until stations\.parquet has stood six hours/);
   });
 
   it("drops a year of minutes from a file and keeps the rest", async () => {

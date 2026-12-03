@@ -45,9 +45,16 @@ function extent(times: number[], [a, b]: Span): { count: number; first: number; 
   return { count, first, last };
 }
 
-/** The months of `span` in which `times` fall on at least this many days, as `YYYY-MM`. */
-const SOME_DAYS = 3;
-function months(times: number[], [a, b]: Span, days: number): Set<string> {
+/**
+ * How many UTC days of the earlier file's values a year's stretch may hold in
+ * months the new file holds nothing in: ten, as many as a source can be seen
+ * to withdraw in a year (the DWR stage-zero migration allows ten days of
+ * 15-minute readings), and fewer than a month a partial backfill leaves out.
+ */
+export const ABSENT_DAYS = 10;
+
+/** The UTC days of `span` on which `times` fall, by month as `YYYY-MM`. */
+function days(times: number[], [a, b]: Span): Map<string, Set<number>> {
   const seen = new Map<string, Set<number>>();
   for (const t of times)
     if (t >= a && t < b) {
@@ -55,7 +62,7 @@ function months(times: number[], [a, b]: Span, days: number): Set<string> {
       if (!seen.has(month)) seen.set(month, new Set());
       seen.get(month)!.add(Math.floor(t / 86_400_000));
     }
-  return new Set([...seen].filter(([, d]) => d.size >= days).map(([m]) => m));
+  return seen;
 }
 
 /** Whether two lists of epochs give every epoch's files the same span. */
@@ -73,9 +80,9 @@ export function sameSpans(a: Epoch[], b: Epoch[]): boolean {
  * where O's file of that year holds values, now falls in another open or
  * closed epoch E's span, and E's file of that year doesn't hold values from
  * within `EDGE_MS` of O's first value there to within `EDGE_MS` of its last.
- * Nor may E's file be empty in a month in which O's holds values on
- * `SOME_DAYS` days or more. It lets through other values E lacks between its
- * first and last, which a whole backfill also leaves where the source no
+ * Nor may O's values there fall on more than `ABSENT_DAYS` days of months in
+ * which E's file holds nothing. It lets through other values E lacks between
+ * its first and last, which a whole backfill also leaves where the source no
  * longer serves them.
  */
 export async function unwritten(
@@ -137,10 +144,11 @@ export async function unwritten(
             ours.last >= theirs.last - EDGE_MS
           ) {
             // Reaching both ends isn't enough where a backfill of part of the year left months out between.
-            const filled = months(later, inYear, 1);
-            const empty = [...months(earlier, inYear, SOME_DAYS)].find((m) => !filled.has(m));
-            if (!empty) continue;
-            return `epoch ${next.id}'s ${year} file holds nothing in ${empty}, where epoch ${old.id}'s holds values`;
+            const filled = days(later, inYear);
+            const empty = [...days(earlier, inYear)].filter(([m]) => !filled.has(m));
+            const absent = empty.reduce((n, [, d]) => n + d.size, 0);
+            if (absent <= ABSENT_DAYS) continue;
+            return `epoch ${next.id}'s ${year} file holds nothing in ${empty.map(([m]) => m).join(", ")}, where epoch ${old.id}'s holds values on ${absent} days`;
           }
           const at = new Date(theirs.first).toISOString();
           return ours.count
