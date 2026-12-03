@@ -608,13 +608,32 @@ async function publish(store: string): Promise<void> {
     );
     for (const f of far) console.log(`  datums join dropped: ${f}`);
     for (const d of disagree) console.log(`  datums differ: ${d}`);
+    const waiting = [...result.waiting].map(
+      ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
+    );
+    for (const line of waiting) console.warn(line);
+    // On the run's page too, since nothing else says a split is waiting on a backfill.
+    const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary && waiting.length)
+      await appendFile(
+        summary,
+        [
+          `${waiting.length} stations keep their published epochs until a backfill writes their new ones:`,
+          "```",
+          ...waiting,
+          "```",
+          "",
+        ].join("\n"),
+      );
     for (const e of result.unknownErrata)
       console.error(`  erratum or question lists a station not in the store: ${e}`);
     for (const p of errataProblems) console.error(`  errata: ${p}; left out`);
     // A typo in an erratum's stations tags nothing, one in a question's names the wrong gauge to its agency, and a bad errata file leaves
     // its errata out, so fail the run to say so, after publishing: holding back
-    // every source's list for it would cost more.
-    if (result.unknownErrata.length || errataProblems.length) process.exitCode = 1;
+    // every source's list for it would cost more. So does a station kept on its published epochs, whose values
+    // polled since its refresh readers leave out until a backfill writes its new ones.
+    if (result.unknownErrata.length || errataProblems.length || waiting.length)
+      process.exitCode = 1;
   } else {
     console.error(
       `${stationsPath(store)} not written: no list in the store for ${result.missing.join(", ") || "any source"}`,
@@ -1522,17 +1541,30 @@ async function misplacedRows(sourceId: string): Promise<void> {
   const store = storeOfSource(sourceOf(sourceId).metadata);
   const list = await listOf(store, sourceOf(sourceId));
   const dryRun = values["dry-run"];
-  const { files, unlisted, failed } = await misplaced(store, sourceId, list, removePrefixes, {
-    dryRun,
-    keep: (id) => withheldReason(sourceOf(sourceId), id) === null,
-  });
+  const { files, unlisted, failed, settles } = await misplaced(
+    store,
+    sourceId,
+    list,
+    removePrefixes,
+    {
+      dryRun,
+      keep: (id) => withheldReason(sourceOf(sourceId), id) === null,
+    },
+  );
   const iso = (t: number) => new Date(t).toISOString();
   const lines = [
     `${sourceId}: ${files.length} files with rows outside their epoch's span; ${files.reduce((n, f) => n + f.dropped, 0)} rows ${dryRun ? "to drop (dry run)" : "dropped"}, ${files.filter((f) => f.emptied).length} files ${dryRun ? "to delete" : "deleted"}, ${files.reduce((n, f) => n + f.kept.length, 0)} rows kept`,
     ...files.map(
       (f) =>
-        `  ${f.file}: ${f.dropped} ${dryRun ? "to drop" : "dropped"}${f.emptied ? ", empty" : ""}${f.kept.length ? `, ${f.kept.length} kept (${f.kept.filter((k) => k.epoch === null).length} in no epoch's span) from ${iso(f.kept[0]!.time)}` : ""}`,
+        `  ${f.file}: ${f.dropped} ${dryRun ? "to drop" : "dropped"}${f.emptied ? ", empty" : ""}${f.kept.length ? `, ${f.kept.length} kept (${f.kept.filter((k) => k.epoch === null).length} in no epoch's span) from ${iso(f.kept[0]!.time)}` : ""}${f.waiting ? `, ${f.waiting} waiting for the published list` : ""}`,
     ),
+    ...(files.some((f) => f.waiting)
+      ? [
+          settles === null
+            ? `${sourceId}: ${files.reduce((n, f) => n + f.waiting, 0)} rows wait for a publish whose epochs read them from the right files; publish once each station's new epochs are written, then run this again at least two hours later`
+            : `${sourceId}: ${files.reduce((n, f) => n + f.waiting, 0)} rows wait until stations.parquet has stood two hours, which it has at ${iso(settles)}; run this again then`,
+        ]
+      : []),
     ...(unlisted.length
       ? [
           `${sourceId}: ${unlisted.length} files of no listed station or epoch, left as they are`,
@@ -1547,6 +1579,8 @@ async function misplacedRows(sourceId: string): Promise<void> {
     );
     process.exitCode = 1;
   }
+  // Rows that wait are work left undone, so a run that leaves them fails, as a migration step would otherwise pass.
+  if (!dryRun && files.some((f) => f.waiting)) process.exitCode = 1;
   if (!dryRun && files.some((f) => f.dropped))
     lines.push(
       `Run \`compact ${sourceId} --rebuild-bounds\` and \`publish\` to rebuild the bounds and stations.parquet.`,

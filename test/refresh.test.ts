@@ -33,7 +33,7 @@ import type { Erratum } from "../src/errata.ts";
 import { KINDS } from "../src/kinds.ts";
 import { POSITIONS } from "../src/positions.ts";
 import { LINKS, PREFER, UNLINKS } from "../src/same-as.ts";
-import { writeYears } from "../src/store/years.ts";
+import { commitYears, writeYears } from "../src/store/years.ts";
 import { JUDGE, RULES, writeAnalysis } from "../src/store/analysis.ts";
 import { ERRATA_SCHEMA, FILES, dataPackage } from "../src/store/files.ts";
 import {
@@ -503,6 +503,65 @@ describe("publishStations", () => {
   });
   afterEach(() => rm(store, { recursive: true }));
 
+  it("keeps a station's published epochs until a backfill writes its new ones", async () => {
+    await refreshSource(store, sourceOf([listed("a", { datums: { NHN: 1.2 } })]), { now: NOW });
+    const file = (year: number, epoch: number) =>
+      seriesPath(store, "levels", "test", "a", year, epoch);
+    // Hourly values, kept in the years file as backfill and compaction keep it.
+    const write = async (year: number, epoch: number, from: string, to: string) => {
+      const rows = [];
+      for (let t = Date.parse(from); t < Date.parse(to); t += 3_600_000)
+        rows.push({ time: t, level: 1, flag: Flag.good });
+      const stats = await writeObservations(file(year, epoch), rows, "NAP");
+      await commitYears(store, "test", [], new Map([[file(year, epoch), stats]]));
+    };
+    await write(2025, 1, "2025-01-01", "2026-01-01");
+    await write(2026, 1, "2026-01-01", "2026-11-04");
+    await publishStations(store, [sourceOf([])], ["test"], []);
+    const published = async () => {
+      const row = (await readStationList(stationsPath(store)))!.find((s) => s.id === "test/a")!;
+      return {
+        epochs: row.epochs.map((e) => [e.id, e.since, e.until, e.state]),
+        datums: row.datums,
+      };
+    };
+    const before = { epochs: [[1, null, null, "open"]], datums: { NHN: 1.2 } };
+    assert.deepEqual(await published(), before);
+
+    // A split from June 2025 with offsets measured on the new zero, which a refresh writes to the
+    // list before any backfill.
+    const split = sourceOf([listed("a", { datums: { NHN: 1.5 } })], {
+      splits: { "test/a": [{ since: "2025-06-01", note: "moved", new_offsets: true }] },
+    });
+    await refreshSource(store, split, { now: NOW });
+    const waiting = async () => {
+      const result = await publishStations(store, [split], ["test"], []);
+      assert.ok("waiting" in result);
+      return result.waiting.get("test/a") ?? null;
+    };
+    // The published epoch keeps its own offsets, not the new zero's.
+    assert.match((await waiting())!, /epoch 2 has no 2025 file/);
+    assert.deepEqual(await published(), before);
+    // Compaction's recent values in the new epoch, and a backfill that stopped after 2025.
+    await write(2026, 2, "2026-10-29", "2026-11-04");
+    await write(2025, 2, "2025-06-03", "2026-01-01");
+    assert.match((await waiting())!, /epoch 2's 2025 file doesn't reach from 2025-06-01/);
+    // Within a day of the split, as where a source leaves out the hours after a step.
+    await write(2025, 2, "2025-06-01T06:00:00Z", "2026-01-01");
+    assert.match((await waiting())!, /epoch 2's 2026 file doesn't reach from 2026-01-01/);
+    assert.deepEqual(await published(), before);
+    // The rest of 2026, as a backfill to the present writes it.
+    await write(2026, 2, "2026-01-01", "2026-11-04");
+    assert.equal(await waiting(), null);
+    assert.deepEqual(await published(), {
+      epochs: [
+        [1, null, "2025-06-01T00:00:00Z", "closed"],
+        [2, "2025-06-01T00:00:00Z", null, "open"],
+      ],
+      datums: { NHN: 1.5 },
+    });
+  });
+
   it("gives commercial_use in sources.json as true only where every station allows it", async () => {
     const published = async (stations: ListedStation[]) => {
       await refreshSource(store, sourceOf(stations), { now: NOW });
@@ -593,6 +652,7 @@ describe("publishStations", () => {
       },
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
       unknownErrata: [],
+      waiting: new Map(),
     });
     assert.deepEqual(await publishedSources(stationsPath(store)), ["test"]);
     // sources.json carries a source's terms, not which jobs ingest runs for it.
@@ -762,6 +822,7 @@ describe("publishStations", () => {
       links: { pairs: {}, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] },
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
       unknownErrata: [],
+      waiting: new Map(),
     });
   });
 });

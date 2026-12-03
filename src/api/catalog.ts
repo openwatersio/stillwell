@@ -34,6 +34,15 @@ export interface CatalogEpoch {
 export type Catalog = Map<string, CatalogStation>;
 
 /**
+ * How long after its read began the levels Worker answers from a catalog: one
+ * whose reads have failed longer stops answering, so no reader goes by
+ * epochs from before a publish for longer than this. `misplaced` waits longer
+ * after a publish before dropping rows from files the earlier epochs read
+ * (`PUBLISHED_FOR_MS`).
+ */
+export const CATALOG_MAX_AGE_MS = 30 * 60_000;
+
+/**
  * The catalog of `stations.parquet`'s rows, with each epoch's `id`, `since`,
  * `until`, `to_current` and `state` as arrays in step (`epoch_ids` for the
  * IDs), and `stations/offsets.parquet`'s.

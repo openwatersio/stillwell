@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { CATALOG_MAX_AGE_MS } from "../src/api/catalog.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { Flag, type Epoch, type StoredStation } from "../src/schema.ts";
-import { lacking, misplaced, seriesFileKey } from "../src/store/misplaced.ts";
-import { readObservations, writeObservations } from "../src/store/parquet.ts";
-import { seriesPath } from "../src/store/paths.ts";
+import { lacking, misplaced, PUBLISHED_FOR_MS, seriesFileKey } from "../src/store/misplaced.ts";
+import {
+  readObservations,
+  writeObservations,
+  writeStationList,
+  writeStations,
+} from "../src/store/parquet.ts";
+import { seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 import { readYears, writeYears } from "../src/store/years.ts";
 import { removePrefixes } from "../src/withhold.ts";
 
@@ -209,6 +216,67 @@ describe("misplaced", () => {
       (await readObservations(seriesPath(store, "levels", "rws", "a*", 2026, 1))).length,
       1,
     );
+  });
+
+  it("keeps rows until the published epochs read them from the right files, and have stood long enough", async () => {
+    const file = (e: number) => seriesPath(store, "levels", "rws", "kampen.ijssel", 2026, e);
+    const rows = [at("2026-11-05T07:50:00Z", -0.1), at("2026-11-05T23:30:00Z", 1.05)];
+    await writeObservations(file(1), rows, "NAP");
+    await writeObservations(file(2), rows, "NAP");
+    const publish = (epochs: Epoch[]) =>
+      writeStations(stationsPath(store), [{ ...kampen, epochs } as StoredStation]);
+    const counts = async (now?: number) =>
+      (await misplaced(store, "rws", [kampen], removePrefixes, { now })).files.map((f) => [
+        f.dropped,
+        f.waiting,
+      ]);
+
+    // Readers of the published list still take 2026 from epoch 1's files.
+    await publish([epoch(1, null, null)]);
+    assert.deepEqual(await counts(Date.now() + 2 * PUBLISHED_FOR_MS), [[0, 2]]);
+    // The split is published, but an API isolate may still answer from the list before it.
+    await publish(kampen.epochs);
+    const { settles } = await misplaced(store, "rws", [kampen], removePrefixes);
+    assert.ok(settles !== null && settles > Date.now());
+    assert.deepEqual(await counts(), [[0, 2]]);
+    assert.equal((await readObservations(file(1))).length, 2);
+    // Once it has stood longer than the API answers from an older list.
+    assert.deepEqual(await counts(Date.now() + PUBLISHED_FOR_MS + 60_000), [[2, 0]]);
+    assert.ok(!existsSync(file(1)));
+  });
+
+  it("waits longer than any reader goes by a list from before the publish", async () => {
+    // The levels Worker's limit, and Cloudflare's hold on a station page, whose browser reads year files by its epochs.
+    assert.ok(PUBLISHED_FOR_MS > CATALOG_MAX_AGE_MS);
+    const config = readFileSync("site/astro.config.mjs", "utf8");
+    const rule = /"\/sources\/\[source\]\/\[id\]": \{ maxAge: (\d+), swr: (\d+) \}/.exec(config);
+    assert.ok(rule, "the station page's cache rule");
+    assert.ok(PUBLISHED_FOR_MS > (Number(rule[1]) + Number(rule[2])) * 1000);
+  });
+
+  it("fails a run that leaves rows waiting, so a step that did nothing doesn't pass", async () => {
+    await writeStationList(stationListPath(store, "rws"), [kampen]);
+    const rows = [at("2026-11-05T07:50:00Z", -0.1)];
+    for (const e of [1, 2])
+      await writeObservations(
+        seriesPath(store, "levels", "rws", "kampen.ijssel", 2026, e),
+        rows,
+        "NAP",
+      );
+    await writeYears(store, "rws", []);
+    await writeStations(stationsPath(store), [kampen]);
+    const run = spawnSync(process.execPath, ["scripts/ingest.ts", "misplaced", "rws"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_ACTIONS: "",
+        GITHUB_STEP_SUMMARY: "",
+        STILLWELL_STORE: store,
+        STILLWELL_CACHE: join(store, "cache"),
+      },
+    });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, /1 rows wait until stations\.parquet has stood two hours/);
   });
 
   it("drops a year of minutes from a file and keeps the rest", async () => {

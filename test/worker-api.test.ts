@@ -491,6 +491,22 @@ describe("the Worker", () => {
     assert.equal((await levels(range)).status, "stale");
   });
 
+  it("stops answering from a station list whose reads have failed for 30 minutes", async () => {
+    const range = "start=2026-11-12T00:00:00Z&end=2026-11-13T12:00:00Z"; // all in D1
+    await levels(range);
+    r2Down.yes = true;
+    mock.timers.setTime(NOW + 29 * 60_000);
+    assert.equal((await levels(range)).status, "reporting");
+    // Past that copy's 5 minutes. `misplaced` may have dropped rows that only a list from before a publish reads,
+    // so the last good copy serves.
+    mock.timers.setTime(NOW + 35 * 60_000);
+    assert.equal((await levels(range)).status, "stale");
+    // A list read again answers again.
+    r2Down.yes = false;
+    mock.timers.setTime(NOW + 41 * 60_000);
+    assert.equal((await levels(range)).status, "reporting");
+  });
+
   it("passes the handler's 4xx through and serves nothing but levels", async () => {
     assert.equal((await get(`${PATH}?step=5m`)).status, 400);
     assert.equal(cache.size, 0);

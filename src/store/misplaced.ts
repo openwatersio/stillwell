@@ -8,10 +8,23 @@
  * has, since the store's values belong there and came from a later fetch.
  * A row no epoch's span holds, or whose epoch lacks its time, stays and is
  * reported: moving it would assume it's in that epoch's reference.
+ *
+ * Readers of the published `stations.parquet`, the levels API's among them,
+ * read the earlier epoch's files at that time until they have the new list,
+ * so a row also stays while the published epochs still read it from its file,
+ * or the store's `stations.parquet` was written less than `PUBLISHED_FOR_MS`
+ * ago, longer than the API answers from a list it read before.
  */
-import type { StoredStation } from "../schema.ts";
-import { dropTimes, listFiles, readTimes } from "./parquet.ts";
-import { DATASET, PRODUCTS, seriesPath, sourceEpochDirs, sourceFirstEpochFiles } from "./paths.ts";
+import type { Epoch, StoredStation } from "../schema.ts";
+import { dropTimes, listFiles, readPublishedEpochs, readTimes } from "./parquet.ts";
+import {
+  DATASET,
+  PRODUCTS,
+  seriesPath,
+  sourceEpochDirs,
+  sourceFirstEpochFiles,
+  stationsPath,
+} from "./paths.ts";
 import { epochWindow } from "./recent.ts";
 import { markYears, reconcileYears } from "./years.ts";
 import type { Product } from "../schema.ts";
@@ -27,6 +40,8 @@ export interface MisplacedFile {
   dropped: number;
   /** Rows outside the span its own epoch lacks, or that no epoch's span holds: kept. */
   kept: { time: number; epoch: number | null }[];
+  /** Rows the right epoch holds that the published epochs still read from this file, or read until lately: kept for now. */
+  waiting: number;
   /** Whether the file is left with no rows, so it's deleted. */
   emptied: boolean;
 }
@@ -89,6 +104,15 @@ export function seriesFileKey(
   }
 }
 
+/**
+ * How long `stations.parquet` stands before `misplaced` drops rows that an
+ * earlier one read: longer than the levels Worker answers from a list it read
+ * before (`CATALOG_MAX_AGE_MS`) and than Cloudflare keeps a station page, with
+ * its epochs, for the browser to read year files by (`maxAge` and `swr` in
+ * `site/astro.config.mjs`), with time for the reads a request starts.
+ */
+export const PUBLISHED_FOR_MS = 2 * 60 * 60_000;
+
 const span = (from: number, to: number, year: number) =>
   from <= Date.UTC(year, 0, 1) && to >= Date.UTC(year + 1, 0, 1);
 
@@ -103,8 +127,28 @@ export async function misplaced(
   source: string,
   stations: StoredStation[],
   remove: (store: string, files: string[]) => Promise<void>,
-  { dryRun = false, keep = () => true }: { dryRun?: boolean; keep?: (id: string) => boolean } = {},
-): Promise<{ files: MisplacedFile[]; unlisted: string[]; failed: string[] }> {
+  {
+    dryRun = false,
+    keep = () => true,
+    now = Date.now(),
+  }: { dryRun?: boolean; keep?: (id: string) => boolean; now?: number } = {},
+): Promise<{
+  files: MisplacedFile[];
+  unlisted: string[];
+  failed: string[];
+  /** When the published `stations.parquet` will have stood long enough for the waiting rows, if it hasn't yet. */
+  settles: number | null;
+}> {
+  const published = await readPublishedEpochs(stationsPath(store));
+  const settles =
+    published && now - published.written < PUBLISHED_FOR_MS
+      ? published.written + PUBLISHED_FOR_MS
+      : null;
+  // Whether readers of the published list take `time` from `epoch`'s files of a station.
+  const readFrom = (epochs: Epoch[] | undefined, epoch: number, time: number) => {
+    const w = epochs && epochWindow(epochs, epoch);
+    return !!w && time >= w[0] && time < w[1];
+  };
   const bySourceId = new Map(stations.map((s) => [s.source_id, s]));
   const files: MisplacedFile[] = [];
   const unlisted: string[] = [];
@@ -149,12 +193,21 @@ export async function misplaced(
     if (!outside.length) continue;
     const drop: number[] = [];
     const kept: MisplacedFile["kept"] = [];
+    let waiting = 0;
+    const shown = published?.epochs.get(c.station.id);
     for (const time of outside) {
       const owner = ownerOf(c.station, time);
       const target =
         owner && seriesPath(store, c.product, source, c.station.source_id, c.year, owner.id);
-      if (target && (await timesOf(target)).has(time)) drop.push(time);
-      else kept.push({ time, epoch: owner?.id ?? null });
+      if (!target || !(await timesOf(target)).has(time))
+        kept.push({ time, epoch: owner?.id ?? null });
+      // A store with no published list has no readers of one.
+      else if (
+        published &&
+        (settles !== null || readFrom(shown, c.epoch, time) || !readFrom(shown, owner.id, time))
+      )
+        waiting++;
+      else drop.push(time);
     }
     const entry: MisplacedFile = {
       file: c.file,
@@ -164,6 +217,7 @@ export async function misplaced(
       year: c.year,
       dropped: drop.length,
       kept,
+      waiting,
       emptied: drop.length === times.length,
     };
     files.push(entry);
@@ -179,5 +233,5 @@ export async function misplaced(
     !dryRun && touched.length
       ? await reconcileYears(store, source, { reread: touched, keep })
       : null;
-  return { files, unlisted, failed: years?.failed ?? [] };
+  return { files, unlisted, failed: years?.failed ?? [], settles };
 }

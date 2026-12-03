@@ -785,16 +785,58 @@ export async function readStationList(path: string): Promise<StoredStation[] | n
       ...(JSON.parse(String(extra ?? "{}")) as object),
       first: null,
       last: null,
-      epochs: (epochs as Epoch[]).map((e) => ({
-        ...e,
-        since: isoOf(e.since),
-        until: isoOf(e.until),
-        seen: isoOf(e.seen),
-        reference_since: isoOf(e.reference_since),
-        datums: e.datums ?? {},
-      })),
+      epochs: epochsOf(epochs as Epoch[]),
     } as StoredStation;
   });
+}
+
+/** Epochs as DuckDB's JSON gives them, with ISO times. */
+function epochsOf(epochs: Epoch[]): Epoch[] {
+  return epochs.map((e) => ({
+    ...e,
+    since: isoOf(e.since),
+    until: isoOf(e.until),
+    seen: isoOf(e.seen),
+    reference_since: isoOf(e.reference_since),
+    datums: e.datums ?? {},
+  }));
+}
+
+/**
+ * A file's last-modified time in milliseconds, as DuckDB gives it. A store
+ * that gives none fails, since a missing time read as 0 would make any file
+ * look old enough for `misplaced` to drop rows an earlier one still reads.
+ */
+export function writtenAt(path: string, value: unknown): number {
+  const at = value === null || value === undefined ? NaN : Number(value);
+  if (!Number.isFinite(at) || at <= 0) throw new Error(`${path}: no last-modified time`);
+  return at;
+}
+
+/**
+ * Each station's epochs as a published `stations.parquet` gives them, and when
+ * that file was last written; null when there's no file.
+ */
+export async function readPublishedEpochs(
+  path: string,
+): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
+  if (!(await exists(path))) return null;
+  const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
+  const written = await serial(async () => {
+    const db = await connection();
+    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
+    // Only the metadata: read_blob doesn't fetch the content unless it's selected.
+    const reader = await db.runAndReadAll(
+      `SELECT epoch_ms(last_modified) AS t FROM read_blob(${quote(path)})`,
+    );
+    return writtenAt(path, reader.getRowObjects()[0]?.t);
+  });
+  return {
+    epochs: new Map(
+      rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
+    ),
+    written,
+  };
 }
 
 /** The distinct station IDs in list files, such as a source's list and its snapshots. */
