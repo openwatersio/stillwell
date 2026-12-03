@@ -714,7 +714,7 @@ describe("flaggedSpan", () => {
     } as unknown as StoreReader;
     await assert.rejects(flaggedSpan(reader, e), /1 of a\/b's 4 levels/);
     await flaggedSpan(reader, { ...e, from: "2020-01-01T06:00Z" });
-    // The part of a narrowed day outside the span is judged as an outside day is.
+    // The cut-off part of a narrowed day is judged like a day outside the span.
     await assert.rejects(
       flaggedSpan(reader, { ...e, from: "2020-01-01T08:00Z" }),
       /before the span's `from`, are suspect/,
