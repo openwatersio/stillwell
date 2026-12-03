@@ -2,6 +2,7 @@ import {
   constituents as catalog,
   createTidePredictor,
   fit,
+  type ConstituentDefinition,
   type FitOptions,
   type FittedConstituent,
   type HarmonicConstituent,
@@ -32,8 +33,25 @@ export const NODE_CORRECTIONS = "schureman";
 
 /** The nodal corrections the engine predicts under. */
 export type NodeCorrections = "iho" | "schureman";
-const predictOptions = (nodeCorrections: NodeCorrections) =>
-  ({ offset: false, nodeCorrections }) as const;
+/**
+ * What a set of constants is predicted under: nodal corrections, and the
+ * definitions of the names whose line or correction isn't the engine
+ * catalog's, as NOAA's SIGMA1 takes O1's correction twice. Each is the fit's
+ * own where not given.
+ */
+export interface Under {
+  nodeCorrections?: NodeCorrections;
+  definitions?: readonly ConstituentDefinition[];
+}
+const predictOptions = (under: NodeCorrections | Under) => {
+  const { nodeCorrections = NODE_CORRECTIONS, definitions } =
+    typeof under === "string" ? { nodeCorrections: under } : under;
+  return {
+    offset: false,
+    nodeCorrections,
+    ...(definitions?.length ? { definitions } : {}),
+  } as const;
+};
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -114,19 +132,19 @@ function bridged(xs: number[], maxGap: number): number[] {
  * no more than that many missing in any `GAP_SPAN_HOURS` of the 71.
  * The filter also takes out the long-period constituents, so the
  * score can't see them. Constituents the engine doesn't know predict nothing.
- * Predicted under `nodeCorrections`: the fit's, unless the constants were
- * fitted under another. `limits` is for the check of the bounds themselves
+ * Predicted under `under`: the fit's corrections and the catalog's
+ * definitions, unless the constants were fitted under others. `limits` is for the check of the bounds themselves
  * (`scripts/gap-check.ts`).
  */
 export function tidalResiduals(
   constituents: HarmonicConstituent[],
   samples: readonly Sample[],
-  nodeCorrections: NodeCorrections = NODE_CORRECTIONS,
+  under: NodeCorrections | Under = NODE_CORRECTIONS,
   limits: { gap: number; inSpan: number } = { gap: MAX_GAP_HOURS, inSpan: MAX_GAP_HOURS },
 ): Map<number, number> {
   const out = new Map<number, number>();
   if (!samples.length) return out;
-  const predictor = createTidePredictor(constituents, predictOptions(nodeCorrections));
+  const predictor = createTidePredictor(constituents, predictOptions(under));
   const first = hourOf(samples.reduce((m, s) => Math.min(m, s.time), Infinity));
   const sums: number[] = [];
   const counts: number[] = [];
@@ -397,9 +415,9 @@ export function gaugeMinRange(observed: readonly Sample[]): number {
 export function predictAt(
   constituents: HarmonicConstituent[],
   samples: readonly Sample[],
-  nodeCorrections: NodeCorrections = NODE_CORRECTIONS,
+  under: NodeCorrections | Under = NODE_CORRECTIONS,
 ): Sample[] {
-  const predictor = createTidePredictor(constituents, predictOptions(nodeCorrections));
+  const predictor = createTidePredictor(constituents, predictOptions(under));
   const predicted = samples.map(({ time }) => ({
     time,
     level: predictor.getWaterLevelAtTime({ time: new Date(time) }).level,

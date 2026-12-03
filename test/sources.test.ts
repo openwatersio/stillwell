@@ -1557,6 +1557,54 @@ describe("coops", () => {
   coops.pacing.dataMs = 0;
   coops.pacing.blockedMs = 0;
 
+  describe("a year of NOAA's predictions", () => {
+    // 2023 as CO-OPS answers: an hour to a row, written `YYYY-MM-DD HH:MM`, the level as text.
+    const year = (): { t: string; v: string }[] =>
+      Array.from({ length: 8760 }, (_, h) => ({
+        t: new Date(Date.UTC(2023, 0, 1) + h * 3_600_000)
+          .toISOString()
+          .slice(0, 16)
+          .replace("T", " "),
+        v: (h / 1000).toFixed(3),
+      }));
+    const read = (predictions: { t: string; v: string }[]) =>
+      coops.yearOfPredictions("9455920", 2023, { predictions });
+
+    it("is each hour of the year, in order, in meters", () => {
+      const rows = read(year());
+      assert.equal(rows.length, 8760);
+      assert.deepEqual(rows[0], { time: Date.UTC(2023, 0, 1), level: 0 });
+      assert.deepEqual(rows.at(-1), { time: Date.UTC(2023, 11, 31, 23), level: 8.759 });
+      // A leap year has 24 more, so 2023's hours aren't 2024's.
+      assert.throws(
+        () => coops.yearOfPredictions("9455920", 2024, { predictions: year() }),
+        /8760 predictions for 2024, which has 8784 hours/,
+      );
+    });
+
+    it("refuses an answer cut short, an hour twice or out of place, and a date that isn't one", () => {
+      assert.throws(() => read(year().slice(0, 744)), /744 predictions for 2023/);
+      const twice = year();
+      twice[10] = twice[9]!;
+      assert.throws(() => read(twice), /where 2023-01-01 10:00 was expected/);
+      // `Date.parse` would roll this over to 3 March.
+      const rolled = year();
+      rolled[59 * 24]!.t = "2023-02-31 00:00";
+      assert.throws(() => read(rolled), /read "2023-02-31 00:00"/);
+      const blank = year();
+      blank[5]!.v = "";
+      assert.throws(() => read(blank), /where 2023-01-01 05:00 was expected/);
+    });
+
+    it("refuses an error, and an answer with no predictions", () => {
+      assert.throws(
+        () => coops.yearOfPredictions("9455920", 2023, { error: { message: " No Predictions " } }),
+        /CO-OPS predictions 9455920: No Predictions$/,
+      );
+      assert.throws(() => coops.yearOfPredictions("9455920", 2023, {}), /no predictions for 2023/);
+    });
+  });
+
   describe("data API pacing", () => {
     const realFetch = globalThis.fetch;
     // The last two hours at a live station: one water_level request, no metadata.
