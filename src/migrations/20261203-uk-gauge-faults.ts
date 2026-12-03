@@ -67,11 +67,11 @@ const MOVED: Record<string, number> = {
   "bodc/ull 2 2024": 22600,
 };
 
-// CMEMS's history copy trails its latest dataset by about two months, so values from the weeks between,
+// CMEMS's history copy trails its latest dataset by about two months, so values from 15 October 2026 on,
 // `preliminary` or worse by their source flag, may not be fetchable into a new epoch. They stay in the
 // earlier epoch's files, outside the combined series, until a refetch finds them in the history copy
 // and writes them into the new one. Any the history copy leaves out stay there.
-const UNSERVED_FROM = Date.parse("2026-09-01T00:00:00Z");
+const UNSERVED_FROM = Date.parse("2026-10-15T00:00:00Z");
 
 export default {
   description: "Split Ullapool's records where its zero moved, and flag faulty spans at UK gauges",
