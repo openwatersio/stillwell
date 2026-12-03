@@ -39,7 +39,8 @@ function hourlyYear(year: number, value = "-4000"): string {
       return (
         stamp.slice(0, 10).split("-").reverse().join("/") + " " + stamp.slice(11, 16) + " " + value
       );
-    }).join("\n")
+    }).join("\n") +
+    "\n"
   );
 }
 
@@ -187,6 +188,29 @@ describe("IGN", () => {
     );
   });
 
+  it("fails the stored grid check on any year short of, or over, its levels", async () => {
+    const entry = errata.find((e) => e.id === "ign-coruna-hourly-grid")!;
+    const gaps = { 2002: 46, 2005: 27, 2007: 539, 2013: 110, 2014: 37, 2022: 33, 2023: 48 };
+    const rows: Observation[] = [];
+    for (let year = 2000; year < 2024; year++) {
+      const skip = gaps[year as keyof typeof gaps] ?? 0;
+      for (
+        let t = Date.UTC(year, 0, 1) + skip * 3_600_000;
+        t < Date.UTC(year + 1, 0, 1);
+        t += 3_600_000
+      )
+        rows.push({ time: t, level: 1, flag: Flag.good });
+    }
+    assert.equal(rows.length, 209_544);
+    const store = (levels: Observation[]) => ({ levels: async () => levels }) as never;
+    await entry.check!(store(rows), entry);
+    for (const levels of [
+      rows.slice(0, -1),
+      [...rows, { ...rows.at(-1)!, time: Date.UTC(2023, 0, 1) }],
+    ])
+      await assert.rejects(async () => entry.check!(store(levels), entry), /levels in 2023/);
+  });
+
   it("passes IGN's unusable aggregates through the registered source's span filter", async () => {
     serve({
       "ACOR1/procesados/horarios/": listing("ACOR1/procesados/horarios", [
@@ -253,7 +277,9 @@ describe("IGN", () => {
     const complete = hourlyYear(2000);
     const lines = complete.split("\n");
     for (const body of [
-      lines.slice(0, -1).join("\n"),
+      `${lines.slice(0, -2).join("\n")}\n`,
+      // Cut inside the last value, which leaves every row in the published shape.
+      complete.slice(0, -3),
       lines.filter((_, i) => i !== 4).join("\n"),
       complete.replace("01/01/2000 01:00", "01/01/2000 01:30"),
     ]) {
@@ -288,15 +314,16 @@ describe("IGN", () => {
   it("accepts one line terminator but refuses leading or trailing blank rows", async () => {
     const complete = hourlyYear(2000);
     const request = () => ign.corunaHourly(new Date("2000-01-01Z"), new Date("2000-01-02Z"));
-    for (const body of [complete, `${complete}\n`, complete.replaceAll("\n", "\r\n") + "\r\n"]) {
+    for (const body of [complete, complete.replaceAll("\n", "\r\n")]) {
       serve({ "ACOR1/procesados/horarios/200031_horarios_2000_JM.txt": body });
       assert.equal((await request()).length, 24);
     }
     for (const body of [
       `\n${complete}`,
-      `${complete}\n\n`,
-      `${complete}\n \t\n`,
-      complete.replaceAll("\n", "\r\n") + "\r\n\r\n",
+      complete.slice(0, -1),
+      `${complete}\n`,
+      `${complete} \t\n`,
+      complete.replaceAll("\n", "\r\n") + "\r\n",
     ]) {
       serve({ "ACOR1/procesados/horarios/200031_horarios_2000_JM.txt": body });
       await assert.rejects(request, /header names|hourly grid/);

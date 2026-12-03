@@ -396,7 +396,12 @@ export async function levels(
  * parser tolerates repeated rows, blank lines and impossible-date markers, which would vanish before the grid is counted.
  */
 function admittedShape(body: string, year: number): void {
-  // Only the last line terminator is optional; trimming whitespace would hide blank rows.
+  // Every admitted file ends its last row, and only that terminator tells a whole last value from one cut
+  // short. Removing just it keeps blank rows in view.
+  if (!body.endsWith("\n"))
+    throw new Error(
+      `IGN ACOR1 ${year}: incomplete or off-hour hourly grid, an unterminated last row`,
+    );
   const [header = "", ...rows] = body.replace(/\r?\n$/, "").split(/\r?\n/);
   if (!/^\d+ \S+ \d+ ACOR1 .*\bDatos horarios en mm respecto JM\b/.test(header))
     throw new Error(`IGN ACOR1 ${year}: header names another station, product or unit`);

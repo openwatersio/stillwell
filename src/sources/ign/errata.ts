@@ -5,6 +5,21 @@ import { compare } from "../gesla/check.ts";
 /** Coruña's levels over the admitted interval, read once per check. */
 const held = (store: StoreReader) => store.levels("ign/ACOR1", "2000-01-01", "2024-01-01");
 
+/**
+ * The hours IGN's files mark `-9999`, by year, from
+ * docs/results/ign-coruna-2026-11-18/negative-missing-evidence.json. Every other hour holds a level, a
+ * withdrawn one included.
+ */
+const GAPS: Record<number, number> = {
+  2002: 46,
+  2005: 27,
+  2007: 539,
+  2013: 110,
+  2014: 37,
+  2022: 33,
+  2023: 48,
+};
+
 /** Pearson's r of two equal-length series. */
 function correlation(a: number[], b: number[]): number {
   const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
@@ -261,11 +276,10 @@ export default {
       error:
         "A successful HTTP response can end at a row boundary or omit/off-shift hours, yielding a syntactically valid but incomplete hourly archive.",
       response:
-        "Require each admitted own-year body to contain every on-the-hour timestamp of that calendar year, including explicit missing markers: 8760 or 8784 hours. Refuse a shortened or shifted grid even for a partial-year request. A terminal midnight outside the own year is ignored; no predecessor file is required because the own year must include its first hour.",
+        "Require each admitted own-year body to contain every on-the-hour timestamp of that calendar year, including explicit missing markers: 8760 or 8784 hours. Refuse a shortened or shifted grid even for a partial-year request. The last row must end with a newline. A terminal midnight outside the own year is ignored; no predecessor file is required because the own year must include its first hour.",
       evidence:
-        "The 24 downloaded Coruña hourly exports all have complete regular own-year grids: 210384 hours before unusable aggregate markers are removed. Receipt hashes and complete local checks are in docs/results/ign-coruna-2026-11-18/. Tests reproduce truncation, an interior missing row and a half-hour timestamp.",
+        "The 24 downloaded Coruña hourly exports all have complete regular own-year grids: 210384 hours before unusable aggregate markers are removed. Receipt hashes and complete local checks are in docs/results/ign-coruna-2026-11-18/. All 24 end with a newline and mark 840 hours -9999. Tests reproduce truncation, a cut inside the last value, an interior missing row and a half-hour timestamp.",
       check: async (store) => {
-        // Only unusable aggregates are missing from a complete grid (840 in all), so a year well under its hours was cut short.
         const counts = new Map<number, number>();
         for (const o of await held(store)) {
           if (o.time % 3_600_000)
@@ -276,8 +290,9 @@ export default {
         for (let year = 2000; year < 2024; year++) {
           const hours = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 3_600_000;
           const held = counts.get(year) ?? 0;
-          if (held < hours * 0.9 || held > hours)
-            throw new Error(`ign/ACOR1 holds ${held} levels in ${year}, of ${hours} hours`);
+          const expected = hours - (GAPS[year] ?? 0);
+          if (held !== expected)
+            throw new Error(`ign/ACOR1 holds ${held} levels in ${year}, not ${expected}`);
         }
       },
     },
