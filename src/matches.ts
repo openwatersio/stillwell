@@ -266,8 +266,8 @@ export function tooManyStopped(stopped: number, agreed: number): boolean {
  * other's mean over each hour (`hourMeans`). A `previous` row the run doesn't replace
  * is kept unless its pair's levels were read and no longer compare (under
  * `MIN_MONTHS` usable months), or its stations are listed but no longer a
- * pair: a missing list, bounds, years file or level file, a years file with
- * no year in common or short of the last year the row compared, a rewrite in progress (marked in the years file) or a
+ * pair: a missing list, bounds, inventory or level file, an inventory with
+ * no year in common or short of the last year the row compared, a rewrite in progress (marked in the inventory) or a
  * failed read (`failed`) takes no row away.
  */
 export async function compareStations(
@@ -283,16 +283,16 @@ export async function compareStations(
   const epochs = new Map<string, number[]>();
   const marked = new Set<string>();
   const epochsOf = new Map(stations.map((s) => [s.id, s.epochs]));
-  /** Sources with a years file. */
+  /** Sources with an inventory. */
   const listed = new Set<string>();
-  /** Sources whose years file couldn't be read: their pairs keep last month's rows, as failed reads. */
+  /** Sources whose inventory couldn't be read: their pairs keep last month's rows, as failed reads. */
   const unread = new Set<string>();
   for (const source of new Set(pairs.flatMap(([a, b]) => [a.source, b.source]))) {
     let rows: Awaited<ReturnType<typeof readYears>>;
     try {
       rows = await readYears(store, source);
     } catch (e) {
-      console.error(`${store}: ${source}'s years file: ${(e as Error).message}`);
+      console.error(`${store}: ${source}'s inventory: ${(e as Error).message}`);
       unread.add(source);
       continue;
     }
@@ -312,7 +312,7 @@ export async function compareStations(
   /**
    * A station-year's hourly levels from its first hour, NaN where missing,
    * every listed epoch's file together within the epoch's span; null when a
-   * file the years file lists is gone.
+   * file the inventory lists is gone.
    */
   const year = (s: StoredStation, y: number, means: boolean) => {
     const how = !means ? "hour" : meansOf(s) ? "mid" : "mean";
@@ -332,7 +332,7 @@ export async function compareStations(
                 ? await readHourly(path)
                 : await readByHour(path, y, window, how === "mid" ? midHour : hourMeans);
           } catch (error) {
-            // The years file can lag a rewrite that removed the file.
+            // The inventory can lag a rewrite that removed the file.
             if (isMissing(error)) return null;
             throw error;
           }
@@ -370,7 +370,7 @@ export async function compareStations(
 
   /**
    * The latest `MAX_YEARS` of `years` in which both have `YEAR_HOURS` of values to compare,
-   * latest first, or null when a file is gone. The years file counts values, so only these
+   * latest first, or null when a file is gone. The inventory counts values, so only these
    * show how many hours are usable. It gives up after `MAX_YEARS` years without enough, so
    * a series the counts overstate, such as one stamped off the hour, isn't read whole.
    */
@@ -418,14 +418,14 @@ export async function compareStations(
         keep.add(key);
         continue;
       }
-      // By hours of any flag, so a year since flagged is not one the years file lost.
+      // By hours of any flag, so a year since flagged is not one the inventory lost.
       const held = yearsToCompare(a, b, hours);
       // Records that overlap with no year in common, or a year last month's window had gone
-      // from within this one's: a years file short of rows.
+      // from within this one's: an inventory short of rows.
       const last = before.get(key);
       const from = Math.min(...held.slice(0, MAX_YEARS));
       const lost = last && yearsOf(last).some((y) => y >= from && !held.includes(y));
-      // The window's last year was compared, so one gone from the years files keeps the row even
+      // The window's last year was compared, so one gone from the inventories keeps the row even
       // when it's older than `from`, unless a later year compares.
       const newest = last && yearsOf(last).at(-1)!;
       const gone = newest !== undefined && !held.includes(newest);

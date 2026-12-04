@@ -5,7 +5,7 @@
  * (site/src/lib/reports.ts). A report missing either file isn't published, so
  * the store keeps its last good one. Fails when it publishes none.
  *
- *   STILLWELL_STORE=s3://water-levels node scripts/publish-reports.ts
+ *   STILLWELL_STORE=s3://stillwell node scripts/publish-reports.ts
  */
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";

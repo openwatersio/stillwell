@@ -352,7 +352,7 @@ describe("fitSource with records to score", () => {
     for (let t = Date.UTC(2024, 0, 1); t < Date.UTC(2025, 0, 1); t += HOUR)
       observations.push({ time: t, level: 0, flag: Flag.good });
     await writeObservations(path, observations, "NAVD88");
-    // The years file still gives the old version, so the fit doesn't come due.
+    // The inventory still gives the old version, so the fit doesn't come due.
     const report = await fitSource(store, source, [station], options([truth, worse]));
     assert.deepEqual([report.fitted, report.rescored], [[], []]);
     assert.match(report.failed[0]!, /its row says/);

@@ -82,7 +82,7 @@ describe("store files", () => {
       { time: T, level: -0.5, flag: Flag.suspect, source_flag: Flag.good },
     ];
     const path = seriesPath(root, "levels", "test", "a/b", 2026);
-    assert.match(path, /test\/levels\/a%2Fb\/1\/2026\.parquet$/);
+    assert.match(path, /test\/a%2Fb\/levels\/1\/2026\.parquet$/);
     await writeObservations(path, rows, "NAP");
     assert.deepEqual(await readObservations(path), [rows[1], rows[0]]);
     assert.deepEqual(await readDatums(path), ["NAP"]);
@@ -362,7 +362,7 @@ describe("files read by station", () => {
     assertSorted(await groups(path), 5000);
   });
 
-  it("writes stations/offsets.parquet sorted by station in row groups of 2,048", async () => {
+  it("writes offsets.parquet sorted by station in row groups of 2,048", async () => {
     const path = join(root, "sorted/offsets.parquet");
     await writeOffsets(
       path,

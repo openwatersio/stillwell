@@ -261,7 +261,7 @@ async function renumberAboveFiles(
 /**
  * Rebuild `stations.parquet`, `offsets.parquet`, `sources.json` and `errata.json` in `store`, with
  * `datapackage.json` and the JSON Schemas that define them (`src/store/files.ts`), from the lists of
- * `all`, the sources it holds, their bounds, and their years files' flag counts for `rank`. A source in `expected` that
+ * `all`, the sources it holds, their bounds, and their inventories' flag counts for `rank`. A source in `expected` that
  * has no list, because it went missing, stops the rebuild, which would
  * otherwise drop its stations from what the store publishes; it returns the
  * missing ones. A source in neither is new, and
@@ -419,10 +419,10 @@ async function linkedStations(
       const step = analysis.get(s.id)?.step_s;
       if (s.interval_s === null && step != null) steps.set(s.id, step);
     }
-    // A years file that can't be read doesn't stop publishing. Its stations count as having a
+    // An inventory that can't be read doesn't stop publishing. Its stations count as having a
     // record, whole, so `rank` never demotes one for a read that failed.
     const shares = await usableShares(store, source.metadata.id).catch((error: unknown) => {
-      console.warn(`${source.metadata.id}: ranking without the years file: ${String(error)}`);
+      console.warn(`${source.metadata.id}: ranking without the inventory: ${String(error)}`);
       return new Map(kept.map((s) => [s.id, 1] as const));
     });
     for (const [id, share] of shares) usable.set(id, share);
@@ -568,15 +568,19 @@ export async function hasHistory(store: string, sourceId: string): Promise<boole
 }
 
 /**
- * Whether the published `stations.parquet`, which has the same key in every layout, names a source whose list
- * isn't where this build reads it, as in a store laid out by type or one whose list went missing.
+ * Whether a source with no list here has one elsewhere: in the published
+ * `stations.parquet`, or at `stations/<source>.parquet`, where a store laid
+ * out by type keeps it, published or not.
  */
 async function publishedWithoutList(store: string, sourceId: string): Promise<boolean> {
-  return (await publishedSources(stationsPath(store))).includes(sourceId);
+  return (
+    (await publishedSources(stationsPath(store))).includes(sourceId) ||
+    (await exists(`${store}/stations/${sourceId}.parquet`))
+  );
 }
 
 function unlistedPublished(store: string, sourceId: string): string {
-  return `${stationsPath(store)} names ${sourceId} but there's no list at ${stationListPath(store, sourceId)}; move a store laid out by type with scripts/relayout.ts, or copy the list in from a snapshot, rather than start over`;
+  return `${stationsPath(store)} or a list laid out by type names ${sourceId} but there's no list at ${stationListPath(store, sourceId)}; move a store laid out by type with scripts/relayout.ts, or copy the list in from a snapshot, rather than start over`;
 }
 
 function lostList(store: string, sourceId: string): string {

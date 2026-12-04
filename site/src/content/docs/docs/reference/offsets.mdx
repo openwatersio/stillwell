@@ -46,7 +46,7 @@ The first levels of a year referred to LAT:
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT l.time, l.level_m AS level_nap_m, round(l.level_m + o.offset_m, 3) AS level_lat_m
-FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet' l
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet' l
 JOIN 'https://stillwell.openwaters.io/offsets.parquet' o
   ON o.station = 'rws/hoekvanholland' AND o.epoch = 1 AND o.datum = 'LAT'
 ORDER BY l.time LIMIT 5`}

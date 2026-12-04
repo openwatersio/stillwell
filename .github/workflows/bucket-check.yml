@@ -60,9 +60,9 @@ jobs:
           con = duckdb.connect()
           con.sql(f"CREATE SECRET (TYPE http, EXTRA_HTTP_HEADERS MAP {{'User-Agent': '{ua}'}})")
           rows = con.sql(
-              f"SELECT count(*) FROM '{base}/rws/levels/hoekvanholland/1/2024.parquet'"
+              f"SELECT count(*) FROM '{base}/rws/hoekvanholland/levels/1/2024.parquet'"
           ).fetchone()[0]
-          print(f"rws/levels/hoekvanholland/1/2024.parquet with DuckDB: {rows} rows")
+          print(f"rws/hoekvanholland/levels/1/2024.parquet with DuckDB: {rows} rows")
           assert rows > 0
 
   files:

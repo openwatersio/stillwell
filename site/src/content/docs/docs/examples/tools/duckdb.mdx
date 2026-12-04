@@ -67,7 +67,7 @@ One file holds a station's year, at the path [File paths](/docs/getting-started/
 
 ```sql
 SELECT time, level_m
-FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet'
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet'
 WHERE flag <= 2
 ORDER BY time;
 ```
@@ -88,19 +88,19 @@ To keep a copy, write it to a file:
 ```sql
 COPY (
   SELECT time, level_m, flag
-  FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet'
+  FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet'
   WHERE flag <= 2
 ) TO 'hoekvanholland-2024.csv';
 ```
 
 ## Read several years
 
-Build the list of files from the station's years list, as [Reading many files](/docs/getting-started/#read-water-levels) explains, and pass it to `read_parquet`:
+Build the list of files from the station's inventory, as [Reading many files](/docs/getting-started/#read-water-levels) explains, and pass it to `read_parquet`:
 
 ```sql
 SET VARIABLE files = (
-  SELECT list('https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/' || year || '.parquet' ORDER BY year)
-  FROM 'https://stillwell.openwaters.io/rws/years.parquet'
+  SELECT list('https://stillwell.openwaters.io/' || path ORDER BY year)
+  FROM 'https://stillwell.openwaters.io/rws/inventory.parquet'
   WHERE id = 'rws/hoekvanholland' AND epoch = 1 AND year BETWEEN 2020 AND 2024
 );
 
@@ -129,7 +129,7 @@ Adding the station's `datums['LAT']` offset refers Hoek van Holland's NAP levels
 
 ```sql
 SELECT o.time, round(o.level_m + s.datums['LAT'], 3) AS level_m
-FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet' o,
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet' o,
   (SELECT datums FROM 'https://stillwell.openwaters.io/stations.parquet' WHERE id = 'rws/hoekvanholland') s
 WHERE o.flag <= 2
 ORDER BY o.time;

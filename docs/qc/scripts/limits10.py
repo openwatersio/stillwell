@@ -49,7 +49,7 @@ def years_of(source):
     if source not in years:
         d = defaultdict(list)
         for i, e, y, h in con.execute(
-            f"select id, epoch, year, hours from '{STORE}/{source}/years.parquet'"
+            f"select id, epoch, year, hours from '{STORE}/{source}/inventory.parquet'"
         ).fetchall():
             d[(i, e)].append((y, h))
         years[source] = d
@@ -63,7 +63,7 @@ def tail(sid, epoch, y):
     k = (sid, epoch, y)
     if k not in tails:
         source, i = sid.split("/", 1)
-        url = f"{STORE}/{source}/levels/{i}/{epoch}/{y}.parquet"
+        url = f"{STORE}/{source}/{i}/levels/{epoch}/{y}.parquet"
         try:
             n, lo, hi = con.execute(
                 f"""with v as (select level_m::double l from read_parquet('{url}')

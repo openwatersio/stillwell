@@ -30,7 +30,7 @@ const rows = (n: number, flag: Flag = Flag.good): Observation[] =>
 
 /** A source's rows as a reader sees them, without the version. */
 async function years(root: string): Promise<unknown[]> {
-  return (await readRows(yearsPath(root, "test"))).map(({ version: _, ...r }) => r);
+  return (await readRows(yearsPath(root, "test"))).map(({ version: _, path: __, ...r }) => r);
 }
 
 describe("year stats", () => {
@@ -77,13 +77,13 @@ describe("year stats", () => {
 
 describe("fileKey", () => {
   it("names a file's station, epoch and year", () => {
-    assert.deepEqual(fileKey("test", "s3://store/test/levels/a%2Fb/1/2024.parquet"), {
+    assert.deepEqual(fileKey("test", "s3://store/test/a%2Fb/levels/1/2024.parquet"), {
       id: "test/a/b",
       epoch: 1,
       year: 2024,
     });
-    assert.equal(fileKey("test", "/x/test/levels/100%/1/2024.parquet"), null);
-    assert.deepEqual(fileKey("test", "/x/test/levels/a/2/2024.parquet"), {
+    assert.equal(fileKey("test", "/x/test/100%/levels/1/2024.parquet"), null);
+    assert.deepEqual(fileKey("test", "/x/test/a/levels/2/2024.parquet"), {
       id: "test/a",
       epoch: 2,
       year: 2024,
@@ -160,11 +160,16 @@ describe("the source's years", () => {
         bad: 0,
       },
     ]);
+    // Each row names its file's path, which a reader builds no other way.
+    assert.deepEqual(
+      (await readRows(yearsPath(root, "test"))).map((r) => r.path),
+      ["test/a/levels/1/2023.parquet", "test/a/levels/2/2024.parquet"],
+    );
     // Nothing changed, so nothing is read again, unless asked to.
     assert.equal((await reconcileYears(root, "test"))?.read, 0);
     assert.equal((await reconcileYears(root, "test", { rebuild: true }))?.read, 2);
     // A listing that finds nothing isn't taken for a store emptied.
-    rmSync(join(root, "test", "levels"), { recursive: true });
+    rmSync(join(root, "test", "a"), { recursive: true });
     await assert.rejects(reconcileYears(root, "test"), /no test files listed/);
   });
 
@@ -190,6 +195,10 @@ describe("the source's years", () => {
       bad: null,
     };
     const zeros = { interpolated: 0, preliminary: 0, suspect: 0, bad: 0 };
+    assert.deepEqual(
+      (await readRows(yearsPath(root, "test"))).map((r) => r.path),
+      [null, "test/b/levels/1/2023.parquet"],
+    );
     assert.deepEqual(await years(root), [
       { id: "test/a", epoch: null, year: null, ...none },
       { id: "test/b", epoch: 1, year: 2023, hours: 1, good: 2, ...zeros },

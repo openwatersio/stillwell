@@ -431,7 +431,7 @@ export function render(report: Report): string {
   const marked = results.filter((r) => r.marked);
   if (marked.length)
     p(
-      `The copy of the store these fits read marked ${marked.map((r) => `\`${r.id}\``).join(", ")} as being written. The script checks that each year file in the copy has a row in the copy's years file with that file's version before it drops the marker.`,
+      `The copy of the store these fits read marked ${marked.map((r) => `\`${r.id}\``).join(", ")} as being written. The script checks that each year file in the copy has a row in the copy's inventory with that file's version before it drops the marker.`,
     );
 
   p("## The held-out year");

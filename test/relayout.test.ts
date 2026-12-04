@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
@@ -114,6 +114,20 @@ describe("relayoutKey", () => {
     ])
       assert.throws(() => relayoutKey(key), /not a key|isn't a source ID/, key);
   });
+
+  it("refuses a station that would name one of its source's own files or folders", () => {
+    for (const key of [
+      "obs/rws/recent/2024.parquet",
+      "obs/rws/.state/2024.parquet",
+      "extremes/rws/x.parquet/2/2024.parquet",
+      "predictions/rws/x.json/2024.parquet",
+    ])
+      assert.throws(() => relayoutKey(key), /own files or folders/, key);
+    assert.equal(
+      relayoutKey("obs/usace/LRH.Adamsville/2024.parquet"),
+      "usace/LRH.Adamsville/levels/1/2024.parquet",
+    );
+  });
 });
 
 describe("plan", () => {
@@ -174,7 +188,7 @@ describe("the journal", () => {
       journalLine(e, "first") +
       journalLine({ ...e, etag: "ghi-3" }, "second") +
       journalLine(
-        { key: "obs/rws/x/2024.parquet", etag: "abc", to: "rws/levels/x/1/2024.parquet" },
+        { key: "obs/rws/x/2024.parquet", etag: "abc", to: "rws/x/levels/1/2024.parquet" },
         "abc",
       ) +
       "constituents/smhi.parquet\tjkl-2\tsmhi/constit";
@@ -182,7 +196,7 @@ describe("the journal", () => {
       [...readJournal(text)],
       [
         ["smhi/fits.parquet", { from: "ghi-3", copied: "second" }],
-        ["rws/levels/x/1/2024.parquet", { from: "abc", copied: "abc" }],
+        ["rws/x/levels/1/2024.parquet", { from: "abc", copied: "abc" }],
       ],
     );
   });
@@ -194,13 +208,13 @@ describe("plan of an empty store", () => {
 
 describe("differences", () => {
   const entries = [
-    { key: "obs/rws/x/2024.parquet", to: "rws/levels/x/1/2024.parquet", size: 10, etag: "abc" },
+    { key: "obs/rws/x/2024.parquet", to: "rws/x/levels/1/2024.parquet", size: 10, etag: "abc" },
     { key: "fits/smhi.parquet", to: "smhi/fits.parquet", size: 20, etag: "def-2" },
   ];
 
   it("passes a copy with every key's size, its ETag where it's an MD5, and the journal's version where it's multipart", () => {
     const copied = [
-      { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abc" },
+      { key: "rws/x/levels/1/2024.parquet", size: 10, etag: "abc" },
       { key: "smhi/fits.parquet", size: 20, etag: "other" },
     ];
     const journal = readJournal(journalLine(entries[1]!, "other"));
@@ -215,13 +229,13 @@ describe("differences", () => {
       differences(
         entries,
         [
-          { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abd" },
+          { key: "rws/x/levels/1/2024.parquet", size: 10, etag: "abd" },
           { key: "stray", size: 1, etag: "x" },
         ],
         new Map(),
       ),
       [
-        "rws/levels/x/1/2024.parquet: ETag abd, obs/rws/x/2024.parquet has abc",
+        "rws/x/levels/1/2024.parquet: ETag abd, obs/rws/x/2024.parquet has abc",
         "smhi/fits.parquet: missing (from fits/smhi.parquet)",
         "stray: in the new store but not from the old",
       ],
@@ -229,7 +243,7 @@ describe("differences", () => {
     assert.match(
       differences(
         entries.slice(0, 1),
-        [{ key: "rws/levels/x/1/2024.parquet", size: 9, etag: "abc" }],
+        [{ key: "rws/x/levels/1/2024.parquet", size: 9, etag: "abc" }],
         new Map(),
       )[0]!,
       /9 bytes/,
@@ -262,6 +276,24 @@ describe("signedRequest", () => {
 });
 
 describe("scripts/relayout.ts", () => {
+  it("refuses a local store holding anything but files and directories", () => {
+    const root = mkdtempSync(join(tmpdir(), "relayout-"));
+    const from = join(root, "old");
+    mkdirSync(join(from, "obs/rws/x"), { recursive: true });
+    writeFileSync(join(from, "stations.parquet"), "s");
+    // A link the walk would otherwise pass over, leaving its file out of the copy and the check.
+    symlinkSync(join(from, "stations.parquet"), join(from, "obs/rws/x/2024.parquet"));
+    assert.throws(
+      () =>
+        execFileSync(
+          process.execPath,
+          ["scripts/relayout.ts", "plan", from, join(root, "new"), join(root, "manifest.tsv")],
+          { stdio: "pipe" },
+        ),
+      /neither a file nor a directory/,
+    );
+  });
+
   it("copies a local store to the new layout and checks it", () => {
     const root = mkdtempSync(join(tmpdir(), "relayout-"));
     const [from, to] = [join(root, "old"), join(root, "new")];
@@ -307,8 +339,8 @@ describe("scripts/relayout.ts", () => {
         ),
       /isn't a whole number from 1/,
     );
-    assert.equal(readFileSync(join(to, "rws/levels/x/1/2024.parquet"), "utf8"), "one");
-    assert.equal(readFileSync(join(to, "rws/levels/x/2/2025.parquet"), "utf8"), "two");
+    assert.equal(readFileSync(join(to, "rws/x/levels/1/2024.parquet"), "utf8"), "one");
+    assert.equal(readFileSync(join(to, "rws/x/levels/2/2025.parquet"), "utf8"), "two");
     assert.equal(readFileSync(join(to, "rws/.state/bounds.parquet"), "utf8"), "bounds");
     assert.equal(readFileSync(join(to, ".state/migrations.json"), "utf8"), "[]");
     assert.match(run("copy"), /0 to copy, 6 already there/);
@@ -317,7 +349,7 @@ describe("scripts/relayout.ts", () => {
     // A key rewritten at either end is copied again.
     writeFileSync(join(from, "obs/rws/x/2024.parquet"), "revised");
     assert.match(run("copy"), /2 to copy, 4 already there/);
-    assert.equal(readFileSync(join(to, "rws/levels/x/1/2024.parquet"), "utf8"), "revised");
+    assert.equal(readFileSync(join(to, "rws/x/levels/1/2024.parquet"), "utf8"), "revised");
     assert.equal(readFileSync(join(to, "rws/stations.parquet"), "utf8"), "list");
     // A key only the new store has is named, and an unreadable or missing source fails.
     writeFileSync(join(to, "rws/stray.parquet"), "x");

@@ -233,7 +233,7 @@ describe("the Worker", () => {
     await writeOffsets(join(store, "offsets.parquet"), [
       { station: "coops/9447130", epoch: 2, datum: "MLLW", offset_m: 2 },
     ]);
-    const obs = join(store, "coops/levels/9447130");
+    const obs = join(store, "coops/9447130/levels");
     await writeObservations(
       join(obs, "1/2025.parquet"),
       hourly("2025-06-01", "2025-06-03", 1),
@@ -314,8 +314,8 @@ describe("the Worker", () => {
     );
     // Only the year file of the epoch and year it needs.
     assert.deepEqual(
-      asked.filter((k) => k.startsWith("coops/levels/")),
-      ["coops/levels/9447130/2/2026.parquet"],
+      asked.filter((k) => k.startsWith("coops/9447130/levels/")),
+      ["coops/9447130/levels/2/2026.parquet"],
     );
     // The newest value that isn't bad, and the last clean pass for the station's group.
     assert.equal(body.as_of, "2026-11-13T11:00:00Z");
@@ -364,10 +364,10 @@ describe("the Worker", () => {
       (await levels(range)).levels.map((l) => l.level),
       [3, 3],
     );
-    assert.deepEqual([...new Set(asked.filter((k) => k.startsWith("coops/levels/")))].sort(), [
-      "coops/levels/9447130/1/2026.parquet",
-      "coops/levels/9447130/2/2026.parquet",
-    ]);
+    assert.deepEqual(
+      [...new Set(asked.filter((k) => k.startsWith("coops/9447130/levels/")))].sort(),
+      ["coops/9447130/levels/1/2026.parquet", "coops/9447130/levels/2/2026.parquet"],
+    );
   });
 
   it("serves any range from the year files, reading nothing of D1", async () => {
@@ -378,8 +378,8 @@ describe("the Worker", () => {
     assert.equal(body.levels.length, 25);
     // The station's list has epoch 1 through 2025, so only its file for 2025 is read.
     assert.deepEqual(
-      asked.filter((k) => k.startsWith("coops/levels/")),
-      ["coops/levels/9447130/1/2025.parquet"],
+      asked.filter((k) => k.startsWith("coops/9447130/levels/")),
+      ["coops/9447130/levels/1/2025.parquet"],
     );
     // Only as_of and updated ask D1.
     assert.equal(queries.mock.callCount(), 2);
@@ -578,7 +578,7 @@ describe("year files on R2", () => {
         };
       },
     };
-    const file = (await r2File(fake, "x/levels/1/1/2025.parquet"))!;
+    const file = (await r2File(fake, "x/1/levels/1/2025.parquet"))!;
     assert.deepEqual(new Uint8Array(await file.slice(0, 3)), new Uint8Array([0, 1, 2]));
     etag = "v2";
     await assert.rejects(Promise.resolve(file.slice(0, 3)), /changed while it was read/);

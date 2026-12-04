@@ -7,7 +7,7 @@ run of up to three shared years. For docs/qc/fault-scan-benchmark.md.
 
 `plan` prints the files to copy to <dir> (as the store lays them out); `run` reads
 them. <dir> holds stations.parquet and pairs.parquet (every linked pair and the years
-both hold, from the years files). Steps are cross-check's `steps` (src/cross-check.ts),
+both hold, from the inventories). Steps are cross-check's `steps` (src/cross-check.ts),
 ported: 10-day windows, 2 cm, three times the spread, on the daily median of the differences
 at the instants both records hold, of values the store passes (flag under 3), on days with
 12 or more shared instants.
@@ -50,7 +50,7 @@ def block(rows):
 
 def path(sid, epoch, year):
     source, sid_ = sid.split("/", 1)
-    return f"{source}/levels/{sid_}/{epoch}/{year}.parquet"
+    return f"{source}/{sid_}/levels/{epoch}/{year}.parquet"
 
 
 if mode == "plan":

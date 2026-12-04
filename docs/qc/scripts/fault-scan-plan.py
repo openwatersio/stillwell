@@ -38,7 +38,7 @@ years_cache = {}
 def years_of(source):
     if source not in years_cache:
         rows = con.execute(
-            f"select id, epoch, year, hours from '{STORE}/{source}/years.parquet'"
+            f"select id, epoch, year, hours from '{STORE}/{source}/inventory.parquet'"
         ).fetchall()
         d = {}
         for i, e, y, h in rows:

@@ -8,12 +8,12 @@ import {
   type YearStats,
 } from "./parquet.ts";
 import { FILES, FLAG_COUNTS } from "./files.ts";
-import { seriesFileOf, sourceSeriesFiles, yearsPath } from "./paths.ts";
+import { seriesFileOf, seriesPath, sourceSeriesFiles, yearsPath } from "./paths.ts";
 import type { Timer } from "./recent.ts";
 
 /**
- * A source's year files of levels, `<source>/years.parquet`: a row
- * per file with `id`, `epoch`, `year`, `hours`, a count of values for each
+ * A source's year files of levels, `<source>/inventory.parquet`: a row
+ * per file with `id`, `epoch`, `year`, its `path`, `hours`, a count of values for each
  * flag and `version`, sorted by `id`, `epoch` and `year`, so a reader can
  * tell a year with no file from one it failed to read, and see which years
  * changed. A row with no `epoch` or `year` marks a station whose files a run
@@ -101,7 +101,7 @@ const FLAGS = FLAG_COUNTS;
 
 /**
  * Each station's share of its levels not flagged suspect or bad, over every
- * year file the source's years file counts; none for a source without one,
+ * year file the source's inventory counts; none for a source without one,
  * or for a station marked as being written.
  */
 export async function usableShares(store: string, source: string): Promise<Map<string, number>> {
@@ -125,9 +125,13 @@ export async function writeYears(store: string, source: string, rows: YearRow[])
     yearsPath(store, source),
     rows.map(({ flags, ...r }) => ({
       ...r,
+      path:
+        r.epoch === null || r.year === null
+          ? null
+          : seriesPath("", "levels", source, r.id.slice(source.length + 1), r.year, r.epoch),
       ...Object.fromEntries(FLAGS.map((f, i) => [f, flags?.[i] ?? null])),
     })),
-    FILES.years,
+    FILES.inventory,
   );
 }
 
@@ -176,7 +180,7 @@ export async function commitYears(
  * file is gone or whose station `keep` refuses, such as a withheld one, and
  * read the files with no row, or whose station is marked or in `reread`,
  * then clear every mark. A source without the file gets none unless `start`;
- * `rebuild` reads every file, and replaces a years file it can't read. It
+ * `rebuild` reads every file, and replaces an inventory it can't read. It
  * reads at most `limit` files and every 5,000 writes what it has, with the
  * stations it hasn't finished marked, so the next run resumes where it was.
  * A file that can't be read gets no row and keeps its station marked, so it's

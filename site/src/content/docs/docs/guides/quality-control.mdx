@@ -187,11 +187,11 @@ These comparisons change no flag on their own. Each finding is reviewed by hand,
 | `flag <= 1` | good, interpolated              | Excluding values marked preliminary, suspect or bad. This does not guarantee source review: some sources' unchecked values map to good. Check the source's flag mapping when review status matters. |
 | `flag = 0`  | good                            | Work where filled-in values would mislead, such as counting real readings. It also drops the gaps a source filled.                                                                                  |
 
-Check what a filter costs before you apply it. A station's years list gives the count of values at each flag, per year. Here are the shares by source:
+Check what a filter costs before you apply it. A station's inventory gives the count of values at each flag, per year. Here are the shares by source:
 
 <QueryResult
   sql={`SET VARIABLE files = (
-  SELECT list('https://stillwell.openwaters.io/' || id || '/years.parquet')
+  SELECT list('https://stillwell.openwaters.io/' || id || '/inventory.parquet')
   FROM read_json('https://stillwell.openwaters.io/sources.json')
 );
 SELECT split_part(id, '/', 1) AS source,
@@ -210,7 +210,7 @@ The stations of a source with the largest share of suspect or bad values, over a
 <QueryResult
   sql={`SELECT id, sum(good + interpolated + preliminary + suspect + bad) AS "values",
   round(100 * sum(suspect + bad) / "values", 1) AS flagged_pct
-FROM 'https://stillwell.openwaters.io/coops/years.parquet'
+FROM 'https://stillwell.openwaters.io/coops/inventory.parquet'
 GROUP BY id HAVING "values" > 100000
 ORDER BY flagged_pct DESC LIMIT 5`}
 />

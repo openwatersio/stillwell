@@ -62,9 +62,9 @@
  * the past leaves them, and lists any others (src/store/misplaced.ts).
  * `delete-years` deletes a station's year files of levels that hold only values
  * flagged bad and outside the span, which a year file can't be emptied of, and their rows in the
- * years file (src/delete-years.ts); the bounds and `missing_years` follow
+ * inventory (src/delete-years.ts); the bounds and `missing_years` follow
  * `compact --rebuild-bounds` and `publish`.
- * `years` reads the source's year files of levels into <source>/years.parquet,
+ * `years` reads the source's year files of levels into <source>/inventory.parquet,
  * which backfill, compaction and requalify then keep (src/store/years.ts).
  * `analyze` judges the source's stations that are due from their levels in the
  * store, such as whether they carry a tide, into <source>/analysis.parquet
@@ -318,7 +318,7 @@ switch (command) {
         continue;
       }
       const stations = await stationsToMeasure(store, held);
-      // A missing list or years file leaves no stations; last month's file stays.
+      // A missing list or inventory leaves no stations; last month's file stays.
       if (!stations.length) {
         console.error(`${store}: no stations to compare; matches unchanged`);
         process.exitCode = 1;
@@ -420,7 +420,7 @@ switch (command) {
         .filter(([id]) => id.startsWith(`${source}/`) && !left.includes(id))
         .map(([id, f]) => ({
           id,
-          ...((f.startsWith(`${id}: years file not marked:`) && first.get(id)) || range),
+          ...((f.startsWith(`${id}: inventory not marked:`) && first.get(id)) || range),
         })),
     ]);
     break;
@@ -1199,7 +1199,7 @@ function find(list: StoredStation[], sourceId: string, id: string): StoredStatio
  * isn't started, and is returned in `left`; one requalified without a failure
  * goes to `finished` once its files are written. Those in `first` go first,
  * each over its own years. With a budget, `all` takes only the stations the
- * years file has a file in range for, or has marked as being written, or every
+ * inventory has a file in range for, or has marked as being written, or every
  * station for a source without one.
  */
 async function requalifyStations(
@@ -1220,7 +1220,7 @@ async function requalifyStations(
   // Every station with files, inactive ones too, since their stored values are QC'd as well.
   let stations = ids === "all" ? list : ids.split(",").map((id) => find(list, sourceId, id));
   if (values.shard) stations = shard(stations, ...parseShard(values.shard));
-  // Only a budgeted run, whose budget the rest would spend: a years file a
+  // Only a budgeted run, whose budget the rest would spend: an inventory a
   // short listing left a row out of would otherwise hide a station from a hand run.
   const rows = ids === "all" && until < Infinity ? await readYears(store, sourceId) : null;
   if (rows) {
@@ -1254,7 +1254,7 @@ async function requalifyStations(
     };
     for (const batch of chunks(stations, 100)) {
       const ids = batch.map((station) => station.id);
-      // Out of time: the rest aren't marked, which would rewrite the years file for nothing.
+      // Out of time: the rest aren't marked, which would rewrite the inventory for nothing.
       if (Date.now() > until) {
         left.push(...ids);
         continue;
@@ -1268,7 +1268,7 @@ async function requalifyStations(
         // Each named, so a budgeted run saves them for the next.
         for (const id of ids)
           s.failed.push(
-            `${id}: years file not marked: ${error instanceof Error ? error.message : error}`,
+            `${id}: inventory not marked: ${error instanceof Error ? error.message : error}`,
           );
         continue;
       }
@@ -1578,7 +1578,7 @@ async function misplacedRows(sourceId: string): Promise<void> {
   ];
   if (failed.length) {
     lines.push(
-      `${sourceId}: ${failed.length} year files the years file couldn't read; their stations stay marked for compaction to read again`,
+      `${sourceId}: ${failed.length} year files the inventory couldn't read; their stations stay marked for compaction to read again`,
       ...failed.map((f) => `  ${f}`),
     );
     process.exitCode = 1;

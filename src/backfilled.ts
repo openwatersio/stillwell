@@ -1,7 +1,7 @@
 /**
  * The years each station's levels came back for, by datum epoch:
  * `<source>/.state/backfilled.json`, a row per station and epoch with its
- * ranges of UTC years, `[from, to)`. Publish turns this and the years file
+ * ranges of UTC years, `[from, to)`. Publish turns this and the inventory
  * into each station's `missing_years` and its source's `backfill` in
  * `sources.json`.
  *
@@ -216,9 +216,9 @@ export function missingYears(
  * refetch brings. Where the source states a station's record (`recordSpan`),
  * only its years are judged, and a station that isn't live is judged through
  * its last. One with nothing stored whose stated record ends before `since`
- * has no year to judge, so it gets none. A station a run marked in the years file may have files
+ * has no year to judge, so it gets none. A station a run marked in the inventory may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
- * has any. Null where the source has no years file, so which years it holds
+ * has any. Null where the source has no inventory, so which years it holds
  * isn't known.
  */
 export async function backfillStatus(

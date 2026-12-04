@@ -191,7 +191,7 @@ let tasks = 0;
  * The worker gets the source by its ID, and has its own copy of each module,
  * such as its own DuckDB. Each file's stats reach `written` as it's written.
  * A worker that dies fails the stations it holds with `WorkerDied`, which the
- * caller keeps marked in the years file, since it may have written a file it
+ * caller keeps marked in the inventory, since it may have written a file it
  * couldn't report. With @duckdb/node-api 2.0.0-r.1, terminating a worker
  * whose DuckDB has started aborts the whole process, as running out of memory
  * did on one thread, and so does the process ending while a worker's DuckDB

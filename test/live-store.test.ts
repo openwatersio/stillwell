@@ -213,7 +213,7 @@ describe("the live store", () => {
     assert.equal((await send("ea/recent/2026-11-20.parquet")).status, 200);
     assert.equal((await send("marine-institute/recent/2026-11-20.parquet")).status, 200);
     assert.equal((await send("recent/ea/2026-11-20.parquet")).status, 400);
-    assert.equal((await send("ea/levels/1/1/2026.parquet")).status, 400);
+    assert.equal((await send("ea/1/levels/1/2026.parquet")).status, 400);
     assert.equal((await send("ea/recent/../../stations.parquet")).status, 400);
     assert.equal((await send(".state/recent/2026-11-20.parquet")).status, 400);
     assert.deepEqual([...env.STORE.held].sort(), [
@@ -227,7 +227,7 @@ describe("the live store", () => {
       "stations.parquet",
       "ea/stations.parquet",
       "ea/recent/2026-11-04.parquet",
-      "ea/levels/x/1/2020.parquet",
+      "ea/x/levels/1/2020.parquet",
       ".state/migrations.json",
       "rws/recent/2026-12-01.parquet",
     ];

@@ -32,7 +32,7 @@ A year of Hoek van Holland's levels, leaving out values flagged as suspect or ba
 ```python
 levels = con.sql(f"""
     SELECT time, level_m
-    FROM '{STORE}/rws/levels/hoekvanholland/1/2024.parquet'
+    FROM '{STORE}/rws/hoekvanholland/levels/1/2024.parquet'
     WHERE flag <= 2
     ORDER BY time
 """).df()

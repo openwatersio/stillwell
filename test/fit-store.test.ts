@@ -278,7 +278,7 @@ describe("readSeries", () => {
   const store = mkdtempSync(join(tmpdir(), "stillwell-fit-missing-"));
   after(() => rmSync(store, { recursive: true, force: true }));
 
-  it("refuses a year the years file counts whose file is missing, so no fit records it as read", async () => {
+  it("refuses a year the inventory counts whose file is missing, so no fit records it as read", async () => {
     await assert.rejects(
       readSeries(
         station("a"),
@@ -293,7 +293,7 @@ describe("readSeries", () => {
           inputs: emptyInputs(),
         },
       ),
-      /in the years file and missing from the store/,
+      /in the inventory and missing from the store/,
     );
   });
 });
@@ -303,7 +303,7 @@ describe("a source-wide erratum", () => {
     const errata = [erratum({ stations: null, since: "2022-04-01" })];
     const read = async (years: ReturnType<typeof yearsOf>) => {
       const inputs = emptyInputs();
-      // No file is opened: the year read has no row in the years file.
+      // No file is opened: the year read has no row in the inventory.
       await readSeries(
         station("a"),
         { start: Date.UTC(2023, 0, 1), end: Date.UTC(2024, 0, 1) },
@@ -482,8 +482,8 @@ describe("fitSource", () => {
   const finalizing = { metadata: FINALIZES } as unknown as Source;
   const options = { now: NOW, errata: [] };
 
-  it("refuses a source with no years file", async () => {
-    await assert.rejects(fitSource(store, source, [station("a")], options), /no years file/);
+  it("refuses a source with no inventory", async () => {
+    await assert.rejects(fitSource(store, source, [station("a")], options), /no inventory/);
   });
 
   it("starts no station after its time, the largest tides first, and says how many it left", async () => {
@@ -656,11 +656,11 @@ describe("fitSource", () => {
   it("stops, writing nothing, where a source that finalizes has constants and no final year", async () => {
     const [f, c] = constants("test/a");
     await writeFits(store, "test", [f], [c]);
-    // Every value preliminary, as a years file rebuilt wrong might say.
+    // Every value preliminary, as an inventory rebuilt wrong might say.
     await writeYears(store, "test", [{ ...row(2024, "b"), flags: [0, 0, 8760, 0, 0] }]);
     await assert.rejects(
       fitSource(store, finalizing, [station("a")], { ...options, all: true }),
-      /have constants; check its years file/,
+      /have constants; check its inventory/,
     );
     assert.equal((await readFits(store, "test")).get("test/a")!.version, "v");
     assert.equal((await readConstituents(store, "test")).length, 1);
@@ -679,7 +679,7 @@ describe("fitSource", () => {
     assert.equal((await readConstituents(store, "test")).length, 1);
   });
 
-  it("keeps a station's constants where the years file lacks a file its fit read and the store holds", async () => {
+  it("keeps a station's constants where the inventory lacks a file its fit read and the store holds", async () => {
     const dir = mkdtempSync(join(tmpdir(), "stillwell-fit-short-"));
     // The fit read 2023 and 2024, and the store still holds both files.
     for (const year of [2023, 2024])
@@ -702,13 +702,13 @@ describe("fitSource", () => {
       constituents: [],
       references: [],
     });
-    // A years file from a short listing: 2024's row is gone, with the file still there.
+    // An inventory from a short listing: 2024's row is gone, with the file still there.
     await writeFits(dir, "test", [read], [ca]);
     await writeYears(dir, "test", [row(2023, "a")]);
     const short = await fitSource(dir, finalizing, [station("a")], { ...options, fit: stub });
     assert.match(
       short.failed[0]!,
-      /test\/a: the years file lacks 1 year files .* 1 2024 among them; run `ingest years test`/,
+      /test\/a: the inventory lacks 1 year files .* 1 2024 among them; run `ingest years test`/,
     );
     assert.equal((await readFits(dir, "test")).get("test/a")!.version, "v");
     assert.equal((await readConstituents(dir, "test")).length, 1);

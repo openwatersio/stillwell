@@ -133,7 +133,7 @@ export function measure(
 /**
  * The years of a pair's overlap in which both files have `MIN_HOURS`, one file
  * each, latest first, by `hours` (`<id> <epoch> <year>` to the hours counted
- * in its file, from the sources' years files). Whether enough of them are
+ * in its file, from the sources' inventories). Whether enough of them are
  * shared and usable shows only once they're read.
  */
 export function yearsToMeasure(
@@ -165,7 +165,7 @@ async function levels(
     // A local store reads a missing file as no rows; a written file always has some.
     return rows.length ? byMinute(rows, start, end) : null;
   } catch (error) {
-    // The years file can lag a rewrite that removed the file.
+    // The inventory can lag a rewrite that removed the file.
     if (isMissing(error)) return null;
     throw error;
   }
@@ -182,8 +182,8 @@ const hoursOf = (values: Map<number, number>) =>
  * `MAX_TRIES` years read that don't. Every `previous` row
  * the run doesn't replace is kept, unless its pair's values were read and
  * didn't measure, a station it names has opened another epoch since, or its
- * listed stations are no longer linked: a missing list, years file or level
- * file, a rewrite in progress (marked in the years file) or a failed read
+ * listed stations are no longer linked: a missing list, inventory or level
+ * file, a rewrite in progress (marked in the inventory) or a failed read
  * (`failed`) takes no offsets away.
  */
 export async function measureLinks(
@@ -224,7 +224,7 @@ export async function measureLinks(
             await levels(store, a, year, start, end),
             await levels(store, b, year, start, end),
           ];
-          // A file gone since the years file was written: try again next month.
+          // A file gone since the inventory was written: try again next month.
           if (!x || !y) {
             read = false;
             break;

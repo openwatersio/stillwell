@@ -253,7 +253,7 @@ describe("published file definitions", () => {
           lag_rms_m: 0.002,
         },
       ]),
-    years: () =>
+    inventory: () =>
       writeYears(store, "test", [
         { id: "test/a", epoch: 1, year: 2025, hours: 10, flags: [1, 2, 3, 4, 5], version: "x" },
         { id: "test/b", epoch: null, year: null },
@@ -504,7 +504,7 @@ describe("published file definitions", () => {
 
   it("refuses to check a local path that would glob other files", async () => {
     await assert.rejects(
-      checkFile(join(store, "test/levels/a*/1/2026.parquet"), FILES.levels),
+      checkFile(join(store, "test/a*/levels/1/2026.parquet"), FILES.levels),
       /glob/,
     );
   });

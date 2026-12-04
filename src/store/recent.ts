@@ -362,7 +362,7 @@ export async function compactRecent({
   summary.stations = stations.filter(levels).length + summary.failed.length;
   // The span of each year file this run folded, by `spanKey`, for the bounds.
   const spans = new Map<string, FileBounds | null>();
-  // Stations whose fold the years file may not have recorded, for the reconcile to read.
+  // Stations whose fold the inventory may not have recorded, for the reconcile to read.
   const unmarked: string[] = [];
   // Each station's years folded from January 1, which compaction carries whole, by store.
   const carried = new Map<string, [string, number, number][]>();

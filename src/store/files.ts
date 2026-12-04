@@ -389,10 +389,10 @@ const TIME: Column = {
   description: "The value's time, in UTC.",
 };
 
-/** The years file's count of values with each `flag`, in flag order. */
+/** The inventory's count of values with each `flag`, in flag order. */
 export const FLAG_COUNTS = ["good", "interpolated", "preliminary", "suspect", "bad"];
 
-const seriesPath = (folder: string) => `<source>/${folder}/<station>/<epoch>/<year>.parquet`;
+const seriesPath = (folder: string) => `<source>/<station>/${folder}/<epoch>/<year>.parquet`;
 const SERIES_NOTE =
   "`<station>` is the station's `source_id`, which needs no URL-encoding, and `<epoch>` the datum epoch's `id`, from 1.";
 
@@ -580,12 +580,12 @@ export const FILES = {
     ],
     sort: ["a", "b"],
   },
-  years: {
-    path: "<source>/years.parquet",
-    example: "rws/years.parquet",
-    title: "Year files",
+  inventory: {
+    path: "<source>/inventory.parquet",
+    example: "rws/inventory.parquet",
+    title: "Inventory",
     description:
-      "One row per year file of observed levels under `<source>/levels/`, in every epoch. A row with no `epoch` or `year` marks a station whose rows may be out of date.",
+      "One row per year file of a source's observed levels, in every epoch, with its path. A row with no `epoch` or `year` marks a station whose rows may be out of date.",
     columns: [
       { name: "id", type: "VARCHAR", description: "The station's `id` in `stations.parquet`." },
       {
@@ -599,6 +599,13 @@ export const FILES = {
         type: "INTEGER",
         nullable: true,
         description: "The UTC year; null in a mark.",
+      },
+      {
+        name: "path",
+        type: "VARCHAR",
+        nullable: true,
+        description:
+          "The year file's path in the store, `<id>/levels/<epoch>/<year>.parquet`, to read it by; null in a mark.",
       },
       {
         name: "hours",
@@ -919,7 +926,7 @@ export const FILES = {
         name: "inputs",
         type: "VARCHAR",
         description:
-          "What the fit read, as JSON: `versions`, each year file's version by `<epoch> <year>`, as the years file gives it; `epochs`, the station's datum epochs with their `to_current`; `errata`, each erratum touching the station in the years read, with its handling; and `digest`, of everything the fit depends on, which changes when the station is due another fit.",
+          "What the fit read, as JSON: `versions`, each year file's version by `<epoch> <year>`, as the inventory gives it; `epochs`, the station's datum epochs with their `to_current`; `errata`, each erratum touching the station in the years read, with its handling; and `digest`, of everything the fit depends on, which changes when the station is due another fit.",
       },
     ],
     sort: ["id"],
@@ -1393,7 +1400,7 @@ export const FILES = {
   },
   levels: {
     path: seriesPath("levels"),
-    example: "rws/levels/hoekvanholland/1/2024.parquet",
+    example: "rws/hoekvanholland/levels/1/2024.parquet",
     title: "Observed levels",
     description: `A station's observed levels for one UTC year. ${SERIES_NOTE}`,
     columns: OBSERVATION_COLUMNS,
@@ -1401,7 +1408,7 @@ export const FILES = {
   },
   extremes: {
     path: seriesPath("extremes"),
-    example: "rws/extremes/hoekvanholland/1/2024.parquet",
+    example: "rws/hoekvanholland/extremes/1/2024.parquet",
     title: "Observed extremes",
     description: `The source's observed high and low waters for one UTC year. ${SERIES_NOTE}`,
     columns: [...EXTREME_COLUMNS("observed"), DATUM],
@@ -1409,7 +1416,7 @@ export const FILES = {
   },
   predictions: {
     path: seriesPath("predictions"),
-    example: "rws/predictions/hoekvanholland/1/2024.parquet",
+    example: "rws/hoekvanholland/predictions/1/2024.parquet",
     title: "Predicted levels",
     description: `The source's predicted curve for one UTC year. ${SERIES_NOTE}`,
     columns: [
@@ -1428,7 +1435,7 @@ export const FILES = {
   },
   "predicted-extremes": {
     path: seriesPath("predicted-extremes"),
-    example: "bsh/predicted-extremes/506P/1/2026.parquet",
+    example: "bsh/506P/predicted-extremes/1/2026.parquet",
     title: "Predicted extremes",
     description: `The source's predicted high and low waters for one UTC year. ${SERIES_NOTE}`,
     columns: [

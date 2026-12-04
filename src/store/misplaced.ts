@@ -117,7 +117,7 @@ const span = (from: number, to: number, year: number) =>
 /**
  * Find a source's rows outside their epoch's span, in every product, and
  * drop those whose own epoch holds their time, deleting a file left empty,
- * then bring the years file in line. With `dryRun`, changes nothing and
+ * then bring the inventory in line. With `dryRun`, changes nothing and
  * reports what it would do. `remove` deletes files (`removePrefixes`).
  */
 export async function misplaced(

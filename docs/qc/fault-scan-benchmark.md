@@ -196,7 +196,7 @@ An episode is the runs of any review rule at one station within three days of ea
 
 ### Runtime and Monthly cost
 
-Measured with one worker, per series, every variant above (about 60) and QC run twice: median 0.6 s for hourly data, 0.8 to 2.6 s at 5 to 15 minutes, 6.0 s (at most 14.2 s) at 1 minute. A one-time fit is most of it at tidal stations; rivers and still water need no fit. The store holds 460,327 year files, 17,180 of them for 2026, 254 of those with 1-minute data. A Monthly scan of the current year's files would take about 254 × 6 s + 16,926 × 0.6 to 1.5 s, about 3 to 7 CPU hours, before the saving of running six rules instead of sixty; reading those files is 685 million values. A first pass over all year files would take about 100 to 190 CPU hours, so it would run sharded, once. History limits (R9), monthly medians (R14) and daily medians (R7a, R13) all come from the station's other years; kept per station-year in the years file or analysis file when a file is written, they let the scan read only the files that changed.
+Measured with one worker, per series, every variant above (about 60) and QC run twice: median 0.6 s for hourly data, 0.8 to 2.6 s at 5 to 15 minutes, 6.0 s (at most 14.2 s) at 1 minute. A one-time fit is most of it at tidal stations; rivers and still water need no fit. The store holds 460,327 year files, 17,180 of them for 2026, 254 of those with 1-minute data. A Monthly scan of the current year's files would take about 254 × 6 s + 16,926 × 0.6 to 1.5 s, about 3 to 7 CPU hours, before the saving of running six rules instead of sixty; reading those files is 685 million values. A first pass over all year files would take about 100 to 190 CPU hours, so it would run sharded, once. History limits (R9), monthly medians (R14) and daily medians (R7a, R13) all come from the station's other years; kept per station-year in the inventory or analysis file when a file is written, they let the scan read only the files that changed.
 
 ## Recommendation
 
@@ -258,7 +258,7 @@ python -I docs/qc/scripts/fault-scan-plan.py <dir>/errata.json <dir>/stations.pa
 python -I docs/qc/scripts/fault-scan-plan.py <dir>/errata.json <dir>/stations.parquet <dir>/plan-yield.json "marine-institute:2022-2026,refmar:2024,uhslc:2023"
 ```
 
-Copy every file in each plan's `fetch` list to `<dir>/<source>/levels/<id>/<epoch>/<year>.parquet` with a project User-Agent and list the station-years to judge as `<station> <year>` lines: the plan's `truth`, `extra` and `controls` in `jobs.txt`, the yield plan's in `yield-jobs.txt`. Judge both plans:
+Copy every file in each plan's `fetch` list to `<dir>/<source>/<id>/levels/<epoch>/<year>.parquet` with a project User-Agent and list the station-years to judge as `<station> <year>` lines: the plan's `truth`, `extra` and `controls` in `jobs.txt`, the yield plan's in `yield-jobs.txt`. Judge both plans:
 
 ```bash
 node docs/qc/scripts/fault-scan.ts <dir> <dir>/plan.json <dir>/errata.json <dir>/jobs.txt <dir>/results.jsonl

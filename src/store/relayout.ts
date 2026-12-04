@@ -6,6 +6,7 @@
  */
 import { createHash, createHmac } from "node:crypto";
 import { SOURCE_ID } from "../sources/ids.ts";
+import { isStationDir } from "./paths.ts";
 
 /** The type-first folders of series files, by their folder in a source's. */
 const SERIES: Record<string, string> = {
@@ -47,7 +48,7 @@ export function relayoutKey(key: string): string {
     if (n === 3) {
       const file = /^(.+)\.(parquet|json)$/.exec(b!);
       const name = file && `${source(file[1]!, key)}`;
-      if (a === "years" && file?.[2] === "parquet") return `${name}/years.parquet`;
+      if (a === "years" && file?.[2] === "parquet") return `${name}/inventory.parquet`;
       if (a === "analysis" && file?.[2] === "parquet") return `${name}/analysis.parquet`;
       if (a === "bounds" && file?.[2] === "parquet") return `${name}/.state/bounds.parquet`;
       if (["empty", "backfilled", "requalify"].includes(a!) && file?.[2] === "json")
@@ -75,13 +76,15 @@ export function relayoutKey(key: string): string {
       ? ".state/applied-baseline.json"
       : `${source(a!.replace(/\.json$/, ""), key)}/.state/applied.json`;
   const folder = Object.hasOwn(SERIES, top!) ? SERIES[top!] : undefined;
+  if (folder && b && !isStationDir(b))
+    throw new Error(`${key}: station ${b} would name one of its source's own files or folders`);
   if (folder) {
     const year = /^\d{4}\.parquet$/;
     // Epoch 1's files sit in the station's directory; a later epoch's in a numbered one.
-    if (n === 4 && year.test(c!) && b) return `${source(a!, key)}/${folder}/${b}/1/${c}`;
+    if (n === 4 && year.test(c!) && b) return `${source(a!, key)}/${b}/${folder}/1/${c}`;
     // The type-first layout had no folder for epoch 1, so a `1` here isn't one of its keys.
     if (n === 5 && /^([2-9]|[1-9]\d+)$/.test(c!) && year.test(d!) && b)
-      return `${source(a!, key)}/${folder}/${b}/${c}/${d}`;
+      return `${source(a!, key)}/${b}/${folder}/${c}/${d}`;
   }
   throw new Error(`${key}: not a key of the type-first layout`);
 }

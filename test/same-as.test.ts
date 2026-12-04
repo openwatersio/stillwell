@@ -825,7 +825,7 @@ describe("rank", () => {
     } finally {
       delete PREFER["uhslc/071"];
     }
-    // A row in the years file counts as a record while the bounds lag a first backfill.
+    // A row in the inventory counts as a record while the bounds lag a first backfill.
     assert.equal(
       rank(
         empty,

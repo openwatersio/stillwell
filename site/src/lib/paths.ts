@@ -14,7 +14,7 @@ export const url = (path: string) => `${STORE}/${path}`;
 export function seriesUrl(folder: string, id: string, year: number, epoch = 1) {
   const [source, ...rest] = id.split("/");
   const dir = encodeURIComponent(encodeURIComponent(rest.join("/")));
-  return url(`${source}/${folder}/${dir}/${epoch}/${year}.parquet`);
+  return url(`${source}/${dir}/${folder}/${epoch}/${year}.parquet`);
 }
 
 /**

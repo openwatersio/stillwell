@@ -1,7 +1,7 @@
 name: Compact daily
 
 # Fold the whole days in the poller's daily files, <source>/recent/<YYYY-MM-DD>.parquet,
-# into each station's year file under <source>/levels/ on R2. Each year file is read, merged and written whole, so a
+# into each station's year file under <source>/<station>/levels/ on R2. Each year file is read, merged and written whole, so a
 # failed run leaves the file it had, and a rerun writes nothing new. Then it
 # writes each station's first and last level, and its earliest preliminary
 # value, to <source>/.state/bounds.parquet, and rebuilds stations.parquet,

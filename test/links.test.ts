@@ -475,7 +475,7 @@ describe("measureLinks", () => {
     }
   });
 
-  it("keeps last month's row when the store has no years file or list for it", async () => {
+  it("keeps last month's row when the store has no inventory or list for it", async () => {
     const dir = await mkdtemp(join(tmpdir(), "links-"));
     try {
       assert.deepEqual((await measureLinks(dir, pair(), 1, [row()])).rows, [row()]);
@@ -488,7 +488,7 @@ describe("measureLinks", () => {
   it("keeps last month's row for a pair whose file is gone", async () => {
     const dir = await mkdtemp(join(tmpdir(), "links-"));
     try {
-      // The years files count 2025, but neither file is there.
+      // The inventories count 2025, but neither file is there.
       await years(dir, [
         ["gesla/cux", 2025, 8760],
         ["pegelonline/cux", 2025, 8760],

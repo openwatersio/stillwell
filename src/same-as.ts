@@ -517,14 +517,14 @@ function pairKey(a: string, b: string): string {
 /**
  * Negative when `a` is the better series for the gauge's observed levels: a
  * choice in `PREFER`; one with levels; one with a record in the store, from the
- * bounds' `first` and `last` or a row in the years file (`usable`), so a station
+ * bounds' `first` and `last` or a row in the inventory (`usable`), so a station
  * that lists levels but holds none never outranks one that does; one whose
  * terms allow commercial use, so the API can serve it before tokens exist; one not from an assembled
  * collection (`ASSEMBLED`), which is the fallback; one still reporting; the
  * originator's over a copy (a redistributor's, or one of `copies`, the
  * group's `COPIES` stations); the longer record in the store, its span from `first` to
  * `last` times its share of values not flagged suspect or bad (`usable`, by ID,
- * from the years file, or whole where unknown); the finer interval; then the
+ * from the inventory, or whole where unknown); the finer interval; then the
  * lower ID, so equals always break the same way.
  */
 export function rank(
@@ -536,7 +536,7 @@ export function rank(
 ): number {
   const copy = (s: Station) => redistributed(s) || copies.has(s.id);
   const levels = (s: Station) => s.products.includes("levels");
-  // The bounds lag a first backfill until compaction, which the years file doesn't. A station whose files hold only
+  // The bounds lag a first backfill until compaction, which the inventory doesn't. A station whose files hold only
   // values flagged bad, as a year of fill is, holds no record.
   const stored = (s: Station) =>
     (Number.isFinite(Date.parse(s.first ?? "")) && Number.isFinite(Date.parse(s.last ?? ""))) ||

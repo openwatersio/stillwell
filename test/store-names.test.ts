@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { sources } from "../src/sources/index.ts";
 import { ROUTED, ROUTED_PREFIXES, sourceIdProblem } from "../src/sources/ids.ts";
 import { storeRoot } from "../src/store/stores.ts";
+import { isStationDir, sourceSeriesFiles, stationDir } from "../src/store/paths.ts";
 
 describe("source IDs", () => {
   it("are every registered source's", () => {
@@ -57,5 +58,28 @@ describe("storeRoot", () => {
     assert.equal(storeRoot("s3://stillwell/"), "s3://stillwell");
     assert.equal(storeRoot("s3://stillwell"), "s3://stillwell");
     assert.equal(storeRoot("data/"), "data");
+  });
+});
+
+describe("station directories", () => {
+  it("never name a source's own files or folders", () => {
+    for (const id of ["recent", ".state", ".x", "x.parquet", "x.json"])
+      assert.equal(isStationDir(id), false, id);
+    for (const id of [
+      "9447130",
+      "LRH.Adamsville",
+      "recently",
+      "x.parquet2",
+      "durban-181-zaf-uhslc_fd",
+    ])
+      assert.equal(isStationDir(id), true, id);
+  });
+
+  it("start with the station's id, so its files' keys do too", () => {
+    assert.equal(stationDir("", "levels", "coops", "9447130"), "coops/9447130/levels");
+    assert.equal(
+      sourceSeriesFiles("", "predicted_extremes", "bsh"),
+      "bsh/*/predicted-extremes/*/*.parquet",
+    );
   });
 });

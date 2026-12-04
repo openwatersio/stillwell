@@ -3,7 +3,7 @@
  * src/store/files.ts: `sources.json` and `errata.json` with their JSON
  * Schemas; `stations.parquet`, the offsets and links; each source's list,
  * years, analysis and yesterday's daily file where it has them; one year file of
- * observed levels per source, the latest its years file lists; and the
+ * observed levels per source, the latest its inventory lists; and the
  * examples of the other series. Prints what differs and exits 1 if anything
  * does. The weekly bucket check runs it against the public store.
  *
@@ -70,8 +70,8 @@ for (const source of sources) {
   // Yesterday's, which the poller has written whole.
   await check(recentDayPath("", source, recentDays(Date.now(), 2)[0]!), FILES.recent, true);
   const years = yearsPath("", source);
-  await check(years, FILES.years, true);
-  // A missing years file has no rows; one that can't be read fails the check.
+  await check(years, FILES.inventory, true);
+  // A missing inventory has no rows; one that can't be read fails the check.
   const rows = await readRows(`${base}/${years}`).catch((error: unknown) => {
     report(years, [String(error)]);
     return [];

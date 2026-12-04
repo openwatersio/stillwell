@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -264,6 +264,17 @@ describe("refreshSource", () => {
     );
   });
 
+  it("refuses to start a list for a source whose list sits where a store laid out by type keeps it", async () => {
+    // A store never published has no stations.parquet, only the source's list at its type-first key.
+    await mkdir(join(store, "stations"), { recursive: true });
+    await writeFile(join(store, "stations", "test.parquet"), "");
+    await assert.rejects(
+      refreshSource(store, sourceOf([listed("a")]), { now: NOW }),
+      (e) => e instanceof Refused && /laid out by type names test/.test(e.message),
+    );
+    await assert.rejects(startedListOf(store, sourceOf([])), /laid out by type names test/);
+  });
+
   it("refuses a list that shrank sharply or came back empty", async () => {
     const many = Array.from({ length: 30 }, (_, i) => listed(String(i)));
     await refreshSource(store, sourceOf(many), { now: NOW });
@@ -520,7 +531,7 @@ describe("publishStations", () => {
     await refreshSource(store, sourceOf([listed("a", { datums: { NHN: 1.2 } })]), { now: NOW });
     const file = (year: number, epoch: number) =>
       seriesPath(store, "levels", "test", "a", year, epoch);
-    // Hourly values, kept in the years file as backfill and compaction keep it.
+    // Hourly values, kept in the inventory as backfill and compaction keep it.
     const write = async (year: number, epoch: number, from: string, to: string) => {
       const rows = [];
       for (let t = Date.parse(from); t < Date.parse(to); t += 3_600_000)
@@ -752,7 +763,7 @@ describe("publishStations", () => {
     assert.deepEqual(rows, [{ preferred: "test/b" }]);
   });
 
-  it("publishes without the flag counts when the years file can't be read", async () => {
+  it("publishes without the flag counts when the inventory can't be read", async () => {
     await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
     await writeFile(yearsPath(store, "test"), "not parquet");
     assert.equal(

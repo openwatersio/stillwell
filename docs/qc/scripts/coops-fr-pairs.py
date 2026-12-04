@@ -28,7 +28,7 @@ def record(station, year):
     if (station, year) not in records:
         source, name = station.split("/", 1)
         records[(station, year)] = db.execute(
-            f"select epoch(time)::bigint, level_m from '{STORE}/{source}/levels/{name}/1/{year}.parquet' where flag in (0, 2) and level_m is not null order by 1"
+            f"select epoch(time)::bigint, level_m from '{STORE}/{source}/{name}/levels/1/{year}.parquet' where flag in (0, 2) and level_m is not null order by 1"
         ).fetchall()
     return records[(station, year)]
 

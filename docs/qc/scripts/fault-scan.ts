@@ -4,7 +4,7 @@
 //
 //   node docs/qc/scripts/fault-scan.ts <dir> <plan.json> <errata.json> <jobs.txt> <out.jsonl>
 //
-// <dir> holds <source>/levels/<id>/<epoch>/<year>.parquet as the store does.
+// <dir> holds <source>/<id>/levels/<epoch>/<year>.parquet as the store does.
 // Each line of <jobs.txt> is `<station> <year>`; every epoch of that year is
 // judged as its own series. Flags start over from the source's (`fromSource`,
 // no errata spans), so the errata's own flags don't count; then production QC
@@ -80,7 +80,7 @@ interface Series {
 
 const fileOf = (sid: string, epoch: number, year: number) => {
   const [source, ...rest] = sid.split("/");
-  return `${dir}/${source}/levels/${rest.join("/")}/${epoch}/${year}.parquet`;
+  return `${dir}/${source}/${rest.join("/")}/levels/${epoch}/${year}.parquet`;
 };
 
 async function read(file: string): Promise<Observation[]> {

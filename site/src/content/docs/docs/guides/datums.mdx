@@ -76,7 +76,7 @@ The first levels of a year at Hoek van Holland, measured from NAP and referred t
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT l.time, l.level_m AS level_nap_m, round(l.level_m + s.datums['LAT'], 3) AS level_lat_m
-FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet' l,
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet' l,
   'https://stillwell.openwaters.io/stations.parquet' s
 WHERE s.id = 'rws/hoekvanholland'
 ORDER BY l.time LIMIT 5`}
@@ -92,7 +92,7 @@ A station's reference can change: its gauge zero is reset, or its source moves t
 
 ### Epoch files
 
-Each epoch has series files of its own, and no file is ever rewritten into another epoch, so every file holds one `datum` on every row, the datum of its own epoch. Each epoch has a folder numbered from 1: `<source>/levels/<station>/2/<year>.parquet` holds the second epoch's files. The same goes for `extremes/`, `predictions/` and `predicted-extremes/`. [File paths](/docs/getting-started/#building-paths-in-code) has the details. The daily files under `<source>/recent/` give each row's epoch in their `epoch` column.
+Each epoch has series files of its own, and no file is ever rewritten into another epoch, so every file holds one `datum` on every row, the datum of its own epoch. Each epoch has a folder numbered from 1: `<source>/<station>/levels/2/<year>.parquet` holds the second epoch's files. The same goes for `extremes/`, `predictions/` and `predicted-extremes/`. [File paths](/docs/getting-started/#building-paths-in-code) has the details. The daily files under `<source>/recent/` give each row's epoch in their `epoch` column.
 
 `since` and `until` bound the epoch, in UTC, with `until` exclusive. `since` is null for a first epoch with no known start, and `until` is null for the current one. An epoch's files can hold rows outside its span. Those rows are the uncertain stretch around a change, or values written before the next epoch opened, which that epoch's files may hold too. They aren't part of the series, so filter on `since` and `until` when you read an epoch's files.
 
@@ -153,10 +153,10 @@ WITH e AS (
 ),
 o AS (
   SELECT 1 AS epoch, time, level_m, flag
-  FROM 'https://stillwell.openwaters.io/refmar/levels/495/1/2017.parquet'
+  FROM 'https://stillwell.openwaters.io/refmar/495/levels/1/2017.parquet'
   UNION ALL
   SELECT 2 AS epoch, time, level_m, flag
-  FROM 'https://stillwell.openwaters.io/refmar/levels/495/2/2021.parquet'
+  FROM 'https://stillwell.openwaters.io/refmar/495/levels/2/2021.parquet'
 ),
 r AS (
   SELECT o.time, o.epoch, o.level_m AS stored_m, o.level_m + e.to_current AS level_m, o.flag
@@ -172,7 +172,7 @@ FROM r WHERE flag <= 2
 GROUP BY year ORDER BY year`}
 />
 
-For more years, list each epoch's files from `<source>/years.parquet`, which has an `epoch` column. [Reading many files](/docs/getting-started/#read-water-levels) shows how. Rows from an epoch whose `to_current` is null drop out of this query. Read them from their own files in their own datum.
+For more years, list each epoch's files from `<source>/inventory.parquet`, which has an `epoch` column. [Reading many files](/docs/getting-started/#read-water-levels) shows how. Rows from an epoch whose `to_current` is null drop out of this query. Read them from their own files in their own datum.
 
 ## Which offsets to use
 

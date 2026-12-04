@@ -1,8 +1,13 @@
 /**
  * Copy a store laid out by type (`obs/<source>/…`, `stations/<source>.parquet`, `fits/…`) into a new
  * store laid out by source (src/store/paths.ts), and check the copy. Each key's bytes are copied to its
- * new key, so the years file's versions still match their files; a key `relayoutKey` doesn't know stops
+ * new key, so the inventory's versions still match their files; a key `relayoutKey` doesn't know stops
  * the run before anything is copied.
+ *
+ * A copied inventory lacks the `path` column this layout's inventory has. Once the last `copy` and
+ * `verify` have passed, run `node scripts/ingest.ts years <source>` on `<to>` for each source with an
+ * inventory: it keeps each row whose version still matches, so it only lists and rewrites. A `copy` or
+ * `verify` after that sees each rewritten inventory as differing, and a `copy` would put the old one back.
  *
  *   node scripts/relayout.ts plan   <from> <to> <manifest>   map every key, write the manifest, copy nothing
  *   node scripts/relayout.ts copy   <from> <to> <manifest>   map, copy each key whose copy is missing or differs, then verify
@@ -54,6 +59,9 @@ interface Store {
   readonly name: string;
 }
 
+/** A source object that changed between the listing and its copy, which a later `copy` takes up. */
+class Changed extends Error {}
+
 function localStore(dir: string): Store {
   const md5 = async (path: string) => {
     const hash = createHash("md5");
@@ -69,7 +77,8 @@ function localStore(dir: string): Store {
         for (const entry of await readdir(at, { withFileTypes: true })) {
           const path = join(at, entry.name);
           if (entry.isDirectory()) await walk(path);
-          else if (entry.isFile()) {
+          else if (!entry.isFile()) throw new Error(`${path} is neither a file nor a directory`);
+          else {
             const body = await readFile(path);
             out.push({
               key: relative(dir, path).split("\\").join("/"),
@@ -84,7 +93,8 @@ function localStore(dir: string): Store {
     },
     async copyFrom(from, key, to, etag) {
       const source = join(from.name, key);
-      if ((await md5(source)) !== etag) throw new Error(`${key} changed since it was listed`);
+      if (!existsSync(source) || (await md5(source)) !== etag)
+        throw new Changed(`${key} changed since it was listed`);
       const path = join(dir, to);
       await mkdir(dirname(path), { recursive: true });
       await copyFile(source, path);
@@ -159,7 +169,12 @@ function bucketStore(bucket: string): Store {
         const truncated = tag(xml, "IsTruncated")[0];
         const count = Number(tag(xml, "KeyCount")[0]);
         const items = tag(xml, "Contents");
-        if (!xml.includes("<ListBucketResult") || !truncated || items.length !== count)
+        if (
+          !xml.includes("<ListBucketResult") ||
+          !xml.includes("</ListBucketResult>") ||
+          (truncated !== "true" && truncated !== "false") ||
+          items.length !== count
+        )
           throw new Error(`a listing of ${bucket} isn't whole: ${xml.slice(0, 300)}`);
         for (const item of items) {
           const [key, size, etag] = [
@@ -194,7 +209,12 @@ function bucketStore(bucket: string): Store {
           "x-amz-copy-source-if-match": `"${etag}"`,
         },
         (text) => /<CopyObjectResult[\s\S]*<ETag>/.test(text),
-      );
+      ).catch((error: Error) => {
+        // The source's ETag no longer matches the listing's, or it's gone: it was rewritten or expired since.
+        throw / HTTP (412|404) /.test(error.message)
+          ? new Changed(`${key} changed since it was listed`)
+          : error;
+      });
       return unescape(tag(body, "ETag")[0]!).replaceAll('"', "");
     },
     async md5(key) {
@@ -277,13 +297,25 @@ async function main(): Promise<void> {
     const todo = stale(entries, await to.list(), journal);
     console.log(`${todo.length} to copy, ${entries.length - todo.length} already there`);
     let done = 0;
+    const changed: string[] = [];
     await pool(todo, concurrency, async (e) => {
-      const copied = await to.copyFrom(from, e.key, e.to, e.etag);
+      let copied: string;
+      try {
+        copied = await to.copyFrom(from, e.key, e.to, e.etag);
+      } catch (error) {
+        if (!(error instanceof Changed)) throw error;
+        changed.push(e.key);
+        return;
+      }
       await appendFile(journalPath, journalLine(e, copied));
       journal.set(e.to, { from: e.etag, copied });
       if (++done % 10_000 === 0) console.log(`copied ${done} of ${todo.length}`);
     });
     console.log(`copied ${done}`);
+    if (changed.length)
+      throw new Error(
+        `${changed.length} keys changed since they were listed, so weren't copied; run copy again:\n${changed.slice(0, 50).join("\n")}`,
+      );
   }
   const listed = await to.list();
   // A multipart object's ETag isn't its MD5, so `--hash` compares its bytes, which then decide in

@@ -12,7 +12,7 @@ sidebar:
 Everything runs in your browser tab. That has two consequences for the store:
 
 - **Python can't open HTTPS connections itself.** DuckDB can't read an `https://` path in Pyodide, and pandas fails with "TLS not supported". Download each file with Pyodide's `pyfetch`, which uses the browser's `fetch`, and read the local copy.
-- **Each file is downloaded whole.** A station's year is about 250 KB and `stations.parquet` about 2 MB, so a few years of one station load in seconds. A source's years list, such as `gesla/years.parquet`, is up to about 3 MB.
+- **Each file is downloaded whole.** A station's year is about 250 KB and `stations.parquet` about 2 MB, so a few years of one station load in seconds. A source's inventory, such as `gesla/inventory.parquet`, is up to about 3 MB.
 
 Downloads go to `/tmp`, which is in memory and gone when the tab closes.
 
@@ -40,7 +40,7 @@ con.sql("SET TimeZone = 'UTC'")
 A year of Hoek van Holland's levels, leaving out values flagged as suspect or bad:
 
 ```python
-file = await download("rws/levels/hoekvanholland/1/2024.parquet")
+file = await download("rws/hoekvanholland/levels/1/2024.parquet")
 levels = con.sql(f"""
     SELECT time, level_m
     FROM '{file}'
@@ -49,16 +49,16 @@ levels = con.sql(f"""
 """).df()
 ```
 
-Several years, from the station's [years list](/docs/getting-started/#read-water-levels):
+Several years, from the station's [inventory](/docs/getting-started/#read-water-levels):
 
 ```python
-years_file = await download("rws/years.parquet")
+years_file = await download("rws/inventory.parquet")
 years = con.sql(f"""
     SELECT year FROM '{years_file}'
     WHERE id = 'rws/hoekvanholland' AND epoch = 1 AND year BETWEEN 2020 AND 2024
     ORDER BY year
 """).fetchall()
-files = [await download(f"rws/levels/hoekvanholland/1/{year}.parquet") for (year,) in years]
+files = [await download(f"rws/hoekvanholland/levels/1/{year}.parquet") for (year,) in years]
 
 levels = con.execute("""
     SELECT time, level_m

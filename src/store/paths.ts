@@ -15,16 +15,16 @@ import type { Product } from "../schema.ts";
  *   .state/applied-baseline.json                          when the Apply errata workflow's record began
  *   .state/reports/<name>.json                            a work-planning report for the site's page, each night (scripts/publish-reports.ts)
  *   <source>/stations.parquet                             one source's list, with datum epochs
- *   <source>/years.parquet                                each year file of levels: hours, values by flag and a version
+ *   <source>/inventory.parquet                                each year file of levels: hours, values by flag and a version
  *   <source>/analysis.parquet                             what analysis measures from each station's levels, such as whether they carry a tide
  *   <source>/fits.parquet                                 each station's harmonic fit: its window, the files it read and its scores
  *   <source>/constituents.parquet                         each fit's candidate constituents, kept or not, with their constants
  *   <source>/datums.parquet                               each fit's tidal datums: observed from its levels, and predicted from its constants
  *   <source>/references.parquet                           slackwater-database's constants for each fitted gauge, scored on the fit's held-out year
- *   <source>/levels/<station>/<epoch>/<year>.parquet      observed levels
- *   <source>/extremes/<station>/<epoch>/<year>.parquet    the source's observed high and low waters
- *   <source>/predictions/<station>/<epoch>/<year>.parquet the source's predicted curve
- *   <source>/predicted-extremes/<station>/<epoch>/<year>.parquet the source's predicted high and low waters
+ *   <source>/<station>/levels/<epoch>/<year>.parquet      observed levels
+ *   <source>/<station>/extremes/<epoch>/<year>.parquet    the source's observed high and low waters
+ *   <source>/<station>/predictions/<epoch>/<year>.parquet the source's predicted curve
+ *   <source>/<station>/predicted-extremes/<epoch>/<year>.parquet the source's predicted high and low waters
  *   <source>/recent/<YYYY-MM-DD>.parquet                  one UTC day of every live station's values, for 30 days
  *   <source>/.state/bounds.parquet                        first, last, earliest preliminary and screened, by compaction and backfill
  *   <source>/.state/empty.json                            years a `--skip-written` backfill found nothing in, for 30 days
@@ -43,9 +43,11 @@ import type { Product } from "../schema.ts";
  * matches `.state` as well as a source.
  *
  * `<station>` is the station's `source_id`, which `isUrlSafe` keeps to
- * characters a key and a URL both hold as they are. Each datum epoch has a
- * directory of its own, numbered from 1, and every file is in its epoch's one
- * datum.
+ * characters a key and a URL both hold as they are, so a station's `id` is the
+ * start of its files' keys: `coops/9447130/levels/1/2024.parquet`. Since a
+ * station's directory sits beside the source's own files, `isStationDir` keeps
+ * a `source_id` from naming one of them. Each datum epoch has a directory of
+ * its own, numbered from 1, and every file is in its epoch's one datum.
  *
  * Each function takes the root and returns a path under it; with `""` for the
  * root it returns the key, with no leading slash.
@@ -98,9 +100,29 @@ export function isUrlSafe(sourceId: string): boolean {
   return /^[\w.~-]+$/.test(sourceId) && !/^\.+$/.test(sourceId);
 }
 
+/** The names in a source's folder that aren't a station's directory. */
+const SOURCE_NAMES = new Set(["recent"]);
+
+/**
+ * Whether a `source_id` can name a directory in its source's folder: not
+ * `recent`, nor starting with a dot as `.state` does, nor ending as the
+ * source's files do.
+ */
+export function isStationDir(sourceId: string): boolean {
+  return (
+    !SOURCE_NAMES.has(sourceId) && !sourceId.startsWith(".") && !/\.(parquet|json)$/.test(sourceId)
+  );
+}
+
 /** An ID with each character a URL would have to encode as `_`, for a source whose own IDs can hold one. */
 export function urlSafe(id: string): string {
   return id.replace(/[^\w.~-]/g, "_");
+}
+
+/** A station's directory, which holds a directory per product; its key is the station's `id`. */
+export function stationRoot(root: string, source: string, sourceId: string): string {
+  // A no-op for a URL-safe ID; it still finds the files of a withheld ID that isn't one.
+  return under(root, `${source}/${encodeURIComponent(sourceId)}`);
 }
 
 /** A station's directory for one product, which holds its epochs' directories. */
@@ -110,18 +132,12 @@ export function stationDir(
   source: string,
   sourceId: string,
 ): string {
-  // A no-op for a URL-safe ID; it still finds the files of a withheld ID that isn't one.
-  return `${productDir(root, product, source)}/${encodeURIComponent(sourceId)}`;
-}
-
-/** The directory of one source's files of one product, a directory per station. */
-export function productDir(root: string, product: Product, source: string): string {
-  return under(root, `${source}/${DATASET[product]}`);
+  return `${stationRoot(root, source, sourceId)}/${DATASET[product]}`;
 }
 
 /** A glob for every station's files in every epoch, for one source and product. */
 export function sourceSeriesFiles(root: string, product: Product, source: string): string {
-  return `${productDir(root, product, source)}/*/*/*.parquet`;
+  return under(root, `${source}/*/${DATASET[product]}/*/*.parquet`);
 }
 
 /** A glob for a station's files in every epoch, for one product. */
@@ -134,7 +150,7 @@ export function stationFiles(
   return `${stationDir(root, product, source, sourceId)}/*/*.parquet`;
 }
 
-/** What a series file's path says: its source, product, station directory as stored, epoch and year. */
+/** What a series file's path says: its source, station directory as stored, product, epoch and year. */
 export type SeriesFile = {
   source: string;
   product: Product;
@@ -145,13 +161,13 @@ export type SeriesFile = {
 };
 
 /**
- * Read a series file's path, `<source>/<product>/<station>/<epoch>/<year>.parquet`
+ * Read a series file's path, `<source>/<station>/<product>/<epoch>/<year>.parquet`
  * under any root, from its end; null for a path of any other shape.
  */
 export function seriesFileOf(path: string): SeriesFile | null {
   const parts = path.split("/");
   if (parts.length < 5) return null;
-  const [source, folder, dir, epochPart, file] = parts.slice(-5) as [
+  const [source, dir, folder, epochPart, file] = parts.slice(-5) as [
     string,
     string,
     string,
@@ -216,7 +232,7 @@ export function fitDatumsPath(root: string, source: string): string {
 }
 
 export function yearsPath(root: string, source: string): string {
-  return sourceFile(root, source, "years.parquet");
+  return sourceFile(root, source, "inventory.parquet");
 }
 
 /** The stations a `requalify --budget` run didn't finish, with their years, which the next starts with. */

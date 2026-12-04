@@ -28,12 +28,14 @@ import {
   boundsPath,
   DATASET,
   emptyYearsPath,
+  isStationDir,
   historyPath,
   PRODUCTS,
   recentDayPath,
   recentDayPaths,
   RECENT_DAYS,
   requalifyLeftPath,
+  seriesFileOf,
   sourceSeriesFiles,
   stationDir,
   stationListPath,
@@ -142,8 +144,10 @@ export async function withheldStations(
   const dirs: string[] = [];
   if (files)
     for (const product of PRODUCTS)
-      for (const file of await listFiles(sourceSeriesFiles(store, product, id)))
-        dirs.push(`${id}/${decodeURIComponent(file.split("/").at(-3)!)}`);
+      for (const file of await listFiles(sourceSeriesFiles(store, product, id))) {
+        const dir = seriesFileOf(file)?.dir;
+        if (dir) dirs.push(`${id}/${decodeURIComponent(dir)}`);
+      }
   const known = new Set([
     ...dirs,
     ...(await listedIds(lists)),
@@ -167,11 +171,11 @@ export function seriesPrefixes(store: string, source: string, sourceIds: string[
   return sourceIds.flatMap((sourceId) => {
     const dir = encodeURIComponent(sourceId);
     // `encodeURIComponent` leaves `.` and `*` alone.
-    if (!sourceId.trim() || /^\.*$/.test(dir) || /[*?[\]]/.test(dir))
+    if (!sourceId.trim() || /^\.*$/.test(dir) || /[*?[\]]/.test(dir) || !isStationDir(dir))
       throw new Error(`Refusing to delete the files of ${source} station "${sourceId}"`);
     return PRODUCTS.map((product) => {
       const prefix = `${stationDir(store, product, source, sourceId)}/`;
-      if (prefix !== `${store}/${source}/${DATASET[product]}/${dir}/`)
+      if (prefix !== `${store}/${source}/${dir}/${DATASET[product]}/`)
         throw new Error(`${prefix} isn't one station's directory`);
       return prefix;
     });
@@ -261,7 +265,7 @@ export async function removePrefixes(store: string, prefixes: string[]): Promise
 /**
  * Delete the series files of the stations in `source`'s list whose source ID
  * `drop` names, such as GESLA's records that hold another gauge's values, and
- * their rows in the years file and the analysis, and the backfilled years of
+ * their rows in the inventory and the analysis, and the backfilled years of
  * every station `drop` names, files or not, so a run after an earlier one
  * clears what that left; `cleared` lists those, or with `dryRun` would. The
  * rows of every station `drop` names go from the fit files too, files or not. Deletes only the directories that have files, and with `dryRun`

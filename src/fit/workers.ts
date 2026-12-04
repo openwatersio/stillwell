@@ -20,8 +20,8 @@ type Fitted = Awaited<ReturnType<typeof fitStation>>;
 type Result = Fitted | ReferenceScore[] | FitDatums;
 
 /**
- * What a worker is sent: a station and its context as plain data, the years
- * file as its entries. With `score`, the station's fit and its constants, to
+ * What a worker is sent: a station and its context as plain data, the inventory
+ * as its entries. With `score`, the station's fit and its constants, to
  * score its records against without fitting again (`scoreReferences`). With
  * `datums`, the same, to reduce its datums from (`reduceDatums`).
  */

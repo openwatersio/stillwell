@@ -251,8 +251,8 @@ export function due(
 }
 
 /**
- * The year files a station's last fit read that the years file has no row for though the store
- * still holds them, by `<epoch> <year>`: what a years file built from a short listing leaves.
+ * The year files a station's last fit read that the inventory has no row for though the store
+ * still holds them, by `<epoch> <year>`: what an inventory built from a short listing leaves.
  */
 async function missingFromYears(
   store: string,
@@ -347,7 +347,7 @@ export async function fitSource(
   const { metadata } = source;
   const years = await readYears(store, metadata.id);
   if (!years)
-    throw new Error(`${metadata.id} has no years file; run \`ingest years ${metadata.id}\` first`);
+    throw new Error(`${metadata.id} has no inventory; run \`ingest years ${metadata.id}\` first`);
   const engine = engineVersion();
   // A list that comes back empty would take every station's rows with it.
   if (!stations.length) throw new Error(`${metadata.id} lists no stations to fit`);
@@ -434,7 +434,7 @@ export async function fitSource(
   const until = options.until ?? Infinity;
   const clock = options.clock ?? Date.now;
   const todo: StoredStation[] = [];
-  /** Stations due a fit that the years file can't be trusted for. */
+  /** Stations due a fit that the inventory can't be trusted for. */
   const refused = new Set<string>();
   for (const s of chosen) {
     if (writing.has(s.id)) {
@@ -442,14 +442,14 @@ export async function fitSource(
       continue;
     }
     if (!options.all && !due(fits.get(s.id), digestOf(s), constituents.get(s.id))) continue;
-    // A years file built from a short listing lacks rows for files the store still holds, and a
+    // An inventory built from a short listing lacks rows for files the store still holds, and a
     // fit from it would replace constants with ones from less of the record. A file that is
     // really gone, as after `delete-years` or a new epoch, is a change to fit again for.
     const short = await missingFromYears(store, s, fits.get(s.id), years);
     if (short.length) {
       refused.add(s.id);
       report.failed.push(
-        `${s.id}: the years file lacks ${short.length} year files its fit read and the store still holds, ${short[0]} among them; run \`ingest years ${metadata.id}\``,
+        `${s.id}: the inventory lacks ${short.length} year files its fit read and the store still holds, ${short[0]} among them; run \`ingest years ${metadata.id}\``,
       );
       continue;
     }
@@ -475,12 +475,12 @@ export async function fitSource(
 
   if (final === null) {
     // A source with constants has had a final year, so losing it is a fault and no reason to take
-    // them away: in the years file, such as a rebuild from a short listing, or, for a source that
+    // them away: in the inventory, such as a rebuild from a short listing, or, for a source that
     // never finalizes, in a build without the `settles_after_months` its fits were made under.
     const fitted = todo.filter((s) => fits.get(s.id)?.version);
     if (fitted.length)
       throw new Error(
-        `${metadata.id}: ${unfit}, though ${fitted.length} of its stations have constants; check ${metadata.finalizes ? "its years file" : "its `settles_after_months`"}`,
+        `${metadata.id}: ${unfit}, though ${fitted.length} of its stations have constants; check ${metadata.finalizes ? "its inventory" : "its `settles_after_months`"}`,
       );
   }
   // A run whose time has passed fits nothing and says how many stations are due. It still takes

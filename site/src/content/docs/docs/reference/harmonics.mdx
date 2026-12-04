@@ -49,7 +49,7 @@ LIMIT 10`}
 4. Sum the predicted constituents and add `z0_m` once. It is the fitted mean level in the station's datum when the fit ran, not a chart-datum offset.
 5. Before comparing with observations, establish a common datum. The fit's `inputs` records its datum epochs; current station metadata can have changed since the fit. Apply a known conversion, as described in [Datums](/docs/guides/datums/), rather than shifting the prediction to match the observations' mean.
 
-These constants generate a harmonic prediction; the files under [`<source>/predictions/`](/docs/reference/predictions/) contain the source's own predictions. Observed minus predicted is a residual, which can include weather, river flow, changes in mean level, measurement errors and errors in the harmonic model.
+These constants generate a harmonic prediction; the files under [`<source>/<station>/predictions/`](/docs/reference/predictions/) contain the source's own predictions. Observed minus predicted is a residual, which can include weather, river flow, changes in mean level, measurement errors and errors in the harmonic model.
 
 ## Reference scores
 

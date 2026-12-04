@@ -92,7 +92,7 @@ export interface Result {
   why: string;
   comment: string;
   years: number[];
-  /** Whether the copy of the years file marked the station as being written. */
+  /** Whether the copy of the inventory marked the station as being written. */
   marked: boolean;
   /** NOAA's constituents the fit's lines don't have, which aren't compared. */
   unlisted: string[];

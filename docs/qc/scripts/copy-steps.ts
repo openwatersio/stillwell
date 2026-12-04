@@ -4,7 +4,7 @@
 //
 //   node docs/qc/scripts/copy-steps.ts <dir> <a> <b> <year>[,<year>] [...]
 //
-// Reads <dir>/<source>/levels/<id>/1/<year>.parquet (epoch 1) for each record; prints each step cross-check's
+// Reads <dir>/<source>/<id>/levels/1/<year>.parquet (epoch 1) for each record; prints each step cross-check's
 // `steps` finds in the daily median of the differences at the instants both records hold (values the source
 // passes, 12 or more a day), for windows of 10 and 30 days and minimum steps of 1, 2 and 5 cm.
 import { DuckDBInstance } from "@duckdb/node-api";
@@ -21,7 +21,7 @@ const H = 3_600_000;
 async function values(sid: string, years: number[]): Promise<Map<number, number>> {
   const [source, ...rest] = sid.split("/");
   const files = years
-    .map((y) => `${dir}/${source}/levels/${rest.join("/")}/1/${y}.parquet`)
+    .map((y) => `${dir}/${source}/${rest.join("/")}/levels/1/${y}.parquet`)
     .filter((f) => existsSync(f));
   if (!files.length) return new Map();
   const r = await con.runAndReadAll(

@@ -17,7 +17,7 @@ sidebar:
 
 marimo.app needs no account or install. Its Python runs in the browser tab, which affects the store in two ways:
 
-- **Each file is downloaded whole.** A station's year is about 250 KB and `stations.parquet` about 2 MB, so a few years of one station load in seconds. A source's years list, such as `gesla/years.parquet`, is up to about 3 MB.
+- **Each file is downloaded whole.** A station's year is about 250 KB and `stations.parquet` about 2 MB, so a few years of one station load in seconds. A source's inventory, such as `gesla/inventory.parquet`, is up to about 3 MB.
 - **Only the packages a notebook imports are loaded.** Import `tzdata`, which DuckDB needs for time zones, and `pyarrow`, which Polars needs to read Parquet, even though no cell uses them by name.
 
 The first cell:
@@ -38,7 +38,7 @@ A year of Hoek van Holland's levels, leaving out values flagged as suspect or ba
 levels = mo.sql(
     f"""
     SELECT time, level_m
-    FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet'
+    FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet'
     WHERE flag <= 2
     ORDER BY time
     """

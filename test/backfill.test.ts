@@ -234,11 +234,11 @@ describe("readYearFiles", () => {
   });
 
   it("reads the current epoch's directory, not epoch 1's", () => {
-    assert.equal(seriesDir("store", "levels", "usgs", "x"), "store/usgs/levels/x/1");
-    assert.equal(seriesDir("store", "levels", "usgs", "x", 2), "store/usgs/levels/x/2");
+    assert.equal(seriesDir("store", "levels", "usgs", "x"), "store/usgs/x/levels/1");
+    assert.equal(seriesDir("store", "levels", "usgs", "x", 2), "store/usgs/x/levels/2");
     assert.equal(
       seriesPath("store", "levels", "usgs", "x", 2024, 2),
-      "store/usgs/levels/x/2/2024.parquet",
+      "store/usgs/x/levels/2/2024.parquet",
     );
   });
 
@@ -1779,7 +1779,7 @@ describe("requalify script", () => {
     assert.deepEqual(await readJsonArray(left), []);
   });
 
-  it("keeps a saved station the years file has no row in range for", async () => {
+  it("keeps a saved station the inventory has no row in range for", async () => {
     const { store, left } = await seed();
     await writeJsonArray(left, [{ id: "coops/2002", start: 2024, end: 2025 }]);
     const { status, stderr } = run(store, ["all", "2026", "2027", "--budget", "0"]);

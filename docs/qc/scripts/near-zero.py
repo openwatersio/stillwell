@@ -38,7 +38,7 @@ for p in plans:
 SETTINGS = [(e, k, r) for e in (0.005, 0.01) for k in (0.25, 0.5) for r in (10,)]
 for sid, y, e, label in sorted(jobs):
     src, i = sid.split("/", 1)
-    f = f"{dir_}/{src}/levels/{i}/{e}/{y}.parquet"
+    f = f"{dir_}/{src}/{i}/levels/{e}/{y}.parquet"
     try:
         t, l, fl = (
             np.array(c)

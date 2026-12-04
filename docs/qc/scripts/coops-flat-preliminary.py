@@ -1,7 +1,7 @@
 """Finds CO-OPS stretches of preliminary 6-minute water levels that lose the tide.
 
 `scan` summarizes every CO-OPS year file from 1994 on, of every datum epoch the
-store's years file lists, a UTC day at a time, into
+store's inventory lists, a UTC day at a time, into
 <dir>/<station>-<epoch>-<year>.parquet, skipping files already there, and exits 1
 if it couldn't read one. `screen` lists, for
 each tidal station with three or more, anywhere in its record, the days of preliminary values (over 90%
@@ -44,7 +44,7 @@ def scan(out):
     os.makedirs(out, exist_ok=True)
     files = connect().execute(
         f"""select split_part(id, '/', 2), epoch, year
-        from read_parquet('{STORE}/coops/years.parquet') where year >= 1994"""
+        from read_parquet('{STORE}/coops/inventory.parquet') where year >= 1994"""
     ).fetchall()
     local = threading.local()
 
@@ -57,7 +57,7 @@ def scan(out):
             local.c = connect()
         for attempt in range(4):
             try:
-                url = f"{STORE}/coops/levels/{station}/{epoch}/{year}.parquet"
+                url = f"{STORE}/coops/{station}/levels/{epoch}/{year}.parquet"
                 request = urllib.request.Request(url, headers={"User-Agent": AGENT})
                 with urllib.request.urlopen(request, timeout=60) as r, open(path + ".raw", "wb") as f:
                     f.write(r.read())

@@ -115,7 +115,7 @@ export async function unwritten(
         if (!span) continue;
         const part: Span = [Math.max(piece[0], span[0]), Math.min(piece[1], span[1])];
         if (part[0] >= part[1]) continue;
-        // Every year of a part with a start, so a years file or listing that came back short can't
+        // Every year of a part with a start, so an inventory or listing that came back short can't
         // pass one; a part with none reaches back only as far as the earlier epoch's files are known.
         const from = Number.isFinite(part[0]) ? new Date(part[0]).getUTCFullYear() : Infinity;
         const last = new Date(part[1] - 1).getUTCFullYear();

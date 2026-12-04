@@ -492,7 +492,7 @@ describe("the record's text", () => {
         accepted: null,
       },
       "failed",
-      "IO Error: s3://stillwell/x/levels/y/1/2025.parquet at https://abc.r2.example.com/x",
+      "IO Error: s3://stillwell/x/y/levels/1/2025.parquet at https://abc.r2.example.com/x",
       ["GET https://abc.r2.example.com/y failed"],
     );
     assert.equal(held.held!.reason, "IO Error: <url> at <url>");
