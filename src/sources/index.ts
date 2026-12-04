@@ -12,6 +12,7 @@ import { source as crms } from "./crms/index.ts";
 import { source as dmi } from "./dmi/index.ts";
 import { source as dwr } from "./dwr/index.ts";
 import { source as ea } from "./ea/index.ts";
+import { source as eccc } from "./eccc/index.ts";
 import { source as gesla } from "./gesla/index.ts";
 import { source as ispra } from "./ispra/index.ts";
 import { source as jma } from "./jma/index.ts";
@@ -66,6 +67,7 @@ const adapters: Record<string, Source> = {
   dmi,
   dwr,
   ea,
+  eccc,
   gesla,
   ispra,
   jma,

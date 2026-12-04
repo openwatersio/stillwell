@@ -273,7 +273,15 @@ const [command, ...args] = positionals;
 
 switch (command) {
   case "stations":
-    await refreshStations(args.length ? args : Object.keys(sources));
+    await refreshStations(
+      args.length
+        ? args
+        : Object.keys(sources).filter((id) => {
+            if (storesOf(sourceOf(id)).length) return true;
+            console.log(`${id}: skipped because its restricted store is unavailable`);
+            return false;
+          }),
+    );
     break;
   case "publish":
     for (const store of new Set(Object.values(sources).flatMap(storesOf))) await publish(store);
