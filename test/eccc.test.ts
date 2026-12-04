@@ -3,9 +3,10 @@ import { test } from "node:test";
 import { fetchText, setTransport } from "../src/http.ts";
 import { Flag } from "../src/schema.ts";
 import { sourceOf } from "../src/sources/index.ts";
+import { tallying } from "../src/span.ts";
 
 const ARCHIVE =
-  "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4AFIAN5dABGIBwfx4BGH4LJrF52NyKxmzkTUfYMl+OyTlj4UR1VU9KxHM24YWJTQ99y0aQM3QEva5ziyhuDBg1NjuHdLrceI6f0gzZ+46ARg+G56wQWYoqWcS2lWKc/tg4WDTPYyYb4UOvvHzGGpsSbbbZXg6uWHqZrZxu1Ds0sncLtlzqaFxu8UxyZOjW4ggQ45akYbypXidZW5Tj972fSUCAhm2uASaOi/tOUE8ARaTPfe6mTy7LaAzE/HP791Qx639xot/Vy2ZY+UbIMvC3B5apORElZ+gJ83km9joTtfRYmpBwAAAImO1RZbqUF3AAH6AckCAADwsv1CscRn+wIAAAAABFla";
+  "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4AHAAPRdABGIBwfx4BGH4LJrF52NyKxmzkTUfYMl+OyTlj4UR1VU9KxHM24YWJTQ99y0aQM3QEva5ziyhuDBg1NjuHdLrceI6f0gzZ+46ARg+G56wQWYoqWcS2lWKc/tg4WDTPYyYb4UOvvHzGGpsSbbbZXg6uWHqZrZxu1Ds0sncLtlzqaFxu8UxyZOjW4ggQ45akYbypXidZW5Tj972fSUCAhm2uASaOi/tOUE8ARaTPfe6mTy7LaAzE/HP791Qx639xot/Vy2ZY+UbIMvC3B5apORElZ+gJ83km9joTtvAYFsbC+PjNfOdDOWVMdvvAJjLb5uZZwKAAAA6Slno4+okwYAAZACwQMAAMSmRGixxGf7AgAAAAAEWVo=";
 const STAGE_FILE = "Stage.Working@02ED101.20110101_corrected.csv.xz";
 const UNIT_HEADER =
   " ID,Date,Parameter/Paramètre,Value/Valeur,Qualifier/Qualificatif,Symbol/Symbole,Approval/Approbation,Grade/Classification,Qualifiers/Qualificatifs";
@@ -57,7 +58,16 @@ test("ECCC joins corrected and recent unit values and reads provincial live snap
       return [
         UNIT_HEADER,
         "02ED101,2026-04-30T23:50:00Z,46,9.999,,,Provisional/Provisoire,10,",
+        "02ED101,2026-04-30T23:50:00Z,46,9.999,,,Provisional/Provisoire,10,",
         "02ED101,2026-04-30T23:55:00Z,46,6.958,,,Approved/Approuvé,,",
+        "02ED101,2026-04-30T23:55:00Z,46,999999,,,Approved/Approuvé,-2,",
+        "02ED101,2026-04-30T23:56:00Z,46,9.998,,,Provisional/Provisoire,-2,",
+        "02ED101,2026-04-30T23:57:00Z,46,9.997,,,Provisional/Provisoire,,",
+        "02ED101,2026-04-30T23:58:00Z,46,9.996,,,Provisional/Provisoire,10,",
+        "02ED101,2026-04-30T23:58:00Z,46,6.954,,,Approved/Approuvé,,",
+        "02ED101,2026-04-30T23:58:00Z,46,6.953,,,Approved/Approuvé,,",
+        "02ED101,2026-04-30T23:59:00Z,46,999999,,,Approved/Approuvé,-2,",
+        "02ED101,2026-04-30T23:59:00Z,46,6.952,,,Provisional/Provisoire,10,",
         "02ED101,2026-05-01T00:00:00Z,46,6.958,,,Provisional/Provisoire,,",
         "02ED101,2026-05-01T00:05:00Z,46,6.957,,,Approved/Approuvé,,",
       ].join("\r\n");
@@ -93,16 +103,19 @@ test("ECCC joins corrected and recent unit values and reads provincial live snap
     /no current catalog datum/,
   );
 
-  const history = await eccc.observations!(
-    station,
-    new Date("2026-04-30T23:50:00Z"),
-    new Date("2026-05-01T00:05:00Z"),
+  const { result: history, dropped } = await tallying(() =>
+    eccc.observations!(station, new Date("2026-04-30T23:50:00Z"), new Date("2026-05-01T00:05:00Z")),
   );
+  assert.equal(dropped.count, 2);
   assert.deepEqual(
     history.map(({ time, level, flag }) => [new Date(time).toISOString(), level, flag]),
     [
       ["2026-04-30T23:50:00.000Z", 6.959, Flag.suspect],
       ["2026-04-30T23:55:00.000Z", 6.958, Flag.good],
+      ["2026-04-30T23:56:00.000Z", 6.956, Flag.bad],
+      ["2026-04-30T23:57:00.000Z", 6.955, Flag.preliminary],
+      ["2026-04-30T23:58:00.000Z", 6.953, Flag.suspect],
+      ["2026-04-30T23:59:00.000Z", 6.952, Flag.suspect],
       ["2026-05-01T00:00:00.000Z", 6.958, Flag.preliminary],
     ],
   );

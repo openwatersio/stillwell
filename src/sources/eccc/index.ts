@@ -11,6 +11,7 @@ import {
   type SourceMetadata,
   type Station,
 } from "../../schema.ts";
+import { inSpan, possible } from "../../span.ts";
 
 const GEOMET = "https://api.weather.gc.ca/collections/hydrometric-stations/items";
 const ARCHIVE =
@@ -225,21 +226,28 @@ function* csvRows(text: string, header: string | RegExp): IterableIterator<strin
   throw new Error(`ECCC CSV is missing its ${header} header`);
 }
 
-function unitFlag(approval: string | undefined, grade: string | undefined): Flag {
+const isApproved = (approval: string | undefined) => /^Approved(?:\/|$)/.test(approval ?? "");
+
+function unitFlag(approved: boolean, grade: string | undefined): Flag {
   if (grade === "-2") return Flag.bad;
   if (grade === "10" || grade === "20" || grade === "30" || grade === "40") return Flag.suspect;
   if (grade && !["-1", "0", "50"].includes(grade)) return Flag.preliminary;
-  return /^Approved(?:\/|$)/.test(approval ?? "") ? Flag.good : Flag.preliminary;
+  return approved ? Flag.good : Flag.preliminary;
 }
 
+type Reading = Observation & { approved: boolean; levelFlag: Flag };
+
+const preferQuality = (flag: Flag, previous: Flag) =>
+  flag >= Flag.suspect ? flag >= previous : previous < Flag.suspect && flag <= previous;
+
 function add(
-  rows: Map<number, Observation>,
+  rows: Map<number, Reading>,
   date: string | undefined,
   value: string | undefined,
   flag: Flag,
   from: number,
   until: number,
-  provisionalRevision = false,
+  approved: boolean,
 ): void {
   const time = date && /(?:Z|[+-]\d\d:\d\d)$/.test(date) ? parseInstant(date) : null;
   if (time === null) throw new Error(`Invalid ECCC stage timestamp ${date}`);
@@ -251,22 +259,30 @@ function add(
   )
     throw new Error(`Invalid ECCC stage value ${value}`);
   if (time < from || time >= until) return;
-  // An explicit adverse grade takes precedence over approval in either history feed.
   const previous = rows.get(time);
-  if (
-    !previous ||
-    (flag >= Flag.suspect && flag >= previous.flag) ||
-    (previous.flag < Flag.suspect && flag <= previous.flag)
-  )
-    rows.set(time, {
-      time,
-      level: provisionalRevision && previous?.flag === Flag.good ? previous.level : level,
-      flag,
-    });
+  if (!previous || (!possible(previous.level) && possible(level))) {
+    if (previous) inSpan(previous.level, time, previous.flag);
+    rows.set(time, { time, level, flag, approved, levelFlag: flag });
+    return;
+  }
+  if (possible(previous.level) && !inSpan(level, time, flag)) return;
+
+  // Approval and the level's own grade stay with the chosen level.
+  const preferLevel =
+    approved === previous.approved ? preferQuality(flag, previous.levelFlag) : approved;
+  rows.set(time, {
+    time,
+    level: preferLevel ? level : previous.level,
+    flag: preferQuality(flag, previous.flag) ? flag : previous.flag,
+    approved: preferLevel ? approved : previous.approved,
+    levelFlag: preferLevel ? flag : previous.levelFlag,
+  });
 }
 
-const sorted = (rows: Map<number, Observation>) =>
-  [...rows.values()].sort((a, b) => a.time - b.time);
+const sorted = (rows: Map<number, Reading>): Observation[] =>
+  [...rows.values()]
+    .sort((a, b) => a.time - b.time)
+    .map(({ time, level, flag }) => ({ time, level, flag }));
 
 let lastArchive: { url: string; text: Promise<string> } | undefined;
 
@@ -309,14 +325,15 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
   const from = start.getTime();
   const until = end.getTime();
   if (until <= from) return [];
-  const rows = new Map<number, Observation>();
+  const rows = new Map<number, Reading>();
   if (corrected_file) {
     const text = await corrected(station.source_id, corrected_file);
     for (const [time, , value, approval, grade] of csvRows(
       text,
       /^ISO 8601 UTC,Timestamp \(UTC[+-]\d\d:\d\d\),Value,Approval Level,Grade,/,
     )) {
-      add(rows, time, value, unitFlag(approval, grade), from, until);
+      const approved = isApproved(approval);
+      add(rows, time, value, unitFlag(approved, grade), from, until, approved);
     }
   }
 
@@ -341,15 +358,8 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
     )) {
       if (id !== station.source_id || parameter !== "46")
         throw new Error(`Unexpected ECCC Wateroffice series ${id}/${parameter}`);
-      add(
-        rows,
-        time,
-        value,
-        unitFlag(approval, grade),
-        from,
-        until,
-        !/^Approved(?:\/|$)/.test(approval ?? ""),
-      );
+      const approved = isApproved(approval);
+      add(rows, time, value, unitFlag(approved, grade), from, until, approved);
     }
     cursor = next;
   }
@@ -376,9 +386,7 @@ export async function recent(
   }
   await Promise.all(
     [...byProvince].map(async ([province, group]) => {
-      const rows = new Map(
-        group.map((station) => [station.source_id, new Map<number, Observation>()]),
-      );
+      const rows = new Map(group.map((station) => [station.source_id, new Map<number, Reading>()]));
       try {
         const csv = await getText(
           `${DATAMART}/${province}/hourly/${province}_hourly_hydrometric.csv`,
@@ -393,7 +401,16 @@ export async function recent(
           // The Datamart format guide defines 4 as approved and reserves Grade and Symbol.
           const station = `eccc/${id}`;
           try {
-            add(values, time, level, quality === "4" ? Flag.good : Flag.preliminary, from, until);
+            const approved = quality === "4";
+            add(
+              values,
+              time,
+              level,
+              approved ? Flag.good : Flag.preliminary,
+              from,
+              until,
+              approved,
+            );
           } catch (error) {
             output.set(station, error as Error);
           }
