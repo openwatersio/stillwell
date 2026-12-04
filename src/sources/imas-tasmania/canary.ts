@@ -13,6 +13,6 @@ export const probes: Probes = {
         new Date("2020-11-03Z"),
       );
     },
-    recorded: false,
+    recorded: false, // The archive checksum verifies the ZIP's contents.
   },
 };

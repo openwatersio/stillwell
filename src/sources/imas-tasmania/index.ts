@@ -17,6 +17,7 @@ const ARCHIVE =
 const SHA256 = "f8462005ebcd52b593fe4a21577840dd2aabf7ae23feefb727a096a4d7b8fca2";
 const DATUM = "AHD-TAS83";
 const UTC_OFFSET = 10;
+const INTERVAL_S = 360;
 const COLUMNS = "DateTime_AEST,WL_AHD,Predicted,Residual";
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
@@ -66,6 +67,19 @@ function splitFile(text: string): { headers: string[]; rows: string[] } {
   return { headers: lines.slice(0, header), rows: lines.slice(header + 1) };
 }
 
+function* observationRows(rows: string[]) {
+  let previous: number | undefined;
+  for (const row of rows) {
+    const fields = row.split(",");
+    if (fields.length !== 4) throw new Error(`Invalid IMAS observation row: ${row}`);
+    const time = archiveTimestamp(fields[0]!);
+    if (previous !== undefined && time - previous !== INTERVAL_S * 1000)
+      throw new Error(`Invalid IMAS six-minute grid at ${fields[0]}`);
+    previous = time;
+    yield { row, time, level: fields[1]! };
+  }
+}
+
 export function listStation(id: string, text: string): ArchiveStation {
   const { headers, rows } = splitFile(text);
   const fields = new Map(
@@ -75,14 +89,34 @@ export function listStation(id: string, text: string): ArchiveStation {
     }),
   );
   const name = fields.get("Site name");
-  const latitude = fields.get("Latitude");
-  const longitude = fields.get("Longitude");
+  const latitude = fields.get("Latitude") ?? "";
+  const longitude = fields.get("Longitude") ?? "";
   const lat = Number(latitude);
   const lon = Number(longitude);
-  // Table 4 of the survey report supplies the mark missing in the St Helens CSV.
+  // The St Helens CSV omits the surveyed mark. See erratum `imas-tasmania-st-helens-benchmark`.
   const benchmark = fields.get("Survey benchmark") || (id === "GB_STHELENS" ? "SPM9340 RM4" : "");
-  if (!name || !latitude || !longitude || !(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180))
+  if (
+    !name ||
+    !DECIMAL.test(latitude) ||
+    !DECIMAL.test(longitude) ||
+    !(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)
+  )
     throw new Error(`Invalid IMAS station metadata: ${id}`);
+  let first: number | undefined;
+  let last: number | undefined;
+  for (const { time } of observationRows(rows)) {
+    first ??= time;
+    last = time;
+  }
+  const start = fields.get("Start");
+  const end = fields.get("End");
+  if (
+    first === undefined ||
+    last === undefined ||
+    (start && archiveTimestamp(start) !== first) ||
+    (end && archiveTimestamp(end) !== last)
+  )
+    throw new Error(`Invalid IMAS record span: ${id}`);
   return {
     ...stationDefaults(metadata),
     id: `${metadata.id}/${id}`,
@@ -92,15 +126,16 @@ export function listStation(id: string, text: string): ArchiveStation {
     lon,
     country_code: "AU",
     kind: "estuary",
-    interval_s: 360,
+    interval_s: INTERVAL_S,
     datum: DATUM,
+    // Table 4 marks Burns Bay's SPM10801 as destroyed after the initial survey.
     reference: benchmark ? { id: benchmark.replace(/\*$/, ""), since: null } : null,
     datums: {},
     products: ["levels"],
     first: null,
     last: null,
-    record_start: new Date(archiveTimestamp(rows[0]!.split(",")[0]!)).toISOString(),
-    record_end: new Date(archiveTimestamp(rows.at(-1)!.split(",")[0]!)).toISOString(),
+    record_start: new Date(first).toISOString(),
+    record_end: new Date(last).toISOString(),
     tide_station: null,
     same_as: [],
     status: "inactive",
@@ -115,16 +150,12 @@ export function parseLevels(text: string, start: Date, end: Date): Observation[]
   const from = start.getTime();
   const to = end.getTime();
   const out: Observation[] = [];
-  for (const row of rows) {
-    const fields = row.split(",");
-    if (fields.length !== 4) throw new Error(`Invalid IMAS observation row: ${row}`);
-    const t = archiveTimestamp(fields[0]!);
-    const level = fields[1]!;
+  for (const { row, time, level } of observationRows(rows)) {
     if (level === "NaN") continue;
     const m = Number(level);
     if (!DECIMAL.test(level) || !Number.isFinite(m))
       throw new Error(`Invalid IMAS observed level: ${row}`);
-    if (t >= from && t < to) out.push({ time: t, level: m, flag: Flag.good });
+    if (time >= from && time < to) out.push({ time, level: m, flag: Flag.good });
   }
   return out;
 }
@@ -152,7 +183,8 @@ export const source: Source = {
   async stations() {
     const stations: ArchiveStation[] = [];
     for (const [file, stream] of await files()) {
-      const id = file.slice(0, -"_aest_ahd.csv".length);
+      const id = /^([A-Z_]+)_aest_ahd\.csv$/.exec(file)?.[1];
+      if (!id) throw new Error(`Unexpected IMAS archive entry: ${file}`);
       stations.push(listStation(id, await new Response(stream()).text()));
     }
     return stations;
