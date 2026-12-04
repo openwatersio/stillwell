@@ -10,22 +10,26 @@
  *
  * `<from>` and `<to>` are both `s3://<bucket>` or both local directories. For R2 the `S3_*` variables
  * name an account endpoint and a token that reads `<from>` and writes `<to>`; the copy runs on R2
- * (`CopyObject`, only while the source still has the ETag it was listed with), so nothing passes
- * through this machine but the bytes of multipart objects, which `verify` hashes on both sides. The
- * manifest is a TSV of old key, new key, size and ETag. `--leave <regex>` leaves out keys that match,
- * which the plan lists, for files nothing reads.
+ * (`CopyObject`, only while the source still has the ETag it was listed with), so no bytes pass
+ * through this machine. The manifest is a TSV of old key, new key, size and ETag. `copy` appends each
+ * key it copied, with the ETag it copied it at, to `<manifest>.copied`, which tells a later run that
+ * a multipart object's copy is current: its ETag isn't its MD5 and needn't survive the copy. `--hash`
+ * also compares the bytes of each multipart object, downloading both. `--leave <regex>` leaves out
+ * keys that match, which the plan lists, for files nothing reads.
  *
  * Nothing may write `<from>` while this runs: a key rewritten after its copy is copied again by the next
  * `copy`, but `verify` is only as good as the moment it lists.
  */
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { createReadStream, existsSync } from "node:fs";
+import { appendFile, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import {
   differences,
   encode,
   isMultipart,
+  journalKey,
   plan,
   signedRequest,
   stale,
@@ -44,10 +48,11 @@ interface Store {
 }
 
 function localStore(dir: string): Store {
-  const md5 = async (path: string) =>
-    createHash("md5")
-      .update(await readFile(path))
-      .digest("hex");
+  const md5 = async (path: string) => {
+    const hash = createHash("md5");
+    for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+    return hash.digest("hex");
+  };
   return {
     name: dir,
     async list() {
@@ -102,6 +107,7 @@ function bucketStore(bucket: string): Store {
       const request = signedRequest(method, path, query, headers, env);
       let status = 0;
       let body = "";
+      let threw = false;
       try {
         const response = await fetch(request.url, {
           method,
@@ -112,10 +118,10 @@ function bucketStore(bucket: string): Store {
         body = await response.text();
         if (response.ok && ok(body)) return body;
       } catch (error) {
+        threw = true;
         body = String(error);
       }
-      const retry =
-        status === 0 || status >= 500 || status === 429 || (status === 200 && !ok(body));
+      const retry = threw || status >= 500 || status === 429 || (status === 200 && !ok(body));
       if (attempt >= 5 || !retry)
         throw new Error(`${method} ${path}: HTTP ${status} ${body.slice(0, 300)}`);
       await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
@@ -190,10 +196,11 @@ function bucketStore(bucket: string): Store {
             headers: request.headers,
             signal: AbortSignal.timeout(600_000),
           });
-          if (!response.ok) throw new Error(`GET ${key}: HTTP ${response.status}`);
-          return createHash("md5")
-            .update(new Uint8Array(await response.arrayBuffer()))
-            .digest("hex");
+          if (!response.ok || !response.body)
+            throw new Error(`GET ${key}: HTTP ${response.status}`);
+          const hash = createHash("md5");
+          for await (const chunk of response.body) hash.update(chunk);
+          return hash.digest("hex");
         } catch (error) {
           if (attempt >= 5) throw error;
           await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
@@ -222,7 +229,11 @@ async function pool<T>(items: T[], limit: number, task: (item: T) => Promise<voi
 async function main(): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { leave: { type: "string" }, concurrency: { type: "string", default: "32" } },
+    options: {
+      leave: { type: "string" },
+      concurrency: { type: "string", default: "32" },
+      hash: { type: "boolean", default: false },
+    },
   });
   const [command, fromName, toName, manifest] = positionals;
   if (!["plan", "copy", "verify"].includes(command ?? "") || !fromName || !toName || !manifest)
@@ -234,6 +245,17 @@ async function main(): Promise<void> {
   if (fromName.replace(/\/$/, "") === toName.replace(/\/$/, ""))
     throw new Error("<from> and <to> are the same store");
   const concurrency = Number(values.concurrency);
+  if (!Number.isInteger(concurrency) || concurrency < 1)
+    throw new Error(`--concurrency ${values.concurrency} isn't a whole number from 1`);
+  const journalPath = `${manifest}.copied`;
+  const journal = new Set(
+    existsSync(journalPath)
+      ? (await readFile(journalPath, "utf8"))
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => line.split("\t").slice(0, 2).join("\t"))
+      : [],
+  );
   const [from, to] = [storeOf(fromName), storeOf(toName)];
   const { entries, left } = plan(
     await from.list(),
@@ -250,18 +272,20 @@ async function main(): Promise<void> {
   if (command === "plan") return;
   if (command === "copy") {
     if (!toName.startsWith("s3://")) await mkdir(toName, { recursive: true });
-    const todo = stale(entries, await to.list());
+    const todo = stale(entries, await to.list(), journal);
     console.log(`${todo.length} to copy, ${entries.length - todo.length} already there`);
     let done = 0;
     await pool(todo, concurrency, async (e) => {
       await to.copyFrom(from, e.key, e.to, e.etag);
+      await appendFile(journalPath, `${e.key}\t${e.etag}\t${e.to}\n`);
+      journal.add(journalKey(e));
       if (++done % 10_000 === 0) console.log(`copied ${done} of ${todo.length}`);
     });
     console.log(`copied ${done}`);
   }
-  const problems = differences(entries, await to.list());
-  // A multipart object's ETag isn't its MD5, so its bytes are compared.
-  const multipart = entries.filter((e) => isMultipart(e.etag));
+  const problems = differences(entries, await to.list(), journal);
+  // A multipart object's ETag isn't its MD5, so `--hash` compares its bytes.
+  const multipart = values.hash ? entries.filter((e) => isMultipart(e.etag)) : [];
   await pool(multipart, concurrency, async (e) => {
     const [a, b] = await Promise.all([from.md5(e.key), to.md5(e.to)]);
     if (a !== b) problems.push(`${e.to}: its bytes differ from ${e.key}'s`);

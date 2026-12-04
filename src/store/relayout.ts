@@ -190,37 +190,48 @@ export function signedRequest(
 export const isMultipart = (etag: string) => etag.includes("-");
 
 /**
- * The entries to copy: each whose new key is missing, of another size, or with another ETag, and every
- * multipart one, whose copy's ETag can't say whether its bytes are the source's.
+ * What a `copy` has done: each old key with the ETag it was copied at, which `CopyObject` held it to
+ * (`x-amz-copy-source-if-match`), so the copy's bytes are that version's.
  */
+export type Journal = Set<string>;
+
+export const journalKey = (e: Pick<Entry, "key" | "etag">) => `${e.key}\t${e.etag}`;
+
+/** Why an entry's copy isn't its source's current version, or null when it is. */
+function mismatch(
+  e: Entry,
+  c: { size: number; etag: string } | undefined,
+  journal: Journal,
+): string | null {
+  if (!c) return `missing (from ${e.key})`;
+  if (c.size !== e.size) return `${c.size} bytes, ${e.key} has ${e.size}`;
+  // A multipart upload's ETag isn't its MD5 and needn't survive a copy, so the journal says which version was copied.
+  if (isMultipart(e.etag))
+    return journal.has(journalKey(e)) ? null : `not copied from ${e.key} at ${e.etag}`;
+  return c.etag === e.etag ? null : `ETag ${c.etag}, ${e.key} has ${e.etag}`;
+}
+
+/** The entries to copy: each whose new key is missing, or isn't its source's current version. */
 export function stale(
   entries: Entry[],
   copied: { key: string; size: number; etag: string }[],
+  journal: Journal,
 ): Entry[] {
   const at = new Map(copied.map((o) => [o.key, o]));
-  return entries.filter((e) => {
-    const c = at.get(e.to);
-    return !c || c.size !== e.size || isMultipart(e.etag) || c.etag !== e.etag;
-  });
+  return entries.filter((e) => mismatch(e, at.get(e.to), journal) !== null);
 }
 
-/**
- * The keys whose copy differs from its source, by size, or by ETag where the source's is a single part's
- * MD5; a multipart one's bytes are compared apart (`isMultipart`).
- */
+/** Each key whose copy isn't its source's current version, and each key only the new store has. */
 export function differences(
   entries: Entry[],
   copied: { key: string; size: number; etag: string }[],
+  journal: Journal,
 ): string[] {
   const at = new Map(copied.map((o) => [o.key, o]));
   const out: string[] = [];
   for (const e of entries) {
-    const c = at.get(e.to);
-    if (!c) out.push(`${e.to}: missing (from ${e.key})`);
-    else if (c.size !== e.size) out.push(`${e.to}: ${c.size} bytes, ${e.key} has ${e.size}`);
-    // A multipart upload's ETag isn't its MD5, so a copy may carry another one; its size still has to match.
-    else if (!isMultipart(e.etag) && c.etag !== e.etag)
-      out.push(`${e.to}: ETag ${c.etag}, ${e.key} has ${e.etag}`);
+    const why = mismatch(e, at.get(e.to), journal);
+    if (why) out.push(`${e.to}: ${why}`);
   }
   const expected = new Set(entries.map((e) => e.to));
   for (const c of copied)

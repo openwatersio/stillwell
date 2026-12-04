@@ -29,7 +29,14 @@ import {
   stationsPath,
   yearsPath,
 } from "../src/store/paths.ts";
-import { differences, plan, relayoutKey, signedRequest, stale } from "../src/store/relayout.ts";
+import {
+  differences,
+  journalKey,
+  plan,
+  relayoutKey,
+  signedRequest,
+  stale,
+} from "../src/store/relayout.ts";
 
 describe("relayoutKey", () => {
   it("puts each old key where the path functions now say it is", () => {
@@ -124,7 +131,7 @@ describe("plan", () => {
 });
 
 describe("stale", () => {
-  it("copies a key missing, of another size or ETag, and every multipart one", () => {
+  it("copies a key missing, of another size or ETag, and a multipart one the journal hasn't at its ETag", () => {
     const e = (key: string, etag: string, size = 1) => ({ key, to: `new/${key}`, size, etag });
     const entries = [
       e("same", "a"),
@@ -132,16 +139,24 @@ describe("stale", () => {
       e("grown", "a"),
       e("edited", "a"),
       e("parts", "a-2"),
+      e("copied parts", "c-3"),
+      e("rewritten parts", "d-3"),
     ];
     const copied = [
       { key: "new/same", size: 1, etag: "a" },
       { key: "new/grown", size: 2, etag: "a" },
       { key: "new/edited", size: 1, etag: "b" },
       { key: "new/parts", size: 1, etag: "a-2" },
+      { key: "new/copied parts", size: 1, etag: "md5" },
+      { key: "new/rewritten parts", size: 1, etag: "md5" },
     ];
+    const journal = new Set([
+      journalKey(e("copied parts", "c-3")),
+      journalKey(e("rewritten parts", "old-3")),
+    ]);
     assert.deepEqual(
-      stale(entries, copied).map((x) => x.key),
-      ["gone", "grown", "edited", "parts"],
+      stale(entries, copied, journal).map((x) => x.key),
+      ["gone", "grown", "edited", "parts", "rewritten parts"],
     );
   });
 });
@@ -156,22 +171,27 @@ describe("differences", () => {
     { key: "fits/smhi.parquet", to: "smhi/fits.parquet", size: 20, etag: "def-2" },
   ];
 
-  it("passes a copy with every key's size, and ETag where it's an MD5", () => {
-    assert.deepEqual(
-      differences(entries, [
-        { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abc" },
-        { key: "smhi/fits.parquet", size: 20, etag: "other" },
-      ]),
-      [],
-    );
+  it("passes a copy with every key's size, its ETag where it's an MD5, and the journal's version where it's multipart", () => {
+    const copied = [
+      { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abc" },
+      { key: "smhi/fits.parquet", size: 20, etag: "other" },
+    ];
+    assert.deepEqual(differences(entries, copied, new Set([journalKey(entries[1]!)])), []);
+    assert.deepEqual(differences(entries, copied, new Set()), [
+      "smhi/fits.parquet: not copied from fits/smhi.parquet at def-2",
+    ]);
   });
 
   it("names a key missing, of another size or ETag, or not from the old store", () => {
     assert.deepEqual(
-      differences(entries, [
-        { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abd" },
-        { key: "stray", size: 1, etag: "x" },
-      ]),
+      differences(
+        entries,
+        [
+          { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abd" },
+          { key: "stray", size: 1, etag: "x" },
+        ],
+        new Set(),
+      ),
       [
         "rws/levels/x/1/2024.parquet: ETag abd, obs/rws/x/2024.parquet has abc",
         "smhi/fits.parquet: missing (from fits/smhi.parquet)",
@@ -179,9 +199,11 @@ describe("differences", () => {
       ],
     );
     assert.match(
-      differences(entries.slice(0, 1), [
-        { key: "rws/levels/x/1/2024.parquet", size: 9, etag: "abc" },
-      ])[0]!,
+      differences(
+        entries.slice(0, 1),
+        [{ key: "rws/levels/x/1/2024.parquet", size: 9, etag: "abc" }],
+        new Set(),
+      )[0]!,
       /9 bytes/,
     );
   });
@@ -235,6 +257,28 @@ describe("scripts/relayout.ts", () => {
       );
     assert.match(run("plan"), /6 keys mapped/);
     assert.match(run("copy"), /every one of 6 keys matches/);
+    // The journal names each key with the ETag it was copied at.
+    assert.equal(
+      readFileSync(join(root, "manifest.tsv.copied"), "utf8").trim().split("\n").length,
+      6,
+    );
+    assert.throws(
+      () =>
+        execFileSync(
+          process.execPath,
+          [
+            "scripts/relayout.ts",
+            "verify",
+            from,
+            to,
+            join(root, "manifest.tsv"),
+            "--concurrency",
+            "0",
+          ],
+          { stdio: "pipe" },
+        ),
+      /isn't a whole number from 1/,
+    );
     assert.equal(readFileSync(join(to, "rws/levels/x/1/2024.parquet"), "utf8"), "one");
     assert.equal(readFileSync(join(to, "rws/levels/x/2/2025.parquet"), "utf8"), "two");
     assert.equal(readFileSync(join(to, "rws/.state/bounds.parquet"), "utf8"), "bounds");

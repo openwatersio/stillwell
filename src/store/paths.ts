@@ -60,7 +60,7 @@ export const DATASET: Record<Product, string> = {
 /** Every product a station can have files for. */
 export const PRODUCTS = Object.keys(DATASET) as Product[];
 
-/** The store-wide folder of what only ingest reads, and each source's. */
+/** The folder of the store's own working files, at the root and in each source's. */
 export const STATE = ".state";
 
 /** `path` under `root`, or `path` alone for the root `""`. */

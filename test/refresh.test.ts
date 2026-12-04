@@ -855,6 +855,13 @@ describe("startedListOf", () => {
     await assert.rejects(startedListOf(store, sourceOf([])), /history for test but no list/);
   });
 
+  it("fails for a source the published stations name with no list where this build reads it", async () => {
+    const { stations } = await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await writeStations(stationsPath(store), stations);
+    await rm(dirname(stationListPath(store, "test")), { recursive: true });
+    await assert.rejects(startedListOf(store, sourceOf([])), /names test but there's no list/);
+  });
+
   it("fails for a store with the source's series but no list or history", async () => {
     await writeRecent(todayFile(store), []);
     await assert.rejects(startedListOf(store, sourceOf([])), /test series but no list or history/);
