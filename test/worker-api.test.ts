@@ -569,7 +569,7 @@ describe("the station list", () => {
       await rename(join(store, "earlier.parquet"), join(store, "stations.parquet"));
       const earlier = await loadCatalog(bucket(store, [], { yes: false }));
       assert.equal(earlier.get("coops/9447130")!.official_chart_datum_offset_m, null);
-      await rm(join(store, "stations/offsets.parquet"));
+      await rm(join(store, "offsets.parquet"));
       await assert.rejects(loadCatalog(bucket(store, [], { yes: false })), /offsets/);
     } finally {
       await rm(store, { recursive: true });

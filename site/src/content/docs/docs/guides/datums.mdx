@@ -31,7 +31,7 @@ ORDER BY id`}
 [`datums_source`](/docs/reference/stations/#column-datums_source) says where each offset came from:
 
 - **`source`**: the source publishes it.
-- **`fit`**: reduced from the station's own [harmonic fit](/docs/reference/harmonics/), in `fits/datums/<source>.parquet`: the datums observed in its levels, MHHW, MHW, MTL, MSL, MLW and MLLW, with the ones only a prediction from its constants defines, such as HAT and LAT.
+- **`fit`**: reduced from the station's own [harmonic fit](/docs/reference/harmonics/), in `<source>/datums.parquet`: the datums observed in its levels, MHHW, MHW, MTL, MSL, MLW and MLLW, with the ones only a prediction from its constants defines, such as HAT and LAT.
 - **`computed`**: carried from another station of the same gauge (see [Stations](/docs/guides/stations/)). It is carried through a reference both stations give an offset to, such as a national height system or Admiralty Chart Datum, or else through the offset measured between their levels. That's how a PEGELONLINE gauge gets SKN from BSH through NHN.
 
 ### One set of tidal datums
@@ -83,7 +83,7 @@ WHERE official_chart_datum_offset_m IS NOT NULL
   AND official_chart_datum_offset_m <> datums[chart_datum]
 ```
 
-The rest of what an agency publishes for a station, such as NOAA's whole set of tidal datums, is in its source's station list, [`stations/<source>.parquet`](/docs/reference/files/#source-station-lists).
+The rest of what an agency publishes for a station, such as NOAA's whole set of tidal datums, is in its source's station list, [`<source>/stations.parquet`](/docs/reference/files/#source-station-lists).
 
 [`frame`](/docs/reference/stations/#column-frame) says whether the chart datum is of the station's own [constants](/docs/reference/harmonics/):
 

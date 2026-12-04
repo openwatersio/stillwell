@@ -173,7 +173,7 @@ const STATION_COLUMNS: Column[] = [
     name: "datums_source",
     type: "MAP(VARCHAR, VARCHAR)",
     description:
-      "Where each offset in `datums` came from: `source`, `fit` for the datums reduced from the station's own harmonic fit (`fits/datums/<source>.parquet`), or `computed` from another series of the gauge. A station's tidal datums are one set, so they share one value.",
+      "Where each offset in `datums` came from: `source`, `fit` for the datums reduced from the station's own harmonic fit (`<source>/datums.parquet`), or `computed` from another series of the gauge. A station's tidal datums are one set, so they share one value.",
   },
   {
     name: "datums_epoch",
@@ -1265,7 +1265,7 @@ export const FILES = {
     example: "smhi/datums.parquet",
     title: "Tidal datums",
     description:
-      "One row per station with constants in `fits/<source>.parquet`: tidal datums reduced from the station's own measured levels, and the datums of a 19-year prediction from its constants, each as heights above the station's zero, by `@slackwater/datums`. The observed datums cover the latest whole years of complete months the station has from the start of the fit's window to the end of its held-out year, and `reason` says why a station has none. `stations.parquet` takes a station's set of tidal datums from its row where the row has observed datums and is still the station's.",
+      "One row per station with constants in `<source>/fits.parquet`: tidal datums reduced from the station's own measured levels, and the datums of a 19-year prediction from its constants, each as heights above the station's zero, by `@slackwater/datums`. The observed datums cover the latest whole years of complete months the station has from the start of the fit's window to the end of its held-out year, and `reason` says why a station has none. `stations.parquet` takes a station's set of tidal datums from its row where the row has observed datums and is still the station's.",
     columns: [
       { name: "id", type: "VARCHAR", description: "The station's `id` in `stations.parquet`." },
       {

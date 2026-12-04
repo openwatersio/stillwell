@@ -32,7 +32,7 @@ The same rule holds for offsets. Nothing is carried from a station whose terms b
 
 [`attribution`](/docs/reference/stations/#column-attribution) is the credit a station's data requires. Show it wherever the data is shown: on a chart, in a table, in an app, in a paper. When you show many stations, show each distinct line once.
 
-[`datums_attribution`](/docs/reference/stations/#column-datums_attribution) lists the credits owed for offsets carried from another station of the gauge: the `attribution` of each station an offset was carried from. Show it beside `attribution` wherever you show or use those offsets, including offsets read from [`stations/offsets.parquet`](/docs/reference/offsets/). It is empty where `datums` holds only the source's own offsets and those of the station's own fit.
+[`datums_attribution`](/docs/reference/stations/#column-datums_attribution) lists the credits owed for offsets carried from another station of the gauge: the `attribution` of each station an offset was carried from. Show it beside `attribution` wherever you show or use those offsets, including offsets read from [`offsets.parquet`](/docs/reference/offsets/). It is empty where `datums` holds only the source's own offsets and those of the station's own fit.
 
 The choice of `chart_datum` around the Baltic uses the IHO's sea areas from Marine Regions, simplified, under CC BY 4.0: Flanders Marine Institute (2018). IHO Sea Areas, version 3. https://doi.org/10.14284/323. Cite it where you rely on which stations take a Baltic chart datum.
 

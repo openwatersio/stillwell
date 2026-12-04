@@ -27,7 +27,6 @@ import {
   recentDays,
   seriesPath,
   sourcesPath,
-  errataPath,
   fitDatumsPath,
   stationListPath,
   stationsPath,
