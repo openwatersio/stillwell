@@ -4,7 +4,8 @@ This folder holds the store's quality control as it is, how it compares with pub
 
 - [current-pipeline.md](current-pipeline.md) maps every place a stored value's `flag` or `source_flag` is set or changed, with file and line references: the flag scheme, each per-value test, the per-station tidal verdict, each adapter's flag mapping, errata, cross-station checks, and when each run QCs and rewrites what.
 - [evaluation.md](evaluation.md) checks that map against the code, the public store and the sources below, test by test, and ranks what to change: defects to fix now, design changes, and open questions.
-- [scripts/](scripts/) holds the scripts behind the evaluation's measurements.
+- [fault-scan-benchmark.md](fault-scan-benchmark.md) measures candidate rules for a routine scan for sensor faults QC passes, against the store's errata: recall by fault class, false positives on storm, river and seiche controls, yield across whole sources and the cost of a Monthly scan.
+- [scripts/](scripts/) holds the scripts behind the evaluation's and the benchmark's measurements.
 - [sources/](sources/) holds one note per primary source, with its citation, license, what it prescribes and page or section references. PDFs of 10 MB or less whose license allows copies are in [sources/pdf/](sources/pdf/).
 
 ## Sources

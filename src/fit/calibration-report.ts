@@ -1,4 +1,10 @@
-import { difference, median, phaseDifference, type Difference } from "./calibration.ts";
+import {
+  difference,
+  median,
+  phaseDifference,
+  type Difference,
+  type Scatter,
+} from "./calibration.ts";
 
 /**
  * The fit calibration's results and the report written from them
@@ -94,6 +100,32 @@ export interface Result {
   unknown: string[];
   held_out: number;
   scores: { standard: Score; window: Score; noaa: Score; steps: Record<Step, Score> };
+  /**
+   * NOAA's constituents the fit's lines have that NOAA defines otherwise than the engine's catalog:
+   * the nodal correction NOAA's definition takes, as members and their factors, and the constant
+   * fitted to each whole year of the standard window by itself, with NOAA's constituents and node
+   * factors at each sample, under the catalog's definition and under NOAA's, over the `years` in
+   * which both fits hold the line. The scatter is null with fewer than two such years.
+   */
+  redefined: {
+    name: string;
+    candidate: string;
+    members: [string, number][];
+    years: number;
+    catalog: Scatter | null;
+    noaa: Scatter | null;
+    /**
+     * The line's constant in NOAA's own hourly predictions for each of these years, with NOAA's
+     * other constants taken out of them, read under the catalog's definition and under NOAA's.
+     * NOAA's predictions come from its published constant, so the definition NOAA predicts with
+     * gives that constant back in every year.
+     */
+    predictions: {
+      year: number;
+      catalog: { amplitude: number; phase: number };
+      noaa: { amplitude: number; phase: number };
+    }[];
+  }[];
   standard: { since: string; until: string; hours: number; kept: number };
   window: { hours: number; by_year: Record<string, number>; kept: number };
   /**
@@ -138,6 +170,75 @@ export interface Report {
 }
 
 export const yearSpan = (y: number) => ({ start: Date.UTC(y, 0, 1), end: Date.UTC(y + 1, 0, 1) });
+
+/** NOAA publishes amplitudes to this, in meters. */
+const LAST_DIGIT = 2 * ROUNDING.amplitude;
+const mm1 = (m: number) => Number(mm(m, 2));
+
+const list = (xs: string[]) =>
+  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? "");
+
+/** A definition's nodal correction as text: `O1 × 2` for O1's taken twice. */
+const correctionOf = (members: readonly [string, number][]) =>
+  members.length
+    ? members.map(([name, factor]) => (factor === 1 ? name : `${name} × ${factor}`)).join(", ")
+    : "none";
+
+/** Which of NOAA's constituents the comparison has under another definition than the catalog's. */
+function redefinedSentence(results: readonly Result[]): string {
+  const found = results.flatMap((r) => r.redefined.map((x) => `${x.name} at ${r.name}`));
+  return found.length
+    ? `The two differ for ${found.join(", ")}, and for no other constituent compared here.`
+    : "The two don't differ for any constituent compared here.";
+}
+
+/**
+ * What a constituent NOAA defines otherwise than the catalog comes to: how far the store's fit of
+ * NOAA's years is from NOAA's constant, and which definition the line's yearly constants keep
+ * steadier under.
+ */
+function redefinedFinding(r: Result, x: Result["redefined"][number]): string {
+  const row = r.rows.find((y) => y.name === x.name);
+  const side = row && fittedSide(row.window);
+  const apart = side
+    ? ` The store's fit of NOAA's years holds the line as ${side.as ?? x.candidate} under the catalog's, ${mm(side.d.vector)} mm from NOAA's ${mm(row.noaa.amplitude, 0)} mm, and NOAA's method under NOAA's definition is ${mm(row.steps.yearly?.vector, 2)} mm from it.`
+    : "";
+  const [ours, theirs] = [x.catalog, x.noaa];
+  // At the precision printed, so two scatters that print alike aren't ranked.
+  const verdict = (ours: number, theirs: number, [a, b] = [mm(ours), mm(theirs)].map(Number)) =>
+    a! < b!
+      ? "The yearly constants scatter less under the catalog's definition, as those of a line that follows its correction would, and the store's fits keep the catalog's."
+      : a! > b!
+        ? "The yearly constants scatter less under NOAA's definition, as those of a line that follows its correction would; the store's fits use the catalog's."
+        : "The yearly constants scatter as much under one definition as under the other.";
+  const steadier =
+    ours && theirs
+      ? ` Fitted to each of ${x.years} whole years of the standard window by itself, with NOAA's constituents and node factors at each sample, the constant's amplitude has a standard deviation of ${mm(ours.amplitude_sd)} mm and its phase of ${ours.phase_sd.toFixed(1)}° under the catalog's definition, and ${mm(theirs.amplitude_sd)} mm and ${theirs.phase_sd.toFixed(1)}° under NOAA's; as vectors the years stand ${mm(ours.vector_sd)} and ${mm(theirs.vector_sd)} mm from their average. A nodal correction a line doesn't follow leaves the 18.6-year cycle in its yearly constants, though the scatter also holds whatever else changed from year to year at this one gauge. ${verdict(ours.vector_sd, theirs.vector_sd)}`
+      : "";
+  const constant = (c: { amplitude: number; phase: number }) =>
+    `${mm(c.amplitude)} mm at ${c.phase.toFixed(1)}°`;
+  const RAD = Math.PI / 180;
+  const apartOf = (a: { amplitude: number; phase: number }, b: typeof a) =>
+    Math.hypot(
+      a.amplitude * Math.cos(a.phase * RAD) - b.amplitude * Math.cos(b.phase * RAD),
+      a.amplitude * Math.sin(a.phase * RAD) - b.amplitude * Math.sin(b.phase * RAD),
+    );
+  const off = (side: "catalog" | "noaa") =>
+    row ? Math.max(...x.predictions.map((y) => apartOf(y[side], row.noaa))) : NaN;
+  // Each definition gives NOAA's constant back, or doesn't, at NOAA's last digit, as printed.
+  const within = (side: "catalog" | "noaa") => Number(mm(off(side), 2)) <= mm1(LAST_DIGIT);
+  const settled =
+    within("noaa") && !within("catalog")
+      ? `NOAA's definition gives NOAA's constant back within ${mm(off("noaa"), 2)} mm in each year, inside NOAA's last digit of ${mm(LAST_DIGIT, 0)} mm, and the catalog's is up to ${mm(off("catalog"))} mm from it, so NOAA's predictions are made with the definition given here.`
+      : within("catalog") && !within("noaa")
+        ? `The catalog's definition gives NOAA's constant back within ${mm(off("catalog"), 2)} mm in each year, inside NOAA's last digit of ${mm(LAST_DIGIT, 0)} mm, and the definition given here is up to ${mm(off("noaa"))} mm from it, so NOAA's predictions aren't made with it.`
+        : `The definition given here is up to ${mm(off("noaa"), 2)} mm from NOAA's constant and the catalog's up to ${mm(off("catalog"), 2)} mm, so the predictions don't say which NOAA's are made with.`;
+  const predicted =
+    row && x.predictions.length
+      ? ` NOAA's own hourly predictions for the gauge show which definition NOAA's software uses, since it makes them from its published constant of ${constant(row.noaa)}. With NOAA's other constants taken out of them, the line left in them is ${list(x.predictions.map((y) => `${constant(y.noaa)} in ${y.year}`))} read under NOAA's definition, and ${list(x.predictions.map((y) => `${constant(y.catalog)} in ${y.year}`))} under the catalog's. The years are a quarter of the nodal cycle apart, so they hold the years in which the node factor is furthest from 1 and those in which the correction to the phase is largest. ${settled}`
+      : "";
+  return `- **NOAA defines ${x.name} at ${r.name} otherwise than the catalog.** NOAA's ${x.name} is taken here as the catalog's ${x.candidate} line with the nodal correction of ${correctionOf(x.members)}, where the catalog's has another. No NOAA document gives the definition.${predicted}${apart}${steadier}`;
+}
 
 export const mm = (m: number | null | undefined, digits = 1) =>
   m === null || m === undefined ? "" : (m * 1000).toFixed(digits);
@@ -251,6 +352,9 @@ export function render(report: Report): string {
     "- **NOAA's years.** The store's method, [`fitSamples`](../../src/fit/window.ts), over the years NOAA analyzed. The years are the same, so the differences are the method's: one fit over all the years with node factors at each sample, robust weights, and the catalog's lines under the store's selection in place of NOAA's constituents.",
     "- **Standard.** The fit the store publishes, `fitStation`: the 19 years before the held-out year. Its differences also hold whatever the tide has changed by between the two periods.",
     "- **NOAA's method.** Each of NOAA's years fitted by itself, without robust weights, with NOAA's constituents and the node factors at mid-year, and the years vector averaged. It is a diagnostic: where it agrees with NOAA and the store's method doesn't, the method is the cause and not the data.",
+  );
+  p(
+    `NOAA's method and the predictions from NOAA's constants take each constituent as NOAA defines it, which for the names in the CO-OPS adapter's [\`HARMONIC_DEFINITIONS\`](../../src/sources/coops/index.ts) is another line or nodal correction than the engine's catalog gives the name. The store's fits take the catalog's definitions, so the step to the store's constituents is also a step to those. ${redefinedSentence(results)}`,
   );
   p(
     `A constituent is **outside** where its amplitude or phase differs from NOAA's by more than the fit's 95% interval, widened in quadrature by half of NOAA's last digit (${mm(ROUNDING.amplitude)} mm and ${ROUNDING.phase}°). NOAA publishes no intervals, so the test has only the fit's. The ratio in the tables is the difference over that widened half-width, the larger of amplitude's and phase's. The vector difference is the length of the difference of the two constants as vectors, which is the amplitude of the curve the two would predict apart. Constituents slower than ${LONG_PERIOD}° an hour are counted apart, since NOAA's are from other years.`,
@@ -891,6 +995,7 @@ function findings(report: Report, w: Stats, s: Stats): string {
     `- **Node factors at each sample.** K1's node factor changes within a year. Held at its mid-year value, as NOAA holds it, a K1 of 1 m alone leaves ${perMeter(k1.S1!)} in S1 and ${perMeter(k1.P1!)} in P1 in a one-year fit, depending on the year, and a K2 of 1 m leaves ${perMeter(k2.R2!)} in R2. With node factors at each sample the same fits leave at most ${mm(exact, 2)} mm.${leaks ? " A year fitted NOAA's way therefore puts that part of K1 and K2 into S1, P1 and R2." : ""} ${accounts(["S1", "P1", "R2"], 0)}`,
     `- **One fit of all years.** Fitting the years together in place of averaging yearly fits is the largest step for ${l2.text}${l2.most ? ". L2 shares its frequency with 2MN2, whose node factor differs ([M1 and L2](../fits.md#what-it-costs)), and a line that doesn't follow L2's factor from year to year would give this. The store's own lines hold it as 2MN2." : ", half or fewer, so it doesn't account for L2's."}`,
     `- **The standard fit reads other years.** ${s.outside} of ${s.compared} of its constants are outside the interval, which 19 years make narrow. [Constituents across stations](#constituents-across-stations) gives how far the standard fit is from the store's own fit of NOAA's years, which is what the two periods differ by under one method: M2 is a median ${mm(median(moved("M2")), 1)} mm from one period's fit to the other's and K1 ${mm(median(moved("K1")), 1)} mm.`,
+    ...results.flatMap((r) => r.redefined.map((x) => redefinedFinding(r, x))),
     "- **Long-period constituents.** NOAA takes Sa, Ssa, Mm, Msf and Mf from other spans than its analysis years, as each station's comment says, or publishes zero for them. They are in each station's table and in no count.",
     over.length
       ? `- **NOAA's method misses NOAA's constants by over 1 mm for ${n(over.length, "constant")}:** ${worst.map(([name, c]) => `${c} at ${name}`).join(", ")}.${unexplained.length ? ` At ${unexplained.join(" and ")} it is five or more, and this report doesn't find why. ${unexplainedYears}` : ""}${large.length ? ` It misses ${list(large.map((x) => `${x.row.name} at ${x.r.name} by ${mm(x.step.vector)} mm of ${mm(x.row.noaa.amplitude, 0)}`))}, over ${mm(LARGE_MISS, 0)} mm, and this report doesn't find why either.` : ""}`

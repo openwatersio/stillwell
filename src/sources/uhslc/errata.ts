@@ -1,4 +1,4 @@
-import { dayAfter, flaggedSpan, medianGap, type ErrataFile } from "../../errata.ts";
+import { dayAfter, flaggedSpan, medianGap, splitInto, type ErrataFile } from "../../errata.ts";
 import { POSITIONS } from "../../positions.ts";
 import { distanceKm, median } from "../../stats.ts";
 import { lateBy, middle, read, unflagged } from "./checks.ts";
@@ -546,8 +546,7 @@ export default {
         "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`, a 30-day median shift of more than 0.75 m) over every record the store lists as coastal, and confirmed by daily-mean differences against UHSLC's Honokohau (`uhslc/430`), 55 km away: the difference is −1.10 m before the date and −0.08 m after.",
       check: async (store, e) => {
         const id = e.stations![0]!;
-        // The record holds nothing from 30 November 2024 10:00 to the span's end.
-        await flaggedSpan(store, { ...e, until: "2024-12-01" });
+        await flaggedSpan(store, e);
         await unflagged(store, id, [e.until!, dayAfter(e.until!, 4)]);
         for (const [span, lo, hi] of [
           [["2024-10-01", "2024-12-01"], -1.3, -0.9],
@@ -575,8 +574,7 @@ export default {
         "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`, a 30-day median shift of more than 0.75 m) over every record the store lists as coastal, and confirmed by daily-mean differences against GESLA's copies of UHSLC's fast-delivery and research-quality records: the series equals the fast-delivery copy before the date and the research-quality copy (`gesla/inhambane-900a-moz-uhslc_rq`) after it, and the fast-delivery copy sits 1.03 m from the series after it. The research-quality copy holds the series' values before the date too, at all 2,042 times the two share, on 143 of the 150 days read in five 30-day pieces spread from the record's start to the date, 295 days in all.",
       check: async (store, e) => {
         const id = e.stations![0]!;
-        // The record holds nothing from 15 April 2012 11:00 to the span's end.
-        await flaggedSpan(store, { ...e, until: "2012-04-16" });
+        await flaggedSpan(store, e);
         await unflagged(store, id, [e.until!, dayAfter(e.until!, 10)]);
         const step =
           (await middle(store, id, ["2012-04-22", "2012-06-01"])) -
@@ -592,12 +590,16 @@ export default {
       error:
         "UHSLC's Qaqortoq levels from June 2008 on are on a zero about 5 m from the record's earlier one, with no change of datum marked.",
       response:
-        "The store keeps the values as served: the store holds no independent record of the gauge to show which zero is wrong, so nothing is flagged.",
+        "The record splits into a datum epoch on 1 June 2008, as it resumes, and the epoch before has no offset to today's zero, so it stays out of the combined series, readable on its own zero. The values stay as served.",
       evidence:
-        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`) over every record the store lists as coastal; the store holds no other record of the gauge or gauge nearby to compare, so this rests on the record's own medians. Yearly medians are 1.59 to 1.81 m from 1991 to 1998 and 6.74 to 6.81 m from 2008 on, across a gap from 1999 to 2007. No other gauge in the store lies within 150 km; GESLA's copies hold the same values.",
+        "Found by running GESLA's datum-jump rule (`datumJumps` in `src/sources/gesla`) over every record the store lists as coastal; the store holds no other record of the gauge or gauge nearby to compare, so this rests on the record's own medians. Yearly medians are 1.59 to 1.81 m from 1991 to 1998 and 6.38 to 6.81 m from 2008 on, across a gap from 1999 to May 2008. UHSLC's documentation of the 1991 to 1998 record (https://uhslc.soest.hawaii.edu/rqds/atlantic/doc/qa299a.dmt) refers it to LAT, Greenland's chart datum, and covers nothing later. No other gauge in the store lies within 150 km. GESLA holds the two spans as two records, with the same values as UHSLC's.",
       since: "2008-06-01",
+      reported: null,
+      report:
+        "Not sent. To ask UHSLC: what datum are Qaqortoq's fast-delivery levels from 2008 on measured from, and what is its offset from the LAT of the research-quality record to 1998?",
       check: async (store, e) => {
         const id = e.stations![0]!;
+        await splitInto(store, id, ["2008-06-01T00:00:00Z"], [null, 0]);
         await unflagged(store, id, ["2009-01-01", "2010-01-01"]);
         const step =
           (await middle(store, id, ["2009-01-01", "2010-01-01"])) -
@@ -654,6 +656,51 @@ export default {
           );
       },
     },
+    {
+      id: "uhslc-qaqortoq-1996-reading",
+      stations: ["uhslc/299", "gesla/qaqortoq-299a-dnk-uhslc_rq"],
+      days: [["1996-12-04", "1996-12-05"]],
+      handling: "flagged",
+      error:
+        "UHSLC's Qaqortoq record (299) holds one value of −4.37 m at 13:00 UTC on 4 December 1996, alone in a gap, where the tide runs from about 0 to 3.5 m.",
+      response:
+        "4 December 1996 is flagged `suspect`, keeping the source's own flag as `source_flag`.",
+      evidence:
+        "UHSLC's documentation (https://uhslc.soest.hawaii.edu/rqds/atlantic/doc/qa299a.dmt) lists days 267 to 340 of 1996 as missing, and 4 December is day 339. No other value of 1991 to 1998 is under −0.2 m.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+      },
+    },
+    {
+      id: "uhslc-hiva-oa-2024-zero-drift",
+      stations: ["uhslc/017", "refmar/495", "gesla/hiva_oa-017-fra-uhslc_fd"],
+      since: "2023-12-01",
+      until: "2025-02-01",
+      handling: "flagged",
+      error:
+        "Hiva Oa's levels, UHSLC's (017), REFMAR's and GESLA's copy of UHSLC's alike, drift low from December 2023 to January 2025, by about 0.7 m at the end, and return on 1 February 2025.",
+      response:
+        "1 December 2023 to 31 January 2025 is flagged `suspect` in each, keeping each source's own flag as `source_flag`.",
+      evidence:
+        "REFMAR's Hiva Oa less Ua Pou (`refmar/262`), about 100 km away, at the same hours: daily medians of 1.31 to 1.55 m on 98% of days from March 2022 to October 2023 and from March 2025 on (median 1.43), then monthly 1.54 m in November 2023, 1.43 on 30 November and 1.33 on 1 December, monthly 1.29 m in December 2023, 1.24 in January 2024, 1.15 in March, 0.99 in May, 0.79 in August, 1.05 in November and 0.77 in January 2025, 1.39 on 1 February 2025, and monthly 1.38 m in February and 1.40 in March 2025. Against Papeete (`refmar/383`) it falls the same way where Papeete has values, from 1.60 m in general to 0.96 in January 2025. Ua Pou doesn't move: Nuku Hiva (`refmar/796`), 40 km from it, stays 0.15 to 0.19 m above it by monthly medians from September 2023 to March 2025, in the months they share, and UHSLC's record of Nuku Hiva (`uhslc/031`) stays on REFMAR's. UHSLC runs the gauge, which REFMAR relays: UHSLC's record sits within 0.1 m of 1.59 m below REFMAR's at 8,226 of the 8,258 hours they share in the span, so it carries the same drift. GESLA's fast-delivery record (`gesla/hiva_oa-017-fra-uhslc_fd`) holds UHSLC's values, within 1 mm at 8,364 of its 8,374 hours in the span, all of which UHSLC's record has too; GESLA's other records of the gauge and CMEMS's hold none of the span.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const [id] = e.stations!;
+        // Ua Pou less UHSLC's Hiva Oa: about 0.15 m before the drift, 0.8 m at its end.
+        const [before, end] = [
+          await medianGap(store, id!, "refmar/262", "2023-09-01", "2023-11-01"),
+          await medianGap(store, id!, "refmar/262", "2025-01-01", "2025-01-31"),
+        ];
+        if (end - before < 0.5)
+          throw new Error(
+            `Ua Pou less UHSLC's Hiva Oa is ${before.toFixed(2)} m in autumn 2023 and ${end.toFixed(2)} m in January 2025`,
+          );
+      },
+    },
   ],
   questions: [
     {
@@ -675,6 +722,16 @@ export default {
       why: "The answer says which copy is right, so the entry `uhslc-christmas-island-2009-offset` can flag the other series or retire.",
       meanwhile:
         "Both series are kept as served and neither is flagged; `preferred` is worked out from their lengths and flags as for any pair of copies.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "uhslc-hiva-oa-zero-cause",
+      stations: ["uhslc/017"],
+      question:
+        "Against Ua Pou and Papeete, Hiva Oa's series (017) drifts low from December 2023 to January 2025, by about 0.7 m at the end, and returns on 1 February 2025. Is a sensor fault or drift recorded for the gauge then, and can corrected values be released?",
+      why: "Corrected values would replace the flagged ones and retire erratum `uhslc-hiva-oa-2024-zero-drift`.",
+      meanwhile: "1 December 2023 to 31 January 2025 is flagged `suspect`.",
       asked: null,
       answer: null,
     },

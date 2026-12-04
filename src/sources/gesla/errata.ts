@@ -18,8 +18,195 @@ const atPositions: Check = async (store, e) => {
   }
 };
 
+/**
+ * A GESLA copy of a DWR gauge against DWR's record as the store keeps it, on
+ * each epoch's own zero: the entry's span is flagged, and in each window, from
+ * an instant to before another, the median of GESLA less DWR is as given, in
+ * meters. `inside` marks an entry inside a longer flagged span, whose days
+ * either side are flagged too.
+ */
+const dwrCopy =
+  (dwr: string, windows: [string, string, number][], inside = false): Check =>
+  async (store, e) => {
+    await flaggedSpan(store, e, e.stations!, { sinceDay: !inside, untilDay: !inside });
+    const id = station(e);
+    for (const [from, to, expected] of windows) {
+      const [start, end] = [Date.parse(from), Date.parse(to)];
+      const days = [
+        from.slice(0, 10),
+        new Date(end + 86_400_000).toISOString().slice(0, 10),
+      ] as const;
+      const [copy, original] = await Promise.all([
+        levels(store, id, ...days),
+        levels(store, dwr, ...days),
+      ]);
+      const at = new Map(original.map((o) => [o.time, o.level]));
+      const gaps = copy.flatMap((o) =>
+        o.time >= start && o.time < end && at.has(o.time) ? [o.level - at.get(o.time)!] : [],
+      );
+      if (gaps.length < 20) throw new Error(`${id} and ${dwr} share ${gaps.length} times`);
+      const got = median(gaps);
+      if (Math.abs(got - expected) > 0.02)
+        throw new Error(`${id} is ${got} m above ${dwr} from ${from}, not ${expected}`);
+    }
+  };
+
 export default {
   errata: [
+    {
+      id: "gesla-dwr-antioch-before-1995",
+      stations: ["gesla/san_joaquin_river_at_antioch-b95020-usa-cdwr"],
+      since: null,
+      until: "1995-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Antioch gauge carries the change of zero in DWR's file on 1 October 1995, so its earlier readings are on a zero about 7.5 cm from its later one.",
+      response:
+        "Everything before 2 October 1995 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings in a datum epoch of their own.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95020`), compared with GESLA's copy at shared times, December 2026. GESLA less the file is -0.034 m on both sides of 00:00 PST on 1 October 1995, where the file steps down 0.075 m against the other DWR gauges. NOAA's Port Chicago (9415144) shows the step too.",
+      check: dwrCopy("dwr/B95020", [
+        ["1995-08-01T08:00:00Z", "1995-09-01T08:00:00Z", -0.034],
+        ["1995-11-01T08:00:00Z", "1995-12-01T08:00:00Z", -0.034],
+      ]),
+    },
+    {
+      id: "gesla-dwr-miner-slough-before-1996",
+      stations: ["gesla/miner_slough_at_five_points-b91475-usa-cdwr"],
+      since: null,
+      until: "1996-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Miner Slough gauge carries the change of zero in DWR's file on 1 October 1996, a step of about 1.2 m that nothing measures closely.",
+      response:
+        "Everything before 2 October 1996 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings in a datum epoch of their own.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B91475`), compared with GESLA's copy at shared times, December 2026. GESLA holds the file's values on both sides of 00:00 PST on 1 October 1996, where the file steps up about 1.2 m.",
+      check: dwrCopy("dwr/B91475", [
+        ["1996-08-01T08:00:00Z", "1996-09-01T08:00:00Z", 0],
+        ["1996-11-01T08:00:00Z", "1996-12-01T08:00:00Z", 0],
+      ]),
+    },
+    {
+      id: "gesla-dwr-bryte-before-1988",
+      stations: ["gesla/sacramento_river_at_bryte_lab-a02104-usa-cdwr"],
+      since: null,
+      until: "1988-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Bryte gauge changes zero on 1 October 1988, as DWR's file does, by an amount nothing measures closely.",
+      response:
+        "Everything before 2 October 1988 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings in a datum epoch of their own.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/A02104`), compared with GESLA's copy at shared times, December 2026. GESLA less the file is 0 m before 00:00 PST on 1 October 1988 and -0.165 m, the NAVD88 adjustment, after it, while the file steps up about 0.74 m, so GESLA steps about 0.58 m.",
+      check: dwrCopy("dwr/A02104", [
+        ["1988-08-01T08:00:00Z", "1988-09-01T08:00:00Z", 0],
+        ["1988-11-01T08:00:00Z", "1988-12-01T08:00:00Z", -0.165],
+      ]),
+    },
+    {
+      id: "gesla-dwr-antioch-zero-day-early",
+      stations: ["gesla/san_joaquin_river_at_antioch-b95020-usa-cdwr"],
+      since: "1985-09-30",
+      until: "1985-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Antioch gauge moves between zeros a day before DWR's record does, so it is about 0.91 m low on 30 September 1985 (PST).",
+      response:
+        "30 September and 1 October 1985 (UTC) are flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95020`), compared with GESLA's copy at shared times, December 2026. The file steps up 3 ft at 00:00 PST on 1 October 1985. GESLA less the file is 0.881 m before 30 September, -0.034 m from 00:00 PST that day, and stays there.",
+      check: dwrCopy(
+        "dwr/B95020",
+        [["1985-09-30T08:00:00Z", "1985-10-01T08:00:00Z", -0.034]],
+        true,
+      ),
+    },
+    {
+      id: "gesla-dwr-union-point-zero-day-early",
+      stations: ["gesla/middle_river_at_union_point-b95500-usa-cdwr"],
+      since: "1987-09-30",
+      until: "1987-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Middle River at Union Point gauge moves between zeros a day before DWR's record does, so it is about 0.91 m low on 30 September 1987 (PST).",
+      response:
+        "30 September and 1 October 1987 (UTC) are flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95500`), compared with GESLA's copy at shared times, December 2026. The file steps up 3 ft at 00:00 PST on 1 October 1987. GESLA less the file is 0.771 m before 30 September, -0.143 m from 00:00 PST that day, and stays there.",
+      check: dwrCopy("dwr/B95500", [
+        ["1987-09-30T08:00:00Z", "1987-10-01T08:00:00Z", -0.143],
+        ["1987-09-01T08:00:00Z", "1987-09-29T08:00:00Z", 0.771],
+      ]),
+    },
+    {
+      id: "gesla-dwr-old-river-head-zero-early",
+      stations: ["gesla/old_river_head-b95400-usa-cdwr"],
+      since: "1987-07-21",
+      until: "1987-10-02",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Old River at Head gauge moves between zeros on 21 July 1987, ten weeks before DWR's record does, so it is about 0.91 m low until 1 October.",
+      response:
+        "21 July to 1 October 1987 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95400`), compared with GESLA's copy at shared times, December 2026. The file steps up 3 ft at 00:00 PST on 1 October 1987. GESLA less the file is 0.756 m before 21 July, -0.158 m from that day, and stays there.",
+      check: dwrCopy("dwr/B95400", [
+        ["1987-08-01T08:00:00Z", "1987-09-01T08:00:00Z", -0.158],
+        ["1987-07-01T08:00:00Z", "1987-07-20T08:00:00Z", 0.756],
+      ]),
+    },
+    {
+      id: "gesla-dwr-san-andreas-low",
+      stations: ["gesla/san_joaquin_river_at_san_andreas_landing_ssa-b95100-usa-cdwr"],
+      since: "2022-09-02",
+      until: null,
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's San Andreas gauge is about 1.5 m below DWR's record from the record's resumption on 2 September 2022, after a gap.",
+      response:
+        "2 September 2022 on is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95100`), compared with GESLA's copy at shared times, December 2026. The two are equal before the gap and 1.475 m apart after it. Across the gap DWR's file falls about 0.17 m against five neighboring DWR gauges, and GESLA's copy about 1.6 m.",
+      check: dwrCopy("dwr/B95100", [
+        ["2023-01-01T00:00:00Z", "2023-03-01T00:00:00Z", -1.475],
+        ["2020-06-01T00:00:00Z", "2020-07-01T00:00:00Z", 0],
+      ]),
+    },
+    {
+      id: "gesla-dwr-middle-river-high",
+      stations: ["gesla/middle_river_at_middle_river-b95468-usa-cdwr"],
+      since: "2025-01-30",
+      until: null,
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Middle River at Middle River gauge is about 0.85 m or more above DWR's record from 30 January 2025.",
+      response:
+        "30 January 2025 on is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/B95468`), compared with GESLA's copy at shared times, December 2026. The two are equal until 21:00 UTC on 30 January 2025 and mostly 0.85 m apart after. DWR's file stays within 1 cm of its neighbor at Bacon Island (`dwr/B95460`) across that day.",
+      check: dwrCopy("dwr/B95468", [
+        ["2025-02-01T00:00:00Z", "2025-03-01T00:00:00Z", 0.85],
+        ["2025-01-01T00:00:00Z", "2025-01-29T00:00:00Z", 0],
+      ]),
+    },
+    {
+      id: "gesla-dwr-i-street-before-2016",
+      stations: ["gesla/sacramento_river_at_sacramento_i_street-a02100-usa-cdwr"],
+      since: null,
+      until: "2016-09-08",
+      handling: "flagged",
+      error:
+        "GESLA's copy of DWR's Sacramento at I Street gauge reads 7 cm low before September 2016: it adds 0.649 m to DWR's earlier readings, where DWR lists 0.722 m to its later zero.",
+      response:
+        "Everything before 8 September 2016 (UTC) is flagged `suspect`, keeping GESLA's own flag as `source_flag`. DWR's own record of the gauge holds the readings.",
+      evidence:
+        "DWR's Water Data Library stage file for the gauge (`dwr/A02100`), compared with GESLA's copy at shared times, December 2026. The file steps up about 0.71 m at midday on 6 September 2016, DWR's page of October 2016 lists 2.37 ft (0.722 m), and daily means against DWR's Bryte gauge 1.2 km upstream (`dwr/A02104`) rise 0.714 m between the 30 days before and after. GESLA less the file is 0.649 m before the step and zero from 7 September.",
+      check: dwrCopy("dwr/A02100", [
+        ["2015-01-01T00:00:00Z", "2015-03-01T00:00:00Z", 0.649],
+        ["2016-10-01T00:00:00Z", "2016-11-01T00:00:00Z", 0],
+      ]),
+    },
     {
       id: "gesla-wsv-hourly-means-early",
       stations: [
@@ -942,6 +1129,9 @@ export default {
         "gesla/ominato-hd04-jpn-jodc_jcg",
         "gesla/gorge_at_craigflower_bc-7124-can-meds",
         "gesla/papeeteuhslctg_01minute-pap-fra-cmems",
+        "gesla/tadotsu-7319-jpn-jodc_pahb",
+        "gesla/soma-gs18-jpn-jodc_giaj",
+        "gesla/ponce_de_leon_inlet_south-8721147-usa-noaa",
       ],
       handling: "flagged",
       error:
@@ -949,7 +1139,7 @@ export default {
       response:
         "The adapter checks every coastal record's raw levels for jumps of more than 0.75 m in the 30-day median, and flags each segment that sits more than 0.75 m from the record's longest segment as suspect, keeping GESLA's own flag in `source_flag`. The stations listed are the ones found so far; the check covers any other coastal record. `datumJumps` takes daily means of the usable values on days they span at least 12 hours of, finds where the median of the next 30 such days differs from the previous 30 days (as few as 5 near the record's ends) by more than 0.75 m, places the jump at the largest day-to-day step nearby (at least half of 0.75 m, since a jump partway through a day splits across two days), and flags every segment whose median is more than 0.75 m from the longest segment's. Values in another erratum's span are suspect already, so requalify leaves them out of the medians, and erratic readings, such as Holyhead's in February 2026, don't flag the sound ones around them. Rivers and lakes aren't checked, tidal ones included, since their floods move monthly medians that far: the check would flag 30% of the Connecticut at Hartford's values and 15% of the Columbia at Vancouver's. It leaves the earthquake steps at Ayukawa and Onahama (Tōhoku, 2011), Kaikōura and Wellington (2016) alone.",
       evidence:
-        "Monthly means of the usable values (QC flag 1, use flag 1):\n\n| Record | Off segment | Main level |\n| --- | --- | --- |\n| Cape d'Or, MEDS 240 | 1965-06 to 1965-10: 23.5 to 32.3 m | 5.7 to 6.3 m, 1969 to 1979 |\n| Mazatlán float, UNAM 16 | 2021-06-20 to 2021-11-24: −0.1 to 1.5 m | 2.2 to 2.4 m |\n| Mazatlán radar, UNAM 16 | to 2021-11-25: 2.8 to 3.4 m | 2.2 to 2.6 m |\n| Ōminato, JCG HD04 | 1952: 3.6 to 3.8 m | 1.4 to 1.8 m, 1953 on |\n| Gorge at Craigflower, MEDS 7124 | 1969: 2.0 to 2.3 m | 0.8 m, 2011 |\n| Papeete, UHSLC's gauge, from CMEMS | 2010-09-14 to 2011-09-12: 1.43 to 1.52 m | 0.44 to 0.56 m, 2009 to 2012 |\n\nGESLA's metadata marks Cape d'Or and the Mazatlán float record \"Possible datum and quality control issues\", and Ōminato and Gorge at Craigflower \"Possible datum issues\", but leaves the values usable. The check found Ōminato and Gorge at Craigflower in a random sample of 80 coastal records, and nothing in the other 78. Papeete's CMEMS record of UHSLC's gauge (`papeeteuhslctg_01minute-pap-fra-cmems`) has the same 0.95 m step, on the same days, as REFMAR's own record of that gauge (erratum `refmar-papeete-uhslc-2010-offset`), and the check flags it in the store. GESLA's other Papeete records covering 2010 and 2011 (UHSLC's 015 and 015B, REFMAR's 383 and CMEMS's copy of it) don't have it.",
+        "Monthly means of the usable values (QC flag 1, use flag 1):\n\n| Record | Off segment | Main level |\n| --- | --- | --- |\n| Cape d'Or, MEDS 240 | 1965-06 to 1965-10: 23.5 to 32.3 m | 5.7 to 6.3 m, 1969 to 1979 |\n| Mazatlán float, UNAM 16 | 2021-06-20 to 2021-11-24: −0.1 to 1.5 m | 2.2 to 2.4 m |\n| Mazatlán radar, UNAM 16 | to 2021-11-25: 2.8 to 3.4 m | 2.2 to 2.6 m |\n| Ōminato, JCG HD04 | 1952: 3.6 to 3.8 m | 1.4 to 1.8 m, 1953 on |\n| Gorge at Craigflower, MEDS 7124 | 1969: 2.0 to 2.3 m | 0.8 m, 2011 |\n| Papeete, UHSLC's gauge, from CMEMS | 2010-09-14 to 2011-09-12: 1.43 to 1.52 m | 0.44 to 0.56 m, 2009 to 2012 |\n| Tadotsu, JODC 7319 | 2021 on: about 3.2 m | about 2.0 m, 2011 to 2020 |\n| Soma, JODC GS18 | 2015-09 on: about 3.6 m | about 2.7 m, 1973 to 2011 |\n| Ponce de Leon Inlet, NOAA 8721147 | 2006 to 2010: about 1.3 m | about −0.1 m, 2022 on |\n\nGESLA's metadata marks Cape d'Or and the Mazatlán float record \"Possible datum and quality control issues\", and Ōminato and Gorge at Craigflower \"Possible datum issues\", but leaves the values usable. The check found Ōminato and Gorge at Craigflower in a random sample of 80 coastal records, and nothing in the other 78. Papeete's CMEMS record of UHSLC's gauge (`papeeteuhslctg_01minute-pap-fra-cmems`) has the same 0.95 m step, on the same days, as REFMAR's own record of that gauge (erratum `refmar-papeete-uhslc-2010-offset`), and the check flags it in the store. GESLA's other Papeete records covering 2010 and 2011 (UHSLC's 015 and 015B, REFMAR's 383 and CMEMS's copy of it) don't have it.",
       check: async (store, e) => {
         // The entry has no span, so each record's off segment is one. Ōminato's runs from the record's start to 31 October 1952, and its values resume, clear, on 19 November.
         const ominato = "gesla/ominato-hd04-jpn-jodc_jcg";
@@ -964,6 +1154,24 @@ export default {
           { id: e.id, stations: null, since: "2010-09-14", until: "2011-09-13" },
           ["gesla/papeeteuhslctg_01minute-pap-fra-cmems"],
         );
+        // A year of each off segment of the records the store also splits at their originals.
+        for (const [id, year] of [
+          ["gesla/tadotsu-7319-jpn-jodc_pahb", 2022],
+          ["gesla/soma-gs18-jpn-jodc_giaj", 2016],
+          ["gesla/ponce_de_leon_inlet_south-8721147-usa-noaa", 2007],
+        ] as const)
+          await flaggedSpan(
+            store,
+            {
+              id: e.id,
+              stations: null,
+              since: null,
+              until: `${year + 1}-01-01`,
+              days: [[`${year}-01-01`, `${year + 1}-01-01`]],
+            },
+            [id],
+            { untilDay: false },
+          );
       },
     },
     {
@@ -1306,13 +1514,15 @@ export default {
       ],
       since: "2025-10-05",
       until: "2025-10-06",
+      from: "2025-10-05T04:40Z",
+      to: "2025-10-05T08:50Z",
       handling: "flagged",
       error:
         "GESLA's CMEMS records of Kornwerderzand fall slowly from 1.60 m at 04:40 UTC to 1.49 m at 08:30 UTC on 5 October 2025, with GESLA's good flag, through a storm high water of about 2.75 m, as CMEMS's own records do.",
       response:
-        "5 October 2025 is flagged `suspect` in both CMEMS records, keeping GESLA's own flag as `source_flag`. Errata spans are whole days, so the day's other values are flagged too. GESLA's RWS record (`gesla/kornwerderzand_waddenzee_buitenhaven-kor-nld-rws`) reads the storm as RWS does, so it isn't listed.",
+        "5 October 2025 is flagged `suspect` from 04:40 to before 08:50 UTC in both CMEMS records, keeping GESLA's own flag as `source_flag`. GESLA's RWS record (`gesla/kornwerderzand_waddenzee_buitenhaven-kor-nld-rws`) reads the storm as RWS does, so it isn't listed.",
       evidence:
-        "In the store, checked in November 2026: both records hold the same 10-minute values as CMEMS's on that morning (erratum `cmems-kornwerderzand-2025-10-05-ramp`), 1.59 m at 05:00 UTC and 1.49 m at 08:30 UTC, while GESLA's RWS record reads 2.75 m and 1.83 m and RWS Harlingen peaks at 2.86 m at 05:30 UTC. GESLA's CMEMS records rise again from 08:40 UTC and match the RWS record at 09:00 UTC. They end on 2026-05-31, before CMEMS's July 2026 offsets.",
+        "In the store, checked in November 2026: both records hold the same 10-minute values as CMEMS's on that morning (erratum `cmems-kornwerderzand-2025-10-05-ramp`), 1.59 m at 05:00 UTC and 1.49 m at 08:30 UTC, while GESLA's RWS record reads 2.75 m and 1.83 m and RWS Harlingen peaks at 2.86 m at 05:30 UTC. GESLA's CMEMS records rise again from 08:40 UTC and match the RWS record from 08:50 UTC. They end on 2026-05-31, before CMEMS's July 2026 offsets. Read from the store in December 2026: both records equal RWS's own again from 08:50 UTC, 1.72 m.",
       check: (store, e) => flaggedSpan(store, e),
     },
     {
@@ -1501,6 +1711,43 @@ export default {
       evidence:
         "ISPRA's RDF dump gives its Sciacca tide gauge at 37.50454, 13.07646, and Copernicus's In Situ TAC lists RMN-Sciacca at 37.5045, 13.0765; GESLA's own record of the Copernicus copy (`gesla/rmn_sciacca-rmn-ita-cmems`) is at 37.5045, 13.0765. Only GESLA's ISPRA record differs, checked in November 2026.",
       check: atPositions,
+    },
+    {
+      id: "gesla-liberty-island-2015-2019-zero",
+      stations: ["gesla/liberty_island_at_approx_cntr_s_end-lib-usa-cdwr"],
+      since: "2015-01-30",
+      until: "2019-10-09",
+      handling: "flagged",
+      error:
+        "GESLA's copy of CDEC's Liberty Island stage from January 2015 to 8 October 2019 reads 5.19 m higher than on the zero its later values are on (erratum `cdec-lib-2019-zero`).",
+      response:
+        "30 January 2015 to 8 October 2019 is flagged `suspect`, keeping GESLA's own flag in `source_flag`, since GESLA's record has one datum.",
+      evidence:
+        "The copy's values equal CDEC's within 5 mm at all but 20 of the 108,372 times the two share, from December 2010 to May 2025.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        // The days before are flagged by erratum `cdec-lib-early-zero-moves`.
+        await flaggedSpan(store, e, e.stations!, { sinceDay: false });
+      },
+    },
+    {
+      id: "gesla-soma-2011-zero",
+      stations: ["gesla/soma-gs18-jpn-jodc_giaj"],
+      since: "2011-06-15",
+      until: "2015-09-01",
+      handling: "flagged",
+      error:
+        "GESLA's copy of JODC's Soma record from June 2011 to August 2015 is on other zeros than its values before the 2011 tsunami (erratum `jodc-soma-zero-moves`).",
+      response:
+        "15 June 2011 to 31 August 2015 is flagged `suspect`, keeping GESLA's own flag in `source_flag`. The step of about 0.7 m in 2011 is under what the jump check (erratum `gesla-datum-jumps`) catches; the check flags the values from September 2015 on.",
+      evidence: "The copy's values equal JODC's at all 427,813 times the two share.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        // The days after are flagged by the jump check (erratum `gesla-datum-jumps`).
+        await flaggedSpan(store, e, e.stations!, { untilDay: false });
+      },
     },
   ],
   retired: [

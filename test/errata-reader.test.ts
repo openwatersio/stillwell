@@ -141,17 +141,19 @@ describe("errataReader", () => {
 describe("flaggedSpan", () => {
   // Two levels on each day given, flagged as each day says.
   const reader = (days: Record<string, Partial<Observation>>): StoreReader => ({
-    async levels(_id, since) {
-      const day = days[since];
-      return day
-        ? [0, 12].map((h) => ({
-            time: at(`${since}T${String(h).padStart(2, "0")}:00`),
+    async levels(_id, since, until) {
+      return Object.entries(days)
+        .filter(([d]) => d >= since && d < until)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .flatMap(([d, day]) =>
+          [0, 12].map((h) => ({
+            time: at(`${d}T${String(h).padStart(2, "0")}:00`),
             level: 1,
             flag: Flag.good,
             epoch: 1,
             ...day,
-          }))
-        : [];
+          })),
+        );
     },
     station: async () => null,
     rows: async () => [],
@@ -166,14 +168,12 @@ describe("flaggedSpan", () => {
     );
   });
 
-  it("reads the span's middle day too", async () => {
-    await assert.rejects(
-      flaggedSpan(
-        reader({ "2020-01-01": suspect, "2020-01-16": {}, "2020-01-31": suspect }),
-        entry,
-      ),
-      /2020-01-16/,
-    );
+  it("fails a level left unflagged on any day of the span", async () => {
+    for (const lost of ["2020-01-02", "2020-01-16", "2020-01-30"])
+      await assert.rejects(
+        flaggedSpan(reader({ "2020-01-01": suspect, [lost]: {}, "2020-01-31": suspect }), entry),
+        new RegExp(`2 of coops/1's 6 levels from 2020-01-01 to 2020-02-01, the first on ${lost}`),
+      );
   });
 
   it("leaves the source's own suspect flags outside the span to the source", async () => {

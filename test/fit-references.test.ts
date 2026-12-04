@@ -12,6 +12,7 @@ import {
   seenIn,
   type Reference,
   type ReferenceScore,
+  spdxLicense,
 } from "../src/fit/references.ts";
 import { scoreHeldOut } from "../src/fit/scores.ts";
 import {
@@ -56,6 +57,17 @@ const match = (a: string, b: string, fields: Partial<DataMatch> = {}): DataMatch
   lag_h: 0,
   lag_rms_m: 0.002,
   ...fields,
+});
+
+describe("spdxLicense", () => {
+  it("spells a Creative Commons license by its SPDX ID and leaves another as it is", () => {
+    assert.equal(spdxLicense("cc-by-4.0"), "CC-BY-4.0");
+    assert.equal(spdxLicense("cc-by-nc-4.0"), "CC-BY-NC-4.0");
+    assert.equal(spdxLicense("cc0-1.0"), "CC0-1.0");
+    assert.equal(spdxLicense("public domain"), "public domain");
+    // No version, so no SPDX ID to write.
+    assert.equal(spdxLicense("cc-by"), "cc-by");
+  });
 });
 
 describe("the records scored for a station", () => {

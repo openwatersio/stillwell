@@ -133,9 +133,9 @@ export const CANDIDATES: Candidate[] = [
  *   listed (tau1, eps2, pi1, psi1, phi1 and eta2) and aren't in this list. The
  *   rest of the catalog has some of them, and selection keeps the earlier name.
  *   RP1 and KJ2 are half a cycle from psi1 and eta2 in phase.
- * - NOAA's SIGMA1 is compared with `sigma1`, though fitted NOAA's way sigma1
- *   is 7.8 mm from NOAA's 47 mm constant there, which the calibration
- *   reports as open.
+ * - NOAA's SIGMA1 is compared with `sigma1`. NOAA gives the line O1's nodal
+ *   correction twice, and the catalog once, which its yearly constants at
+ *   Anchorage follow more closely; the calibration reports both.
  * - NOAA's 4MSL12 has the speed of `6MSN12` and is half a cycle from it, with
  *   other node factors. The line is here as 6MSN12, which is what the
  *   engine's catalog defines, and not as a spelling of NOAA's name.

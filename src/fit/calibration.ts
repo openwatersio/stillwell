@@ -6,6 +6,7 @@ import type { StoredStation } from "../schema.ts";
 import { EMPTY_YEAR, readYearStats } from "../store/parquet.ts";
 import { seriesDir } from "../store/paths.ts";
 import type { YearRow } from "../store/years.ts";
+import { HARMONIC_DEFINITIONS } from "../sources/coops/index.ts";
 import { STATIONS } from "./calibration-stations.ts";
 import { CANDIDATES, type Candidate } from "./candidates.ts";
 import { LINES } from "./names.ts";
@@ -24,7 +25,8 @@ const RAD = Math.PI / 180;
  * A digest of what the calibration's comparison rests on besides the fit's
  * `METHOD`: the fit's lines, each with its Doodson numbers, spellings, lists
  * and Rayleigh comparison, in order, the names not read through the catalog,
- * and the reference stations as pinned. The report records it, and is of other
+ * the reference stations as pinned, and NOAA's own definitions of its
+ * constituents. The report records it, and is of other
  * inputs when it changes. It is wider than what `inputsDigest` takes of the
  * lines, so a new spelling makes the report due without making any stored fit due.
  */
@@ -32,7 +34,7 @@ export function calibrationDigest(): string {
   const list = (candidates: readonly Candidate[]) =>
     candidates.map((c) => [c.name, c.doodson, c.spellings ?? [], c.from, c.comparison ?? null]);
   return createHash("sha256")
-    .update(JSON.stringify([list(LINES), MISNAMED, STATIONS]))
+    .update(JSON.stringify([list(LINES), MISNAMED, STATIONS, HARMONIC_DEFINITIONS]))
     .digest("hex")
     .slice(0, 16);
 }
@@ -157,6 +159,78 @@ export function vectorAverage(
     amplitude: Math.hypot(x, y) / constants.length,
     phase: (((Math.atan2(y, x) / RAD) % 360) + 360) % 360,
   };
+}
+
+/** One constituent's constants from a fit of each of several years, taken together. */
+export interface Scatter {
+  /** The vector average's amplitude (m) and phase (°). */
+  amplitude: number;
+  phase: number;
+  /** The standard deviation of the years' amplitudes (m), and of their phases about the average's (°). */
+  amplitude_sd: number;
+  phase_sd: number;
+  /** The RMS length of the years' constants from the average, as vectors (m). */
+  vector_sd: number;
+}
+
+/**
+ * How far one constituent's yearly constants stand from their vector average.
+ * A nodal correction the line doesn't follow leaves the 18.6-year cycle in
+ * them, so of two definitions of a line the one it follows scatters less.
+ * Null with fewer than two years.
+ */
+export function scatterOf(
+  constants: readonly Pick<HarmonicConstituent, "amplitude" | "phase">[],
+): Scatter | null {
+  const average = vectorAverage(constants);
+  if (!average || constants.length < 2) return null;
+  const n = constants.length - 1;
+  const mean = constants.reduce((s, c) => s + c.amplitude, 0) / constants.length;
+  const turned = constants.map((c) => ((((c.phase - average.phase) % 360) + 540) % 360) - 180);
+  const [x, y] = [
+    average.amplitude * Math.cos(average.phase * RAD),
+    average.amplitude * Math.sin(average.phase * RAD),
+  ];
+  return {
+    ...average,
+    amplitude_sd: Math.sqrt(constants.reduce((s, c) => s + (c.amplitude - mean) ** 2, 0) / n),
+    phase_sd: Math.sqrt(turned.reduce((s, d) => s + d * d, 0) / n),
+    vector_sd: Math.sqrt(
+      constants.reduce(
+        (s, c) =>
+          s +
+          (c.amplitude * Math.cos(c.phase * RAD) - x) ** 2 +
+          (c.amplitude * Math.sin(c.phase * RAD) - y) ** 2,
+        0,
+      ) / n,
+    ),
+  };
+}
+
+/**
+ * The constant of one line in a curve, by least squares: `levels` are the
+ * curve with every other constituent taken out, and `cos` and `sin` what a
+ * tide of 1 m in the line predicts at the same times with a phase of 0° and
+ * of 90°, under the definition being tested. Each has its mean removed, so a
+ * datum offset doesn't count. Null where the two don't span the line.
+ */
+export function lineIn(
+  levels: readonly number[],
+  cos: readonly number[],
+  sin: readonly number[],
+): { amplitude: number; phase: number } | null {
+  const centered = (xs: readonly number[]) => {
+    const mean = xs.reduce((s, x) => s + x, 0) / xs.length;
+    return xs.map((x) => x - mean);
+  };
+  const [y, c, s] = [centered(levels), centered(cos), centered(sin)];
+  const dot = (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i]!, 0);
+  const [cc, cs, ss] = [dot(c, c), dot(c, s), dot(s, s)];
+  const det = cc * ss - cs * cs;
+  if (!(det > 1e-9 * cc * ss)) return null;
+  const a = (dot(y, c) * ss - dot(y, s) * cs) / det;
+  const b = (dot(y, s) * cc - dot(y, c) * cs) / det;
+  return { amplitude: Math.hypot(a, b), phase: (((Math.atan2(b, a) / RAD) % 360) + 360) % 360 };
 }
 
 /** The middle value of `xs`; null for none. */

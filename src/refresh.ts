@@ -14,6 +14,7 @@ import {
   publishedSources,
   recentEpochs,
   readStationBounds,
+  readPublishedEpochs,
   readStationList,
   writeJson,
   writeJsonArray,
@@ -38,7 +39,14 @@ import {
   errataPath,
   PRODUCTS,
 } from "./store/paths.ts";
-import type { StoredStation, ListedStation, Source, SourceMetadata, Station } from "./schema.ts";
+import type {
+  Epoch,
+  StoredStation,
+  ListedStation,
+  Source,
+  SourceMetadata,
+  Station,
+} from "./schema.ts";
 import { covers, errataOf, published, type Erratum, type Question } from "./errata.ts";
 import { linkGauges, type LinkReport } from "./same-as.ts";
 import { linkShifts, readLinks } from "./links.ts";
@@ -48,6 +56,7 @@ import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
 import { usableShares, writeYears } from "./store/years.ts";
+import { unwrittenSplits } from "./store/splits.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
@@ -151,7 +160,8 @@ export async function refreshSource(
   // A fetch whose stations all lack a datum merges to nothing for a new source.
   if (!stations.length) throw new Refused("listed no stations with a datum");
   await renumberAboveFiles(store, stations, previous);
-  const opened = changes.filter((c) => c.event === "opened" || c.event === "held");
+  // Splits are decisions reviewed with the code, so they don't count against the limit on what the source reports.
+  const opened = changes.filter((c) => (c.event === "opened" || c.event === "held") && !c.bySplit);
   // A station already held isn't a new change.
   const limit = Math.max(5, Math.floor(previous.length * 0.02));
   if (opened.length > limit && !options.acceptEpochs)
@@ -268,12 +278,21 @@ export async function publishStations(
   errata: Erratum[],
   questions: Pick<Question, "id" | "stations">[] = [],
 ): Promise<
-  | { count: number; links: LinkReport; datums: DatumReport; unknownErrata: string[] }
+  | {
+      count: number;
+      links: LinkReport;
+      datums: DatumReport;
+      unknownErrata: string[];
+      /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
+      waiting: Map<string, string>;
+    }
   | { missing: string[] }
 > {
-  const built = await linkedStations(store, all, expected);
+  // The epochs readers have now, which a station keeps until its new ones are written.
+  const earlier = await readPublishedEpochs(stationsPath(store));
+  const built = await linkedStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since } = built;
+  const { gauges, listed, report, steps, since, waiting } = built;
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
@@ -330,19 +349,22 @@ export async function publishStations(
       .filter((id) => held.has(id.slice(0, id.indexOf("/"))) && !ids.has(id) && !withheld(id))
       .map((id) => `${e.id} ${id}`),
   );
-  return { count: linked.length, links: report, datums, unknownErrata };
+  return { count: linked.length, links: report, datums, unknownErrata, waiting };
 }
 
 /**
  * The stations in `store`'s lists, with their bounds and analysis, linked
  * (`linkGauges`), as `stations.parquet` is built from them, with the step
  * analysis measured for each station whose source gives no interval; or the
- * sources in `expected` that have no list.
+ * sources in `expected` that have no list. Given the `published` epochs, a
+ * station whose listed epochs move times to files not yet written
+ * (`unwrittenSplits`) keeps its published ones, and is named in `waiting`.
  */
 async function linkedStations(
   store: string,
   all: Source[],
   expected: string[],
+  published?: Map<string, Epoch[]>,
 ): Promise<
   | {
       gauges: StoredStation[];
@@ -352,6 +374,7 @@ async function linkedStations(
       steps: Map<string, number>;
       /** Each source's `backfillStatus` `since`, absent where it isn't known. */
       since: Map<string, number | null>;
+      waiting: Map<string, string>;
     }
   | { missing: string[] }
 > {
@@ -361,6 +384,7 @@ async function linkedStations(
   const usable = new Map<string, number>();
   const steps = new Map<string, number>();
   const since = new Map<string, number | null>();
+  const waiting = new Map<string, string>();
   const now = Date.now();
   for (const source of all) {
     const list = await readStationList(stationListPath(store, source.metadata.id));
@@ -371,12 +395,17 @@ async function linkedStations(
     listed.push(source);
     const bounds = await readStationBounds(boundsPath(store, source.metadata.id));
     const analysis = await readAnalysis(store, source.metadata.id);
-    const kept = withoutWithheld(source, list).map((s) => ({
+    let kept = withoutWithheld(source, list).map((s) => ({
       ...s,
       ...bounds.get(s.id),
       tidal: analysis.get(s.id)?.tidal ?? null,
       tide_m: analysis.get(s.id)?.tide_m ?? null,
     }));
+    if (published) {
+      const unwritten = await unwrittenSplits(store, source.metadata.id, kept, published, now);
+      for (const [id, why] of unwritten) waiting.set(id, why);
+      kept = kept.map((s) => (unwritten.has(s.id) ? asPublished(s, published.get(s.id)!) : s));
+    }
     // Readers' business, not publishing's, so a file that can't be read leaves it unknown.
     const status = await backfillStatus(store, source, kept, now).catch((error: unknown) => {
       console.warn(`${source.metadata.id}: no backfill status: ${String(error)}`);
@@ -403,7 +432,17 @@ async function linkedStations(
     usable,
     await readMatches(store),
   );
-  return { gauges, listed, report, steps, since };
+  return { gauges, listed, report, steps, since, waiting };
+}
+
+/**
+ * A station with its published epochs, and the datum and offsets of the
+ * current one, which the list's current epoch replaces: a change can move the
+ * offsets under the same label, as a split with `new_offsets` does.
+ */
+function asPublished<T extends StoredStation>(station: T, epochs: Epoch[]): T {
+  const current = currentEpoch(epochs);
+  return { ...station, epochs, datum: current.datum, datums: current.datums };
 }
 
 /**

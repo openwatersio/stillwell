@@ -1,4 +1,5 @@
 import { yearOf } from "../schedule.ts";
+import { changesZero, zeroOverrides } from "./datum.ts";
 import { getText } from "../../http.ts";
 import {
   Flag,
@@ -138,31 +139,64 @@ export async function stations(previous: Station[] = []): Promise<ListedStation[
     previous.map((s) => [s.source_id, (s as Partial<DwrStation>).parameter] as const),
   );
   const [listed, traces] = await Promise.all([
-    getText(STATIONS_CSV, { fresh: true }).then(records),
-    getText(TRACES_CSV, { fresh: true }).then(records),
+    portalList(STATIONS_CSV, [
+      "station_number",
+      "station_name",
+      "source",
+      "latitude",
+      "longitude",
+      "lldatum",
+    ]),
+    portalList(TRACES_CSV, [
+      "station_number",
+      "parameter",
+      "output_interval",
+      "start_time",
+      "end_time",
+    ]),
   ]);
-  if (!listed.length || !traces.length) throw new Error("WDL listed no stations or traces");
   const byNumber = new Map(listed.map((s) => [s.station_number!, s]));
   const out: DwrStation[] = [];
   for (const number of TIDAL) {
     const station = byNumber.get(number);
-    if (!station?.station_name?.trim()) continue;
+    if (!station?.station_name?.trim()) {
+      console.warn(`WDL lists no ${station ? "name for" : "station"} ${number}, so it's left out`);
+      continue;
+    }
     // WDL's own gauges only; another agency's would be a copy under DWR's name.
     if (station.source !== "DWR Hydstra") {
       console.warn(`WDL lists ${number} from ${station.source}, so it's left out`);
       continue;
     }
+    // A gauge in `datum.ts` reads stage, which its splits are of. One already
+    // listed in elevation is left out: switching it here would open a stage
+    // epoch from today, after every split, so it needs a restart in `overrides`.
+    const was = kept.get(number);
+    if (changesZero(number) && was && was !== "StreamLevel") {
+      console.warn(
+        `dwr/${number} is listed in ${was}, but its zero changes in stage, so it's left out`,
+      );
+      continue;
+    }
     // NAVD88 where a new station has it, otherwise stage. Some listed files
     // are empty, and answer any range with 416, so the next is tried.
     let trace: Record<string, string> | undefined;
-    const choices = kept.get(number)
-      ? [kept.get(number)!]
-      : (Object.keys(PARAMETERS) as Parameter[]);
+    const choices: Parameter[] = changesZero(number)
+      ? ["StreamLevel"]
+      : was
+        ? [was]
+        : (Object.keys(PARAMETERS) as Parameter[]);
+    // Most stations have a trace of only one parameter, so a missing one is
+    // reported only where the station is left out.
+    const untraced: Parameter[] = [];
     for (const p of choices) {
       const t = traces.find(
         (t) => t.station_number === number && t.parameter === p && t.output_interval === "RAW",
       );
-      if (!t?.start_time || !t.end_time) continue;
+      if (!t?.start_time || !t.end_time) {
+        untraced.push(p);
+        continue;
+      }
       const problem = await fileProblem(number, p);
       if (!problem) {
         trace = t;
@@ -170,7 +204,11 @@ export async function stations(previous: Station[] = []): Promise<ListedStation[
       }
       console.warn(`WDL's ${p} file for ${number} ${problem}`);
     }
-    if (!trace) continue;
+    if (!trace) {
+      const why = untraced.length ? ` (no raw ${untraced.join(" or ")} trace with times)` : "";
+      console.warn(`WDL has no usable raw level file for ${number}${why}, so it's left out`);
+      continue;
+    }
     const parameter = trace.parameter as Parameter;
     let lat = Number(station.latitude);
     let lon = Number(station.longitude);
@@ -213,9 +251,25 @@ export async function stations(previous: Station[] = []): Promise<ListedStation[
 }
 
 /**
+ * One of the portal's lists as records. An answer without rows or one of the
+ * `columns`, such as an HTML page sent with a 200 status, fails with its first
+ * characters, rather than read as a list without any gauge in it.
+ */
+async function portalList(url: string, columns: string[]): Promise<Record<string, string>[]> {
+  const text = await getText(url, { fresh: true });
+  const rows = records(text);
+  const missing = columns.filter((c) => rows[0]?.[c] === undefined);
+  if (!missing.length) return rows;
+  const problem = rows.length ? `no column ${missing.join(", ")}` : "no rows";
+  throw new Error(
+    `WDL's ${url.split("/").pop()} has ${problem}; it begins ${JSON.stringify(text.slice(0, 200))}`,
+  );
+}
+
+/**
  * Why a station's file can't be read, from its first KB, or null if it can: an
- * empty file, or one whose header names another station, as B95580's names
- * B95500 (erratum `dwr-b95580-another-header`).
+ * empty file, or one whose header names another station, as B95620's names
+ * B95468 (erratum `dwr-b95620-another-header`).
  */
 async function fileProblem(number: string, parameter: Parameter): Promise<string | null> {
   let head: string;
@@ -489,5 +543,6 @@ export const source: Source = {
     ],
   },
   stations,
+  overrides: zeroOverrides(metadata.id),
   observations: async (s, start, end) => levels(wantedOf(s), start, end),
 };

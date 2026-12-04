@@ -120,6 +120,7 @@ import {
   mergeBackfilled,
   readBackfilled,
   recordWalk,
+  statedYears,
   writeBackfilled,
   type Backfilled,
 } from "../src/backfilled.ts";
@@ -153,6 +154,7 @@ import { commitYears, markYears, readYears, reconcileYears } from "../src/store/
 import { loadReferences } from "../src/fit/reference-links.ts";
 import { datumsSource } from "../src/fit/datums-store.ts";
 import { fitSource, readFits } from "../src/fit/store.ts";
+import { waitingFails } from "../src/jobs/migrations.ts";
 import { chainOutputs, fitCounts, requalifyCounts, type Counts } from "../src/jobs/chain.ts";
 import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
 import {
@@ -329,6 +331,7 @@ switch (command) {
         stations,
         positive("concurrency"),
         previous,
+        (s) => sources[s.source]?.hourlyMeans?.(s) ?? false,
       );
       // A link by levels lasts while they agree; these won't be linked by them at the next publish.
       const agreeing = new Set(rows.filter(sameByData).map((m) => `${m.a} ${m.b}`));
@@ -606,13 +609,35 @@ async function publish(store: string): Promise<void> {
     );
     for (const f of far) console.log(`  datums join dropped: ${f}`);
     for (const d of disagree) console.log(`  datums differ: ${d}`);
+    const waiting = [...result.waiting].map(
+      ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
+    );
+    for (const line of waiting) console.warn(line);
+    // On the run's page too, since nothing else says a split is waiting on a backfill.
+    const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary && waiting.length)
+      await appendFile(
+        summary,
+        [
+          `${waiting.length} stations keep their published epochs until a backfill writes their new ones:`,
+          "```",
+          ...waiting,
+          "```",
+          "",
+        ].join("\n"),
+      );
     for (const e of result.unknownErrata)
       console.error(`  erratum or question lists a station not in the store: ${e}`);
     for (const p of errataProblems) console.error(`  errata: ${p}; left out`);
     // A typo in an erratum's stations tags nothing, one in a question's names the wrong gauge to its agency, and a bad errata file leaves
     // its errata out, so fail the run to say so, after publishing: holding back
     // every source's list for it would cost more.
-    if (result.unknownErrata.length || errataProblems.length) process.exitCode = 1;
+    if (
+      result.unknownErrata.length ||
+      errataProblems.length ||
+      (await waitingFails([...result.waiting.keys()]))
+    )
+      process.exitCode = 1;
   } else {
     console.error(
       `${stationsPath(store)} not written: no list in the store for ${result.missing.join(", ") || "any source"}`,
@@ -854,6 +879,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
       if (stopped) return;
       const spans = spansOf(station);
       const current = epochOf(station);
+      const [firstStated, lastStated] = statedYears(source, station);
       let levels: string | undefined;
       // The years of the station's levels whose fetch failed, or skipped part-written, which go unrecorded.
       const failedYears = new Set<string>();
@@ -938,8 +964,12 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
                 failedYears.add(`${epoch.id} ${from.getUTCFullYear()}`);
               if (rows === "empty") {
                 // A year with a file keeps being asked for, so an outage never blocks its refill.
+                // One outside the station's stated record isn't recorded: publish never judges
+                // it, and a static release has centuries of them, most answered unread.
                 if (
                   empty &&
+                  from.getUTCFullYear() >= firstStated &&
+                  from.getUTCFullYear() <= lastStated &&
                   wholeEndedYear(from, to, now) &&
                   !plan.listed?.has(from.getUTCFullYear())
                 ) {
@@ -1103,9 +1133,27 @@ async function compact(sourceId: string, days: number): Promise<void> {
       rebuildBounds: values["rebuild-bounds"],
     });
   });
-  // A failed fold left its year file as it was; a person should look. Every
-  // live station silent means the daily files are missing, empty or not being written.
-  if (summary.failed.length || (live && summary.stale.length >= live)) process.exitCode = 1;
+  // A failed fold left its year file as it was; a person should look.
+  if (summary.failed.length) process.exitCode = 1;
+  // Every live station silent means the daily files are missing, empty or not being written.
+  else if (live && summary.stale.length >= live) await liveSilent(sourceId);
+}
+
+/**
+ * Fails a compaction that found no live station with values, which the live
+ * poller has to be looked at for. A migration's step goes on instead, saying so
+ * on the run's page: its fold is done, and Compact daily watches the poller.
+ */
+async function liveSilent(sourceId: string): Promise<void> {
+  const migration = process.env.STILLWELL_MIGRATION;
+  if (!migration) {
+    process.exitCode = 1;
+    return;
+  }
+  const note = `compact ${sourceId}: no live station has values in the days folded; ${migration} goes on`;
+  console.log(process.env.GITHUB_ACTIONS ? `::warning title=Live values missing::${note}` : note);
+  const page = process.env.GITHUB_STEP_SUMMARY;
+  if (page) await appendFile(page, `${note}\n`);
 }
 
 /**
@@ -1497,17 +1545,30 @@ async function misplacedRows(sourceId: string): Promise<void> {
   const store = storeOfSource(sourceOf(sourceId).metadata);
   const list = await listOf(store, sourceOf(sourceId));
   const dryRun = values["dry-run"];
-  const { files, unlisted, failed } = await misplaced(store, sourceId, list, removePrefixes, {
-    dryRun,
-    keep: (id) => withheldReason(sourceOf(sourceId), id) === null,
-  });
+  const { files, unlisted, failed, settles } = await misplaced(
+    store,
+    sourceId,
+    list,
+    removePrefixes,
+    {
+      dryRun,
+      keep: (id) => withheldReason(sourceOf(sourceId), id) === null,
+    },
+  );
   const iso = (t: number) => new Date(t).toISOString();
   const lines = [
     `${sourceId}: ${files.length} files with rows outside their epoch's span; ${files.reduce((n, f) => n + f.dropped, 0)} rows ${dryRun ? "to drop (dry run)" : "dropped"}, ${files.filter((f) => f.emptied).length} files ${dryRun ? "to delete" : "deleted"}, ${files.reduce((n, f) => n + f.kept.length, 0)} rows kept`,
     ...files.map(
       (f) =>
-        `  ${f.file}: ${f.dropped} ${dryRun ? "to drop" : "dropped"}${f.emptied ? ", empty" : ""}${f.kept.length ? `, ${f.kept.length} kept (${f.kept.filter((k) => k.epoch === null).length} in no epoch's span) from ${iso(f.kept[0]!.time)}` : ""}`,
+        `  ${f.file}: ${f.dropped} ${dryRun ? "to drop" : "dropped"}${f.emptied ? ", empty" : ""}${f.kept.length ? `, ${f.kept.length} kept (${f.kept.filter((k) => k.epoch === null).length} in no epoch's span) from ${iso(f.kept[0]!.time)}` : ""}${f.waiting ? `, ${f.waiting} waiting for the published list` : ""}`,
     ),
+    ...(files.some((f) => f.waiting)
+      ? [
+          settles === null
+            ? `${sourceId}: ${files.reduce((n, f) => n + f.waiting, 0)} rows wait for a publish whose epochs read them from the right files; publish once each station's new epochs are written, then run this again at least six hours later`
+            : `${sourceId}: ${files.reduce((n, f) => n + f.waiting, 0)} rows wait until stations.parquet has stood six hours, which it has at ${iso(settles)}; run this again then`,
+        ]
+      : []),
     ...(unlisted.length
       ? [
           `${sourceId}: ${unlisted.length} files of no listed station or epoch, left as they are`,
@@ -1522,6 +1583,8 @@ async function misplacedRows(sourceId: string): Promise<void> {
     );
     process.exitCode = 1;
   }
+  // Rows that wait are work left undone, so a run that leaves them fails, as a migration step would otherwise pass.
+  if (!dryRun && files.some((f) => f.waiting)) process.exitCode = 1;
   if (!dryRun && files.some((f) => f.dropped))
     lines.push(
       `Run \`compact ${sourceId} --rebuild-bounds\` and \`publish\` to rebuild the bounds and stations.parquet.`,
