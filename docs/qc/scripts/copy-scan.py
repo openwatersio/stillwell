@@ -5,7 +5,7 @@ run of up to three shared years. For docs/qc/fault-scan-benchmark.md.
     python -I docs/qc/scripts/copy-scan.py <dir> <errata.json> plan   > <dir>/copy-plan.txt
     python -I docs/qc/scripts/copy-scan.py <dir> <errata.json> run    > <dir>/copy-steps.jsonl
 
-`plan` prints the files to copy to <dir>/obs (as the store lays them out); `run` reads
+`plan` prints the files to copy to <dir> (as the store lays them out); `run` reads
 them. <dir> holds stations.parquet and pairs.parquet (every linked pair and the years
 both hold, from the years files). Steps are cross-check's `steps` (src/cross-check.ts),
 ported: 10-day windows, 2 cm, three times the spread, on the daily median of the differences
@@ -50,7 +50,7 @@ def block(rows):
 
 def path(sid, epoch, year):
     source, sid_ = sid.split("/", 1)
-    return f"obs/{source}/{sid_}" + ("" if epoch == 1 else f"/{epoch}") + f"/{year}.parquet"
+    return f"{source}/levels/{sid_}/{epoch}/{year}.parquet"
 
 
 if mode == "plan":

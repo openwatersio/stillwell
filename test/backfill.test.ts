@@ -36,6 +36,7 @@ import {
 } from "../src/store/parquet.ts";
 import {
   boundsPath,
+  emptyYearsPath,
   requalifyLeftPath,
   seriesDir,
   seriesPath,
@@ -233,11 +234,11 @@ describe("readYearFiles", () => {
   });
 
   it("reads the current epoch's directory, not epoch 1's", () => {
-    assert.equal(seriesDir("store", "levels", "usgs", "x"), "store/obs/usgs/x");
-    assert.equal(seriesDir("store", "levels", "usgs", "x", 2), "store/obs/usgs/x/2");
+    assert.equal(seriesDir("store", "levels", "usgs", "x"), "store/usgs/levels/x/1");
+    assert.equal(seriesDir("store", "levels", "usgs", "x", 2), "store/usgs/levels/x/2");
     assert.equal(
       seriesPath("store", "levels", "usgs", "x", 2024, 2),
-      "store/obs/usgs/x/2/2024.parquet",
+      "store/usgs/levels/x/2/2024.parquet",
     );
   });
 
@@ -800,7 +801,7 @@ describe("backfill script", () => {
     assert.match(first.stdout, /coops: recorded 1 years with no file that came back empty/);
 
     // A record it can't read is neither used nor written over.
-    const broken = join(store, "stations", "empty", "coops.json");
+    const broken = emptyYearsPath(store, "coops");
     const saved = readFileSync(broken, "utf8");
     writeFileSync(broken, "not json");
     const unreadable = backfillCoops(store, [...args, "--skip-written"], { EMPTY_YEARS: "2021" });

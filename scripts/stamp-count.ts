@@ -19,6 +19,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { parseArgs } from "node:util";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
 import { USER_AGENT } from "../src/http.ts";
+import { seriesPath, yearsPath } from "../src/store/paths.ts";
 
 const STORE = "https://stillwell.openwaters.io";
 /** Year files in one query. */
@@ -66,16 +67,15 @@ interface YearFile {
 async function yearFiles(db: DuckDBConnection, source: string): Promise<YearFile[]> {
   const found = await rows(
     db,
-    `SELECT id, epoch, year FROM read_parquet(${quote(`${STORE}/stations/years/${source}.parquet`)}) WHERE year IS NOT NULL AND epoch IS NOT NULL ORDER BY id, epoch, year`,
+    `SELECT id, epoch, year FROM read_parquet(${quote(yearsPath(STORE, source))}) WHERE year IS NOT NULL AND epoch IS NOT NULL ORDER BY id, epoch, year`,
   );
   return found.map(([id, epoch, year]) => {
     const sourceId = String(id).slice(source.length + 1);
-    const dir = `${STORE}/obs/${source}/${sourceId}${Number(epoch) === 1 ? "" : `/${epoch}`}`;
     return {
       id: String(id),
       epoch: Number(epoch),
       year: Number(year),
-      url: `${dir}/${year}.parquet`,
+      url: seriesPath(STORE, "levels", source, sourceId, Number(year), Number(epoch)),
     };
   });
 }

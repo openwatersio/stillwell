@@ -30,7 +30,7 @@ after(() => {
   Object.assign(PREFER, PREFERRED);
 });
 
-/** Rows saying each pair's levels agree, as `stations/matches.parquet` would. */
+/** Rows saying each pair's levels agree, as `matches.parquet` would. */
 const agree = (...pairs: [string, string][]): DataMatch[] =>
   pairs.map(([x, y]) => {
     const [a, b] = [x, y].sort() as [string, string];

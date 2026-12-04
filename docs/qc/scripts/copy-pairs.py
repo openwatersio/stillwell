@@ -23,8 +23,8 @@ sources = [r[0] for r in c.execute(f"select distinct source from '{stations}'").
 files = []
 for s in sources:
     try:
-        c.execute(f"select 1 from '{STORE}/stations/years/{s}.parquet' limit 1")
-        files.append(f"{STORE}/stations/years/{s}.parquet")
+        c.execute(f"select 1 from '{STORE}/{s}/years.parquet' limit 1")
+        files.append(f"{STORE}/{s}/years.parquet")
     except duckdb.Error as e:
         if "404" not in str(e):
             raise  # a partial source list would change the pairs and copy-scan's seeded sample

@@ -55,7 +55,7 @@ In yesterday's PEGELONLINE values, every value is preliminary from the source, a
 
 <QueryResult
   sql={`SELECT source_flag, flag, count(*) AS "values", count(DISTINCT station) AS stations
-FROM read_parquet('https://stillwell.openwaters.io/recent/pegelonline/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet')
+FROM read_parquet('https://stillwell.openwaters.io/pegelonline/recent/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet')
 GROUP BY ALL ORDER BY ALL`}
 />
 
@@ -191,7 +191,7 @@ Check what a filter costs before you apply it. A station's years list gives the 
 
 <QueryResult
   sql={`SET VARIABLE files = (
-  SELECT list('https://stillwell.openwaters.io/stations/years/' || id || '.parquet')
+  SELECT list('https://stillwell.openwaters.io/' || id || '/years.parquet')
   FROM read_json('https://stillwell.openwaters.io/sources.json')
 );
 SELECT split_part(id, '/', 1) AS source,
@@ -210,7 +210,7 @@ The stations of a source with the largest share of suspect or bad values, over a
 <QueryResult
   sql={`SELECT id, sum(good + interpolated + preliminary + suspect + bad) AS "values",
   round(100 * sum(suspect + bad) / "values", 1) AS flagged_pct
-FROM 'https://stillwell.openwaters.io/stations/years/coops.parquet'
+FROM 'https://stillwell.openwaters.io/coops/years.parquet'
 GROUP BY id HAVING "values" > 100000
 ORDER BY flagged_pct DESC LIMIT 5`}
 />

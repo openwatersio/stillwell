@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, it } from "node:test";
+import {
+  analysisHistoryPath,
+  analysisPath,
+  appliedBaselinePath,
+  appliedPath,
+  backfilledPath,
+  boundsPath,
+  constituentsPath,
+  emptyYearsPath,
+  fitDatumsPath,
+  fitsPath,
+  historyPath,
+  linksPath,
+  matchesPath,
+  migrationsPath,
+  offsetsPath,
+  recentDayPath,
+  referencesPath,
+  requalifyLeftPath,
+  seriesPath,
+  siteReportPath,
+  stationListPath,
+  stationsPath,
+  yearsPath,
+} from "../src/store/paths.ts";
+import { differences, plan, relayoutKey, signedRequest } from "../src/store/relayout.ts";
+
+describe("relayoutKey", () => {
+  it("puts each old key where the path functions now say it is", () => {
+    const cases: [string, string][] = [
+      ["stations.parquet", stationsPath("")],
+      ["sources.json", "sources.json"],
+      ["datapackage.json", "datapackage.json"],
+      ["errata.schema.json", "errata.schema.json"],
+      ["stations/offsets.parquet", offsetsPath("")],
+      ["stations/links.parquet", linksPath("")],
+      ["stations/matches.parquet", matchesPath("")],
+      ["stations/rws.parquet", stationListPath("", "rws")],
+      ["stations/marine-institute.parquet", stationListPath("", "marine-institute")],
+      ["stations/years/rws.parquet", yearsPath("", "rws")],
+      ["stations/analysis/rws.parquet", analysisPath("", "rws")],
+      ["stations/bounds/rws.parquet", boundsPath("", "rws")],
+      ["stations/empty/rws.json", emptyYearsPath("", "rws")],
+      ["stations/backfilled/rws.json", backfilledPath("", "rws")],
+      ["stations/requalify/rws.json", requalifyLeftPath("", "rws")],
+      [
+        "history/stations/rws/2026-11-01T000000.000Z.parquet",
+        historyPath("", "rws", "2026-11-01T00:00:00.000Z", "parquet"),
+      ],
+      [
+        "history/stations/rws/2026-11-01T000000.000Z.json",
+        historyPath("", "rws", "2026-11-01T00:00:00.000Z", "json"),
+      ],
+      [
+        "history/analysis/rws/2026-11-01T000000Z.json",
+        analysisHistoryPath("", "rws", "2026-11-01T00:00:00.000Z"),
+      ],
+      ["fits/smhi.parquet", fitsPath("", "smhi")],
+      ["fits/references/smhi.parquet", referencesPath("", "smhi")],
+      ["fits/datums/smhi.parquet", fitDatumsPath("", "smhi")],
+      ["constituents/smhi.parquet", constituentsPath("", "smhi")],
+      ["recent/rws/2026-11-19.parquet", recentDayPath("", "rws", "2026-11-19")],
+      ["site/reports/ticon-inventory.json", siteReportPath("", "ticon-inventory")],
+      ["migrations.json", migrationsPath("")],
+      ["applied/baseline.json", appliedBaselinePath("")],
+      ["applied/rws.json", appliedPath("", "rws")],
+      [
+        "obs/rws/hoekvanholland/2024.parquet",
+        seriesPath("", "levels", "rws", "hoekvanholland", 2024),
+      ],
+      ["obs/refmar/495/2/2021.parquet", seriesPath("", "levels", "refmar", "495", 2021, 2)],
+      ["obs/coops/9414290/2024.parquet", seriesPath("", "levels", "coops", "9414290", 2024)],
+      ["obs/test/a%2Fb/2024.parquet", seriesPath("", "levels", "test", "a/b", 2024)],
+      ["extremes/rws/x/2024.parquet", seriesPath("", "extremes", "rws", "x", 2024)],
+      ["predictions/rws/x/3/2024.parquet", seriesPath("", "predictions", "rws", "x", 2024, 3)],
+      [
+        "predicted-extremes/bsh/506P/2026.parquet",
+        seriesPath("", "predicted_extremes", "bsh", "506P", 2026),
+      ],
+    ];
+    for (const [old, now] of cases) assert.equal(relayoutKey(old), now, old);
+  });
+
+  it("refuses a key of any other shape, and one whose source isn't an ID", () => {
+    for (const key of [
+      "stray.txt",
+      "stations/x/y/z.parquet",
+      "stations/years/rws.json",
+      "fits/other/smhi.parquet",
+      "obs/rws/x/2024.csv",
+      "obs/rws/x/0/2024.parquet",
+      "obs/rws/x/y/z/2024.parquet",
+      "recent/rws/today.parquet",
+      "obs/RWS/x/2024.parquet",
+      "stations/.state.parquet",
+    ])
+      assert.throws(() => relayoutKey(key), /not a key|isn't a source ID/, key);
+  });
+});
+
+describe("plan", () => {
+  it("lists every key it can't place, and leaves out what --leave matches", () => {
+    const o = (key: string) => ({ key, size: 1, etag: "e" });
+    assert.throws(
+      () => plan([o("stations.parquet"), o("stray.txt"), o("other/x")]),
+      /2 keys have no place/,
+    );
+    const { entries, left } = plan([o("stations.parquet"), o("stray.txt")], /^stray/);
+    assert.deepEqual(left, ["stray.txt"]);
+    assert.deepEqual(
+      entries.map((e) => e.to),
+      ["stations.parquet"],
+    );
+  });
+});
+
+describe("differences", () => {
+  const entries = [
+    { key: "obs/rws/x/2024.parquet", to: "rws/levels/x/1/2024.parquet", size: 10, etag: "abc" },
+    { key: "fits/smhi.parquet", to: "smhi/fits.parquet", size: 20, etag: "def-2" },
+  ];
+
+  it("passes a copy with every key's size, and ETag where it's an MD5", () => {
+    assert.deepEqual(
+      differences(entries, [
+        { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abc" },
+        { key: "smhi/fits.parquet", size: 20, etag: "other" },
+      ]),
+      [],
+    );
+  });
+
+  it("names a key missing, of another size or ETag, or not from the old store", () => {
+    assert.deepEqual(
+      differences(entries, [
+        { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abd" },
+        { key: "stray", size: 1, etag: "x" },
+      ]),
+      [
+        "rws/levels/x/1/2024.parquet: ETag abd, obs/rws/x/2024.parquet has abc",
+        "smhi/fits.parquet: missing (from fits/smhi.parquet)",
+        "stray: in the new store but not from the old",
+      ],
+    );
+    assert.match(
+      differences(entries.slice(0, 1), [
+        { key: "rws/levels/x/1/2024.parquet", size: 9, etag: "abc" },
+      ])[0]!,
+      /9 bytes/,
+    );
+  });
+});
+
+describe("signedRequest", () => {
+  it("signs as AWS's Signature Version 4 example for GET Object does", () => {
+    // https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html, Example: GET Object
+    const { headers } = signedRequest(
+      "GET",
+      "/test.txt",
+      {},
+      { Range: "bytes=0-9" },
+      {
+        endpoint: "https://examplebucket.s3.amazonaws.com",
+        key: "AKIAIOSFODNN7EXAMPLE",
+        secret: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        region: "us-east-1",
+      },
+      new Date("2013-05-24T00:00:00Z"),
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    );
+    assert.equal(
+      headers.authorization,
+      "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
+    );
+  });
+});
+
+describe("scripts/relayout.ts", () => {
+  it("copies a local store to the new layout and checks it", () => {
+    const root = mkdtempSync(join(tmpdir(), "relayout-"));
+    const [from, to] = [join(root, "old"), join(root, "new")];
+    const files: Record<string, string> = {
+      "stations.parquet": "s",
+      "stations/rws.parquet": "list",
+      "stations/bounds/rws.parquet": "bounds",
+      "obs/rws/x/2024.parquet": "one",
+      "obs/rws/x/2/2025.parquet": "two",
+      "migrations.json": "[]",
+    };
+    for (const [key, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(from, key)), { recursive: true });
+      writeFileSync(join(from, key), body);
+    }
+    const run = (command: string) =>
+      execFileSync(
+        process.execPath,
+        ["scripts/relayout.ts", command, from, to, join(root, "manifest.tsv")],
+        { encoding: "utf8" },
+      );
+    assert.match(run("plan"), /6 keys mapped/);
+    assert.match(run("copy"), /every one of 6 keys matches/);
+    assert.equal(readFileSync(join(to, "rws/levels/x/1/2024.parquet"), "utf8"), "one");
+    assert.equal(readFileSync(join(to, "rws/levels/x/2/2025.parquet"), "utf8"), "two");
+    assert.equal(readFileSync(join(to, "rws/.state/bounds.parquet"), "utf8"), "bounds");
+    assert.equal(readFileSync(join(to, ".state/migrations.json"), "utf8"), "[]");
+    assert.match(run("copy"), /0 to copy, 6 already there/);
+    writeFileSync(join(to, "rws/stations.parquet"), "changed");
+    assert.throws(() => run("verify"), /1 keys differ/);
+  });
+});

@@ -29,9 +29,10 @@ import {
   type Record,
 } from "../src/jobs/migrations.ts";
 import { readJson, writeJson } from "../src/store/parquet.ts";
+import { migrationsPath } from "../src/store/paths.ts";
 import { STORE } from "../src/store/stores.ts";
 
-const path = `${STORE}/migrations.json`;
+const path = migrationsPath(STORE);
 
 async function read(): Promise<Record | null> {
   return (await readJson(path)) as Record | null;

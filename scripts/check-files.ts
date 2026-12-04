@@ -12,7 +12,18 @@
 import { USER_AGENT } from "../src/http.ts";
 import { FILES, JSON_FILES, jsonProblems, type ParquetFile } from "../src/store/files.ts";
 import { checkFile, isMissing, readRows } from "../src/store/parquet.ts";
-import { recentDayPath, recentDays, seriesPath } from "../src/store/paths.ts";
+import {
+  analysisPath,
+  constituentsPath,
+  fitDatumsPath,
+  fitsPath,
+  recentDayPath,
+  recentDays,
+  referencesPath,
+  seriesPath,
+  stationListPath,
+  yearsPath,
+} from "../src/store/paths.ts";
 
 const base = process.argv[2] ?? "https://stillwell.openwaters.io";
 // The JSON files are fetched, so only an HTTP(S) store can be checked.
@@ -50,19 +61,15 @@ await check(FILES.matches.path, FILES.matches, true);
 for (const f of [FILES.extremes, FILES.predictions, FILES["predicted-extremes"]])
   await check(f.example, f);
 for (const source of sources) {
-  await check(`stations/${source}.parquet`, FILES.lists);
-  await check(`stations/analysis/${source}.parquet`, FILES.analysis, true);
-  await check(`fits/${source}.parquet`, FILES.fits, true);
-  await check(`constituents/${source}.parquet`, FILES.constituents, true);
-  await check(`fits/references/${source}.parquet`, FILES.references, true);
-  await check(`fits/datums/${source}.parquet`, FILES["fit-datums"], true);
+  await check(stationListPath("", source), FILES.lists);
+  await check(analysisPath("", source), FILES.analysis, true);
+  await check(fitsPath("", source), FILES.fits, true);
+  await check(constituentsPath("", source), FILES.constituents, true);
+  await check(referencesPath("", source), FILES.references, true);
+  await check(fitDatumsPath("", source), FILES["fit-datums"], true);
   // Yesterday's, which the poller has written whole.
-  await check(
-    recentDayPath("", source, recentDays(Date.now(), 2)[0]!).slice(1),
-    FILES.recent,
-    true,
-  );
-  const years = `stations/years/${source}.parquet`;
+  await check(recentDayPath("", source, recentDays(Date.now(), 2)[0]!), FILES.recent, true);
+  const years = yearsPath("", source);
   await check(years, FILES.years, true);
   // A missing years file has no rows; one that can't be read fails the check.
   const rows = await readRows(`${base}/${years}`).catch((error: unknown) => {
@@ -81,8 +88,8 @@ for (const source of sources) {
       id.slice(source.length + 1),
       Number(latest.year),
       Number(latest.epoch),
-    ).slice(1);
-    await check(path, FILES.obs);
+    );
+    await check(path, FILES.levels);
   }
 }
 

@@ -17,10 +17,28 @@ export interface LiveDb {
   batch(statements: Statement[]): Promise<{ results: unknown[] }[]>;
 }
 
+/** What the store uses of the R2 binding. */
+export interface Bucket {
+  put(key: string, body: ReadableStream | null): Promise<unknown>;
+  list(options: { prefix?: string; delimiter?: string; cursor?: string }): Promise<{
+    objects: { key: string }[];
+    delimitedPrefixes: string[];
+    truncated: boolean;
+    cursor?: string;
+  }>;
+  delete(keys: string[]): Promise<void>;
+}
+
 export interface StoreEnv {
   LIVE: LiveDb;
-  STORE: { put(key: string, body: ReadableStream | null): Promise<unknown> };
+  STORE: Bucket;
 }
+
+/** The days a daily file is kept: `RECENT_DAYS` in src/store/paths.ts. */
+export const DAILY_FILE_DAYS = 30;
+
+/** A source's daily file: `<source>/recent/<YYYY-MM-DD>.parquet` (`recentDayPath` in src/store/paths.ts). */
+const DAILY_FILE = /^([a-z][a-z0-9-]*)\/recent\/(\d{4}-\d{2}-\d{2})\.parquet$/;
 
 /** D1 binds at most 100 parameters to a statement. */
 const PARAMS = 90;
@@ -36,8 +54,7 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
     if (request.method === "PUT" && url.pathname.startsWith("/files/")) {
       const key = decodeURIComponent(url.pathname.slice("/files/".length));
       // The poller writes only the daily files.
-      if (!/^recent\/[a-z0-9-]+\/\d{4}-\d{2}-\d{2}\.parquet$/.test(key))
-        return json({ error: `not a daily file: ${key}` }, 400);
+      if (!DAILY_FILE.test(key)) return json({ error: `not a daily file: ${key}` }, 400);
       await env.STORE.put(key, request.body);
       return json({ ok: true });
     }
@@ -276,6 +293,45 @@ export async function day(
     rows: results.map((r) => [r.station, JSON.parse(r.rows) as LiveCell[]]),
     next: results.length === limit ? results.at(-1)!.station : null,
   };
+}
+
+/** Every key under `prefix`, or with a delimiter, every folder in it. */
+async function listAll(
+  bucket: Bucket,
+  prefix: string,
+  delimiter?: string,
+): Promise<{ keys: string[]; folders: string[] }> {
+  const keys: string[] = [];
+  const folders: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ prefix, delimiter, cursor });
+    keys.push(...page.objects.map((o) => o.key));
+    folders.push(...page.delimitedPrefixes);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return { keys, folders };
+}
+
+/**
+ * Delete each source's daily files of days before `before` (`YYYY-MM-DD`). The sources are the store's
+ * folders, so a source added or retired needs nothing here. Returns the keys deleted.
+ */
+export async function expireDailyFiles(bucket: Bucket, before: string): Promise<string[]> {
+  const deleted: string[] = [];
+  const { folders } = await listAll(bucket, "", "/");
+  for (const folder of folders) {
+    if (!/^[a-z][a-z0-9-]*\/$/.test(folder)) continue;
+    const { keys } = await listAll(bucket, `${folder}recent/`);
+    const old = keys.filter((key) => {
+      const day = DAILY_FILE.exec(key)?.[2];
+      return day !== undefined && day < before;
+    });
+    // R2 deletes at most 1,000 keys a call.
+    for (let i = 0; i < old.length; i += 1000) await bucket.delete(old.slice(i, i + 1000));
+    deleted.push(...old);
+  }
+  return deleted;
 }
 
 /** Delete station-days before `day`, and passes that finished before `finished`. */

@@ -2,6 +2,7 @@
 import type { Erratum, StoreReader } from "../../errata.ts";
 import { Flag } from "../../schema.ts";
 import { median } from "../../stats.ts";
+import { linksPath } from "../../store/paths.ts";
 
 type Level = { time: number; level: number; flag?: number };
 
@@ -94,12 +95,10 @@ export async function dropped(store: StoreReader, id: string, year: number, neig
   if (products.length) throw new Error(`${id} is listed with ${products.join(", ")}`);
   const sameAs = (row.same_as as { items: string[] }).items;
   if (sameAs.length) throw new Error(`${id} is linked to ${sameAs.join(", ")}`);
-  const links = (await store.rows("stations/links.parquet")).filter(
-    (r) => r.a === id || r.b === id,
-  );
+  const links = (await store.rows(linksPath(""))).filter((r) => r.a === id || r.b === id);
   if (links.length)
     throw new Error(
-      `stations/links.parquet pairs ${id} with ${links.map((r) => (r.a === id ? r.b : r.a)).join(", ")}`,
+      `${linksPath("")} pairs ${id} with ${links.map((r) => (r.a === id ? r.b : r.a)).join(", ")}`,
     );
   const [since, until] = [`${year}-01-01`, `${year + 1}-01-01`];
   if (!neighbor) {

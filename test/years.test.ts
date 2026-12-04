@@ -77,13 +77,13 @@ describe("year stats", () => {
 
 describe("fileKey", () => {
   it("names a file's station, epoch and year", () => {
-    assert.deepEqual(fileKey("test", "s3://store/obs/test/a%2Fb/2024.parquet"), {
+    assert.deepEqual(fileKey("test", "s3://store/test/levels/a%2Fb/1/2024.parquet"), {
       id: "test/a/b",
       epoch: 1,
       year: 2024,
     });
-    assert.equal(fileKey("test", "/x/obs/test/100%/2024.parquet"), null);
-    assert.deepEqual(fileKey("test", "/x/obs/test/a/2/2024.parquet"), {
+    assert.equal(fileKey("test", "/x/test/levels/100%/1/2024.parquet"), null);
+    assert.deepEqual(fileKey("test", "/x/test/levels/a/2/2024.parquet"), {
       id: "test/a",
       epoch: 2,
       year: 2024,
@@ -164,7 +164,7 @@ describe("the source's years", () => {
     assert.equal((await reconcileYears(root, "test"))?.read, 0);
     assert.equal((await reconcileYears(root, "test", { rebuild: true }))?.read, 2);
     // A listing that finds nothing isn't taken for a store emptied.
-    rmSync(join(root, "obs"), { recursive: true });
+    rmSync(join(root, "test", "levels"), { recursive: true });
     await assert.rejects(reconcileYears(root, "test"), /no test files listed/);
   });
 

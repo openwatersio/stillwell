@@ -27,7 +27,7 @@ import type { DataMatch } from "../src/matches.ts";
 import { Flag, type Source, type SourceMetadata, type StoredStation } from "../src/schema.ts";
 import { writeMatches } from "../src/matches.ts";
 import { readYearStats, writeObservations, writeStations } from "../src/store/parquet.ts";
-import { seriesPath } from "../src/store/paths.ts";
+import { matchesPath, seriesPath } from "../src/store/paths.ts";
 import { writeYears, type YearRow } from "../src/store/years.ts";
 
 const HOUR = 3_600_000;
@@ -498,7 +498,7 @@ describe("loadReferences", () => {
   it("refuses to lose the comparisons a source's stored scores rest on", async () => {
     const row = { ...scored(reference()), id: "smhi/2130" };
     await writeFits(store, "smhi", [fit] as never, [], [complete(row)]);
-    rmSync(join(store, "stations/matches.parquet"));
+    rmSync(matchesPath(store));
     await assert.rejects(loadReferences(store, "smhi", all), /reference scores rest on/);
     // Another source's scores don't rest on them, and nor do scores linked to a series no longer shown.
     assert.ok(await loadReferences(store, "pegelonline", all));

@@ -31,9 +31,9 @@ import {
 import {
   boundsPath,
   recentDayPaths,
+  seriesFileOf,
   seriesPath,
-  sourceEpochDirs,
-  sourceFirstEpochFiles,
+  sourceSeriesFiles,
 } from "./paths.ts";
 
 /**
@@ -675,22 +675,17 @@ export async function updateBounds({
   // Bounds an older build wrote, without `preliminary`, stay without it until
   // a rebuild: filling it in reads nearly every file, too long for a nightly run.
   const legacy = [...known.values()].some((b) => b.preliminary === undefined);
-  // Files by station directory, then year: epoch 1's beside later epochs' directories.
+  // Files by station directory, then year, from every epoch's directory.
   const listed = new Map<string, Map<number, { epoch: number; file: string }[]>>();
-  for (const [pattern, depth] of [
-    [sourceFirstEpochFiles(store, "levels", source), 2],
-    [sourceEpochDirs(store, "levels", source), 3],
-  ] as const)
-    for (const file of await time("bounds: list files", () => listFiles(pattern))) {
-      const parts = file.split("/");
-      const year = Number(parts.at(-1)!.replace(/\.parquet$/, ""));
-      const epoch = depth === 2 ? 1 : Number(parts.at(-2));
-      if (!Number.isInteger(year) || !Number.isInteger(epoch)) continue;
-      const dir = parts.at(-depth)!;
-      const byYear = listed.get(dir) ?? new Map<number, { epoch: number; file: string }[]>();
-      byYear.set(year, [...(byYear.get(year) ?? []), { epoch, file }]);
-      listed.set(dir, byYear);
-    }
+  for (const file of await time("bounds: list files", () =>
+    listFiles(sourceSeriesFiles(store, "levels", source)),
+  )) {
+    const key = seriesFileOf(file);
+    if (!key) continue;
+    const byYear = listed.get(key.dir) ?? new Map<number, { epoch: number; file: string }[]>();
+    byYear.set(key.year, [...(byYear.get(key.year) ?? []), { epoch: key.epoch, file }]);
+    listed.set(key.dir, byYear);
+  }
   // A listing that finds nothing when the store had bounds is a wrong path or a failed list, not a store emptied.
   if (!listed.size && had.size)
     throw new Error(`no ${source} files listed in ${store}, yet it has bounds; keeping them`);

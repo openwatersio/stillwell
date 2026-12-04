@@ -414,7 +414,7 @@ describe("seriesPath", () => {
   it("puts each station's files under its source code", () => {
     assert.equal(
       seriesPath("data", "levels", "rws", "hoekvanholland", 2026),
-      "data/obs/rws/hoekvanholland/2026.parquet",
+      "data/rws/levels/hoekvanholland/1/2026.parquet",
     );
   });
 });

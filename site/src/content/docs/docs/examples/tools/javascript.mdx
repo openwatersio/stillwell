@@ -148,7 +148,7 @@ One file holds a station's year, at the path [File paths](/docs/getting-started/
 ```js
 const levels = await query(`
   SELECT time, level_m
-  FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
+  FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet'
   WHERE flag <= 2
   ORDER BY time
 `);
@@ -163,7 +163,7 @@ DuckDB-WASM returns times as milliseconds since 1970, so wrap them in `new Date(
 ```js
 const levels = await con.runAndReadAll(`
   SELECT time, level_m
-  FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
+  FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet'
   WHERE flag <= 2
   ORDER BY time
 `);
@@ -184,7 +184,7 @@ const rows = levels.getRowObjectsJS();
 <TabItem label="hyparquet">
 
 ```js
-const rows = await read("obs/rws/hoekvanholland/2024.parquet", ["time", "level_m", "flag"]);
+const rows = await read("rws/levels/hoekvanholland/1/2024.parquet", ["time", "level_m", "flag"]);
 const levels = rows.filter((r) => r.flag <= 2);
 ```
 
@@ -203,8 +203,8 @@ Build the list of files from the station's years list, as [Reading many files](/
 ```js
 await con.query(`
   SET VARIABLE files = (
-    SELECT list('https://stillwell.openwaters.io/obs/rws/hoekvanholland/' || year || '.parquet' ORDER BY year)
-    FROM 'https://stillwell.openwaters.io/stations/years/rws.parquet'
+    SELECT list('https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/' || year || '.parquet' ORDER BY year)
+    FROM 'https://stillwell.openwaters.io/rws/years.parquet'
     WHERE id = 'rws/hoekvanholland' AND epoch = 1 AND year BETWEEN 2020 AND 2024
   )
 `);
@@ -221,13 +221,13 @@ const levels = await query(`
 
 ```js
 const years = await con.runAndReadAll(`
-  SELECT year FROM 'https://stillwell.openwaters.io/stations/years/rws.parquet'
+  SELECT year FROM 'https://stillwell.openwaters.io/rws/years.parquet'
   WHERE id = 'rws/hoekvanholland' AND epoch = 1 AND year BETWEEN 2020 AND 2024
   ORDER BY year
 `);
 const files = years
   .getRowObjectsJS()
-  .map((r) => `https://stillwell.openwaters.io/obs/rws/hoekvanholland/${r.year}.parquet`);
+  .map((r) => `https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/${r.year}.parquet`);
 
 const levels = await con.runAndReadAll(
   `SELECT time, level_m
@@ -242,7 +242,7 @@ const levels = await con.runAndReadAll(
 <TabItem label="hyparquet">
 
 ```js
-const years = (await read("stations/years/rws.parquet", ["id", "epoch", "year"]))
+const years = (await read("rws/years.parquet", ["id", "epoch", "year"]))
   .filter((r) => r.id === "rws/hoekvanholland" && r.epoch === 1 && r.year >= 2020 && r.year <= 2024)
   .map((r) => r.year)
   .sort();
@@ -250,7 +250,7 @@ const years = (await read("stations/years/rws.parquet", ["id", "epoch", "year"])
 const levels = (
   await Promise.all(
     years.map((year) =>
-      read(`obs/rws/hoekvanholland/${year}.parquet`, ["time", "level_m", "flag"]),
+      read(`rws/levels/hoekvanholland/1/${year}.parquet`, ["time", "level_m", "flag"]),
     ),
   )
 )
@@ -271,7 +271,7 @@ Adding the station's `LAT` offset from `datums` refers Hoek van Holland's NAP le
 ```js
 const levels = await query(`
   SELECT o.time, round(o.level_m + s.datums['LAT'], 3) AS level_m
-  FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet' o,
+  FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet' o,
     (SELECT datums FROM 'https://stillwell.openwaters.io/stations.parquet' WHERE id = 'rws/hoekvanholland') s
   WHERE o.flag <= 2
   ORDER BY o.time
@@ -284,7 +284,7 @@ const levels = await query(`
 ```js
 const levels = await con.runAndReadAll(`
   SELECT o.time, round(o.level_m + s.datums['LAT'], 3) AS level_m
-  FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet' o,
+  FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2024.parquet' o,
     (SELECT datums FROM 'https://stillwell.openwaters.io/stations.parquet' WHERE id = 'rws/hoekvanholland') s
   WHERE o.flag <= 2
   ORDER BY o.time

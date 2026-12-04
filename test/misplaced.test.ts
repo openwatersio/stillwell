@@ -94,18 +94,18 @@ describe("lacking", () => {
 
 describe("misplaced", () => {
   it("reads a series file's product, station, epoch and year", () => {
-    assert.deepEqual(seriesFileKey("rws", `${store}/obs/rws/kampen.ijssel/2026.parquet`), {
+    assert.deepEqual(seriesFileKey("rws", `${store}/rws/levels/kampen.ijssel/1/2026.parquet`), {
       product: "levels",
       sourceId: "kampen.ijssel",
       epoch: 1,
       year: 2026,
     });
     assert.deepEqual(
-      seriesFileKey("rws", `${store}/predicted-extremes/rws/kampen.ijssel/2/2026.parquet`),
+      seriesFileKey("rws", `${store}/rws/predicted-extremes/kampen.ijssel/2/2026.parquet`),
       { product: "predicted_extremes", sourceId: "kampen.ijssel", epoch: 2, year: 2026 },
     );
     // A station named like its source is still read by its own directory.
-    assert.deepEqual(seriesFileKey("rws", `${store}/obs/rws/rws/2/2026.parquet`), {
+    assert.deepEqual(seriesFileKey("rws", `${store}/rws/levels/rws/2/2026.parquet`), {
       product: "levels",
       sourceId: "rws",
       epoch: 2,

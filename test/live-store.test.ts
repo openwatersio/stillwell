@@ -4,6 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, it } from "node:test";
 import {
   day,
+  expireDailyFiles,
   handleStore,
   insertPoll,
   lastCleanPass,
@@ -14,6 +15,7 @@ import {
   removeStations,
   stations,
   write,
+  type Bucket,
   type LiveDb,
   type Statement,
 } from "../workers/live/store.ts";
@@ -170,15 +172,70 @@ describe("the live store", () => {
     ]);
   });
 
+  /** An R2 bucket holding `keys`, listing `page` keys at a time. */
+  function bucket(keys: string[], page = 1000) {
+    const held = new Set(keys);
+    const store: Bucket & { held: Set<string> } = {
+      held,
+      put: async (key: string) => void held.add(key),
+      delete: async (gone: string[]) => gone.forEach((k) => held.delete(k)),
+      list: async ({ prefix = "", delimiter, cursor }) => {
+        const under = [...held].filter((k) => k.startsWith(prefix)).sort();
+        const folders = new Set<string>();
+        const objects: { key: string }[] = [];
+        for (const key of under) {
+          const cut = delimiter ? key.indexOf(delimiter, prefix.length) : -1;
+          if (cut >= 0) folders.add(key.slice(0, cut + 1));
+          else objects.push({ key });
+        }
+        const start = Number(cursor ?? 0);
+        const slice = objects.slice(start, start + page);
+        const truncated = start + page < objects.length;
+        return {
+          objects: slice,
+          delimitedPrefixes: start ? [] : [...folders],
+          truncated,
+          cursor: truncated ? String(start + page) : undefined,
+        };
+      },
+    };
+    return store;
+  }
+
   it("puts only daily files on R2", async () => {
-    const put: string[] = [];
-    const env = { LIVE: d1(), STORE: { put: async (key: string) => put.push(key) } };
+    const env = { LIVE: d1(), STORE: bucket([]) };
     const send = (key: string) =>
       handleStore(new Request(`http://live/files/${key}`, { method: "PUT", body: "x" }), env);
-    assert.equal((await send("recent/ea/2026-11-20.parquet")).status, 200);
-    assert.equal((await send("obs/ea/1/2026.parquet")).status, 400);
-    assert.equal((await send("recent/ea/../../stations.parquet")).status, 400);
-    assert.deepEqual(put, ["recent/ea/2026-11-20.parquet"]);
+    assert.equal((await send("ea/recent/2026-11-20.parquet")).status, 200);
+    assert.equal((await send("marine-institute/recent/2026-11-20.parquet")).status, 200);
+    assert.equal((await send("recent/ea/2026-11-20.parquet")).status, 400);
+    assert.equal((await send("ea/levels/1/1/2026.parquet")).status, 400);
+    assert.equal((await send("ea/recent/../../stations.parquet")).status, 400);
+    assert.equal((await send(".state/recent/2026-11-20.parquet")).status, 400);
+    assert.deepEqual([...env.STORE.held].sort(), [
+      "ea/recent/2026-11-20.parquet",
+      "marine-institute/recent/2026-11-20.parquet",
+    ]);
+  });
+
+  it("deletes each source's daily files of days before the cutoff, and nothing else", async () => {
+    const keep = [
+      "stations.parquet",
+      "ea/stations.parquet",
+      "ea/recent/2026-11-04.parquet",
+      "ea/levels/x/1/2020.parquet",
+      ".state/migrations.json",
+      "rws/recent/2026-12-01.parquet",
+    ];
+    const old = [
+      "ea/recent/2026-11-03.parquet",
+      "ea/recent/2026-10-01.parquet",
+      "rws/recent/2026-11-01.parquet",
+    ];
+    const store = bucket([...keep, ...old], 1);
+    const deleted = await expireDailyFiles(store, "2026-11-04");
+    assert.deepEqual(deleted.sort(), old.sort());
+    assert.deepEqual([...store.held].sort(), keep.sort());
   });
 });
 

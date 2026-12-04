@@ -44,7 +44,7 @@ def scan(out):
     os.makedirs(out, exist_ok=True)
     files = connect().execute(
         f"""select split_part(id, '/', 2), epoch, year
-        from read_parquet('{STORE}/stations/years/coops.parquet') where year >= 1994"""
+        from read_parquet('{STORE}/coops/years.parquet') where year >= 1994"""
     ).fetchall()
     local = threading.local()
 
@@ -57,9 +57,7 @@ def scan(out):
             local.c = connect()
         for attempt in range(4):
             try:
-                # The first epoch's files sit in the station's own directory.
-                parent = station if epoch == 1 else f"{station}/{epoch}"
-                url = f"{STORE}/obs/coops/{parent}/{year}.parquet"
+                url = f"{STORE}/coops/levels/{station}/{epoch}/{year}.parquet"
                 request = urllib.request.Request(url, headers={"User-Agent": AGENT})
                 with urllib.request.urlopen(request, timeout=60) as r, open(path + ".raw", "wb") as f:
                     f.write(r.read())

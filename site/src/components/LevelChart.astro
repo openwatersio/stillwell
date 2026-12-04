@@ -26,7 +26,7 @@ const config = {
   datum: s.datum,
   datums: s.datums,
   epochs: s.epochs,
-  // recent/ rows from before it carried an epoch are the station's current epoch.
+  // Daily-file rows from before it carried an epoch are the station's current epoch.
   current: currentEpoch(s),
   last: s.last?.toISOString(),
   // [epoch, year] pairs; the browser builds each file's URL, which keeps a long record's page small.
@@ -313,7 +313,10 @@ const config = {
             ([, year]: number[]) =>
               year >= start.getUTCFullYear() && year <= until.getUTCFullYear(),
           )
-          .map(([epoch, year]: number[]) => ({ epoch, url: seriesUrl("obs", c.id, year, epoch) }));
+          .map(([epoch, year]: number[]) => ({
+            epoch,
+            url: seriesUrl("levels", c.id, year, epoch),
+          }));
         const [stored, recent, predicted] = await Promise.all([
           Promise.all(
             files.map(async (f: any) =>
@@ -323,7 +326,7 @@ const config = {
               })),
             ),
           ).then((r) => r.flat()),
-          // The last 8 days' files under recent/ hold the hours compaction hasn't folded into the year files yet.
+          // The last 8 days' daily files hold the hours compaction hasn't folded into the year files yet.
           c.live && +until > Date.now() - 8 * DAY
             ? Promise.all(
                 recentUrls(c.source).map((url) =>

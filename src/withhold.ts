@@ -1,3 +1,4 @@
+import { SOURCE_ID } from "./sources/ids.ts";
 import { deletesFiles } from "./sources/gesla/dropped.ts";
 /**
  * Stations withheld from the store, because their owner refused republication
@@ -33,8 +34,7 @@ import {
   recentDayPaths,
   RECENT_DAYS,
   requalifyLeftPath,
-  sourceEpochDirs,
-  sourceFirstEpochFiles,
+  sourceSeriesFiles,
   stationDir,
   stationListPath,
 } from "./store/paths.ts";
@@ -142,12 +142,8 @@ export async function withheldStations(
   const dirs: string[] = [];
   if (files)
     for (const product of PRODUCTS)
-      for (const [pattern, depth] of [
-        [sourceFirstEpochFiles(store, product, id), 2],
-        [sourceEpochDirs(store, product, id), 3],
-      ] as const)
-        for (const file of await listFiles(pattern))
-          dirs.push(`${id}/${decodeURIComponent(file.split("/").at(-depth)!)}`);
+      for (const file of await listFiles(sourceSeriesFiles(store, product, id)))
+        dirs.push(`${id}/${decodeURIComponent(file.split("/").at(-3)!)}`);
   const known = new Set([
     ...dirs,
     ...(await listedIds(lists)),
@@ -167,7 +163,7 @@ export async function withheldStations(
  * would name another directory, such as an empty one or `..`.
  */
 export function seriesPrefixes(store: string, source: string, sourceIds: string[]): string[] {
-  if (!/^[a-z][a-z0-9-]*$/.test(source)) throw new Error(`Not a source ID: "${source}"`);
+  if (!SOURCE_ID.test(source)) throw new Error(`Not a source ID: "${source}"`);
   return sourceIds.flatMap((sourceId) => {
     const dir = encodeURIComponent(sourceId);
     // `encodeURIComponent` leaves `.` and `*` alone.
@@ -175,7 +171,7 @@ export function seriesPrefixes(store: string, source: string, sourceIds: string[
       throw new Error(`Refusing to delete the files of ${source} station "${sourceId}"`);
     return PRODUCTS.map((product) => {
       const prefix = `${stationDir(store, product, source, sourceId)}/`;
-      if (prefix !== `${store}/${DATASET[product]}/${source}/${dir}/`)
+      if (prefix !== `${store}/${source}/${DATASET[product]}/${dir}/`)
         throw new Error(`${prefix} isn't one station's directory`);
       return prefix;
     });
@@ -190,10 +186,7 @@ export async function withFiles(store: string, source: string, ids: string[]): P
     for (const product of PRODUCTS) {
       const dir = `${stationDir(store, product, source, sourceId)}/`;
       // A glob reads `*`, `?` and `[` in an ID as wildcards, so only files under this exact directory count.
-      const files = [
-        ...(await listFiles(`${dir}*.parquet`)),
-        ...(await listFiles(`${dir}*/*.parquet`)),
-      ];
+      const files = await listFiles(`${dir}*/*.parquet`);
       if (files.some((f) => f.startsWith(dir))) {
         out.push(id);
         break;

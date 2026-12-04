@@ -41,15 +41,15 @@ if epoch != current:
 listed = {
     y
     for (y,) in con.execute(
-        f"select year from '{STORE}/stations/years/{source}.parquet' where id = ? and epoch = ?",
+        f"select year from '{STORE}/{source}/years.parquet' where id = ? and epoch = ?",
         [sid, epoch],
     ).fetchall()
 }
 if year not in listed:
     sys.exit(f"{sid} has no {year} file in epoch {epoch}; it has {sorted(listed)}")
 
-# A source_id needs no URL-encoding (src/store/paths.ts); later epochs have a directory of their own.
-base = f"{STORE}/obs/{source}/{source_id}" + ("" if epoch == 1 else f"/{epoch}")
+# A source_id needs no URL-encoding (src/store/paths.ts); each epoch has a directory of its own.
+base = f"{STORE}/{source}/levels/{source_id}/{epoch}"
 years = {}
 for y in (year - 1, year, year + 1):
     if y not in listed:

@@ -24,13 +24,13 @@ import {
 } from "./store/parquet.ts";
 import {
   boundsPath,
-  epochDirs,
-  sourceEpochDirs,
-  sourceFirstEpochFiles,
+  sourceSeriesFiles,
   stationDir,
+  stationFiles,
   recentDayPath,
   recentDayPaths,
   RECENT_DAYS,
+  historyDir,
   historyPath,
   stationListPath,
   stationsPath,
@@ -127,7 +127,7 @@ export async function refreshSource(
   // series picks, and write another series into the same files.
   if (!stored && (await hasSeries(store, id)))
     throw new Refused(
-      `the store has ${id} series but no list or history for it; copy stations/${id}.parquet in from a snapshot or another store, such as the public one at https://stillwell.openwaters.io, rather than start one from the fetch`,
+      `the store has ${id} series but no list or history for it; copy ${stationListPath("", id)} in from a snapshot or another store, such as the public one at https://stillwell.openwaters.io, rather than start one from the fetch`,
     );
   const held = (s: Pick<Station, "id">) => withheldReason(source, s.id) !== null;
   // A withheld station leaves the list, rather than stay inactive like one the source stopped listing.
@@ -234,8 +234,8 @@ async function renumberAboveFiles(
   // stations are cheaper one by one.
   const patterns =
     changed.length > 50
-      ? PRODUCTS.map((p) => sourceEpochDirs(store, p, changed[0]!.source))
-      : changed.flatMap((s) => PRODUCTS.map((p) => epochDirs(store, p, s.source, s.source_id)));
+      ? PRODUCTS.map((p) => sourceSeriesFiles(store, p, changed[0]!.source))
+      : changed.flatMap((s) => PRODUCTS.map((p) => stationFiles(store, p, s.source, s.source_id)));
   const onDiskOf = await highestEpochs(patterns);
   const inRecent = await recentEpochs(
     recentDayPaths(store, changed[0]!.source, Date.now(), RECENT_DAYS),
@@ -257,7 +257,7 @@ async function renumberAboveFiles(
 }
 
 /**
- * Rebuild `stations.parquet`, `stations/offsets.parquet`, `sources.json` and `errata.json` in `store`, with
+ * Rebuild `stations.parquet`, `offsets.parquet`, `sources.json` and `errata.json` in `store`, with
  * `datapackage.json` and the JSON Schemas that define them (`src/store/files.ts`), from the lists of
  * `all`, the sources it holds, their bounds, and their years files' flag counts for `rank`. A source in `expected` that
  * has no list, because it went missing, stops the rebuild, which would
@@ -554,10 +554,7 @@ export async function startedListOf(
 async function hasSeries(store: string, sourceId: string): Promise<boolean> {
   return anyFile([
     recentDayPath(store, sourceId, "*"),
-    ...PRODUCTS.flatMap((p) => [
-      sourceFirstEpochFiles(store, p, sourceId),
-      sourceEpochDirs(store, p, sourceId),
-    ]),
+    ...PRODUCTS.map((p) => sourceSeriesFiles(store, p, sourceId)),
   ]);
 }
 
@@ -567,7 +564,7 @@ export async function hasHistory(store: string, sourceId: string): Promise<boole
 }
 
 function lostList(store: string, sourceId: string): string {
-  return `the store has history for ${sourceId} but no list at ${stationListPath(store, sourceId)}; copy its latest snapshot in history/ back rather than start over`;
+  return `the store has history for ${sourceId} but no list at ${stationListPath(store, sourceId)}; copy its latest snapshot in ${historyDir(store, sourceId)}/ back rather than start over`;
 }
 
 /** The epoch new values for a station go to. */

@@ -36,7 +36,7 @@ try {
     }
     const local = join(dir, `${day}.parquet`);
     await writeRecent(local, pages());
-    await store.put(recentDayPath("", source, day).slice(1), readFileSync(local));
+    await store.put(recentDayPath("", source, day), readFileSync(local));
     console.error(`${source} ${day}: ${values ? `${values} values` : "no values"}`);
   }
 } finally {

@@ -105,8 +105,8 @@ SELECT o.time,
   round(o.level_m + s.to_nhn['pegelonline/5990020'], 3) AS observed_nhn_m,
   round(p.level_m + s.to_nhn['bsh/506P'], 3) AS predicted_nhn_m,
   round(observed_nhn_m - predicted_nhn_m, 3) AS residual_m
-FROM 'https://stillwell.openwaters.io/obs/pegelonline/5990020/2026.parquet' o
-JOIN 'https://stillwell.openwaters.io/predictions/bsh/506P/2026.parquet' p USING (time), s
+FROM 'https://stillwell.openwaters.io/pegelonline/levels/5990020/1/2026.parquet' o
+JOIN 'https://stillwell.openwaters.io/bsh/predictions/506P/1/2026.parquet' p USING (time), s
 WHERE o.flag <= 2 AND o.time >= '2026-06-01'
 ORDER BY o.time LIMIT 5`}
 />

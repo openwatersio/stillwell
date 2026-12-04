@@ -130,7 +130,7 @@ describe("errataReader", () => {
 
   it("marks a store it can't read, and reads a missing file as empty", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
-    mkdirSync(join(store, "stations"), { recursive: true });
+    mkdirSync(join(store, "coops"), { recursive: true });
     writeFileSync(stationListPath(store, "coops"), "not parquet");
     const reader = errataReader(() => store, store);
     await assert.rejects(reader.station("coops/1"), StoreReadError);

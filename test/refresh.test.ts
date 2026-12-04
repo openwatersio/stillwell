@@ -20,11 +20,13 @@ import {
 } from "../src/store/parquet.ts";
 import {
   boundsPath,
+  errataPath,
+  historyDir,
+  offsetsPath,
   recentDayPath,
   recentDays,
   seriesPath,
   sourcesPath,
-  errataPath,
   stationListPath,
   stationsPath,
   yearsPath,
@@ -190,7 +192,7 @@ describe("refreshSource", () => {
       { id: "test/a", fields: ["name"] },
       { id: "test/b", fields: ["live", "status"] },
     ]);
-    const history = (await readdir(join(store, "history/stations/test"))).sort();
+    const history = (await readdir(historyDir(store, "test"))).sort();
     assert.deepEqual(history, [
       "2026-11-05T000000Z.json",
       "2026-11-05T000000Z.parquet",
@@ -198,8 +200,8 @@ describe("refreshSource", () => {
       "2026-12-05T000000Z.parquet",
     ]);
     // Each snapshot is the list as its refresh started: none, then the first.
-    assert.deepEqual(await readStationList(join(store, "history/stations/test", history[1]!)), []);
-    const snapshot = await readStationList(join(store, "history/stations/test", history[3]!));
+    assert.deepEqual(await readStationList(join(historyDir(store, "test"), history[1]!)), []);
+    const snapshot = await readStationList(join(historyDir(store, "test"), history[3]!));
     assert.deepEqual(
       snapshot!.map((s) => [s.id, s.name, s.status]),
       [
@@ -706,7 +708,7 @@ describe("publishStations", () => {
       ERRATA_SCHEMA,
     );
     assert.deepEqual(await checkFile(stationsPath(store), FILES.stations), []);
-    assert.deepEqual(await checkFile(join(store, "stations/offsets.parquet"), FILES.offsets), []);
+    assert.deepEqual(await checkFile(offsetsPath(store), FILES.offsets), []);
   });
 
   it("prefers a shorter record over a longer one whose values are all flagged", async () => {

@@ -55,4 +55,4 @@ while read id year; do python -I docs/qc/scripts/export.py "$id" "$year" "jumps-
 node docs/qc/scripts/jumps.ts $(while read id year; do echo "jumps-${id//\//_}-$year.json:$year"; done < docs/qc/scripts/jumps-sample.txt)
 ```
 
-Some figures in the evaluation have no script: the source flag shares, summed from `stations/years/<source>.parquet` with [`query.py`](query.py); the 69 JMA files checked for a 9.99 m sentinel; the check of BODC's ERDDAP for the missing 07:30 row; and the one-off run of `datumJumps` over every coastal record, whose results are the errata's own evidence.
+Some figures in the evaluation have no script: the source flag shares, summed from `<source>/years.parquet` with [`query.py`](query.py); the 69 JMA files checked for a 9.99 m sentinel; the check of BODC's ERDDAP for the missing 07:30 row; and the one-off run of `datumJumps` over every coastal record, whose results are the errata's own evidence.

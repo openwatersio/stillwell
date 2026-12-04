@@ -302,7 +302,7 @@ describe("published file definitions", () => {
           { station: "test/a", epoch: 2, time: T, level: 1, flag: Flag.good, source_flag: 0 },
         ],
       ]),
-    obs: (path) =>
+    levels: (path) =>
       writeObservations(
         path,
         [
@@ -330,7 +330,7 @@ describe("published file definitions", () => {
       ),
   };
 
-  for (const [name, write] of Object.entries(writers) as [FileName, typeof writers.obs][]) {
+  for (const [name, write] of Object.entries(writers) as [FileName, typeof writers.levels][]) {
     it(`writes ${FILES[name].path} as its definition says`, async () => {
       const path = join(
         store,
@@ -351,7 +351,7 @@ describe("published file definitions", () => {
   it("finds a file that differs", async () => {
     const path = join(store, "differs.parquet");
     await writeObservations(path, [{ time: T, level: 1, flag: Flag.good }], "NAP");
-    const { obs, extremes } = FILES;
+    const { levels: obs, extremes } = FILES;
     assert.deepEqual(await checkFile(path, extremes), [
       "no column type",
       "unexpected columns source_flag, received",
@@ -503,7 +503,10 @@ describe("published file definitions", () => {
   });
 
   it("refuses to check a local path that would glob other files", async () => {
-    await assert.rejects(checkFile(join(store, "obs/test/a*/2026.parquet"), FILES.obs), /glob/);
+    await assert.rejects(
+      checkFile(join(store, "test/levels/a*/1/2026.parquet"), FILES.levels),
+      /glob/,
+    );
   });
 
   it("writes datapackage.json as it is", async () => {

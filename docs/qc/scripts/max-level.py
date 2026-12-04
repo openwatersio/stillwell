@@ -1,7 +1,7 @@
 """Largest |level_m| in every year file of the public store, per source, from
 each file's Parquet footer statistics (no data pages are read), and every
 file whose levels reach beyond 1,024 m, where the store's 32-bit storage stops
-keeping 0.1 mm. The file list comes from stations/years/<source>.parquet.
+keeping 0.1 mm. The file list comes from <source>/years.parquet.
 
     T=64 python -I docs/qc/scripts/max-level.py bodc,cdec,coops,... [limit]
 
@@ -19,9 +19,9 @@ LIMIT = int(sys.argv[2]) if len(sys.argv) > 2 else None
 main = duckdb.connect(config={"custom_user_agent": UA}); main.execute("install httpfs; load httpfs")
 files = []
 for s in SOURCES:
-    for sid, epoch, year in main.execute(f"select id, epoch, year from '{STORE}/stations/years/{s}.parquet' where epoch is not null and year is not null").fetchall():
+    for sid, epoch, year in main.execute(f"select id, epoch, year from '{STORE}/{s}/years.parquet' where epoch is not null and year is not null").fetchall():
         src, source_id = sid.split("/", 1)
-        files.append((s, sid, epoch, year, f"{STORE}/obs/{src}/{source_id}" + ("" if epoch == 1 else f"/{epoch}") + f"/{year}.parquet"))
+        files.append((s, sid, epoch, year, f"{STORE}/{src}/levels/{source_id}/{epoch}/{year}.parquet"))
 if LIMIT: files = files[:LIMIT]
 local = threading.local()
 def stat(f):

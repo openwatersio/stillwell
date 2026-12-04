@@ -40,11 +40,11 @@ ORDER BY km LIMIT 5`}
 
 ## Listing available years
 
-Measured levels are stored one file per station per year, and a year with no data has no file. The station's source has a years list, `stations/years/<source>.parquet`, with a row for each file and a count of its values by quality flag:
+Measured levels are stored one file per station per year, and a year with no data has no file. The station's source has a years list, `<source>/years.parquet`, with a row for each file and a count of its values by quality flag:
 
 <QueryResult
   sql={`SELECT year, hours, good, preliminary, suspect + bad AS flagged
-FROM 'https://stillwell.openwaters.io/stations/years/rws.parquet'
+FROM 'https://stillwell.openwaters.io/rws/years.parquet'
 WHERE id = 'rws/hoekvanholland' AND year >= 2020
 ORDER BY year`}
 />
@@ -53,12 +53,12 @@ ORDER BY year`}
 
 ## Read water levels
 
-A year's file is at `obs/<id>/<year>.parquet`. Read one year, leaving out values flagged suspect or bad:
+A year's file is at `<source>/levels/<station>/<epoch>/<year>.parquet`, where the station's `id` is `<source>/<station>` and epoch 1 is its main series. Read one year, leaving out values flagged suspect or bad:
 
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT time, level_m, flag, datum
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2025.parquet'
+FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2025.parquet'
 WHERE flag <= 2
 ORDER BY time LIMIT 5`}
 />
@@ -70,12 +70,12 @@ These hold for every file in the store:
 - **`flag <= 2`** keeps every value not flagged suspect or bad, including preliminary ones. That's the right filter for most work.
 - **Select only the columns you need.** DuckDB, Polars and other readers that make ranged requests then fetch only those columns.
 
-To read several years, list their files and pass the list to `read_parquet`. The server can't list a folder, so a wildcard such as `obs/rws/hoekvanholland/*.parquet` doesn't work. Build the list from the years list instead, which also means you never ask for a year that doesn't exist:
+To read several years, list their files and pass the list to `read_parquet`. The server can't list a folder, so a wildcard such as `rws/levels/hoekvanholland/1/*.parquet` doesn't work. Build the list from the years list instead, which also means you never ask for a year that doesn't exist:
 
 <QueryResult
   sql={`SET VARIABLE files = (
-  SELECT list('https://stillwell.openwaters.io/obs/' || id || '/' || year || '.parquet' ORDER BY year)
-  FROM 'https://stillwell.openwaters.io/stations/years/rws.parquet'
+  SELECT list('https://stillwell.openwaters.io/' || split_part(id, '/', 1) || '/levels/' || split_part(id, '/', 2) || '/' || epoch || '/' || year || '.parquet' ORDER BY year)
+  FROM 'https://stillwell.openwaters.io/rws/years.parquet'
   WHERE id = 'rws/hoekvanholland' AND epoch = 1 AND year BETWEEN 2021 AND 2025
 );
 SELECT year(time) AS year, count(*) AS "values", round(avg(level_m), 3) AS mean_m,
@@ -96,7 +96,7 @@ A station's `datums` column gives the meters to add to its levels to refer them 
 SELECT l.time, l.level_m AS nap_m,
   round(l.level_m + s.datums['MSL'], 3) AS msl_m,
   round(l.level_m + s.datums['LAT'], 3) AS lat_m
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2025.parquet' l,
+FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2025.parquet' l,
   'https://stillwell.openwaters.io/stations.parquet' s
 WHERE s.id = 'rws/hoekvanholland' AND l.flag <= 2
 ORDER BY l.time LIMIT 5`}
@@ -112,8 +112,8 @@ Rijkswaterstaat also publishes its tide prediction for Hoek van Holland. The dif
   sql={`SET TimeZone = 'UTC';
 SELECT o.time::DATE AS day, max(o.level_m - p.level_m)::DECIMAL(4, 2) AS surge_m,
   max(o.level_m) AS highest_m
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2025.parquet' o
-JOIN 'https://stillwell.openwaters.io/predictions/rws/hoekvanholland/2025.parquet' p USING (time)
+FROM 'https://stillwell.openwaters.io/rws/levels/hoekvanholland/1/2025.parquet' o
+JOIN 'https://stillwell.openwaters.io/rws/predictions/hoekvanholland/1/2025.parquet' p USING (time)
 WHERE o.flag <= 2
 GROUP BY day ORDER BY surge_m DESC LIMIT 3`}
 />
@@ -127,8 +127,8 @@ This year's monthly mean water level against the same months over the ten years 
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SET VARIABLE files = (
-  SELECT list('https://stillwell.openwaters.io/obs/' || id || '/' || year || '.parquet' ORDER BY year)
-  FROM 'https://stillwell.openwaters.io/stations/years/rws.parquet'
+  SELECT list('https://stillwell.openwaters.io/' || split_part(id, '/', 1) || '/levels/' || split_part(id, '/', 2) || '/' || epoch || '/' || year || '.parquet' ORDER BY year)
+  FROM 'https://stillwell.openwaters.io/rws/years.parquet'
   WHERE id = 'rws/hoekvanholland' AND epoch = 1 AND year >= year(current_date) - 10
 );
 SELECT month(time) AS month,
@@ -143,10 +143,10 @@ The same pattern works for any station with a long record: change the `id` and t
 
 ## Building paths in code
 
-A file's path is its product, the station's `id` and the year, as in `obs/rws/hoekvanholland/2025.parquet`. Two things to know when you build one:
+A file's path is the source, its product, the station, the datum epoch and the year, as in `rws/levels/hoekvanholland/1/2025.parquet`. Two things to know when you build one:
 
 - **Station IDs need no encoding.** A `source_id` holds only letters, digits, `.`, `_`, `~` and `-`, so it goes into a path and a URL as it is.
-- **Datum epochs.** When a source moves a station to another reference, its later values go to files of their own, with the epoch's number after the station: `obs/<source>/<station>/2/<year>.parquet`. Most stations have one epoch and only the plain path. [Datum epochs](/docs/guides/datums/#datum-epochs) shows how to read across several.
+- **Datum epochs.** When a source moves a station to another reference, its later values go to files of their own, in a folder for the next epoch: `<source>/levels/<station>/2/<year>.parquet`. Each epoch has a folder numbered from 1, and most stations have only epoch 1. [Datum epochs](/docs/guides/datums/#datum-epochs) shows how to read across several.
 
 ## Next
 

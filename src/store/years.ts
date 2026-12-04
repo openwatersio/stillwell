@@ -8,11 +8,11 @@ import {
   type YearStats,
 } from "./parquet.ts";
 import { FILES, FLAG_COUNTS } from "./files.ts";
-import { sourceEpochDirs, sourceFirstEpochFiles, yearsPath } from "./paths.ts";
+import { seriesFileOf, sourceSeriesFiles, yearsPath } from "./paths.ts";
 import type { Timer } from "./recent.ts";
 
 /**
- * A source's year files of levels, `stations/years/<source>.parquet`: a row
+ * A source's year files of levels, `<source>/years.parquet`: a row
  * per file with `id`, `epoch`, `year`, `hours`, a count of values for each
  * flag and `version`, sorted by `id`, `epoch` and `year`, so a reader can
  * tell a year with no file from one it failed to read, and see which years
@@ -37,32 +37,24 @@ export type YearRow = {
   year: number | null;
 } & Partial<YearStats>;
 
-/** A year file's station, epoch and year, from its path. */
+/** A year file of levels' station, epoch and year, from its path; null for any other file. */
 export function fileKey(
   source: string,
   file: string,
 ): { id: string; epoch: number; year: number } | null {
-  const parts = file.split("/");
-  const year = Number(parts.at(-1)!.replace(/\.parquet$/, ""));
-  // Epoch 1 is the station's directory, under `obs/<source>/`; a later one is a numbered directory in it.
-  const first = parts.at(-3) === source && parts.at(-4) === "obs";
-  const epoch = first ? 1 : Number(parts.at(-2));
-  const dir = parts.at(first ? -2 : -3);
-  if (!Number.isInteger(year) || !Number.isInteger(epoch) || !dir) return null;
+  const key = seriesFileOf(file);
+  if (!key || key.source !== source || key.product !== "levels") return null;
   try {
-    return { id: `${source}/${decodeURIComponent(dir)}`, epoch, year };
+    return { id: `${source}/${decodeURIComponent(key.dir)}`, epoch: key.epoch, year: key.year };
   } catch {
     // Not a directory ingest wrote, such as a stray `100%`.
     return null;
   }
 }
 
-/** Every year file of levels a source has in `store`, epoch 1's and later epochs'. */
+/** Every year file of levels a source has in `store`, in every epoch. */
 export async function listLevelFiles(store: string, source: string): Promise<string[]> {
-  return [
-    ...(await listFiles(sourceFirstEpochFiles(store, "levels", source))),
-    ...(await listFiles(sourceEpochDirs(store, "levels", source))),
-  ];
+  return listFiles(sourceSeriesFiles(store, "levels", source));
 }
 
 const key = (r: Pick<YearRow, "id" | "epoch" | "year">) => `${r.id} ${r.epoch} ${r.year}`;

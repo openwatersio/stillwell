@@ -24,7 +24,7 @@ import {
 } from "./schema.ts";
 import { possible } from "./span.ts";
 import { median } from "./stats.ts";
-import { isUrlSafe } from "./store/paths.ts";
+import { isUrlSafe, yearsPath } from "./store/paths.ts";
 
 /** What the store does about an erratum. */
 export const HANDLING = ["corrected", "flagged", "dropped", "refused", "avoided", "kept"] as const;
@@ -140,8 +140,8 @@ async function yearsOfSpan(
 ): Promise<[string, string][]> {
   let since = e.since;
   if (!since) {
-    const years = (await store.rows(`stations/years/${station.split("/")[0]}.parquet`)).flatMap(
-      (r) => (r.id === station && r.year !== null ? [Number(r.year)] : []),
+    const years = (await store.rows(yearsPath("", station.split("/")[0]!))).flatMap((r) =>
+      r.id === station && r.year !== null ? [Number(r.year)] : [],
     );
     if (!years.length) throw new Error(`the store's years file has no year for ${station}`);
     since = `${Math.min(...years)}-01-01`;

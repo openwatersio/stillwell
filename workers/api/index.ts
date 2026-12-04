@@ -11,7 +11,7 @@ import { type Bucket, type D1, loadCatalog, storeData } from "./store.ts";
 export interface Env {
   /** D1 `stillwell-live`: the poller's last 8 days (workers/live/schema.sql). */
   LIVE: D1;
-  /** R2 `water-levels`, the store. */
+  /** R2 `stillwell`, the store. */
   STORE: Bucket;
 }
 

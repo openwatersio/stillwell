@@ -58,7 +58,7 @@ One file holds a station's year, at the path [File paths](/docs/getting-started/
 ```r
 levels <- dbGetQuery(con, sprintf("
   SELECT time, level_m
-  FROM '%s/obs/rws/hoekvanholland/2024.parquet'
+  FROM '%s/rws/levels/hoekvanholland/1/2024.parquet'
   WHERE flag <= 2
   ORDER BY time
 ", store))
@@ -70,11 +70,11 @@ Build the list of files from the station's years list, as [Reading many files](/
 
 ```r
 years <- dbGetQuery(con, sprintf("
-  SELECT year FROM '%s/stations/years/rws.parquet'
+  SELECT year FROM '%s/rws/years.parquet'
   WHERE id = 'rws/hoekvanholland' AND epoch = 1 AND year BETWEEN 2020 AND 2024
   ORDER BY year
 ", store))$year
-files <- sprintf("'%s/obs/rws/hoekvanholland/%d.parquet'", store, years)
+files <- sprintf("'%s/rws/levels/hoekvanholland/1/%d.parquet'", store, years)
 
 levels <- dbGetQuery(con, sprintf("
   SELECT time, level_m
@@ -91,7 +91,7 @@ Adding the station's `datums['LAT']` offset refers Hoek van Holland's NAP levels
 ```r
 levels <- dbGetQuery(con, sprintf("
   SELECT o.time, round(o.level_m + s.datums['LAT'], 3) AS level_m
-  FROM '%1$s/obs/rws/hoekvanholland/2024.parquet' o,
+  FROM '%1$s/rws/levels/hoekvanholland/1/2024.parquet' o,
     (SELECT datums FROM '%1$s/stations.parquet' WHERE id = 'rws/hoekvanholland') s
   WHERE o.flag <= 2
   ORDER BY o.time

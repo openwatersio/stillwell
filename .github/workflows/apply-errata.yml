@@ -1,7 +1,7 @@
 name: Apply errata
 
 # Brings the store's flags to the `flagged` errata spans the code has (docs/contributing/operations.md#errata):
-# requalifies each source whose record in the store, applied/<source>.json, differs from the code, publishes, reads the
+# requalifies each source whose record in the store, <source>/.state/applied.json, differs from the code, publishes, reads the
 # store back, and moves each verified source's record. A push to main starts it, and a schedule picks up sources that
 # waited for a migration.
 run-name: Apply errata ${{ inputs.action || '' }} ${{ inputs.source || '' }}
@@ -54,14 +54,14 @@ jobs:
         env:
           ACTION: ${{ inputs.action }}
           SOURCE: ${{ inputs.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
       - id: plan
         run: node scripts/apply-errata.ts plan --out plan.json
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -102,7 +102,7 @@ jobs:
       - run: node scripts/apply-errata.ts apply "$SOURCE" --plan plan.json --out "outcome/$SOURCE.json"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -139,7 +139,7 @@ jobs:
       - run: npm ci
       - run: node scripts/ingest.ts publish
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -173,7 +173,7 @@ jobs:
           merge-multiple: true
       - run: node scripts/apply-errata.ts verify --plan plan.json --outcomes outcome
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -200,7 +200,7 @@ jobs:
       - id: held
         run: node scripts/apply-errata.ts held
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}

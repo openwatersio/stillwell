@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { DuckDBInstance } from "@duckdb/node-api";
 import {
@@ -18,15 +18,16 @@ import {
   writeStationList,
 } from "../src/store/parquet.ts";
 import {
-  boundsPath,
   analysisHistoryPath,
+  backfilledPath,
+  boundsPath,
   emptyYearsPath,
+  historyDir,
+  linksPath,
+  matchesPath,
   recentDayPath,
   recentDays,
   requalifyLeftPath,
-  backfilledPath,
-  linksPath,
-  matchesPath,
   seriesPath,
   stationListPath,
   stationsPath,
@@ -247,13 +248,13 @@ describe("refreshSource with withheld stations", () => {
     );
     assert.deepEqual([report.retired, report.withdrawn], [[], []]);
     // The snapshot of the list it read leaves them out too.
-    const [snapshot] = (await readdir(join(store, "history/stations/test")))
+    const [snapshot] = (await readdir(historyDir(store, "test")))
       .filter((f) => f.endsWith(".parquet"))
       .sort()
       .slice(-1);
     const db = await (await DuckDBInstance.create(":memory:")).connect();
     const snapshotIds = (
-      await db.runAndReadAll(`SELECT id FROM '${join(store, "history/stations/test", snapshot!)}'`)
+      await db.runAndReadAll(`SELECT id FROM '${join(historyDir(store, "test"), snapshot!)}'`)
     )
       .getRowObjectsJson()
       .map((r) => r.id);
@@ -356,7 +357,7 @@ describe("refreshSource with withheld stations", () => {
       { id: "test/x", first: "2000-01-01T00:00:00Z", last: "2000-01-01T00:00:00Z" },
     ]);
     // The bounds read, but can't be written back without x's row.
-    const dir = join(store, "stations/bounds");
+    const dir = dirname(boundsPath(store, "test"));
     await chmod(dir, 0o555);
     try {
       await assert.rejects(
@@ -542,7 +543,7 @@ describe("withhold", () => {
     assert.equal(needsPerson(report), true);
     assert.equal(needsPerson({ ...report, unwithheld: [] }), false);
     const [stored] = JSON.parse(
-      await readFile(join(store, "history/stations/test/2026-12-05T000000Z.json"), "utf8"),
+      await readFile(join(historyDir(store, "test"), "2026-12-05T000000Z.json"), "utf8"),
     );
     assert.deepEqual(stored.unwithheld, ["test/x1"]);
     // A later refresh, with nothing left to remove, still asks.
@@ -561,14 +562,14 @@ describe("withhold", () => {
     assert.deepEqual(
       removed[0],
       ["x1", "x1k", "x2"].flatMap((c) =>
-        ["obs", "extremes", "predictions", "predicted-extremes"].map(
-          (d) => `${store}/${d}/test/${c}/`,
+        ["levels", "extremes", "predictions", "predicted-extremes"].map(
+          (d) => `${store}/test/${d}/${c}/`,
         ),
       ),
     );
-    for (const dir of ["obs/test/x1", "obs/test/x2", "predictions/test/x1"])
+    for (const dir of ["test/levels/x1", "test/levels/x2", "test/predictions/x1"])
       assert.equal(existsSync(join(store, dir)), false, dir);
-    for (const dir of ["obs/test/k/2000.parquet", "obs/test/kx1/2000.parquet"])
+    for (const dir of ["test/levels/k/1/2000.parquet", "test/levels/kx1/1/2000.parquet"])
       assert.equal(existsSync(join(store, dir)), true, dir);
     assert.deepEqual([...(await readStationBounds(boundsPath(store, "test"))).keys()], ["test/k"]);
   });
@@ -624,15 +625,17 @@ describe("withhold", () => {
     assert.deepEqual(dry.ids, ["test/d1"]);
     assert.deepEqual(dry.cleared, ["test/d1", "test/d2"]);
     assert.equal(removed.length, 0);
-    assert.equal(existsSync(join(store, "obs/test/d1/2000.parquet")), true);
+    assert.equal(existsSync(join(store, "test/levels/d1/1/2000.parquet")), true);
     assert.deepEqual(await recorded(), ["test/d1", "test/d2", "test/k"]);
     const done = await dropFiles(store, "test", drop, { remove });
     assert.deepEqual(done.prefixes, dry.prefixes);
     assert.deepEqual(
       removed[0],
-      ["obs", "extremes", "predictions", "predicted-extremes"].map((d) => `${store}/${d}/test/d1/`),
+      ["levels", "extremes", "predictions", "predicted-extremes"].map(
+        (d) => `${store}/test/${d}/d1/`,
+      ),
     );
-    assert.equal(existsSync(join(store, "obs/test/d1")), false);
+    assert.equal(existsSync(join(store, "test/levels/d1")), false);
     assert.deepEqual(
       [...(await readYears(store, "test"))!.keys()].map((k) => k.split(" ")[0]),
       ["test/k"],
@@ -644,7 +647,7 @@ describe("withhold", () => {
       ["test/k"],
     );
     assert.deepEqual(await recorded(), ["test/k"]);
-    for (const dir of ["obs/test/keep/2000.parquet", "obs/test/k/2000.parquet"])
+    for (const dir of ["test/levels/keep/1/2000.parquet", "test/levels/k/1/2000.parquet"])
       assert.equal(existsSync(join(store, dir)), true, dir);
     // Nothing is left to delete the second time, but rows an earlier drop left are cleared.
     await writeJsonArray(backfilledPath(store, "test"), [ranges("test/d1"), ranges("test/k")]);
@@ -826,7 +829,7 @@ describe("withhold", () => {
     );
     await assert.rejects(
       removePrefixes("https://stillwell.openwaters.io", [
-        "https://stillwell.openwaters.io/obs/test/x/",
+        "https://stillwell.openwaters.io/test/levels/x/",
       ]),
       /Can't delete files from https:/,
     );
@@ -838,18 +841,18 @@ describe("withhold", () => {
     assert.throws(() => seriesPrefixes(store, "", ["a"]), /Not a source ID/);
     // A slash is encoded, so the ID stays one directory.
     assert.deepEqual(
-      seriesPrefixes("s3://water-levels", "test", ["a/b"])[0],
-      "s3://water-levels/obs/test/a%2Fb/",
+      seriesPrefixes("s3://stillwell", "test", ["a/b"])[0],
+      "s3://stillwell/test/levels/a%2Fb/",
     );
   });
 
   it("deletes an s3:// directory with the AWS CLI on the store's endpoint", () => {
     assert.deepEqual(
-      awsRemoveArgs("s3://water-levels/obs/gesla/durban-181-zaf-uhslc_fd/", "https://r2.example"),
+      awsRemoveArgs("s3://stillwell/gesla/levels/durban-181-zaf-uhslc_fd/", "https://r2.example"),
       [
         "s3",
         "rm",
-        "s3://water-levels/obs/gesla/durban-181-zaf-uhslc_fd/",
+        "s3://stillwell/gesla/levels/durban-181-zaf-uhslc_fd/",
         "--recursive",
         "--endpoint-url",
         "https://r2.example",
@@ -858,23 +861,23 @@ describe("withhold", () => {
     );
     // DuckDB takes S3_ENDPOINT as a bare host too.
     assert.equal(
-      awsRemoveArgs("s3://water-levels/obs/gesla/x/", "r2.example").at(-2),
+      awsRemoveArgs("s3://stillwell/gesla/levels/x/", "r2.example").at(-2),
       "https://r2.example",
     );
     assert.equal(
-      awsRemoveArgs("s3://water-levels/obs/gesla/x/", "http://localhost:9000").at(-2),
+      awsRemoveArgs("s3://stillwell/gesla/levels/x/", "http://localhost:9000").at(-2),
       "http://localhost:9000",
     );
     // A single Parquet file goes without --recursive, so it can't take its neighbors.
-    assert.deepEqual(awsRemoveArgs("s3://water-levels/obs/rws/x/2026.parquet", "r2.example"), [
+    assert.deepEqual(awsRemoveArgs("s3://stillwell/rws/levels/x/1/2026.parquet", "r2.example"), [
       "s3",
       "rm",
-      "s3://water-levels/obs/rws/x/2026.parquet",
+      "s3://stillwell/rws/levels/x/1/2026.parquet",
       "--endpoint-url",
       "https://r2.example",
       "--only-show-errors",
     ]);
-    for (const prefix of ["s3://water-levels/", "s3://water-levels/obs/gesla", "obs/gesla/x/"])
+    for (const prefix of ["s3://stillwell/", "s3://stillwell/gesla/levels", "gesla/levels/x/"])
       assert.throws(() => awsRemoveArgs(prefix, "https://r2.example"), /isn't a directory/);
   });
 });

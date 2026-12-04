@@ -292,7 +292,7 @@ async function writeObservationTable(
   table: string,
   datum: string,
 ): Promise<YearStats> {
-  await copyOut(path, table, FILES.obs.columns, datum, "time_ms");
+  await copyOut(path, table, FILES.levels.columns, datum, "time_ms");
   // The rows as copyOut wrote them, so the hash matches a read of the file.
   const reader = await (
     await connection()
@@ -887,7 +887,7 @@ export async function publishedSources(path: string): Promise<string[]> {
 
 /**
  * The highest epoch directory each station has among the files `patterns`
- * match, by the station's directory (`epochDirs` without its last two parts).
+ * match, by the station's directory (`stationFiles` without its last two parts).
  */
 export async function highestEpochs(patterns: string[]): Promise<Map<string, number>> {
   return serial(async () => {

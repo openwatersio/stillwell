@@ -140,7 +140,7 @@ One file holds a station's year, at the path [File paths](/docs/getting-started/
 ```python
 levels = con.sql(f"""
     SELECT time, level_m
-    FROM '{STORE}/obs/rws/hoekvanholland/2024.parquet'
+    FROM '{STORE}/rws/levels/hoekvanholland/1/2024.parquet'
     WHERE flag <= 2
     ORDER BY time
 """).df()
@@ -151,7 +151,7 @@ levels = con.sql(f"""
 
 ```python
 levels = (
-    pl.read_parquet(f"{STORE}/obs/rws/hoekvanholland/2024.parquet", columns=["time", "level_m", "flag"])
+    pl.read_parquet(f"{STORE}/rws/levels/hoekvanholland/1/2024.parquet", columns=["time", "level_m", "flag"])
     .filter(pl.col("flag") <= 2)
     .sort("time")
 )
@@ -162,7 +162,7 @@ levels = (
 
 ```python
 levels = pd.read_parquet(
-    f"{STORE}/obs/rws/hoekvanholland/2024.parquet",
+    f"{STORE}/rws/levels/hoekvanholland/1/2024.parquet",
     columns=["time", "level_m"],
     filters=[("flag", "<=", 2)],
     storage_options=HEADERS,
@@ -189,11 +189,11 @@ Build the list of files from the station's years list, as [Reading many files](/
 ```python
 years = con.sql(f"""
     SELECT year
-    FROM '{STORE}/stations/years/rws.parquet'
+    FROM '{STORE}/rws/years.parquet'
     WHERE id = 'rws/hoekvanholland' AND epoch = 1 AND year BETWEEN 2020 AND 2024
     ORDER BY year
 """).fetchall()
-files = [f"{STORE}/obs/rws/hoekvanholland/{year}.parquet" for (year,) in years]
+files = [f"{STORE}/rws/levels/hoekvanholland/1/{year}.parquet" for (year,) in years]
 
 levels = con.execute("""
     SELECT time, level_m
@@ -208,11 +208,11 @@ levels = con.execute("""
 
 ```python
 years = (
-    pl.read_parquet(f"{STORE}/stations/years/rws.parquet", columns=["id", "epoch", "year"])
+    pl.read_parquet(f"{STORE}/rws/years.parquet", columns=["id", "epoch", "year"])
     .filter((pl.col("id") == "rws/hoekvanholland") & (pl.col("epoch") == 1) & pl.col("year").is_between(2020, 2024))
     .sort("year")
 )
-files = [f"{STORE}/obs/rws/hoekvanholland/{year}.parquet" for year in years["year"]]
+files = [f"{STORE}/rws/levels/hoekvanholland/1/{year}.parquet" for year in years["year"]]
 
 levels = (
     pl.scan_parquet(files)
@@ -230,12 +230,12 @@ Select the columns before collecting, since some older files lack `source_flag`.
 
 ```python
 years = pd.read_parquet(
-    f"{STORE}/stations/years/rws.parquet",
+    f"{STORE}/rws/years.parquet",
     columns=["year"],
     filters=[("id", "==", "rws/hoekvanholland"), ("epoch", "==", 1), ("year", ">=", 2020), ("year", "<=", 2024)],
     storage_options=HEADERS,
 )
-files = [f"{STORE}/obs/rws/hoekvanholland/{year}.parquet" for year in sorted(years.year)]
+files = [f"{STORE}/rws/levels/hoekvanholland/1/{year}.parquet" for year in sorted(years.year)]
 
 levels = pd.concat(
     [pd.read_parquet(f, columns=["time", "level_m"], filters=[("flag", "<=", 2)], storage_options=HEADERS) for f in files],
@@ -256,7 +256,7 @@ Adding the station's `datums["LAT"]` offset refers Hoek van Holland's NAP levels
 ```python
 levels = con.sql(f"""
     SELECT o.time, round(o.level_m + s.datums['LAT'], 3) AS level_m
-    FROM '{STORE}/obs/rws/hoekvanholland/2024.parquet' o,
+    FROM '{STORE}/rws/levels/hoekvanholland/1/2024.parquet' o,
       (SELECT datums FROM '{STORE}/stations.parquet' WHERE id = 'rws/hoekvanholland') s
     WHERE o.flag <= 2
     ORDER BY o.time

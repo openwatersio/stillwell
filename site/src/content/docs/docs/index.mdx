@@ -16,7 +16,7 @@ export const [totals] = await rows(`
 export const yearFiles = (
   await Promise.all(
     sources.map(async (s) => {
-      const file = `https://stillwell.openwaters.io/stations/years/${s.id}.parquet`;
+      const file = `https://stillwell.openwaters.io/${s.id}/years.parquet`;
       const response = await fetch(file, { method: "HEAD", headers: { "User-Agent": USER_AGENT } });
       if (response.status === 404) return undefined;
       if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);

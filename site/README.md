@@ -35,7 +35,7 @@ The Pages redirect workflow publishes a page to GitHub Pages that sends each URL
 
 ## Reports
 
-The pages under `/reports/` are for planning which sources and stations to add, and the docs don't link them. Each shows a report the repository's scripts write: `npm run ticon:inventory` the TICON inventory, from a slackwater-database checkout, and `npm run gesla:coverage` the GESLA coverage, from the store. The Reports workflow runs both each night and publishes each to the store as `site/reports/<name>.json` with `scripts/publish-reports.ts`, then the Site workflow rebuilds and deploys the site, which reads them over HTTPS. A report that fails isn't published, so the store and the site keep the last good one. To see a report change locally, run its script from the repository's root, then build with `STILLWELL_REPORTS=reports`.
+The pages under `/reports/` are for planning which sources and stations to add, and the docs don't link them. Each shows a report the repository's scripts write: `npm run ticon:inventory` the TICON inventory, from a slackwater-database checkout, and `npm run gesla:coverage` the GESLA coverage, from the store. The Reports workflow runs both each night and publishes each to the store as `.state/reports/<name>.json` with `scripts/publish-reports.ts`, then the Site workflow rebuilds and deploys the site, which reads them over HTTPS. A report that fails isn't published, so the store and the site keep the last good one. To see a report change locally, run its script from the repository's root, then build with `STILLWELL_REPORTS=reports`.
 
 ## Setup
 
