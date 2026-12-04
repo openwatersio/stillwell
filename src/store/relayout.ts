@@ -190,12 +190,24 @@ export function signedRequest(
 export const isMultipart = (etag: string) => etag.includes("-");
 
 /**
- * What a `copy` has done: each old key with the ETag it was copied at, which `CopyObject` held it to
- * (`x-amz-copy-source-if-match`), so the copy's bytes are that version's.
+ * What a `copy` has done, by new key: the source's ETag it copied, which `CopyObject` held it to
+ * (`x-amz-copy-source-if-match`), and the ETag the copy got. A later line for a key replaces an earlier.
  */
-export type Journal = Set<string>;
+export type Journal = Map<string, { from: string; copied: string }>;
 
-export const journalKey = (e: Pick<Entry, "key" | "etag">) => `${e.key}\t${e.etag}`;
+/** A journal line: old key, the source's ETag, new key and the copy's ETag. */
+export const journalLine = (e: Pick<Entry, "key" | "etag" | "to">, copied: string) =>
+  `${e.key}\t${e.etag}\t${e.to}\t${copied}\n`;
+
+/** The journal `journalLine` wrote; a line cut short, as a stopped run can leave, is passed over. */
+export function readJournal(text: string): Journal {
+  const journal: Journal = new Map();
+  for (const line of text.split("\n")) {
+    const [, from, to, copied, ...rest] = line.split("\t");
+    if (from && to && copied && !rest.length) journal.set(to, { from, copied });
+  }
+  return journal;
+}
 
 /** Why an entry's copy isn't its source's current version, or null when it is. */
 function mismatch(
@@ -205,10 +217,12 @@ function mismatch(
 ): string | null {
   if (!c) return `missing (from ${e.key})`;
   if (c.size !== e.size) return `${c.size} bytes, ${e.key} has ${e.size}`;
-  // A multipart upload's ETag isn't its MD5 and needn't survive a copy, so the journal says which version was copied.
-  if (isMultipart(e.etag))
-    return journal.has(journalKey(e)) ? null : `not copied from ${e.key} at ${e.etag}`;
-  return c.etag === e.etag ? null : `ETag ${c.etag}, ${e.key} has ${e.etag}`;
+  if (!isMultipart(e.etag))
+    return c.etag === e.etag ? null : `ETag ${c.etag}, ${e.key} has ${e.etag}`;
+  // A multipart upload's ETag isn't its MD5 and needn't survive a copy, so the journal says which
+  // version was copied, and that the key still holds that copy.
+  const j = journal.get(e.to);
+  return j?.from === e.etag && j.copied === c.etag ? null : `not copied from ${e.key} at ${e.etag}`;
 }
 
 /** The entries to copy: each whose new key is missing, or isn't its source's current version. */

@@ -13,8 +13,10 @@
  * (`CopyObject`, only while the source still has the ETag it was listed with), so no bytes pass
  * through this machine. The manifest is a TSV of old key, new key, size and ETag. `copy` appends each
  * key it copied, with the ETag it copied it at, to `<manifest>.copied`, which tells a later run that
- * a multipart object's copy is current: its ETag isn't its MD5 and needn't survive the copy. `--hash`
- * also compares the bytes of each multipart object, downloading both. `--leave <regex>` leaves out
+ * a multipart object's copy is current: its ETag isn't its MD5 and needn't survive the copy, so the
+ * journal holds the ETag the copy got, and a key whose ETag has changed since is copied again. `--hash`
+ * compares the bytes of each multipart object instead, downloading both, so `verify` on another
+ * machine needs no journal. `--leave <regex>` leaves out
  * keys that match, which the plan lists, for files nothing reads.
  *
  * Nothing may write `<from>` while this runs: a key rewritten after its copy is copied again by the next
@@ -29,8 +31,10 @@ import {
   differences,
   encode,
   isMultipart,
-  journalKey,
+  type Journal,
+  journalLine,
   plan,
+  readJournal,
   signedRequest,
   stale,
 } from "../src/store/relayout.ts";
@@ -40,8 +44,11 @@ type Listed = { key: string; size: number; etag: string };
 /** A store the script reads or writes: an R2 bucket or a local directory. */
 interface Store {
   list(): Promise<Listed[]>;
-  /** Copy `key` of `from`, a store of the same kind, to `to` here, refusing a source no longer at `etag`. */
-  copyFrom(from: Store, key: string, to: string, etag: string): Promise<void>;
+  /**
+   * Copy `key` of `from`, a store of the same kind, to `to` here, refusing a source no longer at `etag`;
+   * returns the copy's ETag.
+   */
+  copyFrom(from: Store, key: string, to: string, etag: string): Promise<string>;
   /** The MD5 of a key's bytes. */
   md5(key: string): Promise<string>;
   readonly name: string;
@@ -81,6 +88,7 @@ function localStore(dir: string): Store {
       const path = join(dir, to);
       await mkdir(dirname(path), { recursive: true });
       await copyFile(source, path);
+      return md5(path);
     },
     md5: (key) => md5(join(dir, key)),
   };
@@ -177,7 +185,7 @@ function bucketStore(bucket: string): Store {
     },
     async copyFrom(from, key, to, etag) {
       const fromBucket = from.name.replace(/^s3:\/\//, "");
-      await send(
+      const body = await send(
         "PUT",
         `/${bucket}/${to}`,
         {},
@@ -185,8 +193,9 @@ function bucketStore(bucket: string): Store {
           "x-amz-copy-source": `/${fromBucket}/${encode(key, true)}`,
           "x-amz-copy-source-if-match": `"${etag}"`,
         },
-        (body) => body.includes("<CopyObjectResult"),
+        (text) => /<CopyObjectResult[\s\S]*<ETag>/.test(text),
       );
+      return unescape(tag(body, "ETag")[0]!).replaceAll('"', "");
     },
     async md5(key) {
       for (let attempt = 1; ; attempt++) {
@@ -238,7 +247,7 @@ async function main(): Promise<void> {
   const [command, fromName, toName, manifest] = positionals;
   if (!["plan", "copy", "verify"].includes(command ?? "") || !fromName || !toName || !manifest)
     throw new Error(
-      "usage: node scripts/relayout.ts plan|copy|verify <from> <to> <manifest> [--leave <regex>]",
+      "usage: node scripts/relayout.ts plan|copy|verify <from> <to> <manifest> [--leave <regex>] [--concurrency <n>] [--hash]",
     );
   if (fromName.startsWith("s3://") !== toName.startsWith("s3://"))
     throw new Error("<from> and <to> are both s3:// buckets or both directories");
@@ -248,14 +257,7 @@ async function main(): Promise<void> {
   if (!Number.isInteger(concurrency) || concurrency < 1)
     throw new Error(`--concurrency ${values.concurrency} isn't a whole number from 1`);
   const journalPath = `${manifest}.copied`;
-  const journal = new Set(
-    existsSync(journalPath)
-      ? (await readFile(journalPath, "utf8"))
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => line.split("\t").slice(0, 2).join("\t"))
-      : [],
-  );
+  const journal = readJournal(existsSync(journalPath) ? await readFile(journalPath, "utf8") : "");
   const [from, to] = [storeOf(fromName), storeOf(toName)];
   const { entries, left } = plan(
     await from.list(),
@@ -276,19 +278,33 @@ async function main(): Promise<void> {
     console.log(`${todo.length} to copy, ${entries.length - todo.length} already there`);
     let done = 0;
     await pool(todo, concurrency, async (e) => {
-      await to.copyFrom(from, e.key, e.to, e.etag);
-      await appendFile(journalPath, `${e.key}\t${e.etag}\t${e.to}\n`);
-      journal.add(journalKey(e));
+      const copied = await to.copyFrom(from, e.key, e.to, e.etag);
+      await appendFile(journalPath, journalLine(e, copied));
+      journal.set(e.to, { from: e.etag, copied });
       if (++done % 10_000 === 0) console.log(`copied ${done} of ${todo.length}`);
     });
     console.log(`copied ${done}`);
   }
-  const problems = differences(entries, await to.list(), journal);
-  // A multipart object's ETag isn't its MD5, so `--hash` compares its bytes.
-  const multipart = values.hash ? entries.filter((e) => isMultipart(e.etag)) : [];
-  await pool(multipart, concurrency, async (e) => {
-    const [a, b] = await Promise.all([from.md5(e.key), to.md5(e.to)]);
-    if (a !== b) problems.push(`${e.to}: its bytes differ from ${e.key}'s`);
+  const listed = await to.list();
+  // A multipart object's ETag isn't its MD5, so `--hash` compares its bytes, which then decide in
+  // place of the journal: each copy there at the source's size whose bytes match counts as current.
+  const checked: Journal = new Map(journal);
+  const differ = new Set<string>();
+  if (values.hash) {
+    const at = new Map(listed.map((o) => [o.key, o]));
+    const multipart = entries.filter((e) => isMultipart(e.etag) && at.get(e.to)?.size === e.size);
+    await pool(multipart, concurrency, async (e) => {
+      const [a, b] = await Promise.all([from.md5(e.key), to.md5(e.to)]);
+      if (a === b) checked.set(e.to, { from: e.etag, copied: at.get(e.to)!.etag });
+      else {
+        checked.delete(e.to);
+        differ.add(e.to);
+      }
+    });
+  }
+  const problems = differences(entries, listed, checked).map((p) => {
+    const key = p.slice(0, p.indexOf(": "));
+    return differ.has(key) ? `${key}: its bytes differ from its source's` : p;
   });
   for (const p of problems.slice(0, 100)) console.log(p);
   if (problems.length)

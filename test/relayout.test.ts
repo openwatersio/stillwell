@@ -31,8 +31,10 @@ import {
 } from "../src/store/paths.ts";
 import {
   differences,
-  journalKey,
+  type Journal,
+  journalLine,
   plan,
+  readJournal,
   relayoutKey,
   signedRequest,
   stale,
@@ -131,7 +133,7 @@ describe("plan", () => {
 });
 
 describe("stale", () => {
-  it("copies a key missing, of another size or ETag, and a multipart one the journal hasn't at its ETag", () => {
+  it("copies a key missing, of another size or ETag, and a multipart one the journal doesn't have as it is", () => {
     const e = (key: string, etag: string, size = 1) => ({ key, to: `new/${key}`, size, etag });
     const entries = [
       e("same", "a"),
@@ -141,6 +143,7 @@ describe("stale", () => {
       e("parts", "a-2"),
       e("copied parts", "c-3"),
       e("rewritten parts", "d-3"),
+      e("overwritten parts", "f-3"),
     ];
     const copied = [
       { key: "new/same", size: 1, etag: "a" },
@@ -149,14 +152,38 @@ describe("stale", () => {
       { key: "new/parts", size: 1, etag: "a-2" },
       { key: "new/copied parts", size: 1, etag: "md5" },
       { key: "new/rewritten parts", size: 1, etag: "md5" },
+      { key: "new/overwritten parts", size: 1, etag: "other" },
     ];
-    const journal = new Set([
-      journalKey(e("copied parts", "c-3")),
-      journalKey(e("rewritten parts", "old-3")),
+    // The source rewritten since its copy, and the copy overwritten since, are copied again.
+    const journal: Journal = new Map([
+      ["new/copied parts", { from: "c-3", copied: "md5" }],
+      ["new/rewritten parts", { from: "old-3", copied: "md5" }],
+      ["new/overwritten parts", { from: "f-3", copied: "md5" }],
     ]);
     assert.deepEqual(
       stale(entries, copied, journal).map((x) => x.key),
-      ["gone", "grown", "edited", "parts", "rewritten parts"],
+      ["gone", "grown", "edited", "parts", "rewritten parts", "overwritten parts"],
+    );
+  });
+});
+
+describe("the journal", () => {
+  it("reads back what copy writes, the last line for a key winning, and passes over a line cut short", () => {
+    const e = { key: "fits/smhi.parquet", etag: "def-2", to: "smhi/fits.parquet" };
+    const text =
+      journalLine(e, "first") +
+      journalLine({ ...e, etag: "ghi-3" }, "second") +
+      journalLine(
+        { key: "obs/rws/x/2024.parquet", etag: "abc", to: "rws/levels/x/1/2024.parquet" },
+        "abc",
+      ) +
+      "constituents/smhi.parquet\tjkl-2\tsmhi/constit";
+    assert.deepEqual(
+      [...readJournal(text)],
+      [
+        ["smhi/fits.parquet", { from: "ghi-3", copied: "second" }],
+        ["rws/levels/x/1/2024.parquet", { from: "abc", copied: "abc" }],
+      ],
     );
   });
 });
@@ -176,8 +203,9 @@ describe("differences", () => {
       { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abc" },
       { key: "smhi/fits.parquet", size: 20, etag: "other" },
     ];
-    assert.deepEqual(differences(entries, copied, new Set([journalKey(entries[1]!)])), []);
-    assert.deepEqual(differences(entries, copied, new Set()), [
+    const journal = readJournal(journalLine(entries[1]!, "other"));
+    assert.deepEqual(differences(entries, copied, journal), []);
+    assert.deepEqual(differences(entries, copied, new Map()), [
       "smhi/fits.parquet: not copied from fits/smhi.parquet at def-2",
     ]);
   });
@@ -190,7 +218,7 @@ describe("differences", () => {
           { key: "rws/levels/x/1/2024.parquet", size: 10, etag: "abd" },
           { key: "stray", size: 1, etag: "x" },
         ],
-        new Set(),
+        new Map(),
       ),
       [
         "rws/levels/x/1/2024.parquet: ETag abd, obs/rws/x/2024.parquet has abc",
@@ -202,7 +230,7 @@ describe("differences", () => {
       differences(
         entries.slice(0, 1),
         [{ key: "rws/levels/x/1/2024.parquet", size: 9, etag: "abc" }],
-        new Set(),
+        new Map(),
       )[0]!,
       /9 bytes/,
     );
