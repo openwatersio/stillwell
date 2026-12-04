@@ -112,11 +112,23 @@ for (const [id, fit] of built.fits)
 for (const id of built.datums.apart) csv.push(`${id},refused: ${CHART_APART},,,,,`);
 /** Further than this, in meters, a chart datum that keeps its name is listed by station. */
 const FAR_M = 0.5;
+/** Each station listed for it, with its mean sea level beside its chart datum, before and after. */
+const far: (string | number)[][] = [];
 for (const [b, a] of pairs) {
   if (!b.chart_datum || b.chart_datum !== a.chart_datum) continue;
   const [had, has] = [chartOffset(b)!, chartOffset(a)!];
-  if (Math.abs(has - had) > FAR_M)
-    csv.push(`${b.id},moved,${b.chart_datum},${had},${has},${b.chart_datum},${a.chart_datum}`);
+  if (Math.abs(has - had) <= FAR_M) continue;
+  csv.push(`${b.id},moved,${b.chart_datum},${had},${has},${b.chart_datum},${a.chart_datum}`);
+  const [mean, now] = [b.datums.MSL, a.datums.MSL];
+  far.push([
+    b.id,
+    b.chart_datum,
+    `${b.datums_source?.[b.chart_datum] ?? ""} to ${a.datums_source?.[a.chart_datum] ?? ""}`,
+    cm(has - had),
+    mean !== undefined && now !== undefined ? cm(now - mean) : "",
+    mean !== undefined ? cm(had - mean) : "",
+    now !== undefined ? cm(has - now) : "",
+  ]);
 }
 /** Stations that keep their chart datum's name, by how far its offset moved. */
 const kept = pairs.flatMap(([b, a]) =>
@@ -212,6 +224,15 @@ const lines = [
   "Stations whose chart datum has another name or none, by source.",
   "",
   ...table(["Source", "Before", "After", "Stations"], split(byCount(charts))),
+  "",
+  "## Chart datums that moved",
+  "",
+  "Stations whose chart datum keeps its name and moves by more than 50 cm: where its offset came from before and after, how far it and the station's mean sea level moved, and how far the chart datum stands below mean sea level before and after, in cm. A chart datum that moves with the mean level stands on another zero, and one that moves against it was reduced to another range.",
+  "",
+  ...table(
+    ["Station", "Chart datum", "From", "Moved", "MSL moved", "Below MSL before", "After"],
+    far,
+  ),
   "",
   "## Official chart datums",
   "",

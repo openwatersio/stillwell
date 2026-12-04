@@ -2,7 +2,7 @@
 
 Each station's `datums`, `chart_datum` and `frame` as `stations.parquet` holds them, beside what a publish builds from the store's source lists, fit files and measured links ([`withDatums`](../../src/datums.ts)). [`scripts/datums-check.ts`](../../scripts/datums-check.ts) writes this page from the store, and [datums-from-fits.csv](datums-from-fits.csv) beside it: a row for each offset a station has in the published file and not in the build (`lost`), a row for each station whose chart datum has another name or none (`chart datum`), with its offset under each name, a row for each chart datum that keeps its name and moves by more than 50 cm (`moved`), and a row for each station whose fit gives no set because its mean level moved, its datums are out of order or they stand over half a meter from its source's own (`no set`), and a row for each station refused a set that stands over half a meter from its agency's chart datum (`refused`).
 
-Of 29477 stations in both the published file and the build (29477 published, 29477 built; 0 only published, 0 only built), 7948 have a fit with constants that read their epochs as they are now, and 5167 take their set of tidal datums from it; 2464 have an offset carried from a linked series. 3432 offsets at 1631 stations are in the published file and not in the build, and the chart datum of 2869 stations has another name or none. 7103 stations keep their chart datum's name, and its offset moves by a median of 0.3 cm, a 90th percentile of 8.0 cm and at most 319.0 cm. In 4 built sets a datum is out of order (LAT above MLLW or MLW, or HAT below MHHW or MHW): coops/8571359, coops/8653244, coops/8655133, coops/9469146. 0 stations have a chart datum with no offset in `datums`. 4359 stations have a chart datum as their agency publishes it (`official_chart_datum_offset_m`).
+Of 29478 stations in both the published file and the build (29478 published, 29478 built; 0 only published, 0 only built), 9565 have a fit with constants that read their epochs as they are now, and 6274 take their set of tidal datums from it; 1895 have an offset carried from a linked series. 2382 offsets at 1222 stations are in the published file and not in the build, and the chart datum of 2546 stations has another name or none. 7486 stations keep their chart datum's name, and its offset moves by a median of 0.4 cm, a 90th percentile of 7.9 cm and at most 319.0 cm. In 4 built sets a datum is out of order (LAT above MLLW or MLW, or HAT below MHHW or MHW): coops/8571359, coops/8653244, coops/8655133, coops/9469146. 0 stations have a chart datum with no offset in `datums`. 4365 stations have a chart datum as their agency publishes it (`official_chart_datum_offset_m`).
 
 ## Fits that give no set
 
@@ -10,13 +10,13 @@ Stations whose fit has constants and gives them no set, by the reason.
 
 | Reason | Stations |
 | --- | --- |
-| no observed datums | 466 |
-| neither tidal nor on the coast | 2082 |
-| its datums are out of order | 123 |
+| no observed datums | 608 |
+| neither tidal nor on the coast | 2324 |
+| its datums are out of order | 236 |
 | its datums stand over half a meter from its source's own | 4 |
-| its mean level moved between the years its fit read and its observed datums | 12 |
-| no datums reduced from its fit | 93 |
-| reduced from another fit than the station has now | 1 |
+| its mean level moved between the years its fit read and its observed datums | 14 |
+| no datums reduced from its fit | 107 |
+| reduced before the station's epochs changed | 2 |
 
 ## Sets
 
@@ -24,63 +24,63 @@ Where each station's set of tidal datums comes from, before and after, by source
 
 | Source | Before | After | Stations |
 | --- | --- | --- | --- |
-| usgs | none | none | 13458 |
-| gesla | slackwater-database | fit | 2173 |
-| gesla | none | none | 1921 |
+| usgs | none | none | 13461 |
+| gesla | slackwater-database | fit | 3200 |
+| gesla | none | none | 1871 |
 | coops | source | source | 1796 |
 | usace | none | none | 1340 |
-| gesla | slackwater-database | none | 826 |
-| gesla | slackwater-database | computed | 759 |
-| gesla | computed | computed | 715 |
+| gesla | computed | computed | 701 |
 | coops | none | none | 700 |
 | rws | none | none | 587 |
 | uhslc | computed | fit | 549 |
 | pegelonline | none | none | 546 |
+| gesla | slackwater-database | none | 475 |
 | coops | source | fit | 363 |
 | usgs | computed | fit | 355 |
 | crms | none | none | 318 |
 | cmems | none | none | 311 |
 | cmems | computed | fit | 246 |
-| gesla | none | fit | 128 |
+| gesla | none | fit | 179 |
+| gesla | computed | fit | 126 |
 | crms | none | fit | 111 |
 | cmems | none | fit | 110 |
 | pegelonline | computed | fit | 109 |
-| uhslc | none | none | 101 |
-| gesla | computed | fit | 97 |
+| uhslc | none | none | 100 |
 | jodc | computed | fit | 97 |
 | usgs | none | fit | 97 |
 | refmar | computed | fit | 85 |
 | bsh | computed | computed | 83 |
+| gesla | slackwater-database | computed | 83 |
 | rws | none | fit | 81 |
 | bsh | none | none | 75 |
 | refmar | none | none | 75 |
 | jma | none | fit | 74 |
-| usgs | computed | none | 73 |
 | dmi | none | fit | 72 |
-| cmems | computed | computed | 59 |
+| cmems | computed | computed | 67 |
 | coops | computed | none | 59 |
-| cmems | computed | none | 56 |
+| usgs | computed | none | 55 |
 | unam | none | none | 54 |
-| uhslc | computed | none | 47 |
+| cmems | computed | none | 48 |
 | ea | computed | computed | 40 |
+| uhslc | computed | none | 40 |
 | dwr | computed | fit | 38 |
 | bodc | computed | computed | 37 |
-| gesla | computed | none | 35 |
 | smhi | computed | fit | 35 |
 | cdec | computed | fit | 32 |
+| uhslc | computed | computed | 31 |
 | ispra | computed | fit | 30 |
 | jodc | none | fit | 29 |
 | kartverket | slackwater-database | fit | 28 |
 | bom | computed | fit | 25 |
-| smhi | computed | none | 25 |
 | dmi | none | none | 24 |
 | sfwmd | none | fit | 24 |
-| uhslc | computed | computed | 23 |
+| smhi | computed | none | 23 |
+| usgs | computed | computed | 22 |
 | uhslc | none | fit | 21 |
+| gesla | computed | none | 20 |
 | marine-institute | computed | fit | 19 |
-| pegelonline | computed | none | 19 |
-| dwr | none | none | 18 |
 | pegelonline | none | fit | 18 |
+| pegelonline | computed | none | 16 |
 | rws | none | computed | 14 |
 | usace | none | fit | 14 |
 | bsh | none | computed | 13 |
@@ -88,8 +88,10 @@ Where each station's set of tidal datums comes from, before and after, by source
 | sfwmd | computed | fit | 12 |
 | cco | computed | fit | 11 |
 | rws | computed | fit | 11 |
-| crms | computed | none | 10 |
+| dwr | computed | computed | 10 |
 | linz | computed | fit | 10 |
+| crms | computed | none | 9 |
+| dwr | none | none | 8 |
 | smhi | none | none | 8 |
 | linz | none | fit | 7 |
 | bom | none | fit | 6 |
@@ -97,47 +99,46 @@ Where each station's set of tidal datums comes from, before and after, by source
 | crms | computed | fit | 6 |
 | dwr | none | fit | 6 |
 | sfwmd | none | none | 6 |
-| usgs | computed | computed | 6 |
 | cmems | none | computed | 5 |
 | ea | none | none | 5 |
 | kartverket | slackwater-database | source | 5 |
-| refmar | computed | none | 5 |
 | refmar | none | fit | 5 |
 | coops | computed | computed | 4 |
 | linz | none | none | 4 |
+| pegelonline | computed | computed | 4 |
+| refmar | computed | computed | 4 |
+| refmar | computed | none | 4 |
 | cco | computed | none | 3 |
 | cdec | none | fit | 3 |
 | dmi | computed | fit | 3 |
-| gesla | none | computed | 3 |
-| ispra | computed | none | 3 |
+| dwr | computed | none | 3 |
+| ispra | computed | computed | 3 |
 | jma | none | none | 3 |
-| refmar | computed | computed | 3 |
 | smhi | none | fit | 3 |
+| usace | computed | computed | 3 |
 | bodc | none | computed | 2 |
 | bodc | none | none | 2 |
 | cdec | computed | computed | 2 |
 | cdec | computed | none | 2 |
 | cdec | none | none | 2 |
 | coops | none | fit | 2 |
-| dwr | computed | none | 2 |
+| gesla | none | computed | 2 |
 | ispra | none | fit | 2 |
-| marine-institute | source | source | 2 |
-| usace | computed | computed | 2 |
+| marine-institute | computed | computed | 2 |
+| smhi | computed | computed | 2 |
 | bodc | computed | none | 1 |
 | bsh | computed | none | 1 |
 | cco | computed | computed | 1 |
-| dwr | computed | computed | 1 |
+| crms | computed | computed | 1 |
 | ea | computed | none | 1 |
 | ea | none | computed | 1 |
-| ispra | computed | computed | 1 |
-| marine-institute | computed | computed | 1 |
+| ispra | computed | none | 1 |
 | marine-institute | computed | none | 1 |
 | marine-institute | computed | source | 1 |
-| pegelonline | computed | computed | 1 |
+| marine-institute | source | source | 1 |
 | rws | computed | computed | 1 |
-| sfwmd | computed | none | 1 |
+| sfwmd | computed | computed | 1 |
 | usace | computed | fit | 1 |
-| usace | computed | none | 1 |
 
 ## Datums
 
@@ -146,15 +147,15 @@ For each name: stations with an offset before, stations with one after, and for 
 | Datum | Before | After | Moved, median | 90th percentile | Most |
 | --- | --- | --- | --- | --- | --- |
 | `AHD` | 11 | 11 | 0.0 | 0.0 | 0.0 |
-| `ALLW` | 0 | 6276 |  |  |  |
+| `ALLW` | 0 | 6748 |  |  |  |
 | `AOD` | 40 | 40 | 0.0 | 0.0 | 0.0 |
-| `CD` | 289 | 409 | 0.0 | 0.0 | 4.7 |
+| `CD` | 295 | 410 | 0.0 | 0.0 | 5.8 |
 | `DANGER1950` | 2 | 2 | 0.0 | 0.0 | 0.0 |
-| `DTL` | 2090 | 2377 | 0.0 | 0.0 | 0.0 |
+| `DTL` | 2090 | 2375 | 0.0 | 0.0 | 0.0 |
 | `DVR90` | 0 | 53 |  |  |  |
 | `EPF52` | 1 | 1 | 0.0 | 0.0 | 0.0 |
-| `HAT` | 1241 | 7744 | 0.0 | 13.9 | 39.9 |
-| `HHWLT` | 0 | 6277 |  |  |  |
+| `HAT` | 1241 | 8214 | 0.0 | 13.9 | 39.9 |
+| `HHWLT` | 0 | 6749 |  |  |  |
 | `IGLD` | 147 | 147 | 0.0 | 0.0 | 0.0 |
 | `IGN66` | 1 | 1 | 0.0 | 0.0 | 0.0 |
 | `IGN69` | 59 | 59 | 0.0 | 0.0 | 0.0 |
@@ -163,19 +164,19 @@ For each name: stations with an offset before, stations with one after, and for 
 | `IGN88` | 1 | 1 | 0.0 | 0.0 | 0.0 |
 | `IGN89` | 2 | 2 | 0.0 | 0.0 | 0.0 |
 | `IGN92` | 1 | 1 | 0.0 | 0.0 | 0.0 |
-| `LAT` | 8150 | 7750 | 2.1 | 11.5 | 319.6 |
-| `LLWLT` | 222 | 6277 | 2.3 | 8.1 | 19.5 |
+| `LAT` | 8159 | 8219 | 2.1 | 11.4 | 319.6 |
+| `LLWLT` | 222 | 6749 | 2.3 | 8.4 | 36.0 |
 | `LMSL` | 20 | 20 | 0.0 | 0.0 | 0.0 |
 | `LWD` | 115 | 115 | 0.0 | 0.0 | 0.0 |
 | `LWRP` | 13 | 13 | 0.0 | 0.0 | 0.0 |
-| `MHHW` | 2116 | 8681 | 0.0 | 8.0 | 28.0 |
-| `MHW` | 2116 | 8681 | 0.0 | 8.2 | 29.0 |
-| `MHWS` | 0 | 6276 |  |  |  |
-| `MLLW` | 4898 | 8661 | 0.0 | 7.6 | 319.0 |
-| `MLW` | 2096 | 8661 | 0.0 | 7.9 | 46.5 |
-| `MLWS` | 235 | 6276 | 1.2 | 6.5 | 21.2 |
-| `MSL` | 9041 | 8706 | 0.0 | 5.6 | 315.9 |
-| `MTL` | 2096 | 8661 | 0.0 | 7.4 | 36.6 |
+| `MHHW` | 2116 | 9151 | 0.0 | 8.0 | 28.0 |
+| `MHW` | 2116 | 9151 | 0.0 | 8.2 | 29.0 |
+| `MHWS` | 0 | 6748 |  |  |  |
+| `MLLW` | 4906 | 9131 | 0.0 | 7.2 | 319.0 |
+| `MLW` | 2096 | 9131 | 0.0 | 7.9 | 46.5 |
+| `MLWS` | 235 | 6748 | 1.4 | 6.6 | 21.2 |
+| `MSL` | 9051 | 9175 | 0.0 | 5.5 | 315.9 |
+| `MTL` | 2096 | 9131 | 0.0 | 7.4 | 36.6 |
 | `NAVD88` | 10622 | 10622 | 0.0 | 0.0 | 0.0 |
 | `NGG77` | 3 | 3 | 0.0 | 0.0 | 0.0 |
 | `NGNC` | 8 | 8 | 0.0 | 0.0 | 0.0 |
@@ -183,7 +184,7 @@ For each name: stations with an offset before, stations with one after, and for 
 | `NGVD29` | 1198 | 1198 | 0.0 | 0.0 | 0.0 |
 | `NGWF` | 2 | 2 | 0.0 | 0.0 | 0.0 |
 | `NHN` | 740 | 740 | 0.0 | 0.0 | 0.0 |
-| `NLLW` | 350 | 6276 | 1.2 | 6.4 | 98.7 |
+| `NLLW` | 350 | 6748 | 1.2 | 6.4 | 98.7 |
 | `NN` | 38 | 38 | 0.0 | 0.0 | 0.0 |
 | `NN2000` | 32 | 32 | 0.0 | 0.0 | 0.0 |
 | `PNP` | 1 | 1 | 0.0 | 0.0 | 0.0 |
@@ -192,7 +193,7 @@ For each name: stations with an offset before, stations with one after, and for 
 | `RH2000` | 0 | 142 |  |  |  |
 | `Shom53` | 1 | 1 | 0.0 | 0.0 | 0.0 |
 | `SKN` | 384 | 394 | 0.0 | 0.0 | 0.0 |
-| `TLT` | 30 | 6277 | 2.1 | 4.2 | 5.4 |
+| `TLT` | 30 | 6749 | 2.1 | 4.2 | 5.4 |
 | `ZH` | 287 | 393 | 0.0 | 0.0 | 0.1 |
 
 ## Offsets lost
@@ -201,50 +202,46 @@ Offsets in the published file and not in the build, by source, datum and where t
 
 | Source | Datum | Published from | Stations |
 | --- | --- | --- | --- |
-| gesla | LAT | slackwater-database | 828 |
-| gesla | MSL | slackwater-database | 828 |
-| gesla | MLLW | slackwater-database | 366 |
+| gesla | LAT | slackwater-database | 477 |
+| gesla | MSL | slackwater-database | 477 |
 | coops | DTL | source | 362 |
-| gesla | LLWLT | slackwater-database | 79 |
-| usgs | LAT | computed | 73 |
-| usgs | MLLW | computed | 73 |
-| usgs | MSL | computed | 73 |
-| gesla | LAT | computed | 63 |
+| gesla | MLLW | slackwater-database | 183 |
+| gesla | LLWLT | slackwater-database | 66 |
 | coops | LAT | computed | 61 |
 | coops | MLLW | computed | 60 |
 | coops | MSL | computed | 59 |
-| cmems | MSL | computed | 58 |
-| cmems | LAT | computed | 55 |
+| usgs | LAT | computed | 55 |
+| usgs | MLLW | computed | 55 |
+| usgs | MSL | computed | 55 |
+| cmems | MSL | computed | 50 |
 | coops | LAT | slackwater-database | 50 |
-| uhslc | LAT | computed | 47 |
-| uhslc | MSL | computed | 47 |
-| gesla | MSL | computed | 37 |
-| smhi | LAT | computed | 25 |
-| smhi | MSL | computed | 25 |
-| pegelonline | LAT | computed | 19 |
-| pegelonline | MSL | computed | 19 |
-| gesla | MLWS | slackwater-database | 12 |
-| crms | LAT | computed | 10 |
-| crms | MLLW | computed | 10 |
-| crms | MSL | computed | 10 |
-| gesla | NLLW | slackwater-database | 6 |
-| uhslc | MLLW | computed | 6 |
+| gesla | LAT | computed | 48 |
+| cmems | LAT | computed | 47 |
+| uhslc | LAT | computed | 40 |
+| uhslc | MSL | computed | 40 |
+| smhi | LAT | computed | 23 |
+| smhi | MSL | computed | 23 |
+| gesla | MSL | computed | 22 |
+| pegelonline | LAT | computed | 16 |
+| pegelonline | MSL | computed | 16 |
+| crms | LAT | computed | 9 |
+| crms | MLLW | computed | 9 |
+| crms | MSL | computed | 9 |
+| gesla | MLWS | slackwater-database | 5 |
 | kartverket | LAT | slackwater-database | 5 |
-| refmar | LAT | computed | 5 |
-| refmar | MSL | computed | 5 |
+| refmar | LAT | computed | 4 |
+| refmar | MSL | computed | 4 |
+| uhslc | MLLW | computed | 4 |
 | uhslc | MLWS | computed | 4 |
 | cco | LAT | computed | 3 |
 | cco | MSL | computed | 3 |
-| ispra | LAT | computed | 3 |
-| ispra | MLWS | computed | 3 |
-| ispra | MSL | computed | 3 |
+| dwr | LAT | computed | 3 |
+| dwr | MLLW | computed | 3 |
+| dwr | MSL | computed | 3 |
+| gesla | NLLW | slackwater-database | 3 |
 | cdec | LAT | computed | 2 |
 | cdec | MLLW | computed | 2 |
 | cdec | MSL | computed | 2 |
-| cmems | MLWS | computed | 2 |
-| dwr | LAT | computed | 2 |
-| dwr | MLLW | computed | 2 |
-| dwr | MSL | computed | 2 |
 | gesla | MLLW | computed | 2 |
 | gesla | ZH | computed | 2 |
 | marine-institute | MSL | computed | 2 |
@@ -256,15 +253,12 @@ Offsets in the published file and not in the build, by source, datum and where t
 | coops | ZH | computed | 1 |
 | ea | LAT | computed | 1 |
 | ea | MSL | computed | 1 |
+| ispra | LAT | computed | 1 |
+| ispra | MLWS | computed | 1 |
+| ispra | MSL | computed | 1 |
 | marine-institute | LAT | computed | 1 |
-| sfwmd | LAT | computed | 1 |
-| sfwmd | MLLW | computed | 1 |
-| sfwmd | MSL | computed | 1 |
 | uhslc | LLWLT | computed | 1 |
 | uhslc | ZH | computed | 1 |
-| usace | LAT | computed | 1 |
-| usace | MLLW | computed | 1 |
-| usace | MSL | computed | 1 |
 
 ## Chart datums
 
@@ -272,34 +266,35 @@ Stations whose chart datum has another name or none, by source.
 
 | Source | Before | After | Stations |
 | --- | --- | --- | --- |
-| gesla | MLLW | none | 367 |
-| gesla | LAT | none | 234 |
 | gesla | MSL | none | 224 |
+| gesla | MLLW | none | 184 |
 | gesla | LAT | CD | 181 |
 | gesla | LAT | ZH | 174 |
+| gesla | none | LAT | 114 |
 | crms | none | MLLW | 111 |
+| gesla | LAT | none | 102 |
 | gesla | LAT | SKN | 101 |
-| gesla | none | LAT | 100 |
 | usgs | none | MLLW | 97 |
 | rws | none | LAT | 95 |
 | cmems | MSL | none | 86 |
-| cmems | none | LAT | 86 |
-| gesla | LLWLT | none | 79 |
+| cmems | none | LAT | 85 |
 | jma | none | NLLW | 74 |
-| usgs | MLLW | none | 73 |
 | cmems | LAT | ZH | 68 |
+| gesla | LLWLT | none | 66 |
 | gesla | MSL | RH2000 | 63 |
 | smhi | MSL | RH2000 | 60 |
 | coops | MLLW | none | 59 |
+| usgs | MLLW | none | 55 |
 | dmi | none | DVR90 | 51 |
-| uhslc | LAT | none | 38 |
-| gesla | MLWS | none | 34 |
-| cmems | LAT | CD | 32 |
+| gesla | none | MLLW | 33 |
+| uhslc | LAT | none | 33 |
+| cmems | LAT | CD | 28 |
+| gesla | MLWS | none | 28 |
 | jodc | none | NLLW | 28 |
 | pegelonline | MSL | NHN | 27 |
 | dmi | none | LAT | 26 |
+| gesla | none | NLLW | 25 |
 | sfwmd | none | MLLW | 24 |
-| gesla | none | NLLW | 20 |
 | gesla | LAT | MLLW | 18 |
 | uhslc | MLWS | none | 16 |
 | uhslc | none | LAT | 15 |
@@ -308,52 +303,75 @@ Stations whose chart datum has another name or none, by source.
 | pegelonline | none | NHN | 13 |
 | uhslc | LAT | ZH | 13 |
 | smhi | none | RH2000 | 11 |
-| crms | MLLW | none | 10 |
+| crms | MLLW | none | 9 |
 | gesla | none | RH2000 | 8 |
 | cmems | LAT | none | 7 |
 | linz | none | LAT | 7 |
 | uhslc | LAT | CD | 7 |
 | dwr | none | MLLW | 6 |
 | gesla | MSL | SKN | 6 |
-| gesla | NLLW | none | 6 |
 | bom | none | LAT | 5 |
+| gesla | none | LLWLT | 5 |
 | pegelonline | none | LAT | 5 |
-| uhslc | MLLW | none | 5 |
 | uhslc | MSL | none | 5 |
-| gesla | none | LLWLT | 4 |
-| gesla | none | MLLW | 4 |
 | uhslc | none | MLLW | 4 |
 | cdec | none | MLLW | 3 |
 | cmems | MSL | SKN | 3 |
-| ispra | MLWS | none | 3 |
+| dwr | MLLW | none | 3 |
+| gesla | NLLW | none | 3 |
 | linz | LAT | CD | 3 |
 | pegelonline | LAT | none | 3 |
 | refmar | LAT | none | 3 |
+| uhslc | MLLW | none | 3 |
 | cdec | MLLW | none | 2 |
-| cmems | MLWS | none | 2 |
 | cmems | none | MLWS | 2 |
 | coops | LAT | none | 2 |
 | dmi | MSL | DVR90 | 2 |
-| dwr | MLLW | none | 2 |
 | gesla | MLLW | LAT | 2 |
+| gesla | none | MLWS | 2 |
 | pegelonline | MSL | none | 2 |
 | refmar | none | LAT | 2 |
 | uhslc | LAT | MLLW | 2 |
 | uhslc | MLWS | LAT | 2 |
 | bom | none | MLLW | 1 |
-| ea | LAT | CD | 1 |
 | gesla | MLLW | ZH | 1 |
+| ispra | MLWS | none | 1 |
 | ispra | none | MLWS | 1 |
 | jodc | none | LAT | 1 |
 | linz | none | CD | 1 |
 | marine-institute | LAT | none | 1 |
-| sfwmd | MLLW | none | 1 |
 | uhslc | LAT | SKN | 1 |
 | uhslc | LLWLT | none | 1 |
 | uhslc | MLLW | LAT | 1 |
 | uhslc | none | LLWLT | 1 |
 | uhslc | none | MLWS | 1 |
-| usace | MLLW | none | 1 |
+
+## Chart datums that moved
+
+Stations whose chart datum keeps its name and moves by more than 50 cm: where its offset came from before and after, how far it and the station's mean sea level moved, and how far the chart datum stands below mean sea level before and after, in cm. A chart datum that moves with the mean level stands on another zero, and one that moves against it was reduced to another range.
+
+| Station | Chart datum | From | Moved | MSL moved | Below MSL before | After |
+| --- | --- | --- | --- | --- | --- | --- |
+| cdec/NMR | MLLW | computed to fit | -105.3 | -109.0 | 41.7 | 45.4 |
+| dwr/B95100 | MLLW | computed to fit | 148.8 | 147.5 | 47.5 | 48.8 |
+| gesla/calcasieu_river_at_cameron_la-8017118-usa-usgs | MLLW | slackwater-database to computed | 75.9 | 77.4 | 28.0 | 26.5 |
+| gesla/half_tide_tug_harbour-h060010a-aus-bom | LAT | slackwater-database to fit | 53.2 | -3.6 | 269.5 | 326.3 |
+| gesla/hirarako-0151-jpn-jodc_pahb | NLLW | slackwater-database to fit | -98.7 | -98.9 | 103.6 | 103.8 |
+| gesla/lazarocardenas_flotador-15-mex-unam | LAT | slackwater-database to fit | -119.1 | -16.5 | 159.1 | 56.5 |
+| gesla/liberty_island_at_approx_cntr_s_end-lib-usa-cdwr | MLLW | slackwater-database to fit | 233.0 | 227.4 | 61.7 | 67.3 |
+| gesla/manila-370-phl-uhslc_fd | MLLW | slackwater-database to fit | -87.5 | -82.0 | 48.2 | 42.7 |
+| gesla/n_mokelumne_nr_walnut_grove_ca-11336685-usa-usgs | MLLW | slackwater-database to fit | -105.0 | -107.9 | 41.7 | 44.6 |
+| gesla/rosslare-ros-irl-cmems | LAT | slackwater-database to fit | -58.0 | -5.7 | 158.9 | 106.6 |
+| gesla/s_mokelumne_r_a_new_hope_br_nr_walnut_grove_ca-11336680-usa-usgs | MLLW | slackwater-database to computed | 319.0 | 315.9 | 42.1 | 45.2 |
+| gesla/sendaiko-0112-jpn-jodc_pahb | NLLW | slackwater-database to computed | -65.2 | -65.7 | 91.9 | 92.4 |
+| gesla/socorro-090a-mex-uhslc_rq | LAT | slackwater-database to computed | -100.1 | -93.4 | 105.0 | 98.3 |
+| gesla/thursday_island-h057022b-aus-bom | LAT | slackwater-database to fit | 52.0 | 0.0 | 138.1 | 190.1 |
+| jodc/0112 | NLLW | computed to fit | -65.2 | -65.7 | 91.9 | 92.4 |
+| jodc/0151 | NLLW | computed to fit | -98.6 | -98.9 | 103.6 | 103.9 |
+| uhslc/370 | MLLW | computed to fit | -80.0 | -76.3 | 48.2 | 44.5 |
+| usgs/08017118 | MLLW | computed to fit | 75.9 | 77.4 | 28.0 | 26.5 |
+| usgs/11336680 | MLLW | computed to fit | 319.0 | 315.9 | 42.1 | 45.2 |
+| usgs/11336685 | MLLW | computed to fit | -104.1 | -107.9 | 41.7 | 45.5 |
 
 ## Official chart datums
 
@@ -362,8 +380,8 @@ Stations with a chart datum as their agency publishes it, by source: how many, a
 | Source | Stations | Own differs | Apart, median | 90th percentile | Most |
 | --- | --- | --- | --- | --- | --- |
 | coops | 2096 | 362 | 9.3 | 18.6 | 46.8 |
-| gesla | 1413 | 276 | 6.6 | 15.0 | 26.9 |
-| cmems | 195 | 15 | 3.6 | 18.0 | 20.2 |
+| gesla | 1416 | 281 | 6.8 | 15.2 | 26.9 |
+| cmems | 197 | 16 | 3.9 | 18.0 | 20.2 |
 | bsh | 171 | 0 |  |  |  |
 | uhslc | 123 | 101 | 7.3 | 13.5 | 26.9 |
 | refmar | 104 | 0 |  |  |  |
@@ -371,69 +389,70 @@ Stations with a chart datum as their agency publishes it, by source: how many, a
 | ea | 45 | 0 |  |  |  |
 | bodc | 42 | 0 |  |  |  |
 | kartverket | 33 | 0 |  |  |  |
-| marine-institute | 20 | 17 | 3.3 | 8.3 | 20.2 |
+| marine-institute | 20 | 18 | 3.5 | 11.2 | 20.2 |
 | cco | 15 | 0 |  |  |  |
 | linz | 4 | 0 |  |  |  |
+| dwr | 1 | 1 | 16.0 | 16.0 | 16.0 |
 
 ## Frames
 
 | Source | Before | After | Stations |
 | --- | --- | --- | --- |
-| usgs | unknown | unknown | 13458 |
-| gesla | unknown | unknown | 1920 |
+| usgs | unknown | unknown | 13461 |
+| gesla | unknown | unknown | 1862 |
+| gesla | gauge | gauge | 1400 |
 | usace | unknown | unknown | 1340 |
-| gesla | source | source | 1186 |
-| gesla | gauge | gauge | 918 |
-| gesla | source | gauge | 906 |
+| gesla | source | gauge | 1315 |
+| gesla | source | source | 951 |
 | coops | gauge | source | 880 |
 | coops | source | source | 855 |
 | coops | unknown | unknown | 764 |
 | rws | unknown | unknown | 587 |
-| gesla | gauge | source | 586 |
-| gesla | gauge | unknown | 570 |
 | pegelonline | unknown | unknown | 532 |
 | uhslc | source | gauge | 510 |
-| gesla | source | unknown | 365 |
+| gesla | gauge | unknown | 414 |
 | usgs | source | gauge | 355 |
 | coops | gauge | gauge | 354 |
 | cmems | unknown | unknown | 329 |
 | crms | unknown | unknown | 318 |
-| cmems | source | source | 194 |
-| gesla | unknown | gauge | 175 |
+| gesla | gauge | source | 260 |
+| gesla | unknown | gauge | 245 |
+| cmems | source | source | 197 |
+| gesla | source | unknown | 191 |
 | bsh | source | source | 171 |
 | pegelonline | source | source | 126 |
 | crms | unknown | gauge | 111 |
-| uhslc | unknown | unknown | 102 |
-| cmems | unknown | gauge | 98 |
+| uhslc | unknown | unknown | 101 |
+| cmems | unknown | gauge | 97 |
 | usgs | unknown | gauge | 97 |
-| cmems | source | unknown | 95 |
+| cmems | source | unknown | 93 |
 | jodc | source | gauge | 93 |
 | refmar | source | gauge | 92 |
 | rws | unknown | gauge | 82 |
 | dmi | unknown | gauge | 76 |
 | jma | unknown | gauge | 74 |
-| usgs | source | unknown | 73 |
-| uhslc | source | unknown | 64 |
 | coops | source | unknown | 61 |
 | cmems | source | gauge | 60 |
+| uhslc | source | unknown | 57 |
 | refmar | unknown | unknown | 56 |
+| usgs | source | unknown | 55 |
 | smhi | source | gauge | 54 |
 | unam | unknown | unknown | 54 |
+| uhslc | source | source | 47 |
 | ea | source | source | 45 |
-| uhslc | source | source | 39 |
 | dwr | source | gauge | 37 |
 | jodc | unknown | gauge | 33 |
 | cdec | source | gauge | 32 |
-| gesla | unknown | source | 31 |
 | ispra | source | gauge | 29 |
 | bodc | source | source | 28 |
 | kartverket | gauge | gauge | 28 |
 | bom | source | gauge | 25 |
 | uhslc | unknown | gauge | 25 |
 | sfwmd | unknown | gauge | 24 |
+| usgs | source | source | 22 |
 | dmi | unknown | unknown | 19 |
+| gesla | unknown | source | 19 |
 | marine-institute | source | gauge | 19 |
-| dwr | unknown | unknown | 18 |
 | coops | source | gauge | 15 |
 | bodc | source | gauge | 14 |
 | rws | unknown | source | 14 |
@@ -445,9 +464,11 @@ Stations with a chart datum as their agency publishes it, by source: how many, a
 | refmar | source | source | 12 |
 | sfwmd | source | gauge | 12 |
 | cmems | unknown | source | 11 |
-| crms | source | unknown | 10 |
 | rws | source | gauge | 10 |
 | smhi | unknown | gauge | 10 |
+| crms | source | unknown | 9 |
+| dwr | source | source | 9 |
+| dwr | unknown | unknown | 8 |
 | dwr | unknown | gauge | 7 |
 | linz | source | gauge | 7 |
 | linz | unknown | gauge | 7 |
@@ -456,7 +477,6 @@ Stations with a chart datum as their agency publishes it, by source: how many, a
 | pegelonline | unknown | gauge | 6 |
 | sfwmd | unknown | unknown | 6 |
 | smhi | source | source | 6 |
-| usgs | source | source | 6 |
 | kartverket | gauge | source | 5 |
 | pegelonline | source | unknown | 5 |
 | refmar | unknown | gauge | 5 |
@@ -465,29 +485,29 @@ Stations with a chart datum as their agency publishes it, by source: how many, a
 | cco | source | source | 3 |
 | cdec | unknown | gauge | 3 |
 | dmi | source | gauge | 3 |
-| ispra | source | unknown | 3 |
+| dwr | source | unknown | 3 |
+| ispra | source | source | 3 |
 | jma | unknown | unknown | 3 |
 | linz | source | source | 3 |
 | linz | unknown | unknown | 3 |
 | refmar | source | unknown | 3 |
+| usace | source | source | 3 |
 | cdec | source | source | 2 |
 | cdec | source | unknown | 2 |
 | cdec | unknown | unknown | 2 |
-| dwr | source | unknown | 2 |
 | ea | unknown | unknown | 2 |
 | ispra | unknown | gauge | 2 |
-| usace | source | source | 2 |
 | bsh | unknown | unknown | 1 |
 | coops | unknown | source | 1 |
+| crms | source | source | 1 |
 | dmi | unknown | source | 1 |
-| dwr | source | source | 1 |
-| ispra | source | source | 1 |
+| dwr | unknown | source | 1 |
+| ispra | source | unknown | 1 |
 | ispra | unknown | unknown | 1 |
 | linz | unknown | source | 1 |
 | marine-institute | source | unknown | 1 |
 | rws | source | source | 1 |
-| sfwmd | source | unknown | 1 |
+| sfwmd | source | source | 1 |
 | smhi | unknown | source | 1 |
 | uhslc | unknown | source | 1 |
 | usace | source | gauge | 1 |
-| usace | source | unknown | 1 |
