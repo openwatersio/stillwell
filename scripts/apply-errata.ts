@@ -1,7 +1,7 @@
 /**
  * The Apply errata workflow's steps (.github/workflows/apply-errata.yml): it
  * requalifies the stations whose `flagged` errata spans differ from what the
- * store's record, `applied/<source>.json`, says their flags were worked out
+ * store's record, `<source>/.state/applied.json`, says their flags were worked out
  * against, publishes, reads the store back, and moves each verified source's
  * record (docs/contributing/operations.md#errata).
  *

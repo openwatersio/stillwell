@@ -1,15 +1,6 @@
 // Store URLs, shared by the build and the browser.
 
-/** The public store, which the docs' queries name. */
-export const PUBLIC_STORE = "https://stillwell.openwaters.io";
-
-/**
- * The store the site reads, the public one unless the build sets `PUBLIC_STILLWELL_STORE`, as a pull
- * request's build does to read a store before the domain serves it.
- */
-export const STORE =
-  (import.meta as { env?: Record<string, string | undefined> }).env?.PUBLIC_STILLWELL_STORE ||
-  PUBLIC_STORE;
+export const STORE = "https://stillwell.openwaters.io";
 
 /** Sent on the build's reads of the store, as the Open Waters User-Agent policy asks; the browser sends its own. */
 export const USER_AGENT = "stillwell-website/1 (+https://stillwell.openwaters.io)";

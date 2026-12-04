@@ -28,7 +28,7 @@ import { distanceKm as km } from "./stats.ts";
  *   which its source doesn't link to the first, leaves it in doubt.
  * - **levels**: two stations within `MATCH_KM` whose hourly levels agree within
  *   `SAME_GAUGE` over `MIN_MONTHS` months, whatever their names
- *   (`stations/matches.parquet`, from `src/matches.ts`). Never across a
+ *   (`matches.parquet`, from `src/matches.ts`). Never across a
  *   `SEPARATE` pair, and within one source only for an `ASSEMBLED` one.
  * - **`LINKS`**, an explicit decision, for pairs whose records never overlap
  *   or that the rules above miss.

@@ -18,7 +18,7 @@ import { readYears, usableHours } from "./store/years.ts";
  * Pairs of stations compared by their hourly levels, for `linkGauges` to link
  * those that record one gauge (`sameByData`) whatever their names, and to
  * report links whose levels disagree. `compareStations` writes them to
- * `stations/matches.parquet` once a month, and publish reads them.
+ * `matches.parquet` once a month, and publish reads them.
  */
 
 /** One compared pair, `a` < `b`. */
@@ -81,7 +81,7 @@ const hasLevels = (s: StoredStation) =>
   s.products.includes("levels") && s.first !== null && s.last !== null;
 
 /**
- * Last month's rows of `stations/links.parquet` or `stations/matches.parquet`,
+ * Last month's rows of `links.parquet` or `matches.parquet`,
  * less those naming a station left out by decision: one withheld (`shown` is
  * false), or one in `stations` that joins no group (`joinsNoGroup`), such as a
  * GESLA record `isDropped` finds. Neither run reads such a station again, so

@@ -18,9 +18,9 @@ import { Busy, emptyInputs, finalYear, holds, inputsDigest, Unfit, type Inputs }
 import { fitInWorker, scoreInWorker, workerCount } from "./workers.ts";
 
 /**
- * A source's fits in the store: `fits/<source>.parquet`, a row per station,
- * `constituents/<source>.parquet`, a row per fitted station and candidate, and
- * `fits/references/<source>.parquet`, a row per fit and slackwater-database
+ * A source's fits in the store: `<source>/fits.parquet`, a row per station,
+ * `<source>/constituents.parquet`, a row per fitted station and candidate, and
+ * `<source>/references.parquet`, a row per fit and slackwater-database
  * record of its gauge. `fitSource` fits the stations that are due, scores
  * again the ones whose records changed, and keeps the rest's rows.
  */

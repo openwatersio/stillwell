@@ -38,7 +38,7 @@ export interface StoreEnv {
 export const DAILY_FILE_DAYS = 30;
 
 /** A source's daily file: `<source>/recent/<YYYY-MM-DD>.parquet` (`recentDayPath` in src/store/paths.ts). */
-const DAILY_FILE = /^([a-z][a-z0-9-]*)\/recent\/(\d{4}-\d{2}-\d{2})\.parquet$/;
+export const DAILY_FILE = /^([a-z][a-z0-9-]*)\/recent\/(\d{4}-\d{2}-\d{2})\.parquet$/;
 
 /** D1 binds at most 100 parameters to a statement. */
 const PARAMS = 90;
@@ -319,18 +319,28 @@ async function listAll(
  */
 export async function expireDailyFiles(bucket: Bucket, before: string): Promise<string[]> {
   const deleted: string[] = [];
+  const failed: string[] = [];
   const { folders } = await listAll(bucket, "", "/");
   for (const folder of folders) {
     if (!/^[a-z][a-z0-9-]*\/$/.test(folder)) continue;
-    const { keys } = await listAll(bucket, `${folder}recent/`);
-    const old = keys.filter((key) => {
-      const day = DAILY_FILE.exec(key)?.[2];
-      return day !== undefined && day < before;
-    });
-    // R2 deletes at most 1,000 keys a call.
-    for (let i = 0; i < old.length; i += 1000) await bucket.delete(old.slice(i, i + 1000));
-    deleted.push(...old);
+    // One source's failure leaves the others' files to go, and fails the sweep at the end.
+    try {
+      const { keys } = await listAll(bucket, `${folder}recent/`);
+      const old = keys.filter((key) => {
+        const day = DAILY_FILE.exec(key)?.[2];
+        return day !== undefined && day < before;
+      });
+      // R2 deletes at most 1,000 keys a call.
+      for (let i = 0; i < old.length; i += 1000) {
+        await bucket.delete(old.slice(i, i + 1000));
+        deleted.push(...old.slice(i, i + 1000));
+      }
+    } catch (error) {
+      failed.push(`${folder}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
+  if (failed.length)
+    throw new Error(`deleted ${deleted.length} daily files, then failed on ${failed.join("; ")}`);
   return deleted;
 }
 

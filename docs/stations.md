@@ -102,7 +102,7 @@ A station that keeps changing is held. A change within 180 days of the current e
 
 ## Store layout
 
-The files ingest keeps for each source, beside the ones in [Files reference](https://stillwell.openwaters.io/docs/reference/files/). `<station>` is the `source_id`, which needs no URL-encoding. Every file about a source is under `<source>/`, and the root holds only store-wide files, `.state/` and the source folders. `.state/` holds what only ingest reads, and nothing in it is in `datapackage.json`, so readers shouldn't rely on it.
+The files ingest keeps for each source, beside the ones in [Files reference](https://stillwell.openwaters.io/docs/reference/files/). `<station>` is the `source_id`, which needs no URL-encoding. Every file about a source is under `<source>/`, and the root holds only store-wide files, `.state/` and the source folders. `.state/` holds the store's own working files, for ingest and the site's reports, and nothing in it is in `datapackage.json`, so readers shouldn't rely on it.
 
 ```
 <source>/stations.parquet                     one source's list: every station it has listed but withheld ones, with epochs

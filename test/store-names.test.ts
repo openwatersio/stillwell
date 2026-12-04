@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { sources } from "../src/sources/index.ts";
 import { ROUTED, ROUTED_PREFIXES, sourceIdProblem } from "../src/sources/ids.ts";
+import { storeRoot } from "../src/store/stores.ts";
 
 describe("source IDs", () => {
   it("are every registered source's", () => {
@@ -46,5 +47,15 @@ describe("source IDs", () => {
         );
       else assert.fail(`${pattern}: a route of a shape the check doesn't read`);
     }
+  });
+});
+
+describe("storeRoot", () => {
+  it("refuses an s3: URL with no bucket, as an unset bucket variable gives", () => {
+    for (const value of ["s3://", "s3:///", "s3:/", "s3:", "s3:///x"])
+      assert.throws(() => storeRoot(value), /names no bucket/, value);
+    assert.equal(storeRoot("s3://stillwell/"), "s3://stillwell");
+    assert.equal(storeRoot("s3://stillwell"), "s3://stillwell");
+    assert.equal(storeRoot("data/"), "data");
   });
 });

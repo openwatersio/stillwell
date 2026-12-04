@@ -1,47 +1,67 @@
 /**
  * Copy a store laid out by type (`obs/<source>/…`, `stations/<source>.parquet`, `fits/…`) into a new
- * store laid out by source (src/store/paths.ts), and check the copy. Every key is copied byte for byte
- * to its new key, so versions and ETags carry over; a key `relayoutKey` doesn't know stops the run
- * before anything is copied.
+ * store laid out by source (src/store/paths.ts), and check the copy. Each key's bytes are copied to its
+ * new key, so the years file's versions still match their files; a key `relayoutKey` doesn't know stops
+ * the run before anything is copied.
  *
- *   node scripts/relayout.ts plan   <from> <to> [manifest]   map every key, write the manifest, copy nothing
- *   node scripts/relayout.ts copy   <from> <to> [manifest]   map, then copy each key not yet at its new key
- *   node scripts/relayout.ts verify <from> <to> [manifest]   compare every key's size and ETag in both stores
+ *   node scripts/relayout.ts plan   <from> <to> <manifest>   map every key, write the manifest, copy nothing
+ *   node scripts/relayout.ts copy   <from> <to> <manifest>   map, copy each key whose copy is missing or differs, then verify
+ *   node scripts/relayout.ts verify <from> <to> <manifest>   compare every key in both stores
  *
  * `<from>` and `<to>` are both `s3://<bucket>` or both local directories. For R2 the `S3_*` variables
  * name an account endpoint and a token that reads `<from>` and writes `<to>`; the copy runs on R2
- * (`CopyObject`), so nothing passes through this machine. The manifest, a TSV of old key, new key,
- * size and ETag, defaults to `relayout.tsv`. `--leave <regex>` leaves out keys that match, which the
- * plan lists, for files nothing reads.
+ * (`CopyObject`, only while the source still has the ETag it was listed with), so nothing passes
+ * through this machine but the bytes of multipart objects, which `verify` hashes on both sides. The
+ * manifest is a TSV of old key, new key, size and ETag. `--leave <regex>` leaves out keys that match,
+ * which the plan lists, for files nothing reads.
+ *
+ * Nothing may write `<from>` while this runs: a key rewritten after its copy is copied again by the next
+ * `copy`, but `verify` is only as good as the moment it lists.
  */
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { differences, encode, plan, signedRequest } from "../src/store/relayout.ts";
+import {
+  differences,
+  encode,
+  isMultipart,
+  plan,
+  signedRequest,
+  stale,
+} from "../src/store/relayout.ts";
+
+type Listed = { key: string; size: number; etag: string };
 
 /** A store the script reads or writes: an R2 bucket or a local directory. */
 interface Store {
-  list(): Promise<{ key: string; size: number; etag: string }[]>;
-  /** Copy `key` of `from`, a store of the same kind, to `to` here. */
-  copyFrom(from: Store, key: string, to: string): Promise<void>;
+  list(): Promise<Listed[]>;
+  /** Copy `key` of `from`, a store of the same kind, to `to` here, refusing a source no longer at `etag`. */
+  copyFrom(from: Store, key: string, to: string, etag: string): Promise<void>;
+  /** The MD5 of a key's bytes. */
+  md5(key: string): Promise<string>;
   readonly name: string;
 }
 
 function localStore(dir: string): Store {
+  const md5 = async (path: string) =>
+    createHash("md5")
+      .update(await readFile(path))
+      .digest("hex");
   return {
     name: dir,
     async list() {
-      const out: { key: string; size: number; etag: string }[] = [];
+      const out: Listed[] = [];
+      // A directory that can't be read fails the listing, rather than list as empty.
       const walk = async (at: string): Promise<void> => {
-        for (const entry of await readdir(at, { withFileTypes: true }).catch(() => [])) {
+        for (const entry of await readdir(at, { withFileTypes: true })) {
           const path = join(at, entry.name);
           if (entry.isDirectory()) await walk(path);
           else if (entry.isFile()) {
             const body = await readFile(path);
             out.push({
               key: relative(dir, path).split("\\").join("/"),
-              size: (await stat(path)).size,
+              size: body.length,
               etag: createHash("md5").update(body).digest("hex"),
             });
           }
@@ -50,11 +70,14 @@ function localStore(dir: string): Store {
       await walk(dir);
       return out;
     },
-    async copyFrom(from, key, to) {
+    async copyFrom(from, key, to, etag) {
+      const source = join(from.name, key);
+      if ((await md5(source)) !== etag) throw new Error(`${key} changed since it was listed`);
       const path = join(dir, to);
       await mkdir(dirname(path), { recursive: true });
-      await copyFile(join(from.name, key), path);
+      await copyFile(source, path);
     },
+    md5: (key) => md5(join(dir, key)),
   };
 }
 
@@ -67,14 +90,34 @@ function bucketStore(bucket: string): Store {
     secret: process.env.S3_SECRET_ACCESS_KEY ?? "",
     region: process.env.S3_REGION ?? "auto",
   };
-  const send = async (method: string, path: string, query = {}, headers = {}) => {
+  /** A request's answer, retried on a 5xx, a 429, a timeout or a body `ok` refuses, as S3 can send in a 200. */
+  const send = async (
+    method: string,
+    path: string,
+    query: Record<string, string> = {},
+    headers: Record<string, string> = {},
+    ok: (body: string) => boolean = () => true,
+  ): Promise<string> => {
     for (let attempt = 1; ; attempt++) {
       const request = signedRequest(method, path, query, headers, env);
-      const response = await fetch(request.url, { method, headers: request.headers });
-      const body = await response.text();
-      if (response.ok) return body;
-      if (attempt >= 5 || (response.status < 500 && response.status !== 429))
-        throw new Error(`${method} ${path}: HTTP ${response.status} ${body.slice(0, 300)}`);
+      let status = 0;
+      let body = "";
+      try {
+        const response = await fetch(request.url, {
+          method,
+          headers: request.headers,
+          signal: AbortSignal.timeout(120_000),
+        });
+        status = response.status;
+        body = await response.text();
+        if (response.ok && ok(body)) return body;
+      } catch (error) {
+        body = String(error);
+      }
+      const retry =
+        status === 0 || status >= 500 || status === 429 || (status === 200 && !ok(body));
+      if (attempt >= 5 || !retry)
+        throw new Error(`${method} ${path}: HTTP ${status} ${body.slice(0, 300)}`);
       await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
     }
   };
@@ -90,7 +133,7 @@ function bucketStore(bucket: string): Store {
   return {
     name: `s3://${bucket}`,
     async list() {
-      const out: { key: string; size: number; etag: string }[] = [];
+      const out: Listed[] = [];
       let token: string | undefined;
       do {
         const xml = await send("GET", `/${bucket}`, {
@@ -98,28 +141,64 @@ function bucketStore(bucket: string): Store {
           "max-keys": "1000",
           ...(token ? { "continuation-token": token } : {}),
         });
-        for (const item of tag(xml, "Contents"))
+        // A page that isn't a whole listing fails the run, rather than list short.
+        const truncated = tag(xml, "IsTruncated")[0];
+        const count = Number(tag(xml, "KeyCount")[0]);
+        const items = tag(xml, "Contents");
+        if (!xml.includes("<ListBucketResult") || !truncated || items.length !== count)
+          throw new Error(`a listing of ${bucket} isn't whole: ${xml.slice(0, 300)}`);
+        for (const item of items) {
+          const [key, size, etag] = [
+            tag(item, "Key")[0],
+            tag(item, "Size")[0],
+            tag(item, "ETag")[0],
+          ];
+          if (key === undefined || size === undefined || etag === undefined)
+            throw new Error(`a listing of ${bucket} has an entry without a key, size or ETag`);
           out.push({
-            key: unescape(tag(item, "Key")[0]!),
-            size: Number(tag(item, "Size")[0]),
-            etag: unescape(tag(item, "ETag")[0] ?? "").replaceAll('"', ""),
+            key: unescape(key),
+            size: Number(size),
+            etag: unescape(etag).replaceAll('"', ""),
           });
+        }
         token =
-          tag(xml, "IsTruncated")[0] === "true"
-            ? unescape(tag(xml, "NextContinuationToken")[0]!)
-            : undefined;
+          truncated === "true" ? unescape(tag(xml, "NextContinuationToken")[0] ?? "") : undefined;
+        if (truncated === "true" && !token)
+          throw new Error(`a listing of ${bucket} has no next page`);
         if (out.length % 50_000 < 1000) console.error(`listed ${out.length} keys of ${bucket}`);
       } while (token);
       return out;
     },
-    async copyFrom(from, key, to) {
+    async copyFrom(from, key, to, etag) {
       const fromBucket = from.name.replace(/^s3:\/\//, "");
       await send(
         "PUT",
         `/${bucket}/${to}`,
         {},
-        { "x-amz-copy-source": `/${fromBucket}/${encode(key, true)}` },
+        {
+          "x-amz-copy-source": `/${fromBucket}/${encode(key, true)}`,
+          "x-amz-copy-source-if-match": `"${etag}"`,
+        },
+        (body) => body.includes("<CopyObjectResult"),
       );
+    },
+    async md5(key) {
+      for (let attempt = 1; ; attempt++) {
+        const request = signedRequest("GET", `/${bucket}/${key}`, {}, {}, env);
+        try {
+          const response = await fetch(request.url, {
+            headers: request.headers,
+            signal: AbortSignal.timeout(600_000),
+          });
+          if (!response.ok) throw new Error(`GET ${key}: HTTP ${response.status}`);
+          return createHash("md5")
+            .update(new Uint8Array(await response.arrayBuffer()))
+            .digest("hex");
+        } catch (error) {
+          if (attempt >= 5) throw error;
+          await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+        }
+      }
     },
   };
 }
@@ -145,15 +224,16 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: { leave: { type: "string" }, concurrency: { type: "string", default: "32" } },
   });
-  const [command, fromName, toName, manifest = "relayout.tsv"] = positionals;
-  if (!["plan", "copy", "verify"].includes(command ?? "") || !fromName || !toName)
+  const [command, fromName, toName, manifest] = positionals;
+  if (!["plan", "copy", "verify"].includes(command ?? "") || !fromName || !toName || !manifest)
     throw new Error(
-      "usage: node scripts/relayout.ts plan|copy|verify <from> <to> [manifest] [--leave <regex>]",
+      "usage: node scripts/relayout.ts plan|copy|verify <from> <to> <manifest> [--leave <regex>]",
     );
   if (fromName.startsWith("s3://") !== toName.startsWith("s3://"))
     throw new Error("<from> and <to> are both s3:// buckets or both directories");
   if (fromName.replace(/\/$/, "") === toName.replace(/\/$/, ""))
     throw new Error("<from> and <to> are the same store");
+  const concurrency = Number(values.concurrency);
   const [from, to] = [storeOf(fromName), storeOf(toName)];
   const { entries, left } = plan(
     await from.list(),
@@ -169,17 +249,23 @@ async function main(): Promise<void> {
   for (const key of left.slice(0, 50)) console.log(`left out: ${key}`);
   if (command === "plan") return;
   if (command === "copy") {
-    const there = new Set((await to.list()).map((o) => o.key));
-    const todo = entries.filter((e) => !there.has(e.to));
+    if (!toName.startsWith("s3://")) await mkdir(toName, { recursive: true });
+    const todo = stale(entries, await to.list());
     console.log(`${todo.length} to copy, ${entries.length - todo.length} already there`);
     let done = 0;
-    await pool(todo, Number(values.concurrency), async (e) => {
-      await to.copyFrom(from, e.key, e.to);
+    await pool(todo, concurrency, async (e) => {
+      await to.copyFrom(from, e.key, e.to, e.etag);
       if (++done % 10_000 === 0) console.log(`copied ${done} of ${todo.length}`);
     });
     console.log(`copied ${done}`);
   }
   const problems = differences(entries, await to.list());
+  // A multipart object's ETag isn't its MD5, so its bytes are compared.
+  const multipart = entries.filter((e) => isMultipart(e.etag));
+  await pool(multipart, concurrency, async (e) => {
+    const [a, b] = await Promise.all([from.md5(e.key), to.md5(e.to)]);
+    if (a !== b) problems.push(`${e.to}: its bytes differ from ${e.key}'s`);
+  });
   for (const p of problems.slice(0, 100)) console.log(p);
   if (problems.length)
     throw new Error(`${problems.length} keys differ between ${from.name} and ${to.name}`);

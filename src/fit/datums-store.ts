@@ -17,7 +17,7 @@ import { readConstituents, readFits } from "./store.ts";
 import { datumsInWorker, workerCount } from "./workers.ts";
 
 /**
- * A source's tidal datums in the store: `fits/datums/<source>.parquet`, a row
+ * A source's tidal datums in the store: `<source>/datums.parquet`, a row
  * per station with constants. `datumsSource` reduces the stations whose
  * datums are due, after `fitSource` has written the fits they come from.
  */

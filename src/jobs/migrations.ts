@@ -187,7 +187,7 @@ export function problems(migration: Migration): string[] {
 }
 
 /**
- * A `withhold` or `drop` leaves its stations' rows in stations/matches.parquet and stations/links.parquet until a
+ * A `withhold` or `drop` leaves its stations' rows in matches.parquet and links.parquet until a
  * `matches --prune` and a `links --prune` after it take them out, as the Ingest workflow's prune jobs do.
  */
 function unpruned(steps: Step[]): string[] {
@@ -232,7 +232,7 @@ export async function loadMigrations(
   );
 }
 
-/** One migration's progress, as `migrations.json` in the store holds it. */
+/** One migration's progress, as `.state/migrations.json` in the store holds it. */
 export interface Progress {
   id: string;
   /** The next step to run, or the number of steps once done. */

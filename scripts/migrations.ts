@@ -1,6 +1,6 @@
 /**
  * The Migrations workflow's steps (.github/workflows/migrations.yml): which step of src/migrations/ runs next, a
- * check's read-back, and the record of what's done, `migrations.json` in the store.
+ * check's read-back, and the record of what's done, `.state/migrations.json` in the store.
  *
  *   node scripts/migrations.ts next            the next step, as GitHub outputs: id, step, kind, args, lane, timeout;
  *                                              and where a migration failed or every one is stopped, stopped, with

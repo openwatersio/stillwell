@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { epochKey } from "../src/epochs.ts";
@@ -250,6 +250,17 @@ describe("refreshSource", () => {
     await assert.rejects(
       refreshSource(store, sourceOf([listed("a")]), { now: NOW }),
       (e) => e instanceof Refused && /has test series but no list or history/.test(e.message),
+    );
+  });
+
+  it("refuses to start a list for a source the published stations name, as in a store laid out by type", async () => {
+    // The published list has one key in every layout; the source's own list sits where an older layout put it.
+    const { stations } = await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await writeStations(stationsPath(store), stations);
+    await rm(dirname(stationListPath(store, "test")), { recursive: true });
+    await assert.rejects(
+      refreshSource(store, sourceOf([listed("a")]), { now: LATER }),
+      (e) => e instanceof Refused && /names test but there's no list/.test(e.message),
     );
   });
 

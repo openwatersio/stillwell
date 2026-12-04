@@ -753,7 +753,7 @@ export function writeStations(path: string, stations: StoredStation[]): Promise<
   return writeTable(path, stations, FILES.stations);
 }
 
-/** `stations/offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
+/** `offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
 export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
   return writeTable(path, rows, FILES.offsets);
 }
@@ -761,7 +761,7 @@ export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
 const STATION_FIELDS = new Set(FILES.stations.columns.map((c) => c.name));
 
 /**
- * A source's list, `stations/<source>.parquet`: the shared columns except
+ * A source's list, `<source>/stations.parquet`: the shared columns except
  * `first` and `last`, its epochs, and the source's own fields as JSON in `extra`.
  */
 export async function writeStationList(path: string, stations: StoredStation[]): Promise<void> {
@@ -951,7 +951,7 @@ export type StationBounds = Pick<Station, "first" | "last"> & {
 };
 
 /**
- * A source's bounds, `stations/bounds/<source>.parquet`: `id`, `first`, `last`
+ * A source's bounds, `<source>/.state/bounds.parquet`: `id`, `first`, `last`
  * `screened` and, unless `preliminary` is false, `preliminary`, sorted by ID.
  */
 export async function writeStationBounds(

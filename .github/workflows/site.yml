@@ -74,10 +74,7 @@ jobs:
       - name: Check every package resolves from the npm registry
         run: npx -y lockfile-lint@5.1.0 --path package-lock.json --allowed-hosts npm --validate-https --validate-integrity --validate-package-names
       - run: npm ci
-      # A store other than the public one, such as a new bucket before the domain serves it, when the variable is set.
       - run: npm run build
-        env:
-          PUBLIC_STILLWELL_STORE: ${{ vars.STILLWELL_SITE_STORE }}
       # stillwell.openwaters.io sends only the paths wrangler.jsonc routes to the Worker, and the rest to R2. The build
       # renders no station pages, so a few render in the Worker's runtime.
       - run: npm run check

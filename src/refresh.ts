@@ -122,6 +122,8 @@ export async function refreshSource(
   const stored = await readStationList(listPath);
   // A list that went missing would read as an empty store, and rebuild every station.
   if (!stored && (await hasHistory(store, id))) throw new Refused(lostList(store, id));
+  if (!stored && (await publishedWithoutList(store, id)))
+    throw new Refused(unlistedPublished(store, id));
   // Nor is a store with the source's series a new source: a list started from
   // the fetch would forget what the old one carried forward, such as USACE's
   // series picks, and write another series into the same files.
@@ -544,6 +546,8 @@ export async function startedListOf(
     return null;
   }
   if (await hasHistory(store, sourceId)) throw new Error(lostList(store, sourceId));
+  if (await publishedWithoutList(store, sourceId))
+    throw new Error(unlistedPublished(store, sourceId));
   // The refresh refuses such a store too, so waiting for it would wait for good.
   if (await hasSeries(store, sourceId))
     throw new Error(`the store has ${sourceId} series but no list or history for it`);
@@ -561,6 +565,18 @@ async function hasSeries(store: string, sourceId: string): Promise<boolean> {
 /** Whether a source's list has ever been written to `store`. */
 export async function hasHistory(store: string, sourceId: string): Promise<boolean> {
   return exists(historyPath(store, sourceId, "*", "parquet"));
+}
+
+/**
+ * Whether the published `stations.parquet`, which has the same key in every layout, names a source whose list
+ * isn't where this build reads it, as in a store laid out by type or one whose list went missing.
+ */
+async function publishedWithoutList(store: string, sourceId: string): Promise<boolean> {
+  return (await publishedSources(stationsPath(store))).includes(sourceId);
+}
+
+function unlistedPublished(store: string, sourceId: string): string {
+  return `${stationsPath(store)} names ${sourceId} but there's no list at ${stationListPath(store, sourceId)}; move a store laid out by type with scripts/relayout.ts, or copy the list in from a snapshot, rather than start over`;
 }
 
 function lostList(store: string, sourceId: string): string {

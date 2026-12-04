@@ -74,12 +74,13 @@ export function relayoutKey(key: string): string {
     return a === "baseline.json"
       ? ".state/applied-baseline.json"
       : `${source(a!.replace(/\.json$/, ""), key)}/.state/applied.json`;
-  const folder = SERIES[top!];
+  const folder = Object.hasOwn(SERIES, top!) ? SERIES[top!] : undefined;
   if (folder) {
     const year = /^\d{4}\.parquet$/;
     // Epoch 1's files sit in the station's directory; a later epoch's in a numbered one.
     if (n === 4 && year.test(c!) && b) return `${source(a!, key)}/${folder}/${b}/1/${c}`;
-    if (n === 5 && /^[1-9]\d*$/.test(c!) && year.test(d!) && b)
+    // The type-first layout had no folder for epoch 1, so a `1` here isn't one of its keys.
+    if (n === 5 && /^([2-9]|[1-9]\d+)$/.test(c!) && year.test(d!) && b)
       return `${source(a!, key)}/${folder}/${b}/${c}/${d}`;
   }
   throw new Error(`${key}: not a key of the type-first layout`);
@@ -92,6 +93,7 @@ export function plan(
   objects: { key: string; size: number; etag: string }[],
   leave?: RegExp,
 ): { entries: Entry[]; left: string[] } {
+  if (!objects.length) throw new Error("the store to copy lists no keys");
   const entries: Entry[] = [];
   const left: string[] = [];
   const unknown: string[] = [];
@@ -184,7 +186,28 @@ export function signedRequest(
   };
 }
 
-/** The keys whose copy differs from its source, by size, or by ETag where the source's is a single part's MD5. */
+/** Whether an ETag is a multipart upload's, which isn't the object's MD5 and needn't survive a copy. */
+export const isMultipart = (etag: string) => etag.includes("-");
+
+/**
+ * The entries to copy: each whose new key is missing, of another size, or with another ETag, and every
+ * multipart one, whose copy's ETag can't say whether its bytes are the source's.
+ */
+export function stale(
+  entries: Entry[],
+  copied: { key: string; size: number; etag: string }[],
+): Entry[] {
+  const at = new Map(copied.map((o) => [o.key, o]));
+  return entries.filter((e) => {
+    const c = at.get(e.to);
+    return !c || c.size !== e.size || isMultipart(e.etag) || c.etag !== e.etag;
+  });
+}
+
+/**
+ * The keys whose copy differs from its source, by size, or by ETag where the source's is a single part's
+ * MD5; a multipart one's bytes are compared apart (`isMultipart`).
+ */
 export function differences(
   entries: Entry[],
   copied: { key: string; size: number; etag: string }[],
@@ -196,7 +219,7 @@ export function differences(
     if (!c) out.push(`${e.to}: missing (from ${e.key})`);
     else if (c.size !== e.size) out.push(`${e.to}: ${c.size} bytes, ${e.key} has ${e.size}`);
     // A multipart upload's ETag isn't its MD5, so a copy may carry another one; its size still has to match.
-    else if (!e.etag.includes("-") && c.etag !== e.etag)
+    else if (!isMultipart(e.etag) && c.etag !== e.etag)
       out.push(`${e.to}: ETag ${c.etag}, ${e.key} has ${e.etag}`);
   }
   const expected = new Set(entries.map((e) => e.to));

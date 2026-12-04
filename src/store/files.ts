@@ -46,7 +46,7 @@ const EPOCH_FIELDS: Column[] = [
     name: "id",
     type: "INTEGER",
     description:
-      "The epoch's number, counting up from 1 and never reused. Epoch 1's files are at the station's plain paths, a later one's in a directory of its number.",
+      "The epoch's number, counting up from 1 and never reused. Each epoch's files are in a directory of its number.",
   },
   {
     name: "datum",
@@ -592,8 +592,7 @@ export const FILES = {
         name: "epoch",
         type: "INTEGER",
         nullable: true,
-        description:
-          "The datum epoch whose files hold the year, 1 for the plain path; null in a mark.",
+        description: "The datum epoch whose files hold the year; null in a mark.",
       },
       {
         name: "year",

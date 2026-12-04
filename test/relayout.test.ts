@@ -29,7 +29,7 @@ import {
   stationsPath,
   yearsPath,
 } from "../src/store/paths.ts";
-import { differences, plan, relayoutKey, signedRequest } from "../src/store/relayout.ts";
+import { differences, plan, relayoutKey, signedRequest, stale } from "../src/store/relayout.ts";
 
 describe("relayoutKey", () => {
   it("puts each old key where the path functions now say it is", () => {
@@ -98,6 +98,9 @@ describe("relayoutKey", () => {
       "obs/rws/x/y/z/2024.parquet",
       "recent/rws/today.parquet",
       "obs/RWS/x/2024.parquet",
+      "obs/rws/x/1/2024.parquet",
+      "constructor/rws/x/2024.parquet",
+      "toString/rws/x/2/2024.parquet",
       "stations/.state.parquet",
     ])
       assert.throws(() => relayoutKey(key), /not a key|isn't a source ID/, key);
@@ -118,6 +121,33 @@ describe("plan", () => {
       ["stations.parquet"],
     );
   });
+});
+
+describe("stale", () => {
+  it("copies a key missing, of another size or ETag, and every multipart one", () => {
+    const e = (key: string, etag: string, size = 1) => ({ key, to: `new/${key}`, size, etag });
+    const entries = [
+      e("same", "a"),
+      e("gone", "a"),
+      e("grown", "a"),
+      e("edited", "a"),
+      e("parts", "a-2"),
+    ];
+    const copied = [
+      { key: "new/same", size: 1, etag: "a" },
+      { key: "new/grown", size: 2, etag: "a" },
+      { key: "new/edited", size: 1, etag: "b" },
+      { key: "new/parts", size: 1, etag: "a-2" },
+    ];
+    assert.deepEqual(
+      stale(entries, copied).map((x) => x.key),
+      ["gone", "grown", "edited", "parts"],
+    );
+  });
+});
+
+describe("plan of an empty store", () => {
+  it("is refused", () => assert.throws(() => plan([]), /lists no keys/));
 });
 
 describe("differences", () => {
@@ -212,5 +242,22 @@ describe("scripts/relayout.ts", () => {
     assert.match(run("copy"), /0 to copy, 6 already there/);
     writeFileSync(join(to, "rws/stations.parquet"), "changed");
     assert.throws(() => run("verify"), /1 keys differ/);
+    // A key rewritten at either end is copied again.
+    writeFileSync(join(from, "obs/rws/x/2024.parquet"), "revised");
+    assert.match(run("copy"), /2 to copy, 4 already there/);
+    assert.equal(readFileSync(join(to, "rws/levels/x/1/2024.parquet"), "utf8"), "revised");
+    assert.equal(readFileSync(join(to, "rws/stations.parquet"), "utf8"), "list");
+    // A key only the new store has is named, and an unreadable or missing source fails.
+    writeFileSync(join(to, "rws/stray.parquet"), "x");
+    assert.throws(() => run("verify"), /1 keys differ/);
+    assert.throws(
+      () =>
+        execFileSync(
+          process.execPath,
+          ["scripts/relayout.ts", "verify", join(root, "none"), to, join(root, "m.tsv")],
+          { stdio: "pipe" },
+        ),
+      /ENOENT/,
+    );
   });
 });

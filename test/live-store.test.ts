@@ -4,6 +4,8 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, it } from "node:test";
 import {
   day,
+  DAILY_FILE,
+  DAILY_FILE_DAYS,
   expireDailyFiles,
   handleStore,
   insertPoll,
@@ -19,6 +21,8 @@ import {
   type LiveDb,
   type Statement,
 } from "../workers/live/store.ts";
+import { RECENT_DAYS, recentDayPath } from "../src/store/paths.ts";
+import { sources } from "../src/sources/index.ts";
 import { alert, STALE_MS } from "../workers/live/alert.ts";
 import type { LiveCell } from "../workers/live/types.ts";
 
@@ -236,6 +240,28 @@ describe("the live store", () => {
     const deleted = await expireDailyFiles(store, "2026-11-04");
     assert.deepEqual(deleted.sort(), old.sort());
     assert.deepEqual([...store.held].sort(), keep.sort());
+  });
+
+  it("keeps deleting the other sources' files when one source's listing fails, then fails", async () => {
+    const store = bucket(["ea/recent/2026-01-01.parquet", "rws/recent/2026-01-01.parquet"]);
+    const list = store.list;
+    store.list = async (options) => {
+      if (options.prefix === "ea/recent/") throw new Error("R2 is down");
+      return list(options);
+    };
+    await assert.rejects(
+      expireDailyFiles(store, "2026-11-04"),
+      /deleted 1 daily files, then failed on ea\/: R2 is down/,
+    );
+    assert.deepEqual([...store.held], ["ea/recent/2026-01-01.parquet"]);
+  });
+
+  it("keeps the daily files as long as paths.ts says, at the key it builds for every source", () => {
+    assert.equal(DAILY_FILE_DAYS, RECENT_DAYS);
+    for (const source of Object.keys(sources)) {
+      const key = recentDayPath("", source, "2026-11-20");
+      assert.deepEqual(DAILY_FILE.exec(key)?.slice(1), [source, "2026-11-20"], key);
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 /**
  * The years each station's levels came back for, by datum epoch:
- * `stations/backfilled/<source>.json`, a row per station and epoch with its
+ * `<source>/.state/backfilled.json`, a row per station and epoch with its
  * ranges of UTC years, `[from, to)`. Publish turns this and the years file
  * into each station's `missing_years` and its source's `backfill` in
  * `sources.json`.

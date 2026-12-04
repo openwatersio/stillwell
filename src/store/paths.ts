@@ -36,8 +36,9 @@ import type { Product } from "../schema.ts";
  *   <source>/.state/history/analysis/<time>.json          stations whose QC an analysis changed
  *
  * Every file about a source is under `<source>/`, and the root holds only
- * store-wide files, `.state/` and source folders. `.state/` holds what only
- * ingest reads; nothing in it is defined in files.ts. A source ID starts with a
+ * store-wide files, `.state/` and source folders. `.state/` holds the store's
+ * own working files, for ingest and the site's reports; nothing in it is
+ * defined in files.ts. A source ID starts with a
  * letter, so it is never `.state`, and no glob starts at the root, since `*`
  * matches `.state` as well as a source.
  *

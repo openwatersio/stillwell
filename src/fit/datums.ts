@@ -22,7 +22,7 @@ import { emptyInputs, readSeries, type Inputs, type ReadContext } from "./series
  * of complete months, the latest on a tie, that it has within the fit's window
  * and held-out year, and the
  * datums of a 19-year synthesis of the fit's constants, HAT and LAT among
- * them, over the epoch the package pins. A row of `fits/datums/<source>.parquet`
+ * them, over the epoch the package pins. A row of `<source>/datums.parquet`
  * belongs to one fit, joined on `id`, `version` and `fitted`.
  */
 
@@ -50,7 +50,7 @@ export const DATUMS_METHOD = 1;
 /** The package that reduces the datums and its version, as their provenance. */
 export const datumsVersion = () => packageVersion("@slackwater/datums");
 
-/** A row of `fits/datums/<source>.parquet`. */
+/** A row of `<source>/datums.parquet`. */
 export interface FitDatums {
   id: string;
   /** The `version` and `fitted` of the fit the datums come from. */

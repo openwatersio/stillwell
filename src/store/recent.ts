@@ -39,7 +39,7 @@ import {
 /**
  * Live values and compaction: `refreshStation` merges a fetch into a
  * station's last days, as the poller does for each source's daily files
- * (recent/<source>/<YYYY-MM-DD>.parquet), and `compactRecent` folds the days
+ * (<source>/recent/<YYYY-MM-DD>.parquet), and `compactRecent` folds the days
  * in those files into each station's year files once a day.
  */
 

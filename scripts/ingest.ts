@@ -20,7 +20,7 @@
  *   node scripts/ingest.ts fit <source> [<station,...>] [--all] [--shard 1/4] [--concurrency 4] [--budget 120]
  *       [--only-fitted] [--accept-matches]
  *
- * `stations` refreshes each source's list in the store, stations/<source>.parquet,
+ * `stations` refreshes each source's list in the store, <source>/stations.parquet,
  * after snapshotting the previous one to history/, then writes stations.parquet,
  * sources.json, errata.json and their definitions (datapackage.json), unless `--no-publish`; `publish` writes only those. It
  * changes no file in the repo. A new source's first refresh starts its list.
@@ -42,12 +42,12 @@
  * whose bounds hold a preliminary value, from that value's month (or `start`,
  * the cutoff, when it's earlier) to `end`, and lists the ones past the
  * cutoff. After fetching a station's levels, backfill reads its earliest
- * preliminary value again into stations/bounds/<source>.parquet.
+ * preliminary value again into <source>/.state/bounds.parquet.
  * Skipping looks only at the files of the epoch a year is written to, so a
  * new epoch starts its years over. `compact` folds the last `--days` whole UTC
- * days of the poller's daily files, recent/<source>/<YYYY-MM-DD>.parquet, into each station's year
+ * days of the poller's daily files, <source>/recent/<YYYY-MM-DD>.parquet, into each station's year
  * files, each row into its datum epoch's, then writes each station's first and
- * last level to stations/bounds/<source>.parquet (`updateBounds` in
+ * last level to <source>/.state/bounds.parquet (`updateBounds` in
  * src/store/recent.ts); `--rebuild-bounds` reads every station's again rather
  * than keep the ones it knows. It prints a summary, and adds it to
  * the workflow run's page. `requalify` works the flags of stations' observed
@@ -64,18 +64,18 @@
  * flagged bad and outside the span, which a year file can't be emptied of, and their rows in the
  * years file (src/delete-years.ts); the bounds and `missing_years` follow
  * `compact --rebuild-bounds` and `publish`.
- * `years` reads the source's year files of levels into stations/years/<source>.parquet,
+ * `years` reads the source's year files of levels into <source>/years.parquet,
  * which backfill, compaction and requalify then keep (src/store/years.ts).
  * `analyze` judges the source's stations that are due from their levels in the
- * store, such as whether they carry a tide, into stations/analysis/<source>.parquet
+ * store, such as whether they carry a tide, into <source>/analysis.parquet
  * (src/store/analysis.ts), `--all` every station, and lists the stations whose
  * QC that changes; `--requalify` requalifies them, and every station after its
  * first verdict, over every year, starting stations for `--budget` minutes.
  * `fit` fits harmonic constants to the source's stations whose fit is due, from their
- * final values in the store, into fits/<source>.parquet and constituents/<source>.parquet
+ * final values in the store, into <source>/fits.parquet and <source>/constituents.parquet
  * (src/fit/store.ts), and scores slackwater-database's constants for each gauge on the fit's
- * held-out year, into fits/references/<source>.parquet (src/fit/reference-links.ts), then reduces
- * the tidal datums of each fit whose datums are due, into fits/datums/<source>.parquet
+ * held-out year, into <source>/references.parquet (src/fit/reference-links.ts), then reduces
+ * the tidal datums of each fit whose datums are due, into <source>/datums.parquet
  * (src/fit/datums.ts); `--all` fits every station again, station IDs or `--shard` limit the run,
  * and `--budget` starts stations, and then datums, only for that many minutes, the largest tides
  * first, leaving the rest due; the datums of the stations a run fitted are reduced in it whatever
@@ -1111,7 +1111,7 @@ async function compact(sourceId: string, days: number): Promise<void> {
   const started = await startedListOf(storeOfSource(source.metadata), source);
   if (!started) return await notStarted(sourceId);
   const summary = await reporting(`compact ${sourceId}`, async () => {
-    // An R2 lifecycle rule deletes a daily file after RECENT_DAYS.
+    // The live Worker deletes a daily file after RECENT_DAYS.
     if (!Number.isInteger(days) || days < 1 || days > RECENT_DAYS)
       throw new Error(
         `--days must be a whole number from 1 to ${RECENT_DAYS}, the days the daily files are kept`,
@@ -1512,7 +1512,7 @@ async function withholdStations(sourceId: string): Promise<void> {
   ];
   if (ids.length)
     lines.push(
-      `Refresh ${sourceId}'s list with the Monthly workflow (sources: ${sourceId}) to drop them from it and publish stations.parquet. In the Ingest workflow, this withhold's prune jobs run \`matches --prune\` and \`links --prune\`, which take their rows out of stations/matches.parquet and stations/links.parquet, as a migration's prune steps do after it; after a withhold run anywhere else, dispatch Ingest with each.`,
+      `Refresh ${sourceId}'s list with the Monthly workflow (sources: ${sourceId}) to drop them from it and publish stations.parquet. In the Ingest workflow, this withhold's prune jobs run \`matches --prune\` and \`links --prune\`, which take their rows out of matches.parquet and links.parquet, as a migration's prune steps do after it; after a withhold run anywhere else, dispatch Ingest with each.`,
     );
   for (const line of lines) console.log(line);
   const file = process.env.GITHUB_STEP_SUMMARY;
@@ -1533,7 +1533,7 @@ async function dropStations(sourceId: string): Promise<void> {
   ];
   if (ids.length && !dryRun)
     lines.push(
-      `Run \`compact ${sourceId} --rebuild-bounds\` and \`publish\` so the bounds and stations.parquet drop them. In the Ingest workflow, this drop's prune jobs run \`matches --prune\` and \`links --prune\`, which take their rows out of stations/matches.parquet and stations/links.parquet, as a migration's prune steps do after it; after a drop run anywhere else, dispatch Ingest with each.`,
+      `Run \`compact ${sourceId} --rebuild-bounds\` and \`publish\` so the bounds and stations.parquet drop them. In the Ingest workflow, this drop's prune jobs run \`matches --prune\` and \`links --prune\`, which take their rows out of matches.parquet and links.parquet, as a migration's prune steps do after it; after a drop run anywhere else, dispatch Ingest with each.`,
     );
   for (const line of lines) console.log(line);
   const file = process.env.GITHUB_STEP_SUMMARY;

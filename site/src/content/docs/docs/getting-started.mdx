@@ -53,7 +53,7 @@ ORDER BY year`}
 
 ## Read water levels
 
-A year's file is at `<source>/levels/<station>/<epoch>/<year>.parquet`, where the station's `id` is `<source>/<station>` and epoch 1 is its main series. Read one year, leaving out values flagged suspect or bad:
+A year's file is at `<source>/levels/<station>/<epoch>/<year>.parquet`, where the station's `id` is `<source>/<station>` and `<epoch>` is the datum epoch's number, 1 for a station whose source has never moved its zero. Read one year, leaving out values flagged suspect or bad:
 
 <QueryResult
   sql={`SET TimeZone = 'UTC';

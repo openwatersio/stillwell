@@ -262,7 +262,7 @@ Estimate: 3 days.
 
 A set of datums belongs to the constants it was reduced or predicted with, and the two are published together. The store's own fit and its datums (`<source>/fits.parquet`, `<source>/constituents.parquet`, `<source>/datums.parquet`) are the primary set for every fitted station. An agency's harmonic constants, where it publishes any, are imported and listed beside the fit with the datums and epochs the agency publishes with them. No value crosses from one set to the other. Every set is in heights on the zero of the station's stored levels, so the difference between any two is a translation between them: our MLLW less NOAA's 1983–2001 MLLW, for instance.
 
-**Official constants.** `<source>/official.parquet` holds one row per station an agency publishes constants for: the agency's analysis period, its datums as heights on the station's zero with each datum's epoch, when it was published, and the agency's terms. `constituents/official/<source>.parquet` holds the constants. Each source's adapter reads its agency's own publication, as it reads its levels. The agencies behind the store's sources that publish constants:
+**Official constants.** `<source>/official.parquet` holds one row per station an agency publishes constants for: the agency's analysis period, its datums as heights on the station's zero with each datum's epoch, when it was published, and the agency's terms. `<source>/official-constituents.parquet` holds the constants. Each source's adapter reads its agency's own publication, as it reads its levels. The agencies behind the store's sources that publish constants:
 
 - **CO-OPS**: harmonic constituents and datums for its harmonic stations, the datums on the 1983–2001 National Tidal Datum Epoch.
 - **Kartverket**: constituents analysed over 2006–2020 for its 33 public stations, and `stationlevels`, whose MSL is the 1996–2014 mean.
@@ -424,7 +424,7 @@ What this repo takes from it, counted in the store on 2 December 2026:
 
 The store's own datums can replace the first. Where a station has both, the depth of LAT below mean sea level differs by a median of 1.2 cm at 28 Kartverket gauges, 2.6 cm at 415 CO-OPS gauges and 5.1 cm at 314 GESLA records, and MLLW by 1.1 cm at 367 CO-OPS gauges. The GESLA records' offsets come from slackwater-database's TICON records, and TICON's constants carry the errors the store's fits were started to get away from, so where the two disagree the fit is the one to keep. Coverage follows the fits: a station gets its offsets when it is fitted, and CO-OPS already gives its published datums for the stations too short to fit.
 
-Until the datums step is done, slackwater-database reads only what is the store's alone: each source's `constituents.parquet`, `fits.parquet` and `datums.parquet`. It doesn't read `datums` in `stations.parquet` or anything in `fits/references/`, which hold its own values.
+Until the datums step is done, slackwater-database reads only what is the store's alone: each source's `constituents.parquet`, `fits.parquet` and `datums.parquet`. It doesn't read `datums` in `stations.parquet` or any `references.parquet`, which hold its own values.
 
 Datums, the step that changes what readers get:
 
