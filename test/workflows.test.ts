@@ -233,7 +233,7 @@ describe("an Ingest fit's budget", () => {
 
   it("reads the timeout and passes the budget ahead of the arguments, which then override it", () => {
     assert.equal(step.env!.TIMEOUT, "${{ inputs.timeout }}");
-    const run = ingest!.steps.find((s) => s.run?.includes("scripts/ingest.ts"))!;
+    const run = ingest!.steps.find((s) => s.id === "run")!;
     assert.equal(run.env!.BUDGET, "${{ needs.group.outputs.budget }}");
     assert.match(run.run!, /ingest\.ts \$\{BUDGET:\+--budget "\$BUDGET"\} \$ARGS$/m);
   });
@@ -280,11 +280,19 @@ describe("an Ingest chain", () => {
     }
   };
   const step = group!.steps.find((s) => s.id === "group")!;
-  const accepts = (args: string) => bash(step.run!, { ARGS: args, TIMEOUT: "180", CHAIN: "true" });
+  const accepts = (args: string) =>
+    bash(`${step.run!}\ncat "$GITHUB_OUTPUT"`, {
+      ARGS: args,
+      TIMEOUT: "180",
+      CHAIN: "true",
+      REREAD: "false",
+    });
   const queue = (left: string, done: string, env: Record<string, string> = {}) =>
     bash(next!.steps.find((s) => s.id === "next")!.run!, {
       LEFT: left,
       DONE: done,
+      WAITING: "0",
+      REREAD: "false",
       ARGS: "fit smhi --only-fitted",
       TIMEOUT: "180",
       ATTEMPT: "1",
@@ -327,7 +335,12 @@ describe("an Ingest chain", () => {
     }
     // A chained analyze's requalify ends within the timeout, as a fit does, so it writes its counts.
     const budgeted = (args: string, timeout: string) =>
-      bash(`${step.run!}\ncat "$GITHUB_OUTPUT"`, { ARGS: args, TIMEOUT: timeout, CHAIN: "true" });
+      bash(`${step.run!}\ncat "$GITHUB_OUTPUT"`, {
+        ARGS: args,
+        TIMEOUT: timeout,
+        CHAIN: "true",
+        REREAD: "false",
+      });
     assert.match(budgeted("analyze smhi --requalify", "180").stdout, /^budget=120$/m);
     assert.match(budgeted("analyze smhi --requalify", "60").stdout, /^budget=30$/m);
     assert.doesNotMatch(budgeted("analyze smhi --requalify --budget 45", "60").stdout, /^budget=/m);
@@ -381,13 +394,162 @@ describe("an Ingest chain", () => {
     }
   });
 
+  it("has the next run read the year files again, once, when a run leaves none and sets stations aside", () => {
+    const dispatched = (reread: boolean) =>
+      new RegExp(
+        `^gh \\[workflow\\] \\[run\\] \\[ingest\\.yml\\] \\[--ref\\] \\[main\\] \\[-f\\] \\[args=fit smhi --only-fitted\\] \\[-f\\] \\[timeout=180\\] \\[-f\\] \\[chain=true\\]${reread ? " \\[-f\\] \\[reread=true\\]" : ""}$`,
+        "m",
+      );
+    // A whole source set aside finishes none, and that isn't the chain getting nowhere.
+    const first = queue("0", "0", { WAITING: "13989" });
+    assert.equal(first.status, 0, first.stdout);
+    assert.match(first.stdout, dispatched(true));
+    assert.match(
+      first.stdout,
+      /::notice::13989 stations wait on year files marked as being written/,
+    );
+    assert.match(queue("0", "4", { WAITING: "2" }).stdout, dispatched(true));
+    // Still set aside after the files were read again, as where one couldn't be read.
+    const last = queue("0", "0", { WAITING: "2", REREAD: "true" });
+    assert.equal(last.status, 1);
+    assert.doesNotMatch(last.stdout, /^gh /m);
+    assert.match(last.stdout, /after those files were read again, so the chain stops/);
+    // A run that left stations and finished some goes on as any other, whatever it set aside.
+    for (const reread of ["false", "true"]) {
+      const on = queue("40", "9", { WAITING: "2", REREAD: reread });
+      assert.match(on.stdout, dispatched(false));
+      assert.doesNotMatch(on.stdout, /reread/);
+    }
+    // One that left stations and finished none stops, whatever it set aside.
+    assert.equal(queue("40", "0", { WAITING: "2" }).status, 1);
+    // A budget in the arguments isn't cut for the reading, so it has to leave the last hour.
+    for (const args of ["fit smhi --budget 150", "fit smhi --budget=121", "fit smhi --budget x"]) {
+      const over = queue("0", "3", { WAITING: "2", ARGS: args });
+      assert.equal(over.status, 1, args);
+      assert.doesNotMatch(over.stdout, /^gh /m);
+      const refused = bash(step.run!, {
+        ARGS: args,
+        TIMEOUT: "180",
+        CHAIN: "true",
+        REREAD: "true",
+      });
+      assert.equal(refused.status, 1, args);
+      assert.match(refused.stdout, /A fit with reread and --budget/);
+      // Without the reading, the budget is the arguments' own business.
+      if (!args.endsWith("x")) assert.equal(queue("40", "3", { ARGS: args }).status, 0, args);
+    }
+    for (const args of [
+      "fit smhi --budget 120",
+      "fit smhi --budget=0",
+      "fit smhi -- --budget 500",
+    ]) {
+      assert.match(queue("0", "3", { WAITING: "2", ARGS: args }).stdout, /\[reread=true\]$/m, args);
+      assert.equal(
+        bash(step.run!, { ARGS: args, TIMEOUT: "180", CHAIN: "true", REREAD: "true" }).status,
+        0,
+        args,
+      );
+    }
+    // A timeout the next run's group job would refuse stops the chain here, saying why.
+    for (const timeout of ["45", "60"]) {
+      const brief = queue("0", "3", { WAITING: "2", TIMEOUT: timeout });
+      assert.equal(brief.status, 1, timeout);
+      assert.doesNotMatch(brief.stdout, /^gh /m);
+      assert.match(brief.stdout, /leaves no time to read those files again/);
+    }
+    assert.match(
+      queue("0", "3", { WAITING: "2", TIMEOUT: "61" }).stdout,
+      /\[timeout=61\] .*\[reread=true\]$/m,
+    );
+    assert.match(
+      queue("40", "3", { WAITING: "2", TIMEOUT: "45" }).stdout,
+      /\[timeout=45\] \[-f\] \[chain=true\]$/m,
+    );
+    for (const waiting of ["", "x", "-1", "1; echo"]) {
+      const bad = queue("0", "0", { WAITING: waiting });
+      assert.equal(bad.status, 1, waiting);
+      assert.doesNotMatch(bad.stdout, /^gh /m);
+    }
+    const run = next!.steps.find((s) => s.id === "next")!;
+    assert.equal(run.env!.REREAD, "${{ inputs.reread }}");
+    assert.equal(run.env!.WAITING, "${{ needs.ingest.outputs.waiting }}");
+    assert.equal(ingest!.outputs!.waiting, "${{ steps.run.outputs.waiting }}");
+
+    // The group job names the source to read, for a chained fit only.
+    const reread = (args: string, chain = "true") =>
+      bash(`${step.run!}\ncat "$GITHUB_OUTPUT"`, {
+        ARGS: args,
+        TIMEOUT: "180",
+        CHAIN: chain,
+        REREAD: "true",
+      });
+    assert.match(reread("fit smhi --only-fitted").stdout, /^reread=smhi$/m);
+    assert.match(
+      reread("fit --concurrency 4 marine-institute").stdout,
+      /^reread=marine-institute$/m,
+    );
+    for (const [args, chain] of [
+      ["fit smhi", "false"],
+      ["analyze smhi --requalify", "true"],
+      ["fit", "true"],
+      ["fit Smhi", "true"],
+    ]) {
+      const refused = reread(args!, chain);
+      assert.equal(refused.status, 1, args);
+      assert.doesNotMatch(refused.stdout, /^reread=/m);
+    }
+    assert.doesNotMatch(accepts("fit smhi").stdout, /^reread=/m);
+    assert.equal(step.env!.REREAD, "${{ inputs.reread }}");
+    assert.equal(group!.outputs!.reread, "${{ steps.group.outputs.reread }}");
+    // The files are read in the ingest job, which holds the source's group, before the fit.
+    const at = ingest!.steps.findIndex((s) => s.id === "run");
+    const years = ingest!.steps[at - 1]!;
+    assert.equal(years.id, "reread");
+    assert.equal(years.if, "needs.group.outputs.reread != ''");
+    // A file that can't be read doesn't stop the fit of the rest, and fails the job after it.
+    const step2 = years as unknown as { "continue-on-error": boolean; "timeout-minutes": number };
+    assert.equal(step2["continue-on-error"], true);
+    assert.equal(step2["timeout-minutes"], 30);
+    const failing = ingest!.steps[at + 1]!;
+    assert.equal(
+      failing.if,
+      "${{ !cancelled() && needs.group.outputs.reread != '' && steps.reread.outcome != 'success' }}",
+    );
+    assert.equal(bash(failing.run!, {}).status, 1);
+    assert.equal(ingest!.steps.length, at + 2);
+    // The reading's 30 minutes come out of the fit's budget.
+    assert.match(reread("fit smhi --only-fitted").stdout, /^budget=120$/m);
+    assert.match(
+      bash(`${step.run!}\ncat "$GITHUB_OUTPUT"`, {
+        ARGS: "fit smhi",
+        TIMEOUT: "100",
+        CHAIN: "true",
+        REREAD: "true",
+      }).stdout,
+      /^budget=40$/m,
+    );
+    const short = bash(step.run!, {
+      ARGS: "fit smhi",
+      TIMEOUT: "60",
+      CHAIN: "true",
+      REREAD: "true",
+    });
+    assert.equal(short.status, 1);
+    assert.match(
+      short.stdout,
+      /A fit with reread without --budget needs a timeout of whole minutes from 61 to 360/,
+    );
+    assert.equal(years.run, 'node scripts/ingest.ts years "$SOURCE"');
+    assert.equal(years.env!.SOURCE, "${{ needs.group.outputs.reread }}");
+  });
+
   it("runs for a chained run that counted stations left and wasn't cancelled, with no more than the right to start a run", () => {
     assert.equal(ingest!.outputs!.left, "${{ steps.run.outputs.left }}");
     assert.equal(ingest!.outputs!.done, "${{ steps.run.outputs.done }}");
     assert.ok(ingest!.steps.find((s) => s.id === "run")!.run!.includes("scripts/ingest.ts"));
     assert.equal(
       next!.if,
-      "${{ !cancelled() && inputs.chain && needs.ingest.outputs.left != '' && needs.ingest.outputs.left != '0' }}",
+      "${{ !cancelled() && inputs.chain && ((needs.ingest.outputs.left != '' && needs.ingest.outputs.left != '0') || (needs.ingest.outputs.waiting != '' && needs.ingest.outputs.waiting != '0')) }}",
     );
     assert.deepEqual(next!.permissions, { actions: "write" });
     // It runs none of the repository's code.
@@ -409,7 +571,7 @@ describe("an Ingest chain", () => {
     const [left, upload] = lists!.steps.slice(at + 1);
     assert.equal(
       left!.if,
-      "${{ !cancelled() && steps.fit.outputs.left != '' && steps.fit.outputs.left != '0' }}",
+      "${{ !cancelled() && ((steps.fit.outputs.left != '' && steps.fit.outputs.left != '0') || (steps.fit.outputs.waiting != '' && steps.fit.outputs.waiting != '0')) }}",
     );
     assert.equal(left!.env!.LEFT, "${{ steps.fit.outputs.left }}");
     assert.match(upload!.uses!, /^actions\/upload-artifact@/);
@@ -435,6 +597,15 @@ describe("an Ingest chain", () => {
         "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit coops --only-fitted] [-f] [chain=true]",
         "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit smhi --only-fitted] [-f] [chain=true]",
       ]);
+      // A source whose fit left none set stations aside, and its chain's first run reads their files again.
+      writeFileSync(join(dir, "fit-left", "coops"), "0\n");
+      assert.deepEqual(
+        bash(`cd "${dir}"\n${chains!.steps[1]!.run!}`, {}).stdout.trim().split("\n"),
+        [
+          "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit coops --only-fitted] [-f] [chain=true] [-f] [reread=true]",
+          "gh [workflow] [run] [ingest.yml] [--ref] [main] [-f] [args=fit smhi --only-fitted] [-f] [chain=true]",
+        ],
+      );
       // No source left any.
       const none = start();
       assert.equal(none.status, 0);
