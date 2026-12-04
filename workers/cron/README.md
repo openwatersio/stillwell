@@ -18,7 +18,7 @@ The crons are in [wrangler.jsonc](wrangler.jsonc) and the workflows they start i
 
 ## Setup
 
-Deploy only once the workflows' checks for a dispatched run are on `main`. Without them, every scheduled run is a second run. These steps need a GitHub org owner for `openwatersio` and access to the Cloudflare account that holds the `water-levels` bucket.
+Deploy only once the workflows' checks for a dispatched run are on `main`. Without them, every scheduled run is a second run. These steps need a GitHub org owner for `openwatersio` and access to the Cloudflare account that holds the `stillwell` bucket.
 
 1. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new):
    - **Resource owner**: `openwatersio`
@@ -48,7 +48,7 @@ Deploy only once the workflows' checks for a dispatched run are on `main`. Witho
    npx wrangler@4 deploy
    ```
 
-   If Wrangler asks which account, choose the one that holds the `water-levels` bucket.
+   If Wrangler asks which account, choose the one that holds the `stillwell` bucket.
 
 4. Store the token as the Worker's secret, pasting it when asked:
 

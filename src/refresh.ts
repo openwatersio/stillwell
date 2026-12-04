@@ -24,13 +24,13 @@ import {
 } from "./store/parquet.ts";
 import {
   boundsPath,
-  epochDirs,
-  sourceEpochDirs,
-  sourceFirstEpochFiles,
+  sourceSeriesFiles,
   stationDir,
+  stationFiles,
   recentDayPath,
   recentDayPaths,
   RECENT_DAYS,
+  historyDir,
   historyPath,
   stationListPath,
   stationsPath,
@@ -122,12 +122,14 @@ export async function refreshSource(
   const stored = await readStationList(listPath);
   // A list that went missing would read as an empty store, and rebuild every station.
   if (!stored && (await hasHistory(store, id))) throw new Refused(lostList(store, id));
+  if (!stored && (await publishedWithoutList(store, id)))
+    throw new Refused(unlistedPublished(store, id));
   // Nor is a store with the source's series a new source: a list started from
   // the fetch would forget what the old one carried forward, such as USACE's
   // series picks, and write another series into the same files.
   if (!stored && (await hasSeries(store, id)))
     throw new Refused(
-      `the store has ${id} series but no list or history for it; copy stations/${id}.parquet in from a snapshot or another store, such as the public one at https://stillwell.openwaters.io, rather than start one from the fetch`,
+      `the store has ${id} series but no list or history for it; copy ${stationListPath("", id)} in from a snapshot or another store, such as the public one at https://stillwell.openwaters.io, rather than start one from the fetch`,
     );
   const held = (s: Pick<Station, "id">) => withheldReason(source, s.id) !== null;
   // A withheld station leaves the list, rather than stay inactive like one the source stopped listing.
@@ -234,8 +236,8 @@ async function renumberAboveFiles(
   // stations are cheaper one by one.
   const patterns =
     changed.length > 50
-      ? PRODUCTS.map((p) => sourceEpochDirs(store, p, changed[0]!.source))
-      : changed.flatMap((s) => PRODUCTS.map((p) => epochDirs(store, p, s.source, s.source_id)));
+      ? PRODUCTS.map((p) => sourceSeriesFiles(store, p, changed[0]!.source))
+      : changed.flatMap((s) => PRODUCTS.map((p) => stationFiles(store, p, s.source, s.source_id)));
   const onDiskOf = await highestEpochs(patterns);
   const inRecent = await recentEpochs(
     recentDayPaths(store, changed[0]!.source, Date.now(), RECENT_DAYS),
@@ -257,9 +259,9 @@ async function renumberAboveFiles(
 }
 
 /**
- * Rebuild `stations.parquet`, `stations/offsets.parquet`, `sources.json` and `errata.json` in `store`, with
+ * Rebuild `stations.parquet`, `offsets.parquet`, `sources.json` and `errata.json` in `store`, with
  * `datapackage.json` and the JSON Schemas that define them (`src/store/files.ts`), from the lists of
- * `all`, the sources it holds, their bounds, and their years files' flag counts for `rank`. A source in `expected` that
+ * `all`, the sources it holds, their bounds, and their inventories' flag counts for `rank`. A source in `expected` that
  * has no list, because it went missing, stops the rebuild, which would
  * otherwise drop its stations from what the store publishes; it returns the
  * missing ones. A source in neither is new, and
@@ -417,10 +419,10 @@ async function linkedStations(
       const step = analysis.get(s.id)?.step_s;
       if (s.interval_s === null && step != null) steps.set(s.id, step);
     }
-    // A years file that can't be read doesn't stop publishing. Its stations count as having a
+    // An inventory that can't be read doesn't stop publishing. Its stations count as having a
     // record, whole, so `rank` never demotes one for a read that failed.
     const shares = await usableShares(store, source.metadata.id).catch((error: unknown) => {
-      console.warn(`${source.metadata.id}: ranking without the years file: ${String(error)}`);
+      console.warn(`${source.metadata.id}: ranking without the inventory: ${String(error)}`);
       return new Map(kept.map((s) => [s.id, 1] as const));
     });
     for (const [id, share] of shares) usable.set(id, share);
@@ -544,6 +546,8 @@ export async function startedListOf(
     return null;
   }
   if (await hasHistory(store, sourceId)) throw new Error(lostList(store, sourceId));
+  if (await publishedWithoutList(store, sourceId))
+    throw new Error(unlistedPublished(store, sourceId));
   // The refresh refuses such a store too, so waiting for it would wait for good.
   if (await hasSeries(store, sourceId))
     throw new Error(`the store has ${sourceId} series but no list or history for it`);
@@ -554,10 +558,7 @@ export async function startedListOf(
 async function hasSeries(store: string, sourceId: string): Promise<boolean> {
   return anyFile([
     recentDayPath(store, sourceId, "*"),
-    ...PRODUCTS.flatMap((p) => [
-      sourceFirstEpochFiles(store, p, sourceId),
-      sourceEpochDirs(store, p, sourceId),
-    ]),
+    ...PRODUCTS.map((p) => sourceSeriesFiles(store, p, sourceId)),
   ]);
 }
 
@@ -566,8 +567,24 @@ export async function hasHistory(store: string, sourceId: string): Promise<boole
   return exists(historyPath(store, sourceId, "*", "parquet"));
 }
 
+/**
+ * Whether a source with no list here has one elsewhere: in the published
+ * `stations.parquet`, or at `stations/<source>.parquet`, where a store laid
+ * out by type keeps it, published or not.
+ */
+async function publishedWithoutList(store: string, sourceId: string): Promise<boolean> {
+  return (
+    (await publishedSources(stationsPath(store))).includes(sourceId) ||
+    (await exists(`${store}/stations/${sourceId}.parquet`))
+  );
+}
+
+function unlistedPublished(store: string, sourceId: string): string {
+  return `${stationsPath(store)} or a list laid out by type names ${sourceId} but there's no list at ${stationListPath(store, sourceId)}; move a store laid out by type with scripts/relayout.ts, or copy the list in from a snapshot, rather than start over`;
+}
+
 function lostList(store: string, sourceId: string): string {
-  return `the store has history for ${sourceId} but no list at ${stationListPath(store, sourceId)}; copy its latest snapshot in history/ back rather than start over`;
+  return `the store has history for ${sourceId} but no list at ${stationListPath(store, sourceId)}; copy its latest snapshot in ${historyDir(store, sourceId)}/ back rather than start over`;
 }
 
 /** The epoch new values for a station go to. */

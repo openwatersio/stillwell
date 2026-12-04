@@ -15,12 +15,12 @@
  *   node scripts/ingest.ts drop <source> [--dry-run]
  *   node scripts/ingest.ts misplaced <source> [--dry-run]
  *   node scripts/ingest.ts delete-years <source> <station> <epoch> <year,...>
- *   node scripts/ingest.ts years <source> [--rebuild-years]
+ *   node scripts/ingest.ts inventory <source> [--rebuild-inventory]
  *   node scripts/ingest.ts analyze <source> [--all] [--requalify [--budget 120]]
  *   node scripts/ingest.ts fit <source> [<station,...>] [--all] [--shard 1/4] [--concurrency 4] [--budget 120]
  *       [--only-fitted] [--accept-matches]
  *
- * `stations` refreshes each source's list in the store, stations/<source>.parquet,
+ * `stations` refreshes each source's list in the store, <source>/stations.parquet,
  * after snapshotting the previous one to history/, then writes stations.parquet,
  * sources.json, errata.json and their definitions (datapackage.json), unless `--no-publish`; `publish` writes only those. It
  * changes no file in the repo. A new source's first refresh starts its list.
@@ -42,12 +42,12 @@
  * whose bounds hold a preliminary value, from that value's month (or `start`,
  * the cutoff, when it's earlier) to `end`, and lists the ones past the
  * cutoff. After fetching a station's levels, backfill reads its earliest
- * preliminary value again into stations/bounds/<source>.parquet.
+ * preliminary value again into <source>/.state/bounds.parquet.
  * Skipping looks only at the files of the epoch a year is written to, so a
  * new epoch starts its years over. `compact` folds the last `--days` whole UTC
- * days of the poller's daily files, recent/<source>/<YYYY-MM-DD>.parquet, into each station's year
+ * days of the poller's daily files, <source>/recent/<YYYY-MM-DD>.parquet, into each station's year
  * files, each row into its datum epoch's, then writes each station's first and
- * last level to stations/bounds/<source>.parquet (`updateBounds` in
+ * last level to <source>/.state/bounds.parquet (`updateBounds` in
  * src/store/recent.ts); `--rebuild-bounds` reads every station's again rather
  * than keep the ones it knows. It prints a summary, and adds it to
  * the workflow run's page. `requalify` works the flags of stations' observed
@@ -62,20 +62,20 @@
  * the past leaves them, and lists any others (src/store/misplaced.ts).
  * `delete-years` deletes a station's year files of levels that hold only values
  * flagged bad and outside the span, which a year file can't be emptied of, and their rows in the
- * years file (src/delete-years.ts); the bounds and `missing_years` follow
+ * inventory (src/delete-years.ts); the bounds and `missing_years` follow
  * `compact --rebuild-bounds` and `publish`.
- * `years` reads the source's year files of levels into stations/years/<source>.parquet,
+ * `inventory` reads the source's year files of levels into <source>/inventory.parquet,
  * which backfill, compaction and requalify then keep (src/store/years.ts).
  * `analyze` judges the source's stations that are due from their levels in the
- * store, such as whether they carry a tide, into stations/analysis/<source>.parquet
+ * store, such as whether they carry a tide, into <source>/analysis.parquet
  * (src/store/analysis.ts), `--all` every station, and lists the stations whose
  * QC that changes; `--requalify` requalifies them, and every station after its
  * first verdict, over every year, starting stations for `--budget` minutes.
  * `fit` fits harmonic constants to the source's stations whose fit is due, from their
- * final values in the store, into fits/<source>.parquet and constituents/<source>.parquet
+ * final values in the store, into <source>/fits.parquet and <source>/constituents.parquet
  * (src/fit/store.ts), and scores slackwater-database's constants for each gauge on the fit's
- * held-out year, into fits/references/<source>.parquet (src/fit/reference-links.ts), then reduces
- * the tidal datums of each fit whose datums are due, into fits/datums/<source>.parquet
+ * held-out year, into <source>/references.parquet (src/fit/reference-links.ts), then reduces
+ * the tidal datums of each fit whose datums are due, into <source>/datums.parquet
  * (src/fit/datums.ts); `--all` fits every station again, station IDs or `--shard` limit the run,
  * and `--budget` starts stations, and then datums, only for that many minutes, the largest tides
  * first, leaving the rest due; the datums of the stations a run fitted are reduced in it whatever
@@ -318,7 +318,7 @@ switch (command) {
         continue;
       }
       const stations = await stationsToMeasure(store, held);
-      // A missing list or years file leaves no stations; last month's file stays.
+      // A missing list or inventory leaves no stations; last month's file stays.
       if (!stations.length) {
         console.error(`${store}: no stations to compare; matches unchanged`);
         process.exitCode = 1;
@@ -420,7 +420,7 @@ switch (command) {
         .filter(([id]) => id.startsWith(`${source}/`) && !left.includes(id))
         .map(([id, f]) => ({
           id,
-          ...((f.startsWith(`${id}: years file not marked:`) && first.get(id)) || range),
+          ...((f.startsWith(`${id}: inventory not marked:`) && first.get(id)) || range),
         })),
     ]);
     break;
@@ -473,14 +473,14 @@ switch (command) {
     if (summary) await appendFile(summary, ["```", ...lines, "```", ""].join("\n"));
     break;
   }
-  case "years": {
+  case "inventory": {
     const [source] = args;
     if (!source) usage();
     setConnections(positive("concurrency"));
     const store = storeOfSource(sourceOf(source).metadata);
     const years = await reconcileYears(store, source, {
       start: true,
-      rebuild: values["rebuild-years"],
+      rebuild: values["rebuild-inventory"],
       keep: (id) => withheldReason(sourceOf(source), id) === null,
       concurrency: positive("concurrency"),
     });
@@ -869,7 +869,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
       } catch (error) {
         // Fetched unlowered, a killed run could leave these too late; they wait for the next run.
         fail(`bounds (skipped ${batch.length} stations)`, error);
-        await commitYears(store, sourceId, marked, new Map()).catch((e) => fail("years", e));
+        await commitYears(store, sourceId, marked, new Map()).catch((e) => fail("inventory", e));
         continue;
       }
     // Lowered stations that fetched no year of levels, having none to fetch or
@@ -1021,7 +1021,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     try {
       await commitYears(store, sourceId, marked, written);
     } catch (error) {
-      fail("years", error);
+      fail("inventory", error);
     }
     for (const [id, time] of prior)
       if (!fetched.has(id) && !preliminary.has(id)) preliminary.set(id, { preliminary: time });
@@ -1111,7 +1111,7 @@ async function compact(sourceId: string, days: number): Promise<void> {
   const started = await startedListOf(storeOfSource(source.metadata), source);
   if (!started) return await notStarted(sourceId);
   const summary = await reporting(`compact ${sourceId}`, async () => {
-    // An R2 lifecycle rule deletes a daily file after RECENT_DAYS.
+    // The live Worker deletes a daily file after RECENT_DAYS.
     if (!Number.isInteger(days) || days < 1 || days > RECENT_DAYS)
       throw new Error(
         `--days must be a whole number from 1 to ${RECENT_DAYS}, the days the daily files are kept`,
@@ -1199,7 +1199,7 @@ function find(list: StoredStation[], sourceId: string, id: string): StoredStatio
  * isn't started, and is returned in `left`; one requalified without a failure
  * goes to `finished` once its files are written. Those in `first` go first,
  * each over its own years. With a budget, `all` takes only the stations the
- * years file has a file in range for, or has marked as being written, or every
+ * inventory has a file in range for, or has marked as being written, or every
  * station for a source without one.
  */
 async function requalifyStations(
@@ -1220,7 +1220,7 @@ async function requalifyStations(
   // Every station with files, inactive ones too, since their stored values are QC'd as well.
   let stations = ids === "all" ? list : ids.split(",").map((id) => find(list, sourceId, id));
   if (values.shard) stations = shard(stations, ...parseShard(values.shard));
-  // Only a budgeted run, whose budget the rest would spend: a years file a
+  // Only a budgeted run, whose budget the rest would spend: an inventory a
   // short listing left a row out of would otherwise hide a station from a hand run.
   const rows = ids === "all" && until < Infinity ? await readYears(store, sourceId) : null;
   if (rows) {
@@ -1254,7 +1254,7 @@ async function requalifyStations(
     };
     for (const batch of chunks(stations, 100)) {
       const ids = batch.map((station) => station.id);
-      // Out of time: the rest aren't marked, which would rewrite the years file for nothing.
+      // Out of time: the rest aren't marked, which would rewrite the inventory for nothing.
       if (Date.now() > until) {
         left.push(...ids);
         continue;
@@ -1268,7 +1268,7 @@ async function requalifyStations(
         // Each named, so a budgeted run saves them for the next.
         for (const id of ids)
           s.failed.push(
-            `${id}: years file not marked: ${error instanceof Error ? error.message : error}`,
+            `${id}: inventory not marked: ${error instanceof Error ? error.message : error}`,
           );
         continue;
       }
@@ -1512,7 +1512,7 @@ async function withholdStations(sourceId: string): Promise<void> {
   ];
   if (ids.length)
     lines.push(
-      `Refresh ${sourceId}'s list with the Monthly workflow (sources: ${sourceId}) to drop them from it and publish stations.parquet. In the Ingest workflow, this withhold's prune jobs run \`matches --prune\` and \`links --prune\`, which take their rows out of stations/matches.parquet and stations/links.parquet, as a migration's prune steps do after it; after a withhold run anywhere else, dispatch Ingest with each.`,
+      `Refresh ${sourceId}'s list with the Monthly workflow (sources: ${sourceId}) to drop them from it and publish stations.parquet. In the Ingest workflow, this withhold's prune jobs run \`matches --prune\` and \`links --prune\`, which take their rows out of matches.parquet and links.parquet, as a migration's prune steps do after it; after a withhold run anywhere else, dispatch Ingest with each.`,
     );
   for (const line of lines) console.log(line);
   const file = process.env.GITHUB_STEP_SUMMARY;
@@ -1533,7 +1533,7 @@ async function dropStations(sourceId: string): Promise<void> {
   ];
   if (ids.length && !dryRun)
     lines.push(
-      `Run \`compact ${sourceId} --rebuild-bounds\` and \`publish\` so the bounds and stations.parquet drop them. In the Ingest workflow, this drop's prune jobs run \`matches --prune\` and \`links --prune\`, which take their rows out of stations/matches.parquet and stations/links.parquet, as a migration's prune steps do after it; after a drop run anywhere else, dispatch Ingest with each.`,
+      `Run \`compact ${sourceId} --rebuild-bounds\` and \`publish\` so the bounds and stations.parquet drop them. In the Ingest workflow, this drop's prune jobs run \`matches --prune\` and \`links --prune\`, which take their rows out of matches.parquet and links.parquet, as a migration's prune steps do after it; after a drop run anywhere else, dispatch Ingest with each.`,
     );
   for (const line of lines) console.log(line);
   const file = process.env.GITHUB_STEP_SUMMARY;
@@ -1578,7 +1578,7 @@ async function misplacedRows(sourceId: string): Promise<void> {
   ];
   if (failed.length) {
     lines.push(
-      `${sourceId}: ${failed.length} year files the years file couldn't read; their stations stay marked for compaction to read again`,
+      `${sourceId}: ${failed.length} year files the inventory couldn't read; their stations stay marked for compaction to read again`,
       ...failed.map((f) => `  ${f}`),
     );
     process.exitCode = 1;
@@ -1612,7 +1612,7 @@ function parseDate(value: string): Date {
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run] | delete-years <source> <station> <epoch> <year,...> | years <source> [--rebuild-years] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }

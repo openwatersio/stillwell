@@ -1,11 +1,11 @@
 /**
  * Publishes each report in STILLWELL_REPORTS (default reports/), a <name>.md
- * summary with its <name>.csv, to the store as site/reports/<name>.json,
+ * summary with its <name>.csv, to the store as .state/reports/<name>.json,
  * holding both and when it was published, for the site's report pages
  * (site/src/lib/reports.ts). A report missing either file isn't published, so
  * the store keeps its last good one. Fails when it publishes none.
  *
- *   STILLWELL_STORE=s3://water-levels node scripts/publish-reports.ts
+ *   STILLWELL_STORE=s3://stillwell node scripts/publish-reports.ts
  */
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";

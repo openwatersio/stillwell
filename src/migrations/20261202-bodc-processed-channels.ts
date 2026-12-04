@@ -2,6 +2,7 @@ import { SPREAD_M } from "../links.ts";
 import { Flag } from "../schema.ts";
 import { errata } from "../sources/index.ts";
 import { errataReader } from "../store/errata-reader.ts";
+import { linksPath } from "../store/paths.ts";
 import type { Migration } from "../jobs/migrations.ts";
 
 const STATIONS = ["bar", "bou", "cro", "fis", "har", "hin", "hol", "imm", "kin", "lei"]
@@ -113,7 +114,7 @@ export default {
         for (const [id, ea, offset, floor] of BEYOND)
           await follows(id, ea, offset, "2026-05-01", "2026-10-01", floor);
         // The EA's Harwich keeps its LAT only while the monthly offsets of the pair stay within a centimeter.
-        const link = (await reader.rows("stations/links.parquet")).find(
+        const link = (await reader.rows(linksPath(""))).find(
           (r) => [r.a, r.b].sort().join() === "bodc/har,ea/E71439",
         );
         if (

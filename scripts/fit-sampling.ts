@@ -183,7 +183,7 @@ if (args.extract) {
     const source = sourceOf(sourceId);
     const list = await listOf(STORE, source);
     const years = await readYears(STORE, sourceId);
-    if (!years) throw new Error(`${STORE} has no years file for ${sourceId}`);
+    if (!years) throw new Error(`${STORE} has no inventory for ${sourceId}`);
     const now = new Date();
     for (const id of Object.keys(GAUGES).filter((g) => g.startsWith(`${sourceId}/`))) {
       const station = list.find((s) => s.id === id);

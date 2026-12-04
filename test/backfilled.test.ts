@@ -380,7 +380,7 @@ describe("backfillStatus", () => {
     assert.equal(status?.missing.has("test/n"), false);
   });
 
-  it("is null for a source with no years file", async () => {
+  it("is null for a source with no inventory", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
     assert.equal(await backfillStatus(store, source(), [], NOW), null);
   });

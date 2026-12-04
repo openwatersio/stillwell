@@ -40,7 +40,7 @@ export interface Reference {
   digest: string;
 }
 
-/** A row of `fits/references/<source>.parquet`: one record's score against one fit. */
+/** A row of `<source>/references.parquet`: one record's score against one fit. */
 export interface ReferenceScore {
   id: string;
   /** The `version` and `fitted` of the fit the row belongs to. */

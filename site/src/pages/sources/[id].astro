@@ -1,5 +1,5 @@
 ---
-// One page per source, from sources.json, stations.parquet, its years list and errata.json.
+// One page per source, from sources.json, stations.parquet, its inventory and errata.json.
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import Erratum from "../../components/Erratum.astro";
 import { stations, stationsById, years, json } from "../../lib/store";
@@ -169,7 +169,7 @@ const first = list.reduce<Date | undefined>(
   import { latest } from "../../lib/read";
   import { recentUrls } from "../../lib/paths";
 
-  // The newest value in the newest daily file under recent/, from the file's footer alone.
+  // The newest value in the newest daily file, from the file's footer alone.
   async function newest(source: string) {
     for (const url of recentUrls(source).reverse()) {
       const t = await latest(url).catch(() => undefined);

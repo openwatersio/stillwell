@@ -6,7 +6,7 @@ docs/qc/fault-scan-benchmark.md.
     python -I docs/qc/scripts/near-zero.py <dir> <plan.json> [<plan.json> ...] > near-zero.jsonl
 
 Judges every station-year a plan's controls name, every erratum station-year it
-reads (`truth`) and `coops/8638979` 2003, from <dir>/obs. One line per series and
+reads (`truth`) and `coops/8638979` 2003, from <dir>. One line per series and
 setting with the values flagged.
 """
 
@@ -38,7 +38,7 @@ for p in plans:
 SETTINGS = [(e, k, r) for e in (0.005, 0.01) for k in (0.25, 0.5) for r in (10,)]
 for sid, y, e, label in sorted(jobs):
     src, i = sid.split("/", 1)
-    f = f"{dir_}/obs/{src}/{i}" + ("" if e == 1 else f"/{e}") + f"/{y}.parquet"
+    f = f"{dir_}/{src}/{i}/levels/{e}/{y}.parquet"
     try:
         t, l, fl = (
             np.array(c)

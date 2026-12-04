@@ -14,7 +14,7 @@ import { Flag } from "../schema.ts";
 /**
  * The Apply errata workflow's plan and record (docs/contributing/operations.md#errata):
  * which `flagged` errata spans each source's stored flags were last worked out
- * against, kept in the store as `applied/<source>.json`, and the requalify
+ * against, kept in the store as `<source>/.state/applied.json`, and the requalify
  * that brings them to what the code says.
  */
 
@@ -57,7 +57,7 @@ export interface Held {
   accepted?: boolean;
 }
 
-/** `applied/<source>.json`. */
+/** `<source>/.state/applied.json`. */
 export interface Applied {
   source: string;
   errata: Spec[];

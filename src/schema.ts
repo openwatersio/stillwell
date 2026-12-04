@@ -119,7 +119,7 @@ export interface Station {
   source_qc_start_inferred?: boolean | null;
   /**
    * Whether the station's levels carry a tide, measured from its last year in
-   * the store (`stations/analysis/<source>.parquet`, `src/store/analysis.ts`):
+   * the store (`<source>/analysis.parquet`, `src/store/analysis.ts`):
    * null where they can't say, or before its first analysis. QC's flatline
    * and outlier rules follow it (`qcFor`). Set as `stations.parquet` is built
    * and as ingest reads a list, never by an adapter.
@@ -156,7 +156,7 @@ export type ListedStation = Omit<Station, "datum"> & {
  * datum, or is null when they can't be. See docs/stations.md.
  */
 export interface Epoch {
-  /** Counts up from 1 and is never reused. Epoch 1's files are at the station's plain paths. */
+  /** Counts up from 1 and is never reused. Each epoch's files are in a directory of its number. */
   id: number;
   datum: string;
   /** UTC instants; `since` is null for a first epoch with no known start, `until` for the current one. */

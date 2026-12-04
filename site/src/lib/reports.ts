@@ -37,9 +37,9 @@ async function local(name: string): Promise<Published | undefined> {
   };
 }
 
-/** The report as scripts/publish-reports.ts writes it to site/reports/<name>.json. */
+/** The report as scripts/publish-reports.ts writes it to .state/reports/<name>.json. */
 async function published(name: string): Promise<Published | undefined> {
-  const url = `${STORE}/site/reports/${name}.json`;
+  const url = `${STORE}/.state/reports/${name}.json`;
   const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
   if (res.status === 404) return undefined;
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);

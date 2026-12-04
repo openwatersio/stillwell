@@ -304,7 +304,7 @@ export function analysisYears(comment: string): number[] {
 }
 
 /**
- * Checks that a local copy's years file agrees with its files for a station:
+ * Checks that a local copy's inventory agrees with its files for a station:
  * every year file in the station's directories has a row in `years`, with the
  * version the file's values give. Throws where one doesn't. A station the
  * copy marks as being written can be read without its marker only once this
@@ -333,6 +333,6 @@ export async function checkCopy(
   });
   if (wrong.length)
     throw new Error(
-      `${station.id}: the copy's years file doesn't describe its files for ${wrong.map((f) => f.year).join(", ")}; copy the station's files and the years file again`,
+      `${station.id}: the copy's inventory doesn't describe its files for ${wrong.map((f) => f.year).join(", ")}; copy the station's files and the inventory again`,
     );
 }

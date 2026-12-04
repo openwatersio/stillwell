@@ -17,7 +17,7 @@ Every page but the station pages is built ahead of time and served from the Work
 
 ## Station pages
 
-A station page renders when it's asked for, in the Worker, from [`src/lib/live.ts`](src/lib/live.ts): the station's row and its linked stations' rows from `stations.parquet`, its years list, `errata.json` and the store's station ids, read over HTTPS with hyparquet. The whole of `stations.parquet` parses to about 460 MB, more than a Worker's 128 MB, so each read takes only the row group holding the station. Cloudflare keeps a rendered page for an hour (`routeRules` in [`astro.config.mjs`](astro.config.mjs)). The chart of values per year by flag is drawn in the browser, since the Worker has no DOM for Plot; source pages draw the same chart at build time.
+A station page renders when it's asked for, in the Worker, from [`src/lib/live.ts`](src/lib/live.ts): the station's row and its linked stations' rows from `stations.parquet`, its inventory, `errata.json` and the store's station ids, read over HTTPS with hyparquet. The whole of `stations.parquet` parses to about 460 MB, more than a Worker's 128 MB, so each read takes only the row group holding the station. Cloudflare keeps a rendered page for an hour (`routeRules` in [`astro.config.mjs`](astro.config.mjs)). The chart of values per year by flag is drawn in the browser, since the Worker has no DOM for Plot; source pages draw the same chart at build time.
 
 ## Deploys
 
@@ -35,7 +35,7 @@ The Pages redirect workflow publishes a page to GitHub Pages that sends each URL
 
 ## Reports
 
-The pages under `/reports/` are for planning which sources and stations to add, and the docs don't link them. Each shows a report the repository's scripts write: `npm run ticon:inventory` the TICON inventory, from a slackwater-database checkout, and `npm run gesla:coverage` the GESLA coverage, from the store. The Reports workflow runs both each night and publishes each to the store as `site/reports/<name>.json` with `scripts/publish-reports.ts`, then the Site workflow rebuilds and deploys the site, which reads them over HTTPS. A report that fails isn't published, so the store and the site keep the last good one. To see a report change locally, run its script from the repository's root, then build with `STILLWELL_REPORTS=reports`.
+The pages under `/reports/` are for planning which sources and stations to add, and the docs don't link them. Each shows a report the repository's scripts write: `npm run ticon:inventory` the TICON inventory, from a slackwater-database checkout, and `npm run gesla:coverage` the GESLA coverage, from the store. The Reports workflow runs both each night and publishes each to the store as `.state/reports/<name>.json` with `scripts/publish-reports.ts`, then the Site workflow rebuilds and deploys the site, which reads them over HTTPS. A report that fails isn't published, so the store and the site keep the last good one. To see a report change locally, run its script from the repository's root, then build with `STILLWELL_REPORTS=reports`.
 
 ## Setup
 

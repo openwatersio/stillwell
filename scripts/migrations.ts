@@ -1,6 +1,6 @@
 /**
  * The Migrations workflow's steps (.github/workflows/migrations.yml): which step of src/migrations/ runs next, a
- * check's read-back, and the record of what's done, `migrations.json` in the store.
+ * check's read-back, and the record of what's done, `.state/migrations.json` in the store.
  *
  *   node scripts/migrations.ts next            the next step, as GitHub outputs: id, step, kind, args, lane, timeout;
  *                                              and where a migration failed or every one is stopped, stopped, with
@@ -29,9 +29,10 @@ import {
   type Record,
 } from "../src/jobs/migrations.ts";
 import { readJson, writeJson } from "../src/store/parquet.ts";
+import { migrationsPath } from "../src/store/paths.ts";
 import { STORE } from "../src/store/stores.ts";
 
-const path = `${STORE}/migrations.json`;
+const path = migrationsPath(STORE);
 
 async function read(): Promise<Record | null> {
   return (await readJson(path)) as Record | null;

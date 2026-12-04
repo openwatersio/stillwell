@@ -1,7 +1,7 @@
 /**
  * The Apply errata workflow's steps (.github/workflows/apply-errata.yml): it
  * requalifies the stations whose `flagged` errata spans differ from what the
- * store's record, `applied/<source>.json`, says their flags were worked out
+ * store's record, `<source>/.state/applied.json`, says their flags were worked out
  * against, publishes, reads the store back, and moves each verified source's
  * record (docs/contributing/operations.md#errata).
  *
@@ -58,7 +58,13 @@ import { sourcesFor } from "../src/sources/jobs.ts";
 import { errata, errataProblems, sourceOf, sources } from "../src/sources/index.ts";
 import { errataReader, StoreReadError } from "../src/store/errata-reader.ts";
 import { readJson, readJsonArray, readRows, writeJson } from "../src/store/parquet.ts";
-import { appliedBaselinePath, appliedPath, errataPath, stationsPath } from "../src/store/paths.ts";
+import {
+  appliedBaselinePath,
+  appliedPath,
+  errataPath,
+  migrationsPath,
+  stationsPath,
+} from "../src/store/paths.ts";
 import { pool } from "../src/store/recent.ts";
 import { requalifyInWorker } from "../src/store/requalify.ts";
 import { readYears } from "../src/store/years.ts";
@@ -133,10 +139,7 @@ const isRead = (text: string) =>
 const scheduled = () => sourcesFor("lists");
 
 const waitsFor = async () =>
-  unfinished(
-    await loadMigrations(),
-    (await readJson(`${STORE}/migrations.json`)) as Migrations | null,
-  );
+  unfinished(await loadMigrations(), (await readJson(migrationsPath(STORE))) as Migrations | null);
 
 async function plan(): Promise<Plan> {
   if (!(await readJson(appliedBaselinePath(STORE)))) {

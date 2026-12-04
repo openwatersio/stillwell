@@ -143,7 +143,7 @@ jobs:
           SOURCE: ${{ matrix.source }}
           ACCEPT_EPOCHS: ${{ inputs.accept_epochs && 'yes' || '' }}
           ACCEPT_WITHHELD: ${{ inputs.accept_withheld && 'yes' || '' }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -155,7 +155,7 @@ jobs:
         run: scripts/monthly.sh analyze "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -163,7 +163,7 @@ jobs:
         run: scripts/monthly.sh requalify-recent "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -171,7 +171,7 @@ jobs:
         run: scripts/monthly.sh list-backfills "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -184,7 +184,7 @@ jobs:
         run: scripts/monthly.sh fit "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -252,7 +252,7 @@ jobs:
   # Pairs of stations within 10 km, and every linked pair, compared by their
   # hourly levels (src/matches.ts), for publish to link those that agree within
   # 1 cm and report links whose levels disagree. It reads levels and writes
-  # only stations/matches.parquet, which publish reads, so it needs no source's
+  # only matches.parquet, which publish reads, so it needs no source's
   # group; a pair whose read fails keeps last month's row, and the job fails
   # once the file is written. It runs before links, which measures offsets
   # along the links publish makes. Only a full refresh runs it; a cancelled run
@@ -283,7 +283,7 @@ jobs:
           { echo '## Level matches'; echo '```'; cat matches.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         shell: bash -o pipefail {0}
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -291,7 +291,7 @@ jobs:
   # Offsets between linked series of one gauge that share no reference datum,
   # measured from a year of their levels in the store (src/links.ts),
   # for publish to carry MSL, LAT and chart datum along. It reads levels and
-  # writes only stations/links.parquet, which publish reads, so it needs no
+  # writes only links.parquet, which publish reads, so it needs no
   # source's group; a row the run doesn't replace is kept unless its pair was
   # read and didn't measure, is no longer linked, or names a withheld station
   # or a dropped GESLA record, and a failed read fails the job once the file is
@@ -322,7 +322,7 @@ jobs:
       # Each of 8 holds a year of two series at most, minute values for PEGELONLINE.
       - run: node scripts/ingest.ts links --concurrency 8
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -358,7 +358,7 @@ jobs:
       - run: npm ci
       - run: node scripts/ingest.ts publish
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -400,7 +400,7 @@ jobs:
       - run: scripts/monthly.sh refetch "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { parseErrata, published, type Erratum, type StoreReader } from "../src/errata.ts";
 import {
@@ -35,7 +35,13 @@ import {
   type StoredStation,
 } from "../src/schema.ts";
 import { readObservationFile, writeObservations, writeStationList } from "../src/store/parquet.ts";
-import { seriesPath, stationListPath } from "../src/store/paths.ts";
+import {
+  appliedBaselinePath,
+  appliedPath,
+  migrationsPath,
+  seriesPath,
+  stationListPath,
+} from "../src/store/paths.ts";
 import { requalify } from "../src/store/requalify.ts";
 
 const HOUR = 3_600_000;
@@ -486,7 +492,7 @@ describe("the record's text", () => {
         accepted: null,
       },
       "failed",
-      "IO Error: s3://water-levels/obs/x.parquet at https://abc.r2.example.com/x",
+      "IO Error: s3://stillwell/x/y/levels/1/2025.parquet at https://abc.r2.example.com/x",
       ["GET https://abc.r2.example.com/y failed"],
     );
     assert.equal(held.held!.reason, "IO Error: <url> at <url>");
@@ -606,7 +612,7 @@ describe("apply-errata.ts on a local store", () => {
       encoding: "utf8",
     });
   const recordOf = (root: string): Applied =>
-    JSON.parse(readFileSync(join(root, "applied/sfwmd.json"), "utf8"));
+    JSON.parse(readFileSync(appliedPath(root, "sfwmd"), "utf8"));
   const flags = async (root: string, y: number, from: string, until: string) =>
     (await readObservationFile(seriesPath(root, "levels", "sfwmd", TPTS, y))).rows
       .filter((r) => r.time >= day(from) && r.time < day(until))
@@ -645,11 +651,12 @@ describe("apply-errata.ts on a local store", () => {
     );
     await writeObservations(seriesPath(root, "levels", "sfwmd", TPTS, 2002), year(2002), "NGVD29");
     const all = await loadMigrations();
-    writeFileSync(join(root, "migrations.json"), JSON.stringify(begin(all, all.at(-1)![0])));
+    mkdirSync(dirname(migrationsPath(root)), { recursive: true });
+    writeFileSync(migrationsPath(root), JSON.stringify(begin(all, all.at(-1)![0])));
     const base = run(root, "baseline");
     assert.equal(base.status, 0, base.stderr);
     // dwr's errata read as new, and it has no list.
-    rmSync(join(root, "applied/dwr.json"));
+    rmSync(appliedPath(root, "dwr"));
     const applied = recordOf(root);
     applied.errata = [
       ...applied.errata.filter((e) => e.id !== "sfwmd-tpts-2001-offset"),
@@ -660,7 +667,7 @@ describe("apply-errata.ts on a local store", () => {
         until: openEnd ? null : "2000-02-03",
       },
     ];
-    writeFileSync(join(root, "applied/sfwmd.json"), JSON.stringify(applied));
+    writeFileSync(appliedPath(root, "sfwmd"), JSON.stringify(applied));
     return root;
   }
 
@@ -700,7 +707,7 @@ describe("apply-errata.ts on a local store", () => {
   it("fails the run over a source it can't plan, and applies the others", async () => {
     const root = await store();
     try {
-      writeFileSync(join(root, "applied/rws.json"), "not json");
+      writeFileSync(appliedPath(root, "rws"), "not json");
       const done = run(root, "run");
       assert.equal(done.status, 1, done.stdout + done.stderr);
       assert.match(done.stdout, /- rws: not planned, /);
@@ -831,7 +838,7 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(run(root, "run").status, 0);
       // The record as before a change to the text of the source's errata.
       writeFileSync(
-        join(root, "applied/sfwmd.json"),
+        appliedPath(root, "sfwmd"),
         JSON.stringify({ ...recordOf(root), published: "older" }),
       );
       const planned = run(root, "plan", "--out", plan);
@@ -851,7 +858,7 @@ describe("apply-errata.ts on a local store", () => {
     const plan = join(root, "plan.json");
     try {
       assert.equal(run(root, "plan", "--out", plan).status, 0);
-      const record = JSON.parse(readFileSync(join(root, "migrations.json"), "utf8"));
+      const record = JSON.parse(readFileSync(migrationsPath(root), "utf8"));
       record.migrations.push({
         id: "20991231-elsewhere",
         step: 0,
@@ -860,11 +867,11 @@ describe("apply-errata.ts on a local store", () => {
         updated: "",
         touches: ["sfwmd"],
       });
-      writeFileSync(join(root, "migrations.json"), JSON.stringify(record));
+      writeFileSync(migrationsPath(root), JSON.stringify(record));
       const out = join(root, "outcome", "sfwmd.json");
       assert.equal(run(root, "apply", "sfwmd", "--plan", plan, "--out", out).status, 0);
       assert.match(readFileSync(out, "utf8"), /"status":"waiting"/);
-      rmSync(join(root, "applied/baseline.json"));
+      rmSync(appliedBaselinePath(root));
       const baseline = run(root, "baseline");
       assert.notEqual(baseline.status, 0);
       assert.match(baseline.stderr, /migrations aren't done: 20991231-elsewhere/);
@@ -880,7 +887,7 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(found.status, 0, found.stderr);
       assert.match(
         found.stdout,
-        /No baseline at .*applied\/baseline\.json, so no errata are applied/,
+        /No baseline at .*\.state\/applied-baseline\.json, so no errata are applied/,
       );
       assert.match(found.stdout, /^sources=\[\]$/m);
     } finally {

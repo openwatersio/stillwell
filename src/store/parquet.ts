@@ -36,7 +36,7 @@ const current = new AsyncLocalStorage<Promise<DuckDBConnection>>();
 
 /**
  * How many DuckDB connections run store work at once, 1 by default. Backfill,
- * compaction and `years` raise it to their concurrency, and requalify's
+ * compaction and `inventory` raise it to their concurrency, and requalify's
  * workers each to 4, since each year file on R2 is mostly waiting on the network. Each running call holds
  * one of libuv's pool threads; scripts/threadpool.ts gives the pool 64 unless
  * the environment sets its size, so more lanes than that wait for a thread.
@@ -292,7 +292,7 @@ async function writeObservationTable(
   table: string,
   datum: string,
 ): Promise<YearStats> {
-  await copyOut(path, table, FILES.obs.columns, datum, "time_ms");
+  await copyOut(path, table, FILES.levels.columns, datum, "time_ms");
   // The rows as copyOut wrote them, so the hash matches a read of the file.
   const reader = await (
     await connection()
@@ -753,7 +753,7 @@ export function writeStations(path: string, stations: StoredStation[]): Promise<
   return writeTable(path, stations, FILES.stations);
 }
 
-/** `stations/offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
+/** `offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
 export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
   return writeTable(path, rows, FILES.offsets);
 }
@@ -761,7 +761,7 @@ export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
 const STATION_FIELDS = new Set(FILES.stations.columns.map((c) => c.name));
 
 /**
- * A source's list, `stations/<source>.parquet`: the shared columns except
+ * A source's list, `<source>/stations.parquet`: the shared columns except
  * `first` and `last`, its epochs, and the source's own fields as JSON in `extra`.
  */
 export async function writeStationList(path: string, stations: StoredStation[]): Promise<void> {
@@ -887,7 +887,7 @@ export async function publishedSources(path: string): Promise<string[]> {
 
 /**
  * The highest epoch directory each station has among the files `patterns`
- * match, by the station's directory (`epochDirs` without its last two parts).
+ * match, by the station's directory (`stationFiles` without its last two parts).
  */
 export async function highestEpochs(patterns: string[]): Promise<Map<string, number>> {
   return serial(async () => {
@@ -951,7 +951,7 @@ export type StationBounds = Pick<Station, "first" | "last"> & {
 };
 
 /**
- * A source's bounds, `stations/bounds/<source>.parquet`: `id`, `first`, `last`
+ * A source's bounds, `<source>/.state/bounds.parquet`: `id`, `first`, `last`
  * `screened` and, unless `preliminary` is false, `preliminary`, sorted by ID.
  */
 export async function writeStationBounds(

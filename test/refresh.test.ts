@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { epochKey } from "../src/epochs.ts";
@@ -20,11 +20,13 @@ import {
 } from "../src/store/parquet.ts";
 import {
   boundsPath,
+  errataPath,
+  historyDir,
+  offsetsPath,
   recentDayPath,
   recentDays,
   seriesPath,
   sourcesPath,
-  errataPath,
   stationListPath,
   stationsPath,
   yearsPath,
@@ -190,7 +192,7 @@ describe("refreshSource", () => {
       { id: "test/a", fields: ["name"] },
       { id: "test/b", fields: ["live", "status"] },
     ]);
-    const history = (await readdir(join(store, "history/stations/test"))).sort();
+    const history = (await readdir(historyDir(store, "test"))).sort();
     assert.deepEqual(history, [
       "2026-11-05T000000Z.json",
       "2026-11-05T000000Z.parquet",
@@ -198,8 +200,8 @@ describe("refreshSource", () => {
       "2026-12-05T000000Z.parquet",
     ]);
     // Each snapshot is the list as its refresh started: none, then the first.
-    assert.deepEqual(await readStationList(join(store, "history/stations/test", history[1]!)), []);
-    const snapshot = await readStationList(join(store, "history/stations/test", history[3]!));
+    assert.deepEqual(await readStationList(join(historyDir(store, "test"), history[1]!)), []);
+    const snapshot = await readStationList(join(historyDir(store, "test"), history[3]!));
     assert.deepEqual(
       snapshot!.map((s) => [s.id, s.name, s.status]),
       [
@@ -249,6 +251,28 @@ describe("refreshSource", () => {
       refreshSource(store, sourceOf([listed("a")]), { now: NOW }),
       (e) => e instanceof Refused && /has test series but no list or history/.test(e.message),
     );
+  });
+
+  it("refuses to start a list for a source the published stations name, as in a store laid out by type", async () => {
+    // The published list has one key in every layout; the source's own list sits where an older layout put it.
+    const { stations } = await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await writeStations(stationsPath(store), stations);
+    await rm(dirname(stationListPath(store, "test")), { recursive: true });
+    await assert.rejects(
+      refreshSource(store, sourceOf([listed("a")]), { now: LATER }),
+      (e) => e instanceof Refused && /names test but there's no list/.test(e.message),
+    );
+  });
+
+  it("refuses to start a list for a source whose list sits where a store laid out by type keeps it", async () => {
+    // A store never published has no stations.parquet, only the source's list at its type-first key.
+    await mkdir(join(store, "stations"), { recursive: true });
+    await writeFile(join(store, "stations", "test.parquet"), "");
+    await assert.rejects(
+      refreshSource(store, sourceOf([listed("a")]), { now: NOW }),
+      (e) => e instanceof Refused && /laid out by type names test/.test(e.message),
+    );
+    await assert.rejects(startedListOf(store, sourceOf([])), /laid out by type names test/);
   });
 
   it("refuses a list that shrank sharply or came back empty", async () => {
@@ -507,7 +531,7 @@ describe("publishStations", () => {
     await refreshSource(store, sourceOf([listed("a", { datums: { NHN: 1.2 } })]), { now: NOW });
     const file = (year: number, epoch: number) =>
       seriesPath(store, "levels", "test", "a", year, epoch);
-    // Hourly values, kept in the years file as backfill and compaction keep it.
+    // Hourly values, kept in the inventory as backfill and compaction keep it.
     const write = async (year: number, epoch: number, from: string, to: string) => {
       const rows = [];
       for (let t = Date.parse(from); t < Date.parse(to); t += 3_600_000)
@@ -706,7 +730,7 @@ describe("publishStations", () => {
       ERRATA_SCHEMA,
     );
     assert.deepEqual(await checkFile(stationsPath(store), FILES.stations), []);
-    assert.deepEqual(await checkFile(join(store, "stations/offsets.parquet"), FILES.offsets), []);
+    assert.deepEqual(await checkFile(offsetsPath(store), FILES.offsets), []);
   });
 
   it("prefers a shorter record over a longer one whose values are all flagged", async () => {
@@ -739,7 +763,7 @@ describe("publishStations", () => {
     assert.deepEqual(rows, [{ preferred: "test/b" }]);
   });
 
-  it("publishes without the flag counts when the years file can't be read", async () => {
+  it("publishes without the flag counts when the inventory can't be read", async () => {
     await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
     await writeFile(yearsPath(store, "test"), "not parquet");
     assert.equal(
@@ -840,6 +864,13 @@ describe("startedListOf", () => {
     assert.equal((await startedListOf(store, sourceOf([])))!.length, 1);
     await rm(stationListPath(store, "test"));
     await assert.rejects(startedListOf(store, sourceOf([])), /history for test but no list/);
+  });
+
+  it("fails for a source the published stations name with no list where this build reads it", async () => {
+    const { stations } = await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await writeStations(stationsPath(store), stations);
+    await rm(dirname(stationListPath(store, "test")), { recursive: true });
+    await assert.rejects(startedListOf(store, sourceOf([])), /names test but there's no list/);
   });
 
   it("fails for a store with the source's series but no list or history", async () => {

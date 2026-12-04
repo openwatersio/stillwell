@@ -16,7 +16,7 @@ export const INGEST_OPTIONS = {
   "with-inactive": { type: "boolean", default: false },
   "skip-unscreened": { type: "boolean", default: false },
   "rebuild-bounds": { type: "boolean", default: false },
-  "rebuild-years": { type: "boolean", default: false },
+  "rebuild-inventory": { type: "boolean", default: false },
   all: { type: "boolean", default: false },
   requalify: { type: "boolean", default: false },
   budget: { type: "string" },

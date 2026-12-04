@@ -5,7 +5,7 @@
  * requalify and compaction keep a file whose levels all fall outside the span,
  * and the store has no other way to take one out. `ingest delete-years`
  * deletes the files named, refusing any with a level inside the span or a
- * value not flagged bad, then drops their rows from the source's years file.
+ * value not flagged bad, then drops their rows from the source's inventory.
  * The bounds keep the station's old ends until `compact --rebuild-bounds`, and
  * `publish` works `missing_years` out from the files that remain.
  */
@@ -30,7 +30,7 @@ export interface DeletedYears {
  * before deleting any, a file with a level inside the span or a value not
  * flagged bad, and a station ID that names more than one directory. A file
  * already gone is skipped, so a run a failure stopped partway can run again;
- * its rows in the years file go with the rest. `remove` deletes files
+ * its rows in the inventory go with the rest. `remove` deletes files
  * (`removePrefixes`).
  */
 export async function deleteYears(

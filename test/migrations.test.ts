@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { migrationsPath } from "../src/store/paths.ts";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
@@ -569,7 +570,8 @@ describe("migrations.ts next", () => {
       let record = begin(all, all.at(-1)![0], NOW);
       record = fail(record, all, newer!, 0, "second", new Date("2026-11-16T02:00:00Z"));
       record = fail(record, all, older!, 0, "first", new Date("2026-11-16T01:00:00Z"));
-      await writeFile(join(dir, "migrations.json"), JSON.stringify(record));
+      await mkdir(dirname(migrationsPath(dir)), { recursive: true });
+      await writeFile(migrationsPath(dir), JSON.stringify(record));
       const found = spawnSync(process.execPath, ["scripts/migrations.ts", "next"], {
         env: { ...process.env, STILLWELL_STORE: dir, GITHUB_OUTPUT: "" },
         encoding: "utf8",

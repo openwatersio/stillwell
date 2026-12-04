@@ -24,7 +24,7 @@ import {
 } from "./schema.ts";
 import { possible } from "./span.ts";
 import { median } from "./stats.ts";
-import { isUrlSafe } from "./store/paths.ts";
+import { isUrlSafe, yearsPath } from "./store/paths.ts";
 
 /** What the store does about an erratum. */
 export const HANDLING = ["corrected", "flagged", "dropped", "refused", "avoided", "kept"] as const;
@@ -130,7 +130,7 @@ export const dayAfter = (day: string, n: number) =>
 
 /**
  * A span as `[from, to)` UTC days, a calendar year at a time: from the station's first
- * year in its source's years file where it has no start, and through today where it has
+ * year in its source's inventory where it has no start, and through today where it has
  * no end.
  */
 async function yearsOfSpan(
@@ -140,10 +140,10 @@ async function yearsOfSpan(
 ): Promise<[string, string][]> {
   let since = e.since;
   if (!since) {
-    const years = (await store.rows(`stations/years/${station.split("/")[0]}.parquet`)).flatMap(
-      (r) => (r.id === station && r.year !== null ? [Number(r.year)] : []),
+    const years = (await store.rows(yearsPath("", station.split("/")[0]!))).flatMap((r) =>
+      r.id === station && r.year !== null ? [Number(r.year)] : [],
     );
-    if (!years.length) throw new Error(`the store's years file has no year for ${station}`);
+    if (!years.length) throw new Error(`the store's inventory has no year for ${station}`);
     since = `${Math.min(...years)}-01-01`;
   }
   const until = e.until ?? dayAfter(new Date().toISOString().slice(0, 10), 1);

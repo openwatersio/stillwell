@@ -863,7 +863,7 @@ describe("flaggedSpan", () => {
     const read: string[] = [];
     const reader = {
       rows: async (path: string) => {
-        assert.equal(path, "stations/years/a.parquet");
+        assert.equal(path, "a/inventory.parquet");
         return [
           { id: "a/other", year: 1990 },
           { id: "a/b", year: null },

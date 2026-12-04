@@ -36,6 +36,19 @@ describe("publishing jobs", () => {
     });
 });
 
+describe("store", () => {
+  // The bucket moves by changing the repository variable, so a step that names
+  // one would keep writing the old bucket after the move.
+  it("every step that writes the store reads its bucket from STILLWELL_BUCKET", () => {
+    for (const file of readdirSync(".github/workflows")) {
+      const text = readFileSync(`.github/workflows/${file}`, "utf8");
+      for (const [, value] of text.matchAll(/STILLWELL_STORE:[ \t]*(.*)/g))
+        if (value!.startsWith("s3:"))
+          assert.equal(value!.trim(), "s3://${{ vars.STILLWELL_BUCKET }}", file);
+    }
+  });
+});
+
 describe("Publish", () => {
   const workflow = () => parse(readFileSync(".github/workflows/publish.yml", "utf8"));
 
@@ -539,7 +552,7 @@ describe("an Ingest chain", () => {
       short.stdout,
       /A fit with reread without --budget needs a timeout of whole minutes from 61 to 360/,
     );
-    assert.equal(years.run, 'node scripts/ingest.ts years "$SOURCE"');
+    assert.equal(years.run, 'node scripts/ingest.ts inventory "$SOURCE"');
     assert.equal(years.env!.SOURCE, "${{ needs.group.outputs.reread }}");
   });
 

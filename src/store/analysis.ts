@@ -27,7 +27,7 @@ import { chunks, pool, qcFor } from "./recent.ts";
 
 /**
  * What the store measures about each station from the values it holds, in
- * `stations/analysis/<source>.parquet`, rather than lists written into code:
+ * `<source>/analysis.parquet`, rather than lists written into code:
  * whether its levels carry a tide (`tidal`, which picks QC's flatline and
  * outlier rules in `qcFor`), and the measures behind that. `listOf` merges a
  * station's row into it, so backfill, recent, compaction and requalify judge
@@ -340,7 +340,7 @@ export interface AnalysisReport {
  * a row under other `RULES` or `JUDGE`, no verdict, a verdict whose sea-level
  * input its list no longer gives (`seaLevelOf`), or a verdict older than a
  * year, or with `all`. Writes the stations whose QC options change with the
- * new verdict to `history/analysis/<source>/<time>.json` and returns them.
+ * new verdict to `<source>/.state/history/analysis/<time>.json` and returns them.
  */
 export async function analyze(
   store: string,

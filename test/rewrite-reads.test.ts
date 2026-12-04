@@ -51,7 +51,7 @@ async function rewritten(honorsIfMatch: boolean): Promise<void> {
   await new Promise((resolve) => server.once("listening", resolve));
   try {
     const { port } = server.address() as AddressInfo;
-    const rows = await readRows(`http://127.0.0.1:${port}/years.parquet`);
+    const rows = await readRows(`http://127.0.0.1:${port}/inventory.parquet`);
     assert.ok(changed > 0, "the read never saw the file change");
     assert.deepEqual(
       rows.map((r) => r.id),

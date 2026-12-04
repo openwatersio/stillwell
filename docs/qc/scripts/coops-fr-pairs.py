@@ -1,7 +1,7 @@
 """How far CO-OPS verified, not inferred, 6-minute values that carry the flat (F) or
 rate-of-change (R) flag, and unflagged ones, sit from another agency's record of
 the same or a neighboring gauge, for the station pairs and months in coops-fr-pairs.csv. The
-pairs are from stations/matches.parquet (hourly RMS under 3 cm, 6 months or
+pairs are from matches.parquet (hourly RMS under 3 cm, 6 months or
 more), leaving out UHSLC's records and GESLA's copies of NOAA's and UHSLC's, and
 the months are up to four a pair where the store held values suspect at the
 source in November 2026. Reads CO-OPS's data API, a request a second, and the
@@ -28,7 +28,7 @@ def record(station, year):
     if (station, year) not in records:
         source, name = station.split("/", 1)
         records[(station, year)] = db.execute(
-            f"select epoch(time)::bigint, level_m from '{STORE}/obs/{source}/{name}/{year}.parquet' where flag in (0, 2) and level_m is not null order by 1"
+            f"select epoch(time)::bigint, level_m from '{STORE}/{source}/{name}/levels/1/{year}.parquet' where flag in (0, 2) and level_m is not null order by 1"
         ).fetchall()
     return records[(station, year)]
 
