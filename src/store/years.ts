@@ -28,8 +28,8 @@ import type { Timer } from "./recent.ts";
  * with no row. `delete-years` marks its station, deletes the files, then drops their rows and its mark. `withhold` and each refresh drop withheld stations' rows, and
  * reconcile leaves them out. A source without one gets none until `ingest
  * years <source>` reads every file. A writer that doesn't keep it, such as an
- * older build after a rollback, leaves rows out of date until `ingest years
- * <source> --rebuild-years`.
+ * older build after a rollback, leaves rows out of date until `ingest inventory
+ * <source> --rebuild-inventory`.
  */
 export type YearRow = {
   id: string;
@@ -139,7 +139,7 @@ export async function writeYears(store: string, source: string, rows: YearRow[])
  * Mark stations as being written, before a run writes their files. Returns
  * the stations it marked, which the run's `commitYears` clears: not one a
  * stopped run left marked, whose files the next reconcile reads. Does nothing
- * for a source without the file, which `ingest years` starts.
+ * for a source without the file, which `ingest inventory` starts.
  */
 export async function markYears(store: string, source: string, ids: string[]): Promise<string[]> {
   if (!ids.length) return [];

@@ -36,7 +36,7 @@ const current = new AsyncLocalStorage<Promise<DuckDBConnection>>();
 
 /**
  * How many DuckDB connections run store work at once, 1 by default. Backfill,
- * compaction and `years` raise it to their concurrency, and requalify's
+ * compaction and `inventory` raise it to their concurrency, and requalify's
  * workers each to 4, since each year file on R2 is mostly waiting on the network. Each running call holds
  * one of libuv's pool threads; scripts/threadpool.ts gives the pool 64 unless
  * the environment sets its size, so more lanes than that wait for a thread.

@@ -347,7 +347,9 @@ export async function fitSource(
   const { metadata } = source;
   const years = await readYears(store, metadata.id);
   if (!years)
-    throw new Error(`${metadata.id} has no inventory; run \`ingest years ${metadata.id}\` first`);
+    throw new Error(
+      `${metadata.id} has no inventory; run \`ingest inventory ${metadata.id}\` first`,
+    );
   const engine = engineVersion();
   // A list that comes back empty would take every station's rows with it.
   if (!stations.length) throw new Error(`${metadata.id} lists no stations to fit`);
@@ -449,7 +451,7 @@ export async function fitSource(
     if (short.length) {
       refused.add(s.id);
       report.failed.push(
-        `${s.id}: the inventory lacks ${short.length} year files its fit read and the store still holds, ${short[0]} among them; run \`ingest years ${metadata.id}\``,
+        `${s.id}: the inventory lacks ${short.length} year files its fit read and the store still holds, ${short[0]} among them; run \`ingest inventory ${metadata.id}\``,
       );
       continue;
     }

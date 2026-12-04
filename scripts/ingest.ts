@@ -15,7 +15,7 @@
  *   node scripts/ingest.ts drop <source> [--dry-run]
  *   node scripts/ingest.ts misplaced <source> [--dry-run]
  *   node scripts/ingest.ts delete-years <source> <station> <epoch> <year,...>
- *   node scripts/ingest.ts years <source> [--rebuild-years]
+ *   node scripts/ingest.ts inventory <source> [--rebuild-inventory]
  *   node scripts/ingest.ts analyze <source> [--all] [--requalify [--budget 120]]
  *   node scripts/ingest.ts fit <source> [<station,...>] [--all] [--shard 1/4] [--concurrency 4] [--budget 120]
  *       [--only-fitted] [--accept-matches]
@@ -64,7 +64,7 @@
  * flagged bad and outside the span, which a year file can't be emptied of, and their rows in the
  * inventory (src/delete-years.ts); the bounds and `missing_years` follow
  * `compact --rebuild-bounds` and `publish`.
- * `years` reads the source's year files of levels into <source>/inventory.parquet,
+ * `inventory` reads the source's year files of levels into <source>/inventory.parquet,
  * which backfill, compaction and requalify then keep (src/store/years.ts).
  * `analyze` judges the source's stations that are due from their levels in the
  * store, such as whether they carry a tide, into <source>/analysis.parquet
@@ -473,14 +473,14 @@ switch (command) {
     if (summary) await appendFile(summary, ["```", ...lines, "```", ""].join("\n"));
     break;
   }
-  case "years": {
+  case "inventory": {
     const [source] = args;
     if (!source) usage();
     setConnections(positive("concurrency"));
     const store = storeOfSource(sourceOf(source).metadata);
     const years = await reconcileYears(store, source, {
       start: true,
-      rebuild: values["rebuild-years"],
+      rebuild: values["rebuild-inventory"],
       keep: (id) => withheldReason(sourceOf(source), id) === null,
       concurrency: positive("concurrency"),
     });
@@ -869,7 +869,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
       } catch (error) {
         // Fetched unlowered, a killed run could leave these too late; they wait for the next run.
         fail(`bounds (skipped ${batch.length} stations)`, error);
-        await commitYears(store, sourceId, marked, new Map()).catch((e) => fail("years", e));
+        await commitYears(store, sourceId, marked, new Map()).catch((e) => fail("inventory", e));
         continue;
       }
     // Lowered stations that fetched no year of levels, having none to fetch or
@@ -1021,7 +1021,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     try {
       await commitYears(store, sourceId, marked, written);
     } catch (error) {
-      fail("years", error);
+      fail("inventory", error);
     }
     for (const [id, time] of prior)
       if (!fetched.has(id) && !preliminary.has(id)) preliminary.set(id, { preliminary: time });
@@ -1612,7 +1612,7 @@ function parseDate(value: string): Date {
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run] | delete-years <source> <station> <epoch> <year,...> | years <source> [--rebuild-years] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }

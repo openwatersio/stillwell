@@ -116,7 +116,7 @@ for (const source of new Set(["gesla", ...sources, ...BACKFILLING])) {
       `SELECT DISTINCT id, year FROM read_parquet(${quote(yearsPath(STORE, source))}) WHERE year IS NULL OR (hours > 0 AND coalesce(good, 0) + coalesce(interpolated, 0) + coalesce(preliminary, 0) + coalesce(suspect, 0) > 0)`,
     );
   } catch (error) {
-    // A source's inventory starts with its first `ingest years` run.
+    // A source's inventory starts with its first `ingest inventory` run.
     if (source === "gesla" || !isMissing(error)) throw error;
     console.warn(`No inventory for ${source}; its series count as not backfilled`);
     continue;

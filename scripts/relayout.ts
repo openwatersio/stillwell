@@ -5,7 +5,7 @@
  * the run before anything is copied.
  *
  * A copied inventory lacks the `path` column this layout's inventory has. Once the last `copy` and
- * `verify` have passed, run `node scripts/ingest.ts years <source>` on `<to>` for each source with an
+ * `verify` have passed, run `node scripts/ingest.ts inventory <source>` on `<to>` for each source with an
  * inventory: it keeps each row whose version still matches, so it only lists and rewrites. A `copy` or
  * `verify` after that sees each rewritten inventory as differing, and a `copy` would put the old one back.
  *

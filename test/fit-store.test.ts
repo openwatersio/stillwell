@@ -708,7 +708,7 @@ describe("fitSource", () => {
     const short = await fitSource(dir, finalizing, [station("a")], { ...options, fit: stub });
     assert.match(
       short.failed[0]!,
-      /test\/a: the inventory lacks 1 year files .* 1 2024 among them; run `ingest years test`/,
+      /test\/a: the inventory lacks 1 year files .* 1 2024 among them; run `ingest inventory test`/,
     );
     assert.equal((await readFits(dir, "test")).get("test/a")!.version, "v");
     assert.equal((await readConstituents(dir, "test")).length, 1);
@@ -875,7 +875,7 @@ describe("ingest fit", () => {
     assert.deepEqual(await markYears(seeded, "kartverket", ["kartverket/a"]), ["kartverket/a"]);
     assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=1\ndone=0\nwaiting=1\n");
     // Reading the year files again, as a chain's next run does, clears the mark a stopped run left.
-    assert.equal(counts("years", "kartverket"), "");
+    assert.equal(counts("inventory", "kartverket"), "");
     assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\nwaiting=0\n");
   });
 

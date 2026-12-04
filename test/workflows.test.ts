@@ -552,7 +552,7 @@ describe("an Ingest chain", () => {
       short.stdout,
       /A fit with reread without --budget needs a timeout of whole minutes from 61 to 360/,
     );
-    assert.equal(years.run, 'node scripts/ingest.ts years "$SOURCE"');
+    assert.equal(years.run, 'node scripts/ingest.ts inventory "$SOURCE"');
     assert.equal(years.env!.SOURCE, "${{ needs.group.outputs.reread }}");
   });
 

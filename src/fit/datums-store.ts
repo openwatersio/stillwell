@@ -98,7 +98,9 @@ export async function datumsSource(
   const { metadata } = source;
   const years = await readYears(store, metadata.id);
   if (!years)
-    throw new Error(`${metadata.id} has no inventory; run \`ingest years ${metadata.id}\` first`);
+    throw new Error(
+      `${metadata.id} has no inventory; run \`ingest inventory ${metadata.id}\` first`,
+    );
   const pkg = datumsVersion();
   // A list that comes back empty would take every station's rows with it.
   if (!stations.length) throw new Error(`${metadata.id} lists no stations to reduce datums for`);

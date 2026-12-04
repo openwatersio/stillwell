@@ -556,7 +556,7 @@ export async function compactRecent({
       const years = await reconcileYears(store, id, {
         keep: (station) => withheldReason(source, station) === null,
         reread: unmarked,
-        // Enough for a stopped run's stations, and short of compaction's time limit; an unfinished `years` build goes on a night at a time.
+        // Enough for a stopped run's stations, and short of compaction's time limit; an unfinished `inventory` build goes on a night at a time.
         limit: 5000,
         concurrency,
         time,
