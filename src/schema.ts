@@ -252,6 +252,12 @@ export interface Overrides {
   restarts?: Record<string, EpochRestart>;
   /** By station: where to split its epochs, each split opening an epoch from that day or instant. */
   splits?: Record<string, EpochSplit[]>;
+  /**
+   * By station: spans of UTC days, from the first to before the second, whose readings the source no
+   * longer serves, found by asking it. The store keeps them, and no backfill can write them into a
+   * new epoch's files, so publish doesn't wait for them (`src/store/splits.ts`).
+   */
+  withdrawn?: Record<string, [string, string][]>;
 }
 
 export interface SourceMetadata {
