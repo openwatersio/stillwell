@@ -188,10 +188,11 @@ jobs:
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
-      # A source whose fit left stations says so in an artifact, which the `chains` job reads: this
-      # job runs the dependencies' code, so it holds no right to start a workflow itself.
+      # A source whose fit left stations, or set aside ones whose year files are being written,
+      # says so in an artifact, which the `chains` job reads: this job runs the dependencies'
+      # code, so it holds no right to start a workflow itself.
       - id: left
-        if: ${{ !cancelled() && steps.fit.outputs.left != '' && steps.fit.outputs.left != '0' }}
+        if: ${{ !cancelled() && ((steps.fit.outputs.left != '' && steps.fit.outputs.left != '0') || (steps.fit.outputs.waiting != '' && steps.fit.outputs.waiting != '0')) }}
         run: mkdir fit-left && echo "$LEFT" > "fit-left/$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
@@ -204,8 +205,8 @@ jobs:
           # A re-run of the job writes its own.
           overwrite: true
 
-  # The stations a source's fit left are fitted by Ingest runs, each starting the next until none
-  # is left (ingest.yml's `next` job), in the source's group. This job starts the first for each
+  # The stations a source's fit left or set aside are fitted by Ingest runs, each starting the next
+  # until none is left (ingest.yml's `next` job), in the source's group. This job starts the first for each
   # source whose list job left an artifact, and runs none of the repository's code, since its
   # token can start workflows. A re-run of a list job runs it again, and it then starts a second
   # chain for every source with an artifact, as a re-run of this job does for the sources it
@@ -237,7 +238,11 @@ jobs:
               status=1
               continue
             fi
-            gh workflow run ingest.yml --ref main -f args="fit $source --only-fitted" -f chain=true || status=1
+            # A fit that left none set stations aside, their year files marked as being written,
+            # so the chain's first run reads those files again.
+            reread=()
+            if [ "$(cat "$file")" = 0 ]; then reread=(-f reread=true); fi
+            gh workflow run ingest.yml --ref main -f args="fit $source --only-fitted" -f chain=true "${reread[@]}" || status=1
           done
           exit "$status"
         env:
