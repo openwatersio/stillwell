@@ -17,19 +17,20 @@ export default {
         const coops = await readStationList(stationListPath(store, "coops"));
         if (!stations?.length || !coops?.length)
           throw new Error("no stations.parquet or CO-OPS list");
-        let [official, fitted, zero] = [0, 0, 0];
+        let [agency, fitted, zero] = [0, 0, 0];
         for (const s of stations) {
           const chart = s.chart_datum ?? null;
+          const official = s.official_chart_datum_offset_m ?? null;
           if (chart !== null && s.datums[chart] === undefined)
             throw new Error(`${s.id}: no offset to its chart datum ${chart}`);
-          if (chart === null && (s.official_chart_datum_offset_m ?? null) !== null)
+          if (chart === null && official !== null)
             throw new Error(`${s.id}: an official chart datum with no chart datum`);
           for (const name of Object.keys(s.datums))
             if (name.includes("(") && !name.startsWith("NAVD88("))
               throw new Error(`${s.id}: a datum named ${name}`);
-          // An agency's chart datum can stand beside a set that has no datum of its name, so it
-          // isn't counted with the set.
-          const beside = (s.official_chart_datum_offset_m ?? null) !== null ? chart : null;
+          // An agency's chart datum can stand beside a set that has no datum of its name. There
+          // `datums` holds the agency's own offset, which isn't counted with the set.
+          const beside = chart !== null && s.datums[chart] === official ? chart : null;
           const from = new Set(
             TIDAL_DATUMS.flatMap((k) =>
               k in s.datums && k !== beside ? [s.datums_source?.[k]] : [],
@@ -55,9 +56,9 @@ export default {
             throw new Error(
               `${s.id}: official chart datum ${s.official_chart_datum_offset_m}, not CO-OPS's ${mllw}`,
             );
-          official++;
+          agency++;
         }
-        if (!official) throw new Error("no CO-OPS station has an official chart datum");
+        if (!agency) throw new Error("no CO-OPS station has an official chart datum");
         if (!fitted) throw new Error("no station takes its tidal datums from its fit");
         if (!zero) throw new Error("no station has the zero of its levels as its chart datum");
       },

@@ -216,7 +216,8 @@ export function withDatums(
 
 /**
  * `withDatums` without the sets in `barred`, a station's ID for its own fit's
- * and its ID with another's for the set reduced at that one, and the sets, as
+ * and its ID with another's and that one's kind of set, the fit's or its
+ * source's, for the set reduced at that one, and the sets, as
  * `barred` names them, that stand apart from their station's agency's chart
  * datum: a set whose datum of the chart datum's name is further than `MOVED_M`
  * from the offset the agency publishes, as a copy of a gauge's levels can have
@@ -414,7 +415,7 @@ function build(
         }
         const origin = origins.get(other.id);
         if (sets.has(s.id) || !had.has(other.id) || !origin || km(s, origin) > TIDAL_KM) continue;
-        if (barred.has(`${s.id} ${origin.id}`)) continue;
+        if (barred.has(`${s.id} ${origin.id} ${sets.get(origin.id)}`)) continue;
         const set = Object.keys(other.datums).filter(isTidal);
         if (!set.every(usableFrom)) continue;
         // A lone chart datum the source gave under a tidal name gives way to the set, whole.
@@ -466,7 +467,9 @@ function build(
     if (!sets.has(s.id) || sets.get(s.id) === "source") return [];
     if (round(Math.abs(s.datums[chart]! - theirs.offset)) <= MOVED_M) return [];
     // Its own fit's set, or the one carried from the station it was reduced at.
-    return [sets.get(s.id) === "fit" ? s.id : `${s.id} ${origins.get(s.id)!.id}`];
+    if (sets.get(s.id) === "fit") return [s.id];
+    const origin = origins.get(s.id)!.id;
+    return [`${s.id} ${origin} ${sets.get(origin)}`];
   });
   return { stations: stations.map((s) => out.get(s.id)!), report, apart };
 }

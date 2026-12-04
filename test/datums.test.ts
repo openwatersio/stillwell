@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { DuckDBInstance } from "@duckdb/node-api";
-import { writeOffsets, writeStations } from "../src/store/parquet.ts";
+import type { Migration } from "../src/jobs/migrations.ts";
+import migration from "../src/migrations/20261202-datums-from-fits.ts";
+import { writeOffsets, writeStationList, writeStations } from "../src/store/parquet.ts";
+import { stationListPath, stationsPath } from "../src/store/paths.ts";
 import { offsetRows, tideStations, withDatums, type TideStation } from "../src/datums.ts";
 import type { StationFit } from "../src/fit/datums.ts";
 import type { Epoch, StoredStation } from "../src/schema.ts";
@@ -702,6 +705,22 @@ describe("withDatums with terms and epochs", () => {
     assert.equal(report.fromFit, 0);
   });
 
+  it("carries a gauge's own set to its copy where the gauge's fit was refused at both", () => {
+    const coops = station("coops/1", {
+      datum: "STND",
+      datums: { MSL: -2, MLLW: -1 },
+      same_as: ["gesla/h-1-usa-noaa"],
+    });
+    const gesla = station("gesla/h-1-usa-noaa", { same_as: ["coops/1"] });
+    // The gauge's fit puts MLLW 0.7 m from NOAA's, and the copy takes it in the first pass.
+    const row = fitted("coops/1", { MSL: 2.7, MLLW: 1.7 });
+    const shifts = new Map([["gesla/h-1-usa-noaa coops/1", 0]]);
+    const { stations, report } = withDatums([coops, gesla], [], shifts, fits(row));
+    assert.deepEqual(byId(stations, "coops/1").datums, { MSL: -2, MLLW: -1 });
+    assert.deepEqual(byId(stations, "gesla/h-1-usa-noaa").datums, { MSL: -2, MLLW: -1 });
+    assert.deepEqual(report.apart, ["coops/1", "gesla/h-1-usa-noaa"]);
+  });
+
   it("carries a fit's set to a linked series its agency's chart datum can't reach", () => {
     const coops = station("coops/1", {
       datum: "STND",
@@ -875,6 +894,129 @@ describe("the published files", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the migration's check", () => {
+  const MLLW = { datums: { MLLW: -2.419 } };
+  const seattle = station("coops/9447130", {
+    datum: "STND",
+    kind: "coastal",
+    datums: { MLLW: -2.419, NAVD88: -3.134 },
+    epochs: [open("STND", MLLW)],
+  });
+  const smhi = station("smhi/2507", {
+    datum: "RH2000",
+    country_code: "SE",
+    lat: 59.32,
+    lon: 18.08,
+    epochs: [open("RH2000")],
+  });
+  /** What a publish gives the two stations. */
+  const built = () =>
+    withDatums(
+      [seattle, smhi],
+      [tide("noaa/9447130")],
+      NONE,
+      fits(fitted("coops/9447130", { MSL: 4.5, MLLW: 2.47 })),
+    ).stations;
+
+  /** The check's error over a store holding `stations`, or null where it passes. */
+  async function check(stations: StoredStation[], list = [seattle]): Promise<string | null> {
+    const store = await mkdtemp(join(tmpdir(), "datums-check-"));
+    try {
+      await writeStations(stationsPath(store), stations);
+      if (list.length) await writeStationList(stationListPath(store, "coops"), list);
+      const step = (migration as Migration).steps.find((s) => "check" in s)!;
+      await ("verify" in step ? step.verify(store) : undefined);
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    } finally {
+      await rm(store, { recursive: true, force: true });
+    }
+  }
+  /** The built stations with `fields` over the one at `id`. */
+  const change = (id: string, fields: (s: StoredStation) => Partial<StoredStation>) =>
+    built().map((s) => (s.id === id ? { ...s, ...fields(s) } : s));
+
+  it("passes what a publish builds", async () => {
+    assert.equal(await check(built()), null);
+  });
+
+  it("passes a CO-OPS station still published with an earlier epoch's MLLW", async () => {
+    // The list has moved to a new value, which the station takes once its new epochs are written.
+    const list = [{ ...seattle, epochs: [open("STND", { datums: { MLLW: -2.5 } })] }];
+    assert.equal(await check(built(), list), null);
+  });
+
+  it("fails without a CO-OPS list", async () => {
+    assert.match((await check(built(), []))!, /no stations.parquet or CO-OPS list/);
+  });
+
+  it("fails a chart datum with no offset in datums", async () => {
+    const stations = change("smhi/2507", () => ({ datums: {} }));
+    assert.match((await check(stations))!, /smhi\/2507: no offset to its chart datum RH2000/);
+  });
+
+  it("fails an official chart datum at a station with no chart datum", async () => {
+    const stations = change("smhi/2507", () => ({
+      chart_datum: null,
+      official_chart_datum_offset_m: 0.1,
+    }));
+    assert.match((await check(stations))!, /an official chart datum with no chart datum/);
+  });
+
+  it("fails a datum named with an epoch or a source", async () => {
+    const stations = change("coops/9447130", (s) => ({
+      datums: { ...s.datums, "MLLW(1983-2001)": -2.419 },
+    }));
+    assert.match((await check(stations))!, /a datum named MLLW\(1983-2001\)/);
+  });
+
+  it("fails a tidal set from two places", async () => {
+    const stations = change("coops/9447130", (s) => ({
+      datums_source: { ...s.datums_source, MSL: "source" },
+    }));
+    assert.match(
+      (await check(stations))!,
+      /tidal datums from source, fit|tidal datums from fit, source/,
+    );
+  });
+
+  it("fails an offset credited to slackwater-database", async () => {
+    const stations = change("coops/9447130", (s) => ({
+      datums_source: { ...s.datums_source, NAVD88: "slackwater-database" as never },
+    }));
+    assert.match((await check(stations))!, /an offset from slackwater-database/);
+  });
+
+  it("fails a fit's set at a station neither tidal nor on the coast", async () => {
+    const stations = change("coops/9447130", () => ({ kind: "river" }));
+    assert.match((await check(stations))!, /neither tidal nor on the coast/);
+  });
+
+  it("fails a CO-OPS station whose chart datum isn't MLLW", async () => {
+    const stations = change("coops/9447130", (s) => ({
+      chart_datum: "MSL",
+      datums: { ...s.datums },
+    }));
+    assert.match((await check(stations))!, /chart datum MSL, not MLLW/);
+  });
+
+  it("fails a CO-OPS station whose official chart datum isn't CO-OPS's MLLW", async () => {
+    const stations = change("coops/9447130", () => ({ official_chart_datum_offset_m: -2.47 }));
+    assert.match((await check(stations))!, /official chart datum -2.47, not CO-OPS's -2.419/);
+  });
+
+  it("fails a store with no fitted set", async () => {
+    const stations = withDatums([seattle, smhi], [tide("noaa/9447130")]).stations;
+    assert.match((await check(stations))!, /no station takes its tidal datums from its fit/);
+  });
+
+  it("fails a store with no chart datum at the zero of its levels", async () => {
+    const stations = built().filter((s) => s.id !== "smhi/2507");
+    assert.match((await check(stations))!, /no station has the zero of its levels/);
   });
 });
 
