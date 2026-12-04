@@ -503,6 +503,33 @@ describe("publishStations", () => {
   });
   afterEach(() => rm(store, { recursive: true }));
 
+  it("doesn't wait for days an override lists as withdrawn", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    const path = seriesPath(store, "levels", "test", "a", 2025, 1);
+    const rows = [Date.parse("2025-03-01"), Date.parse("2025-08-01")].map((time) => ({
+      time,
+      level: 1,
+      flag: Flag.good,
+    }));
+    await commitYears(
+      store,
+      "test",
+      [],
+      new Map([[path, await writeObservations(path, rows, "NAP")]]),
+    );
+    await publishStations(store, [sourceOf([])], ["test"], []);
+    const splits = { "test/a": [{ since: "2025-06-01", note: "moved" }] };
+    await refreshSource(store, sourceOf([listed("a")], { splits }), { now: NOW });
+    const waiting = async (withdrawn?: Record<string, [string, string][]>) => {
+      const source = sourceOf([], { splits, withdrawn });
+      const result = await publishStations(store, [source], ["test"], []);
+      assert.ok("waiting" in result);
+      return result.waiting.has("test/a");
+    };
+    assert.equal(await waiting(), true);
+    assert.equal(await waiting({ "test/a": [["2025-08-01", "2025-08-02"]] }), false);
+  });
+
   it("keeps a station's published epochs until a backfill writes its new ones", async () => {
     await refreshSource(store, sourceOf([listed("a", { datums: { NHN: 1.2 } })]), { now: NOW });
     const file = (year: number, epoch: number) =>

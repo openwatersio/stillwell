@@ -17,6 +17,7 @@ import {
   withErrata,
   type Erratum,
   type StoreReader,
+  utcDay,
 } from "../src/errata.ts";
 import { Flag, Unjudged, type Observation, type Source, type Station } from "../src/schema.ts";
 import { errata, errataFiles, errataProblems, sources, withinSpan } from "../src/sources/index.ts";
@@ -106,6 +107,23 @@ describe("errata files", () => {
             `${station} ${split.since} cites no erratum of ${name}`,
           );
         }
+  });
+
+  it("list withdrawn days only for a split station, as real days in order and in the past", () => {
+    for (const [name, source] of Object.entries(sources))
+      for (const [station, spans] of Object.entries(source.overrides?.withdrawn ?? {})) {
+        assert.ok(station.startsWith(`${name}/`), `${station} isn't a ${name} station`);
+        assert.ok(source.overrides?.splits?.[station], `${station} has no split`);
+        // Readers stop serving the days, so an erratum of the station has to say why.
+        assert.ok(
+          parseErrata(name, errataFiles[name]).errata.some((e) => e.stations?.includes(station)),
+          `${station} has no erratum`,
+        );
+        for (const [from, to] of spans) {
+          assert.ok(utcDay(from) < utcDay(to), `${station} ${from} isn't before ${to}`);
+          assert.ok(utcDay(to) <= Date.now(), `${station} ${to} is ahead`);
+        }
+      }
   });
 
   it("restart only the source's own stations, with a datum and a note", () => {

@@ -402,7 +402,14 @@ async function linkedStations(
       tide_m: analysis.get(s.id)?.tide_m ?? null,
     }));
     if (published) {
-      const unwritten = await unwrittenSplits(store, source.metadata.id, kept, published, now);
+      const unwritten = await unwrittenSplits(
+        store,
+        source.metadata.id,
+        kept,
+        published,
+        now,
+        source.overrides?.withdrawn,
+      );
       for (const [id, why] of unwritten) waiting.set(id, why);
       kept = kept.map((s) => (unwritten.has(s.id) ? asPublished(s, published.get(s.id)!) : s));
     }
