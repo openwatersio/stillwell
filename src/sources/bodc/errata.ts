@@ -82,7 +82,7 @@ export default {
       response:
         "The store keeps what ERDDAP serves and leaves the gaps. Monthly's refetch reads every station's last three calendar years again, so months BODC adds later reach the store. GESLA's `-bodc` records hold BODC's processed files to 2024 or 2025 without these gaps.",
       evidence:
-        "At Lowestoft (`LOW_ukcff_3942_001`) on 1 June 2024, ERDDAP has 93 of the day's 96 quarter hours. 07:30, 15:15 and 23:00 are missing; GESLA's copy has them (07:30 is 1.956 m). Over May 2024, ERDDAP has no Lowestoft values at all, while GESLA's copy has 2,976.\n\nAt Lerwick (`LER_ukcff_4109_001`), the months present have 2,880 values in 31-day months, 2,788 in 30-day ones and 2,602 in February. These months are missing: May to December 2022, October 2023 to February 2024, May 2024, July 2024, and April to September 2025. Holyhead has no values in March 2026.\n\nRecords end on 2024-12-31 at 16 gauges, 2026-02-28 at 9, 2026-09-30 at 15, 2024-12-07 at Mumbles and 2025-11-30 at Workington. Checked on 2026-11-09.",
+        "At Lowestoft (`LOW_ukcff_3942_001`) on 1 June 2024, ERDDAP has 93 of the day's 96 quarter hours. 07:30, 15:15 and 23:00 are missing; GESLA's copy has them (07:30 is 1.956 m). Over May 2024, ERDDAP has no Lowestoft values at all, while GESLA's copy has 2,976.\n\nAt Lerwick (`LER_ukcff_4109_001`), the months present have 2,880 values in 31-day months, 2,788 in 30-day ones and 2,602 in February. These months are missing: May to December 2022, October 2023 to February 2024, May 2024, July 2024, and April to September 2025. At Holyhead, the processed channel has no readings from 1 March 2026 until 8 April at 08:00 UTC. ERDDAP and the store agree on the first April reading.\n\nRecords end on 2024-12-31 at 16 gauges, 2026-02-28 at 9, 2026-09-30 at 15, 2024-12-07 at Mumbles and 2025-11-30 at Workington. Checked on 2026-11-09.",
       reported: "2026-11-09",
       report:
         "Sent to BODC on 2026-11-09 in ticket BODCREQ-11479, with [#107](https://github.com/openwatersio/stillwell/issues/107), [#109](https://github.com/openwatersio/stillwell/issues/109) and [#110](https://github.com/openwatersio/stillwell/issues/110) together. No answer yet.",
@@ -100,13 +100,15 @@ export default {
           throw new Error(
             `the store holds ${may.length} Lowestoft levels in May 2024, which ERDDAP lacks`,
           );
-        const march = await store.levels("bodc/hol", "2026-03-01", "2026-04-01");
-        if (march.length)
+        const gap = await store.levels("bodc/hol", "2026-03-01", "2026-04-08");
+        if (gap.length)
           throw new Error(
-            `the store holds ${march.length} Holyhead levels in March 2026, which ERDDAP lacks`,
+            `the store holds ${gap.length} Holyhead levels from 1 March through 7 April 2026, which ERDDAP lacks`,
           );
         await levels(store, "bodc/hol", "2026-02-28");
-        await levels(store, "bodc/hol", "2026-04-01");
+        const april = await levels(store, "bodc/hol", "2026-04-08");
+        if (Math.min(...april.map((o) => o.time)) !== Date.parse("2026-04-08T08:00:00Z"))
+          throw new Error("the first Holyhead level on 8 April 2026 is not at 08:00 UTC");
       },
     },
     {
