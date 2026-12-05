@@ -19,7 +19,9 @@ import {
   done,
   fail,
   loadMigrations,
+  mended,
   next,
+  print,
   problems,
   release,
   retry,
@@ -473,6 +475,269 @@ describe("the record", () => {
   it("stops at a migration that can't run", () => {
     const bad: [string, Migration][] = [["20261101-a", steps({ ingest: "teleport ea" })]];
     assert.match((next(bad, empty) as { stopped: string }).stopped, /can't run/);
+  });
+});
+
+describe("a fix to a failed migration", () => {
+  // `ok` under another text.
+  const sees = async (store: string) => void store;
+  const original: Migration["steps"] = [
+    { ingest: "compact ea" },
+    { ingest: "requalify ea 1,2 2020 2021" },
+    { check: "c", verify: ok },
+  ];
+  const other: [string, Migration] = ["20261102-b", steps({ ingest: "compact usgs" })];
+  const before: [string, Migration][] = [["20261101-a", steps(...original)], other];
+  const edit = (s: Migration["steps"], fixed?: string): [string, Migration][] => [
+    ["20261101-a", { ...steps(...s), ...(fixed === undefined ? {} : { fixed }) }],
+    other,
+  ];
+  const empty: Record = { baseline: "", migrations: [] };
+  /** Step 1 failed, after step 0 succeeded. */
+  const failed = fail(
+    done(empty, before, "20261101-a", 0, NOW),
+    before,
+    "20261101-a",
+    1,
+    "exit 1",
+    NOW,
+  );
+  const fix = { ingest: "requalify ea 1,2,3 2020 2021" };
+
+  it("records each step and what fixed it with the failure, until a step succeeds", () => {
+    const row = failed.migrations.find((r) => r.id === "20261101-a")!;
+    assert.deepEqual(row.steps, original.map(print));
+    assert.equal(row.fixed, "");
+    const next = done(retry(failed, "20261101-a", NOW), before, "20261101-a", 1, NOW);
+    assert.deepEqual(
+      next.migrations.find((r) => r.id === "20261101-a"),
+      {
+        id: "20261101-a",
+        step: 2,
+        state: "running",
+        error: null,
+        updated: NOW.toISOString(),
+        touches: ["ea"],
+      },
+    );
+  });
+
+  it("tells a step by its arguments, its check's name and text, and its timeout", () => {
+    const prints = [
+      { ingest: "compact ea" },
+      { ingest: "compact  ea", timeout: 60 },
+      { ingest: "compact usgs" },
+      { check: "c", verify: ok },
+      { check: "c", verify: sees },
+      { check: "d", verify: ok },
+      { check: "c", verify: ok, timeout: 10 },
+    ].map(print);
+    assert.equal(new Set(prints).size, prints.length);
+    assert.equal(print({ ingest: " compact   ea " }), prints[0]);
+  });
+
+  it("retries one whose failed step changed, or whose `fixed` did", () => {
+    const retried = { retry: ["20261101-a"], refused: [] };
+    assert.deepEqual(mended(edit([original[0]!, fix, original[2]!]), failed), retried);
+    // A longer timeout for a step that ran out of time.
+    assert.deepEqual(
+      mended(edit([original[0]!, { ...original[1]!, timeout: 300 }, original[2]!]), failed),
+      retried,
+    );
+    // A fix outside the step, which the migration names.
+    assert.deepEqual(mended(edit(original, "the adapter reads the new column"), failed), retried);
+    // A failed check whose `verify` changed.
+    const check = fail(
+      done(failed, before, "20261101-a", 1, NOW),
+      before,
+      "20261101-a",
+      2,
+      "x",
+      NOW,
+    );
+    assert.deepEqual(
+      mended(edit([original[0]!, original[1]!, { check: "c", verify: sees }]), check),
+      retried,
+    );
+  });
+
+  it("leaves one whose failed step and `fixed` are as they failed, whatever else its file changed", () => {
+    const none = { retry: [], refused: [] };
+    // The same steps from a file that changed elsewhere, as in a comment or an import.
+    assert.deepEqual(mended(edit([...original]), failed), none);
+    // Another step changed, with no fix to the one that failed: a retry would run the same step.
+    assert.deepEqual(
+      mended(edit([{ ingest: "compact usgs" }, original[1]!, original[2]!]), failed),
+      none,
+    );
+    // One that isn't failed.
+    assert.deepEqual(
+      mended(edit([original[0]!, fix, original[2]!]), retry(failed, "20261101-a", NOW)),
+      none,
+    );
+    assert.deepEqual(
+      mended(edit([fix, original[1]!, original[2]!]), done(empty, before, "20261101-a", 0, NOW)),
+      none,
+    );
+    // A failure recorded without its steps, as by an earlier build.
+    const row = failed.migrations.find((r) => r.id === "20261101-a")!;
+    const bare: Record = {
+      baseline: "",
+      migrations: [{ ...row, steps: undefined, fixed: undefined }],
+    };
+    assert.deepEqual(mended(edit([original[0]!, fix, original[2]!]), bare), none);
+    // One whose file is gone, which stops every migration instead.
+    assert.deepEqual(mended([other], failed), none);
+  });
+
+  it("refuses a fix that also changes the number of steps or another step, or can't run", () => {
+    const why = (s: Migration["steps"], fixed?: string) => {
+      const found = mended(edit(s, fixed), failed);
+      assert.deepEqual(found.retry, []);
+      return found.refused.map((r) => `${r.id}: ${r.why}; ${r.advice}`).join();
+    };
+    assert.match(
+      why([original[0]!, fix]),
+      /20261101-a: it has 2 steps, and had 3; put its steps back, or skip it/,
+    );
+    assert.match(why([...original, original[2]!], "x"), /it has 4 steps, and had 3/);
+    // A step put in ahead of the failed one, with the count kept.
+    assert.match(
+      why([{ ingest: "backfill ea 1" }, original[0]!, original[2]!]),
+      /step 0 changed, and only step 1, which failed, can; put step 0 back as it was or, where it still does what it did, retry it; or skip it/,
+    );
+    // The steps from the failed one on, swapped.
+    assert.match(why([original[0]!, original[2]!, original[1]!]), /step 2 changed/);
+    // A later check that reads something else under the same name.
+    assert.match(why([original[0]!, fix, { check: "c", verify: sees }]), /step 2 changed/);
+    assert.match(
+      why([original[0]!, original[1]!, { ...original[2]!, timeout: 5 }], "x"),
+      /step 2 changed/,
+    );
+    assert.match(
+      why([original[0]!, { ingest: "requalify ea 1,2 2020 2021 --dry-run" }, original[2]!]),
+      /can't pass --dry-run; fix its steps, or skip it/,
+    );
+  });
+
+  it("fails again on the fix without another retry", () => {
+    const fixed = edit([original[0]!, fix, original[2]!], "x");
+    const again = fail(retry(failed, "20261101-a", NOW), fixed, "20261101-a", 1, "exit 1", NOW);
+    assert.deepEqual(mended(fixed, again), { retry: [], refused: [] });
+  });
+
+  /**
+   * `migrations.ts <command>` against a store whose record has the last migration in src/migrations failed at step
+   * 0, with `change` made to the row.
+   */
+  async function script(command: string[], change: (row: Record["migrations"][0]) => void) {
+    const dir = await mkdtemp(join(tmpdir(), "migrations-"));
+    try {
+      const all = await loadMigrations();
+      const id = all.at(-1)![0];
+      const record = fail(begin(all, all.at(-2)![0], NOW), all, id, 0, "exit 1", NOW);
+      change(record.migrations.find((r) => r.id === id)!);
+      await mkdir(dirname(migrationsPath(dir)), { recursive: true });
+      await writeFile(migrationsPath(dir), JSON.stringify(record));
+      const run = spawnSync(
+        process.execPath,
+        ["scripts/migrations.ts", ...command.map((c) => (c === "ID" ? id : c))],
+        { env: { ...process.env, STILLWELL_STORE: dir, GITHUB_OUTPUT: "" }, encoding: "utf8" },
+      );
+      const after = JSON.parse(readFileSync(migrationsPath(dir), "utf8")) as Record;
+      return { run, row: after.migrations.find((r) => r.id === id)!, all, id };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("is retried by `fixed` when the failed step in src/migrations isn't the one that failed", async () => {
+    const { row, run } = await script(["fixed"], (r) => (r.steps![0] = "another"));
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(row.state, "running");
+    assert.equal(row.retried, true);
+    assert.match(run.stdout, /a change since fixed its failed step/);
+  });
+
+  it("is left failed by `fixed` as `fail` recorded it, and when the edit changed another step, with why", async () => {
+    const same = await script(["fixed"], () => {});
+    assert.equal(same.run.status, 0, same.run.stderr);
+    assert.equal(same.row.state, "failed");
+    const recorded = await script(["fail", "ID", "0", "exit 2"], (r) => delete r.steps);
+    assert.deepEqual(
+      recorded.row.steps,
+      recorded.all.find(([m]) => m === recorded.id)![1].steps.map(print),
+    );
+    const more = (r: Record["migrations"][0]) => {
+      r.steps = ["another", ...r.steps!.slice(1), "one more"];
+    };
+    const { row, run } = await script(["fixed"], more);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(row.state, "failed");
+    assert.match(run.stderr, /isn't retried: it has \d+ steps, and had \d+/);
+    const said = await script(["next"], more);
+    assert.match(
+      said.run.stdout,
+      /stopped=.* failed: exit 1 \(an edit since isn't retried: it has \d+ steps, and had \d+; put its steps back, or skip it\)/,
+    );
+  });
+
+  it("takes a `retry` of one already retried, or of all with none failed, as done", async () => {
+    const running = await script(["retry", "ID"], (r) => (r.state = "running"));
+    assert.equal(running.run.status, 0, running.run.stderr);
+    assert.match(running.run.stdout, /is already running/);
+    const all = await script(["retry", "all"], (r) => (r.state = "running"));
+    assert.equal(all.run.status, 0, all.run.stderr);
+    // One that's done, or that the record doesn't have, is still a mistake.
+    assert.notEqual((await script(["retry", "ID"], (r) => (r.state = "done"))).run.status, 0);
+    assert.notEqual((await script(["retry", "20991231-none"], () => {})).run.status, 0);
+  });
+
+  it("does nothing in a store with no record", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "migrations-"));
+    try {
+      const run = spawnSync(process.execPath, ["scripts/migrations.ts", "fixed"], {
+        env: { ...process.env, STILLWELL_STORE: dir },
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 0, run.stderr);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // An older commit's file differs from the one that failed too, and isn't a fix.
+  it("is retried only by a run of main's head", async () => {
+    const step = parse(
+      readFileSync(".github/workflows/migrations.yml", "utf8"),
+    ).jobs.plan.steps.find((s: { run?: string }) => s.run?.includes("migrations.ts fixed"));
+    assert.equal(step.if, "github.ref == 'refs/heads/main'");
+    const dir = await mkdtemp(join(tmpdir(), "migrations-fixed-"));
+    try {
+      await writeFile(
+        join(dir, "git"),
+        '#!/bin/sh\n[ -n "$HEAD" ] || exit 2\nprintf "%s\\trefs/heads/main\\n" "$HEAD"\n',
+      );
+      await writeFile(join(dir, "node"), '#!/bin/sh\necho "ran $*"\n');
+      await chmod(join(dir, "git"), 0o755);
+      await chmod(join(dir, "node"), 0o755);
+      const out = (head: string) =>
+        spawnSync("bash", ["-e", "-c", step.run], {
+          encoding: "utf8",
+          env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_SHA: "abc", HEAD: head },
+        });
+      assert.equal(out("abc").stdout, "ran scripts/migrations.ts fixed\n");
+      const moved = out("def");
+      assert.equal(moved.status, 0);
+      assert.doesNotMatch(moved.stdout, /^ran/m);
+      // A read of main that fails isn't called a move, and the run goes on to plan.
+      const unread = out("");
+      assert.equal(unread.status, 0);
+      assert.match(unread.stdout, /::warning::Couldn't read main's head/);
+      assert.doesNotMatch(unread.stdout, /^ran|moved on/m);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

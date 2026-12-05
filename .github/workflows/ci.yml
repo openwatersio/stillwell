@@ -10,6 +10,21 @@ permissions:
 
 jobs:
   test:
+    needs: [suite, rehearse]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          test "$SUITE" = success
+          if [ "$EVENT" = pull_request ]; then
+            test "$REHEARSAL" = success
+          fi
+        env:
+          SUITE: ${{ needs.suite.result }}
+          REHEARSAL: ${{ needs.rehearse.result }}
+          EVENT: ${{ github.event_name }}
+
+  suite:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1

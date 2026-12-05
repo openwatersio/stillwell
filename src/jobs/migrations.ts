@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { INGEST_OPTIONS } from "../ingest-options.ts";
@@ -16,6 +17,12 @@ export interface Migration {
    * (`written`), and any other source whose state it depends on.
    */
   touches?: string[];
+  /**
+   * What fixed its failed step, where the fix is outside the step's own text,
+   * as in an adapter or a shared function. A change to it retries the failed
+   * step, as a change to the step does (`mended`).
+   */
+  fixed?: string;
   steps: Step[];
 }
 
@@ -239,6 +246,20 @@ export async function loadMigrations(
   );
 }
 
+/**
+ * A digest of a step as written, which tells whether a later edit changed it:
+ * an ingest step's arguments, a check's name and the text of its `verify`,
+ * comments and layout included, and the timeout. What a step reads from
+ * elsewhere, such as a constant its `verify` names, isn't part of it.
+ */
+export function print(step: Step): string {
+  const parts =
+    "ingest" in step
+      ? ["ingest", argsOf(step).join(" "), step.timeout ?? null]
+      : ["check", step.check, String(step.verify), step.timeout ?? null];
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+}
+
 /** One migration's progress, as `.state/migrations.json` in the store holds it. */
 export interface Progress {
   id: string;
@@ -253,6 +274,13 @@ export interface Progress {
   retried?: boolean;
   /** The ID of the Migrations run that has taken the row's step, until the step is recorded. */
   claimed?: string;
+  /**
+   * From a failure until a step succeeds: each step's `print` as the failed
+   * step ran, and the migration's `fixed`, '' for none. Absent on a failure
+   * recorded without them, which only a `retry` runs again.
+   */
+  steps?: string[];
+  fixed?: string;
 }
 
 /**
@@ -583,7 +611,63 @@ export function fail(
     updated: now.toISOString(),
     // A failure is recorded even where its file is gone, with what the record had.
     touches: migration ? touched(migration, row) : row?.touches,
+    ...(migration
+      ? { steps: (migration.steps ?? []).map(print), fixed: migration.fixed ?? "" }
+      : {}),
   });
+}
+
+/** A fix `mended` doesn't retry: why, and what to do about it. */
+export interface Refused {
+  id: string;
+  why: string;
+  advice: string;
+}
+
+/**
+ * The failed migrations a change merged since has fixed: those to retry, and
+ * those the edit rules out, with why. A fix changes the step that failed
+ * (`print`) or the migration's `fixed`, so a change to neither, such as a
+ * comment outside the steps or an import, retries nothing. An edit is a fix
+ * to that one step: the record keeps only a step's number and the steps
+ * before it have run as they were, and a change to those after it is a new
+ * migration's work, so one that changes the number of steps or any other step
+ * isn't retried. Nor is one that can't run (`problems`), which would stop
+ * every migration once retried. A failure recorded without its steps is left
+ * for a `retry`.
+ */
+export function mended(
+  migrations: [string, Migration][],
+  record: Record,
+): { retry: string[]; refused: Refused[] } {
+  const out = { retry: [] as string[], refused: [] as Refused[] };
+  for (const [id, migration] of migrations) {
+    const row = record.migrations.find((r) => r.id === id);
+    if (row?.state !== "failed" || !row.steps) continue;
+    const now = (migration.steps ?? []).map(print);
+    // Nothing fixed the step that failed, so a retry would run what failed.
+    if (now[row.step] === row.steps[row.step] && (migration.fixed ?? "") === (row.fixed ?? ""))
+      continue;
+    const other = now.findIndex((s, i) => i !== row.step && s !== row.steps![i]);
+    const found = problems(migration);
+    if (now.length !== row.steps.length)
+      out.refused.push({
+        id,
+        why: `it has ${now.length} steps, and had ${row.steps.length}`,
+        advice: "put its steps back, or skip it",
+      });
+    else if (other >= 0)
+      // A step's digest takes its `verify` as written, so one that reads the same store the same way can differ.
+      out.refused.push({
+        id,
+        why: `step ${other} changed, and only step ${row.step}, which failed, can`,
+        advice: `put step ${other} back as it was or, where it still does what it did, retry it; or skip it`,
+      });
+    else if (found.length)
+      out.refused.push({ id, why: found.join("; "), advice: "fix its steps, or skip it" });
+    else out.retry.push(id);
+  }
+  return out;
 }
 
 /** The record with a failed migration set to run its failed step again. */
