@@ -39,3 +39,30 @@ A step is `ingest` arguments, which run as `node scripts/ingest.ts <arguments>` 
 - Each run while a migration is failed names it, and those waiting, in its summary, and an issue titled "Migrations are stopped" opens when the failure lasts ([Operations](../../docs/contributing/operations.md#migrations) says when). Run the Migrations workflow with `retry` and the migration's name to run the step again, or `retry` and `all` after a failure they share, such as an outage, or with `skip` to mark the migration done without its remaining steps, a decision to make once they can't or needn't run.
 - `baseline` begins the record with the last migration already done, which marks it and every migration named before it done: dispatch the Migrations workflow with `baseline` and that migration, or `none`, or run `node scripts/migrations.ts baseline <id|none>` with the store's credentials. Until a record exists no migration runs, so a store that never had one doesn't run them all, and a "Migrations are stopped" issue says so.
 - `.state/migrations.json` holds a row for each migration that has a step recorded: its `id`, the next `step`, its `state` (`running`, `done` or `failed`), the `error`, when it was `updated`, and what it `touches`, with `retried` on one retried since its last step succeeded and `claimed`, the ID of the Migrations run that has taken its step, until that step is recorded. A step whose run ended without recording it, as one cancelled before it started, is taken again by the next run; a row that only that claim began goes with it. More than one row can be `failed`, and `running` ones can sit beside them. A migration that's waiting or queued and hasn't started has no row; `node scripts/migrations.ts list` says what it waits or is queued behind. It prints the record of the store `STILLWELL_STORE` names, and fails where that store has none.
+
+## What CI checks
+
+`npm test` reads every migration with no store. Besides the rules above, a migration named from 20261208 has a `check` step, and only `publish` steps follow its last one, so no write but a `publish` comes after the last read-back.
+
+The `rehearse` job of [CI](../../.github/workflows/ci.yml) runs [`scripts/rehearse.ts`](../../scripts/rehearse.ts) on each pull request that changes a file under `src/` or `scripts/`, against the public store with no credentials, so it only reads. Everything no step still to run writes is in the store already, so the job looks for what is wrong there. It rehearses each migration the record doesn't have as done that the pull request names, by changing its file or a file under `src/sources/` of a source it touches, from the first step the record doesn't have as done:
+
+- A `requalify` step that names stations and reaches into the span of a `flagged` erratum on one of them leaves no year of that span unflagged. Each year of the span the store holds for the station is one a `requalify` step still to run covers, or holds the span's levels `suspect` already. An end year is exclusive, so `1997 2002` stops at 2001. Where the migration's file cites the erratum, by its ID or by checking every erratum of its source, the job fails, since its check reads the span; where it doesn't, the job warns, since the [Apply errata workflow](../../docs/contributing/operations.md#errata) may be what flags the rest. A `backfill` and a step with `--shard` cover nothing, a step that names `all` isn't read, and the job warns of a station whose inventory rows can't answer and of the station-years past the 300 it reads.
+- A check throws an `Error` of its own that says what the store holds. One that throws a `TypeError`, a `ReferenceError`, a `RangeError` or a `SyntaxError`, wrapped or not, or whose process dies, fails the job whatever is left to run, even where its steps would have written what it tripped on.
+- A check with no `ingest` step left to run before it fails the job where it fails on the store as it is. That is a failed check whose fix the pull request carries: the retry reads the same store.
+- A migration the record has failed or under way keeps its file: the job fails where the pull request removes or renames it, and warns where the checkout lacks it for another reason, such as a branch behind `main`.
+
+A migration the record has failed is rehearsed whatever the pull request changes, since its fix can lie in any code its check calls. Where the pull request doesn't name it, what the job finds is a warning, a store it couldn't read included: the failure is `main`'s, not the pull request's. The migrations the pull request names are rehearsed first.
+
+Each check runs in a process of its own for at most 10 minutes, and all of them for 35. One stopped there, or not run because the time was spent, is a warning, and proves nothing. So is a check that passes before its steps have run, since it can't tell their work from none.
+
+What the job can't show:
+
+- That a check expects the right thing of values its own steps write: the day a backfill's first value falls on, the flags a requalify leaves, the hours two records share once one is refetched. A check with steps still to run before it stops at the first thing they haven't written, and the job reports where and goes on. Only a run of the steps shows the rest, which is the local read-back [Rigor](../../CONTRIBUTING.md#rigor) asks for before review.
+- What a source's service answers when a step runs.
+- Anything about a check that lists the store's files, which HTTPS can't.
+
+Where the store can't be read the job fails with exit status 2 and says it proved nothing; run it again. To rehearse by hand:
+
+```bash
+STILLWELL_STORE=https://stillwell.openwaters.io node scripts/rehearse.ts --base origin/main
+```

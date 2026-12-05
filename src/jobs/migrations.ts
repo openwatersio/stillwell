@@ -130,9 +130,11 @@ function reads(migration: Migration, row?: Progress): { every: boolean; matches:
 export const DECLARES_SINCE = "20261208";
 
 /**
- * What a migration's declaration lacks. `npm test` refuses these, and the
- * workflow doesn't, since it goes by what the steps write whatever is
- * declared: a stop here would hold every migration back.
+ * What a migration named from `DECLARES_SINCE` lacks: a `misplaced` left to
+ * the Ingest workflow, a check after its last write, and a full declaration.
+ * `npm test` refuses these, and the workflow doesn't, since it goes by what
+ * the steps write whatever is declared: a stop here would hold every
+ * migration back.
  */
 export function declarationProblems(id: string, migration: Migration): string[] {
   if (id < DECLARES_SINCE) return [];
@@ -141,6 +143,11 @@ export function declarationProblems(id: string, migration: Migration): string[] 
   // migration's steps are apart, and fails while any waits.
   if ((migration.steps ?? []).some((s) => "ingest" in s && words(argsOf(s))[0] === "misplaced"))
     out.push("run `misplaced` from the Ingest workflow after the publish, not as a step");
+  // Nobody watches a migration once it merges, so its last write is read back by a check.
+  const last = (migration.steps ?? []).findLastIndex((s) => "check" in s);
+  if (last < 0) out.push("add a `check` step that reads back what the steps wrote");
+  else if (written({ ...migration, steps: migration.steps.slice(last + 1) }).length)
+    out.push("end with a `check` step: only `publish` follows the last one");
   if (!migration.touches) return [...out, `declare touches: ${JSON.stringify(written(migration))}`];
   const missing = written(migration).filter((t) => !migration.touches!.includes(t));
   if (missing.length) out.push(`touches lacks ${missing.join(", ")}, which its steps write`);
