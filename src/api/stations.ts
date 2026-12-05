@@ -98,6 +98,8 @@ export function listStations(
     if (tideStation !== undefined && !members.has(station.id)) continue;
     // What `levels` answers for: one it refuses is no use to a client that then asks for its levels.
     if (!station.commercial_use || !station.levels) continue;
+    // A station can name levels among its products before the store holds any.
+    if (station.first === null) continue;
     if (status === "active" && station.status !== "active") continue;
     if (live === "true" && !station.live) continue;
     if (kind !== undefined && station.kind !== kind) continue;

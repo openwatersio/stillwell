@@ -167,6 +167,17 @@ describe("listStations", () => {
     ]);
   });
 
+  it("never lists a station that holds no values yet", () => {
+    const empty = gauge({ first: null, last: null });
+    assert.deepEqual(ids("tide_station=noaa/z&status=all", empty), [
+      "ioc/z",
+      "bom/z",
+      "uhslc/y",
+      "gesla/x",
+    ]);
+    assert.deepEqual(ids("source=linz&status=all", empty), ["linz/other"]);
+  });
+
   it("filters by source, kind and live", () => {
     assert.deepEqual(ids("source=coops"), ["coops/9410170", "coops/9447130"]);
     assert.deepEqual(ids("source=nope"), []);
