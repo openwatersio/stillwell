@@ -562,7 +562,13 @@ describe("the Worker", () => {
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("Cache-Control"), "public, max-age=300");
       assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
-      const body = (await response.json()) as { stations: Record<string, unknown>[] };
+      const body = (await response.json()) as {
+        stations: Record<string, unknown>[];
+        attribution: string[];
+        notice: string;
+      };
+      assert.deepEqual(body.attribution, ["NOAA"]);
+      assert.equal(body.notice, "Preliminary observations. Not for navigation.");
       assert.deepEqual(body.stations, [
         {
           id: "coops/9447130",
@@ -647,6 +653,8 @@ describe("the Worker", () => {
             tide_station: null,
           },
         ],
+        attribution: ["NOAA"],
+        notice: "Preliminary observations. Not for navigation.",
       });
       const none = await get(`${STATIONS}?kind=river`);
       assert.equal(none.status, 503);

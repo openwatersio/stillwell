@@ -110,12 +110,41 @@ describe("listStations", () => {
           tide_station: "noaa/9410170",
         },
       ],
+      attribution: ["NOAA National Ocean Service"],
+      notice: "Preliminary observations. Not for navigation.",
     });
+  });
+
+  it("credits each listed station's source once, in the order listed", () => {
+    const credited = buildCatalog(
+      [
+        row("uhslc/y", {
+          tide_station: "noaa/z",
+          preferred: "linz/x",
+          same_as: ["linz/x", "linz/w", "gesla/x"],
+          attribution: "UHSLC",
+        }),
+        row("linz/x", { same_as: ["uhslc/y", "gesla/x", "linz/w"], attribution: "LINZ" }),
+        row("linz/w", { preferred: "linz/x", attribution: "LINZ" }),
+        row("gesla/x", { preferred: "linz/x", attribution: "", live: false }),
+        row("rws/elsewhere", { attribution: "Rijkswaterstaat" }),
+      ],
+      [],
+    );
+    const listed = listStations(credited, new URLSearchParams("tide_station=noaa/z"));
+    assert.ok("stations" in listed);
+    assert.deepEqual(
+      listed.stations.map((s) => s.id),
+      ["linz/x", "linz/w", "uhslc/y", "gesla/x"],
+    );
+    assert.deepEqual(listed.attribution, ["LINZ", "UHSLC"]);
   });
 
   it("lists nothing for a tide station no gauge is linked to", () => {
     assert.deepEqual(listStations(catalog(), new URLSearchParams("tide_station=noaa/1")), {
       stations: [],
+      attribution: [],
+      notice: "Preliminary observations. Not for navigation.",
     });
   });
 
@@ -267,7 +296,11 @@ describe("the stations route", () => {
   it("answers 200 with an empty list where nothing matches", async () => {
     const answer = await handle(catalog())("GET", `${PATH}?tide_station=noaa/1`);
     assert.equal(answer.status, 200);
-    assert.deepEqual(JSON.parse(answer.body), { stations: [] });
+    assert.deepEqual(JSON.parse(answer.body), {
+      stations: [],
+      attribution: [],
+      notice: "Preliminary observations. Not for navigation.",
+    });
   });
 
   it("answers 400 with each bad parameter, and caches none of it", async () => {

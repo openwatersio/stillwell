@@ -1,6 +1,13 @@
 import type { Kind } from "../schema.ts";
 import type { Catalog, CatalogStation } from "./catalog.ts";
-import type { ParamError } from "./levels.ts";
+import { NOTICE, type ParamError } from "./levels.ts";
+
+/** The list's response: its stations, the credits they ask for, and the notice every data response carries. */
+export interface StationList {
+  stations: StationSummary[];
+  attribution: string[];
+  notice: string;
+}
 
 /** A station as the list gives it. */
 export interface StationSummary {
@@ -43,7 +50,7 @@ const MAX_RESULTS = 100;
 export function listStations(
   catalog: Catalog,
   params: URLSearchParams,
-): { stations: StationSummary[] } | { errors: ParamError[] } {
+): StationList | { errors: ParamError[] } {
   const errors: ParamError[] = [];
   const one = (name: string): string | undefined => {
     const all = params.getAll(name);
@@ -112,7 +119,12 @@ export function listStations(
       Number(b.live) - Number(a.live) ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
-  return { stations: matched.slice(0, maxResults).map(summary) };
+  const listed = matched.slice(0, maxResults);
+  return {
+    stations: listed.map(summary),
+    attribution: [...new Set(listed.map((s) => s.attribution).filter(Boolean))],
+    notice: NOTICE,
+  };
 }
 
 function summary(station: CatalogStation): StationSummary {
