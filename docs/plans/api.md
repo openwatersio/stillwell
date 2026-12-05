@@ -1,6 +1,6 @@
 # Water levels API
 
-The API this repo will serve at `https://api.openwaters.io/water-levels`, and the bulk files behind it. Parameter names, defaults and response fields follow the [tides API](https://github.com/openwatersio/slackwater/blob/main/packages/api/src/openapi.ts) wherever the two overlap, so a client of one already knows the other. This is the design to build against; [plan.md](plan.md) says when each part lands (realtime levels in phase 9, the rest in phase 10, bulk in phase 12). Only `levels` is built so far, by [workers/api](../../workers/api/README.md), from D1 for the last 8 days and from the year files on R2 for older ranges.
+The API this repo will serve at `https://api.openwaters.io/water-levels`, and the bulk files behind it. Parameter names, defaults and response fields follow the [tides API](https://github.com/openwatersio/slackwater/blob/main/packages/api/src/openapi.ts) wherever the two overlap, so a client of one already knows the other. This is the design to build against; [plan.md](plan.md) says when each part lands (realtime levels in phase 9, the rest in phase 10, bulk in phase 12). Two endpoints are built so far, both by [workers/api](../../workers/api/README.md): `levels`, from D1 for the last 8 days and from the year files on R2 for older ranges, and the station list, with the filters its section names.
 
 ## Conventions
 
@@ -30,20 +30,20 @@ Each source with its operator, license, attribution line, terms URL, where to re
 
 ### `GET /water-levels/stations`
 
-Lists stations. Filters combine:
+Lists stations, at most `maxResults` of them. Filters combine:
 
-| Parameter                          | Meaning                                                                                                             |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `query`                            | Full-text search on name, ID or place, as in the tides API                                                          |
-| `latitude`, `longitude`            | Stations nearest the point, nearest first, each with `distance` in kilometers                                       |
-| `maxDistance`                      | Search radius for `latitude` and `longitude`, in kilometers                                                         |
-| `maxResults`                       | How many stations to return, 1 to 100; default 10                                                                   |
-| `bbox=minLon,minLat,maxLon,maxLat` | Stations inside the box, longitude first as in GeoJSON. `minLon > maxLon` crosses the antimeridian                  |
-| `kind`                             | `coastal`, `estuary`, `lake`, `river`                                                                               |
-| `source`                           | A source ID, such as `coops`                                                                                        |
-| `tide_station=noaa/9447130`        | The station linked to a slackwater-database station. A subordinate station resolves to its reference gauge's series |
-| `live=true`                        | Only stations polled in real time                                                                                   |
-| `status`                           | `active` (default) or `all`                                                                                         |
+| Parameter                          | Meaning                                                                                             |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `query`                            | Full-text search on name, ID or place, as in the tides API                                          |
+| `latitude`, `longitude`            | Stations nearest the point, nearest first, each with `distance` in kilometers                       |
+| `maxDistance`                      | Search radius for `latitude` and `longitude`, in kilometers                                         |
+| `maxResults`                       | How many stations to return, 1 to 100; default 10                                                   |
+| `bbox=minLon,minLat,maxLon,maxLat` | Stations inside the box, longitude first as in GeoJSON. `minLon > maxLon` crosses the antimeridian  |
+| `kind`                             | `coastal`, `estuary`, `lake`, `river`                                                               |
+| `source`                           | A source ID, such as `coops`                                                                        |
+| `tide_station=noaa/9447130`        | Every station of each gauge linked to a slackwater-database station, the gauge's `preferred` first. |
+| `live=true`                        | Only stations polled in real time. `live=false`, the default, lists the rest too                    |
+| `status`                           | `active` (default) or `all`                                                                         |
 
 ```json
 {
@@ -64,9 +64,31 @@ Lists stations. Filters combine:
       "tide_station": "noaa/9447130",
       "distance": 1.2
     }
-  ]
+  ],
+  "attribution": ["NOAA National Ocean Service"],
+  "notice": "Preliminary observations. Not for navigation."
 }
 ```
+
+`attribution` lists the credit of each station in `stations`, each line once, in the order the stations come. No station matching is a 200 with an empty list.
+
+The list holds only the stations `levels` answers for and that hold values: those whose terms allow commercial use, that have observed levels among their products, and whose `first` isn't null. A client that asks which gauge belongs to a tide station asks for its levels next, and a station `levels` then refused with a 451 or 404, or answered with no values, would be no answer. So a station with predictions only, one whose terms bar commercial use, and one the store holds nothing of yet aren't listed, though the store's `stations.parquet` holds them.
+
+Stations whose `preferred` is their own `id` come first, then those with `live` true, then by `id`.
+
+`tide_station` lists gauges, not only the stations that name the record asked for. A station with no slackwater-database record of its own carries its gauge's, but the stations of one gauge can name different records, so a gauge's `preferred` station may name another. So the list takes every station whose `tide_station` is the ID asked for, and for each one its gauge: the station, its `preferred` and its `same_as`. It lists those of them that pass the rule above and the other filters, each once, each with its own `tide_station`, which can differ from the one asked for. Each gauge's `preferred` station comes first, then those with `live` true, then by `id`. The other filters apply to every station of the gauge, so the default `status=active` leaves out a `preferred` station that is inactive, and the first station is then another of the gauge's; `status=all` lists the inactive one first. A subordinate slackwater-database station lists only the gauges linked to it directly: resolving it to its reference gauge isn't built.
+
+Of the parameters, `tide_station`, `source`, `kind`, `live`, `status` and `maxResults` are served. The rest of the table isn't, and neither is `distance` in a station. A request is a 400 that lists each bad parameter, never a list that leaves a filter out, for:
+
+- `query`, `latitude`, `longitude`, `maxDistance` or `bbox`, until they're served;
+- a parameter the table doesn't name, such as a misspelled `tideStation`;
+- a parameter given twice;
+- a `kind` or `status` the table doesn't list, a `live` that isn't `true` or `false`, or a `maxResults` that isn't a whole number from 1 to 100;
+- a `tide_station` that isn't a source and an ID with a slash between, a `source` that isn't lowercase letters, digits and `-` from a letter, or either over 100 characters.
+
+One of the parameters above with an empty value is taken as not given, unless it is given twice, which is a 400 even when empty. A parameter the list doesn't know is a 400 whatever its value.
+
+A list is cached for 5 minutes. No last good copy of a response is kept, since it could name a station withheld since: when the station list can't be read at all the response is a 503. A Worker that has read the list goes on answering from its own copy while new reads fail, for up to 30 minutes, as `levels` does.
 
 ### `GET /water-levels/stations/{source}/{id}`
 
