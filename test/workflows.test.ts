@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
 
-type Step = { uses?: string; with?: Record<string, string> };
+type Step = { uses?: string; run?: string; with?: Record<string, string | boolean> };
 
 describe("publishing jobs", () => {
   // A run's own checkout can predate a source's registration, and publishing
@@ -83,6 +83,45 @@ describe("Publish", () => {
 });
 
 describe("Migrations", () => {
+  it("writes the record one job at a time, and holds no group while a step waits or runs", () => {
+    const workflow = parse(readFileSync(".github/workflows/migrations.yml", "utf8"));
+    // A group over the whole run would keep every other migration waiting on one step.
+    assert.equal(workflow.concurrency, undefined);
+    const group = { group: "migrations", "cancel-in-progress": false, queue: "max" };
+    assert.deepEqual(workflow.jobs.plan.concurrency, group);
+    assert.deepEqual(workflow.jobs.record.concurrency, group);
+    assert.equal(workflow.jobs.step.concurrency.group, "${{ needs.plan.outputs.lane }}");
+    // The jobs that start runs leave no token on disk for an install script.
+    for (const job of [workflow.jobs.plan, workflow.jobs.record]) {
+      const checkout = (job.steps as Step[]).find((s) => s.uses?.startsWith("actions/checkout@"));
+      assert.equal(checkout?.with?.["persist-credentials"], false);
+    }
+    // Two runs that plan together never both open the issue.
+    assert.equal(workflow.jobs.stopped.concurrency.group, "migrations-issue");
+    // Every other job that runs the script only reads the store.
+    const writes = /migrations\.ts"? ("\$ACTION"|next --claim|done|fail|retry|skip|baseline)/;
+    for (const [name, job] of Object.entries(workflow.jobs) as [string, { steps: Step[] }][])
+      assert.equal(
+        job.steps.some((s) => writes.test(s.run ?? "")),
+        name === "plan" || name === "record",
+        name,
+      );
+  });
+
+  it("takes its step in the record under its run's ID, and starts a run for a step to take beside it", () => {
+    const { plan } = parse(readFileSync(".github/workflows/migrations.yml", "utf8")).jobs;
+    const steps: (Step & { id?: string; if?: string; env?: { [key: string]: string } })[] =
+      plan.steps;
+    const next = steps.find((s) => s.id === "next")!;
+    assert.equal(next.run, 'node scripts/migrations.ts next --claim "$GITHUB_RUN_ID"');
+    // The token asks GitHub whether the run that took a step has ended.
+    assert.equal(next.env?.GH_TOKEN, "${{ github.token }}");
+    const start = steps[steps.indexOf(next) + 1]!;
+    assert.equal(start.if, "steps.next.outputs.more != ''");
+    assert.match(start.run ?? "", /^gh workflow run migrations\.yml --ref main \|\| /);
+    assert.equal(plan.permissions.actions, "write");
+  });
+
   it("checks out main as it is when the job starts for a publish step only", () => {
     const workflow = parse(readFileSync(".github/workflows/migrations.yml", "utf8"));
     const steps: Step[] = workflow.jobs.step.steps;
@@ -95,15 +134,21 @@ describe("Migrations", () => {
   // A fix merged to main retries its migration with no dispatch, before the run plans its step.
   it("retries a failed migration that a merged change fixed before it plans, whatever started the run", () => {
     const workflow = parse(readFileSync(".github/workflows/migrations.yml", "utf8"));
-    const steps: (Step & { run?: string; if?: string; env?: { [key: string]: string } })[] =
-      workflow.jobs.plan.steps;
+    const steps: (Step & {
+      id?: string;
+      run?: string;
+      if?: string;
+      env?: { [key: string]: string };
+    })[] = workflow.jobs.plan.steps;
     const fixed = steps.findIndex((s) => s.run?.includes("node scripts/migrations.ts fixed"));
-    const next = steps.findIndex((s) => s.run === "node scripts/migrations.ts next");
+    const next = steps.findIndex((s) => s.id === "next");
     const dispatched = steps.findIndex((s) => s.run?.includes('"$ACTION" "$MIGRATION"'));
     assert.ok(dispatched >= 0 && dispatched < fixed && fixed < next);
     // Whatever started the run: a push, the schedule or a dispatch.
     assert.doesNotMatch(steps[fixed]!.if!, /event_name|inputs/);
-    assert.deepEqual(steps[fixed]!.env, steps[next]!.env);
+    // The store's, as the plan's has; it asks GitHub nothing, so it takes no token.
+    const { GH_TOKEN: _, ...store } = steps[next]!.env!;
+    assert.deepEqual(steps[fixed]!.env, store);
   });
 });
 
