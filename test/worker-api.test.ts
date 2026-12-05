@@ -537,6 +537,15 @@ describe("the station list", () => {
       assert.deepEqual(seattle.datums_attribution, ["Slackwater"]);
       assert.equal(seattle.epoch, 2);
       assert.deepEqual(
+        [seattle.latitude, seattle.longitude, seattle.country_code, seattle.kind],
+        [47.6, -122.3, "US", "coastal"],
+      );
+      assert.deepEqual([seattle.status, seattle.live], ["active", true]);
+      assert.deepEqual(
+        [seattle.first, seattle.last, seattle.preferred],
+        ["2020-01-01T00:00:00Z", "2026-11-13T12:00:00Z", "coops/9447130"],
+      );
+      assert.deepEqual(
         [...seattle.epochs],
         [
           [1, { since: null, until: Date.parse("2026-11-01"), to_current: 0.5 }],
