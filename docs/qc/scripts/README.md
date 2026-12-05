@@ -35,6 +35,9 @@ The synthetic counts in [`non-finite.ts`](non-finite.ts) depend on the Node vers
 | [coops-r.py](coops-r.py)                               | Counts R and F on CO-OPS verified values, and their distance from their neighbors, from CO-OPS's API.                                                                                             |
 | [float32.py](float32.py)                               | Checks whether 0.1 mm levels survive the store's 32-bit storage, by elevation.                                                                                                                    |
 | [max-level.py](max-level.py)                           | Finds the largest absolute level in every year file of the store, per source, from Parquet footer statistics.                                                                                     |
+| [fault-taxonomy.tsv](fault-taxonomy.tsv)               | Each flagged erratum's class, size, duration, how it was found and the least signal that reveals it, for [automated-detection.md](../automated-detection.md).                                     |
+| [neighbor-residuals.py](neighbor-residuals.py)         | How much of a station's hourly residual its neighbors' residuals explain out of sample, for one station or a seeded sample.                                                                       |
+| [neighbor-support.py](neighbor-support.py)             | Whether a station's extreme residuals have neighbors with an anomaly of the same sign in the same hours.                                                                                          |
 
 For example, Jersey 2025:
 
