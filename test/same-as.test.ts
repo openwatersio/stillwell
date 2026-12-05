@@ -252,6 +252,48 @@ describe("linkGauges's limits", () => {
     }
   });
 
+  it("links BSH's Geesthacht to the gauge below the weir, not the one whose UUID BSH gives", () => {
+    const list = () => [
+      station("bsh/732D", {
+        name: "Geesthacht, Elbe, Wehr, Unterpegel",
+        lat: 53.42333,
+        lon: 10.33472,
+        same_as: ["pegelonline/5930060"],
+      }),
+      station("pegelonline/5930060", { name: "GEESTHACHT", lat: 53.426505, lon: 10.374522 }),
+      station("pegelonline/5930062", {
+        name: "WEHR GEESTHACHT UP",
+        lat: 53.423294,
+        lon: 10.334765,
+      }),
+      station("pegelonline/5930064", {
+        name: "WEHR GEESTHACHT OP",
+        lat: 53.423579,
+        lon: 10.337584,
+      }),
+    ];
+    // BSH's UUID alone links the gauge above the weir, and keeps nearness from adding a second of PEGELONLINE's.
+    assert.deepEqual(linkGauges(list(), NOW).stations[0]!.same_as, ["pegelonline/5930060"]);
+    UNLINKS.push(...APART.filter((d) => d.a === "bsh/732D"));
+    try {
+      const { stations, report } = linkGauges(list(), NOW);
+      assert.deepEqual(
+        stations.map((s) => s.same_as),
+        [["pegelonline/5930062"], [], ["bsh/732D"], []],
+      );
+      assert.deepEqual(report.skipped, [
+        {
+          a: "bsh/732D",
+          b: "pegelonline/5930060",
+          how: "id",
+          reason: "UNLINKS bsh/732D pegelonline/5930060",
+        },
+      ]);
+    } finally {
+      UNLINKS.splice(0);
+    }
+  });
+
   it("links GESLA's CMEMS copy of Uddevalla to SMHI's gauge by levels, which the copy rule skips", () => {
     const uddevalla = { name: "Uddevalla", lat: 58.3475, lon: 11.8948, kind: "river" as const };
     const list = [

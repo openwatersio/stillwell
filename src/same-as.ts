@@ -199,6 +199,11 @@ export const UNLINKS: Decision[] = [
     b: "crms/CRMS0128-H01",
     note: "GESLA's CRMS0128 record, October 2013 to April 2025, is the site's marsh well (CRMS0128-W01) throughout, an hour early (erratum `gesla-crms0128-marsh-well`). The site's surface-water gauge, H01, ends in October 2012, 25 m away.",
   },
+  {
+    a: "bsh/732D",
+    b: "pegelonline/5930060",
+    note: "BSH's file for 732D, 'Geesthacht, Elbe, Wehr, Unterpegel', the gauge below the weir, gives the UUID of PEGELONLINE's GEESTHACHT (5930060), which is at Elbe km 583.4, 2.7 km upstream and above the weir (erratum `bsh-geesthacht-uuid`). BSH gives 732D's zero as 5.02 m below NHN; PEGELONLINE gives 5930060's as 0.024 m below, where the impounded river stands about 4 m above NHN, and that of WEHR GEESTHACHT UP (5930062), 5 m from BSH's position, as 5.016 m below. Nearness and name link 732D to 5930062.",
+  },
 ];
 
 /** Stations chosen as their group's preferred series, with why. */

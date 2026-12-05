@@ -51,7 +51,7 @@ A tidal datum such as MSL is an average over a period, and it moves as sea level
 
 ## Chart datum
 
-[`chart_datum`](/docs/reference/stations/#column-chart_datum) names the datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`. It is slackwater-database's choice where it has a record, and otherwise the source's own or one carried from a linked station. It is null when the station has no offset to one. To show levels as a chart does, add `datums[chart_datum]`. Where `chart_datum` is null, fall back to `datum`.
+[`chart_datum`](/docs/reference/stations/#column-chart_datum) names the datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`. It is slackwater-database's choice where it has a record, and otherwise the source's own or one carried from a linked station. SKN or `CD` is named only where it stands no more than 0.5 m above the station's LAT, since charts reduce depths to a level the tide seldom falls below: BSH gives SKN at NHN, a meter or two above low water, at some gauges behind the barriers of the Elbe's and Weser's tributaries. There the offset stays in `datums`, and `chart_datum` names a linked station's chart datum or is null. A station with no LAT keeps the name its own source gives, and takes none from a linked station where the surface stands too high. `chart_datum` is also null when the station has no offset to a chart datum. To show levels as a chart does, add `datums[chart_datum]`. Where `chart_datum` is null, fall back to `datum`.
 
 [`frame`](/docs/reference/stations/#column-frame) says whether levels line up with the predictions of the station's `tide_station`:
 

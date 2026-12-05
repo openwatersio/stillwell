@@ -12,6 +12,8 @@ Predicted high and low waters and 10-minute curves for German gauges, from the [
 
 - **Times:** from each row's Julian date, which is UTC and finer than the minute-resolution local time beside it.
 - **Datum:** each year's file names its datum, PNP (gauge zero) at most gauges and SKN (chart datum) at about 10. A station's datum is the latest year's, and the store holds no year in any other. `datums` gives the offsets to NHN and to the other of PNP and SKN, from the same year, where BSH gives them.
+- **Chart datum:** SKN, where BSH gives it. At some gauges BSH gives SKN at NHN (`SKN (unter NHN)` 0). On the Baltic that is the chart datum, a few centimeters above a lowest tide that hardly moves. At gauges up the tidal tributaries of the Elbe and Weser it can stand a meter or two above the lowest tide. `datums` keeps BSH's offset at all of them, and the rule for every fixed chart surface decides whether `chart_datum` names it: only where it stands no more than `CHART_ABOVE_M` in [`src/datums.ts`](../../datums.ts) above the station's LAT. The question `bsh-skn-at-nhn` in [`errata.ts`](errata.ts) asks BSH what the value means at the tidal gauges.
+- **Links:** each gauge's file names its PEGELONLINE series by UUID (`pegelonline_uuid`), which becomes the station's `same_as`, and the PEGELONLINE gauge takes BSH's SKN through NHN. A UUID that names another gauge is refused by a decision in `UNLINKS` in [`src/same-as.ts`](../../same-as.ts), with an erratum in [`errata.ts`](errata.ts), and nearness and name then link the gauge at BSH's position.
 - **Flags:** BSH publishes predictions only, so every value is `good`.
 - **Freshness:** BSH publishes a year's predictions whole and doesn't revise them, so nothing is read hourly. The store reads them monthly.
 

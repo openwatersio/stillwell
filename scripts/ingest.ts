@@ -603,12 +603,13 @@ async function publish(store: string): Promise<void> {
       console.log(
         `  same_as levels agree only with ${m.b} moved ${m.lag_h} h: ${m.a}, ${(m.lag_rms_m * 100).toFixed(1)} cm over ${m.months} months`,
       );
-    const { joined, fromTide, computed, far, disagree } = result.datums;
+    const { joined, fromTide, computed, far, disagree, above } = result.datums;
     console.log(
       `  datums: ${joined} joined to slackwater-database, ${fromTide} with its datums, ${computed} computed from a linked series`,
     );
     for (const f of far) console.log(`  datums join dropped: ${f}`);
     for (const d of disagree) console.log(`  datums differ: ${d}`);
+    for (const a of above) console.log(`  chart datum not named, m above LAT: ${a}`);
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );

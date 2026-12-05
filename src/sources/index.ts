@@ -30,6 +30,7 @@ import { source as usace } from "./usace/index.ts";
 import { source as usgs } from "./usgs/index.ts";
 import bodcErrata from "./bodc/errata.ts";
 import bomErrata from "./bom/errata.ts";
+import bshErrata from "./bsh/errata.ts";
 import ccoErrata from "./cco/errata.ts";
 import cdecErrata from "./cdec/errata.ts";
 import cmemsErrata from "./cmems/errata.ts";
@@ -100,6 +101,7 @@ for (const [id, source] of Object.entries(adapters)) {
 export const errataFiles: Record<string, ErrataFile> = {
   bodc: bodcErrata,
   bom: bomErrata,
+  bsh: bshErrata,
   cco: ccoErrata,
   cdec: cdecErrata,
   cmems: cmemsErrata,
