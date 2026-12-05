@@ -26,6 +26,7 @@ describe("sourcesFor", () => {
       "dwr",
       "ea",
       "gesla",
+      "imas-tasmania",
       "ispra",
       "jma",
       "jodc",
