@@ -40,7 +40,7 @@ export interface Reference {
   digest: string;
 }
 
-/** A row of `fits/references/<source>.parquet`: one record's score against one fit. */
+/** A row of `<source>/references.parquet`: one record's score against one fit. */
 export interface ReferenceScore {
   id: string;
   /** The `version` and `fitted` of the fit the row belongs to. */
@@ -95,6 +95,14 @@ export const STATED: Record<string, NodeCorrections> = { noaa: "schureman" };
  * slackwater-database's own predictions give.
  */
 export const ASSUMED: NodeCorrections = "iho";
+
+/**
+ * slackwater-database's license type in the spelling of `stations.parquet`'s
+ * `license`: a Creative Commons one by its SPDX ID, such as `CC-BY-4.0` for
+ * `cc-by-4.0`, and any other, such as `public domain`, as it is.
+ */
+export const spdxLicense = (type: string) =>
+  /^cc(0|-by(-[a-z]+)*)-\d/i.test(type) ? type.toUpperCase() : type;
 
 /**
  * A digest of a record's constants, in their order: of the array of

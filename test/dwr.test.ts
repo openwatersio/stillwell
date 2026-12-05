@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { fetchText, setTransport, type RequestOptions } from "../src/http.ts";
 import { Flag, type Station } from "../src/schema.ts";
+import { firstEpochs } from "../src/epochs.ts";
+import { zeroOverrides, zeroSteps } from "../src/sources/dwr/datum.ts";
 import * as dwr from "../src/sources/dwr/index.ts";
 
 const fixture = (name: string) =>
@@ -47,6 +49,7 @@ describe("dwr", () => {
   afterEach(() => {
     setTransport(fetchText);
     mock.timers.reset();
+    mock.restoreAll();
   });
 
   it("converts the NAD27 positions WDL lists, and refuses any other", () => {
@@ -140,14 +143,14 @@ describe("dwr", () => {
 
   it("reads stage where a station's NAVD88 file is empty", async () => {
     const traces = fixture("dwr-traces.csv").replace(
-      /\nB95325,Tide Station,StreamLevel,/,
-      "\nB95325,Tide Station,WaterSurfaceElevationNAVD88,Combined,1998-10-01 00:00:00,2026-08-12 08:45:00,x,RAW,https://x\nB95325,Tide Station,StreamLevel,",
+      /\nB91110,Surface Water,StreamLevel,/,
+      "\nB91110,Surface Water,WaterSurfaceElevationNAVD88,Combined,1982-10-01 00:00:00,1999-10-04 08:45:00,x,RAW,https://x\nB91110,Surface Water,StreamLevel,",
     );
     serve([
       [/stations\.csv$/, () => fixture("dwr-stations.csv")],
       [/station-trace-download-links\.csv$/, () => traces],
       [
-        /B95325_WaterSurfaceElevationNAVD88/,
+        /B91110_WaterSurfaceElevationNAVD88/,
         () => {
           throw new Error("GET … returned 416");
         },
@@ -155,7 +158,7 @@ describe("dwr", () => {
       [/wdlcontinuous/, headFor],
     ]);
     const station = ((await dwr.stations()) as dwr.DwrStation[]).find(
-      (s) => s.id === "dwr/B95325",
+      (s) => s.id === "dwr/B91110",
     )!;
     assert.deepEqual([station.parameter, station.datum], ["StreamLevel", "GZ"]);
   });
@@ -164,7 +167,7 @@ describe("dwr", () => {
     serve([
       [/stations\.csv$/, () => fixture("dwr-stations.csv")],
       [/station-trace-download-links\.csv$/, () => fixture("dwr-traces.csv")],
-      // WDL's file for B95580 carries B95500's header, with no notes.
+      // A header naming another station, with no notes, as WDL has published.
       [
         /B95325_StreamLevel/,
         () =>
@@ -195,12 +198,138 @@ describe("dwr", () => {
     }
   });
 
-  it("refuses an empty station or trace list", async () => {
+  it("refuses a station or trace list without rows or a column, quoting what it got", async () => {
+    const traces = fixture("dwr-traces.csv");
+    const cases: [string, string, RegExp][] = [
+      [
+        fixture("dwr-stations.csv"),
+        traces.slice(0, traces.indexOf("\n") + 1),
+        /station-trace-download-links\.csv has no rows; it begins "station_number,/,
+      ],
+      // A page sent with a 200 status in place of the CSV.
+      [
+        "<!DOCTYPE html>\n<title>Just a moment...</title>\n",
+        traces,
+        /stations\.csv has no column station_number, .*it begins "<!DOCTYPE html>/,
+      ],
+      [
+        fixture("dwr-stations.csv"),
+        traces.replace("start_time", "start_date"),
+        /station-trace-download-links\.csv has no column start_time;/,
+      ],
+    ];
+    for (const [stationList, traceList, message] of cases) {
+      serve([
+        [/stations\.csv$/, () => stationList],
+        [/station-trace-download-links\.csv$/, () => traceList],
+      ]);
+      await assert.rejects(dwr.stations(), message);
+    }
+  });
+
+  it("says why it leaves out each gauge", async () => {
+    const warn = mock.method(console, "warn", () => {});
     serve([
       [/stations\.csv$/, () => fixture("dwr-stations.csv")],
-      [/station-trace-download-links\.csv$/, () => "station_number,parameter\n"],
+      // Daily means alone, so no gauge has a raw trace.
+      [
+        /station-trace-download-links\.csv$/,
+        () => fixture("dwr-traces.csv").replace(/,RAW,/g, ",X,"),
+      ],
     ]);
-    await assert.rejects(dwr.stations(), /no stations or traces/);
+    assert.deepEqual(await dwr.stations(), []);
+    const warnings = warn.mock.calls.map((c) => String(c.arguments[0]));
+    for (const number of dwr.TIDAL)
+      assert.equal(warnings.filter((w) => w.includes(` ${number}`)).length, 1, number);
+    assert.ok(
+      warnings.includes(
+        "WDL has no usable raw level file for B95325 (no raw StreamLevel trace with times), so it's left out",
+      ),
+    );
+    assert.ok(warnings.includes("WDL lists no station B95620, so it's left out"));
+  });
+
+  it("says why it leaves out a gauge with no name, or whose one trace names a bad file", async () => {
+    const warn = mock.method(console, "warn", () => {});
+    serve([
+      [
+        /stations\.csv$/,
+        () => fixture("dwr-stations.csv").replace("Sacramento River at Collinsville", ""),
+      ],
+      [/station-trace-download-links\.csv$/, () => fixture("dwr-traces.csv")],
+      [
+        /B95325_StreamLevel/,
+        () => {
+          throw new Error("GET … returned 416");
+        },
+      ],
+      [/wdlcontinuous/, headFor],
+    ]);
+    await dwr.stations();
+    const warnings = warn.mock.calls.map((c) => String(c.arguments[0]));
+    assert.ok(warnings.includes("WDL lists no name for B91110, so it's left out"));
+    assert.deepEqual(
+      warnings.filter((w) => w.includes("B95325")),
+      [
+        "WDL's StreamLevel file for B95325 is empty",
+        "WDL has no usable raw level file for B95325, so it's left out",
+      ],
+    );
+    // A listed station is offered its own parameter alone.
+    warn.mock.resetCalls();
+    await dwr.stations([{ source_id: "B95325", parameter: "StreamLevel" }] as never);
+    assert.deepEqual(
+      warn.mock.calls.map((c) => String(c.arguments[0])).filter((w) => w.includes("B95325")),
+      [
+        "WDL's StreamLevel file for B95325 is empty",
+        "WDL has no usable raw level file for B95325, so it's left out",
+      ],
+    );
+  });
+
+  it("splits a stage record at each change of zero, converting to the current one", () => {
+    const { splits, epochs } = zeroOverrides("dwr");
+    const converted = (number: string) =>
+      firstEpochs(
+        { datum: "GZ", datums: {}, reference: null },
+        {
+          station: `dwr/${number}`,
+          now: "2026-12-04T00:00:00Z",
+          offsets: [-8, -8],
+          splits,
+          decisions: epochs,
+        },
+      ).map((e) => [e.since, e.to_current]);
+    // NGVD29 to USED in 1987, then to NAVD88 in 2005.
+    assert.deepEqual(converted("B95060"), [
+      [null, 0.713],
+      ["1987-10-01T08:00:00Z", -0.201],
+      ["2005-10-01T08:00:00Z", 0],
+    ]);
+    // A measured step between the two.
+    assert.deepEqual(converted("B95020"), [
+      [null, 0.806],
+      ["1985-10-01T08:00:00Z", -0.109],
+      ["1995-10-01T08:00:00Z", -0.034],
+      ["2005-10-01T08:00:00Z", 0],
+    ]);
+    // A step nothing measures leaves every earlier epoch unconverted.
+    assert.deepEqual(converted("B95100"), [
+      [null, null],
+      ["1987-10-01T08:00:00Z", null],
+      ["2005-10-01T08:00:00Z", null],
+      ["2022-09-02T08:00:00Z", 0],
+    ]);
+    assert.deepEqual(converted("A02104"), [
+      [null, null],
+      ["1988-10-01T08:00:00Z", -0.165],
+      ["2005-10-01T08:00:00Z", 0],
+    ]);
+    // Every station named is one the adapter lists, and its steps are in order, a day apart or more.
+    for (const [number, steps] of Object.entries(zeroSteps())) {
+      assert.ok(dwr.TIDAL.has(number), number);
+      assert.equal(new Set(steps.map((s) => s.since)).size, steps.length, number);
+    }
   });
 
   it("reads quoted CSV fields with commas", () => {
@@ -335,14 +464,14 @@ describe("dwr", () => {
 
   it("keeps a listed station's parameter when its file is empty", async () => {
     const traces = fixture("dwr-traces.csv").replace(
-      /\nB95325,Tide Station,StreamLevel,/,
-      "\nB95325,Tide Station,WaterSurfaceElevationNAVD88,Combined,1998-10-01 00:00:00,2026-08-12 08:45:00,x,RAW,https://x\nB95325,Tide Station,StreamLevel,",
+      /\nB91110,Surface Water,StreamLevel,/,
+      "\nB91110,Surface Water,WaterSurfaceElevationNAVD88,Combined,1982-10-01 00:00:00,1999-10-04 08:45:00,x,RAW,https://x\nB91110,Surface Water,StreamLevel,",
     );
     serve([
       [/stations\.csv$/, () => fixture("dwr-stations.csv")],
       [/station-trace-download-links\.csv$/, () => traces],
       [
-        /B95325_WaterSurfaceElevationNAVD88/,
+        /B91110_WaterSurfaceElevationNAVD88/,
         () => {
           throw new Error("GET … returned 416");
         },
@@ -350,10 +479,25 @@ describe("dwr", () => {
       [/wdlcontinuous/, headFor],
     ]);
     // Listed in NAVD88, it's left out for the month rather than moved to stage.
+    const previous = [{ source_id: "B91110", parameter: "WaterSurfaceElevationNAVD88" }] as never;
+    assert.ok(!(await dwr.stations(previous)).some((s) => s.id === "dwr/B91110"));
+    // New, it takes stage.
+    assert.ok((await dwr.stations()).some((s) => s.id === "dwr/B91110"));
+  });
+
+  it("reads stage at a gauge whose zero changes, and leaves out one listed in elevation", async () => {
+    const warn = mock.method(console, "warn", () => {});
+    serve([
+      [/stations\.csv$/, () => fixture("dwr-stations.csv")],
+      [/station-trace-download-links\.csv$/, () => fixture("dwr-traces.csv")],
+      [/wdlcontinuous/, headFor],
+    ]);
+    assert.equal((await dwr.stations()).find((s) => s.id === "dwr/B95325")!.datum, "GZ");
     const previous = [{ source_id: "B95325", parameter: "WaterSurfaceElevationNAVD88" }] as never;
     assert.ok(!(await dwr.stations(previous)).some((s) => s.id === "dwr/B95325"));
-    // New, it takes stage.
-    assert.ok((await dwr.stations()).some((s) => s.id === "dwr/B95325"));
+    assert.ok(
+      warn.mock.calls.some((c) => /B95325 is listed in WaterSurface/.test(String(c.arguments[0]))),
+    );
   });
 
   it("maps quality codes and skips missing readings", () => {

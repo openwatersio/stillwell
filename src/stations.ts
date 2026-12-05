@@ -1,4 +1,4 @@
-import { isUrlSafe } from "./store/paths.ts";
+import { isStationDir, isUrlSafe } from "./store/paths.ts";
 import {
   currentEpoch,
   epochKey,
@@ -19,6 +19,8 @@ export interface EpochChange {
   reason?: string;
   /** The key a decision on it takes in the source's overrides. */
   key: string;
+  /** Opened or moved by the source's `splits` alone. */
+  bySplit?: boolean;
 }
 
 /**
@@ -64,6 +66,10 @@ export function mergeStationList(
     if (!isUrlSafe(s.source_id))
       throw new Error(
         `Station ${s.id}'s source_id has a character a URL would have to encode; the adapter must give it a URL-safe one`,
+      );
+    if (!isStationDir(s.source_id))
+      throw new Error(
+        `Station ${s.id}'s source_id names one of its source's own files or folders; the adapter must give it another`,
       );
     const old = byId.get(s.id);
     if (s.datum === null && !old) continue;
@@ -113,6 +119,7 @@ export function mergeStationList(
         changes.push({
           id: s.id,
           event: next.event,
+          ...(next.bySplit ? { bySplit: true } : {}),
           from: old.datum,
           to: s.datum ?? old.datum,
           reason: next.reason,
@@ -138,6 +145,7 @@ export function mergeStationList(
           to: s.datum!,
           reason: `split where the zero moved on ${days.join(", ")}; backfill the station from ${days[0]}`,
           key: epochKey(s.id, epochs[0]!.since),
+          bySplit: true,
         });
     }
     const current = currentEpoch(epochs);

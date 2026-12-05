@@ -525,4 +525,30 @@ export const source: Source = {
   metadata,
   stations,
   observations: async (s: Station, start, end) => levels(s as CdecStation, start, end),
+  // Gauges whose zero moved with no change of datum marked, found from their
+  // values (docs/stations.md, "Unreported zero moves").
+  overrides: {
+    splits: {
+      "cdec/LIB": [
+        {
+          since: "2011-10-20",
+          note: "The stage rises about 4.5 m against USGS's Cache Slough gauges (erratum `cdec-lib-early-zero-moves`).",
+        },
+        {
+          since: "2015-01-29",
+          note: "The stage starts to equal USGS's `11455315` after a last move of about 0.35 m (erratum `cdec-lib-early-zero-moves`).",
+        },
+        {
+          since: "2019-10-08",
+          note: "The stage drops 5.19 m, onto today's zero (erratum `cdec-lib-2019-zero`).",
+        },
+      ],
+    },
+    epochs: {
+      "cdec/LIB 2015-01-29T08:00:00Z": {
+        to_current: -5.188,
+        note: "CDEC less USGS's `11455315` is 5.188 m from February to September 2019, between USGS's move to today's zero and CDEC's, and 0 before and after.",
+      },
+    },
+  },
 };

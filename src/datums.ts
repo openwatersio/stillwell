@@ -378,7 +378,7 @@ function frameOf(s: StoredStation, own: boolean): Frame {
     : "source";
 }
 
-/** One row of `stations/offsets.parquet`. */
+/** One row of `offsets.parquet`. */
 export interface OffsetRow {
   station: string;
   epoch: number;

@@ -52,7 +52,7 @@ SET TimeZone = 'UTC';
 -- Your project, its version, and a URL or email address.
 CREATE SECRET (TYPE http, EXTRA_HTTP_HEADERS MAP {'User-Agent': 'my-project/1.0 (you@example.org)'});
 SELECT time, level_m, flag, datum
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet'
 WHERE flag <= 2
 ORDER BY time LIMIT 5;
 ```
@@ -86,7 +86,7 @@ For example, this query reads yesterday's REFMAR levels that allow commercial us
 
 ```sql
 SELECT r.time, r.station, r.level_m, s.attribution
-FROM read_parquet('https://stillwell.openwaters.io/recent/refmar/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet') r
+FROM read_parquet('https://stillwell.openwaters.io/refmar/recent/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet') r
 JOIN 'https://stillwell.openwaters.io/stations.parquet' s ON s.id = r.station
 WHERE s.commercial_use;
 ```

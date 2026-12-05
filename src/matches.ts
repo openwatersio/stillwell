@@ -1,9 +1,15 @@
 import { monthlyAgreement, SAME_GAUGE, type Hourly } from "./cross-check.ts";
 import { distanceKm as km, median } from "./stats.ts";
-import type { StoredStation } from "./schema.ts";
+import { Flag, type StoredStation } from "./schema.ts";
 import { comparable, joinsNoGroup } from "./same-as.ts";
 import { FILES } from "./store/files.ts";
-import { isMissing, readHourly, readRows, writeTable } from "./store/parquet.ts";
+import {
+  isMissing,
+  readHourly,
+  readRows,
+  scanObservationsBetween,
+  writeTable,
+} from "./store/parquet.ts";
 import { matchesPath, seriesPath } from "./store/paths.ts";
 import { epochWindow } from "./store/recent.ts";
 import { readYears, usableHours } from "./store/years.ts";
@@ -12,7 +18,7 @@ import { readYears, usableHours } from "./store/years.ts";
  * Pairs of stations compared by their hourly levels, for `linkGauges` to link
  * those that record one gauge (`sameByData`) whatever their names, and to
  * report links whose levels disagree. `compareStations` writes them to
- * `stations/matches.parquet` once a month, and publish reads them.
+ * `matches.parquet` once a month, and publish reads them.
  */
 
 /** One compared pair, `a` < `b`. */
@@ -57,6 +63,9 @@ const YEAR_HOURS = 360;
 /** Station-years of hourly values kept in memory, about 70 kB each. */
 const CACHE_YEARS = 8000;
 const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
+/** The longest gap an hour's mean is taken across, so a series coarser than 15 minutes has none. */
+const MEAN_GAP_MS = 15 * MINUTE_MS;
 
 const enough = (m: DataMatch) => m.months >= MIN_MONTHS;
 /** One gauge recorded twice. */
@@ -72,7 +81,7 @@ const hasLevels = (s: StoredStation) =>
   s.products.includes("levels") && s.first !== null && s.last !== null;
 
 /**
- * Last month's rows of `stations/links.parquet` or `stations/matches.parquet`,
+ * Last month's rows of `links.parquet` or `matches.parquet`,
  * less those naming a station left out by decision: one withheld (`shown` is
  * false), or one in `stations` that joins no group (`joinsNoGroup`), such as a
  * GESLA record `isDropped` finds. Neither run reads such a station again, so
@@ -125,6 +134,72 @@ export function pairsToCompare(
     }
   // Neighbors in turn, so the station-years they share are still cached.
   return [...pairs.values()].sort(([a], [b]) => a.lat - b.lat || a.lon - b.lon);
+}
+
+/**
+ * A series' mean over each UTC hour, by hour since 1970, from its values in
+ * time order: the trapezoid mean from the value nearest the hour to the value
+ * nearest the next, each within a minute of it, with no gap over `MEAN_GAP_MS`
+ * between them.
+ */
+export function hourMeans(times: number[], levels: number[]): Map<number, number> {
+  /** The index of the value nearest each hour. */
+  const ends = new Map<number, number>();
+  const off = (i: number, hour: number) => Math.abs(times[i]! - hour * HOUR_MS);
+  for (let i = 0; i < times.length; i++) {
+    const hour = Math.round(times[i]! / HOUR_MS);
+    const best = ends.get(hour);
+    if (off(i, hour) <= MINUTE_MS && (best === undefined || off(i, hour) < off(best, hour)))
+      ends.set(hour, i);
+  }
+  const out = new Map<number, number>();
+  for (const [hour, from] of ends) {
+    const to = ends.get(hour + 1);
+    if (to === undefined) continue;
+    let [area, i] = [0, from + 1];
+    for (; i <= to && times[i]! - times[i - 1]! <= MEAN_GAP_MS; i++)
+      area += ((levels[i]! + levels[i - 1]!) / 2) * (times[i]! - times[i - 1]!);
+    if (i > to) out.set(hour, area / (times[to]! - times[from]!));
+  }
+  return out;
+}
+
+/** The values stamped within a minute of half past, by the hour since 1970 they're in the middle of. */
+export function midHour(times: number[], levels: number[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let i = 0; i < times.length; i++) {
+    const hour = Math.floor(times[i]! / HOUR_MS);
+    if (Math.abs(times[i]! - (hour + 0.5) * HOUR_MS) <= MINUTE_MS) out.set(hour, levels[i]!);
+  }
+  return out;
+}
+
+/**
+ * A year file's good or preliminary levels from `since` to before `until`, its
+ * epoch's span, as `read` takes them by hour, for a pair with hourly means; null
+ * when the file is missing, empty when it holds no such value.
+ */
+async function readByHour(
+  path: string,
+  year: number,
+  [since, until]: [number, number],
+  read: typeof hourMeans,
+): Promise<Map<number, number> | null> {
+  const [times, levels]: [number[], number[]] = [[], []];
+  const count = await scanObservationsBetween(
+    path,
+    Date.UTC(year, 0, 1),
+    Date.UTC(year + 1, 0, 1),
+    (time, level, flag) => {
+      const usable = flag === Flag.good || flag === Flag.preliminary;
+      if (usable && time >= since && time < until && Number.isFinite(level)) {
+        times.push(time);
+        levels.push(level);
+      }
+    },
+  );
+  // A written year file always has values, so none read is a missing one.
+  return count ? read(times, levels) : null;
 }
 
 /**
@@ -186,11 +261,13 @@ export function tooManyStopped(stopped: number, agreed: number): boolean {
  * Compares every pair `pairsToCompare` finds, `concurrency` at a time, over
  * the latest `MAX_YEARS` years in which both stations have `YEAR_HOURS` of
  * good or preliminary values, giving up after `MAX_YEARS` years read that
- * don't. A `previous` row the run doesn't replace
+ * don't. Series are compared by their values on the hour, or, where
+ * `meansOf` says one holds hourly means stamped mid-hour, by those and the
+ * other's mean over each hour (`hourMeans`). A `previous` row the run doesn't replace
  * is kept unless its pair's levels were read and no longer compare (under
  * `MIN_MONTHS` usable months), or its stations are listed but no longer a
- * pair: a missing list, bounds, years file or level file, a years file with
- * no year in common or short of the last year the row compared, a rewrite in progress (marked in the years file) or a
+ * pair: a missing list, bounds, inventory or level file, an inventory with
+ * no year in common or short of the last year the row compared, a rewrite in progress (marked in the inventory) or a
  * failed read (`failed`) takes no row away.
  */
 export async function compareStations(
@@ -198,6 +275,7 @@ export async function compareStations(
   stations: StoredStation[],
   concurrency: number,
   previous: DataMatch[] = [],
+  meansOf: (station: StoredStation) => boolean = () => false,
 ): Promise<{ rows: DataMatch[]; failed: number; pairs: number }> {
   const pairs = pairsToCompare(stations);
   // Hours of any flag, and the most of them that can be good or preliminary (`usableHours`).
@@ -205,16 +283,16 @@ export async function compareStations(
   const epochs = new Map<string, number[]>();
   const marked = new Set<string>();
   const epochsOf = new Map(stations.map((s) => [s.id, s.epochs]));
-  /** Sources with a years file. */
+  /** Sources with an inventory. */
   const listed = new Set<string>();
-  /** Sources whose years file couldn't be read: their pairs keep last month's rows, as failed reads. */
+  /** Sources whose inventory couldn't be read: their pairs keep last month's rows, as failed reads. */
   const unread = new Set<string>();
   for (const source of new Set(pairs.flatMap(([a, b]) => [a.source, b.source]))) {
     let rows: Awaited<ReturnType<typeof readYears>>;
     try {
       rows = await readYears(store, source);
     } catch (e) {
-      console.error(`${store}: ${source}'s years file: ${(e as Error).message}`);
+      console.error(`${store}: ${source}'s inventory: ${(e as Error).message}`);
       unread.add(source);
       continue;
     }
@@ -234,23 +312,27 @@ export async function compareStations(
   /**
    * A station-year's hourly levels from its first hour, NaN where missing,
    * every listed epoch's file together within the epoch's span; null when a
-   * file the years file lists is gone.
+   * file the inventory lists is gone.
    */
-  const year = (s: StoredStation, y: number) => {
-    const key = `${s.id} ${y}`;
+  const year = (s: StoredStation, y: number, means: boolean) => {
+    const how = !means ? "hour" : meansOf(s) ? "mid" : "mean";
+    const key = `${s.id} ${y} ${how}`;
     let hit = cache.get(key);
     if (!hit) {
       hit = (async () => {
         const out = new Float64Array(yearStart(y + 1) - yearStart(y)).fill(NaN);
-        for (const epoch of epochs.get(key) ?? []) {
+        for (const epoch of epochs.get(`${s.id} ${y}`) ?? []) {
           const window = epochWindow(s.epochs, epoch);
           if (!window) continue;
           const path = seriesPath(store, "levels", s.source, s.source_id, y, epoch);
           let hourly: Map<number, number> | null;
           try {
-            hourly = await readHourly(path);
+            hourly =
+              how === "hour"
+                ? await readHourly(path)
+                : await readByHour(path, y, window, how === "mid" ? midHour : hourMeans);
           } catch (error) {
-            // The years file can lag a rewrite that removed the file.
+            // The inventory can lag a rewrite that removed the file.
             if (isMissing(error)) return null;
             throw error;
           }
@@ -271,11 +353,15 @@ export async function compareStations(
     return hit;
   };
   /** A station's levels over `years`, or null when a file is gone. */
-  const series = async (s: StoredStation, years: number[]): Promise<Hourly | null> => {
+  const series = async (
+    s: StoredStation,
+    years: number[],
+    means: boolean,
+  ): Promise<Hourly | null> => {
     const start = yearStart(Math.min(...years));
     const levels = new Float64Array(yearStart(Math.max(...years) + 1) - start).fill(NaN);
     for (const y of years) {
-      const values = await year(s, y);
+      const values = await year(s, y, means);
       if (!values) return null;
       levels.set(values, yearStart(y) - start);
     }
@@ -284,7 +370,7 @@ export async function compareStations(
 
   /**
    * The latest `MAX_YEARS` of `years` in which both have `YEAR_HOURS` of values to compare,
-   * latest first, or null when a file is gone. The years file counts values, so only these
+   * latest first, or null when a file is gone. The inventory counts values, so only these
    * show how many hours are usable. It gives up after `MAX_YEARS` years without enough, so
    * a series the counts overstate, such as one stamped off the hour, isn't read whole.
    */
@@ -294,7 +380,8 @@ export async function compareStations(
     const out: number[] = [];
     let short = 0;
     for (const y of years) {
-      const [x, z] = [await year(a, y), await year(b, y)];
+      const means = meansOf(a) || meansOf(b);
+      const [x, z] = [await year(a, y, means), await year(b, y, means)];
       if (!x || !z) return null;
       if (enoughIn(x) && enoughIn(z)) out.push(y);
       else short++;
@@ -331,14 +418,14 @@ export async function compareStations(
         keep.add(key);
         continue;
       }
-      // By hours of any flag, so a year since flagged is not one the years file lost.
+      // By hours of any flag, so a year since flagged is not one the inventory lost.
       const held = yearsToCompare(a, b, hours);
       // Records that overlap with no year in common, or a year last month's window had gone
-      // from within this one's: a years file short of rows.
+      // from within this one's: an inventory short of rows.
       const last = before.get(key);
       const from = Math.min(...held.slice(0, MAX_YEARS));
       const lost = last && yearsOf(last).some((y) => y >= from && !held.includes(y));
-      // The window's last year was compared, so one gone from the years files keeps the row even
+      // The window's last year was compared, so one gone from the inventories keeps the row even
       // when it's older than `from`, unless a later year compares.
       const newest = last && yearsOf(last).at(-1)!;
       const gone = newest !== undefined && !held.includes(newest);
@@ -357,7 +444,10 @@ export async function compareStations(
         }
         // No year has enough: read, and nothing left to compare.
         if (years && !years.length) continue;
-        const [x, y] = years ? [await series(a, years), await series(b, years)] : [null, null];
+        const means = meansOf(a) || meansOf(b);
+        const [x, y] = years
+          ? [await series(a, years, means), await series(b, years, means)]
+          : [null, null];
         if (!years || !x || !y) {
           keep.add(key);
           continue;

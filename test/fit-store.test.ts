@@ -36,7 +36,7 @@ import {
   type Analysis,
 } from "../src/store/analysis.ts";
 import { seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
-import { writeYears, type YearRow } from "../src/store/years.ts";
+import { markYears, writeYears, type YearRow } from "../src/store/years.ts";
 import { totalmem } from "node:os";
 import { DUCKDB_MB, fitInWorker, HEAP_MB, WORKER_MB, workerCount } from "../src/fit/workers.ts";
 import { FIT_OPTIONS, ROW_CACHE_BYTES } from "../src/fit/window.ts";
@@ -104,6 +104,7 @@ describe("a fit is due", () => {
       metadata: FINALIZES,
       years: yearsOf([row(2023, "a"), row(2024, "b")]),
       errata: [] as Erratum[],
+      now: NOW,
       finalYear: 2024,
     };
     // Fitted under this release, whose package and fit version the row and digest record.
@@ -149,6 +150,7 @@ describe("inputsDigest", () => {
     metadata: FINALIZES,
     years: yearsOf([row(2023, "a"), row(2024, "b")]),
     errata: [] as Erratum[],
+    now: NOW,
     finalYear: 2024,
   };
   const digest = inputsDigest(a, base);
@@ -198,14 +200,37 @@ describe("inputsDigest", () => {
     );
   });
 
-  it("is the same for another station's file, and for a year after the final one", () => {
-    const more = yearsOf([
-      row(2023, "a"),
-      row(2024, "b"),
-      row(2025, "c"),
-      row(2024, "x", "test/b"),
-    ]);
+  it("is the same for another station's file, and for a year after the final one that has preliminary values", () => {
+    const preliminary = { ...row(2025, "c"), flags: [8000, 0, 760, 0, 0] };
+    const more = yearsOf([row(2023, "a"), row(2024, "b"), preliminary, row(2024, "x", "test/b")]);
     assert.equal(inputsDigest(a, { ...base, years: more }), digest);
+  });
+
+  it("covers a year after the source's final one in which the station has no preliminary values", () => {
+    const rows = [row(2023, "a"), row(2024, "b"), row(2025, "c")];
+    const own = inputsDigest(a, { ...base, years: yearsOf(rows) });
+    assert.notEqual(own, digest);
+    // As it would be were 2025 the source's final year, and it changes with that file.
+    assert.equal(inputsDigest(a, { ...base, years: yearsOf(rows), finalYear: 2025 }), own);
+    assert.notEqual(
+      inputsDigest(a, { ...base, years: yearsOf([...rows.slice(0, 2), row(2025, "c2")]) }),
+      own,
+    );
+    // A year between the source's and the station's own that can't be held out can once the source's reaches it.
+    const pending = { ...row(2024, "b"), flags: [8000, 0, 760, 0, 0] };
+    const between = { ...base, years: yearsOf([row(2023, "a"), pending, row(2025, "c")]) };
+    assert.notEqual(
+      inputsDigest(a, { ...between, finalYear: 2023 }),
+      inputsDigest(a, { ...between, finalYear: 2024 }),
+    );
+    // The current year's file is never final, and a source that never finalizes has one year for every gauge.
+    const current = yearsOf([row(2023, "a"), row(2024, "b"), row(2026, "d")]);
+    assert.equal(inputsDigest(a, { ...base, years: current }), digest);
+    const settles = { ...FINALIZES, finalizes: false, settles_after_months: 12 };
+    assert.equal(
+      inputsDigest(a, { ...base, metadata: settles, years: yearsOf(rows) }),
+      inputsDigest(a, { ...base, metadata: settles }),
+    );
   });
 
   it("changes with an erratum that names the station, and with its handling", () => {
@@ -253,7 +278,7 @@ describe("readSeries", () => {
   const store = mkdtempSync(join(tmpdir(), "stillwell-fit-missing-"));
   after(() => rmSync(store, { recursive: true, force: true }));
 
-  it("refuses a year the years file counts whose file is missing, so no fit records it as read", async () => {
+  it("refuses a year the inventory counts whose file is missing, so no fit records it as read", async () => {
     await assert.rejects(
       readSeries(
         station("a"),
@@ -268,7 +293,7 @@ describe("readSeries", () => {
           inputs: emptyInputs(),
         },
       ),
-      /in the years file and missing from the store/,
+      /in the inventory and missing from the store/,
     );
   });
 });
@@ -278,7 +303,7 @@ describe("a source-wide erratum", () => {
     const errata = [erratum({ stations: null, since: "2022-04-01" })];
     const read = async (years: ReturnType<typeof yearsOf>) => {
       const inputs = emptyInputs();
-      // No file is opened: the year read has no row in the years file.
+      // No file is opened: the year read has no row in the inventory.
       await readSeries(
         station("a"),
         { start: Date.UTC(2023, 0, 1), end: Date.UTC(2024, 0, 1) },
@@ -457,8 +482,8 @@ describe("fitSource", () => {
   const finalizing = { metadata: FINALIZES } as unknown as Source;
   const options = { now: NOW, errata: [] };
 
-  it("refuses a source with no years file", async () => {
-    await assert.rejects(fitSource(store, source, [station("a")], options), /no years file/);
+  it("refuses a source with no inventory", async () => {
+    await assert.rejects(fitSource(store, source, [station("a")], options), /no inventory/);
   });
 
   it("starts no station after its time, the largest tides first, and says how many it left", async () => {
@@ -631,11 +656,11 @@ describe("fitSource", () => {
   it("stops, writing nothing, where a source that finalizes has constants and no final year", async () => {
     const [f, c] = constants("test/a");
     await writeFits(store, "test", [f], [c]);
-    // Every value preliminary, as a years file rebuilt wrong might say.
+    // Every value preliminary, as an inventory rebuilt wrong might say.
     await writeYears(store, "test", [{ ...row(2024, "b"), flags: [0, 0, 8760, 0, 0] }]);
     await assert.rejects(
       fitSource(store, finalizing, [station("a")], { ...options, all: true }),
-      /have constants; check its years file/,
+      /have constants; check its inventory/,
     );
     assert.equal((await readFits(store, "test")).get("test/a")!.version, "v");
     assert.equal((await readConstituents(store, "test")).length, 1);
@@ -654,7 +679,7 @@ describe("fitSource", () => {
     assert.equal((await readConstituents(store, "test")).length, 1);
   });
 
-  it("keeps a station's constants where the years file lacks a file its fit read and the store holds", async () => {
+  it("keeps a station's constants where the inventory lacks a file its fit read and the store holds", async () => {
     const dir = mkdtempSync(join(tmpdir(), "stillwell-fit-short-"));
     // The fit read 2023 and 2024, and the store still holds both files.
     for (const year of [2023, 2024])
@@ -677,13 +702,13 @@ describe("fitSource", () => {
       constituents: [],
       references: [],
     });
-    // A years file from a short listing: 2024's row is gone, with the file still there.
+    // An inventory from a short listing: 2024's row is gone, with the file still there.
     await writeFits(dir, "test", [read], [ca]);
     await writeYears(dir, "test", [row(2023, "a")]);
     const short = await fitSource(dir, finalizing, [station("a")], { ...options, fit: stub });
     assert.match(
       short.failed[0]!,
-      /test\/a: the years file lacks 1 year files .* 1 2024 among them; run `ingest years test`/,
+      /test\/a: the inventory lacks 1 year files .* 1 2024 among them; run `ingest inventory test`/,
     );
     assert.equal((await readFits(dir, "test")).get("test/a")!.version, "v");
     assert.equal((await readConstituents(dir, "test")).length, 1);
@@ -821,7 +846,7 @@ describe("ingest fit", () => {
       return readFileSync(output, "utf8");
     };
     // Both stations are due, and a budget of 0 starts neither.
-    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\n");
+    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\nwaiting=0\n");
 
     // Two stations with a verdict whose years aren't requalified under it yet.
     await writeAnalysis(
@@ -841,11 +866,17 @@ describe("ingest fit", () => {
         requalified: null,
       })),
     );
-    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=2\n");
+    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=2\nwaiting=0\n");
     assert.deepEqual(pending(await readAnalysis(seeded, "kartverket")), []);
     // With none pending, a run leaves and finishes none, and one without --requalify counts nothing.
-    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=0\n");
+    assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=0\nwaiting=0\n");
     assert.equal(counts("analyze", "kartverket"), "");
+    // A station whose year files are being written is set aside, and counted as waiting, not left.
+    assert.deepEqual(await markYears(seeded, "kartverket", ["kartverket/a"]), ["kartverket/a"]);
+    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=1\ndone=0\nwaiting=1\n");
+    // Reading the year files again, as a chain's next run does, clears the mark a stopped run left.
+    assert.equal(counts("inventory", "kartverket"), "");
+    assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\nwaiting=0\n");
   });
 
   it("refuses a budget that isn't minutes", () => {

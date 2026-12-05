@@ -57,7 +57,8 @@ export const emptyInputs = (): Inputs => ({
 
 /**
  * The fit's method, counted up whenever a change to `src/fit/` could change a
- * fit's constants or scores, so every stored fit comes due under the new one.
+ * fit's constants or scores in a way the rest of the digest doesn't show, so
+ * every stored fit comes due under the new one.
  * The fit's lines, with each line's Rayleigh comparison, are in the digest
  * itself, and need no count. A change in `@slackwater/engine` that can move a
  * fit raises the engine's own `fitVersion`, which the digest also holds.
@@ -66,9 +67,10 @@ export const METHOD = 4;
 
 /**
  * A digest of everything a station's fit depends on: its
- * year files up to the source's final year, with their versions, the final
+ * year files up to its final year (`stationFinalYear`), with their versions, the final
  * year where the station has a file that late and its own last year where it
- * doesn't, so a record that has ended isn't fitted again each January, its epochs
+ * doesn't, so a record that has ended isn't fitted again each January, the years
+ * after the source's final one that it reads and can't hold out, its epochs
  * and their conversions, where its source's checks start, every erratum that
  * names it with its handling, the source's rule for final values, the
  * candidates with their Rayleigh comparisons, the method's version, and the
@@ -78,17 +80,37 @@ export const METHOD = 4;
  */
 export function inputsDigest(
   station: StoredStation,
-  context: Pick<ReadContext, "metadata" | "years" | "errata"> & {
+  context: Pick<ReadContext, "metadata" | "years" | "errata" | "now"> & {
     finalYear: number | null;
     engineFit?: number;
   },
 ): string {
-  const { metadata, years, finalYear: final } = context;
-  const files = [...years.values()]
-    .filter((r) => r.id === station.id && (r.year === null || final === null || r.year <= final))
+  const { metadata, years } = context;
+  const own = [...years.values()].filter((r) => r.id === station.id);
+  const final =
+    context.finalYear === null
+      ? null
+      : stationFinalYear(station, { ...context, finalYear: context.finalYear }, own);
+  const files = own
+    .filter((r) => r.year === null || final === null || r.year <= final)
     .map((r) => [r.epoch, r.year, r.version ?? null])
     .sort((a, b) => Number(a[0]) - Number(b[0]) || Number(a[1]) - Number(b[1]));
   const touching = new Set(errataOf(station, context.errata));
+  // Years after the source's final one that the fit reads and can't hold out. The source's year
+  // reaching one makes it a year to hold out, which neither the files nor `final` would show.
+  const held =
+    context.finalYear === null
+      ? new Set<number>()
+      : ownFinalYears(station, { ...context, finalYear: context.finalYear }, own);
+  const unheld = [
+    ...new Set(
+      own.flatMap((r) =>
+        r.year !== null && r.year > context.finalYear! && r.year <= final! && !held.has(r.year)
+          ? [r.year]
+          : [],
+      ),
+    ),
+  ].sort((a, b) => a - b);
   // A fit reads nothing after the station's last year, wherever the final year has got to.
   const listed = files.flatMap(([, year]) => (year === null ? [] : [Number(year)]));
   const last = listed.length ? Math.max(...listed) : Infinity;
@@ -97,6 +119,7 @@ export function inputsDigest(
       JSON.stringify({
         files,
         final: final === null ? null : Math.min(final, last),
+        ...(unheld.length ? { unheld } : {}),
         epochs: [...station.epochs]
           .sort((a, b) => a.id - b.id)
           .map(({ id, since, until, to_current, state }) => [id, since, until, to_current, state]),
@@ -135,8 +158,9 @@ export function settledBefore(metadata: SourceMetadata, now: Date): Date | null 
 }
 
 /**
- * A source's last whole year of final values, the same for every one of its
- * gauges, so their fits are scored on the same year. For a source that never
+ * A source's last whole year of final values, which every one of its gauges'
+ * fits reads up to, and a gauge whose own values are final later reads past
+ * (`stationFinalYear`). For a source that never
  * finalizes, the year before `settledBefore`. Otherwise the latest year before
  * the current one in which most of its stations with values that year have no
  * preliminary ones the source will still check, over all their epochs: a year
@@ -173,6 +197,53 @@ export function finalYear(
   return Math.max(...final);
 }
 
+/**
+ * The years after its source's last year of final values (`finalYear`, given as
+ * `context.finalYear`) in which a station's own values are final: years before the current one in
+ * which it has a value a final read takes and no preliminary one its source will still check,
+ * over all its epochs. As for the source's year, a year that ends after the station's
+ * `source_qc_start` is held back by any preliminary value, one from before that date too. A fit can hold out one of these, and no other year after the source's. A
+ * source's gauges aren't all checked to the same year, so one's values can be final years after
+ * most are. None for a source that never finalizes, which has one year for all its gauges. `rows`
+ * are the station's rows of the inventory, where the caller holds them.
+ */
+export function ownFinalYears(
+  station: Pick<StoredStation, "id" | "source_qc_start"> & Partial<Pick<StoredStation, "epochs">>,
+  context: Pick<ReadContext, "metadata" | "years" | "now"> & { finalYear: number },
+  rows: readonly YearRow[] = [...context.years.values()].filter((r) => r.id === station.id),
+): Set<number> {
+  if (!context.metadata.finalizes) return new Set();
+  const qcStart = station.source_qc_start ? Date.parse(station.source_qc_start) : -Infinity;
+  /** By year: whether a final read takes any value, and whether the source will still check one. */
+  const byYear = new Map<number, { taken: boolean; pending: boolean }>();
+  for (const r of rows) {
+    if (r.year === null || !r.flags) continue;
+    if (r.year <= context.finalYear || r.year >= context.now.getUTCFullYear()) continue;
+    const checked = Date.UTC(r.year + 1, 0, 1) > qcStart;
+    const preliminary = r.flags[Flag.preliminary]!;
+    const state = byYear.get(r.year) ?? { taken: false, pending: false };
+    // A read takes the station's own epochs, and leaves out one that can't be converted to the current datum.
+    const epoch = station.epochs?.find((e) => e.id === r.epoch);
+    const read = station.epochs ? epoch !== undefined && epoch.to_current !== null : true;
+    state.taken ||= read && (r.flags[Flag.good]! > 0 || (!checked && preliminary > 0));
+    state.pending ||= checked && preliminary > 0;
+    byYear.set(r.year, state);
+  }
+  return new Set([...byYear].filter(([, y]) => y.taken && !y.pending).map(([year]) => year));
+}
+
+/**
+ * The last year a station's fit reads up to: the source's last year of final values, or the
+ * latest later year in which the station's own are final (`ownFinalYears`).
+ */
+export function stationFinalYear(
+  station: Pick<StoredStation, "id" | "source_qc_start"> & Partial<Pick<StoredStation, "epochs">>,
+  context: Pick<ReadContext, "metadata" | "years" | "now"> & { finalYear: number },
+  rows?: readonly YearRow[],
+): number {
+  return Math.max(context.finalYear, ...ownFinalYears(station, context, rows));
+}
+
 /** The errata that touch `station` from `start` to before `end`. */
 export function errataIn(
   errata: Erratum[],
@@ -201,7 +272,7 @@ export async function holds(path: string): Promise<boolean> {
 export interface ReadContext {
   store: string;
   metadata: SourceMetadata;
-  /** The source's years file, by `<id> <epoch> <year>` (`readYears`). */
+  /** The source's inventory, by `<id> <epoch> <year>` (`readYears`). */
   years: ReadonlyMap<string, YearRow>;
   errata: Erratum[];
   now: Date;
@@ -231,7 +302,7 @@ const HOUR_MS = 3_600_000;
  * at the same time. Throws `Unfit` where the station's year files are being
  * written (`Busy`) and, for `final` values of a source that never finalizes, where the period
  * ends after its values have settled. Throws an ordinary error where a year
- * file the years file counts is missing, so no fit records a file it didn't read.
+ * file the inventory counts is missing, so no fit records a file it didn't read.
  */
 export async function readSeries(
   station: StoredStation,
@@ -288,7 +359,7 @@ export async function readSeries(
     const rejected = epoch.state === "rejected";
     const last = new Date(end - 1).getUTCFullYear();
     for (let year = new Date(start).getUTCFullYear(); year <= last; year++) {
-      // A year the years file doesn't count has no values.
+      // A year the inventory doesn't count has no values.
       const version = years.get(`${station.id} ${epoch.id} ${year}`)?.version;
       if (version === undefined) continue;
       inputs.versions[`${epoch.id} ${year}`] = version;
@@ -323,7 +394,7 @@ export async function readSeries(
       });
       // A missing file reads as no rows, as an empty one does.
       if (!count && !(await holds(path)))
-        throw new Error(`${station.id}: ${path} is in the years file and missing from the store`);
+        throw new Error(`${station.id}: ${path} is in the inventory and missing from the store`);
     }
   }
 

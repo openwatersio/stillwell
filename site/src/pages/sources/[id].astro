@@ -1,5 +1,5 @@
 ---
-// One page per source, from sources.json, stations.parquet, its years list and errata.json.
+// One page per source, from sources.json, stations.parquet, its inventory and errata.json.
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import Erratum from "../../components/Erratum.astro";
 import { stations, stationsById, years, json } from "../../lib/store";
@@ -46,8 +46,8 @@ const history = (b?: { since: number | null; complete: number; incomplete: numbe
   !b || b.since === null || !(b.complete + b.incomplete)
     ? "not known yet"
     : !b.incomplete
-      ? `complete from ${b.since} at the ${count(b.complete)} stations with levels judged`
-      : `complete from ${b.since} at ${count(b.complete)} of ${count(b.complete + b.incomplete)} stations with levels; the station list shows how many years each of the rest is missing`;
+      ? `every year judged from ${b.since} is accounted for at the ${count(b.complete)} stations with levels judged`
+      : `every year judged from ${b.since} is accounted for at ${count(b.complete)} of ${count(b.complete + b.incomplete)} stations with levels; the station list shows how many years aren't accounted for at each of the rest`;
 const first = list.reduce<Date | undefined>(
   (m, d) => (d.first && (!m || d.first < m) ? d.first : m),
   undefined,
@@ -169,7 +169,7 @@ const first = list.reduce<Date | undefined>(
   import { latest } from "../../lib/read";
   import { recentUrls } from "../../lib/paths";
 
-  // The newest value in the newest daily file under recent/, from the file's footer alone.
+  // The newest value in the newest daily file, from the file's footer alone.
   async function newest(source: string) {
     for (const url of recentUrls(source).reverse()) {
       const t = await latest(url).catch(() => undefined);
@@ -218,7 +218,9 @@ const first = list.reduce<Date | undefined>(
               cell(datum ?? ""),
               cell(
                 (first ? `${first}–${last}` : "none yet") +
-                  (missing ? `, ${missing} ${missing === 1 ? "year" : "years"} missing` : ""),
+                  (missing
+                    ? `, ${missing} ${missing === 1 ? "year" : "years"} not accounted for`
+                    : ""),
               ),
             );
             tr.firstChild!.appendChild(link);

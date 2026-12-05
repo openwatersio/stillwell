@@ -36,7 +36,7 @@ const current = new AsyncLocalStorage<Promise<DuckDBConnection>>();
 
 /**
  * How many DuckDB connections run store work at once, 1 by default. Backfill,
- * compaction and `years` raise it to their concurrency, and requalify's
+ * compaction and `inventory` raise it to their concurrency, and requalify's
  * workers each to 4, since each year file on R2 is mostly waiting on the network. Each running call holds
  * one of libuv's pool threads; scripts/threadpool.ts gives the pool 64 unless
  * the environment sets its size, so more lanes than that wait for a thread.
@@ -292,7 +292,7 @@ async function writeObservationTable(
   table: string,
   datum: string,
 ): Promise<YearStats> {
-  await copyOut(path, table, FILES.obs.columns, datum, "time_ms");
+  await copyOut(path, table, FILES.levels.columns, datum, "time_ms");
   // The rows as copyOut wrote them, so the hash matches a read of the file.
   const reader = await (
     await connection()
@@ -753,7 +753,7 @@ export function writeStations(path: string, stations: StoredStation[]): Promise<
   return writeTable(path, stations, FILES.stations);
 }
 
-/** `stations/offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
+/** `offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
 export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
   return writeTable(path, rows, FILES.offsets);
 }
@@ -761,7 +761,7 @@ export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
 const STATION_FIELDS = new Set(FILES.stations.columns.map((c) => c.name));
 
 /**
- * A source's list, `stations/<source>.parquet`: the shared columns except
+ * A source's list, `<source>/stations.parquet`: the shared columns except
  * `first` and `last`, its epochs, and the source's own fields as JSON in `extra`.
  */
 export async function writeStationList(path: string, stations: StoredStation[]): Promise<void> {
@@ -785,16 +785,58 @@ export async function readStationList(path: string): Promise<StoredStation[] | n
       ...(JSON.parse(String(extra ?? "{}")) as object),
       first: null,
       last: null,
-      epochs: (epochs as Epoch[]).map((e) => ({
-        ...e,
-        since: isoOf(e.since),
-        until: isoOf(e.until),
-        seen: isoOf(e.seen),
-        reference_since: isoOf(e.reference_since),
-        datums: e.datums ?? {},
-      })),
+      epochs: epochsOf(epochs as Epoch[]),
     } as StoredStation;
   });
+}
+
+/** Epochs as DuckDB's JSON gives them, with ISO times. */
+function epochsOf(epochs: Epoch[]): Epoch[] {
+  return epochs.map((e) => ({
+    ...e,
+    since: isoOf(e.since),
+    until: isoOf(e.until),
+    seen: isoOf(e.seen),
+    reference_since: isoOf(e.reference_since),
+    datums: e.datums ?? {},
+  }));
+}
+
+/**
+ * A file's last-modified time in milliseconds, as DuckDB gives it. A store
+ * that gives none fails, since a missing time read as 0 would make any file
+ * look old enough for `misplaced` to drop rows an earlier one still reads.
+ */
+export function writtenAt(path: string, value: unknown): number {
+  const at = value === null || value === undefined ? NaN : Number(value);
+  if (!Number.isFinite(at) || at <= 0) throw new Error(`${path}: no last-modified time`);
+  return at;
+}
+
+/**
+ * Each station's epochs as a published `stations.parquet` gives them, and when
+ * that file was last written; null when there's no file.
+ */
+export async function readPublishedEpochs(
+  path: string,
+): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
+  if (!(await exists(path))) return null;
+  const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
+  const written = await serial(async () => {
+    const db = await connection();
+    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
+    // Only the metadata: read_blob doesn't fetch the content unless it's selected.
+    const reader = await db.runAndReadAll(
+      `SELECT epoch_ms(last_modified) AS t FROM read_blob(${quote(path)})`,
+    );
+    return writtenAt(path, reader.getRowObjects()[0]?.t);
+  });
+  return {
+    epochs: new Map(
+      rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
+    ),
+    written,
+  };
 }
 
 /** The distinct station IDs in list files, such as a source's list and its snapshots. */
@@ -845,7 +887,7 @@ export async function publishedSources(path: string): Promise<string[]> {
 
 /**
  * The highest epoch directory each station has among the files `patterns`
- * match, by the station's directory (`epochDirs` without its last two parts).
+ * match, by the station's directory (`stationFiles` without its last two parts).
  */
 export async function highestEpochs(patterns: string[]): Promise<Map<string, number>> {
   return serial(async () => {
@@ -909,7 +951,7 @@ export type StationBounds = Pick<Station, "first" | "last"> & {
 };
 
 /**
- * A source's bounds, `stations/bounds/<source>.parquet`: `id`, `first`, `last`
+ * A source's bounds, `<source>/.state/bounds.parquet`: `id`, `first`, `last`
  * `screened` and, unless `preliminary` is false, `preliminary`, sorted by ID.
  */
 export async function writeStationBounds(

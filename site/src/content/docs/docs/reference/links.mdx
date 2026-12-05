@@ -10,7 +10,7 @@ sidebar:
 import Schema from "../../../../components/Schema.astro";
 import QueryResult from "../../../../components/QueryResult.astro";
 
-`stations/links.parquet` holds offsets measured between the levels of two linked stations, not the links themselves, which are `same_as` in [`stations.parquet`](/docs/reference/stations/). It has a row for each pair of stations of one gauge within 1 km of each other that share no reference datum, where one has MSL, LAT or a chart datum of its own (not `computed`) that the other lacks. The Monthly workflow measures it, and publish carries datums across a pair by its offset. See the [Datums guide](/docs/guides/datums/) for how carried offsets reach `datums`.
+`links.parquet` holds offsets measured between the levels of two linked stations, not the links themselves, which are `same_as` in [`stations.parquet`](/docs/reference/stations/). It has a row for each pair of stations of one gauge within 1 km of each other that share no reference datum, where one has MSL, LAT or a chart datum of its own (not `computed`) that the other lacks. The Monthly workflow measures it, and publish carries datums across a pair by its offset. See the [Datums guide](/docs/guides/datums/) for how carried offsets reach `datums`.
 
 ## Schema
 
@@ -39,7 +39,7 @@ A gauge's measured pairs:
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT a, b, since::DATE AS since, until::DATE AS until, hours, offset_m, spread_m
-FROM 'https://stillwell.openwaters.io/stations/links.parquet'
+FROM 'https://stillwell.openwaters.io/links.parquet'
 WHERE a = 'pegelonline/5990020' OR b = 'pegelonline/5990020'
 ORDER BY a, b`}
 />
@@ -49,7 +49,7 @@ How many pairs each pair of sources has, and how many publish can use by spread:
 <QueryResult
   sql={`SELECT split_part(a, '/', 1) AS source_a, split_part(b, '/', 1) AS source_b,
   count(*) AS pairs, count(*) FILTER (spread_m <= 0.01) AS within_1_cm
-FROM 'https://stillwell.openwaters.io/stations/links.parquet'
+FROM 'https://stillwell.openwaters.io/links.parquet'
 GROUP BY ALL ORDER BY pairs DESC LIMIT 10`}
 />
 
@@ -57,7 +57,7 @@ The pairs that spread widest, with both stations' terms:
 
 <QueryResult
   sql={`SELECT l.a, l.b, l.offset_m, l.spread_m, sa.commercial_use AS a_commercial, sb.commercial_use AS b_commercial
-FROM 'https://stillwell.openwaters.io/stations/links.parquet' l
+FROM 'https://stillwell.openwaters.io/links.parquet' l
 JOIN 'https://stillwell.openwaters.io/stations.parquet' sa ON sa.id = l.a
 JOIN 'https://stillwell.openwaters.io/stations.parquet' sb ON sb.id = l.b
 ORDER BY l.spread_m DESC LIMIT 5`}

@@ -19,11 +19,12 @@ import {
   tooShort,
 } from "./window.ts";
 import { residualCheck } from "./residual-check.ts";
-import { NODE_CORRECTIONS, scoreHeldOut, tidalResiduals } from "./scores.ts";
+import { NODE_CORRECTIONS, scoreHeldOut, tidalResiduals, type Under } from "./scores.ts";
 import {
   Busy,
   emptyInputs,
   inputsDigest,
+  ownFinalYears,
   readSeries,
   Unfit,
   type Inputs,
@@ -59,7 +60,7 @@ export { comparable, FIT_OPTIONS, MIN_FIT_DAYS, NODE_CORRECTIONS, SEASONAL_SIGNI
 /** The package that fitted and its version, as the fit's provenance. */
 export const engineVersion = () => packageVersion("@slackwater/engine");
 
-/** A row of `fits/<source>.parquet`. */
+/** A row of `<source>/fits.parquet`. */
 export interface Fit {
   id: string;
   /** When the fit ran. */
@@ -113,7 +114,7 @@ export interface Fit {
   inputs: string;
 }
 
-/** A row of `constituents/<source>.parquet`: one candidate of one fit. */
+/** A row of `<source>/constituents.parquet`: one candidate of one fit. */
 export interface FittedCandidate {
   id: string;
   /** The `version` of the fit the row belongs to. */
@@ -145,7 +146,7 @@ export interface FittedCandidate {
 }
 
 export interface FitContext extends Omit<ReadContext, "inputs"> {
-  /** The source's last whole year of final values (`finalYear`). */
+  /** The source's last whole year of final values (`finalYear`), after which a station's fit holds out only years in which its own values are final (`ownFinalYears`). */
   finalYear: number;
   engine: string;
   /** slackwater-database's records of the gauge, scored on the held-out year beside the fit; none where not given. */
@@ -224,14 +225,16 @@ const variance = (xs: number[]) => {
 /**
  * The share of the tidal band's variance the constants explain over
  * `observed`: one minus the residual's variance over the observed levels',
- * both after the Godin filter. Null where no hour can be scored or the
- * observed levels don't vary.
+ * both after the Godin filter, with the constants predicted under `under`
+ * (`tidalResiduals`). Null where no hour can be scored or the observed levels
+ * don't vary.
  */
 export function varianceExplained(
   constituents: HarmonicConstituent[],
   observed: readonly Sample[],
+  under: Under = {},
 ): number | null {
-  const residual = [...tidalResiduals(constituents, observed).values()];
+  const residual = [...tidalResiduals(constituents, observed, under).values()];
   const levels = [...tidalResiduals([], observed).values()];
   if (!residual.length || !levels.length) return null;
   const total = variance(levels);
@@ -239,8 +242,9 @@ export function varianceExplained(
 }
 
 /**
- * Fit one station. The held-out year is the latest, at or before the source's
- * last year of final values, in which half the station's hours can be scored:
+ * Fit one station. The held-out year is the latest in which half the station's hours can be
+ * scored, among the years up to the source's last year of final values and the later ones in
+ * which the station's own values are final (`ownFinalYears`):
  * an hour counts when it has a value and the 71 hours around it do too, gaps
  * of up to `MAX_GAP_HOURS` aside where no `GAP_SPAN_HOURS` among them lack more, as the Godin filter needs (`tidalResiduals`). The window is the 19 years before it, or as many as the
  * station has. Returns the fit's row, a row for every candidate and a row for
@@ -267,25 +271,42 @@ export async function fitStation(
     if (!listed.length) return none("no year files");
     const first = Math.min(...listed);
 
+    const window = (heldOut: number) => ({
+      start: Math.max(year(first).start, year(heldOut - MAX_FIT_YEARS).start),
+      end: year(heldOut).start,
+    });
     let heldOut: number | undefined;
     let heldSamples: Sample[] = [];
-    for (let y = context.finalYear; y >= first; y--) {
+    let samples: Sample[] = [];
+    /** The latest year that could be scored and has too little before it to fit. */
+    let short: number | undefined;
+    const own = ownFinalYears(station, context);
+    for (let y = Math.max(context.finalYear, ...own); y >= first; y--) {
+      if (y > context.finalYear && !own.has(y)) continue;
       const span = year(y);
-      const samples = await read(span);
+      const scored = await read(span);
       const hours = (span.end - span.start) / HOUR_MS;
-      if (samples.length >= hours / 2 && tidalResiduals([], samples).size >= hours / 2) {
-        heldOut = y;
-        heldSamples = samples;
+      if (scored.length < hours / 2 || tidalResiduals([], scored).size < hours / 2) continue;
+      const before = await read(window(y));
+      if (tooShort(before)) {
+        short ??= y;
+        // A year of the station's own after the source's final year yields to an earlier one with
+        // enough before it, so years the source hasn't checked between them cost no gauge its fit.
+        if (y > context.finalYear) continue;
         break;
       }
+      heldOut = y;
+      heldSamples = scored;
+      samples = before;
+      break;
     }
-    if (heldOut === undefined) return none("no year with half its hours final and scoreable");
-
-    const start = Math.max(year(first).start, year(heldOut - MAX_FIT_YEARS).start);
-    const end = year(heldOut).start;
-    const samples = await read({ start, end });
-    if (tooShort(samples))
-      return none(`under ${MIN_FIT_DAYS} days of final values before ${heldOut}`);
+    if (heldOut === undefined)
+      return none(
+        short === undefined
+          ? "no year with half its hours final and scoreable"
+          : `under ${MIN_FIT_DAYS} days of final values before ${short}`,
+      );
+    const { start, end } = window(heldOut);
 
     const fitted = fitSamples(samples);
     const { yearly } = fitted;

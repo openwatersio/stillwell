@@ -32,6 +32,39 @@ describe("the fit calibration", () => {
   });
 });
 
+describe("render, of a constituent NOAA defines otherwise", () => {
+  const changed = (change: (x: Report["results"][number]["redefined"][number]) => void) => {
+    const report = structuredClone(read());
+    change(report.results.find((r) => r.redefined.length)!.redefined[0]!);
+    return render(report);
+  };
+
+  it("says which definition NOAA's predictions are made with only where one alone gives NOAA's constant back", () => {
+    assert.match(render(read()), /so NOAA's predictions are made with the definition given here/);
+    // One year 5 mm off under NOAA's definition: neither gives the constant back in every year.
+    const neither = changed((x) => (x.predictions[0]!.noaa.amplitude += 0.005));
+    assert.match(neither, /so the predictions don't say which NOAA's are made with/);
+    assert.doesNotMatch(neither, /are made with the definition given here/);
+    const swapped = changed((x) => {
+      x.predictions = x.predictions.map((y) => ({ ...y, catalog: y.noaa, noaa: y.catalog }));
+    });
+    assert.match(swapped, /so NOAA's predictions aren't made with it/);
+    // Both within NOAA's last digit settle nothing either.
+    const both = changed((x) => {
+      x.predictions = x.predictions.map((y) => ({ ...y, catalog: y.noaa }));
+    });
+    assert.match(both, /so the predictions don't say which NOAA's are made with/);
+  });
+
+  it("ranks the yearly scatter only where the two print apart", () => {
+    assert.match(render(read()), /scatter less under the catalog's definition/);
+    const tie = changed((x) => (x.noaa = { ...x.noaa!, vector_sd: x.catalog!.vector_sd + 1e-5 }));
+    assert.match(tie, /scatter as much under one definition as under the other/);
+    const other = changed((x) => ([x.catalog, x.noaa] = [x.noaa, x.catalog]));
+    assert.match(other, /scatter less under NOAA's definition/);
+  });
+});
+
 describe("render", () => {
   it("says NOAA's method gives NOAA's constants only where it does", () => {
     const agrees = render(read());

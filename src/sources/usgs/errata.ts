@@ -62,6 +62,28 @@ async function datum(store: StoreReader, id: string, name: string): Promise<numb
   return m;
 }
 
+/** Where the station's split in `overrides` falls; throws unless an epoch it counts starts there. */
+async function splitAt(store: StoreReader, id: string) {
+  const at = overrides.splits![id]![0]!.since;
+  const station = await store.station(id);
+  if (!station?.epochs.some((e) => e.since === at && (e.state === "open" || e.state === "closed")))
+    throw new Error(`${id} has no epoch from ${at}`);
+  return Date.parse(at);
+}
+
+/** The readings either side of a station's split are on two zeros, `step` meters apart. */
+async function steppedAt(store: StoreReader, id: string, step: number) {
+  const at = await splitAt(store, id);
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const rows = await store.levels(id, day(at - 86_400_000), day(at + 2 * 86_400_000));
+  const before = rows.filter((o) => o.time < at).at(-1);
+  const after = rows.find((o) => o.time >= at);
+  if (!before || !after) throw new Error(`${id} has no readings on both sides of its split`);
+  const moved = after.level - before.level;
+  if (Math.abs(moved - step) > 0.005 || before.epoch === after.epoch)
+    throw new Error(`${id} steps ${moved.toFixed(3)} m into epoch ${after.epoch}, not ${step}`);
+}
+
 export default {
   errata: [
     {
@@ -3228,6 +3250,105 @@ export default {
         for (const t of [from - 15 * 60_000, to])
           if (!times.includes(t))
             throw new Error(`${id} has no level at ${new Date(t).toISOString()}`);
+      },
+    },
+    {
+      id: "usgs-marked-zero-moves",
+      stations: [
+        "usgs/01029500",
+        "usgs/03115400",
+        "usgs/03259000",
+        "usgs/03262700",
+        "usgs/03269500",
+        "usgs/03351350",
+        "usgs/05078500",
+        "usgs/06803520",
+        "usgs/08150700",
+        "usgs/08412500",
+        "usgs/14354200",
+      ],
+      since: null,
+      until: null,
+      handling: "kept",
+      error:
+        "At these eleven gages the gage height moves to another zero partway through one series, with the series ID unchanged. USGS marks a few of the readings `DATUMCHANGE` or `DIFFDATUM`, on either side of the move or both, so the mark doesn't say which zero a reading is on.",
+      response:
+        "Each record splits into a datum epoch at the first reading on the new zero. Neither side is converted, so the earlier epoch stays out of the combined series, readable on its own zero. The later epoch keeps the altitude USGS lists today, which nothing independent confirms against the new zero, and the earlier one keeps none. The marked readings that have been read are taken into the epoch their time falls in; a mark anywhere else still fails the fetch. The values stay as served. USGS no longer serves part of 25 to 27 September 2026 at 08412500, so the store's readings for those times stay in the earlier epoch's files, outside the series.",
+      evidence:
+        "USGS's gage height and discharge (`continuous`, parameters 00065 and 00060), read on 30 November and 3 December 2026: at each gage the gage height steps between two readings while discharge holds. Each step is in the station's note in `overrides`.",
+      reported: null,
+      report:
+        "Not sent. To ask USGS: how far each gage's zero moved, and what the `DATUMCHANGE` and `DIFFDATUM` marks on single readings say about the readings around them.",
+      check: async (store) => {
+        for (const [id, step] of [
+          ["01029500", 0.0213],
+          ["03115400", -0.253],
+          ["03259000", 0.2865],
+          ["03262700", 0.0975],
+          ["03269500", 0.6888],
+          ["03351350", 2.1427],
+          ["05078500", 0.9845],
+          ["06803520", 3.048],
+          ["08150700", 1.5179],
+          ["08412500", 1.524],
+          ["14354200", 0.2865],
+        ] as const)
+          await steppedAt(store, `usgs/${id}`, step);
+      },
+    },
+    {
+      id: "usgs-unmarked-zero-moves",
+      stations: ["usgs/02176603", "usgs/08075500", "usgs/11455315"],
+      since: null,
+      until: null,
+      handling: "kept",
+      error:
+        "At these three gages the gage height moves to another zero with no mark and no change of series: 1.40 m down at 08075500 on 1 October 2016, 5.16 to 5.19 m down at 11455315 on 20 September 2018, and about 2.9 m down at 02176603 across a gap from 2013 to 2023.",
+      response:
+        "Each record splits into a datum epoch at the first reading on the new zero, which at 02176603 is the first after the gap. 11455315's earlier epoch converts by −5.188 m. USGS no longer serves 13 November to 3 December 2023 at 11455315, so the store's readings for those days stay in the earlier epoch's files, outside the series. The other two aren't converted, so their earlier epochs stay out of the combined series, readable on their own zeros. The later epoch keeps the altitude USGS lists today, which nothing independent confirms against the new zero, and the earlier one keeps none. The values stay as served.",
+      evidence:
+        "USGS's gage height (`continuous`, parameter 00065), read on 3 December 2026. At 08075500 a recession of 0.04 to 0.08 ft every 15 minutes (6.43, 6.37, 6.33 ft) breaks by 4.60 ft to 1.73 ft at 05:00 UTC, local midnight at the start of the 2017 water year, and goes on (1.66, 1.58 ft); the site serves no discharge then. At 11455315 gage height goes from 23.09 ft at 07:45 to 6.16 ft at 08:00 while the tidal discharge goes from −8,000 to −7,690 cfs. CDEC relays that gage and stayed on the old zero until October 2019 (`cdec-lib-2019-zero`): it equals USGS from February 2015 to June 2017 and is 5.188 m above it from February to September 2019. CDEC holds nothing in between, when the gage stays 5.31 to 5.32 m above `usgs/11455350` by half-year from September 2017 to September 2018, as from 2015, so its zero held until the move, to within the 5 cm between years that the check allows against that neighbor. At 02176603, a tide gauge, the yearly median is 3.03 m in 2012 and 0.23 m in 2024, while NOAA's Charleston gauge (`coops/8665530`) reads 1.83 and 1.95 m. No neighbor on 08075500's water was compared, and the one for 02176603 dates the move no closer than the gap.",
+      reported: null,
+      report:
+        "Not sent. To ask USGS: whether these are changes of gage datum, and how large the ones at 08075500 and 02176603 are.",
+      check: async (store) => {
+        for (const [id, step] of [
+          ["08075500", -1.4021],
+          ["11455315", -5.1603],
+        ] as const)
+          await steppedAt(store, `usgs/${id}`, step);
+        // The record resumes after ten years, so it's compared by year against Charleston, which didn't move.
+        await splitAt(store, "usgs/02176603");
+        const year = async (id: string, y: number) =>
+          median((await store.levels(id, `${y}-01-01`, `${y + 1}-01-01`)).map((o) => o.level));
+        const moved =
+          (await year("usgs/02176603", 2012)) -
+          (await year("usgs/02176603", 2024)) -
+          ((await year("coops/8665530", 2012)) - (await year("coops/8665530", 2024)));
+        if (!(moved > 2.7 && moved < 3.1))
+          throw new Error(
+            `usgs/02176603 moved ${moved.toFixed(2)} m against Charleston, not about 2.9`,
+          );
+        // The conversion rests on CDEC's equality to 2017 and on the zero holding from there to the move.
+        const gage = ["usgs/11455315", 0] as [string, number];
+        const cdec = await hourlyDifference(
+          store,
+          gage,
+          ["cdec/LIB", 0],
+          ["2015-03-01", "2017-03-01"],
+        );
+        const neighbor = (span: [string, string]) =>
+          hourlyDifference(store, gage, ["usgs/11455350", 0], span);
+        const drift =
+          (await neighbor(["2017-09-01", "2018-09-01"])) -
+          (await neighbor(["2015-03-01", "2016-03-01"]));
+        if (!(Math.abs(cdec) < 0.005 && Math.abs(drift) < 0.05))
+          throw new Error(
+            `usgs/11455315 is ${cdec.toFixed(3)} m from CDEC's copy to 2017 and drifts ${drift.toFixed(3)} m against usgs/11455350`,
+          );
+        const liberty = await store.station("usgs/11455315");
+        if (liberty?.epochs[0]?.to_current !== -5.188)
+          throw new Error("usgs/11455315's earlier epoch doesn't convert by −5.188 m");
       },
     },
   ],

@@ -14,7 +14,7 @@ import QueryResult from "../../../../components/QueryResult.astro";
 
 The stations table has one row for every station in the store, active or not. A station is one source's record of water levels at one place.
 
-A station's `id`, such as `rws/hoekvanholland`, is how every other file refers to it. It's part of the path to the station's [observations](/docs/reference/observations/) and [predictions](/docs/reference/predictions/), as in `obs/rws/hoekvanholland/2025.parquet`, and it names the station in the [latest values](/docs/reference/observations/#the-latest-values) and [offsets](/docs/reference/offsets/) as `station`, in the [years lists](/docs/reference/observations/#which-years-exist) as `id`, and in [links](/docs/reference/links/) as `a` and `b`. Join those to this table on it.
+A station's `id`, such as `rws/hoekvanholland`, is how every other file refers to it. It's the source and the station in the path to the station's [observations](/docs/reference/observations/) and [predictions](/docs/reference/predictions/), as in `rws/hoekvanholland/levels/1/2025.parquet`, and it names the station in the [latest values](/docs/reference/observations/#the-latest-values) and [offsets](/docs/reference/offsets/) as `station`, in the [inventories](/docs/reference/observations/#which-years-exist) as `id`, and in [links](/docs/reference/links/) as `a` and `b`. Join those to this table on it.
 
 The table is updated each night to reflect data added to the store the previous day.
 

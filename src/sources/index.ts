@@ -55,6 +55,7 @@ import smhiErrata from "./smhi/errata.ts";
 import uhslcErrata from "./uhslc/errata.ts";
 import usaceErrata from "./usace/errata.ts";
 import usgsErrata from "./usgs/errata.ts";
+import { sourceIdProblem } from "./ids.ts";
 
 const adapters: Record<string, Source> = {
   bodc,
@@ -86,6 +87,13 @@ const adapters: Record<string, Source> = {
   usace,
   usgs,
 };
+
+for (const [id, source] of Object.entries(adapters)) {
+  const problem = sourceIdProblem(id);
+  if (problem) throw new Error(`Not a source ID: ${problem}`);
+  if (source.metadata.id !== id)
+    throw new Error(`${id}'s adapter says its ID is ${source.metadata.id}`);
+}
 
 /**
  * Each source's `errata.ts`, imported rather than read so the registry needs

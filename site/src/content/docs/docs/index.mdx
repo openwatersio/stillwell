@@ -11,12 +11,12 @@ export const [totals] = await rows(`
   SELECT count(*)::INT AS stations, count(*) FILTER (WHERE status = 'active')::INT AS active,
     count(*) FILTER (WHERE live)::INT AS live
   FROM 'https://stillwell.openwaters.io/stations.parquet'`);
-// A source with no levels written yet has no years file, so a 404 leaves it out. Any other failure stops the
+// A source with no levels written yet has no inventory, so a 404 leaves it out. Any other failure stops the
 // build, rather than publishing a total short of a source.
 export const yearFiles = (
   await Promise.all(
     sources.map(async (s) => {
-      const file = `https://stillwell.openwaters.io/stations/years/${s.id}.parquet`;
+      const file = `https://stillwell.openwaters.io/${s.id}/inventory.parquet`;
       const response = await fetch(file, { method: "HEAD", headers: { "User-Agent": USER_AGENT } });
       if (response.status === 404) return undefined;
       if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);

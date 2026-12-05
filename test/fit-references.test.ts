@@ -12,6 +12,7 @@ import {
   seenIn,
   type Reference,
   type ReferenceScore,
+  spdxLicense,
 } from "../src/fit/references.ts";
 import { scoreHeldOut } from "../src/fit/scores.ts";
 import {
@@ -26,7 +27,7 @@ import type { DataMatch } from "../src/matches.ts";
 import { Flag, type Source, type SourceMetadata, type StoredStation } from "../src/schema.ts";
 import { writeMatches } from "../src/matches.ts";
 import { readYearStats, writeObservations, writeStations } from "../src/store/parquet.ts";
-import { seriesPath } from "../src/store/paths.ts";
+import { matchesPath, seriesPath } from "../src/store/paths.ts";
 import { writeYears, type YearRow } from "../src/store/years.ts";
 
 const HOUR = 3_600_000;
@@ -56,6 +57,17 @@ const match = (a: string, b: string, fields: Partial<DataMatch> = {}): DataMatch
   lag_h: 0,
   lag_rms_m: 0.002,
   ...fields,
+});
+
+describe("spdxLicense", () => {
+  it("spells a Creative Commons license by its SPDX ID and leaves another as it is", () => {
+    assert.equal(spdxLicense("cc-by-4.0"), "CC-BY-4.0");
+    assert.equal(spdxLicense("cc-by-nc-4.0"), "CC-BY-NC-4.0");
+    assert.equal(spdxLicense("cc0-1.0"), "CC0-1.0");
+    assert.equal(spdxLicense("public domain"), "public domain");
+    // No version, so no SPDX ID to write.
+    assert.equal(spdxLicense("cc-by"), "cc-by");
+  });
 });
 
 describe("the records scored for a station", () => {
@@ -340,7 +352,7 @@ describe("fitSource with records to score", () => {
     for (let t = Date.UTC(2024, 0, 1); t < Date.UTC(2025, 0, 1); t += HOUR)
       observations.push({ time: t, level: 0, flag: Flag.good });
     await writeObservations(path, observations, "NAVD88");
-    // The years file still gives the old version, so the fit doesn't come due.
+    // The inventory still gives the old version, so the fit doesn't come due.
     const report = await fitSource(store, source, [station], options([truth, worse]));
     assert.deepEqual([report.fitted, report.rescored], [[], []]);
     assert.match(report.failed[0]!, /its row says/);
@@ -486,7 +498,7 @@ describe("loadReferences", () => {
   it("refuses to lose the comparisons a source's stored scores rest on", async () => {
     const row = { ...scored(reference()), id: "smhi/2130" };
     await writeFits(store, "smhi", [fit] as never, [], [complete(row)]);
-    rmSync(join(store, "stations/matches.parquet"));
+    rmSync(matchesPath(store));
     await assert.rejects(loadReferences(store, "smhi", all), /reference scores rest on/);
     // Another source's scores don't rest on them, and nor do scores linked to a series no longer shown.
     assert.ok(await loadReferences(store, "pegelonline", all));

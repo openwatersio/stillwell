@@ -3,7 +3,7 @@
 // store's files on R2 itself, and when those don't answer serves the last good
 // copy marked stale (README.md).
 
-import type { Catalog } from "../../src/api/catalog.ts";
+import { CATALOG_MAX_AGE_MS, type Catalog } from "../../src/api/catalog.ts";
 import { apiHandler } from "../../src/api/handler.ts";
 import { parseInstant, STEPS, WINDOW_MS } from "../../src/api/levels.ts";
 import { type Bucket, type D1, loadCatalog, storeData } from "./store.ts";
@@ -11,7 +11,7 @@ import { type Bucket, type D1, loadCatalog, storeData } from "./store.ts";
 export interface Env {
   /** D1 `stillwell-live`: the poller's last 8 days (workers/live/schema.sql). */
   LIVE: D1;
-  /** R2 `water-levels`, the store. */
+  /** R2 `stillwell`, the store. */
   STORE: Bucket;
 }
 
@@ -36,9 +36,15 @@ const EXPIRES = "X-Levels-Expires";
 const RELOAD_MS = 10 * MINUTE;
 const RETRY_MS = 30_000;
 
-/** This isolate's station list, and when to read it again. */
-const stations: { catalog: Catalog | null; next: number; loading: Promise<void> | null } = {
+/** This isolate's station list, when its read began, and when to read it again. */
+const stations: {
+  catalog: Catalog | null;
+  read: number;
+  next: number;
+  loading: Promise<void> | null;
+} = {
   catalog: null,
+  read: 0,
   next: 0,
   loading: null,
 };
@@ -119,16 +125,19 @@ async function ask(
 
 /**
  * The isolate's station list: read from R2 when it has none, and again in
- * the background every 10 minutes. A failed read keeps the last list, or
- * none, and is tried again after 30 seconds.
+ * the background every 10 minutes. A failed read keeps the last list, and is
+ * tried again after 30 seconds, but a list whose read began over
+ * `CATALOG_MAX_AGE_MS` ago isn't answered from, so the last good copy is
+ * served: `misplaced` drops rows from files that only an earlier list reads,
+ * once the new one has been published for longer.
  */
 async function catalogFor(env: Env, ctx: Context): Promise<Catalog | null> {
-  if (Date.now() >= stations.next)
+  if (Date.now() >= stations.next) {
+    const read = Date.now();
     stations.loading ??= loadCatalog(env.STORE)
       .then(
         (catalog) => {
-          stations.catalog = catalog;
-          stations.next = Date.now() + RELOAD_MS;
+          Object.assign(stations, { catalog, read, next: Date.now() + RELOAD_MS });
         },
         (error: Error) => {
           console.error(`station list not read: ${error.message}`);
@@ -136,14 +145,16 @@ async function catalogFor(env: Env, ctx: Context): Promise<Catalog | null> {
         },
       )
       .finally(() => (stations.loading = null));
-  if (!stations.catalog && stations.loading) await stations.loading;
+  }
+  const fresh = () => Date.now() - stations.read < CATALOG_MAX_AGE_MS;
+  if ((!stations.catalog || !fresh()) && stations.loading) await stations.loading;
   else if (stations.loading) ctx.waitUntil(stations.loading);
-  return stations.catalog;
+  return stations.catalog && fresh() ? stations.catalog : null;
 }
 
 /** Forgets this isolate's station list, for tests. */
 export function resetCatalog(): void {
-  Object.assign(stations, { catalog: null, next: 0, loading: null });
+  Object.assign(stations, { catalog: null, read: 0, next: 0, loading: null });
 }
 
 /**

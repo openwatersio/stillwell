@@ -11,12 +11,12 @@ The [harmonic fits reference](/docs/reference/harmonics/) gives the file schemas
 
 ## Available data
 
-| File                                                                              | What it holds                                                                                                                          |
-| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| [`fits/<source>.parquet`](/docs/reference/harmonics/#fit-records)                 | A row per station attempted: its fitting window, mean level, validation scores and provenance, or a reason no constants were produced. |
-| [`constituents/<source>.parquet`](/docs/reference/harmonics/#constituents)        | A row per candidate: whether it was kept, its constants and uncertainty where available, or why it was left out.                       |
-| [`fits/references/<source>.parquet`](/docs/reference/harmonics/#reference-scores) | Scores of other records of constants for the same gauge, evaluated alongside the fit.                                                  |
-| [`fits/datums/<source>.parquet`](/docs/reference/harmonics/#tidal-datums)         | Tidal datums reduced from observations and from a prediction using the fitted constants.                                               |
+| File                                                                         | What it holds                                                                                                                          |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [`<source>/fits.parquet`](/docs/reference/harmonics/#fit-records)            | A row per station attempted: its fitting window, mean level, validation scores and provenance, or a reason no constants were produced. |
+| [`<source>/constituents.parquet`](/docs/reference/harmonics/#constituents)   | A row per candidate: whether it was kept, its constants and uncertainty where available, or why it was left out.                       |
+| [`<source>/references.parquet`](/docs/reference/harmonics/#reference-scores) | Scores of other records of constants for the same gauge, evaluated alongside the fit.                                                  |
+| [`<source>/datums.parquet`](/docs/reference/harmonics/#tidal-datums)         | Tidal datums reduced from observations and from a prediction using the fitted constants.                                               |
 
 Not every station has a fit. A missing row means no result is published for it; a row with `reason` explains why an attempted fit has no constants. The station's `products` describes source products, so it is not an inventory of these fits. [Agency predictions](/docs/reference/predictions/) are published separately.
 

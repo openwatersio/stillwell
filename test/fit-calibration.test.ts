@@ -3,22 +3,26 @@ import { describe, it } from "node:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { constituents } from "@slackwater/engine";
+import { constituents, createTidePredictor, type ConstituentDefinition } from "@slackwater/engine";
 import { CANDIDATES, SHALLOW } from "../src/fit/candidates.ts";
 import { Flag, type StoredStation } from "../src/schema.ts";
 import { readYearStats, writeObservations } from "../src/store/parquet.ts";
 import { seriesPath } from "../src/store/paths.ts";
 import type { YearRow } from "../src/store/years.ts";
+import { NODE_CORRECTIONS } from "../src/fit/scores.ts";
+import { HARMONIC_DEFINITIONS } from "../src/sources/coops/index.ts";
 import {
   candidateOf,
   difference,
   fittedFor,
+  lineIn,
   median,
   analysisYears,
   checkCopy,
   MISNAMED,
   noaaConstants,
   phaseDifference,
+  scatterOf,
   vectorAverage,
 } from "../src/fit/calibration.ts";
 
@@ -164,6 +168,100 @@ describe("phaseDifference", () => {
   });
 });
 
+describe("NOAA's definitions", () => {
+  const at = (definitions: ConstituentDefinition[] | undefined, name: string) => {
+    const predictor = createTidePredictor([{ name, amplitude: 1, phase: 0 }], {
+      offset: false,
+      nodeCorrections: NODE_CORRECTIONS,
+      ...(definitions ? { definitions } : {}),
+    });
+    return [2006, 2011, 2015, 2020, 2024].map(
+      (y) => predictor.getWaterLevelAtTime({ time: new Date(Date.UTC(y, 4, 17, 5)) }).level,
+    );
+  };
+
+  it("give SIGMA1 the curve of the compound 2O1 − P1, under either of the catalog's names for the line", () => {
+    // The compound's argument and correction come from its members alone, so it shares nothing with the definition.
+    const compound: ConstituentDefinition[] = [
+      {
+        name: "TWO_O1_LESS_P1",
+        speed: 12.9271398,
+        coefficients: null,
+        members: [
+          ["O1", 2],
+          ["P1", -1],
+        ],
+      },
+    ];
+    const expected = at(compound, "TWO_O1_LESS_P1");
+    for (const name of ["SIGMA1", "sigma1"])
+      at(HARMONIC_DEFINITIONS, name).forEach((level, i) =>
+        assert.ok(Math.abs(level - expected[i]!) < 1e-6, `${name} in year ${i}`),
+      );
+    // The catalog's own sigma1 takes O1's correction once, which is another curve.
+    const catalog = at(undefined, "sigma1");
+    assert.ok(catalog.some((level, i) => Math.abs(level - expected[i]!) > 0.01));
+  });
+
+  it("each name a line the fits compare", () => {
+    for (const d of HARMONIC_DEFINITIONS) assert.ok(candidateOf(d.name), d.name);
+  });
+});
+
+describe("lineIn", () => {
+  const times = Array.from({ length: 24 * 200 }, (_, h) => Date.UTC(2015, 0, 1) + h * 3_600_000);
+  const curve = (constants: { name: string; amplitude: number; phase: number }[], own = true) => {
+    const predictor = createTidePredictor(constants, {
+      offset: false,
+      nodeCorrections: NODE_CORRECTIONS,
+      ...(own ? { definitions: HARMONIC_DEFINITIONS } : {}),
+    });
+    return times.map((t) => predictor.getWaterLevelAtTime({ time: new Date(t) }).level);
+  };
+  const unit = (phase: number, own: boolean) =>
+    curve([{ name: "sigma1", amplitude: 1, phase }], own);
+  // A curve made with NOAA's SIGMA1, on a datum 1.5 m off, with its other constituents taken out.
+  const line = { name: "sigma1", amplitude: 0.047, phase: 24.4 };
+  const rest = [{ name: "M2", amplitude: 3.5, phase: 100 }];
+  const left = curve([...rest, line]).map((level, i) => level + 1.5 - curve(rest)[i]!);
+
+  it("gives a line's constant back under the definition the curve was made with, and another under another", () => {
+    const own = lineIn(left, unit(0, true), unit(90, true))!;
+    near(own.amplitude, 0.047, 1e-6);
+    near(own.phase, 24.4, 1e-3);
+    const other = lineIn(left, unit(0, false), unit(90, false))!;
+    assert.ok(Math.abs(other.amplitude - 0.047) > 0.003);
+  });
+
+  it("is nothing where the two unit curves are one", () => {
+    assert.equal(lineIn(left, unit(0, true), unit(0, true)), null);
+  });
+});
+
+describe("scatterOf", () => {
+  it("is nothing for years that agree, and needs two", () => {
+    const same = scatterOf([
+      { amplitude: 0.04, phase: 30 },
+      { amplitude: 0.04, phase: 30 },
+    ])!;
+    assert.ok(Math.abs(same.amplitude - 0.04) < 1e-12 && Math.abs(same.phase - 30) < 1e-9);
+    assert.ok(same.amplitude_sd < 1e-12 && same.phase_sd < 1e-9 && same.vector_sd < 1e-12);
+    assert.equal(scatterOf([{ amplitude: 0.04, phase: 30 }]), null);
+    assert.equal(scatterOf([]), null);
+  });
+
+  it("measures amplitude and phase about the vector average, across 0°", () => {
+    const s = scatterOf([
+      { amplitude: 0.03, phase: 350 },
+      { amplitude: 0.05, phase: 10 },
+    ])!;
+    assert.ok(Math.abs(s.amplitude_sd - 0.02 / Math.SQRT2) < 1e-12);
+    // Each year is about 10° from an average near 2.5°, not 170° from one near 180°.
+    assert.ok(s.phase < 5 && s.phase_sd > 9 && s.phase_sd < 15);
+    assert.ok(s.vector_sd > 0.01 && s.vector_sd < 0.02);
+  });
+});
+
 describe("vectorAverage", () => {
   it("averages constants as vectors", () => {
     const average = vectorAverage([
@@ -293,7 +391,7 @@ describe("checkCopy", () => {
     return { root, years };
   }
 
-  it("passes a copy whose years file describes each file, in every epoch", async () => {
+  it("passes a copy whose inventory describes each file, in every epoch", async () => {
     const { root, years } = await copy();
     await checkCopy(root, station, years);
     // A row for a year the copy doesn't hold is the reader's to refuse.

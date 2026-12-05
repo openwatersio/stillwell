@@ -230,18 +230,18 @@ describe("the Worker", () => {
       station("coops/1", { products: [] }),
       station("smhi/2130", { commercial_use: false }),
     ]);
-    await writeOffsets(join(store, "stations/offsets.parquet"), [
+    await writeOffsets(join(store, "offsets.parquet"), [
       { station: "coops/9447130", epoch: 2, datum: "MLLW", offset_m: 2 },
     ]);
-    const obs = join(store, "obs/coops/9447130");
+    const obs = join(store, "coops/9447130/levels");
     await writeObservations(
-      join(obs, "2025.parquet"),
+      join(obs, "1/2025.parquet"),
       hourly("2025-06-01", "2025-06-03", 1),
       "STND",
     );
     // Epoch 1 until November, at 0.25 m, then epoch 2 to now at 1 m.
     await writeObservations(
-      join(obs, "2026.parquet"),
+      join(obs, "1/2026.parquet"),
       hourly("2026-10-25", "2026-10-31T23:00:00Z", 0.25),
       "STND",
     );
@@ -314,8 +314,8 @@ describe("the Worker", () => {
     );
     // Only the year file of the epoch and year it needs.
     assert.deepEqual(
-      asked.filter((k) => k.startsWith("obs/")),
-      ["obs/coops/9447130/2/2026.parquet"],
+      asked.filter((k) => k.startsWith("coops/9447130/levels/")),
+      ["coops/9447130/levels/2/2026.parquet"],
     );
     // The newest value that isn't bad, and the last clean pass for the station's group.
     assert.equal(body.as_of, "2026-11-13T11:00:00Z");
@@ -364,10 +364,10 @@ describe("the Worker", () => {
       (await levels(range)).levels.map((l) => l.level),
       [3, 3],
     );
-    assert.deepEqual([...new Set(asked.filter((k) => k.startsWith("obs/")))].sort(), [
-      "obs/coops/9447130/2/2026.parquet",
-      "obs/coops/9447130/2026.parquet",
-    ]);
+    assert.deepEqual(
+      [...new Set(asked.filter((k) => k.startsWith("coops/9447130/levels/")))].sort(),
+      ["coops/9447130/levels/1/2026.parquet", "coops/9447130/levels/2/2026.parquet"],
+    );
   });
 
   it("serves any range from the year files, reading nothing of D1", async () => {
@@ -378,8 +378,8 @@ describe("the Worker", () => {
     assert.equal(body.levels.length, 25);
     // The station's list has epoch 1 through 2025, so only its file for 2025 is read.
     assert.deepEqual(
-      asked.filter((k) => k.startsWith("obs/")),
-      ["obs/coops/9447130/2025.parquet"],
+      asked.filter((k) => k.startsWith("coops/9447130/levels/")),
+      ["coops/9447130/levels/1/2025.parquet"],
     );
     // Only as_of and updated ask D1.
     assert.equal(queries.mock.callCount(), 2);
@@ -491,6 +491,22 @@ describe("the Worker", () => {
     assert.equal((await levels(range)).status, "stale");
   });
 
+  it("stops answering from a station list whose reads have failed for 30 minutes", async () => {
+    const range = "start=2026-11-12T00:00:00Z&end=2026-11-13T12:00:00Z"; // all in D1
+    await levels(range);
+    r2Down.yes = true;
+    mock.timers.setTime(NOW + 29 * 60_000);
+    assert.equal((await levels(range)).status, "reporting");
+    // Past that copy's 5 minutes. `misplaced` may have dropped rows that only a list from before a publish reads,
+    // so the last good copy serves.
+    mock.timers.setTime(NOW + 35 * 60_000);
+    assert.equal((await levels(range)).status, "stale");
+    // A list read again answers again.
+    r2Down.yes = false;
+    mock.timers.setTime(NOW + 41 * 60_000);
+    assert.equal((await levels(range)).status, "reporting");
+  });
+
   it("passes the handler's 4xx through and serves nothing but levels", async () => {
     assert.equal((await get(`${PATH}?step=5m`)).status, 400);
     assert.equal(cache.size, 0);
@@ -509,7 +525,7 @@ describe("the station list", () => {
       await writeStations(join(store, "stations.parquet"), [
         station("coops/9447130", { min_interval_s: null, datums_attribution: ["Slackwater"] }),
       ]);
-      await writeOffsets(join(store, "stations/offsets.parquet"), [
+      await writeOffsets(join(store, "offsets.parquet"), [
         { station: "coops/9447130", epoch: 1, datum: "MLLW", offset_m: 2.5 },
         { station: "coops/9447130", epoch: 2, datum: "MLLW", offset_m: 2 },
       ]);
@@ -534,7 +550,7 @@ describe("the station list", () => {
           [2, [["MLLW", 2]]],
         ],
       );
-      await rm(join(store, "stations/offsets.parquet"));
+      await rm(join(store, "offsets.parquet"));
       await assert.rejects(loadCatalog(bucket(store, [], { yes: false })), /offsets/);
     } finally {
       await rm(store, { recursive: true });
@@ -562,7 +578,7 @@ describe("year files on R2", () => {
         };
       },
     };
-    const file = (await r2File(fake, "obs/x/1/2025.parquet"))!;
+    const file = (await r2File(fake, "x/1/levels/1/2025.parquet"))!;
     assert.deepEqual(new Uint8Array(await file.slice(0, 3)), new Uint8Array([0, 1, 2]));
     etag = "v2";
     await assert.rejects(Promise.resolve(file.slice(0, 3)), /changed while it was read/);

@@ -776,7 +776,7 @@ describe("compactRecent", () => {
     const run = () =>
       compactRecent({ source: source({}), stations: [a], storeFor: () => root, start, end });
     const { seconds, ...summary } = await run();
-    // Each phase reaches the summary; with no years file, the reconcile stops after reading it.
+    // Each phase reaches the summary; with no inventory, the reconcile stops after reading it.
     assert.deepEqual(Object.keys(seconds!), [
       "read window",
       "mark years",
@@ -1363,7 +1363,7 @@ describe("compactRecent", () => {
     });
     const first = seriesPath(root, "levels", "test", "moved", 2026);
     const second = seriesPath(root, "levels", "test", "moved", 2026, 2);
-    assert.match(second, /obs\/test\/moved\/2\/2026\.parquet$/);
+    assert.match(second, /test\/moved\/levels\/2\/2026\.parquet$/);
     assert.deepEqual(
       (await readObservations(first)).map((r) => r.level),
       [1],
@@ -1629,7 +1629,7 @@ describe("upsert", () => {
 
 describe("isMissing", () => {
   it("knows DuckDB's 404 from any error whose path holds 404", () => {
-    const path = "s3://water-levels/obs/coops/1612404/2026.parquet";
+    const path = "s3://stillwell/coops/1612404/levels/1/2026.parquet";
     assert.equal(
       isMissing(new Error(`HTTP Error: HTTP HEAD error checking '${path}' (HTTP 404 Not Found)`)),
       true,
@@ -1637,7 +1637,7 @@ describe("isMissing", () => {
     assert.equal(
       isMissing(
         new Error(
-          "HTTP Error: Request returned HTTP 503 for HTTP HEAD to 'https://r2/water-levels/obs/coops/1612404/2026.parquet'",
+          "HTTP Error: Request returned HTTP 503 for HTTP HEAD to 'https://r2/stillwell/coops/1612404/levels/1/2026.parquet'",
         ),
       ),
       false,

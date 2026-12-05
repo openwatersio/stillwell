@@ -8,12 +8,12 @@ import {
   type YearStats,
 } from "./parquet.ts";
 import { FILES, FLAG_COUNTS } from "./files.ts";
-import { sourceEpochDirs, sourceFirstEpochFiles, yearsPath } from "./paths.ts";
+import { seriesFileOf, seriesPath, sourceSeriesFiles, yearsPath } from "./paths.ts";
 import type { Timer } from "./recent.ts";
 
 /**
- * A source's year files of levels, `stations/years/<source>.parquet`: a row
- * per file with `id`, `epoch`, `year`, `hours`, a count of values for each
+ * A source's year files of levels, `<source>/inventory.parquet`: a row
+ * per file with `id`, `epoch`, `year`, its `path`, `hours`, a count of values for each
  * flag and `version`, sorted by `id`, `epoch` and `year`, so a reader can
  * tell a year with no file from one it failed to read, and see which years
  * changed. A row with no `epoch` or `year` marks a station whose files a run
@@ -28,8 +28,8 @@ import type { Timer } from "./recent.ts";
  * with no row. `delete-years` marks its station, deletes the files, then drops their rows and its mark. `withhold` and each refresh drop withheld stations' rows, and
  * reconcile leaves them out. A source without one gets none until `ingest
  * years <source>` reads every file. A writer that doesn't keep it, such as an
- * older build after a rollback, leaves rows out of date until `ingest years
- * <source> --rebuild-years`.
+ * older build after a rollback, leaves rows out of date until `ingest inventory
+ * <source> --rebuild-inventory`.
  */
 export type YearRow = {
   id: string;
@@ -37,32 +37,24 @@ export type YearRow = {
   year: number | null;
 } & Partial<YearStats>;
 
-/** A year file's station, epoch and year, from its path. */
+/** A year file of levels' station, epoch and year, from its path; null for any other file. */
 export function fileKey(
   source: string,
   file: string,
 ): { id: string; epoch: number; year: number } | null {
-  const parts = file.split("/");
-  const year = Number(parts.at(-1)!.replace(/\.parquet$/, ""));
-  // Epoch 1 is the station's directory, under `obs/<source>/`; a later one is a numbered directory in it.
-  const first = parts.at(-3) === source && parts.at(-4) === "obs";
-  const epoch = first ? 1 : Number(parts.at(-2));
-  const dir = parts.at(first ? -2 : -3);
-  if (!Number.isInteger(year) || !Number.isInteger(epoch) || !dir) return null;
+  const key = seriesFileOf(file);
+  if (!key || key.source !== source || key.product !== "levels") return null;
   try {
-    return { id: `${source}/${decodeURIComponent(dir)}`, epoch, year };
+    return { id: `${source}/${decodeURIComponent(key.dir)}`, epoch: key.epoch, year: key.year };
   } catch {
     // Not a directory ingest wrote, such as a stray `100%`.
     return null;
   }
 }
 
-/** Every year file of levels a source has in `store`, epoch 1's and later epochs'. */
+/** Every year file of levels a source has in `store`, in every epoch. */
 export async function listLevelFiles(store: string, source: string): Promise<string[]> {
-  return [
-    ...(await listFiles(sourceFirstEpochFiles(store, "levels", source))),
-    ...(await listFiles(sourceEpochDirs(store, "levels", source))),
-  ];
+  return listFiles(sourceSeriesFiles(store, "levels", source));
 }
 
 const key = (r: Pick<YearRow, "id" | "epoch" | "year">) => `${r.id} ${r.epoch} ${r.year}`;
@@ -109,7 +101,7 @@ const FLAGS = FLAG_COUNTS;
 
 /**
  * Each station's share of its levels not flagged suspect or bad, over every
- * year file the source's years file counts; none for a source without one,
+ * year file the source's inventory counts; none for a source without one,
  * or for a station marked as being written.
  */
 export async function usableShares(store: string, source: string): Promise<Map<string, number>> {
@@ -133,9 +125,13 @@ export async function writeYears(store: string, source: string, rows: YearRow[])
     yearsPath(store, source),
     rows.map(({ flags, ...r }) => ({
       ...r,
+      path:
+        r.epoch === null || r.year === null
+          ? null
+          : seriesPath("", "levels", source, r.id.slice(source.length + 1), r.year, r.epoch),
       ...Object.fromEntries(FLAGS.map((f, i) => [f, flags?.[i] ?? null])),
     })),
-    FILES.years,
+    FILES.inventory,
   );
 }
 
@@ -143,7 +139,7 @@ export async function writeYears(store: string, source: string, rows: YearRow[])
  * Mark stations as being written, before a run writes their files. Returns
  * the stations it marked, which the run's `commitYears` clears: not one a
  * stopped run left marked, whose files the next reconcile reads. Does nothing
- * for a source without the file, which `ingest years` starts.
+ * for a source without the file, which `ingest inventory` starts.
  */
 export async function markYears(store: string, source: string, ids: string[]): Promise<string[]> {
   if (!ids.length) return [];
@@ -184,7 +180,7 @@ export async function commitYears(
  * file is gone or whose station `keep` refuses, such as a withheld one, and
  * read the files with no row, or whose station is marked or in `reread`,
  * then clear every mark. A source without the file gets none unless `start`;
- * `rebuild` reads every file, and replaces a years file it can't read. It
+ * `rebuild` reads every file, and replaces an inventory it can't read. It
  * reads at most `limit` files and every 5,000 writes what it has, with the
  * stations it hasn't finished marked, so the next run resumes where it was.
  * A file that can't be read gets no row and keeps its station marked, so it's

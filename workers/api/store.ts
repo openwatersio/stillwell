@@ -12,7 +12,7 @@ import { buildCatalog, type Catalog, type CatalogStation } from "../../src/api/c
 import type { EpochSpan, LevelsData } from "../../src/api/handler.ts";
 import { MAX_VALUES, stepSampler, type StoredLevel, TooManyValues } from "../../src/api/levels.ts";
 import { Flag } from "../../src/schema.ts";
-import { seriesPath } from "../../src/store/paths.ts";
+import { offsetsPath, seriesPath, stationsPath } from "../../src/store/paths.ts";
 import { retryRewrite } from "../../src/store/rewrite.ts";
 
 /** The parts of a D1 binding the Worker uses. */
@@ -151,10 +151,10 @@ const STATION_COLUMNS = [
   "epochs",
 ];
 
-/** The public stations and their offsets, from `stations.parquet` and `stations/offsets.parquet` in `bucket`. */
+/** The public stations and their offsets, from `stations.parquet` and `offsets.parquet` in `bucket`. */
 export async function loadCatalog(bucket: Bucket): Promise<Catalog> {
   const [stationsFile, offsetsFile] = await Promise.all(
-    ["stations.parquet", "stations/offsets.parquet"].map(async (key) => {
+    [stationsPath(""), offsetsPath("")].map(async (key) => {
       const object = await bucket.get(key);
       if (!object?.arrayBuffer) throw new Error(`no ${key} in the store`);
       return object.arrayBuffer();
@@ -185,7 +185,7 @@ export async function loadCatalog(bucket: Bucket): Promise<Catalog> {
   const offsets = await readRows(offsetsFile!, ["station", "epoch", "datum", "offset_m"]);
   // An empty file is a broken publish; the last list keeps serving.
   if (!stations.length) throw new Error("no stations in stations.parquet");
-  if (!offsets.length) throw new Error("no offsets in stations/offsets.parquet");
+  if (!offsets.length) throw new Error("no offsets in offsets.parquet");
   return buildCatalog(stations, offsets);
 }
 
@@ -330,7 +330,7 @@ async function readYears(
   // One file at a time, so only one is in memory.
   for (const { epoch, year } of files) {
     // The root is the bucket's, so the key is the path without its leading slash.
-    const key = seriesPath("", "levels", station.source, sourceId, year, epoch).slice(1);
+    const key = seriesPath("", "levels", station.source, sourceId, year, epoch);
     const done = await retryRewrite(
       async () => {
         const values = part();

@@ -100,7 +100,7 @@ export const station = async (id: string) => (await stationsById([id])).get(id);
 
 /** A station's years in the store, oldest first; empty for a source with no levels written yet, which has no file. */
 export async function years(source: string, id: string): Promise<Row[]> {
-  const path = `stations/years/${source}.parquet`;
+  const path = `${source}/inventory.parquet`;
   const rows = await pinned(path, (requestInit) =>
     readStations(url(path), new Set([id]), YEARS, "id", requestInit),
   );

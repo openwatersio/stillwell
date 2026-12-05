@@ -62,6 +62,8 @@ async function readAll(store: string) {
 
 export default {
   description: "Publish Coruña's reviewed hourly record, 2000 to 2023, from IGN",
+  // The checks compare IGN's clock with IEO's record in UHSLC.
+  touches: ["ign", "cmems", "gesla", "uhslc"],
   steps: [
     { ingest: "stations ign --no-publish" },
     {

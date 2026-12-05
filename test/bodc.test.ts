@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { fetchText, HttpError, setTransport } from "../src/http.ts";
 import { correctPositions } from "../src/positions.ts";
 import { Flag } from "../src/schema.ts";
+import { checkChannels, historyChannels } from "../src/sources/bodc/history.ts";
 import * as bodc from "../src/sources/bodc/index.ts";
 
 const fixture = (name: string) =>
@@ -85,34 +86,178 @@ describe("bodc", () => {
     );
   });
 
-  it("reads Hinkley Point's radar channel, which holds its processed series", async () => {
+  it("reads each gauge's processed channel over the days it holds the series", async () => {
+    const asked: string[] = [];
+    const answer = (channel: string, rows: [string, number][]) =>
+      JSON.stringify({
+        table: {
+          columnNames: ["time", channel, `F${channel}`],
+          rows: rows.map(([time, level]) => [time, level, "''"]),
+        },
+      });
     serve([
       datasets,
       [
-        /HIN_ukcff_.*\.json\?time,ASLVRADR,FASLVRADR&/,
-        JSON.stringify({
-          table: {
-            columnNames: ["time", "ASLVRADR", "FASLVRADR"],
-            rows: [
-              ["2026-06-01T00:00:00Z", 6.733, "''"],
-              ["2026-06-01T00:14:59.973Z", 6.512, "'M'"],
-            ],
-          },
-        }),
+        /HAR_ukcff_.*\.json\?time,ASLVBG02,FASLVBG02&time>=2025-08-31T22:59:30/,
+        () => {
+          asked.push("bubbler");
+          // The second value rounds into September, which is the radar's.
+          return answer("ASLVBG02", [
+            ["2025-08-31T23:45:00Z", 1.684],
+            ["2025-08-31T23:59:59.973Z", 1.763],
+          ]);
+        },
+      ],
+      [
+        /HAR_ukcff_.*\.json\?time,ASLVRADR,FASLVRADR&time>=2025-08-31T23:59:30/,
+        () => {
+          asked.push("radar");
+          return answer("ASLVRADR", [["2025-08-31T23:59:59.973Z", 1.697]]);
+        },
       ],
     ]);
     const levels = await bodc.levels(
-      "hin",
-      new Date("2026-06-01T00:00:00Z"),
-      new Date("2026-06-01T00:30:00Z"),
+      "har",
+      new Date("2025-08-31T23:00:00Z"),
+      new Date("2025-09-01T00:30:00Z"),
     );
+    assert.deepEqual(asked, ["bubbler", "radar"]);
     assert.deepEqual(
-      levels.map((o) => [new Date(o.time).toISOString(), o.level, o.flag]),
+      levels.map((o) => [new Date(o.time).toISOString(), o.level]),
       [
-        ["2026-06-01T00:00:00.000Z", 6.733, Flag.good],
-        ["2026-06-01T00:15:00.000Z", 6.512, Flag.suspect],
+        ["2025-08-31T23:45:00.000Z", 1.684],
+        ["2025-09-01T00:00:00.000Z", 1.697],
       ],
     );
+  });
+
+  it("reads Hinkley Point's tide gauge and radar channels in turn", async () => {
+    const asked: string[] = [];
+    setTransport(async (url) => {
+      const query = decodeURIComponent(url);
+      if (query.includes("allDatasets")) return fixture("bodc-datasets.json");
+      asked.push(`${/time,(ASLV\w+),/.exec(query)![1]} ${/time>=(\d{4}-\d\d)/.exec(query)![1]}`);
+      return JSON.stringify({ table: { columnNames: [], rows: [] } });
+    });
+    await bodc.levels("hin", new Date("2022-01-01T00:00Z"), new Date("2026-01-01T00:00Z"));
+    assert.deepEqual(asked, [
+      "ASLVTD01 2021-12",
+      "ASLVRADR 2022-12",
+      "ASLVRADR 2023-12",
+      "ASLVTD01 2024-12",
+      "ASLVRADR 2025-06",
+    ]);
+  });
+
+  it("asks for a reading that rounds to a minute before an end between minutes", async () => {
+    const asked: string[] = [];
+    setTransport(async (url) => {
+      const query = decodeURIComponent(url);
+      if (query.includes("allDatasets")) return fixture("bodc-datasets.json");
+      asked.push(/time<([^&]+)/.exec(query)![1]!);
+      return JSON.stringify({ table: { columnNames: [], rows: [] } });
+    });
+    await bodc.levels("abe", new Date("2025-08-31T23:59:45Z"), new Date("2025-09-01T00:00:15Z"));
+    assert.deepEqual(asked, ["2025-09-01T00:00:30.000Z"]);
+  });
+
+  it("reads each switched gauge's channels from the days its processed series moved", () => {
+    const radar = "- ASLVBG02, 2025-09-01 ASLVRADR";
+    const other = "- ASLVBG02, 2025-09-01 ASLVBG01";
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(bodc.CHANNELS).map(([code, periods]) => [
+          code,
+          periods.map((p) => `${p.since ?? "-"} ${p.channel}`).join(", "),
+        ]),
+      ),
+      {
+        BAR: radar,
+        BOU: radar,
+        CRO: radar,
+        FIS: radar,
+        HAR: radar,
+        HIN: "- ASLVTD01, 2023-01-01 ASLVRADR, 2025-01-01 ASLVTD01, 2025-07-01 ASLVRADR",
+        HOL: other,
+        IMM: radar,
+        KIN: radar,
+        LEI: "- ASLVBG01, 2025-09-01 ASLVBG02",
+        NPO: radar,
+        PTB: radar,
+        SHE: other,
+        TOB: other,
+        ULL: "- ASLVBG02, 2026-05-01 ASLVRADR",
+        WEY: other,
+      },
+    );
+    assert.deepEqual(bodc.channelsIn("ull", 2026), ["ASLVBG02", "ASLVRADR"]);
+    assert.deepEqual(bodc.channelsIn("lei", 2026), ["ASLVBG02"]);
+    assert.deepEqual(bodc.channelsIn("abe", 2014), ["ASLVBG02"]);
+  });
+
+  it("reads the latest year's channels from a site history, refusing a row it can't read", () => {
+    const table = (rows: string[][]) =>
+      `<table>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
+    const head = ["Period", "Parameters", "Completeness index (%)", "Sample interval"];
+    const page = (...rows: string[][]) =>
+      table([["Station Name", "Harwich"]]) + table([head, ...rows]);
+    const moved = ["2025", "ASLVBG02<br/>ASLVRADR", "January - August<br/>September - December"];
+    assert.deepEqual(historyChannels(page(["2024", "ASLVBG02"], moved)), {
+      year: 2025,
+      channels: ["ASLVBG02", "ASLVRADR"],
+    });
+    assert.deepEqual(historyChannels(page(moved, ["2026", "ASLVRADR"], ["2026", "ASLVRADR"])), {
+      year: 2026,
+      channels: ["ASLVRADR"],
+    });
+    assert.throws(() => historyChannels(page(moved, ["2026-2027", "ASLVBG01"])), /2026-2027/);
+    assert.throws(() => historyChannels(page(moved, ["2026", "radar"])), /radar/);
+    assert.deepEqual(historyChannels(page(["2004", "N/A"], moved))?.year, 2025);
+    assert.throws(() => historyChannels(page(moved, ["2026", "N/A"])), /no channel for 2026/);
+    assert.equal(historyChannels(table([["Station Name", "Mumbles"]])), null);
+  });
+
+  it("names every gauge whose site history it can't read or doesn't match", async () => {
+    const head = "<tr><td>Period</td><td>Parameters</td></tr>";
+    const histories: Record<string, string> = {
+      ABE: `<table>${head}<tr><td>2026</td><td>ASLVBG02</td></tr></table>`,
+      HAR: `<table>${head}<tr><td>2026</td><td>ASLVBG02</td></tr></table>`,
+      LER: `<table>${head}<tr><td>2026</td><td>radar</td></tr></table>`,
+      WEY: "<p>No table</p>",
+    };
+    setTransport(async (url) => {
+      const query = decodeURIComponent(url);
+      if (query.includes("allDatasets"))
+        return JSON.stringify({
+          table: {
+            columnNames: ["datasetID"],
+            rows: Object.keys(histories).map((code) => [`${code}_ukcff_1_001`]),
+          },
+        });
+      const info = /info\/(\w{3})_ukcff/.exec(query);
+      if (info)
+        return JSON.stringify({
+          table: {
+            rows: [
+              [
+                "attribute",
+                "NC_GLOBAL",
+                "tide_gauge_station_benchmark",
+                "String",
+                `See http://www.bodc.ac.uk/data/documents/nodb/${Object.keys(histories).indexOf(info[1]!)}/`,
+              ],
+            ],
+          },
+        });
+      return Object.values(histories)[Number(/nodb\/(\d+)/.exec(query)![1])]!;
+    });
+    await assert.rejects(checkChannels(), (error: Error) => {
+      assert.match(error.message, /HAR: ASLVBG02 in 2026, where the adapter reads ASLVRADR/);
+      assert.match(error.message, /LER: a site history row reads "2026" and "radar"/);
+      assert.match(error.message, /WEY: its site history has no table/);
+      assert.doesNotMatch(error.message, /ABE/);
+      return true;
+    });
   });
 
   it("marks bad the zeros BODC flags improbable, as at Portbury", async () => {

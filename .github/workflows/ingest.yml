@@ -19,6 +19,10 @@ on:
         description: "Run again until a fit, or an analyze with --requalify, leaves no station for the next run"
         type: boolean
         default: false
+      reread:
+        description: "Set by a chain: before a fit, read again the year files a stopped run left marked as being written"
+        type: boolean
+        default: false
 
 jobs:
   # A command for one source shares that source's group with the scheduled
@@ -35,19 +39,20 @@ jobs:
       name: ${{ steps.group.outputs.name }}
       prune: ${{ steps.group.outputs.prune }}
       budget: ${{ steps.group.outputs.budget }}
+      reread: ${{ steps.group.outputs.reread }}
     steps:
       - id: group
         run: |
           set -f
           # The command and sources are the words that aren't an option or
           # its value; every ingest option takes a value but --accept-epochs, --accept-withheld, --accept-matches, --prune, --no-publish,
-          # --refetch, --skip-written, --skip-unscreened, --with-inactive, --rebuild-bounds, --rebuild-years, --all, --requalify, --only-fitted and --dry-run.
+          # --refetch, --skip-written, --skip-unscreened, --with-inactive, --rebuild-bounds, --rebuild-inventory, --all, --requalify, --only-fitted and --dry-run.
           words=()
           skip=
           for arg in $ARGS; do
             if [ -n "$skip" ]; then skip=; continue; fi
             case "$arg" in
-              --accept-epochs | --accept-withheld | --accept-matches | --prune | --no-publish | --refetch | --skip-written | --skip-unscreened | --with-inactive | --rebuild-bounds | --rebuild-years | --all | --requalify | --only-fitted | --dry-run | --*=* | --) ;;
+              --accept-epochs | --accept-withheld | --accept-matches | --prune | --no-publish | --refetch | --skip-written | --skip-unscreened | --with-inactive | --rebuild-bounds | --rebuild-inventory | --all | --requalify | --only-fitted | --dry-run | --*=* | --) ;;
               --*) skip=1 ;;
               *) words+=("$arg") ;;
             esac
@@ -72,23 +77,40 @@ jobs:
           # reached: a run that stopped early would leave the rest on their old fits and not due, so
           # that run keeps the whole timeout unless its arguments give a budget. A chained analyze
           # gets the same budget for its requalify: stopped at the job's limit it would write no
-          # count of what it left, and its chain would end there.
+          # count of what it left, and its chain would end there. A run with `reread` first reads
+          # year files for up to 30 minutes (the ingest job), so its budget leaves those too.
           if [ "${words[0]:-}" = fit ] || { [ "$CHAIN" = true ] && [ "${words[0]:-}" = analyze ]; }; then
             budget=default
+            given=
+            value=
             for arg in $ARGS; do
+              if [ -n "$value" ]; then given=$arg value=; continue; fi
               case "$arg" in
                 --) break ;;
-                --budget | --budget=* | --all) budget= ;;
+                --budget) budget= value=1 ;;
+                --budget=*) budget= given=${arg#--budget=} ;;
+                --all) budget= ;;
               esac
             done
-            if [ -n "$budget" ]; then
-              if ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le 30 ] || [ "$TIMEOUT" -gt 360 ]; then
-                what=fit
-                [ "${words[0]}" = analyze ] && what="chained analyze"
-                echo "::error::A $what without --budget needs a timeout of whole minutes from 31 to 360, to end by saving its work"
+            # The arguments' own budget is left as it is, so with `reread` it has to leave the
+            # reading's 30 minutes and the last 30 itself.
+            if [ "$REREAD" = true ] && [ -n "$given" ]; then
+              if ! [[ "$given" =~ ^(0|[1-9][0-9]{0,2})$ ]] || ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$((given + 60))" -gt "$TIMEOUT" ]; then
+                echo "::error::A fit with reread and --budget $given needs a timeout of that and 60 minutes more, to end by saving its work"
                 exit 1
               fi
-              budget=$((TIMEOUT - 30))
+            fi
+            if [ -n "$budget" ]; then
+              margin=30
+              if [ "$REREAD" = true ]; then margin=60; fi
+              if ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le "$margin" ] || [ "$TIMEOUT" -gt 360 ]; then
+                what=fit
+                [ "${words[0]}" = analyze ] && what="chained analyze"
+                [ "$REREAD" = true ] && what="fit with reread"
+                echo "::error::A $what without --budget needs a timeout of whole minutes from $((margin + 1)) to 360, to end by saving its work"
+                exit 1
+              fi
+              budget=$((TIMEOUT - margin))
               if [ "$budget" -gt 120 ]; then budget=120; fi
               echo "budget=$budget" >> "$GITHUB_OUTPUT"
               echo "::notice::${words[0]} runs with --budget $budget; --budget in the arguments sets another"
@@ -120,6 +142,16 @@ jobs:
               exit 1
             fi
           fi
+          # A chain's second try at stations a stopped run left marked: the run reads their year
+          # files again before it fits (the ingest job), so it names the source, which is a word
+          # of the arguments and never an option.
+          if [ "$REREAD" = true ]; then
+            if [ "$CHAIN" != true ] || [ "${words[0]:-}" != fit ] || ! [[ "${words[1]:-}" =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]]; then
+              echo "::error::reread takes a chained fit of one source"
+              exit 1
+            fi
+            echo "reread=${words[1]}" >> "$GITHUB_OUTPUT"
+          fi
           # A station withheld or dropped leaves the link and match files too (the prune job);
           # `drop --dry-run` deletes nothing, while `withhold` takes no --dry-run.
           case "${words[0]:-} $ARGS" in
@@ -130,6 +162,7 @@ jobs:
           ARGS: ${{ inputs.args }}
           TIMEOUT: ${{ inputs.timeout }}
           CHAIN: ${{ inputs.chain }}
+          REREAD: ${{ inputs.reread }}
 
   ingest:
     needs: group
@@ -151,6 +184,7 @@ jobs:
     outputs:
       left: ${{ steps.run.outputs.left }}
       done: ${{ steps.run.outputs.done }}
+      waiting: ${{ steps.run.outputs.waiting }}
     steps:
       # A `publish` takes main as it is when this job starts, not when the run
       # started or, on a re-run, first ran, so one that waited in the store
@@ -164,6 +198,25 @@ jobs:
           node-version-file: .mise.toml
           cache: npm
       - run: npm ci
+      # A run in this group never works beside a workflow's run that marks stations as being written, so
+      # the marks a chained fit found were left by a run that stopped, and reading the files
+      # again clears them, as the source's nightly compaction would. It lists the source's files
+      # as that compaction does: a listing that came back short drops the rows of the files it
+      # missed until the next compaction lists them, and the fit, which follows at once, refuses
+      # only a station whose last fit read one of those files. A file that can't be read, or 30
+      # minutes of reading, leaves stations marked: the fit still runs for the rest, at a source
+      # that doesn't finalize, and the job fails after it (the last step).
+      - id: reread
+        if: needs.group.outputs.reread != ''
+        continue-on-error: true
+        timeout-minutes: 30
+        run: node scripts/ingest.ts inventory "$SOURCE"
+        env:
+          SOURCE: ${{ needs.group.outputs.reread }}
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
       # The arguments come through the environment, never into the script text.
       - id: run
         run: |
@@ -174,7 +227,7 @@ jobs:
           # Set by the group job for a fit dispatched without a budget, and ahead of the arguments,
           # so nothing in them can turn it into a station.
           BUDGET: ${{ needs.group.outputs.budget }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -182,6 +235,10 @@ jobs:
           USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
           CCO_API_KEY: ${{ secrets.CCO_API_KEY }}
           CCO_REFERER: ${{ secrets.CCO_REFERER }}
+      - if: ${{ !cancelled() && needs.group.outputs.reread != '' && steps.reread.outcome != 'success' }}
+        run: |
+          echo "::error::The year files weren't all read again, so some stations stay marked as being written"
+          exit 1
 
   # A chained run that left stations starts the next, with the same arguments and timeout, on
   # main as it then is. The next run waits at the back of the source's group, so a compaction
@@ -192,9 +249,14 @@ jobs:
   # without end. The count of
   # stations left isn't compared with the last run's, since a backfill between two runs makes
   # more stations due.
+  #
+  # A run that left none and set stations aside, their year files marked as being written, found
+  # what a backfill or requalify that stopped part way leaves until the files are read again. The
+  # next run is then started with `reread`, and reads them before it fits. A run with `reread`
+  # that still sets stations aside stops the chain, failing.
   next:
     needs: [group, ingest]
-    if: ${{ !cancelled() && inputs.chain && needs.ingest.outputs.left != '' && needs.ingest.outputs.left != '0' }}
+    if: ${{ !cancelled() && inputs.chain && ((needs.ingest.outputs.left != '' && needs.ingest.outputs.left != '0') || (needs.ingest.outputs.waiting != '' && needs.ingest.outputs.waiting != '0')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -202,13 +264,40 @@ jobs:
     steps:
       - id: next
         run: |
-          if ! [[ "$LEFT" =~ ^[1-9][0-9]{0,8}$ ]] || ! [[ "$DONE" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
-            echo "::error::The run left '$LEFT' and finished '$DONE', which aren't counts"
+          set -f
+          count='^(0|[1-9][0-9]{0,8})$'
+          if ! [[ "$LEFT" =~ $count ]] || ! [[ "$DONE" =~ $count ]] || ! [[ "$WAITING" =~ $count ]] || [ "$((LEFT + WAITING))" -eq 0 ]; then
+            echo "::error::The run left '$LEFT', finished '$DONE' and set aside '$WAITING', which aren't counts a chain goes on from"
             exit 1
           fi
-          if [ "$DONE" -eq 0 ]; then
-            echo "::error::The run left $LEFT and finished none, so the chain stops"
-            exit 1
+          reread=()
+          if [ "$LEFT" -gt 0 ]; then
+            if [ "$DONE" -eq 0 ]; then
+              echo "::error::The run left $LEFT and finished none, so the chain stops"
+              exit 1
+            fi
+          else
+            if [ "$REREAD" = true ]; then
+              echo "::error::$WAITING stations still wait on year files marked as being written, after those files were read again, so the chain stops; they stay due"
+              exit 1
+            fi
+            # The next run's group job would refuse it, after this one said it was queued: the
+            # reading takes 30 minutes of the timeout, and a budget in the arguments isn't cut for it.
+            given=0
+            value=
+            for arg in $ARGS; do
+              if [ -n "$value" ]; then given=$arg value=; continue; fi
+              case "$arg" in
+                --) break ;;
+                --budget) value=1 ;;
+                --budget=*) given=${arg#--budget=} ;;
+              esac
+            done
+            if ! [[ "$given" =~ ^(0|[1-9][0-9]{0,2})$ ]] || ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le 60 ] || [ "$((given + 60))" -gt "$TIMEOUT" ]; then
+              echo "::error::$WAITING stations wait on year files marked as being written, and a timeout of $TIMEOUT minutes leaves no time to read those files again, so the chain stops; a chain whose timeout is 61 or more, and 60 more than a --budget in its arguments, reads them"
+              exit 1
+            fi
+            reread=(-f reread=true)
           fi
           # A re-run whose earlier attempt started the next run would start a second chain.
           for ((attempt = 1; attempt < ATTEMPT; attempt++)); do
@@ -218,11 +307,17 @@ jobs:
               exit 0
             fi
           done
-          gh workflow run ingest.yml --ref main -f args="$ARGS" -f timeout="$TIMEOUT" -f chain=true
-          echo "::notice::$DONE finished and $LEFT left; the next run is queued"
+          gh workflow run ingest.yml --ref main -f args="$ARGS" -f timeout="$TIMEOUT" -f chain=true "${reread[@]}"
+          if [ "$LEFT" -gt 0 ]; then
+            echo "::notice::$DONE finished and $LEFT left; the next run is queued"
+          else
+            echo "::notice::$WAITING stations wait on year files marked as being written; the next run is queued to read those files again"
+          fi
         env:
           LEFT: ${{ needs.ingest.outputs.left }}
           DONE: ${{ needs.ingest.outputs.done }}
+          WAITING: ${{ needs.ingest.outputs.waiting }}
+          REREAD: ${{ inputs.reread }}
           ATTEMPT: ${{ github.run_attempt }}
           RUN: ${{ github.run_id }}
           ARGS: ${{ inputs.args }}
@@ -231,8 +326,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
 
   # After a `withhold` or `drop`, `matches --prune` and `links --prune` take
-  # the stations' rows out of stations/matches.parquet and
-  # stations/links.parquet, measuring nothing, each in the group Monthly's job
+  # the stations' rows out of matches.parquet and
+  # links.parquet, measuring nothing, each in the group Monthly's job
   # writes that file in, so neither rewrites a file a running job will write.
   prune:
     needs: [group, ingest]
@@ -260,7 +355,7 @@ jobs:
       - run: node scripts/ingest.ts "$COMMAND" --prune
         env:
           COMMAND: ${{ matrix.command }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}

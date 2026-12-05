@@ -10,7 +10,116 @@ import type { Overrides } from "../../schema.ts";
  * the water doesn't make.
  */
 export const overrides: Overrides = {
+  withdrawn: {
+    // The Water Data API holds no gage height from 13 November to 3 December 2023, asked on
+    // 4 December 2026 (erratum `usgs-unmarked-zero-moves`).
+    "usgs/11455315": [["2023-11-13", "2023-12-04"]],
+  },
+  splits: {
+    "usgs/01029500": [
+      {
+        since: "2022-09-29T18:45:00Z",
+        new_offsets: true,
+        note: "Gage height rises 0.07 ft in the 15 minutes to 18:45 UTC on 29 September 2022, as discharge goes from 990 to 992 cfs (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/03115400": [
+      {
+        since: "2022-05-26T19:30:00Z",
+        new_offsets: true,
+        note: "Gage height drops 0.83 ft from 18:45 to 19:30 UTC on 26 May 2022, at 36.6 cfs both times (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/03259000": [
+      {
+        since: "2022-01-01T21:30:00Z",
+        new_offsets: true,
+        note: "Gage height rises 0.94 ft in the 15 minutes to 21:30 UTC on 1 January 2022, as discharge goes from 2,740 to 2,800 cfs (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/03262700": [
+      {
+        since: "2024-02-05T05:00:00Z",
+        new_offsets: true,
+        note: "Gage height rises 0.32 ft in the 15 minutes to 05:00 UTC on 5 February 2024, as discharge goes from 638 to 632 cfs (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/03269500": [
+      {
+        since: "2025-09-16T05:00:00Z",
+        new_offsets: true,
+        note: "Gage height rises 2.26 ft in the 15 minutes to 05:00 UTC on 16 September 2025, as discharge goes from 206 to 202 cfs (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/03351350": [
+      {
+        since: "2020-12-29T16:45:00Z",
+        new_offsets: true,
+        note: "Gage height rises 7.03 ft in the 15 minutes to 16:45 UTC on 29 December 2020, as discharge goes from about 406 to 433 cfs (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/05078500": [
+      {
+        since: "2018-07-13T16:45:00Z",
+        new_offsets: true,
+        note: "Gage height rises 3.23 ft from 14:45 to 16:45 UTC on 13 July 2018, at 277 and 278 cfs (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/06803520": [
+      {
+        since: "2023-12-01T06:00:00Z",
+        new_offsets: true,
+        note: "Gage height rises 10.00 ft in the 5 minutes to 06:00 UTC on 1 December 2023, at 2.23 cfs both times (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/08150700": [
+      {
+        since: "2021-07-07T16:55:00Z",
+        new_offsets: true,
+        note: "Gage height rises 4.98 ft in the 5 minutes to 16:55 UTC on 7 July 2021, as discharge goes from 154 to 149 cfs (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/08412500": [
+      {
+        since: "2024-10-22T22:15:00Z",
+        new_offsets: true,
+        note: "Gage height rises 5.00 ft in the 15 minutes to 22:15 UTC on 22 October 2024, at no discharge (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/14354200": [
+      {
+        since: "2021-09-09T15:15:00Z",
+        new_offsets: true,
+        note: "Gage height rises 0.94 ft in the 15 minutes to 15:15 UTC on 9 September 2021, as discharge goes from 3.4 to 4.8 cfs (erratum `usgs-marked-zero-moves`).",
+      },
+    ],
+    "usgs/08075500": [
+      {
+        since: "2016-10-01T05:00:00Z",
+        new_offsets: true,
+        note: "Gage height drops 4.60 ft in the 15 minutes to 05:00 UTC on 1 October 2016, from 6.33 to 1.73 ft (erratum `usgs-unmarked-zero-moves`).",
+      },
+    ],
+    "usgs/11455315": [
+      {
+        since: "2018-09-20T08:00:00Z",
+        new_offsets: true,
+        note: "Gage height drops 16.93 ft in the 15 minutes to 08:00 UTC on 20 September 2018, from 23.09 to 6.16 ft (erratum `usgs-unmarked-zero-moves`).",
+      },
+    ],
+    "usgs/02176603": [
+      {
+        since: "2023-04-12T16:15:00Z",
+        new_offsets: true,
+        note: "Gage height resumes on 12 April 2023, after nothing since 15 March 2013, about 2.9 m lower in yearly medians (3.03 m in 2012, 0.23 m in 2024) against NOAA's Charleston gauge (`coops/8665530`), which rose 0.12 m (erratum `usgs-unmarked-zero-moves`).",
+      },
+    ],
+  },
   epochs: {
+    "usgs/11455315 start": {
+      to_current: -5.188,
+      note: "CDEC relays this gage's stage as `cdec/LIB`, which equals it to the millimeter from February 2015 to June 2017, on the zero before 20 September 2018. From February to September 2019, when USGS was on its new zero and CDEC still on the old, CDEC is 5.188 m higher (median; 10th and 90th percentiles 5.187 and 5.191 m), so the earlier epoch converts by −5.188 m. CDEC holds nothing from 14 June 2017 to 22 February 2019; over those months USGS's own nearby `usgs/11455350` shows the zero holding, with this gage 5.31 to 5.32 m above it by half-year from September 2017 to September 2018, as from 2015 (errata `usgs-unmarked-zero-moves` and `cdec-lib-2019-zero`).",
+    },
     "usgs/02430161 2026-12-01T00:54:56Z": {
       reject: true,
       note: "The refresh moved from the HEADWATER series, 313a8d2b, to the TAILWATER series, 447ee9d0, which reads 9 m lower: another water level, not a moved zero. The headwater equals the stored readings at all 2,758 times from 1 to 30 November 2026. `OTHER_WATER` keeps the station off the tailwater.",

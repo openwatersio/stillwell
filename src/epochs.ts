@@ -64,6 +64,21 @@ const dayStart = (date: string, offsets: [number, number]) => localDay(date, off
 const dayStartEarliest = (date: string, offsets: [number, number]) => localDay(date, offsets)[0];
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
+
+/** The instant a split's `since` names, or null for a local day. */
+function splitInstant(since: string): number | null {
+  if (!since.includes("T")) return null;
+  const at = Date.parse(since);
+  if (Number.isNaN(at) || iso(at) !== since)
+    throw new Error(`Split at ${since}: not an instant like 2016-10-01T05:00:00Z`);
+  return at;
+}
+/** Where the epoch a split opens begins. */
+const splitStart = (since: string, offsets: [number, number]) =>
+  splitInstant(since) ?? dayStart(since, offsets);
+/** Where the epoch before a split ends: at an instant, with no time left between the two. */
+const splitEnd = (since: string, offsets: [number, number]) =>
+  splitInstant(since) ?? dayStartEarliest(since, offsets);
 const dayBefore = (date: string) => iso(Date.parse(`${date}T00:00:00Z`) - DAY_MS).slice(0, 10);
 
 export interface Fetched {
@@ -151,17 +166,17 @@ export function splitStarts(
   // A `from` day too: a list that hasn't moved its epoch yet still starts it there.
   return new Set(
     (splits ?? []).flatMap((s) =>
-      [s.since, ...(s.from ? [s.from] : [])].map((d) => iso(dayStart(d, offsets))),
+      [s.since, ...(s.from ? [s.from] : [])].map((d) => iso(splitStart(d, offsets))),
     ),
   );
 }
 
 /**
- * Split a station's current epoch at each day its zero moved
- * (`Overrides.splits`), in place: it closes there, and one from that day takes
+ * Split a station's current epoch at each day or instant its zero moved
+ * (`Overrides.splits`), in place: it closes there, and one from then takes
  * its label, reference and datums, so a source that names references sees no
- * change on its next refresh. Each day splits once; one ahead waits for its
- * day. A day before the current epoch's start, or any epoch's, does nothing,
+ * change on its next refresh. Each splits once; one ahead waits for its
+ * time. A day before the current epoch's start, or any epoch's, does nothing,
  * so epoch ids stay in time order; nor does any day while the station is held.
  */
 function applySplits(
@@ -171,8 +186,8 @@ function applySplits(
   const opened: string[] = [];
   const moved: string[] = [];
   let first: Epoch | undefined;
-  const days = [...(options.splits?.[options.station] ?? [])].sort((a, b) =>
-    a.since.localeCompare(b.since),
+  const days = [...(options.splits?.[options.station] ?? [])].sort(
+    (a, b) => splitStart(a.since, options.offsets) - splitStart(b.since, options.offsets),
   );
   if (epochs.some((e) => e.state === "held")) return { epochs, opened, moved };
   for (const { since: day, from } of days) {
@@ -182,8 +197,8 @@ function applySplits(
       first ??= before;
     }
   }
-  for (const { since: day } of days) {
-    const at = dayStart(day, options.offsets);
+  for (const { since: day, new_offsets } of days) {
+    const at = splitStart(day, options.offsets);
     const since = iso(at);
     const parent = currentEpoch(epochs);
     if (
@@ -200,9 +215,10 @@ function applySplits(
       id,
       since,
     });
-    // The old zero's last instant is the day's earliest start, as for a dated change.
-    parent.until = iso(dayStartEarliest(day, options.offsets));
+    // For a day, the old zero's last instant is the day's earliest start, as for a dated change.
+    parent.until = iso(splitEnd(day, options.offsets));
     parent.state = "closed";
+    if (new_offsets) parent.datums = {};
     first ??= parent;
     opened.push(day);
   }
@@ -221,11 +237,11 @@ function moveSplit(epochs: Epoch[], from: string, to: string, options: EpochOpti
     (e) => e.since === start && (e.state === "open" || e.state === "closed"),
   );
   const before = epoch && epochs.filter((e) => e.id < epoch.id && e.state !== "rejected").at(-1);
-  const at = dayStart(to, options.offsets);
+  const at = splitStart(to, options.offsets);
   if (!epoch || !before || at >= Date.parse(start)) return null;
   if (before.since !== null && at <= Date.parse(before.since)) return null;
   epoch.since = iso(at);
-  const end = iso(dayStartEarliest(to, options.offsets));
+  const end = iso(splitEnd(to, options.offsets));
   // An earlier end, from a decision, stays.
   if (before.until === null || end < before.until) before.until = end;
   return before;
@@ -290,6 +306,8 @@ export function nextEpochs(
   reason?: string;
   /** The epoch a decision would apply to, when it isn't the held or newest one. */
   decide?: Epoch;
+  /** Whether the event comes from `splits` alone, a decision rather than anything the source reported. */
+  bySplit?: boolean;
 } {
   const epochs = previous.map((e) => ({ ...e, datums: { ...e.datums } }));
   let reason: string | undefined;
@@ -435,6 +453,7 @@ export function nextEpochs(
     }
   }
 
+  const bySplit = event === null;
   const person = applySplits(epochs, options);
   if (person.moved.length) {
     event ??= "opened";
@@ -453,7 +472,13 @@ export function nextEpochs(
     event = "waiting";
     reason = "waiting for a decision in the source's overrides";
   }
-  return { epochs: withToCurrent(epochs, options), event, reason, decide };
+  return {
+    epochs: withToCurrent(epochs, options),
+    event,
+    reason,
+    decide,
+    ...(bySplit && (person.opened.length || person.moved.length) ? { bySplit } : {}),
+  };
 }
 
 /**

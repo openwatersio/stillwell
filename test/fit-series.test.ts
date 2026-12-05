@@ -8,6 +8,8 @@ import {
   emptyInputs,
   errataIn,
   finalYear,
+  ownFinalYears,
+  stationFinalYear,
   readSeries,
   settledBefore,
   Unfit,
@@ -224,6 +226,62 @@ describe("finalYear", () => {
   it("never returns the current year", () => {
     const years = new Map([row("test/a", 2026, 0), row("test/a", 2025, 0)]);
     assert.equal(finalYear(finalizing, years, now), 2025);
+  });
+
+  it("is later for a station whose own later year has no preliminary values", () => {
+    const years = new Map([
+      row("test/a", 2022, 0),
+      row("test/b", 2022, 0),
+      row("test/a", 2023, 4),
+      row("test/b", 2023, 4),
+      row("test/a", 2024, 0, 1),
+      row("test/a", 2024, 0, 2),
+      row("test/b", 2024, 0, 1),
+      row("test/b", 2024, 3, 2),
+      row("test/a", 2025, 4),
+      row("test/b", 2025, 4),
+      row("test/a", 2026, 0),
+    ]);
+    // Three gauges of five have preliminary values in 2024, so the source's year is 2022.
+    for (const id of ["test/c", "test/d", "test/e"]) {
+      for (const [key, value] of [row(id, 2022, 0), row(id, 2024, 9)]) years.set(key, value);
+    }
+    assert.equal(finalYear(finalizing, years, now), 2022);
+    const context = { metadata: finalizing, years, now, finalYear: 2022 };
+    assert.equal(stationFinalYear({ id: "test/a" }, context), 2024);
+    // Preliminary values in one epoch of a year keep the year out, and a station with no later year has the source's.
+    assert.equal(stationFinalYear({ id: "test/b" }, context), 2022);
+    assert.equal(stationFinalYear({ id: "test/c" }, context), 2022);
+    // Never earlier than the source's year, and never the current one.
+    assert.equal(stationFinalYear({ id: "test/a" }, { ...context, finalYear: 2025 }), 2025);
+    // Preliminary values from before the station's `source_qc_start` are final as they stand.
+    assert.equal(
+      stationFinalYear({ id: "test/a", source_qc_start: "2026-01-01T00:00:00Z" }, context),
+      2025,
+    );
+    assert.deepEqual(
+      [...ownFinalYears({ id: "test/a", source_qc_start: "2026-01-01T00:00:00Z" }, context)].sort(),
+      [2023, 2024, 2025],
+    );
+    // A source that never finalizes has one year for every gauge.
+    assert.equal(stationFinalYear({ id: "test/a" }, { ...context, metadata: settling(12) }), 2022);
+    // Values in an epoch a read leaves out, unconvertible or not the station's, make no year final.
+    const epochs = (to_current: number | null) =>
+      [{ id: 1, to_current }] as unknown as StoredStation["epochs"];
+    assert.deepEqual([...ownFinalYears({ id: "test/a", epochs: epochs(0) }, context)], [2024]);
+    assert.deepEqual([...ownFinalYears({ id: "test/a", epochs: epochs(null) }, context)], []);
+    const second = new Map(years);
+    second.set("test/a 1 2024", { ...years.get("test/a 1 2024")!, flags: [0, 0, 0, 100, 0] });
+    assert.deepEqual(
+      [...ownFinalYears({ id: "test/a", epochs: epochs(0) }, { ...context, years: second })],
+      [],
+    );
+    // A year with no value a final read takes isn't one: an empty file, or one QC flagged throughout.
+    const flagged = new Map(years);
+    flagged.set("test/a 1 2025", { ...years.get("test/a 1 2025")!, flags: [0, 0, 0, 100, 0] });
+    flagged.set("test/a 1 2024", { ...years.get("test/a 1 2024")!, flags: [0, 0, 0, 0, 0] });
+    flagged.set("test/a 2 2024", { ...years.get("test/a 2 2024")!, flags: [0, 0, 0, 0, 0] });
+    assert.deepEqual([...ownFinalYears({ id: "test/a" }, { ...context, years: flagged })], []);
   });
 
   it("throws Unfit where no year qualifies", () => {
@@ -520,7 +578,7 @@ describe("readSeries", () => {
     await assert.rejects(readSeries(open, y2024, "final", f.context()), Unfit);
   });
 
-  it("reads nothing from a year the years file doesn't count", async () => {
+  it("reads nothing from a year the inventory doesn't count", async () => {
     const f = fixture();
     await f.put([obs("2023-06-01T00:00", 1)], 2023, 1, false);
     await f.put([obs("2024-06-01T00:00", 2)], 2024);

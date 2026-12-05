@@ -1,7 +1,7 @@
 /**
  * The years each station's levels came back for, by datum epoch:
- * `stations/backfilled/<source>.json`, a row per station and epoch with its
- * ranges of UTC years, `[from, to)`. Publish turns this and the years file
+ * `<source>/.state/backfilled.json`, a row per station and epoch with its
+ * ranges of UTC years, `[from, to)`. Publish turns this and the inventory
  * into each station's `missing_years` and its source's `backfill` in
  * `sources.json`.
  *
@@ -128,6 +128,22 @@ export function recordWalk(
         recordYear(record, id, epoch.id, y);
 }
 
+/**
+ * The first and last UTC years of the record a source states for a station
+ * (`recordSpan`), outside which it has nothing; infinite for an end it
+ * doesn't state.
+ */
+export function statedYears(
+  source: Pick<Source, "recordSpan">,
+  station: StoredStation,
+): [number, number] {
+  const stated = source.recordSpan?.(station);
+  return [
+    stated?.first ? new Date(stated.first).getUTCFullYear() : -Infinity,
+    stated?.last ? new Date(stated.last).getUTCFullYear() : Infinity,
+  ];
+}
+
 /** What `missingYears` knows of one station. */
 export type StationYears = {
   /** Years with a file of levels inside its epoch's span. */
@@ -148,7 +164,7 @@ export type StationYears = {
 };
 
 /**
- * The years from `since` to `through`, inclusive, that a station is missing.
+ * The years from `since` to `through`, inclusive, not accounted for at a station.
  * A year counts as had when:
  *
  * - no epoch's span reaches into it, so no backfill can ask for it, as before
@@ -163,9 +179,9 @@ export type StationYears = {
  * - or a range covers it with no file, and the empty answer is sure: the
  *   source answers an outage with an error (`emptyMeansNone`), or the year is
  *   before the station's first stored year or, for an inactive station, after
- *   its last, outside its record. An empty year within the record may be an
- *   outage, so it stays missing, and so does every year of a station with
- *   nothing stored, but at a source whose empty answer is sure. An outage that answers empty at either end of a record
+ *   its last, outside its record. At a source whose empty answer isn't sure,
+ *   an empty year within the record may be an outage, so it stays missing, and
+ *   so does every year of a station with nothing stored. An outage that answers empty at either end of a record
  *   goes unnoticed.
  */
 export function missingYears(
@@ -200,9 +216,9 @@ export function missingYears(
  * refetch brings. Where the source states a station's record (`recordSpan`),
  * only its years are judged, and a station that isn't live is judged through
  * its last. One with nothing stored whose stated record ends before `since`
- * has no year to judge, so it gets none. A station a run marked in the years file may have files
+ * has no year to judge, so it gets none. A station a run marked in the inventory may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
- * has any. Null where the source has no years file, so which years it holds
+ * has any. Null where the source has no inventory, so which years it holds
  * isn't known.
  */
 export async function backfillStatus(
@@ -250,9 +266,9 @@ export async function backfillStatus(
       continue;
     }
     // The whole years of the station's stated record, outside which its source has nothing.
-    const stated = source.recordSpan?.(s as StoredStation);
-    const firstYear = stated?.first ? new Date(stated.first).getUTCFullYear() : -Infinity;
-    const lastYear = stated?.last ? new Date(stated.last).getUTCFullYear() : -Infinity;
+    const [firstYear, statedLast] = statedYears(source, s as StoredStation);
+    // -Infinity where no last year is stated, so it sets no year to judge through.
+    const lastYear = Number.isFinite(statedLast) ? statedLast : -Infinity;
     const from = Number.isFinite(firstYear) ? Date.UTC(firstYear, 0, 1) : -Infinity;
     const to = Number.isFinite(lastYear) ? Date.UTC(lastYear + 1, 0, 1) : Infinity;
     spans = spans
