@@ -296,6 +296,30 @@ describe("yielding to migrations", () => {
     // With no record, no migration has run.
     assert.equal(unfinished(migrations, null).get("cco"), "20261204-d");
   });
+
+  it("waits for a migration skipped while a run has its step, whose step goes on", () => {
+    const skipped = {
+      step: 0,
+      state: "done" as const,
+      error: "skipped",
+      updated: "",
+      touches: ["cco"],
+      claimed: "7",
+    };
+    const record = {
+      baseline: "",
+      migrations: [
+        { ...skipped, id: "20261204-d" },
+        // Its file is gone.
+        { ...skipped, id: "20261130-gone", touches: ["bodc"] },
+        ...migrations.slice(0, 3).map(([id]) => ({ ...skipped, id, claimed: undefined })),
+      ],
+    };
+    assert.deepEqual(Object.fromEntries(unfinished(migrations, record)), {
+      cco: "20261204-d",
+      bodc: "20261130-gone",
+    });
+  });
 });
 
 describe("the release check", () => {
