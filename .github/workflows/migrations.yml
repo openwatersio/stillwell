@@ -77,9 +77,9 @@ jobs:
 
   # A failed migration holds back those that touch what it touches; one that can't run, or a record that can't be
   # followed, stops every migration. Each run meanwhile says why in its summary. One issue says so at the first run 2
-  # hours or more after the oldest failed step failed, which leaves the merged change's own follow-up time to handle
-  # it, and at once for any other stop. An open one takes each new stop a run finds. It closes when a run finds nothing
-  # failed and nothing left to run, or when a step succeeds with nothing failed (`record`).
+  # hours or more after the oldest failed step failed, so a failure a maintainer's `retry` or `skip` clears within
+  # that time opens none, and at once for any other stop. An open one takes each new stop a run finds. It closes when
+  # a run finds nothing failed and nothing left to run, or when a step succeeds with nothing failed (`record`).
   stopped:
     needs: plan
     if: github.run_attempt == 1

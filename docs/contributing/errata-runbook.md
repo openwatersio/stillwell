@@ -42,6 +42,16 @@ An agent follows this runbook on a schedule, after each full Monthly run and the
    gh pr list --state open --search "errata" --json number,title,headRefName
    ```
 
+5. List the errata pull requests merged since the last run, and read what became of each: `<source>/.state/applied.json` for a `flagged` span the Apply errata workflow applies, and `node scripts/migrations.ts list` for a migration.
+
+   ```bash
+   gh pr list --state merged --search "errata" --json number,title,mergedAt
+   ```
+
+   - A change is waiting while no Apply errata run or migration step has tried it since it merged, and so is an item whose change took effect after the Errata check behind this report ran. Leave those items alone.
+   - Anything else still listed is a finding of this run: a change that was tried and isn't verified, is held or failed, or one that took effect before that Errata check and left its item in the report.
+   - A change with neither record, such as a fix to a check, takes effect at the first Errata check after its merge.
+
 ## A failing erratum check
 
 The report quotes each failing check's message. Find out what changed in the store, then which of these it is:
@@ -85,8 +95,8 @@ Run `npm run errata` and put the drafts for errata not yet reported and question
 ## Pull requests
 
 - Group the work by source, so each pull request is one agency's errata and the copies they list, with any migration they need.
-- Follow the repository's rules for pull requests: a plain title, a description of the change as it stands, `## After merge` with the Apply errata run or the migration's checks to confirm, and `## Review`.
-- After the merge, confirm the Apply errata run applied each source, or the migration ran, and the items it addresses left the next errata report.
+- Follow the repository's rules for pull requests: a plain title, a description of the change as it stands, `## After merge` for the drafts a maintainer sends to an agency, and `## Review`.
+- The run ends with its pull requests open, and nothing is watched after a merge ([Pull requests](../../CONTRIBUTING.md#pull-requests)). The next run reads what became of those that merged, as step 5 of [Before starting](#before-starting).
 
 ## Decisions for a maintainer
 
