@@ -142,7 +142,7 @@ export function declarationProblems(id: string, migration: Migration): string[] 
   // `misplaced` drops rows only once the published list has stood for hours (src/store/misplaced.ts), longer than a
   // migration's steps are apart, and fails while any waits.
   if ((migration.steps ?? []).some((s) => "ingest" in s && words(argsOf(s))[0] === "misplaced"))
-    out.push("run `misplaced` from the Ingest workflow after the publish, not as a step");
+    out.push("leave `misplaced` to Compact daily, which runs it once the migration is done");
   // Nobody watches a migration once it merges, so its last write is read back by a check.
   const last = (migration.steps ?? []).findLastIndex((s) => "check" in s);
   if (last < 0) out.push("add a `check` step that reads back what the steps wrote");

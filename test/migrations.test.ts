@@ -171,10 +171,7 @@ describe("what a migration touches", () => {
   it("can't clean up moved rows in a step, which would fail while they wait", () => {
     const m = { ...steps({ ingest: "publish" }, { ingest: "misplaced ea" }), touches: ["ea"] };
     assert.deepEqual(declarationProblems("20261207-before", m), []);
-    assert.match(
-      declarationProblems("20261208-a", m)[0]!,
-      /run `misplaced` from the Ingest workflow/,
-    );
+    assert.match(declarationProblems("20261208-a", m)[0]!, /leave `misplaced` to Compact daily/);
   });
 
   it("is declared in full by a migration written since declarations began", () => {
