@@ -67,11 +67,25 @@ const gauge = (fields: Record<string, unknown> = {}): Catalog =>
         preferred: "linz/x",
         same_as: ["linz/x", "gesla/x"],
       }),
-      row("linz/x", { same_as: ["uhslc/y", "gesla/x"], live: false, ...fields }),
-      row("gesla/x", { preferred: "linz/x", same_as: ["linz/x", "uhslc/y"], live: false }),
+      // As `publish` writes a gauge: a station with no record of its own carries its gauge's.
+      row("linz/x", {
+        tide_station: "noaa/z",
+        same_as: ["uhslc/y", "gesla/x"],
+        live: false,
+        ...fields,
+      }),
+      row("gesla/x", {
+        tide_station: "noaa/z",
+        preferred: "linz/x",
+        same_as: ["linz/x", "uhslc/y"],
+        live: false,
+      }),
       row("ioc/z", { tide_station: "noaa/z" }),
       row("jodc/z", { tide_station: "noaa/z", preferred: "bom/z", commercial_use: false }),
-      row("bom/z", { same_as: ["jodc/z"], live: false }),
+      row("bom/z", { tide_station: "noaa/z", same_as: ["jodc/z"], live: false }),
+      // A gauge whose stations name different records: the preferred one has its own.
+      row("uhslc/w", { tide_station: "ticon/w", preferred: "coops/w", same_as: ["coops/w"] }),
+      row("coops/w", { tide_station: "noaa/w", same_as: ["uhslc/w"] }),
       row("linz/other", { live: false }),
     ],
     [],
@@ -176,8 +190,22 @@ describe("listStations", () => {
     assert.ok("stations" in listed);
     assert.deepEqual(
       listed.stations.map((s) => s.tide_station),
-      ["noaa/z", null, null, "noaa/z", null],
+      ["noaa/z", "noaa/z", "noaa/z", "noaa/z", "noaa/z"],
     );
+  });
+
+  it("lists a gauge's preferred series first even when it names a different record", () => {
+    const listed = listStations(gauge(), new URLSearchParams("tide_station=ticon/w"));
+    assert.ok("stations" in listed);
+    assert.deepEqual(
+      listed.stations.map((s) => [s.id, s.tide_station]),
+      [
+        ["coops/w", "noaa/w"],
+        ["uhslc/w", "ticon/w"],
+      ],
+    );
+    // Asked the other way, only the station that names that record seeds the gauge, and both are listed again.
+    assert.deepEqual(ids("tide_station=noaa/w", gauge()), ["coops/w", "uhslc/w"]);
   });
 
   it("applies the other filters to each series of the gauge", () => {

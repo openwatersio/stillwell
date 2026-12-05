@@ -76,7 +76,7 @@ The list holds only the stations `levels` answers for and that hold values: thos
 
 Stations whose `preferred` is their own `id` come first, then those with `live` true, then by `id`.
 
-`tide_station` lists gauges, not only the stations that carry the link. The link sits on one station of a gauge and isn't copied to its `same_as`, and the gauge's `preferred` station may carry none. So the list takes every station whose `tide_station` is the ID asked for, and for each one its gauge: the station, its `preferred` and its `same_as`. It lists those of them that pass the rule above and the other filters, each once, each with its own `tide_station`, which is null on a station that doesn't carry the link. Each gauge's `preferred` station comes first, then those with `live` true, then by `id`. The other filters apply to every station of the gauge, so the default `status=active` leaves out a `preferred` station that is inactive, and the first station is then another of the gauge's; `status=all` lists the inactive one first. A subordinate slackwater-database station lists only the gauges linked to it directly: resolving it to its reference gauge isn't built.
+`tide_station` lists gauges, not only the stations that name the record asked for. A station with no slackwater-database record of its own carries its gauge's, but the stations of one gauge can name different records, so a gauge's `preferred` station may name another. So the list takes every station whose `tide_station` is the ID asked for, and for each one its gauge: the station, its `preferred` and its `same_as`. It lists those of them that pass the rule above and the other filters, each once, each with its own `tide_station`, which can differ from the one asked for. Each gauge's `preferred` station comes first, then those with `live` true, then by `id`. The other filters apply to every station of the gauge, so the default `status=active` leaves out a `preferred` station that is inactive, and the first station is then another of the gauge's; `status=all` lists the inactive one first. A subordinate slackwater-database station lists only the gauges linked to it directly: resolving it to its reference gauge isn't built.
 
 Of the parameters, `tide_station`, `source`, `kind`, `live`, `status` and `maxResults` are served. The rest of the table isn't, and neither is `distance` in a station. A request is a 400 that lists each bad parameter, never a list that leaves a filter out, for:
 
@@ -86,9 +86,9 @@ Of the parameters, `tide_station`, `source`, `kind`, `live`, `status` and `maxRe
 - a `kind` or `status` the table doesn't list, a `live` that isn't `true` or `false`, or a `maxResults` that isn't a whole number from 1 to 100;
 - a `tide_station` that isn't a source and an ID with a slash between, a `source` that isn't lowercase letters, digits and `-` from a letter, or either over 100 characters.
 
-A parameter with an empty value is taken as not given.
+One of the parameters above with an empty value is taken as not given, unless it is given twice, which is a 400 even when empty. A parameter the list doesn't know is a 400 whatever its value.
 
-A list is cached for 5 minutes. When the station list can't be read the response is a 503: no older list is served in its place, since it could name a station withheld since.
+A list is cached for 5 minutes. No last good copy of a response is kept, since it could name a station withheld since: when the station list can't be read at all the response is a 503. A Worker that has read the list goes on answering from its own copy while new reads fail, for up to 30 minutes, as `levels` does.
 
 ### `GET /water-levels/stations/{source}/{id}`
 

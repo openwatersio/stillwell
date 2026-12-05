@@ -141,8 +141,8 @@ async function ask(
  * The isolate's station list: read from R2 when it has none, and again in
  * the background every 10 minutes. A failed read keeps the last list, and is
  * tried again after 30 seconds, but a list whose read began over
- * `CATALOG_MAX_AGE_MS` ago isn't answered from, so the last good copy is
- * served: `misplaced` drops rows from files that only an earlier list reads,
+ * `CATALOG_MAX_AGE_MS` ago isn't answered from, so `levels` serves its last
+ * good copy and the station list is a 503: `misplaced` drops rows from files that only an earlier list reads,
  * once the new one has been published for longer.
  */
 async function catalogFor(env: Env, ctx: Context): Promise<Catalog | null> {

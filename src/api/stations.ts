@@ -146,8 +146,8 @@ export function stationsKey(query: StationsQuery): string {
  * The stations `levels` serves and that hold values, matching the request's
  * filters, or what's wrong with them: the series its gauge prefers first,
  * then live ones, then by ID. `tide_station` matches every series of each
- * gauge linked to it, since the link sits on one series of a gauge and the
- * preferred one may not be it.
+ * gauge that has a series naming it: the series of one gauge can name
+ * different records, and the preferred one may name another.
  */
 export function listStations(
   catalog: Catalog,
