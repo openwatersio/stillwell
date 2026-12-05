@@ -44,8 +44,12 @@ describe("Compact daily", () => {
     const at = (command: string) => steps.findIndex((s) => s.run?.startsWith(command));
     const drop = at('node scripts/ingest.ts misplaced "$SOURCE" --unattended');
     assert.ok(drop > at("node scripts/ingest.ts compact"));
-    // Not on the run's own checkout where the one of main failed.
-    assert.equal(steps[drop]!.if, "${{ !cancelled() && steps.main.outcome == 'success' }}");
+    // Not where the checkout of main or its install failed.
+    const install = steps[drop - 1]!;
+    assert.equal(install.run, "npm ci");
+    assert.equal(install.id, "install");
+    assert.equal(install.if, "${{ !cancelled() && steps.main.outcome == 'success' }}");
+    assert.equal(steps[drop]!.if, "${{ !cancelled() && steps.install.outcome == 'success' }}");
     // From main as it is then, so its migrations are the ones merged by then.
     const checkout = steps.slice(0, drop).findLast((s) => s.uses?.startsWith("actions/checkout@"));
     assert.equal(checkout?.with?.ref, "main");

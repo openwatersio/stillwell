@@ -130,11 +130,13 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           ref: main
-      # Never on the run's own checkout, whose migrations may be stale.
+      # Never on the run's own checkout, whose migrations may be stale, and
+      # never on a partial install.
       - run: npm ci
+        id: install
         if: ${{ !cancelled() && steps.main.outcome == 'success' }}
       - run: node scripts/ingest.ts misplaced "$SOURCE" --unattended
-        if: ${{ !cancelled() && steps.main.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         timeout-minutes: 40
         env:
           SOURCE: ${{ matrix.source }}
