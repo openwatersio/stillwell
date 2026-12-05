@@ -11,6 +11,7 @@ import {
   TooManyValues,
   usableFor,
 } from "./levels.ts";
+import { listStations, STATIONS_MAX_AGE_S } from "./stations.ts";
 
 export interface ApiResponse {
   status: number;
@@ -18,6 +19,7 @@ export interface ApiResponse {
   body: string;
 }
 
+const STATIONS = "/water-levels/stations";
 const LEVELS = /^\/water-levels\/stations\/([^/]+)\/([^/]+)\/levels$/;
 
 /** An epoch's span in ms, either end null when open. */
@@ -50,7 +52,7 @@ export interface LevelsData {
   lastPass(source: string, group: number): Promise<number | null>;
 }
 
-/** The `levels` route over the catalog of public stations and `data`, and `/health`. */
+/** The `levels` route over the catalog of public stations and `data`, the list of those stations, and `/health`. */
 export function apiHandler(
   deps: { data: LevelsData } & {
     catalog: () => Catalog | null;
@@ -68,6 +70,12 @@ export function apiHandler(
         status: catalog ? "ok" : "loading",
         stations: catalog?.size ?? 0,
       });
+
+    if (pathname === STATIONS) {
+      if (!catalog) return json(503, { message: "The station list is still loading" });
+      const listed = listStations(catalog, searchParams);
+      return "errors" in listed ? invalid(listed.errors) : json(200, listed, STATIONS_MAX_AGE_S);
+    }
 
     const match = LEVELS.exec(pathname);
     if (!match) return json(404, { message: "Not found" });
