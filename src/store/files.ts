@@ -192,7 +192,7 @@ const STATION_COLUMNS: Column[] = [
     type: "VARCHAR",
     nullable: true,
     description:
-      "The datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`; null where the station has no offset to one.",
+      "The datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`; null where the station has no offset to one, or only to `SKN` or `CD` where that stands more than 0.5 m above the gauge's LAT.",
   },
   {
     name: "frame",
