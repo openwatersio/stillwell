@@ -336,7 +336,9 @@ describe("buildCatalog", () => {
       first: "1898-01-01T00:00:00Z",
       last: "2026-11-13T11:54:00Z",
       preferred: "coops/9447130",
+      same_as: ["uhslc/057"],
     }).get("coops/9447130")!;
+    assert.deepEqual(station.same_as, ["uhslc/057"]);
     assert.deepEqual(
       {
         latitude: station.latitude,
@@ -365,6 +367,7 @@ describe("buildCatalog", () => {
 
   it("gives nulls, and not live, for a row without them", () => {
     const station = catalog({ live: undefined, status: undefined }).get("coops/9447130")!;
+    assert.deepEqual(station.same_as, []);
     assert.deepEqual(
       [
         station.latitude,

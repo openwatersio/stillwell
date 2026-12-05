@@ -17,6 +17,8 @@ export interface CatalogStation {
   last: string | null;
   /** The station to read for the gauge's observed levels, its own ID when it's the one. */
   preferred: string | null;
+  /** The other stations of the same gauge, by ID. */
+  same_as: string[];
   /** The current epoch's own reference, such as NAP, STND or PNP. */
   datum: string | null;
   chart_datum: string | null;
@@ -89,6 +91,7 @@ export function buildCatalog(
       first: (s.first as string | null) ?? null,
       last: (s.last as string | null) ?? null,
       preferred: (s.preferred as string | null) ?? null,
+      same_as: (s.same_as as string[] | null) ?? [],
       datum: (s.datum as string | null) ?? null,
       chart_datum: (s.chart_datum as string | null) ?? null,
       frame: (s.frame as string | null) ?? null,

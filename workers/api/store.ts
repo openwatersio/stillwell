@@ -147,6 +147,7 @@ const STATION_COLUMNS = [
   "first",
   "last",
   "preferred",
+  "same_as",
   "datum",
   "chart_datum",
   "frame",

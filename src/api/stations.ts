@@ -34,9 +34,11 @@ const DEFAULT_RESULTS = 10;
 const MAX_RESULTS = 100;
 
 /**
- * The stations `levels` serves that match the request's filters, or what's
- * wrong with them: the series its gauge prefers first, then live ones, then
- * by ID.
+ * The stations `levels` serves and that hold values, matching the request's
+ * filters, or what's wrong with them: the series its gauge prefers first,
+ * then live ones, then by ID. `tide_station` matches every series of each
+ * gauge linked to it, since the link sits on one series of a gauge and the
+ * preferred one may not be it.
  */
 export function listStations(
   catalog: Catalog,
@@ -78,20 +80,33 @@ export function listStations(
   const tideStation = one("tide_station");
   if (errors.length) return { errors };
 
+  // With a tide station, the series of its gauges and which of them each gauge prefers.
+  const members = new Set<string>();
+  const preferred = new Set<string>();
+  if (tideStation !== undefined)
+    for (const seed of catalog.values()) {
+      if (seed.tide_station !== tideStation) continue;
+      for (const id of [seed.id, ...seed.same_as]) members.add(id);
+      members.add(seed.preferred ?? seed.id);
+      preferred.add(seed.preferred ?? seed.id);
+    }
+  const first = (s: CatalogStation) =>
+    tideStation === undefined ? s.preferred === s.id : preferred.has(s.id);
+
   const matched: CatalogStation[] = [];
   for (const station of catalog.values()) {
+    if (tideStation !== undefined && !members.has(station.id)) continue;
     // What `levels` answers for: one it refuses is no use to a client that then asks for its levels.
     if (!station.commercial_use || !station.levels) continue;
     if (status === "active" && station.status !== "active") continue;
     if (live === "true" && !station.live) continue;
     if (kind !== undefined && station.kind !== kind) continue;
     if (source !== undefined && station.source !== source) continue;
-    if (tideStation !== undefined && station.tide_station !== tideStation) continue;
     matched.push(station);
   }
   matched.sort(
     (a, b) =>
-      Number(b.preferred === b.id) - Number(a.preferred === a.id) ||
+      Number(first(b)) - Number(first(a)) ||
       Number(b.live) - Number(a.live) ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );

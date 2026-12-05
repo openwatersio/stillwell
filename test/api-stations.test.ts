@@ -58,8 +58,27 @@ const catalog = (): Catalog =>
     [],
   );
 
-const ids = (search: string): string[] => {
-  const listed = listStations(catalog(), new URLSearchParams(search));
+// A gauge whose preferred series carries no tide station of its own, and an unlinked station on the same one.
+const gauge = (fields: Record<string, unknown> = {}): Catalog =>
+  buildCatalog(
+    [
+      row("uhslc/y", {
+        tide_station: "noaa/z",
+        preferred: "linz/x",
+        same_as: ["linz/x", "gesla/x"],
+      }),
+      row("linz/x", { same_as: ["uhslc/y", "gesla/x"], live: false, ...fields }),
+      row("gesla/x", { preferred: "linz/x", same_as: ["linz/x", "uhslc/y"], live: false }),
+      row("ioc/z", { tide_station: "noaa/z" }),
+      row("jodc/z", { tide_station: "noaa/z", preferred: "bom/z", commercial_use: false }),
+      row("bom/z", { same_as: ["jodc/z"], live: false }),
+      row("linz/other", { live: false }),
+    ],
+    [],
+  );
+
+const ids = (search: string, list: Catalog = catalog()): string[] => {
+  const listed = listStations(list, new URLSearchParams(search));
   assert.ok("stations" in listed, JSON.stringify(listed));
   return listed.stations.map((s) => s.id);
 };
@@ -113,6 +132,38 @@ describe("listStations", () => {
       "ioc/seat",
       "gesla/seattle",
       "uhslc/057",
+    ]);
+  });
+
+  it("lists every series of the gauges a tide station is linked to, each once, their preferred first", () => {
+    assert.deepEqual(ids("tide_station=noaa/z", gauge()), [
+      "ioc/z",
+      "bom/z",
+      "linz/x",
+      "uhslc/y",
+      "gesla/x",
+    ]);
+    const listed = listStations(gauge(), new URLSearchParams("tide_station=noaa/z"));
+    assert.ok("stations" in listed);
+    assert.deepEqual(
+      listed.stations.map((s) => s.tide_station),
+      ["noaa/z", null, null, "noaa/z", null],
+    );
+  });
+
+  it("applies the other filters to each series of the gauge", () => {
+    assert.deepEqual(ids("tide_station=noaa/z&source=linz", gauge()), ["linz/x"]);
+    assert.deepEqual(ids("tide_station=noaa/z&live=true", gauge()), ["ioc/z", "uhslc/y"]);
+    assert.deepEqual(ids("tide_station=noaa/z&maxResults=2", gauge()), ["ioc/z", "bom/z"]);
+  });
+
+  it("leaves out an inactive preferred series unless status is all, which lists it first", () => {
+    const inactive = gauge({ status: "inactive" });
+    assert.deepEqual(ids("tide_station=noaa/z&source=linz", inactive), []);
+    assert.deepEqual(ids("tide_station=noaa/z&status=all", inactive).slice(0, 3), [
+      "ioc/z",
+      "bom/z",
+      "linz/x",
     ]);
   });
 

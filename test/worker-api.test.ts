@@ -667,7 +667,11 @@ describe("the station list", () => {
     const store = await mkdtemp(join(tmpdir(), "worker-catalog-"));
     try {
       await writeStations(join(store, "stations.parquet"), [
-        station("coops/9447130", { min_interval_s: null, datums_attribution: ["Slackwater"] }),
+        station("coops/9447130", {
+          min_interval_s: null,
+          datums_attribution: ["Slackwater"],
+          same_as: ["uhslc/057"],
+        }),
       ]);
       await writeOffsets(join(store, "offsets.parquet"), [
         { station: "coops/9447130", epoch: 1, datum: "MLLW", offset_m: 2.5 },
@@ -685,6 +689,7 @@ describe("the station list", () => {
         [47.6, -122.3, "US", "coastal"],
       );
       assert.deepEqual([seattle.status, seattle.live], ["active", true]);
+      assert.deepEqual(seattle.same_as, ["uhslc/057"]);
       assert.deepEqual(
         [seattle.first, seattle.last, seattle.preferred],
         ["2020-01-01T00:00:00Z", "2026-11-13T12:00:00Z", "coops/9447130"],
