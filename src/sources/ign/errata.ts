@@ -234,7 +234,7 @@ export default {
       response:
         "The registered source admits only ACOR1 hourly JM exports for 2000–2023. Every other series, product and period is excluded from the public adapter, with no live polling or monthly refetch. The candidate catalog and parsers are research utilities and do not widen registered source coverage. Admission also requires the documented Coruña instrument groups, preferences and prediction references to remain coherent. Extend admission only after the evidence and local/store readback for the added coverage are reviewed.",
       evidence:
-        "Full census and 797-file annual syntax/tidal audit in docs/results/ign-validation-2026-11-17.md. Remaining agency and validation work is tracked by https://github.com/openwatersio/stillwell/issues/181; initial scope approved by the maintainer on 18 November 2026.",
+        "Full census and 797-file annual syntax/tidal audit in docs/results/ign-validation-2026-11-17.md. Remaining agency and validation work is tracked by https://github.com/openwatersio/stillwell/issues/181; initial scope approved by the maintainer on 18 November 2026, and flagging only the clock spans, in place of every row, on 28 November 2026.",
       check: async (store) => {
         await listed(store);
         const rows = await store.rows("stations.parquet");

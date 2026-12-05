@@ -15,6 +15,7 @@ import {
   readStationList,
   writeObservations,
   writeRecent,
+  writeStationBounds,
   writeStationList,
   writeStations,
 } from "../src/store/parquet.ts";
@@ -526,6 +527,20 @@ describe("publishStations", () => {
     store = await mkdtemp(join(tmpdir(), "store-"));
   });
   afterEach(() => rm(store, { recursive: true }));
+
+  it("credits each station as its source words it from the stored bounds", async () => {
+    const source: Source = {
+      ...sourceOf([listed("a")]),
+      attribution: (s) => `Test ${s.first?.slice(0, 10)} to ${s.last?.slice(0, 10)}`,
+    };
+    await refreshSource(store, source, { now: NOW });
+    await writeStationBounds(boundsPath(store, "test"), [
+      { id: "test/a", first: "2000-01-01T00:00:00Z", last: "2023-12-31T23:00:00Z" },
+    ]);
+    await publishStations(store, [source], ["test"], []);
+    const [row] = (await readStationList(stationsPath(store)))!;
+    assert.equal(row!.attribution, "Test 2000-01-01 to 2023-12-31");
+  });
 
   it("doesn't wait for days an override lists as withdrawn", async () => {
     await refreshSource(store, sourceOf([listed("a")]), { now: NOW });

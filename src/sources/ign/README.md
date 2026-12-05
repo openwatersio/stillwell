@@ -5,11 +5,11 @@ IGN’s [tide-gauge network](https://www.ign.es/web/gds-red-mareografos) publish
 ## Data included
 
 - **Coverage:** only `ign/ACOR1`, `procesados/horarios/200031_horarios_<year>_JM.txt`, for 2000–2023. The series is inactive and non-live in Stillwell because this admitted interval is closed; that does not mean the physical gauge stopped. Candidate catalog and parser exports support research but are not the registered ingest path. New filenames, years and gauges cannot widen admission automatically.
-- **Levels:** the server README documents millimeters. All 24 admitted file headers name ACOR1, hourly millimeters and JM NP-615. The [ACOR1 sheet](https://datos-geodesia.ign.es/Red_de_Mareografos/fichas/ACOR1.pdf) gives the mark’s 4.998 m NMMA height. Stored levels are meters relative to that mark, with the surveyed offset available separately. No independent source checks that offset.
+- **Levels:** the server README documents millimeters. All 24 admitted file headers name ACOR1, hourly millimeters and JM NP-615. The [ACOR1 sheet](https://datos-geodesia.ign.es/Red_de_Mareografos/fichas/ACOR1.pdf) gives the mark’s 4.998 m NMMA height. Stored levels are meters relative to that mark, with the surveyed offset available separately. No independent source checks that offset: [PSMSL’s datum page](https://psmsl.org/data/obtaining/rlr.diagrams/763.php) places its own reference below NP-615 and gives no height on NMMA.
 
 ## Processing and revisions
 
-- **Times:** labels are stored as UTC with no shift. IGN has not confirmed its historical clock convention. Its server README describes temporal-phase correction without naming UTC (erratum `ign-coruna-clock`).
+- **Times:** labels are stored as UTC with no shift. IGN has not confirmed its historical clock convention. Its [server README](https://datos-geodesia.ign.es/Red_de_Mareografos/Leeme.txt) describes temporal-phase correction without naming UTC (erratum `ign-coruna-clock`), and does not say whether an hourly value is a sample on the hour or a mean.
 - **Flags:** reviewed numeric readings keep source flag 0. A source withdrawal retains the prior numeric value with bad quality and source flags, and numeric -9999 hourly aggregates are unusable gaps (`ign-coruna-hourly-gaps`). Spans where the gauge's clock runs off its neighbors by 7 to 20 minutes are `suspect`, one erratum each; [the weekly clock fits](../../../docs/results/ign-coruna-windows-2026-11-28.md) give the rule and list them.
 - **When values count as final:** IGN states no revision window. A harmonic fit reads a year as soon as it has ended (`settles_after_months` 0), a figure decided here: the admitted record is a closed set of reviewed years, and nothing reads it again on a schedule.
 
