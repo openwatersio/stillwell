@@ -44,6 +44,12 @@ try {
         if (path.includes("/bsh/") && !html.includes("does not list observed levels")) {
           throw new Error("Prediction-only station must not claim an observation timestamp");
         }
+        if (
+          path.includes("/marine-institute/") &&
+          !/<details class="erratum" id="[^"]+">/.test(html)
+        ) {
+          throw new Error("Errata must have permalink targets");
+        }
       }
       got =
         response.status === status &&
