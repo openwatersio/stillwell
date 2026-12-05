@@ -22,4 +22,5 @@ export const INGEST_OPTIONS = {
   budget: { type: "string" },
   "only-fitted": { type: "boolean", default: false },
   "dry-run": { type: "boolean", default: false },
+  unattended: { type: "boolean", default: false },
 } as const satisfies ParseArgsOptionsConfig;
