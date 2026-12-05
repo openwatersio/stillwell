@@ -32,8 +32,8 @@ const KINDS: readonly string[] = ["coastal", "estuary", "lake", "river"] satisfi
 const SERVED = ["kind", "live", "maxResults", "source", "status", "tide_station"];
 /** The filters the list refuses until it serves them. */
 const UNSERVED = ["bbox", "latitude", "longitude", "maxDistance", "query"];
-/** Every parameter the list reads, in the order of a cache key. */
-export const STATIONS_PARAMS: readonly string[] = [...SERVED, ...UNSERVED].sort();
+/** Every parameter the list knows. */
+const KNOWN: readonly string[] = [...SERVED, ...UNSERVED];
 
 /** How long a list is cached for, in seconds: as long as a recent range of levels at most. */
 export const STATIONS_MAX_AGE_S = 300;
@@ -70,7 +70,7 @@ export function parseStations(
 
   // Refused, not ignored: a list that left a filter out would read as the answer to it.
   for (const name of [...new Set(params.keys())].sort())
-    if (!STATIONS_PARAMS.includes(name))
+    if (!KNOWN.includes(name))
       errors.push({ path: name, message: `${name} isn't a parameter of the station list` });
   for (const name of UNSERVED)
     if (params.getAll(name).some(Boolean))
@@ -124,6 +124,22 @@ export function parseStations(
       maxResults,
     },
   };
+}
+
+/**
+ * A checked request as parameters in one order, with every default left out,
+ * so every client asking for the same list shares a cache key, and
+ * `parseStations` reads it back as the same request.
+ */
+export function stationsKey(query: StationsQuery): string {
+  const out = new URLSearchParams();
+  if (query.kind !== undefined) out.set("kind", query.kind);
+  if (query.live) out.set("live", "true");
+  if (query.maxResults !== DEFAULT_RESULTS) out.set("maxResults", String(query.maxResults));
+  if (query.source !== undefined) out.set("source", query.source);
+  if (query.all) out.set("status", "all");
+  if (query.tideStation !== undefined) out.set("tide_station", query.tideStation);
+  return out.toString();
 }
 
 /**

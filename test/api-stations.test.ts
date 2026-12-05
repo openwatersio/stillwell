@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildCatalog, type Catalog } from "../src/api/catalog.ts";
 import { apiHandler, type LevelsData } from "../src/api/handler.ts";
-import { listStations } from "../src/api/stations.ts";
+import { listStations, parseStations, stationsKey } from "../src/api/stations.ts";
 
 const PATH = "/water-levels/stations";
 
@@ -298,6 +298,43 @@ describe("listStations", () => {
 
   it("takes an empty value as none", () => {
     assert.deepEqual(ids("source=coops&kind=&status=&maxResults=&query="), ids("source=coops"));
+  });
+});
+
+describe("stationsKey", () => {
+  const key = (search: string) => {
+    const parsed = parseStations(new URLSearchParams(search));
+    assert.ok("query" in parsed, search);
+    return stationsKey(parsed.query);
+  };
+
+  it("is the same whatever order the filters come in", () => {
+    assert.equal(
+      key("tide_station=noaa/9447130&status=all&live=true"),
+      key("live=true&tide_station=noaa/9447130&status=all"),
+    );
+    assert.equal(
+      key("source=coops&kind=river&maxResults=5&status=all&live=true&tide_station=noaa/1"),
+      "kind=river&live=true&maxResults=5&source=coops&status=all&tide_station=noaa%2F1",
+    );
+  });
+
+  it("leaves out a default and an empty value, so asking for either shares the copy", () => {
+    assert.equal(key(""), "");
+    assert.equal(key("status=active&live=false&maxResults=10&kind=&query=&bbox="), "");
+    assert.equal(key("maxResults=010&source=coops"), "source=coops");
+    assert.equal(key("maxResults=007"), "maxResults=7");
+  });
+
+  it("is one the handler reads back as the same request", () => {
+    for (const search of [
+      "",
+      "tide_station=noaa/9447130",
+      "source=coops&kind=coastal&live=true&status=all&maxResults=100",
+    ]) {
+      const again = parseStations(new URLSearchParams(key(search)));
+      assert.deepEqual(again, parseStations(new URLSearchParams(search)), search);
+    }
   });
 });
 

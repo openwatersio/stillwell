@@ -6,7 +6,7 @@
 import { CATALOG_MAX_AGE_MS, type Catalog } from "../../src/api/catalog.ts";
 import { apiHandler } from "../../src/api/handler.ts";
 import { parseInstant, STEPS, WINDOW_MS } from "../../src/api/levels.ts";
-import { STATIONS_PARAMS } from "../../src/api/stations.ts";
+import { parseStations, stationsKey } from "../../src/api/stations.ts";
 import { type Bucket, type D1, loadCatalog, storeData } from "./store.ts";
 
 export interface Env {
@@ -59,10 +59,15 @@ export default {
     const list = url.pathname === STATIONS;
     if (!list && !LEVELS.test(url.pathname)) return json(404, { message: "Not found" });
 
-    const listKey = list ? stationsKey(url.searchParams) : "";
-    const { canonical, last: lastParams } = list
-      ? { canonical: listKey, last: listKey }
-      : normalize(url.searchParams, Date.now());
+    let canonical: string;
+    let lastParams: string;
+    if (list) {
+      // Judged here as the handler would, so the key is made from what it would read and a refusal never meets the cache.
+      const parsed = parseStations(url.searchParams);
+      if ("errors" in parsed)
+        return json(400, { message: parsed.errors[0]!.message, errors: parsed.errors });
+      canonical = lastParams = stationsKey(parsed.query);
+    } else ({ canonical, last: lastParams } = normalize(url.searchParams, Date.now()));
     const cache = (globalThis as unknown as { caches: { default: Cache } }).caches.default;
     const key = new Request(`${url.origin}${url.pathname}?${canonical}`);
     const hit = await cache.match(key);
@@ -222,18 +227,6 @@ export function normalize(
   }
   out.sort();
   return { canonical: out.toString(), last: out.toString() };
-}
-
-/**
- * The station list's parameters in one order, so every client asking for the
- * same list shares a cache key. It keeps the filters the handler refuses, so
- * a request with one never finds the copy of a request without it.
- */
-export function stationsKey(params: URLSearchParams): string {
-  const out = new URLSearchParams();
-  for (const name of STATIONS_PARAMS)
-    for (const v of params.getAll(name)) if (v) out.append(name, v);
-  return out.toString();
 }
 
 function parse(value: string | null): number | null {
