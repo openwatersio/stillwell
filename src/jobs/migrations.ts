@@ -244,6 +244,8 @@ export interface Progress {
   touches?: string[];
   /** Set by a retry until a step succeeds: a migration under way that shares something goes first. */
   retried?: boolean;
+  /** The ID of the Migrations run that has taken the row's step, until the step is recorded. */
+  claimed?: string;
 }
 
 /**
@@ -255,6 +257,9 @@ export interface Record {
   migrations: Progress[];
 }
 
+/** What a migration that declares no `touches` is queued over, and those behind it. */
+const EVERYTHING = "everything, with no touches declared";
+
 /** A step to run. */
 export type Run =
   | { id: string; step: number; kind: "ingest"; args: string[]; lane: string; timeout: number }
@@ -262,25 +267,36 @@ export type Run =
 
 /**
  * What the workflow does next: a stop of every migration, with why; or the step
- * to run, if any, the failed migrations, and those waiting, each behind one that
- * touches the same.
+ * to take, if any, whether another run could take one beside it (`more`), the
+ * failed migrations, those waiting, each behind one that touches the same, and
+ * those queued, each behind one with a step taken or free to take one.
  */
 export type Next =
   | { stopped: string }
   | {
       run: Run | null;
+      more: boolean;
       failed: { id: string; error: string | null; since: string }[];
       waiting: { id: string; behind: string; over: string }[];
+      queued: { id: string; behind: string; over: string }[];
     };
 
 /**
- * The next step to run. A failed migration waits for a retry or a skip, and
+ * The next step to take. A failed migration waits for a retry or a skip, and
  * holds back every other that shares something it touches (`touched`); so does
  * one waiting behind it, for those after it. A migration with a `links` or
  * `matches` step still to measure whole also waits while any source is held,
- * and a `links` one while `matches` is. Of the rest, a migration partway through
- * its steps goes first: those not retried, then retried ones, any that measures
- * after any that doesn't. Then the first, by name, that the record doesn't have.
+ * and a `links` one while `matches` is. The rest are in order: a migration
+ * whose step a run has taken (`claimed`), then those partway through their
+ * steps, those not retried before retried ones and any that measures after any
+ * that doesn't, then by name those the record doesn't have. Each is queued
+ * behind any before it that it shares something with, or whose measuring
+ * reads what it writes, so migrations that share nothing have steps taken at
+ * once, and those that share run in that order, none's steps between
+ * another's. One that declares no `touches`, or none at all, says nothing of
+ * what its checks read, so it is queued behind every one before it and every
+ * one after it behind it. The step is the first's that is neither queued nor
+ * claimed.
  */
 export function next(migrations: [string, Migration][], record: Record): Next {
   const rows = new Map(record.migrations.map((r) => [r.id, r]));
@@ -303,36 +319,81 @@ export function next(migrations: [string, Migration][], record: Record): Next {
   // A sort keeps the order by name within each rank.
   const rank = ([id, migration]: [string, Migration]) => {
     const row = rows.get(id)!;
-    return (row.retried ? 2 : 0) + (reads(migration, row).every ? 1 : 0);
+    return (row.claimed ? -4 : 0) + (row.retried ? 2 : 0) + (reads(migration, row).every ? 1 : 0);
   };
   const queue = [
     ...migrations.filter(([id]) => state(id) === "running").sort((a, b) => rank(a) - rank(b)),
     ...migrations.filter(([id]) => !rows.has(id)),
   ];
   const waiting: { id: string; behind: string; over: string }[] = [];
-  let first: [string, Migration] | undefined;
+  const queued: { id: string; behind: string; over: string }[] = [];
+  // What the migrations before this one in the queue write, and `matches` where one reads it, by the first such.
+  const busy = new Map<string, string>();
+  // The first before this one that reads every source.
+  let measuring: string | undefined;
+  // The first before this one, and the first that declares nothing it touches.
+  let ahead: string | undefined;
+  let undeclared: string | undefined;
+  const free: [string, Migration][] = [];
+  const occupy = (
+    id: string,
+    things: string[],
+    reading: ReturnType<typeof reads>,
+    alone: boolean,
+  ) => {
+    for (const t of things) if (!busy.has(t)) busy.set(t, id);
+    if (reading.matches && !busy.has("matches")) busy.set("matches", id);
+    if (reading.every) measuring ??= id;
+    if (alone) undeclared ??= id;
+    ahead ??= id;
+  };
+  // A migration skipped while a run had its step: the step goes on, at the row's step, so it counts as before every
+  // other until that run ends. One whose file is gone says nothing of what it reads.
+  for (const row of record.migrations) {
+    if (row.state !== "done" || !row.claimed) continue;
+    const migration = migrations.find(([id]) => id === row.id)?.[1];
+    if (!migration) occupy(row.id, row.touches ?? [], { every: false, matches: false }, true);
+    else occupy(row.id, touched(migration, row), reads(migration, row), !migration.touches?.length);
+  }
   for (const [id, migration] of queue) {
-    const reading = reads(migration, rows.get(id));
+    const row = rows.get(id);
+    const reading = reads(migration, row);
+    const things = touched(migration, row);
     const over =
-      touched(migration, rows.get(id)).find((t) => held.has(t)) ??
+      things.find((t) => held.has(t)) ??
       (reading.every ? [...held.keys()].find(isSource) : undefined) ??
       (reading.matches && held.has("matches") ? "matches" : undefined);
-    if (over === undefined) first ??= [id, migration];
-    else {
+    if (over !== undefined) {
       waiting.push({ id, behind: held.get(over)!, over });
       hold(id, migration);
+      continue;
     }
+    const shared =
+      things.find((t) => busy.has(t)) ??
+      (reading.every ? [...busy.keys()].find(isSource) : undefined) ??
+      (reading.matches && busy.has("matches") ? "matches" : undefined);
+    const source = things.find(isSource);
+    const alone = !migration.touches?.length;
+    if (shared !== undefined) queued.push({ id, behind: busy.get(shared)!, over: shared });
+    else if (measuring !== undefined && source !== undefined)
+      queued.push({ id, behind: measuring, over: source });
+    else if (undeclared !== undefined) queued.push({ id, behind: undeclared, over: EVERYTHING });
+    else if (alone && ahead !== undefined) queued.push({ id, behind: ahead, over: EVERYTHING });
+    else if (!row?.claimed) free.push([id, migration]);
+    occupy(id, things, reading, alone);
   }
   const out = {
+    more: free.length > 1,
     failed: failed.map(([id]) => ({
       id,
       error: rows.get(id)!.error,
       since: rows.get(id)!.updated,
     })),
     waiting,
+    queued,
   };
-  if (!first) return { run: null, ...out };
-  const [id, migration] = first;
+  if (!free.length) return { run: null, ...out };
+  const [id, migration] = free[0]!;
   const found = problems(migration);
   if (found.length) return { stopped: `${id} can't run: ${found.join("; ")}` };
   const index = rows.get(id)?.step ?? 0;
@@ -402,6 +463,69 @@ export function begin(migrations: [string, Migration][], id: string, now = new D
         updated: now.toISOString(),
       })),
   };
+}
+
+/**
+ * The record with step `step` of `id` taken by the Migrations run `run`, which
+ * `done` or `fail` ends. A migration with no row gets one, `running` at its
+ * first step.
+ */
+export function claim(
+  record: Record,
+  migrations: [string, Migration][],
+  id: string,
+  step: number,
+  run: string,
+  now = new Date(),
+): Record {
+  const migration = migrations.find(([m]) => m === id)?.[1];
+  if (!migration) throw new Error(`no migration ${id}`);
+  const row = record.migrations.find((r) => r.id === id);
+  if (row ? row.state !== "running" || row.step !== step || row.claimed : step !== 0)
+    throw new Error(
+      `can't take step ${step} of ${id}: the record has it ${row ? `${row.state} at step ${row.step}${row.claimed ? `, taken by run ${row.claimed}` : ""}` : "not started"}`,
+    );
+  return put(
+    record,
+    row
+      ? { ...row, claimed: run }
+      : {
+          id,
+          step: 0,
+          state: "running",
+          error: null,
+          updated: now.toISOString(),
+          touches: touched(migration),
+          claimed: run,
+        },
+  );
+}
+
+/**
+ * The record without the claims of runs that have ended: a run that ends with
+ * its step unrecorded, as when the step was cancelled before it started, leaves
+ * the step for the next run. A row a claim began, with no step recorded, goes
+ * with its claim, so the migration is not started again. The same record
+ * where no claim's run has ended.
+ */
+export function release(record: Record, ended: (run: string) => boolean): Record {
+  if (!record.migrations.some((r) => r.claimed && ended(r.claimed))) return record;
+  return {
+    ...record,
+    migrations: record.migrations.flatMap((r) => {
+      if (!r.claimed || !ended(r.claimed)) return [r];
+      // Only a retry of a first step that failed leaves a running row at step 0 otherwise.
+      if (r.state === "running" && r.step === 0 && !r.retried) return [];
+      const { claimed: _, ...rest } = r;
+      return [rest];
+    }),
+  };
+}
+
+/** Whether a migration was skipped, so the result of a step a run had taken then isn't recorded. */
+export function skipped(record: Record, id: string): boolean {
+  const row = record.migrations.find((r) => r.id === id);
+  return row?.state === "done" && row.error === "skipped";
 }
 
 /** The record after step `step` of `id` succeeded: the next step, or done after the last. */
@@ -476,7 +600,9 @@ export function retryAll(record: Record, now = new Date()): Record {
 
 /**
  * The record with a migration that failed or hasn't finished marked done without its remaining steps: one in
- * src/migrations/, or one the record has whose file is gone.
+ * src/migrations/, or one the record has whose file is gone. A step a run has taken goes on, and its result isn't
+ * recorded (`skipped`): the row keeps that run's claim, and what it touches, until the run ends, so `next` takes no
+ * step that would run beside it.
  */
 export function skip(
   record: Record,
@@ -493,5 +619,6 @@ export function skip(
     state: "done",
     error: "skipped",
     updated: now.toISOString(),
+    ...(row?.claimed ? { touches: row.touches, claimed: row.claimed } : {}),
   });
 }
