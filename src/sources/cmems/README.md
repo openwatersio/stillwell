@@ -22,6 +22,7 @@ Sea levels at tide gauges that Copernicus Marine's In Situ Thematic Assembly Cen
 - **Kept values:** a refetch replaces only the times it fetches, since the latest dataset moves past a month long before the history copy reaches it. So a value the latest dataset had and the history copy drops stays as the latest dataset gave it, `preliminary`. Where a provider's history is coarser than its latest dataset, as at Alcudia, a month holds both, and the minutes the history lacks stay `preliminary`.
 - **No levels:** twelve inactive gauges have no ARCO chunks, so the store has no levels for them. Eleven are SHOM's (`BaieDuLazaretTG`, `LifouTG`, `LorientTG`, `MataUtuTG`, `OuveaTG`, `PapeeteUhslcTG`, `PariacaboTG`, `PointeDesRochesTG`, `PorquerollesTG`, `PortCrosTG`, `PortDeLaRedonneTG`), and REFMAR's series of each has the levels. The twelfth is Emercit's Parus (`073`), whose levels only the native netCDF file holds.
 - **Emden:** CMEMS's copy of PEGELONLINE's Emden gauge holds whole centimeters from July 2025.
+- **Coruña clock:** timing discrepancies in `Coruna2TG` and the identical GESLA copy are flagged by `cmems-coruna-clock-2020` and `cmems-coruna-clock-2022`; their independent controls and the limits of their windows are in [errata.ts](errata.ts). No timestamp is corrected.
 
 ## Running ingest
 

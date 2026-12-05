@@ -35,9 +35,9 @@ All three are worked out again each time `stations.parquet` is built.
 A link comes from one of five places:
 
 1. **An ID the source gives.** BSH names each gauge's PEGELONLINE series. UHSLC names the originator's station number, which links its copy to a CO-OPS, JMA or JODC station. GESLA's site codes are the originator's own IDs for many agencies, its ISPRA records are named for the gauge, and its CMEMS records are named for the CMEMS platform code. A source also links its own series of one gauge, such as a CRMS site whose gauge moved and got a new number.
-2. **Nearness with a shared name.** Two stations of different sources within 100 m are linked when their names share an identifying word and name the same side of any dam, lock or barrier. Name alone never links. CO-OPS is never linked this way with USGS or USACE, nor JMA with JODC, since each agency runs its own gauges.
+2. **Nearness with a shared name.** Two stations of different sources within 100 m are linked when their names share an identifying word and name the same side of any dam, lock or barrier. Name alone never links. CO-OPS is never linked this way with USGS or USACE, JMA with JODC, or IGN with CMEMS, GESLA or UHSLC, since two such records at one port can be separate instruments.
 3. **A copy's best match.** UHSLC rounds its positions, so its copy can sit a kilometer from the original. A copy whose source didn't name the original is linked to the best-named station within 2 km in each other source.
-4. **Levels that agree.** Two stations within 10 km whose hourly levels agree within 1 cm, once their datums are set aside, over at least six months, whatever their names, where neither measures non-tidal. The Monthly workflow compares them. CO-OPS is never linked this way with USGS or USACE, nor JMA with JODC.
+4. **Levels that agree.** Two stations within 10 km whose hourly levels agree within 1 cm, once their datums are set aside, over at least six months, whatever their names, where neither measures non-tidal. The Monthly workflow compares them. The pairs of sources never linked by nearness are never linked this way either.
 5. **A decision** in Stillwell's code, with a note on why.
 
 A link to an ID more than 10 km away is dropped as a wrong ID. A link by levels, nearness or copy never puts two stations of one source in a group, except GESLA's. A GESLA record whose values are another gauge's joins no group.
@@ -115,7 +115,7 @@ ORDER BY o.time LIMIT 5`}
 
 ## The tide record
 
-`tide_station` is the group's record in slackwater-database. It is the station's own record where it has one. Otherwise it is the accepted record that replaces a copy slackwater-database rejected as a duplicate, or the record linked to the group's preferred station or another of its `same_as`. It is null where there's none. Every station of Cuxhaven names the same record. Whether a station's levels share a zero with that record's predictions is its `frame`, described in [Datums](/docs/guides/datums/#chart-datum).
+`tide_station` is the group's record in slackwater-database. It is the station's own record where it has one. Otherwise it is the accepted record that replaces a copy slackwater-database rejected as a duplicate, or the record linked to the group's preferred station or another of its `same_as`. A candidate from an explicitly separated instrument group is refused even if the catalog calls it a duplicate; an eligible record from another group member can still supply the prediction. It is null when no eligible candidate remains. Every station of Cuxhaven names the same record. Whether a station's levels share a zero with that record's predictions is its `frame`, described in [Datums](/docs/guides/datums/#chart-datum).
 
 ## More examples
 

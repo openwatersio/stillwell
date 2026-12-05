@@ -403,6 +403,8 @@ async function linkedStations(
       tidal: analysis.get(s.id)?.tidal ?? null,
       tide_m: analysis.get(s.id)?.tide_m ?? null,
     }));
+    for (const station of kept)
+      if (source.attribution) station.attribution = source.attribution(station);
     if (published) {
       const unwritten = await unwrittenSplits(
         store,
