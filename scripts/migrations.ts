@@ -69,32 +69,35 @@ async function current(record: Record): Promise<Record> {
   const repo = process.env.GITHUB_REPOSITORY;
   const token = process.env.GH_TOKEN;
   const ended = new Set<string>();
-  for (const run of new Set(record.migrations.flatMap((r) => r.claimed ?? []))) {
-    if (!repo || !token) continue;
-    try {
-      const res = await fetch(
-        `${process.env.GITHUB_API_URL ?? "https://api.github.com"}/repos/${repo}/actions/runs/${run}`,
-        {
-          // The job that asks holds the group every plan and record waits in.
-          signal: AbortSignal.timeout(30_000),
-          headers: {
-            authorization: `Bearer ${token}`,
-            accept: "application/vnd.github+json",
-            "user-agent": USER_AGENT,
+  const runs = [...new Set(record.migrations.flatMap((r) => r.claimed ?? []))];
+  // At once, since the job that asks holds the group every plan and record waits in.
+  await Promise.all(
+    runs.map(async (run) => {
+      if (!repo || !token) return;
+      try {
+        const res = await fetch(
+          `${process.env.GITHUB_API_URL ?? "https://api.github.com"}/repos/${repo}/actions/runs/${run}`,
+          {
+            signal: AbortSignal.timeout(30_000),
+            headers: {
+              authorization: `Bearer ${token}`,
+              accept: "application/vnd.github+json",
+              "user-agent": USER_AGENT,
+            },
           },
-        },
-      );
-      // A deleted run has ended too.
-      if (res.status === 404) ended.add(run);
-      else if (!res.ok)
-        console.error(
-          `::warning::run ${run}: GitHub answered ${res.status}, so its step stays taken`,
         );
-      else if (((await res.json()) as { status?: string }).status === "completed") ended.add(run);
-    } catch (e) {
-      console.error(`::warning::run ${run}: ${(e as Error).message}, so its step stays taken`);
-    }
-  }
+        // A deleted run has ended too.
+        if (res.status === 404) ended.add(run);
+        else if (!res.ok)
+          console.error(
+            `::warning::run ${run}: GitHub answered ${res.status}, so its step stays taken`,
+          );
+        else if (((await res.json()) as { status?: string }).status === "completed") ended.add(run);
+      } catch (e) {
+        console.error(`::warning::run ${run}: ${(e as Error).message}, so its step stays taken`);
+      }
+    }),
+  );
   return release(record, (run) => ended.has(run));
 }
 

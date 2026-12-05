@@ -434,12 +434,13 @@ export function unfinished(
   const out = new Map<string, string>();
   for (const [id, migration] of migrations) {
     const row = rows.get(id);
-    if (row?.state === "done") continue;
+    // One skipped while a run had its step still has that step going.
+    if (row?.state === "done" && !row.claimed) continue;
     for (const t of touched(migration, row)) if (!out.has(t)) out.set(t, id);
   }
   // One whose file is gone still holds what its record names.
   for (const row of record?.migrations ?? [])
-    if (row.state !== "done" && !migrations.some(([id]) => id === row.id))
+    if ((row.state !== "done" || row.claimed) && !migrations.some(([id]) => id === row.id))
       for (const t of row.touches ?? []) if (!out.has(t)) out.set(t, row.id);
   return out;
 }
