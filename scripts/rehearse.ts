@@ -15,7 +15,7 @@
  * migration the change names would fail after it merges, and 2 where the
  * store couldn't be read, which proves nothing: run it again.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { loadMigrations, type Record } from "../src/jobs/migrations.ts";
@@ -24,6 +24,7 @@ import {
   cites,
   lost,
   outcomeOf,
+  outcomeOfProcess,
   pending,
   selected,
   unflagged,
@@ -85,39 +86,9 @@ if (!changed.some((path) => /^(src|scripts)\//.test(path))) {
   process.exit(0);
 }
 
-const KINDS = ["passed", "failed", "crashed", "unreadable"];
-
 /** One check, in a process of its own, stopped after `ms`. */
-function rehearse(id: string, step: number, ms: number): Promise<Outcome> {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [import.meta.filename, "check", id, String(step)], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let [out, err, stopped] = ["", "", false];
-    child.stdout.on("data", (chunk) => (out += chunk));
-    child.stderr.on("data", (chunk) => (err += chunk));
-    const timer = setTimeout(() => {
-      stopped = true;
-      child.kill("SIGKILL");
-    }, ms);
-    child.on("close", (code, signal) => {
-      clearTimeout(timer);
-      if (stopped) return resolve({ kind: "timeout" });
-      // It died without an outcome, as on a promise nothing awaited, or was killed, as for memory.
-      const died: Outcome = {
-        kind: "crashed",
-        error: `the check's process ended with ${signal ?? `status ${code}`}: ${err.trim().split("\n").slice(-12).join("\n")}`,
-      };
-      if (code !== 0) return resolve(died);
-      try {
-        const outcome = JSON.parse(out.trim().split("\n").at(-1)!) as Outcome;
-        resolve(KINDS.includes(outcome?.kind) ? outcome : died);
-      } catch {
-        resolve(died);
-      }
-    });
-  });
-}
+const rehearse = (id: string, step: number, ms: number) =>
+  outcomeOfProcess([import.meta.filename, "check", id, String(step)], ms);
 
 const found = { error: 0, warning: 0, unreadable: 0 };
 if (process.env.GITHUB_STEP_SUMMARY)

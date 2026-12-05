@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { spans, type Erratum, type StoreReader } from "../errata.ts";
 import { Flag } from "../schema.ts";
 import { StoreReadError } from "../store/errata-reader.ts";
@@ -124,6 +125,43 @@ export function outcomeOf(error: unknown): Outcome {
   )
     return { kind: "crashed", error: text };
   return { kind: "failed", error: error.message };
+}
+
+/** The outcomes a check's process can print. */
+const PRINTED = ["passed", "failed", "crashed", "unreadable"];
+
+/**
+ * The outcome a Node process running `args` prints as the last line of its
+ * output, as `scripts/rehearse.ts check` does. It's stopped after `ms`, which
+ * is a timeout; one that dies another way, as on a promise nothing awaited or
+ * when killed for memory, or that prints no outcome, crashed.
+ */
+export function outcomeOfProcess(args: string[], ms: number): Promise<Outcome> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let [out, err, stopped] = ["", "", false];
+    child.stdout.on("data", (chunk) => (out += chunk));
+    child.stderr.on("data", (chunk) => (err += chunk));
+    const timer = setTimeout(() => {
+      stopped = true;
+      child.kill("SIGKILL");
+    }, ms);
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      if (stopped) return resolve({ kind: "timeout" });
+      const died: Outcome = {
+        kind: "crashed",
+        error: `the check's process ended with ${signal ?? `status ${code}`}: ${err.trim().split("\n").slice(-12).join("\n")}`,
+      };
+      if (code !== 0) return resolve(died);
+      try {
+        const outcome = JSON.parse(out.trim().split("\n").at(-1)!) as Outcome;
+        resolve(PRINTED.includes(outcome?.kind) ? outcome : died);
+      } catch {
+        resolve(died);
+      }
+    });
+  });
 }
 
 /** What an outcome proves, with `ahead` steps still to run before the check. */

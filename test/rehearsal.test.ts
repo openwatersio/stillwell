@@ -17,6 +17,7 @@ import {
   cites,
   lost,
   outcomeOf,
+  outcomeOfProcess,
   pending,
   selected,
   unflagged,
@@ -313,6 +314,34 @@ describe("what a check's rehearsal proves", () => {
     assert.equal(verdict({ kind: "timeout" }, 0).level, "warning");
     assert.equal(verdict({ kind: "unstarted" }, 0).level, "warning");
     assert.equal(verdict({ kind: "unreadable", error: "x" }, 0).level, "unreadable");
+  });
+});
+
+describe("a check's process", () => {
+  const run = (code: string, ms = 20_000) => outcomeOfProcess(["-e", code], ms);
+
+  it("gives the outcome it prints last", async () => {
+    assert.deepEqual(
+      await run(`console.log("reading"); console.log('{"kind":"failed","error":"x"}')`),
+      { kind: "failed", error: "x" },
+    );
+  });
+
+  it("is a timeout only where the limit stopped it", async () => {
+    assert.deepEqual(await run("setInterval(() => {}, 1000)", 300), { kind: "timeout" });
+  });
+
+  it("crashed where it died, was killed, or printed no outcome", async () => {
+    const died = await run(`console.log('{"kind":"passed"}'); process.exit(3)`);
+    assert.equal(died.kind, "crashed");
+    assert.match((died as { error: string }).error, /status 3/);
+    // As the kernel kills one for memory: not the rehearsal's limit, so not a timeout.
+    const killed = await run(`process.kill(process.pid, "SIGKILL"); setInterval(() => {}, 1000)`);
+    assert.match((killed as { error: string }).error, /SIGKILL/);
+    const rejected = await run(`Promise.reject(new TypeError("nothing awaited this"))`);
+    assert.match((rejected as { error: string }).error, /nothing awaited this/);
+    for (const printed of [`"not json"`, `'{"kind":"timeout"}'`, `'{"id":1}'`, `""`])
+      assert.equal((await run(`console.log(${printed})`)).kind, "crashed", printed);
   });
 });
 
