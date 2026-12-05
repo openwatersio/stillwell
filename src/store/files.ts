@@ -88,7 +88,7 @@ const EPOCH_FIELDS: Column[] = [
     name: "datums",
     type: "MAP(VARCHAR, DOUBLE)",
     description:
-      "Meters to add to a level in the epoch's `datum` to refer it to each other datum that the source gives, without the MSL, LAT and chart datum offsets that the station's `datums` adds from slackwater-database or linked stations. In the current epoch they're the source's latest offsets, kept as they were when a refresh brings none, unless the source marks the ones it gave wrong, and while the station is held; they're frozen when the epoch closes.",
+      "Meters to add to a level in the epoch's `datum` to refer it to each other datum that the source gives, as the source gives them: its tidal datums are here even where the station's `datums` takes its set of tidal datums from its fit or a linked station instead. In the current epoch they're the source's latest offsets, kept as they were when a refresh brings none, unless the source marks the ones it gave wrong, and while the station is held; they're frozen when the epoch closes.",
   },
   {
     name: "to_current",
@@ -167,13 +167,13 @@ const STATION_COLUMNS: Column[] = [
     name: "datums",
     type: "MAP(VARCHAR, DOUBLE)",
     description:
-      "Meters to add to a level in `datum` to refer it to each other datum, in the station's current epoch.",
+      "Meters to add to a level in `datum` to refer it to each other datum, in the station's current epoch: one set of tidal datums, the height systems and fixed surfaces the source gives, and the chart datum, at zero where it is the zero of the station's levels.",
   },
   {
     name: "datums_source",
     type: "MAP(VARCHAR, VARCHAR)",
     description:
-      "Where each offset in `datums` came from: `source`, `slackwater-database` or `computed` from another series of the gauge.",
+      "Where each offset in `datums` came from: `source`, `fit` for the datums reduced from the station's own harmonic fit (`<source>/datums.parquet`), or `computed` from another series of the gauge. A station's tidal datums are one set, so they share one value.",
   },
   {
     name: "datums_epoch",
@@ -185,20 +185,28 @@ const STATION_COLUMNS: Column[] = [
     name: "datums_attribution",
     type: "VARCHAR[]",
     description:
-      "The credits owed for offsets in `datums` that don't come from the source itself; empty where it holds only the source's.",
+      "The credits owed for offsets in `datums` carried from another series of the gauge; empty where it holds only the source's own and its fit's.",
   },
   {
     name: "chart_datum",
     type: "VARCHAR",
     nullable: true,
     description:
-      "The datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`; null where the station has no offset to one.",
+      "The datum the station's waters are charted to, by its plain name, with its offset under that name in `datums`: the datum the source's agency charts to, such as `CD`, `SKN` or CO-OPS's `MLLW`, or else the datum charts use in the station's country or sea, such as `LAT`, `MLLW` or `RH2000`. Where it is a tidal datum and the station's set is its fit's, the offset is the fit's. Null where the station has no offset to it or its country isn't known. The seas around the Baltic are the IHO's sea areas from Marine Regions, simplified (Flanders Marine Institute, 2018, https://doi.org/10.14284/323, CC BY 4.0).",
+  },
+  {
+    name: "official_chart_datum_offset_m",
+    type: "DOUBLE",
+    nullable: true,
+    optional: true,
+    description:
+      "Meters to add to a level in the station's current epoch to refer it to the chart datum as the agency publishes it for the station, its own source's or one carried from a linked series. Null where no agency publishes one, which is most stations. It differs from `datums[chart_datum]` where that offset is the station's own fit's, as at a fitted CO-OPS station, whose `datums.MLLW` is reduced from the fit's window and this is NOAA's MLLW on its tidal epoch.",
   },
   {
     name: "frame",
     type: "VARCHAR",
     description:
-      "`gauge` where levels line up with the predictions of `tide_station`, `source` where the chart-datum offset is the source's or carried from another series, `unknown` otherwise.",
+      "`gauge` where the station has constants fitted to its levels as they are now and its chart datum is the zero of those levels or a datum of its fit; `source` where the chart datum is the source's or carried from another series, or the station has no constants of its own; `unknown` with no chart datum.",
   },
   {
     name: "products",
@@ -341,6 +349,7 @@ const NOT_IN_LISTS = new Set([
   "datums_epoch",
   "datums_attribution",
   "chart_datum",
+  "official_chart_datum_offset_m",
   "frame",
   ...IN_LIST_EXTRA,
 ]);
@@ -1256,7 +1265,7 @@ export const FILES = {
     example: "smhi/datums.parquet",
     title: "Tidal datums",
     description:
-      "One row per station with constants in `<source>/fits.parquet`: tidal datums reduced from the station's own measured levels, and the datums of a 19-year prediction from its constants, each as heights above the station's zero, by `@slackwater/datums`. The observed datums cover the latest whole years of complete months the station has from the start of the fit's window to the end of its held-out year, and `reason` says why a station has none. Which of them is a station's chart datum is slackwater-database's choice, and `stations.parquet` doesn't read this file.",
+      "One row per station with constants in `<source>/fits.parquet`: tidal datums reduced from the station's own measured levels, and the datums of a 19-year prediction from its constants, each as heights above the station's zero, by `@slackwater/datums`. The observed datums cover the latest whole years of complete months the station has from the start of the fit's window to the end of its held-out year, and `reason` says why a station has none. `stations.parquet` takes a station's set of tidal datums from its row where the row has observed datums and is still the station's.",
     columns: [
       { name: "id", type: "VARCHAR", description: "The station's `id` in `stations.parquet`." },
       {

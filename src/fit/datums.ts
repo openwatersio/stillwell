@@ -5,6 +5,7 @@ import {
   type Sample as DatumSample,
 } from "@slackwater/datums";
 import type { HarmonicConstituent } from "@slackwater/engine";
+import type { Period } from "../datums.ts";
 import { currentEpoch } from "../epochs.ts";
 import type { Epoch, StoredStation } from "../schema.ts";
 import { FILES } from "../store/files.ts";
@@ -135,6 +136,130 @@ export function readCurrentEpochs(station: StoredStation, fit: Pick<Fit, "inputs
   } catch {
     return false;
   }
+}
+
+/** A set of tidal datums: heights above the zero of a station's levels, in meters, with the years each was reduced over. */
+export interface DatumSet {
+  heights: Record<string, number>;
+  periods: Record<string, Period>;
+}
+
+/** What `stations.parquet` takes from a station's fit (`withDatums` in `src/datums.ts`). */
+export interface StationFit {
+  /** Whether the fit has constants that read the station's epochs as they are now, so they predict on the zero of its levels. */
+  constants: boolean;
+  /** Its datums, where they describe the station as it is now. */
+  set: DatumSet | null;
+  /** Why a fit with constants gives the station no set; null where it gives one, or has no constants and no row. */
+  unused: string | null;
+}
+
+const DAY_MS = 86_400_000;
+/** The datums an observed reduction defines, which a set takes from no prediction. */
+const OBSERVED = ["MHHW", "MHW", "DTL", "MTL", "MSL", "MLW", "MLLW"];
+/**
+ * Datums that stand in this order, highest first, wherever the tide makes
+ * them. The low-water datums built from amplitudes, such as NLLW and TLT, are
+ * not among them: the weather in observed lows can put their mean below one.
+ */
+const ORDER = ["HAT", "MHHW", "MHW", "MSL", "MLW", "MLLW", "LAT"];
+/**
+ * The most the mean level of the years a fit read may stand from the observed
+ * mean sea level, in meters. The two windows overlap or adjoin, and the sea's
+ * mean moves by centimeters between them. Past this the levels of one window
+ * are not those of the other, whether the gauge's zero moved with no datum
+ * epoch to say so or a river's flow changed, and a set from either describes
+ * only part of the record.
+ */
+export const MOVED_M = 0.5;
+
+/** Why a set that stands further than `MOVED_M` from its source's own datums isn't taken. */
+export const APART = "its datums stand over half a meter from its source's own";
+const round = (m: number) => Math.round(m * 1e4) / 1e4;
+/** A window that ends before `until`, as whole days. */
+const period = (since: string, until: string): Period => ({
+  start: since.slice(0, 10),
+  end: iso(Date.parse(until) - DAY_MS).slice(0, 10),
+});
+
+/**
+ * A station's fit as publish reads it: whether it has constants, and its
+ * datums as one set. The set is the observed datums with the datums only a
+ * prediction defines, such as HAT and LAT. The prediction stands on the fit
+ * window's mean level, so each of those is taken as its height above the
+ * prediction's mean sea level and set on the observed one: the whole set
+ * stands on one mean level and is dated by the observed window. A station has
+ * the set only where:
+ *
+ * - the row belongs to the station's fit as it is now (`version` and `fitted`);
+ * - the row has observed datums (`reason` null);
+ * - the row and the fit read the station's epochs as they are now, in its
+ *   current datum;
+ * - its levels carry a tide or it is on the coast. A river's or a lake's
+ *   series has highs and lows too, and a mean, but they are no tidal datums;
+ * - the mean level of the years the fit read stands within `MOVED_M` of the
+ *   observed mean sea level;
+ * - no datum of it stands further than `MOVED_M` from the source's own of the
+ *   same name, where the source gives one. Sea level moves an agency's datum
+ *   by centimeters between its epoch and the fit's years, so past this the two
+ *   are not on one zero, or the levels are not what the agency reduced;
+ * - its datums stand in the order the tide gives them, HAT down to LAT. Where
+ *   a river's flow or the weather makes the highs and lows, the mean of the
+ *   lower lows can sit below LAT, and the set describes no tide.
+ */
+export function stationFit(
+  station: StoredStation,
+  fit: Fit | undefined,
+  row: FitDatums | undefined,
+): StationFit {
+  const constants = !!fit && fit.version !== null && readCurrentEpochs(station, fit);
+  const none = (unused: string | null): StationFit => ({ constants, set: null, unused });
+  if (!fit || fit.version === null)
+    return none(row ? "reduced from another fit than the station has now" : null);
+  if (station.tidal !== true && station.kind !== "coastal")
+    return none("neither tidal nor on the coast");
+  if (!row) return none("no datums reduced from its fit");
+  if (row.version !== fit.version || row.fitted !== fit.fitted)
+    return none("reduced from another fit than the station has now");
+  if (row.reason !== null || !row.observed) return none("no observed datums");
+  const current = station.epochs.filter((e) => e.state === "open").at(-1);
+  if (!constants || row.datum !== station.datum || row.epoch !== current?.id)
+    return none("reduced before the station's epochs changed");
+  if (!row.since || !row.until) return none("reduced over no stated window");
+  const years = period(row.since, row.until);
+  const set: DatumSet = { heights: {}, periods: {} };
+  for (const [name, height] of Object.entries(row.observed)) {
+    set.heights[name] = height;
+    set.periods[name] = years;
+  }
+  // The prediction stands on the fit window's mean level, and the set on the observed one.
+  const [mean, predictedMean] = [row.observed.MSL, row.predicted?.MSL];
+  if (mean !== undefined && predictedMean !== undefined)
+    for (const [name, height] of Object.entries(row.predicted ?? {})) {
+      // A datum the levels define is never the prediction's, even where the reduction lacks it.
+      if (OBSERVED.includes(name) || name in set.heights) continue;
+      set.heights[name] = round(mean + height - predictedMean);
+      set.periods[name] = years;
+    }
+  // The fit's own mean level where the row has no prediction, as where no daily constituent was kept.
+  const fitMean = predictedMean ?? fit.z0_m;
+  if (mean !== undefined && fitMean !== null && round(Math.abs(mean - fitMean)) > MOVED_M)
+    return none("its mean level moved between the years its fit read and its observed datums");
+  // The source's own datums of the same names, as offsets from the same zero.
+  const apart = ORDER.some((name) => {
+    const [own, theirs] = [set.heights[name], station.datums[name]];
+    return (
+      name !== station.datum &&
+      own !== undefined &&
+      theirs !== undefined &&
+      round(Math.abs(own + theirs)) > MOVED_M
+    );
+  });
+  if (apart) return none(APART);
+  const ordered = ORDER.flatMap((name) => set.heights[name] ?? []);
+  if (ordered.some((height, i) => i > 0 && height > ordered[i - 1]!))
+    return none("its datums are out of order");
+  return { constants, set, unused: null };
 }
 
 /** Each candidate's speed, in degrees an hour, by name. */

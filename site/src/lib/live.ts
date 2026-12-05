@@ -25,6 +25,7 @@ const STATION = [
   "datums_epoch",
   "datums_attribution",
   "chart_datum",
+  "official_chart_datum_offset_m",
   "products",
   "first",
   "last",

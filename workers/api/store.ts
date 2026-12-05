@@ -88,6 +88,9 @@ export async function r2File(bucket: Bucket, key: string): Promise<AsyncBuffer |
   };
 }
 
+/** Columns a file may lack, which then read as absent. Every other column asked for must be there. */
+const OPTIONAL_COLUMNS = ["official_chart_datum_offset_m"];
+
 /**
  * Each row of a Parquet file, one row group at a time, which holds the
  * reader's memory to one group's: the whole station list at once takes over
@@ -104,6 +107,10 @@ async function eachRow(
   ) => boolean = () => true,
 ): Promise<void> {
   const metadata = await parquetMetadataAsync(file);
+  // A file written before a column was added reads without it, so a deploy ahead of the publish
+  // that adds the column, or a publish from an earlier build, still gives a catalog.
+  const names = new Set(metadata.schema.map((e) => e.name));
+  columns = columns.filter((c) => names.has(c) || !OPTIONAL_COLUMNS.includes(c));
   let rowStart = 0;
   for (const group of metadata.row_groups) {
     const rowEnd = rowStart + Number(group.num_rows);
@@ -140,6 +147,7 @@ const STATION_COLUMNS = [
   "name",
   "datum",
   "chart_datum",
+  "official_chart_datum_offset_m",
   "frame",
   "commercial_use",
   "attribution",

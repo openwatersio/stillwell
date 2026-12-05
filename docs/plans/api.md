@@ -12,6 +12,7 @@ The API this repo will serve at `https://api.openwaters.io/water-levels`, and th
   - A datum name the tides API accepts, such as `MSL`, `LAT` or `MLLW`, or `NAVD88`: converted with the station's offsets.
   - `station`: the source's own reference, unconverted. A source's datum keeps the source's name and isn't assumed to be the tides API's datum of the same name: RWS's offshore platforms report against RWS's own MSL, so `datum=MSL` there converts through the station's offsets like anywhere else, and is a 400 until one is known, while `datum=station` returns RWS's MSL as is.
   - A datum the station has no offset for is a 400 error, never a silent fallback.
+  - `official=true`, with no `datum`: the chart datum as the station's agency publishes it, such as NOAA's MLLW on its tidal epoch, in place of the store's own. A station with none is a 400 error. The response's `official` says which it is in. Its `datum` is the chart datum's name either way, its `datums` are heights above the agency's, so the entry under that name is the store's own and not zero, and its `frame` is `source`.
 - **Flags** on every value: `good`, `preliminary`, `suspect`, `bad`, `interpolated`. Real-time values are `preliminary` until the source verifies them. `bad` values are left out unless `includeBad=true`.
 - **Licenses.** Until tokens exist, only stations whose terms allow commercial use (`commercial_use`) are served; the public store also holds stations that don't. The API's terms cover access to the service. The data is CC BY 4.0, as in the [README](../../README.md#license), except `commercial_use` false stations, which keep their contributor's terms. Each station carries its source's license, which still applies alongside CC BY, and every response that returns data lists the attribution lines its stations require. Displaying them is a condition of use.
 - **Not for navigation.** Every data response includes `notice`. Observations are preliminary, and a gauge can fail without warning.
@@ -77,14 +78,12 @@ One station in full: the fields above plus
   "datum": "MLLW",
   "datums": { "MSL": 1.983, "LAT": -0.912, "NAVD88": 0.692 },
   "datums_source": {
-    "MSL": "slackwater-database",
-    "LAT": "slackwater-database",
+    "MSL": "fit",
+    "LAT": "fit",
     "NAVD88": "source"
   },
   "chart_datum": "MLLW",
-  "datums_attribution": [
-    "Slackwater database (https://github.com/openwatersio/slackwater-database)"
-  ],
+  "datums_attribution": [],
   "frame": "gauge",
   "license": {
     "type": "public-domain",
@@ -100,7 +99,7 @@ One station in full: the fields above plus
 }
 ```
 
-`datum` is the datum the response is in, the station's chart datum unless `datum` asks for another. The store keeps each series in its source's own datum instead (station datum, STND, for CO-OPS; gage datum, GAGE, for USGS gage height), and the API will convert where the station has offsets; a USGS gage with no surveyed altitude has none, so its levels stay in gage datum. `datums` gives each other datum's height above `datum`, in meters, as the tides API's `datums` does: the opposite of the store's offsets, which are the meters to add to a level to refer it to each datum. `frame` is `gauge` when the chart-datum offset comes from the slackwater-database station that `tide_station` names, measured against this series' zero, so observed levels and that station's predictions line up. It's `source` when the offset is the source's own or carried from another series of the gauge, which can differ from slackwater-database's by a few centimeters, and `unknown` when there's no chart-datum offset, or where slackwater-database's datums for the linked station are in the constituent frame (MSL = 0). Then observed levels and predictions can't be compared in absolute terms, only as trends. `stations.parquet` carries `frame` and `chart_datum` ([stations reference](https://stillwell.openwaters.io/docs/reference/stations/)).
+`datum` is the datum the response is in, the station's chart datum unless `datum` asks for another. The store keeps each series in its source's own datum instead (station datum, STND, for CO-OPS; gage datum, GAGE, for USGS gage height), and the API will convert where the station has offsets; a USGS gage with no surveyed altitude has none, so its levels stay in gage datum. `datums` gives each other datum's height above `datum`, in meters, as the tides API's `datums` does: the opposite of the store's offsets, which are the meters to add to a level to refer it to each datum. `frame` is `gauge` when the station has constants fitted to its levels as they are now and its chart datum is the zero of those levels or a datum of its fit, so observed levels and predictions from its constants, both in chart datum, describe the same years. It's `source` when the chart datum's offset is the source's own or carried from another series of the gauge, or the station has no constants, and `unknown` when there's no chart datum. `stations.parquet` carries `frame`, `chart_datum` and `official_chart_datum_offset_m` ([stations reference](https://stillwell.openwaters.io/docs/reference/stations/)).
 
 `same_as` lists the other stations for the same gauge, and `preferred` names the one to use for its observed levels, as in `stations.parquet` ([Stations guide](https://stillwell.openwaters.io/docs/guides/stations/#the-preferred-station)). Among the gauge's stations with observed levels in the store, `preferred` names one whose terms allow commercial use where there is one.
 
@@ -124,6 +123,7 @@ Observed levels, from the last minutes back through the archive, for apps, stati
   "station": { "id": "coops/9447130", "name": "Seattle", "tide_station": "noaa/9447130" },
   "datum": "MLLW",
   "datums": { "MSL": 1.983, "MLLW": 0 },
+  "official": false,
   "frame": "gauge",
   "status": "reporting",
   "as_of": "2026-11-03T15:42:00Z",
@@ -132,10 +132,7 @@ Observed levels, from the last minutes back through the archive, for apps, stati
     { "time": "2026-10-27T15:48:00Z", "level": 2.871, "flag": "preliminary" },
     { "time": "2026-11-03T15:42:00Z", "level": 2.905, "flag": "preliminary" }
   ],
-  "attribution": [
-    "NOAA National Ocean Service",
-    "Slackwater database (https://github.com/openwatersio/slackwater-database)"
-  ],
+  "attribution": ["NOAA National Ocean Service"],
   "notice": "Preliminary observations. Not for navigation."
 }
 ```

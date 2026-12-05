@@ -317,6 +317,16 @@ ORDER BY time DESC LIMIT 10`
       </tr>
     ))}
   </table>
+  {s.chart_datum &&
+    s.official_chart_datum_offset_m != null &&
+    s.official_chart_datum_offset_m !== s.datums[s.chart_datum] && (
+      <p>
+        The chart datum as its agency publishes it is {s.chart_datum} at{" "}
+        {(s.official_chart_datum_offset_m as number).toFixed(3)} m, beside the{" "}
+        {(s.datums[s.chart_datum] as number).toFixed(3)} m above. See{" "}
+        <a href="/docs/guides/datums/#the-agencys-own-chart-datum">the agency's own chart datum</a>.
+      </p>
+    )}
   {s.datums_attribution.length > 0 && (
     <p>
       Offsets not from {s.source} itself credit: {s.datums_attribution.join("; ")}.

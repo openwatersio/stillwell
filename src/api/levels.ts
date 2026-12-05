@@ -54,6 +54,8 @@ export interface LevelsQuery {
   step: number;
   /** The datum asked for: undefined for the station's default, `station` for its own reference. */
   datum: string | undefined;
+  /** Whether the chart datum as the station's agency publishes it was asked for, in place of the store's own. */
+  official: boolean;
   feet: boolean;
   received: boolean;
   includeBad: boolean;
@@ -162,6 +164,11 @@ export function parseLevels(
       errors.push({ path: "include", message: "include takes predicted, residual or received" });
 
   const datum = one("datum");
+  const official = one("official") ?? "false";
+  if (official !== "true" && official !== "false")
+    errors.push({ path: "official", message: "official must be true or false" });
+  else if (official === "true" && datum !== undefined)
+    errors.push({ path: "official", message: "official takes no datum: it is the chart datum" });
   if (errors.length) return { errors };
   return {
     query: {
@@ -169,6 +176,7 @@ export function parseLevels(
       end,
       step: STEPS[stepName]!,
       datum,
+      official: official === "true",
       feet: units === "feet",
       received: include.includes("received"),
       includeBad: includeBad === "true",
@@ -176,15 +184,24 @@ export function parseLevels(
   };
 }
 
-/** How a request's levels convert: to a named datum through the offsets, or to the station's own through `to_current`. */
-export type Conversion = { named: string } | { named: null };
+/**
+ * How a request's levels convert: to a named datum through the offsets, to the
+ * station's own through `to_current`, or to the chart datum as its agency
+ * publishes it, `official` meters from a level in the current epoch.
+ */
+export type Conversion = { named: string; official?: number } | { named: null };
 
 /** The datum a request is answered in, or why the station can't give it. */
 export function conversionFor(
   station: CatalogStation,
   datum: string | undefined,
+  official = false,
 ): Conversion | ParamError {
   const current = station.epoch === null ? undefined : station.offsets.get(station.epoch);
+  if (official)
+    return station.chart_datum !== null && station.official_chart_datum_offset_m !== null
+      ? { named: station.chart_datum, official: station.official_chart_datum_offset_m }
+      : { path: "official", message: `${station.id} has no official chart datum` };
   if (datum === undefined)
     return station.chart_datum !== null && current?.has(station.chart_datum)
       ? { named: station.chart_datum }
@@ -201,7 +218,7 @@ export function convertibleEpochs(
 ): { id: number; since: number | null; until: number | null }[] {
   return [...station.epochs]
     .filter(([id, e]) =>
-      conversion.named === null
+      conversion.named === null || conversion.official !== undefined
         ? e.to_current !== null
         : station.offsets.get(id)?.has(conversion.named),
     )
@@ -217,6 +234,8 @@ function convert(station: CatalogStation, conversion: Conversion, v: StoredLevel
     (epoch.until !== null && v.time >= epoch.until)
   )
     return null;
+  if (conversion.named !== null && conversion.official !== undefined)
+    return epoch.to_current === null ? null : v.level + epoch.to_current + conversion.official;
   const offset =
     conversion.named === null
       ? epoch.to_current
@@ -337,13 +356,18 @@ export function levelsResponse(args: {
   const { station, conversion, query } = args;
   const length = (m: number) => round(query.feet ? m / FOOT : m);
   const current = (station.epoch !== null && station.offsets.get(station.epoch)) || new Map();
-  const base = conversion.named === null ? 0 : (current.get(conversion.named) ?? 0);
+  const base =
+    conversion.named === null ? 0 : (conversion.official ?? current.get(conversion.named) ?? 0);
   return {
     station: { id: station.id, name: station.name, tide_station: station.tide_station },
     datum: conversion.named ?? station.datum,
+    // Whether the levels are on the chart datum as the station's agency publishes it.
+    official: conversion.named !== null && conversion.official !== undefined,
     // Each datum's height above the response's, as the tides API gives them: the offsets' opposite.
     datums: Object.fromEntries([...current].map(([name, offset]) => [name, length(base - offset)])),
-    frame: station.frame,
+    // The agency's chart datum is of its own tidal epoch, not of the years the station's constants read.
+    frame:
+      conversion.named !== null && conversion.official !== undefined ? "source" : station.frame,
     status: statusOf(station, args.asOf, args.now),
     as_of: iso(args.asOf),
     updated: iso(args.updated),

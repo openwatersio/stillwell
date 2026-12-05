@@ -77,4 +77,4 @@ ORDER BY r.reference`}
 
 <Schema resource="fit-datums" />
 
-These datums aren't the station's `datums` in `stations.parquet`, which come from the source, slackwater-database or a linked series, and which of them is the station's chart datum is slackwater-database's choice.
+A station's `datums` in `stations.parquet` take these as its set of tidal datums where the row has observed datums and is still the station's, as [Datums](/docs/guides/datums/#one-set-of-tidal-datums) describes: the observed ones, with the predicted ones no observation defines, such as HAT and LAT, each set on the observed mean sea level by its height above the predicted one. A predicted MSL or MLLW stays in this file.
