@@ -1,7 +1,8 @@
 name: Migrations
 
-# Runs src/migrations/ one step at a time (src/migrations/README.md), recording each in the store's .state/migrations.json.
-# A run takes one step and starts the next run when it succeeds; a push to main and the cron Worker's hourly dispatch
+# Runs src/migrations/ (src/migrations/README.md), recording each step in the store's .state/migrations.json.
+# A run takes one step, starts another run where a migration that shares nothing with those under way has a step to
+# take beside it, and starts the next run when its step succeeds; a push to main and the cron Worker's hourly dispatch
 # start it too, so a step whose run didn't start the next still goes on.
 run-name: Migrations ${{ inputs.action || '' }} ${{ inputs.migration || '' }}
 on:
@@ -22,24 +23,27 @@ on:
         description: "The migration to retry (or all), skip or begin the record with"
         required: false
 
-# One run at a time, so two never take the same step, and runs wait in order, so a retry or skip dispatched while a
-# step runs waits its turn.
-concurrency:
-  group: migrations
-  cancel-in-progress: false
-  queue: max
-
 jobs:
   # Every job runs only on a first attempt. A re-run of failed jobs keeps the first attempt's plan, which is older than
   # the record, so its step could run again after a retry or skip moved the record on, and `plan` isn't re-run to stop
   # it. A re-run does nothing; dispatch `retry`, `skip` or `next` instead. A step whose record didn't save stays
-  # `running` at that step, so the next run takes it again.
+  # `running` at that step, taken by a run that has ended, so the next run takes it again.
+  #
+  # `plan` and `record` are the only jobs that write the record, and share a group, so one runs at a time: two runs
+  # never take the same step, and neither's write loses the other's. `plan` names its run in the record as the taker of
+  # its step (`claimed`), so the runs that plan while the step waits in its lane or runs take other migrations' steps.
   plan:
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
     environment: lake
+    concurrency:
+      group: migrations
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
+      # Asks whether the run that took a step has ended, and starts the run that takes a step beside this one's.
+      actions: write
     outputs:
       id: ${{ steps.next.outputs.id }}
       step: ${{ steps.next.outputs.step }}
@@ -51,7 +55,10 @@ jobs:
       stopped_since: ${{ steps.next.outputs.stopped_since }}
       waiting: ${{ steps.next.outputs.waiting }}
     steps:
+      # The job's token starts runs, so it isn't left on disk for npm ci's install scripts.
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .mise.toml
@@ -68,23 +75,35 @@ jobs:
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
       - id: next
-        run: node scripts/migrations.ts next
+        run: node scripts/migrations.ts next --claim "$GITHUB_RUN_ID"
         env:
+          GH_TOKEN: ${{ github.token }}
           STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # Another migration has a step to take beside this one's. The step is taken already, so a run that doesn't start
+      # only leaves the other for the next push or scheduled run.
+      - if: steps.next.outputs.more != ''
+        run: gh workflow run migrations.yml --ref main || echo "::warning::Could not start the next run"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # A failed migration holds back those that touch what it touches; one that can't run, or a record that can't be
   # followed, stops every migration. Each run meanwhile says why in its summary. One issue says so at the first run 2
   # hours or more after the oldest failed step failed, so a failure a maintainer's `retry` or `skip` clears within
   # that time opens none, and at once for any other stop. An open one takes each new stop a run finds. It closes when
-  # a run finds nothing failed and nothing left to run, or when a step succeeds with nothing failed (`record`).
+  # a run finds nothing failed and no step to take, or when a step succeeds with nothing failed (`record`).
   stopped:
     needs: plan
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One at a time, so two runs that plan together never both open an issue.
+    concurrency:
+      group: migrations-issue
+      cancel-in-progress: false
+      queue: max
     permissions:
       issues: write
     steps:
@@ -105,10 +124,10 @@ jobs:
           # With nothing failed or stopped, an API error only leaves the issue for the next run, so the run stays green.
           open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty") || [ -z "$STOPPED" ] || { [ -n "$ID" ] && exit 0; exit 1; }
           if [ -z "$STOPPED" ]; then
-            [ -z "$open" ] || gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "No migration is left to run in [this run]($RUN)." || echo "::warning::Couldn't close issue #$open"
+            [ -z "$open" ] || gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "No migration has failed, and [this run]($RUN) found no step to take." || echo "::warning::Couldn't close issue #$open"
             exit 0
           fi
-          body="$what${SINCE:+ since $SINCE}: $STOPPED. $help This issue closes on its own when a migration step next succeeds with nothing failed, or nothing is left to run."
+          body="$what${SINCE:+ since $SINCE}: $STOPPED. $help This issue closes on its own when a migration step next succeeds with nothing failed, or a run finds nothing failed and no step to take."
           # An open issue takes a new stop at once, whatever its age; one that already names this stop keeps any edits.
           if [ -n "$open" ]; then
             current=$(gh issue view "$open" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
@@ -188,18 +207,25 @@ jobs:
           CCO_API_KEY: ${{ secrets.CCO_API_KEY }}
           CCO_REFERER: ${{ secrets.CCO_REFERER }}
 
-  # Records how the step ended.
+  # Records how the step ended, in the group `plan` takes. A step that wasn't recorded, as one cancelled before it
+  # started, stays taken until this run ends, and the next run then takes it again.
   record:
     needs: [plan, step]
     if: always() && github.run_attempt == 1 && needs.plan.outputs.id != '' && needs.step.result != 'skipped'
     runs-on: ubuntu-latest
     environment: lake
+    concurrency:
+      group: migrations
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       issues: write
       actions: write
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .mise.toml
@@ -220,19 +246,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - if: steps.result.outputs.result == 'success'
         run: |
-          node scripts/migrations.ts done "$ID" "$STEP"
+          recorded=$(node scripts/migrations.ts done "$ID" "$STEP")
           gh workflow run migrations.yml --ref main
           # The step is recorded and the next run started, so an issue call that fails only leaves the issue for the
-          # next run that finds nothing left, and doesn't fail the job.
-          # Another migration still failed keeps the issue open.
-          [ -z "$STOPPED" ] || exit 0
+          # next run that finds no step to take, and doesn't fail the job.
+          # A migration still failed, or a stop of them all, keeps the issue open: as the record stands now, since
+          # one can fail beside this step after the plan.
+          printf '%s\n' "$recorded" | grep -qx 'clear=true' || exit 0
           title="Migrations are stopped"
           open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty") || open=""
           [ -z "$open" ] || gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "Step $STEP of \`$ID\` succeeded in [this run]($RUN)." || echo "::warning::Couldn't close issue #$open"
         env:
           ID: ${{ needs.plan.outputs.id }}
           STEP: ${{ needs.plan.outputs.step }}
-          STOPPED: ${{ needs.plan.outputs.stopped }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
           STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
@@ -240,17 +266,25 @@ jobs:
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
       # The step's red run is the failure's notice: the next runs name it, and the stopped job opens an issue only if
-      # it stays failed. Migrations it doesn't hold back go on from the next push or scheduled run, rather than at once,
-      # so an outage that fails every step doesn't fail all of them within minutes. A step that ran out of time is cancelled, not failed, so this job fails too.
+      # it stays failed. Migrations it doesn't hold back, with no step taken, go on from the next push or scheduled run,
+      # rather than at once. A step that ran out of time is cancelled, not failed, so this job fails too.
       - if: steps.result.outputs.result == 'failure'
         run: |
-          node scripts/migrations.ts fail "$ID" "$STEP" "step $STEP failed in $RUN"
+          recorded=$(node scripts/migrations.ts fail "$ID" "$STEP" "step $STEP failed in $RUN")
+          # Skipped while the step ran: nothing is recorded or held, so this job passes, and what waited behind the
+          # migration goes on. The run is still red for its step.
+          if printf '%s\n' "$recorded" | grep -qx 'skipped=true'; then
+            echo "Step $STEP of \`src/migrations/$ID.ts\` failed after the migration was skipped, so nothing is recorded and nothing waits." >> "$GITHUB_STEP_SUMMARY"
+            gh workflow run migrations.yml --ref main || echo "::warning::Could not start the next run"
+            exit 0
+          fi
           echo "Step $STEP of \`src/migrations/$ID.ts\` failed, and the migrations that touch what it touches wait. Fix the cause, merged to \`main\`, then run the Migrations workflow with \`retry\` and \`$ID\` (or \`all\`), or with \`skip\` if the remaining steps can't or needn't run." >> "$GITHUB_STEP_SUMMARY"
           exit 1
         env:
           ID: ${{ needs.plan.outputs.id }}
           STEP: ${{ needs.plan.outputs.step }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
           STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
