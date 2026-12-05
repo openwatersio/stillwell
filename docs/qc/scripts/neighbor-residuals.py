@@ -4,7 +4,7 @@ for automated-detection.md. Unreviewed.
 Reads year files from the public store into <dir> (STILLWELL_COPY), which must hold the store's stations.parquet.
 
 usage: STILLWELL_COPY=<dir> neighbor-residuals.py case <target> <train_years> <test_year> <neighbor,...> [<from> <to>]
-       STILLWELL_COPY=<dir> neighbor-residuals.py sample <n> <seed> <train_years> <test_year> <max_km>
+       STILLWELL_COPY=<dir> neighbor-residuals.py sample <n> <seed> <train_years> <test_year> <max_km> [<kind,...> [tidal|nontidal [<target kind>]]]
        STILLWELL_COPY=<dir> neighbor-residuals.py pick <station,...> <train_years> <test_year> <max_km>
 """
 import sys, os, json, math, random, urllib.request, urllib.error
@@ -39,6 +39,7 @@ def epochs_of(station, year):
             out.append(e["id"])
     return out
 
+TIDAL = True  # sample mode sets it from its arguments
 NEAR_KM = 2  # stations closer than this are taken as one place
 
 
@@ -116,6 +117,8 @@ def residual(y):
     ok = np.isfinite(y)
     if ok.sum() < 24 * 200:
         return np.full(n, np.nan)
+    if not TIDAL:
+        return y - np.nanmedian(y)  # no tide to remove: the level about the year's median
     t = np.arange(n, dtype=float)
     cols = [np.ones(n)]
     for s in SPEEDS:
@@ -225,20 +228,24 @@ if __name__ == "__main__":
             ids, train, test, max_km, n, seed = sys.argv[2].split(","), [int(y) for y in sys.argv[3].split(",")], int(sys.argv[4]), float(sys.argv[5]), 0, 0
         else:
             n, seed, train, test, max_km = int(sys.argv[2]), int(sys.argv[3]), [int(y) for y in sys.argv[4].split(",")], int(sys.argv[5]), float(sys.argv[6])
+        # Optional: the kinds neighbors come from, tidal or not, and the kind targets are drawn from.
+        kinds = sys.argv[7].split(",") if len(sys.argv) > 7 and mode == "sample" else ["coastal"]
+        TIDAL = sys.argv[8] != "nontidal" if len(sys.argv) > 8 and mode == "sample" else True
+        target_kind = sys.argv[9] if len(sys.argv) > 9 and mode == "sample" else None
         if test in train:
             sys.exit("the test year can't be a training year")
         first, last = f"{train[0]}-01-01", f"{test + 1}-01-01"
         # Ordered by id, so the draw depends on the seed and the station list, not on the file's row order.
         st = con.execute(
-            "select id, lat, lon, source, coalesce(same_as, []) from read_parquet(?) where tidal and kind = 'coastal' and first < ?::date and last >= ?::date and interval_s <= 3600 order by id",
-            [STATIONS, first, last],
+            "select id, lat, lon, source, coalesce(same_as, []), kind from read_parquet(?) where coalesce(tidal, false) = ? and list_contains(?, kind) and first < ?::date and last >= ?::date and interval_s <= 3600 and lat is not null order by id",
+            [STATIONS, TIDAL, kinds, first, last],
         ).fetchall()
         # GESLA's and CMEMS's records are other sources' gauges, so they are neither targets nor neighbors.
         st = [s for s in st if s[3] not in ("gesla", "cmems")]
 
         def pick(sid, lat, lon, same):
             cand = []
-            for oid, la, lo, osrc, osame in st:
+            for oid, la, lo, osrc, osame, _ in st:
                 if oid == sid or oid in same or sid in osame:
                     continue
                 km = dist(lat, lon, la, lo)
@@ -259,11 +266,11 @@ if __name__ == "__main__":
                 if sid not in by:
                     sys.exit(f"{sid} is not among the stations the sample draws from")
                 print(json.dumps({"target": sid, "neighbors": [c[1] for c in pick(sid, by[sid][1], by[sid][2], by[sid][4])], "test": test}))
-        order = list(st) if mode == "sample" else []
+        order = [r for r in st if target_kind is None or r[5] == target_kind] if mode == "sample" else []
         random.Random(seed).shuffle(order)
         done = 0
         drawn = []
-        for sid, lat, lon, src, same in order:
+        for sid, lat, lon, src, same, kind in order:
             if done >= n:
                 break
             if any(dist(lat, lon, la, lo) <= NEAR_KM for la, lo in drawn):
@@ -281,5 +288,5 @@ if __name__ == "__main__":
                 done += 1
                 drawn.append((lat, lon))
     print(json.dumps({"skipped": skipped}), file=sys.stderr)
-    if mode == "sample" and done < n:
+    if mode == "sample" and done < n < 100000:
         sys.exit(f"only {done} of {n} stations")

@@ -59,6 +59,7 @@ def events(target, nbs, train, test):
 
 
 if __name__ == "__main__":
+    residuals.TIDAL = len(sys.argv) < 4 or sys.argv[3] != "nontidal"
     train = [int(y) for y in sys.argv[2].split(",")]
     E = []
     for line in open(sys.argv[1]):
