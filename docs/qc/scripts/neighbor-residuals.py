@@ -5,6 +5,7 @@ Reads year files from the public store into <dir> (STILLWELL_COPY), which must h
 
 usage: STILLWELL_COPY=<dir> neighbor-residuals.py case <target> <train_years> <test_year> <neighbor,...> [<from> <to>]
        STILLWELL_COPY=<dir> neighbor-residuals.py sample <n> <seed> <train_years> <test_year> <max_km>
+       STILLWELL_COPY=<dir> neighbor-residuals.py pick <station,...> <train_years> <test_year> <max_km>
 """
 import sys, os, json, math, random, urllib.request, urllib.error
 import numpy as np
@@ -13,7 +14,37 @@ import duckdb
 ROOT = os.environ["STILLWELL_COPY"]
 UA = "openwaters-stillwell/1 (+https://github.com/openwatersio/stillwell)"
 con = duckdb.connect()
-con.execute("set memory_limit='1GB'; set threads=2")
+con.execute("set memory_limit='1GB'; set threads=2; set TimeZone='UTC'")
+STATIONS = os.path.join(ROOT, "stations.parquet")
+skipped = {}
+
+
+def skip(why):
+    skipped[why] = skipped.get(why, 0) + 1
+
+
+def epochs_of(station, year):
+    """The datum epochs in force whose span touches the year, from the station list."""
+    rows = con.execute("select epochs from read_parquet(?) where id = ?", [STATIONS, station]).fetchall()
+    if not rows or not rows[0][0]:
+        return [1]
+    a, b = np.datetime64(f"{year}-01-01"), np.datetime64(f"{year + 1}-01-01")
+    out = []
+    for e in rows[0][0]:
+        if e.get("state") in ("rejected", "held"):
+            continue  # the store reads their time from the epoch before
+        since = np.datetime64(e["since"].replace(tzinfo=None)) if e["since"] else None
+        until = np.datetime64(e["until"].replace(tzinfo=None)) if e["until"] else None
+        if (since is None or since < b) and (until is None or until > a):
+            out.append(e["id"])
+    return out
+
+NEAR_KM = 2  # stations closer than this are taken as one place
+
+
+def dist(lat, lon, la, lo):
+    return 111 * math.hypot(la - lat, (lo - lon) * math.cos(math.radians(lat)))
+
 
 SPEEDS = [28.9841042, 30.0, 28.4397295, 30.0821373, 15.0410686, 13.9430356, 14.9589314,
           13.3986609, 57.9682084, 58.9841042, 57.4238337, 86.9523127, 27.8953548, 27.9682084,
@@ -23,28 +54,38 @@ SPEEDS = [28.9841042, 30.0, 28.4397295, 30.0821373, 15.0410686, 13.9430356, 14.9
 
 
 def fetch(station, year):
-    path = os.path.join(ROOT, station, f"{year}.parquet")
+    """The year's file of the one datum epoch that covers it, copied to <dir>; None where there is no file, or where
+    the year is split between epochs, which a residual can't be taken across."""
+    ids = epochs_of(station, year)
+    if len(ids) != 1:
+        skip("year split between datum epochs, or outside every epoch")
+        return None
+    path = os.path.join(ROOT, station, str(ids[0]), f"{year}.parquet")
     miss = path + ".404"
     if os.path.exists(path):
         return path
     if os.path.exists(miss):
         return None
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    for epoch in (1, 2, 3):
-        url = f"https://stillwell.openwaters.io/{station}/levels/{epoch}/{year}.parquet"
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=120) as r, open(path + ".tmp", "wb") as f:
-                while True:
-                    b = r.read(1 << 20)
-                    if not b:
-                        break
-                    f.write(b)
-            os.rename(path + ".tmp", path)
-            return path
-        except urllib.error.HTTPError as e:
-            if e.code != 404:
-                raise
+    url = f"https://stillwell.openwaters.io/{station}/levels/{ids[0]}/{year}.parquet"
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
+            want, got = r.headers.get("Content-Length"), 0
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                got += len(b)
+                f.write(b)
+        if want is not None and got != int(want):
+            raise OSError(f"{url}: {got} of {want} bytes")
+        os.rename(tmp, path)
+        return path
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
     open(miss, "w").close()
     return None
 
@@ -96,7 +137,16 @@ LAGS = range(-3, 4)
 
 
 def lagged(x):
-    return np.stack([np.roll(x, k) for k in LAGS], axis=1)  # edges wrap by a few hours; ignored
+    """The series at each lag, with no value where a lag reaches past either end."""
+    out = np.full((len(x), len(LAGS)), np.nan)
+    for c, k in enumerate(LAGS):
+        if k > 0:
+            out[k:, c] = x[:-k]
+        elif k < 0:
+            out[:k, c] = x[-k:]
+        else:
+            out[:, c] = x
+    return out
 
 
 def series(station, years):
@@ -119,13 +169,17 @@ def run(target, train_years, test_year, neighbors, storm=None, quiet=False):
         p = np.column_stack([xe, np.ones(len(xe))]) @ c
         preds.append(p)
         used.append(nb)
-    if len(preds) < 2 or np.isfinite(ye).sum() < 24 * 200:
+    if len(preds) < 3 or np.isfinite(ye).sum() < 24 * 200:
+        skip("fewer than three usable neighbors, or under 200 days in the test year")
         return None
     P = np.stack(preds, axis=1)
     cnt = np.isfinite(P).sum(axis=1)
     pred = np.where(cnt >= 2, np.nanmedian(np.where(np.isfinite(P), P, np.nan), axis=1), np.nan)
     u = ye - pred
     ok = np.isfinite(u)
+    if ok.sum() < 24 * 200:
+        skip("under 200 days where the target and two neighbors overlap")
+        return None
     day = lambda a: np.array([np.nanmedian(a[i:i + 24]) if np.isfinite(a[i:i + 24]).sum() >= 18 else np.nan for i in range(0, len(a) - 23, 24)])
     du, dr = day(u), day(np.where(ok, ye, np.nan))
     du = du - np.nanmedian(du)
@@ -146,11 +200,13 @@ def run(target, train_years, test_year, neighbors, storm=None, quiet=False):
         t0 = np.datetime64(f"{test_year}-01-01T00", "h")
         a = int((np.datetime64(storm[0], "h") - t0) / np.timedelta64(1, "h"))
         b = int((np.datetime64(storm[1], "h") - t0) / np.timedelta64(1, "h"))
+        if not 0 <= a < b <= len(ye):
+            sys.exit("the window must lie inside the test year")
         w = slice(a, b)
         i = a + int(np.nanargmax(np.abs(ye[w])))
         res["storm"] = {
-            "peak_res": float(ye[i]), "peak_time": str(t0 + np.timedelta64(i, "h")), "pred_at_peak": float(pred[i]),
-            "unexpl_at_peak": float(u[i]), "unexpl_max_in_window": float(np.nanmax(np.abs(u[w]))),
+            "peak_res": float(ye[i]), "peak_time": str(t0 + np.timedelta64(i, "h")), "pred_at_peak": None if not np.isfinite(pred[i]) else float(pred[i]),
+            "unexpl_at_peak": None if not np.isfinite(u[i]) else float(u[i]), "unexpl_max_in_window": float(np.nanmax(np.abs(u[w]))) if np.isfinite(u[w]).any() else None,
             "hours_with_pred": int(np.isfinite(u[w]).sum()), "hours": b - a,
             "neighbors_at_peak": int(cnt[i]),
             "each_neighbor_pred_at_peak": {nb: (None if not np.isfinite(P[i, k]) else round(float(P[i, k]), 2)) for k, nb in enumerate(used)},
@@ -164,36 +220,66 @@ if __name__ == "__main__":
         target, train, test, nbs = sys.argv[2], [int(y) for y in sys.argv[3].split(",")], int(sys.argv[4]), sys.argv[5].split(",")
         storm = sys.argv[6:8] if len(sys.argv) > 7 else None
         print(json.dumps(run(target, train, test, nbs, storm), indent=1))
-    elif mode == "sample":
-        n, seed, train, test, max_km = int(sys.argv[2]), int(sys.argv[3]), [int(y) for y in sys.argv[4].split(",")], int(sys.argv[5]), float(sys.argv[6])
+    elif mode in ("sample", "pick"):
+        if mode == "pick":  # the input lines neighbor-support.py takes, for named stations
+            ids, train, test, max_km, n, seed = sys.argv[2].split(","), [int(y) for y in sys.argv[3].split(",")], int(sys.argv[4]), float(sys.argv[5]), 0, 0
+        else:
+            n, seed, train, test, max_km = int(sys.argv[2]), int(sys.argv[3]), [int(y) for y in sys.argv[4].split(",")], int(sys.argv[5]), float(sys.argv[6])
+        if test in train:
+            sys.exit("the test year can't be a training year")
         first, last = f"{train[0]}-01-01", f"{test + 1}-01-01"
+        # Ordered by id, so the draw depends on the seed and the station list, not on the file's row order.
         st = con.execute(
-            "select id, lat, lon, source, coalesce(same_as, []) from read_parquet(?) where tidal and kind = 'coastal' and first < ?::date and last >= ?::date and coalesce(min_interval_s, interval_s) <= 3600",
-            [os.path.join(ROOT, "stations.parquet"), first, last],
+            "select id, lat, lon, source, coalesce(same_as, []) from read_parquet(?) where tidal and kind = 'coastal' and first < ?::date and last >= ?::date and interval_s <= 3600 order by id",
+            [STATIONS, first, last],
         ).fetchall()
-        random.Random(seed).shuffle(st)
-        done = 0
-        for sid, lat, lon, src, same in st:
-            if done >= n:
-                break
-            if src == "gesla" or src == "cmems":
-                continue  # copies of other sources' gauges
+        # GESLA's and CMEMS's records are other sources' gauges, so they are neither targets nor neighbors.
+        st = [s for s in st if s[3] not in ("gesla", "cmems")]
+
+        def pick(sid, lat, lon, same):
             cand = []
             for oid, la, lo, osrc, osame in st:
-                if oid == sid or oid in same or sid in osame or osrc in ("gesla", "cmems"):
+                if oid == sid or oid in same or sid in osame:
                     continue
-                km = 111 * math.hypot(la - lat, (lo - lon) * math.cos(math.radians(lat)))
-                if 2 < km <= max_km:
-                    cand.append((km, oid))
+                km = dist(lat, lon, la, lo)
+                if NEAR_KM < km <= max_km:
+                    cand.append((km, oid, set(osame) | {oid}, la, lo))
             cand.sort()
-            if len(cand) < 3:
+            # The nearest five that are neither records of one another nor at one place: a source's second sensor
+            # in a harbor is not linked by same_as, and neither is every copy.
+            picked = []
+            for km, oid, group, la, lo in cand:
+                if len(picked) < 5 and not any(oid in g or p in group or dist(la, lo, pla, plo) <= NEAR_KM for _, p, g, pla, plo in picked):
+                    picked.append((km, oid, group, la, lo))
+            return picked
+
+        if mode == "pick":
+            by = {r[0]: r for r in st}
+            for sid in ids:
+                if sid not in by:
+                    sys.exit(f"{sid} is not among the stations the sample draws from")
+                print(json.dumps({"target": sid, "neighbors": [c[1] for c in pick(sid, by[sid][1], by[sid][2], by[sid][4])], "test": test}))
+        order = list(st) if mode == "sample" else []
+        random.Random(seed).shuffle(order)
+        done = 0
+        drawn = []
+        for sid, lat, lon, src, same in order:
+            if done >= n:
+                break
+            if any(dist(lat, lon, la, lo) <= NEAR_KM for la, lo in drawn):
+                skip("at the place of a station already drawn")
                 continue
-            try:
-                r = run(sid, train, test, [c[1] for c in cand[:5]])
-            except Exception as e:  # a missing or unreadable file
-                print(json.dumps({"target": sid, "error": str(e)[:200]}), flush=True)
+            picked = pick(sid, lat, lon, same)
+            if len(picked) < 3:
+                skip("fewer than three neighbors in range")
                 continue
+            r = run(sid, train, test, [c[1] for c in picked])
             if r:
-                r["km"] = [round(c[0]) for c in cand[:5]]
+                km = {c[1]: round(c[0]) for c in picked}
+                r["km"] = [km[nb] for nb in r["neighbors"]]
                 print(json.dumps(r), flush=True)
                 done += 1
+                drawn.append((lat, lon))
+    print(json.dumps({"skipped": skipped}), file=sys.stderr)
+    if mode == "sample" and done < n:
+        sys.exit(f"only {done} of {n} stations")
