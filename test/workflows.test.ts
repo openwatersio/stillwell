@@ -92,6 +92,19 @@ describe("Migrations", () => {
       ["${{ needs.plan.outputs.args == 'publish' && 'main' || github.sha }}"],
     );
   });
+  // A fix merged to main retries its migration with no dispatch, before the run plans its step.
+  it("retries a failed migration that a merged change fixed before it plans, whatever started the run", () => {
+    const workflow = parse(readFileSync(".github/workflows/migrations.yml", "utf8"));
+    const steps: (Step & { run?: string; if?: string; env?: { [key: string]: string } })[] =
+      workflow.jobs.plan.steps;
+    const fixed = steps.findIndex((s) => s.run?.includes("node scripts/migrations.ts fixed"));
+    const next = steps.findIndex((s) => s.run === "node scripts/migrations.ts next");
+    const dispatched = steps.findIndex((s) => s.run?.includes('"$ACTION" "$MIGRATION"'));
+    assert.ok(dispatched >= 0 && dispatched < fixed && fixed < next);
+    // Whatever started the run: a push, the schedule or a dispatch.
+    assert.doesNotMatch(steps[fixed]!.if!, /event_name|inputs/);
+    assert.deepEqual(steps[fixed]!.env, steps[next]!.env);
+  });
 });
 
 describe("Monthly's keepalive", () => {

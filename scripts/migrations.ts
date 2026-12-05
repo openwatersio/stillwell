@@ -9,6 +9,7 @@
  *   node scripts/migrations.ts done <id> <step>
  *   node scripts/migrations.ts fail <id> <step> <error>
  *   node scripts/migrations.ts retry <id|all>
+ *   node scripts/migrations.ts fixed           retry each failed migration whose failed step, or `fixed`, has changed
  *   node scripts/migrations.ts skip <id>
  *   node scripts/migrations.ts baseline <id|none>
  *   node scripts/migrations.ts list
@@ -21,6 +22,7 @@ import {
   done,
   fail,
   loadMigrations,
+  mended,
   next,
   retry,
   retryAll,
@@ -77,7 +79,17 @@ switch (command) {
       break;
     }
     const { run, failed } = found;
-    const stopped = failed.map((f) => `${f.id} failed: ${f.error}`).join("; ");
+    // An edit that `fixed` didn't retry is said with the failure, so the summary and the issue carry it.
+    const refused = new Map(mended(migrations, record).refused.map((r) => [r.id, r]));
+    const stopped = failed
+      .map(
+        (f) =>
+          `${f.id} failed: ${f.error}` +
+          (refused.has(f.id)
+            ? ` (an edit since isn't retried: ${refused.get(f.id)!.why}; ${refused.get(f.id)!.advice})`
+            : ""),
+      )
+      .join("; ");
     const waiting = found.waiting.map((w) => `${w.id} behind ${w.behind} (${w.over})`).join("; ");
     if (stopped) console.error(stopped);
     if (waiting) console.error(`waiting: ${waiting}`);
@@ -115,9 +127,31 @@ switch (command) {
       fail(need(record), migrations, id!, Number(step), rest.join(" ") || "the step failed"),
     );
     break;
-  case "retry":
-    await write(id === "all" ? retryAll(need(record)) : retry(need(record), id!));
+  case "fixed": {
+    // A store with no record runs no migration, and `next` says so.
+    if (!record) break;
+    const found = mended(migrations, record);
+    for (const r of found.refused) console.error(`${r.id} isn't retried: ${r.why}`);
+    if (!found.retry.length) break;
+    for (const m of found.retry)
+      console.log(`${m}: a change since fixed its failed step, so it's retried`);
+    await write(found.retry.reduce((out, m) => retry(out, m), record));
     break;
+  }
+  case "retry": {
+    // A fix merged to main has often retried it already (`fixed`), and a dispatch after that isn't a failure.
+    const row = need(record).migrations.find((r) => r.id === id);
+    if (
+      id === "all"
+        ? !record!.migrations.some((r) => r.state === "failed")
+        : row?.state === "running"
+    ) {
+      console.log(id === "all" ? "no migration has failed" : `${id} is already running`);
+      break;
+    }
+    await write(id === "all" ? retryAll(record!) : retry(record!, id!));
+    break;
+  }
   case "skip":
     await write(skip(need(record), migrations, id!));
     break;
@@ -155,6 +189,6 @@ switch (command) {
   }
   default:
     throw new Error(
-      "usage: migrations.ts next | check <id> <step> | done|fail <id> <step> | retry <id|all> | skip <id> | baseline <id|none> | list",
+      "usage: migrations.ts next | check <id> <step> | done|fail <id> <step> | retry <id|all> | fixed | skip <id> | baseline <id|none> | list",
     );
 }
