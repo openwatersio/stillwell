@@ -1,6 +1,6 @@
 # Water levels API
 
-The API this repo will serve at `https://api.openwaters.io/water-levels`, and the bulk files behind it. Parameter names, defaults and response fields follow the [tides API](https://github.com/openwatersio/slackwater/blob/main/packages/api/src/openapi.ts) wherever the two overlap, so a client of one already knows the other. This is the design to build against; [plan.md](plan.md) says when each part lands (realtime levels in phase 9, the rest in phase 10, bulk in phase 12). Only `levels` is built so far, by [workers/api](../../workers/api/README.md), from D1 for the last 8 days and from the year files on R2 for older ranges.
+The API this repo will serve at `https://api.openwaters.io/water-levels`, and the bulk files behind it. Parameter names, defaults and response fields follow the [tides API](https://github.com/openwatersio/slackwater/blob/main/packages/api/src/openapi.ts) wherever the two overlap, so a client of one already knows the other. This is the design to build against; [plan.md](plan.md) says when each part lands (realtime levels in phase 9, the rest in phase 10, bulk in phase 12). Two endpoints are built so far, both by [workers/api](../../workers/api/README.md): `levels`, from D1 for the last 8 days and from the year files on R2 for older ranges, and the station list, with the filters its section names.
 
 ## Conventions
 
@@ -30,7 +30,7 @@ Each source with its operator, license, attribution line, terms URL, where to re
 
 ### `GET /water-levels/stations`
 
-Lists stations. Filters combine:
+Lists stations, at most `maxResults` of them. Filters combine:
 
 | Parameter                          | Meaning                                                                                                             |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -67,6 +67,12 @@ Lists stations. Filters combine:
   ]
 }
 ```
+
+No station matching is a 200 with an empty list. Where several stations match, the one its gauge's `preferred` names comes first, then those with `live` true, then by `id`, so the first station of a `tide_station` lookup is the one to ask for levels. A list is cached for 5 minutes.
+
+The list holds only the stations `levels` answers for: those whose terms allow commercial use and that have observed levels. A client that asks which gauge belongs to a tide station asks for its levels next, and a station `levels` then refused with a 451 or 404 would be no answer. So a station with predictions only, or one whose terms bar commercial use, isn't listed, though the store's `stations.parquet` holds it.
+
+Built so far: `tide_station`, `source`, `kind`, `live`, `status` and `maxResults`. `query`, `latitude`, `longitude`, `maxDistance` and `bbox` aren't served yet, and neither is `distance`: asking with one of those parameters is a 400 that names it, never a list that leaves the filter out. So is a `kind` or `status` the table doesn't list, a `live` that isn't `true` or `false`, a `maxResults` outside 1 to 100, and a parameter given twice. `tide_station` matches the stations whose own `tide_station` is that ID; a subordinate station isn't resolved to its reference gauge yet, so it lists nothing unless a gauge is linked to it directly.
 
 ### `GET /water-levels/stations/{source}/{id}`
 
