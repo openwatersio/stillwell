@@ -36,6 +36,23 @@ describe("publishing jobs", () => {
     });
 });
 
+describe("Compact daily", () => {
+  it("drops each source's misplaced rows after its compaction, a failed one too", () => {
+    const workflow = parse(readFileSync(".github/workflows/compact-daily.yml", "utf8"));
+    const steps: (Step & { id?: string; run?: string; if?: string })[] =
+      workflow.jobs.compact.steps;
+    const at = (command: string) => steps.findIndex((s) => s.run?.startsWith(command));
+    const drop = at('node scripts/ingest.ts misplaced "$SOURCE" --unattended');
+    assert.ok(drop > at("node scripts/ingest.ts compact"));
+    // Not on the run's own checkout where the one of main failed.
+    assert.equal(steps[drop]!.if, "${{ !cancelled() && steps.main.outcome == 'success' }}");
+    // From main as it is then, so its migrations are the ones merged by then.
+    const checkout = steps.slice(0, drop).findLast((s) => s.uses?.startsWith("actions/checkout@"));
+    assert.equal(checkout?.with?.ref, "main");
+    assert.equal(checkout?.id, "main");
+  });
+});
+
 describe("store", () => {
   // The bucket moves by changing the repository variable, so a step that names
   // one would keep writing the old bucket after the move.
