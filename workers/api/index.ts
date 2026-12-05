@@ -1,11 +1,12 @@
-// Serves `levels` for the api.openwaters.io gateway, bound to it as WATER_LEVELS:
-// answers from Cloudflare's cache when it can, otherwise reads D1 and the
-// store's files on R2 itself, and when those don't answer serves the last good
-// copy marked stale (README.md).
+// Serves `levels` and the station list for the api.openwaters.io gateway, bound
+// to it as WATER_LEVELS: answers from Cloudflare's cache when it can, otherwise
+// reads D1 and the store's files on R2 itself, and when those don't answer
+// serves the last good copy, levels marked stale (README.md).
 
 import { CATALOG_MAX_AGE_MS, type Catalog } from "../../src/api/catalog.ts";
 import { apiHandler } from "../../src/api/handler.ts";
 import { parseInstant, STEPS, WINDOW_MS } from "../../src/api/levels.ts";
+import { STATIONS_PARAMS } from "../../src/api/stations.ts";
 import { type Bucket, type D1, loadCatalog, storeData } from "./store.ts";
 
 export interface Env {
@@ -28,6 +29,7 @@ interface Cache {
 const MINUTE = 60_000;
 const PARAMS = ["datum", "end", "include", "includeBad", "start", "step", "units"];
 const LEVELS = /^\/water-levels\/stations\/[^/]+\/[^/]+\/levels$/;
+const STATIONS = "/water-levels/stations";
 /** How long the last good copy of a range is kept for when the levels can't be read. */
 const LAST_GOOD_S = 86_400;
 /** When a cached copy expires, in epoch milliseconds, stored with it. */
@@ -54,9 +56,13 @@ export default {
     if (request.method !== "GET" && request.method !== "HEAD")
       return json(405, { message: "Only GET is served" });
     const url = new URL(request.url);
-    if (!LEVELS.test(url.pathname)) return json(404, { message: "Not found" });
+    const list = url.pathname === STATIONS;
+    if (!list && !LEVELS.test(url.pathname)) return json(404, { message: "Not found" });
 
-    const { canonical, last: lastParams } = normalize(url.searchParams, Date.now());
+    const listKey = list ? stationsKey(url.searchParams) : "";
+    const { canonical, last: lastParams } = list
+      ? { canonical: listKey, last: listKey }
+      : normalize(url.searchParams, Date.now());
     const cache = (globalThis as unknown as { caches: { default: Cache } }).caches.default;
     const key = new Request(`${url.origin}${url.pathname}?${canonical}`);
     const hit = await cache.match(key);
@@ -88,13 +94,17 @@ export default {
 
     const last = await cache.match(lastKey);
     const kept = last && ((await last.json().catch(() => null)) as object | null);
-    if (!kept) return json(503, { message: "Levels are unavailable; try again shortly" });
-    return json(200, { ...kept, status: "stale" }, "public, max-age=60");
+    if (!kept)
+      return json(503, {
+        message: `${list ? "The station list is" : "Levels are"} unavailable; try again shortly`,
+      });
+    // A list has no status of its own to mark: each station's is the gauge's.
+    return json(200, list ? kept : { ...kept, status: "stale" }, "public, max-age=60");
   },
 };
 
 /**
- * The levels handler's answer, when it gave one: a 200, or a 4xx such as an
+ * The handler's answer, when it gave one: a 200, or a 4xx such as an
  * unknown station or a bad parameter. Anything else, such as a 503 for a
  * station list, D1 or R2 that couldn't be read, or an error, is undefined,
  * so the last good copy is served.
@@ -212,6 +222,18 @@ export function normalize(
   }
   out.sort();
   return { canonical: out.toString(), last: out.toString() };
+}
+
+/**
+ * The station list's parameters in one order, so every client asking for the
+ * same list shares a cache key. It keeps the filters the handler refuses, so
+ * a request with one never finds the copy of a request without it.
+ */
+export function stationsKey(params: URLSearchParams): string {
+  const out = new URLSearchParams();
+  for (const name of STATIONS_PARAMS)
+    for (const v of params.getAll(name)) if (v) out.append(name, v);
+  return out.toString();
 }
 
 function parse(value: string | null): number | null {

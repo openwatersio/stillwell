@@ -7,7 +7,7 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from "node:t
 import { parquetMetadata } from "hyparquet";
 import { Flag, type StoredStation } from "../src/schema.ts";
 import { writeObservations, writeOffsets, writeStations } from "../src/store/parquet.ts";
-import worker, { normalize, resetCatalog } from "../workers/api/index.ts";
+import worker, { normalize, resetCatalog, stationsKey } from "../workers/api/index.ts";
 import type { CatalogStation } from "../src/api/catalog.ts";
 import { MAX_VALUES, TooManyValues } from "../src/api/levels.ts";
 import { type Bucket, type D1, loadCatalog, r2File, storeData } from "../workers/api/store.ts";
@@ -71,6 +71,36 @@ describe("normalize", () => {
       kept.sort();
       assert.equal(normalize(new URLSearchParams(search), NOW).canonical, kept.toString(), search);
     }
+  });
+});
+
+describe("stationsKey", () => {
+  const key = (search: string) => stationsKey(new URLSearchParams(search));
+
+  it("is the same whatever order the parameters come in", () => {
+    assert.equal(
+      key("tide_station=noaa/9447130&status=all&live=true"),
+      key("live=true&tide_station=noaa/9447130&status=all"),
+    );
+    assert.equal(key("source=coops&kind=river"), "kind=river&source=coops");
+  });
+
+  it("drops the parameters the route doesn't take, and empty ones", () => {
+    assert.equal(key("foo=1&source=coops&units=feet&kind="), "source=coops");
+    assert.equal(key(""), "");
+  });
+
+  it("keeps what the handler refuses, so a refusal never finds another request's copy", () => {
+    for (const search of [
+      "bbox=1%2C2%2C3%2C4",
+      "latitude=1",
+      "longitude=1",
+      "maxDistance=1",
+      "maxResults=0",
+      "query=seattle",
+      "source=coops&source=rws",
+    ])
+      assert.equal(key(search), search);
   });
 });
 
@@ -507,14 +537,128 @@ describe("the Worker", () => {
     assert.equal((await levels(range)).status, "reporting");
   });
 
-  it("passes the handler's 4xx through and serves nothing but levels", async () => {
+  it("passes the handler's 4xx through and serves nothing but levels and the station list", async () => {
     assert.equal((await get(`${PATH}?step=5m`)).status, 400);
     assert.equal(cache.size, 0);
     assert.equal((await get(PATH.replace("coops/9447130", "coops/1"))).status, 404);
     assert.equal((await get(PATH.replace("coops/9447130", "smhi/2130"))).status, 451);
-    assert.equal((await get("https://api.openwaters.io/water-levels/stations")).status, 404);
+    assert.equal((await get("https://api.openwaters.io/water-levels/sources")).status, 404);
+    assert.equal((await get("https://api.openwaters.io/water-levels/stations/")).status, 404);
     const post = await worker.fetch(new Request(PATH, { method: "POST" }), env, ctx);
     assert.equal(post.status, 405);
+  });
+
+  describe("the stations route", () => {
+    const STATIONS = "https://api.openwaters.io/water-levels/stations";
+    const listed = async (search: string) => {
+      const response = await get(`${STATIONS}?${search}`);
+      assert.equal(response.status, 200, await response.clone().text());
+      return ((await response.json()) as { stations: { id: string }[] }).stations.map((s) => s.id);
+    };
+    const reads = () => asked.filter((key) => key === "stations.parquet").length;
+
+    it("lists the stations levels serves, from the station list", async () => {
+      const response = await get(`${STATIONS}?source=coops`);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("Cache-Control"), "public, max-age=300");
+      assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+      const body = (await response.json()) as { stations: Record<string, unknown>[] };
+      assert.deepEqual(body.stations, [
+        {
+          id: "coops/9447130",
+          source: "coops",
+          name: "coops/9447130",
+          latitude: 47.6,
+          longitude: -122.3,
+          country_code: "US",
+          kind: "coastal",
+          status: "active",
+          live: true,
+          interval_s: 360,
+          first: "2020-01-01T00:00:00Z",
+          last: "2026-11-13T12:00:00Z",
+          tide_station: null,
+        },
+      ]);
+      assert.deepEqual(await listed("status=all&maxResults=100"), ["coops/9447130"]);
+    });
+
+    it("answers requests that differ only in order, or in parameters it doesn't take, from one copy", async () => {
+      assert.deepEqual(await listed("source=coops&kind=coastal"), ["coops/9447130"]);
+      // The station list is gone, so only the cache can answer.
+      r2Down.yes = true;
+      resetCatalog();
+      const again = await get(`${STATIONS}?kind=coastal&foo=1&source=coops&units=`);
+      assert.equal(again.status, 200);
+      assert.equal(again.headers.get("Cache-Control"), "public, max-age=300");
+      assert.equal(reads(), 1);
+    });
+
+    it("gives a cached copy only the time it has left, and reads again past its expiry", async () => {
+      await listed("source=coops");
+      mock.timers.setTime(NOW + 100_000);
+      const hit = await get(`${STATIONS}?source=coops`);
+      assert.equal(hit.headers.get("Cache-Control"), "public, max-age=200");
+      mock.timers.setTime(NOW + 301_000);
+      await writeList([station("coops/9447130"), station("coops/2")]);
+      resetCatalog();
+      try {
+        assert.deepEqual(await listed("source=coops"), ["coops/2", "coops/9447130"]);
+      } finally {
+        await writeList([
+          station("coops/9447130"),
+          station("coops/1", { products: [] }),
+          station("smhi/2130", { commercial_use: false }),
+        ]);
+      }
+    });
+
+    it("passes a 400 through uncached, and never answers one from another request's copy", async () => {
+      await listed("");
+      const size = cache.size;
+      for (const search of ["query=seattle", "bbox=1,2,3,4", "kind=ocean", "maxResults=0"])
+        assert.equal((await get(`${STATIONS}?${search}`)).status, 400, search);
+      assert.equal(cache.size, size);
+    });
+
+    it("serves the last good copy when the station list can't be read, and 503 without one", async () => {
+      await listed("source=coops");
+      r2Down.yes = true;
+      resetCatalog();
+      mock.timers.setTime(NOW + 301_000);
+      const stale = await get(`${STATIONS}?source=coops`);
+      assert.equal(stale.status, 200);
+      assert.equal(stale.headers.get("Cache-Control"), "public, max-age=60");
+      assert.deepEqual(await stale.json(), {
+        stations: [
+          {
+            id: "coops/9447130",
+            source: "coops",
+            name: "coops/9447130",
+            latitude: 47.6,
+            longitude: -122.3,
+            country_code: "US",
+            kind: "coastal",
+            status: "active",
+            live: true,
+            interval_s: 360,
+            first: "2020-01-01T00:00:00Z",
+            last: "2026-11-13T12:00:00Z",
+            tide_station: null,
+          },
+        ],
+      });
+      const none = await get(`${STATIONS}?kind=river`);
+      assert.equal(none.status, 503);
+      assert.match(((await none.json()) as { message: string }).message, /station list/);
+    });
+
+    it("refuses anything but GET and HEAD", async () => {
+      const head = await worker.fetch(new Request(STATIONS, { method: "HEAD" }), env, ctx);
+      assert.equal(head.status, 200);
+      const post = await worker.fetch(new Request(STATIONS, { method: "POST" }), env, ctx);
+      assert.equal(post.status, 405);
+    });
   });
 });
 

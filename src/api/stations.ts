@@ -1,0 +1,117 @@
+import type { Kind } from "../schema.ts";
+import type { Catalog, CatalogStation } from "./catalog.ts";
+import type { ParamError } from "./levels.ts";
+
+/** A station as the list gives it. */
+export interface StationSummary {
+  id: string;
+  source: string;
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+  country_code: string | null;
+  kind: Kind | null;
+  status: "active" | "inactive" | null;
+  live: boolean;
+  interval_s: number | null;
+  first: string | null;
+  last: string | null;
+  tide_station: string | null;
+}
+
+const KINDS: readonly string[] = ["coastal", "estuary", "lake", "river"] satisfies Kind[];
+/** The filters the list answers. */
+const SERVED = ["kind", "live", "maxResults", "source", "status", "tide_station"];
+/** The filters the list refuses until it serves them. */
+const UNSERVED = ["bbox", "latitude", "longitude", "maxDistance", "query"];
+/** Every parameter the list reads, in the order of a cache key. */
+export const STATIONS_PARAMS: readonly string[] = [...SERVED, ...UNSERVED].sort();
+
+/** How long a list is cached for, in seconds: as long as a recent range of levels at most. */
+export const STATIONS_MAX_AGE_S = 300;
+
+const DEFAULT_RESULTS = 10;
+const MAX_RESULTS = 100;
+
+/**
+ * The stations `levels` serves that match the request's filters, or what's
+ * wrong with them: the series its gauge prefers first, then live ones, then
+ * by ID.
+ */
+export function listStations(
+  catalog: Catalog,
+  params: URLSearchParams,
+): { stations: StationSummary[] } | { errors: ParamError[] } {
+  const errors: ParamError[] = [];
+  const one = (name: string): string | undefined => {
+    const all = params.getAll(name);
+    if (all.length > 1) errors.push({ path: name, message: `${name} must be given once` });
+    return all[0] === "" ? undefined : all[0];
+  };
+
+  // Refused, not ignored: an empty list would read as no station there.
+  for (const name of UNSERVED)
+    if (params.getAll(name).some(Boolean))
+      errors.push({ path: name, message: `${name} isn't served yet` });
+
+  const kind = one("kind");
+  if (kind !== undefined && !KINDS.includes(kind))
+    errors.push({ path: "kind", message: `kind must be one of ${KINDS.join(", ")}` });
+
+  const live = one("live") ?? "false";
+  if (live !== "true" && live !== "false")
+    errors.push({ path: "live", message: "live must be true or false" });
+
+  const status = one("status") ?? "active";
+  if (status !== "active" && status !== "all")
+    errors.push({ path: "status", message: "status must be active or all" });
+
+  const max = one("maxResults");
+  const maxResults = max === undefined ? DEFAULT_RESULTS : /^\d+$/.test(max) ? Number(max) : NaN;
+  if (!(maxResults >= 1 && maxResults <= MAX_RESULTS))
+    errors.push({
+      path: "maxResults",
+      message: `maxResults must be a whole number from 1 to ${MAX_RESULTS}`,
+    });
+
+  const source = one("source");
+  const tideStation = one("tide_station");
+  if (errors.length) return { errors };
+
+  const matched: CatalogStation[] = [];
+  for (const station of catalog.values()) {
+    // What `levels` answers for: one it refuses is no use to a client that then asks for its levels.
+    if (!station.commercial_use || !station.levels) continue;
+    if (status === "active" && station.status !== "active") continue;
+    if (live === "true" && !station.live) continue;
+    if (kind !== undefined && station.kind !== kind) continue;
+    if (source !== undefined && station.source !== source) continue;
+    if (tideStation !== undefined && station.tide_station !== tideStation) continue;
+    matched.push(station);
+  }
+  matched.sort(
+    (a, b) =>
+      Number(b.preferred === b.id) - Number(a.preferred === a.id) ||
+      Number(b.live) - Number(a.live) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return { stations: matched.slice(0, maxResults).map(summary) };
+}
+
+function summary(station: CatalogStation): StationSummary {
+  return {
+    id: station.id,
+    source: station.source,
+    name: station.name,
+    latitude: station.latitude,
+    longitude: station.longitude,
+    country_code: station.country_code,
+    kind: station.kind,
+    status: station.status,
+    live: station.live,
+    interval_s: station.interval_s,
+    first: station.first,
+    last: station.last,
+    tide_station: station.tide_station,
+  };
+}

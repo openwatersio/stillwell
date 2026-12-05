@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { buildCatalog, type Catalog } from "../src/api/catalog.ts";
+import { apiHandler, type LevelsData } from "../src/api/handler.ts";
+import { listStations } from "../src/api/stations.ts";
+
+const PATH = "/water-levels/stations";
+
+function row(id: string, fields: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id,
+    source: id.split("/")[0],
+    name: id,
+    lat: 47.6026,
+    lon: -122.3393,
+    country_code: "US",
+    kind: "coastal",
+    status: "active",
+    live: true,
+    first: "1898-01-01T00:00:00Z",
+    last: "2026-11-13T11:54:00Z",
+    preferred: id,
+    datum: "STND",
+    commercial_use: true,
+    attribution: "NOAA National Ocean Service",
+    tide_station: null,
+    min_interval_s: 360,
+    interval_s: 360,
+    products: ["levels"],
+    epoch_ids: [1],
+    since: [null],
+    until: [null],
+    to_current: [0],
+    state: ["open"],
+    ...fields,
+  };
+}
+
+// One gauge at Seattle with four series, two of which `levels` refuses, and stations elsewhere.
+const catalog = (): Catalog =>
+  buildCatalog(
+    [
+      row("uhslc/057", { tide_station: "noaa/9447130", preferred: "coops/9447130", live: false }),
+      row("ioc/seat", { tide_station: "noaa/9447130", preferred: "coops/9447130" }),
+      row("gesla/seattle", {
+        tide_station: "noaa/9447130",
+        preferred: "coops/9447130",
+        live: false,
+      }),
+      row("coops/9447130", { name: "Seattle", tide_station: "noaa/9447130", live: false }),
+      row("barred/seattle", { tide_station: "noaa/9447130", commercial_use: false }),
+      row("bare/seattle", { tide_station: "noaa/9447130", products: ["predictions"] }),
+      row("coops/9410170", { tide_station: "noaa/9410170" }),
+      row("coops/8418150", { status: "inactive", live: false }),
+      row("usgs/01646500", { kind: "river", country_code: null }),
+      row("rws/hoekvanholland", { kind: "estuary", live: false }),
+    ],
+    [],
+  );
+
+const ids = (search: string): string[] => {
+  const listed = listStations(catalog(), new URLSearchParams(search));
+  assert.ok("stations" in listed, JSON.stringify(listed));
+  return listed.stations.map((s) => s.id);
+};
+
+const refused = (search: string): string[] => {
+  const listed = listStations(catalog(), new URLSearchParams(search));
+  assert.ok("errors" in listed, `${search} was answered`);
+  return listed.errors.map((e) => e.path);
+};
+
+describe("listStations", () => {
+  it("lists the station a tide station names, with the summary's fields and no others", () => {
+    const listed = listStations(catalog(), new URLSearchParams("tide_station=noaa/9410170"));
+    assert.deepEqual(listed, {
+      stations: [
+        {
+          id: "coops/9410170",
+          source: "coops",
+          name: "coops/9410170",
+          latitude: 47.6026,
+          longitude: -122.3393,
+          country_code: "US",
+          kind: "coastal",
+          status: "active",
+          live: true,
+          interval_s: 360,
+          first: "1898-01-01T00:00:00Z",
+          last: "2026-11-13T11:54:00Z",
+          tide_station: "noaa/9410170",
+        },
+      ],
+    });
+  });
+
+  it("lists nothing for a tide station no gauge is linked to", () => {
+    assert.deepEqual(listStations(catalog(), new URLSearchParams("tide_station=noaa/1")), {
+      stations: [],
+    });
+  });
+
+  it("never lists a station levels would refuse: terms that bar commercial use, or no observed levels", () => {
+    const all = ids("status=all&maxResults=100");
+    assert.equal(all.includes("barred/seattle"), false);
+    assert.equal(all.includes("bare/seattle"), false);
+    assert.equal(all.length, 8);
+  });
+
+  it("puts the series a gauge prefers first, then live ones, then by ID", () => {
+    assert.deepEqual(ids("tide_station=noaa/9447130"), [
+      "coops/9447130",
+      "ioc/seat",
+      "gesla/seattle",
+      "uhslc/057",
+    ]);
+  });
+
+  it("filters by source, kind and live", () => {
+    assert.deepEqual(ids("source=coops"), ["coops/9410170", "coops/9447130"]);
+    assert.deepEqual(ids("source=nope"), []);
+    assert.deepEqual(ids("kind=river"), ["usgs/01646500"]);
+    assert.deepEqual(ids("kind=estuary"), ["rws/hoekvanholland"]);
+    assert.deepEqual(ids("live=true&tide_station=noaa/9447130"), ["ioc/seat"]);
+    assert.deepEqual(ids("live=false&source=coops"), ids("source=coops"));
+  });
+
+  it("lists active stations unless status is all", () => {
+    assert.deepEqual(ids("source=coops&status=active"), ids("source=coops"));
+    assert.deepEqual(ids("source=coops&status=all"), [
+      "coops/9410170",
+      "coops/8418150",
+      "coops/9447130",
+    ]);
+  });
+
+  it("returns 10 stations unless maxResults asks for another number, 1 to 100", () => {
+    const many = buildCatalog(
+      Array.from({ length: 120 }, (_, i) => row(`coops/${String(i).padStart(3, "0")}`)),
+      [],
+    );
+    const count = (search: string) => {
+      const listed = listStations(many, new URLSearchParams(search));
+      assert.ok("stations" in listed);
+      return listed.stations.length;
+    };
+    assert.equal(count(""), 10);
+    assert.equal(count("maxResults=1"), 1);
+    assert.equal(count("maxResults=100"), 100);
+    for (const bad of ["0", "101", "ten", "1.5", "-1", "1e1"])
+      assert.deepEqual(refused(`maxResults=${bad}`), ["maxResults"], bad);
+  });
+
+  it("combines filters", () => {
+    assert.deepEqual(ids("tide_station=noaa/9447130&source=uhslc&kind=coastal&status=all"), [
+      "uhslc/057",
+    ]);
+    assert.deepEqual(ids("tide_station=noaa/9447130&source=coops&live=true"), []);
+    assert.deepEqual(ids("tide_station=noaa/9447130&maxResults=2"), ["coops/9447130", "ioc/seat"]);
+  });
+
+  it("refuses the filters it doesn't serve yet, naming each", () => {
+    for (const name of ["query", "latitude", "longitude", "maxDistance", "bbox"]) {
+      const listed = listStations(catalog(), new URLSearchParams(`${name}=1`));
+      assert.ok("errors" in listed, name);
+      assert.deepEqual(listed.errors, [{ path: name, message: `${name} isn't served yet` }]);
+    }
+    assert.deepEqual(refused("latitude=47.6&longitude=-122.3&tide_station=noaa/9447130"), [
+      "latitude",
+      "longitude",
+    ]);
+  });
+
+  it("refuses a status, kind or live it doesn't know, and a filter given twice", () => {
+    assert.deepEqual(refused("status=inactive"), ["status"]);
+    assert.deepEqual(refused("kind=ocean"), ["kind"]);
+    assert.deepEqual(refused("kind=constructor"), ["kind"]);
+    assert.deepEqual(refused("live=yes"), ["live"]);
+    assert.deepEqual(refused("source=coops&source=rws"), ["source"]);
+    assert.deepEqual(refused("kind=ocean&status=some&maxResults=0").sort(), [
+      "kind",
+      "maxResults",
+      "status",
+    ]);
+  });
+
+  it("takes an empty value as none", () => {
+    assert.deepEqual(ids("source=coops&kind=&status=&maxResults=&query="), ids("source=coops"));
+  });
+});
+
+describe("the stations route", () => {
+  const data = {} as LevelsData;
+  const handle = (list: Catalog | null) => apiHandler({ data, catalog: () => list });
+
+  it("answers with the list, cached for 5 minutes", async () => {
+    const answer = await handle(catalog())("GET", `${PATH}?tide_station=noaa%2F9447130`);
+    assert.equal(answer.status, 200);
+    assert.equal(answer.headers["cache-control"], "public, max-age=300");
+    assert.equal(answer.headers["access-control-allow-origin"], "*");
+    const body = JSON.parse(answer.body) as { stations: { id: string }[] };
+    assert.equal(body.stations[0]!.id, "coops/9447130");
+  });
+
+  it("answers 200 with an empty list where nothing matches", async () => {
+    const answer = await handle(catalog())("GET", `${PATH}?tide_station=noaa/1`);
+    assert.equal(answer.status, 200);
+    assert.deepEqual(JSON.parse(answer.body), { stations: [] });
+  });
+
+  it("answers 400 with each bad parameter, and caches none of it", async () => {
+    const answer = await handle(catalog())("GET", `${PATH}?bbox=1,2,3,4&kind=ocean`);
+    assert.equal(answer.status, 400);
+    assert.equal(answer.headers["cache-control"], "no-store");
+    const body = JSON.parse(answer.body) as { message: string; errors: { path: string }[] };
+    assert.equal(body.message, "bbox isn't served yet");
+    assert.deepEqual(
+      body.errors.map((e) => e.path),
+      ["bbox", "kind"],
+    );
+  });
+
+  it("answers HEAD as GET, refuses other methods, and is a 503 while the station list loads", async () => {
+    assert.equal((await handle(catalog())("HEAD", `${PATH}?source=coops`)).status, 200);
+    assert.equal((await handle(catalog())("POST", PATH)).status, 405);
+    const loading = await handle(null)("GET", PATH);
+    assert.equal(loading.status, 503);
+    assert.equal(loading.headers["cache-control"], "no-store");
+  });
+
+  it("is not the path with a slash after it", async () => {
+    assert.equal((await handle(catalog())("GET", `${PATH}/`)).status, 404);
+  });
+});
