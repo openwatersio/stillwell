@@ -1,4 +1,5 @@
 import type { Kind } from "../schema.ts";
+import { SOURCE_ID } from "../sources/ids.ts";
 import type { Catalog, CatalogStation } from "./catalog.ts";
 import { NOTICE, type ParamError } from "./levels.ts";
 
@@ -39,18 +40,27 @@ export const STATIONS_MAX_AGE_S = 300;
 
 const DEFAULT_RESULTS = 10;
 const MAX_RESULTS = 100;
+/** The longest `source` or `tide_station` taken, which bounds the keys a cache can be made to hold. */
+const MAX_ID_LENGTH = 100;
+/** A slackwater-database station's ID: its source, a slash, and the source's ID for it. */
+const TIDE_STATION = /^[^\s/]+\/[^\s/]+$/;
 
-/**
- * The stations `levels` serves and that hold values, matching the request's
- * filters, or what's wrong with them: the series its gauge prefers first,
- * then live ones, then by ID. `tide_station` matches every series of each
- * gauge linked to it, since the link sits on one series of a gauge and the
- * preferred one may not be it.
- */
-export function listStations(
-  catalog: Catalog,
+/** A list request's filters, checked. */
+export interface StationsQuery {
+  tideStation: string | undefined;
+  source: string | undefined;
+  kind: Kind | undefined;
+  /** Only stations polled in real time. */
+  live: boolean;
+  /** Inactive stations too. */
+  all: boolean;
+  maxResults: number;
+}
+
+/** The filters of a list request, or what's wrong with them. */
+export function parseStations(
   params: URLSearchParams,
-): StationList | { errors: ParamError[] } {
+): { query: StationsQuery } | { errors: ParamError[] } {
   const errors: ParamError[] = [];
   const one = (name: string): string | undefined => {
     const all = params.getAll(name);
@@ -58,7 +68,10 @@ export function listStations(
     return all[0] === "" ? undefined : all[0];
   };
 
-  // Refused, not ignored: an empty list would read as no station there.
+  // Refused, not ignored: a list that left a filter out would read as the answer to it.
+  for (const name of [...new Set(params.keys())].sort())
+    if (!STATIONS_PARAMS.includes(name))
+      errors.push({ path: name, message: `${name} isn't a parameter of the station list` });
   for (const name of UNSERVED)
     if (params.getAll(name).some(Boolean))
       errors.push({ path: name, message: `${name} isn't served yet` });
@@ -84,8 +97,49 @@ export function listStations(
     });
 
   const source = one("source");
+  if (source !== undefined && (source.length > MAX_ID_LENGTH || !SOURCE_ID.test(source)))
+    errors.push({
+      path: "source",
+      message: `source must be a source ID, such as coops, of at most ${MAX_ID_LENGTH} characters`,
+    });
+
   const tideStation = one("tide_station");
+  if (
+    tideStation !== undefined &&
+    (tideStation.length > MAX_ID_LENGTH || !TIDE_STATION.test(tideStation))
+  )
+    errors.push({
+      path: "tide_station",
+      message: `tide_station must be a source and an ID, such as noaa/9447130, of at most ${MAX_ID_LENGTH} characters`,
+    });
+
   if (errors.length) return { errors };
+  return {
+    query: {
+      tideStation,
+      source,
+      kind: kind as Kind | undefined,
+      live: live === "true",
+      all: status === "all",
+      maxResults,
+    },
+  };
+}
+
+/**
+ * The stations `levels` serves and that hold values, matching the request's
+ * filters, or what's wrong with them: the series its gauge prefers first,
+ * then live ones, then by ID. `tide_station` matches every series of each
+ * gauge linked to it, since the link sits on one series of a gauge and the
+ * preferred one may not be it.
+ */
+export function listStations(
+  catalog: Catalog,
+  params: URLSearchParams,
+): StationList | { errors: ParamError[] } {
+  const parsed = parseStations(params);
+  if ("errors" in parsed) return parsed;
+  const { tideStation, source, kind, live, all, maxResults } = parsed.query;
 
   // With a tide station, the series of its gauges and which of them each gauge prefers.
   const members = new Set<string>();
@@ -107,8 +161,8 @@ export function listStations(
     if (!station.commercial_use || !station.levels) continue;
     // A station can name levels among its products before the store holds any.
     if (station.first === null) continue;
-    if (status === "active" && station.status !== "active") continue;
-    if (live === "true" && !station.live) continue;
+    if (!all && station.status !== "active") continue;
+    if (live && !station.live) continue;
     if (kind !== undefined && station.kind !== kind) continue;
     if (source !== undefined && station.source !== source) continue;
     matched.push(station);

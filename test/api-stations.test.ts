@@ -275,6 +275,27 @@ describe("listStations", () => {
     ]);
   });
 
+  it("refuses a parameter it doesn't know, so a misspelled filter never lists everything", () => {
+    const listed = listStations(catalog(), new URLSearchParams("tideStation=noaa/9447130"));
+    assert.ok("errors" in listed);
+    assert.deepEqual(listed.errors, [
+      { path: "tideStation", message: "tideStation isn't a parameter of the station list" },
+    ]);
+    assert.deepEqual(refused("limit=1&source=coops&distance=5&foo="), ["distance", "foo", "limit"]);
+    assert.deepEqual(refused("units=feet"), ["units"]);
+  });
+
+  it("refuses a tide station that isn't a source and an ID, a source that isn't a source ID, and either over 100 characters", () => {
+    for (const bad of ["seattle", "noaa/", "/9447130", "noaa/9447130/x", "noaa/94 47", "noaa"])
+      assert.deepEqual(refused(`tide_station=${encodeURIComponent(bad)}`), ["tide_station"], bad);
+    assert.deepEqual(refused(`tide_station=noaa/${"9".repeat(96)}`), ["tide_station"]);
+    assert.deepEqual(ids(`tide_station=noaa/${"9".repeat(95)}`), []);
+    for (const bad of ["COOPS", "coops/9447130", "co ops", "9coops", "c".repeat(101)])
+      assert.deepEqual(refused(`source=${encodeURIComponent(bad)}`), ["source"], bad);
+    assert.deepEqual(ids(`source=${"c".repeat(100)}`), []);
+    assert.deepEqual(ids("tide_station=ticon/aberdeen-abe_gbr.bodc~1"), []);
+  });
+
   it("takes an empty value as none", () => {
     assert.deepEqual(ids("source=coops&kind=&status=&maxResults=&query="), ids("source=coops"));
   });
