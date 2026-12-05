@@ -54,13 +54,12 @@ describe("IGN", () => {
       .sort();
     assert.deepEqual(ids, [
       "ign-coruna-clock",
-      "ign-coruna-clock-2000-10",
-      "ign-coruna-clock-2000-11",
-      "ign-coruna-clock-2004-03",
-      "ign-coruna-clock-2006-03",
-      "ign-coruna-clock-2006-11",
-      "ign-coruna-clock-2007-12",
-      "ign-coruna-clock-2011-11",
+      "ign-coruna-clock-2000-09",
+      "ign-coruna-clock-2003-11",
+      "ign-coruna-clock-2006-02",
+      "ign-coruna-clock-2006-10",
+      "ign-coruna-clock-2007-11",
+      "ign-coruna-clock-2011-10",
       "ign-coruna-hourly-gaps",
       "ign-coruna-hourly-grid",
       "ign-release-coverage",
@@ -91,11 +90,42 @@ describe("IGN", () => {
     const { spansFrom } = await import(new URL("spans.mjs", results).href);
     const derived: [string, string][] = spansFrom(weeks);
     assert.deepEqual(written, derived);
-    assert.equal(derived.length, 7);
+    assert.equal(derived.length, 6);
     assert.deepEqual(
       spans({ id: "ign/ACOR1" }, errata),
       derived.map(([from, to]) => [Date.parse(from), Date.parse(to)]),
     );
+  });
+
+  it("widens a span through the weeks beside it that stay at least 5 minutes off its way", async () => {
+    const { spansFrom } = await import(
+      new URL("../docs/results/ign-coruna-windows-2026-11-28/spans.mjs", import.meta.url).href
+    );
+    /** REDMAR's lag against IGN for consecutive weeks from 2 January 2010. */
+    const weeks = (lags: (number | null)[]) =>
+      lags.map((lag, i) => ({
+        from: new Date(Date.UTC(2010, 0, 2 + 7 * i)).toISOString().slice(0, 10),
+        ...(lag === null ? {} : { "ign~redmar": { lag } }),
+      }));
+    // Two weeks at 5 and 6 lead into four at 8 or more; a week at 4 stops the widening, and a week at -6 the
+    // other way doesn't extend it.
+    assert.deepEqual(spansFrom(weeks([0, 4, 5, 6, 8, 9, 10, 12, -6, 0])), [
+      ["2010-01-16", "2010-02-27"],
+    ]);
+    // One week under 5 between the widened weeks is crossed, as within a run.
+    assert.deepEqual(spansFrom(weeks([5, 2, 6, 8, 9, 10, 12, 0, 0])), [
+      ["2010-01-02", "2010-02-20"],
+    ]);
+    // A week with no reference neither widens a span nor stops it.
+    assert.deepEqual(spansFrom(weeks([0, 5, null, 8, 9, 10, 12, 0])), [
+      ["2010-01-09", "2010-02-20"],
+    ]);
+    // Runs whose widened edges come within a week of each other are one span.
+    assert.deepEqual(spansFrom(weeks([8, 9, 10, 12, 6, 0, 6, 8, 9, 10, 12, 0, 0])), [
+      ["2010-01-02", "2010-03-20"],
+    ]);
+    // Four weeks under 8 make no span, however near.
+    assert.deepEqual(spansFrom(weeks([7, 7, 7, 7, 7])), []);
   });
 
   it("keeps native copy timing episodes separate from archive-label uncertainty", () => {
