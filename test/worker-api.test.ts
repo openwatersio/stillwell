@@ -620,38 +620,20 @@ describe("the Worker", () => {
       assert.equal(reads(), 1);
     });
 
-    it("serves the last good copy when the station list can't be read, and 503 without one", async () => {
+    it("is a 503 when the station list can't be read, never an older copy that may name a station since withheld", async () => {
       await listed("source=coops");
+      const kept = [...cache.keys()];
+      assert.deepEqual(kept, [`${STATIONS}?source=coops`]);
       r2Down.yes = true;
       resetCatalog();
+      // Within the copy's 5 minutes it still answers; past them, nothing does.
+      assert.equal((await get(`${STATIONS}?source=coops`)).status, 200);
       mock.timers.setTime(NOW + 301_000);
-      const stale = await get(`${STATIONS}?source=coops`);
-      assert.equal(stale.status, 200);
-      assert.equal(stale.headers.get("Cache-Control"), "public, max-age=60");
-      assert.deepEqual(await stale.json(), {
-        stations: [
-          {
-            id: "coops/9447130",
-            source: "coops",
-            name: "coops/9447130",
-            latitude: 47.6,
-            longitude: -122.3,
-            country_code: "US",
-            kind: "coastal",
-            status: "active",
-            live: true,
-            interval_s: 360,
-            first: "2020-01-01T00:00:00Z",
-            last: "2026-11-13T12:00:00Z",
-            tide_station: null,
-          },
-        ],
-        attribution: ["NOAA"],
-        notice: "Preliminary observations. Not for navigation.",
-      });
-      const none = await get(`${STATIONS}?kind=river`);
+      const none = await get(`${STATIONS}?source=coops`);
       assert.equal(none.status, 503);
+      assert.equal(none.headers.get("Cache-Control"), "no-store");
       assert.match(((await none.json()) as { message: string }).message, /station list/);
+      assert.deepEqual([...cache.keys()], kept);
     });
 
     it("refuses anything but GET and HEAD", async () => {

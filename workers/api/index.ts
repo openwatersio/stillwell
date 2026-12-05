@@ -1,7 +1,7 @@
 // Serves `levels` and the station list for the api.openwaters.io gateway, bound
 // to it as WATER_LEVELS: answers from Cloudflare's cache when it can, otherwise
 // reads D1 and the store's files on R2 itself, and when those don't answer
-// serves the last good copy, levels marked stale (README.md).
+// serves the last good copy of levels, marked stale (README.md).
 
 import { CATALOG_MAX_AGE_MS, type Catalog } from "../../src/api/catalog.ts";
 import { apiHandler } from "../../src/api/handler.ts";
@@ -60,13 +60,13 @@ export default {
     if (!list && !LEVELS.test(url.pathname)) return json(404, { message: "Not found" });
 
     let canonical: string;
-    let lastParams: string;
+    let lastParams = "";
     if (list) {
       // Judged here as the handler would, so the key is made from what it would read and a refusal never meets the cache.
       const parsed = parseStations(url.searchParams);
       if ("errors" in parsed)
         return json(400, { message: parsed.errors[0]!.message, errors: parsed.errors });
-      canonical = lastParams = stationsKey(parsed.query);
+      canonical = stationsKey(parsed.query);
     } else ({ canonical, last: lastParams } = normalize(url.searchParams, Date.now()));
     const cache = (globalThis as unknown as { caches: { default: Cache } }).caches.default;
     const key = new Request(`${url.origin}${url.pathname}?${canonical}`);
@@ -88,23 +88,22 @@ export default {
         const maxAge = Number(/max-age=(\d+)/.exec(answer.cacheControl)?.[1] ?? 0);
         kept.headers.set(EXPIRES, String(Date.now() + maxAge * 1000));
         ctx.waitUntil(cache.put(key, kept));
-        ctx.waitUntil(
-          cache.put(lastKey, respond(200, answer.body, `public, max-age=${LAST_GOOD_S}`)),
-        );
+        if (!list)
+          ctx.waitUntil(
+            cache.put(lastKey, respond(200, answer.body, `public, max-age=${LAST_GOOD_S}`)),
+          );
       }
       // A station withheld or no longer served is never served from an older copy.
       if (answer.status === 404 || answer.status === 451) ctx.waitUntil(cache.delete(lastKey));
       return reply;
     }
 
+    // No older list serves: one could name a station withheld since, which no request for the list would drop.
+    if (list) return json(503, { message: "The station list is unavailable; try again shortly" });
     const last = await cache.match(lastKey);
     const kept = last && ((await last.json().catch(() => null)) as object | null);
-    if (!kept)
-      return json(503, {
-        message: `${list ? "The station list is" : "Levels are"} unavailable; try again shortly`,
-      });
-    // A list has no status of its own to mark: each station's is the gauge's.
-    return json(200, list ? kept : { ...kept, status: "stale" }, "public, max-age=60");
+    if (!kept) return json(503, { message: "Levels are unavailable; try again shortly" });
+    return json(200, { ...kept, status: "stale" }, "public, max-age=60");
   },
 };
 
@@ -112,7 +111,7 @@ export default {
  * The handler's answer, when it gave one: a 200, or a 4xx such as an
  * unknown station or a bad parameter. Anything else, such as a 503 for a
  * station list, D1 or R2 that couldn't be read, or an error, is undefined,
- * so the last good copy is served.
+ * so the last good copy of levels is served.
  */
 async function ask(
   path: string,
