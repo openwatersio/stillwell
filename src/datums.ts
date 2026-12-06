@@ -447,17 +447,25 @@ function offsetsOf(s: StoredStation): Record<string, number> {
 }
 
 /**
- * The fixed chart surfaces a built station holds and doesn't name because they
- * stand more than `CHART_ABOVE_M` above its LAT, which publish carries to its
- * linked series as offsets.
+ * The fixed chart surfaces a built station could have been named and isn't,
+ * because they stand more than `CHART_ABOVE_M` above its LAT, which publish
+ * carries to its linked series as offsets. A surface could have been named
+ * where the station names nothing, or where it is the source's own chart datum
+ * and slackwater-database's record didn't name the station's, since a record's
+ * name is taken before the source's is tried.
  */
 export function refusedSurfaces(s: StoredStation): string[] {
   const offsets = offsetsOf(s);
   const lat = offsets.LAT;
   if (lat === undefined) return [];
+  const own = sources[s.source]?.metadata.chart_datum;
   return FIXED_CHARTS.filter(
     (f) =>
-      offsets[f] !== undefined && s.chart_datum !== f && round(lat - offsets[f]) > CHART_ABOVE_M,
+      offsets[f] !== undefined &&
+      s.chart_datum !== f &&
+      (!s.chart_datum ||
+        (f === own && s.datums_source?.[s.chart_datum] !== "slackwater-database")) &&
+      round(lat - offsets[f]) > CHART_ABOVE_M,
   );
 }
 

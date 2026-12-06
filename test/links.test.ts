@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { withDatums } from "../src/datums.ts";
+import { refusedSurfaces, withDatums } from "../src/datums.ts";
 import {
   byMinute,
   linkShifts,
@@ -200,7 +200,35 @@ describe("pairsToMeasure", () => {
       [],
     );
     assert.equal(stations[0]!.chart_datum, null);
+    assert.deepEqual(refusedSurfaces(stations[0]!), ["CD"]);
     assert.equal(pairsToMeasure(stations).length, 1);
+  });
+
+  it("takes a pair where one's own source surface was refused and it names a linked series' datum", () => {
+    // Its source charts to CD, 0.7 m above LAT; the name it has, LAT, was carried in.
+    const cco = station("cco/a", {
+      datum: "CD",
+      datums: { LAT: 0.7 },
+      datums_source: { LAT: "computed" },
+      chart_datum: "LAT",
+      same_as: ["ea/a"],
+    });
+    const ea = station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] });
+    assert.equal(pairsToMeasure([cco, ea]).length, 1);
+  });
+
+  it("leaves out a pair whose fixed surface stands too high where slackwater-database names another datum", () => {
+    // slackwater-database names LAT, so publish never tries CD, 0.7 m above it, and never carries it.
+    const cco = station("cco/a", {
+      datum: "CD",
+      datums: { LAT: 0.7 },
+      datums_source: { LAT: "slackwater-database" },
+      chart_datum: "LAT",
+      same_as: ["ea/a"],
+    });
+    const ea = station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] });
+    assert.deepEqual(refusedSurfaces(cco), []);
+    assert.deepEqual(pairsToMeasure([cco, ea]), []);
   });
 
   it("leaves out a pair whose only difference is a fixed surface publish doesn't carry", () => {

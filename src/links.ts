@@ -69,7 +69,7 @@ export function pairsToMeasure(
     for (const id of a.same_as ?? []) {
       const b = byId.get(id);
       if (!b || a.id >= b.id || km(a, b) > TIDAL_KM || sharedReference(a, b)) continue;
-      // What publish carries: these keys, each series' chart datum, and the surfaces it may not name.
+      // What publish carries: these keys, each series' chart datum, and the surfaces it was refused (`refusedSurfaces`).
       const keys = [
         ...CARRIED,
         a.chart_datum,
