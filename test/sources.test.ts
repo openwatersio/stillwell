@@ -3906,6 +3906,7 @@ describe("usgs", () => {
           series("09469000", "00065"),
           series("08000001", "00065"),
           series("08000002", "00065"),
+          series("08000003", "00065"),
         ]),
       ],
       [
@@ -3995,6 +3996,13 @@ describe("usgs", () => {
           }),
           // A survey method with the altitude missing is a gap, and clears nothing.
           location("08000002", -97.1, 30.1, { altitude_method_code: "L" }),
+          // A GPS survey to 5 ft is too coarse for a gage datum.
+          location("08000003", -97.2, 30.2, {
+            altitude: 60,
+            altitude_method_code: "G",
+            altitude_accuracy: 5,
+            vertical_datum: "NAVD88",
+          }),
           // An altitude with no method is no evidence of a survey.
           location("02035000", -77.5, 37.6, { altitude: 120, vertical_datum: "NAVD88" }),
           // Charles River below the dam, Boston: a decision gives its gage datum in place of a DEM's -5 ft.
@@ -4032,6 +4040,7 @@ describe("usgs", () => {
         ["usgs/07022000", "river", "GAGE", {}, "current", true, "US"],
         ["usgs/08000001", "river", "GAGE", {}, "08000001-00065", true, "US"],
         ["usgs/08000002", "river", "GAGE", {}, "08000002-00065", true, "US"],
+        ["usgs/08000003", "river", "GAGE", {}, "08000003-00065", true, "US"],
         ["usgs/09469000", "river", "GAGE", {}, "09469000-00065", true, "US"],
         ["usgs/381142122015801", "estuary", "GAGE", {}, "381142122015801-00065", true, "US"],
         [
@@ -4081,10 +4090,42 @@ describe("usgs", () => {
         ["usgs/02035000", 36.576],
         // A reply with no altitude keeps the ground the store held.
         ["usgs/02037500", 75.6],
+        ["usgs/08000003", 18.288],
         ["usgs/381142122015801", 1.829],
         ["usgs/422340071043201", -1.219],
       ],
     );
+    // Why each gage-height station's altitude gives no offsets, which the altitude errata take their stations from.
+    assert.deepEqual(
+      list.filter((s) => s.altitude_unused).map((s) => [s.id, s.altitude_unused]),
+      [
+        ["usgs/02035000", "unsurveyed"],
+        ["usgs/02037500", "unsurveyed"],
+        ["usgs/08000003", "imprecise"],
+        ["usgs/381142122015801", "unsurveyed"],
+      ],
+    );
+    // An answer with no altitude that keeps the stored offsets keeps the stored reason, for either
+    // reason, and gives none where the list held none, so the erratum keeps its published stations.
+    const unused = (s: usgs.UsgsStation) =>
+      "altitude_unused" in s ? s.altitude_unused : "not given";
+    assert.deepEqual(
+      ["usgs/02130800", "usgs/08000002"].map((id) => unused(list.find((s) => s.id === id)!)),
+      ["not given", "not given"],
+    );
+    for (const why of ["unsurveyed", "imprecise"] as const) {
+      const again = await usgs.stations([
+        { id: "usgs/02130800", altitude_unused: why },
+        { id: "usgs/08000002", altitude_unused: why },
+        { id: "usgs/381142122015801", altitude_unused: "imprecise" },
+      ] as never);
+      assert.deepEqual(
+        ["usgs/02130800", "usgs/08000002", "usgs/381142122015801"].map((id) =>
+          unused(again.find((s) => s.id === id)!),
+        ),
+        [why, why, "unsurveyed"],
+      );
+    }
     assert.equal(
       list[0]!.source_url,
       "https://waterdata.usgs.gov/monitoring-location/USGS-0158540095/",

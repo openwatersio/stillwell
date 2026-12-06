@@ -1,17 +1,12 @@
 /** The store as the erratum checks read it (`npm run errata:check`). */
-import { utcDay, type StoreReader } from "../errata.ts";
+import { StoreReadError, utcDay, type StoreReader } from "../errata.ts";
 import type { StoredStation } from "../schema.ts";
 import { sourceOf } from "../sources/index.ts";
-import { readObservationsBetween, readRows, readStationList } from "./parquet.ts";
+import { lastWritten, readObservationsBetween, readRows, readStationList } from "./parquet.ts";
 import { seriesPath, stationListPath } from "./paths.ts";
 import { STORE, storeOfSource } from "./stores.ts";
 
-/** The store couldn't be read, as against holding something a check didn't expect. */
-export class StoreReadError extends Error {
-  constructor(cause: unknown) {
-    super(`couldn't read the store: ${(cause as Error)?.message ?? cause}`, { cause });
-  }
-}
+export { StoreReadError };
 
 /** `read`, with any failure marked as the store's: a file that isn't there reads as empty, not as a failure. */
 async function unreadable<T>(read: () => Promise<T>): Promise<T> {
@@ -31,24 +26,37 @@ export function errataReader(
   root: string = STORE,
 ): StoreReader {
   const lists = new Map<string, Promise<StoredStation[] | null>>();
+  const listOf = (source: string) => {
+    if (!lists.has(source))
+      lists.set(
+        source,
+        // A failed read isn't kept, so the next check asks again.
+        unreadable(() => readStationList(stationListPath(rootOf(source), source))).catch(
+          (error) => {
+            lists.delete(source);
+            throw error;
+          },
+        ),
+      );
+    return lists.get(source)!;
+  };
   const reader: StoreReader = {
     async station(id) {
       const slash = id.indexOf("/");
       if (slash < 1) throw new Error(`${id} isn't a station ID, <source>/<id>`);
-      const source = id.slice(0, slash);
-      if (!lists.has(source))
-        lists.set(
-          source,
-          // A failed read isn't kept, so the next check asks again.
-          unreadable(() => readStationList(stationListPath(rootOf(source), source))).catch(
-            (error) => {
-              lists.delete(source);
-              throw error;
-            },
-          ),
-        );
-      return (await lists.get(source))?.find((s) => s.id === id) ?? null;
+      return (await listOf(id.slice(0, slash)))?.find((s) => s.id === id) ?? null;
     },
+    async list(source) {
+      // Read afresh, its time on both sides, so the stations are the file of that time, not one cached by an earlier check.
+      const path = stationListPath(rootOf(source), source);
+      const before = await unreadable(() => lastWritten(path));
+      if (before === null) return null;
+      const stations = await unreadable(() => readStationList(path));
+      if (!stations || (await unreadable(() => lastWritten(path))) !== before)
+        throw new StoreReadError(`${path} was written while it was read`);
+      return { stations, written: before };
+    },
+    written: (path) => unreadable(() => lastWritten(`${root}/${path}`)),
     rows: (path) => unreadable(() => readRows(`${root}/${path}`)),
     async levels(id, since, until) {
       const listed = await reader.station(id);

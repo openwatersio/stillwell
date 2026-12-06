@@ -607,6 +607,10 @@ async function publish(store: string): Promise<void> {
     console.log(
       `${checksPath(store)}: ${FINDINGS.map((f) => `${rows.filter((c) => c.finding === f).length} ${f}`).join(", ")}; left out ${otherSource} naming a source this store doesn't hold and ${withheld} naming a withheld station`,
     );
+    for (const [id, { stations, carried }] of result.carried)
+      console.log(
+        `  ${id}: ${stations} stations by its rule, ${carried} of them carried from the last publish because their list holds no fact for it`,
+      );
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );
