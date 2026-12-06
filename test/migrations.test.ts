@@ -28,6 +28,8 @@ import {
   skipped,
   written,
 } from "../src/jobs/migrations.ts";
+import { refetchSteps } from "../src/migrations/20261206-count-fill-values.ts";
+import { errata } from "../src/sources/index.ts";
 
 const NOW = new Date("2026-11-16T00:00:00Z");
 const words = (s: string) => s.split(" ");
@@ -124,6 +126,24 @@ describe("migration problems", () => {
   it("finds every migration in src/migrations runnable", async () => {
     for (const [id, migration] of await loadMigrations())
       assert.deepEqual(problems(migration), [], id);
+  });
+
+  // A fill-value erratum pruned to no stations, or retired, mustn't stop the migrations from loading.
+  it("gives a fill-value erratum that's gone or names no stations no refetch step", () => {
+    const sources = (from: typeof errata) => refetchSteps(from).map((s) => s.ingest.split(" ")[1]);
+    assert.deepEqual(sources(errata), [
+      "cco",
+      "cdec",
+      "cmems",
+      "gesla",
+      "pegelonline",
+      "usace",
+      "usgs",
+    ]);
+    const pruned = errata
+      .filter((e) => e.id !== "usgs-fill-values")
+      .map((e) => (e.id === "cdec-fill-values" ? { ...e, stations: [] } : e));
+    assert.deepEqual(sources(pruned), ["cco", "cmems", "gesla", "pegelonline", "usace"]);
   });
 
   it("orders migrations by ID", async () => {

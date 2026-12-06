@@ -12,11 +12,32 @@ const SOURCES = ["cco", "cdec", "cmems", "gesla", "pegelonline", "usace", "usgs"
 /** The first year the one erratum without a `since` reaches: CCO's archive starts in 1996 (src/sources/cco/README.md). */
 const ARCHIVE_START = 1996;
 
-const fillValues = (source: string): Erratum => {
-  const e = errata.find((x) => x.id === `${source}-fill-values`);
-  if (!e?.stations?.length) throw new Error(`no erratum ${source}-fill-values with stations`);
-  return e;
-};
+/**
+ * A control the check requires: a station-year of GESLA's release, an archive that doesn't change, whose
+ * `gesla-fill-values` check pins it, and whose −6,999 m, 7,395 times, are below the span (read 2026-12-06).
+ * Without an `out_of_span` row for it, the counting is broken, though every other station may send none.
+ */
+const CONTROL = { id: "gesla/cape_roberts-robt-nzl-ttw", year: 2010 };
+
+/** A source's fill-value erratum, or none where it's gone or names no stations, which then gets no step. */
+const fillValues = (from: Erratum[], source: string): Erratum | undefined =>
+  from.find((x) => x.id === `${source}-fill-values` && x.stations?.length);
+
+/** A backfill step for each source whose fill-value erratum in `from` names stations. */
+export function refetchSteps(from: Erratum[]): { ingest: string; timeout: number }[] {
+  return SOURCES.flatMap((source) => {
+    const e = fillValues(from, source);
+    if (!e) return [];
+    const [first, end] = yearsOf(e);
+    return [
+      {
+        ingest: `backfill ${source} ${e.stations!.join(",")} ${first} ${end} --refetch`,
+        // CCO's year requests take up to several minutes each.
+        timeout: source === "cco" ? 360 : 240,
+      },
+    ];
+  });
+}
 
 /** The years [from, to) an erratum names: from its `since` to its `until`, or through this year. */
 const yearsOf = (e: Erratum): [number, number] => [
@@ -36,15 +57,7 @@ export default {
   description: "Count the fill values the fill-value errata's stations send",
   touches: SOURCES,
   steps: [
-    ...SOURCES.map((source) => {
-      const e = fillValues(source);
-      const [from, to] = yearsOf(e);
-      return {
-        ingest: `backfill ${source} ${e.stations!.join(",")} ${from} ${to} --refetch`,
-        // CCO's year requests take up to several minutes each.
-        timeout: source === "cco" ? 360 : 240,
-      };
-    }),
+    ...refetchSteps(errata),
     { ingest: "publish" },
     {
       check:
@@ -73,10 +86,26 @@ export default {
           if (!years.length || years.some((y, i) => i > 0 && y <= years[i - 1]!))
             wrong.push(`${id}: years ${JSON.stringify(years)} aren't sorted, distinct and some`);
         }
+        const control = checks.find(
+          (r) => r.finding === "out_of_span" && String(r.station) === CONTROL.id,
+        );
+        if (!list<number>(control?.years).map(Number).includes(CONTROL.year))
+          wrong.push(
+            `no out_of_span row counts ${CONTROL.id} in ${CONTROL.year}, whose source sends levels below the span there`,
+          );
         for (const source of SOURCES) {
-          const e = fillValues(source);
+          const e = fillValues(errata, source);
+          if (!e) {
+            console.log(
+              `${source}-fill-values: no such erratum with stations, so nothing was fetched`,
+            );
+            continue;
+          }
           const [from, to] = yearsOf(e);
-          const inventory = [...((await readYears(store, source))?.values() ?? [])];
+          const years = await readYears(store, source);
+          if (!years)
+            throw new Error(`${source} has no inventory, so nothing it fetched is counted`);
+          const inventory = [...years.values()];
           // The station's files that its step fetched: those of its current epoch in the erratum's years,
           // which backfill writes, unless the epoch is held for a decision.
           const fetched = (id: string) => {
@@ -93,14 +122,19 @@ export default {
             );
           };
           const still = e.stations!.filter((id) => sending.has(id));
+          // No file of its current epoch in those years, so its step wrote nothing to count.
+          const unfetched = e.stations!.filter((id) => !sending.has(id) && !fetched(id).length);
           const uncounted = e.stations!.filter(
             (id) => fetched(id).length && !fetched(id).some((r) => r.below_span),
           );
-          const none = e.stations!.filter((id) => !sending.has(id) && !uncounted.includes(id));
+          const none = e.stations!.filter(
+            (id) => !sending.has(id) && !uncounted.includes(id) && !unfetched.includes(id),
+          );
           console.log(
             [
               `${e.id}, ${from} to ${to - 1}: ${still.length} of ${e.stations!.length} stations still send levels outside the span: ${still.join(", ") || "none"}`,
               `  ${none.length} send none: ${none.join(", ") || "none"}`,
+              `  ${unfetched.length} not fetched: ${unfetched.join(", ") || "none"}`,
               `  ${uncounted.length} aren't counted: ${uncounted.join(", ") || "none"}`,
             ].join("\n"),
           );

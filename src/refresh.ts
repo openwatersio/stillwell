@@ -456,11 +456,15 @@ async function linkedStations(
     const shares = years ? usableShares(years) : new Map(kept.map((s) => [s.id, 1] as const));
     for (const [id, share] of shares) usable.set(id, share);
     // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere,
-    // each file counted within its epoch as published.
+    // each file counted within its epoch as published. A rejected epoch's file counts nothing: its
+    // span overlaps the epoch that took it back, whose file readers prefer, so counting both
+    // would count a time twice.
     const epochs = new Map(kept.map((s) => [s.id, s.epochs]));
-    const counts = outOfSpan(years ?? [], (id, epoch) =>
-      epochs.has(id) ? epochWindow(epochs.get(id)!, epoch) : null,
-    );
+    const counts = outOfSpan(years ?? [], (id, epoch) => {
+      const list = epochs.get(id);
+      if (!list || list.find((e) => e.id === epoch)?.state === "rejected") return null;
+      return epochWindow(list, epoch);
+    });
     for (const [id, found] of counts) spans.set(id, found);
     if (!years && kept.length) unread.set(source.metadata.id, kept.map((s) => s.id).sort());
   }

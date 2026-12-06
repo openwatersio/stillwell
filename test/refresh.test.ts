@@ -911,6 +911,41 @@ describe("publishStations", () => {
     assert.deepEqual(await counted(split), [["test/a", 5, [2025]]]);
   });
 
+  it("counts nothing in a rejected epoch's file, whose span the epoch before took back", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await refreshSource(store, sourceOf([listed("a", { datum: "MSL" })]), { now: LATER });
+    const overrides = {
+      epochs: { [epochKey("test/a", LATER)]: { reject: true, note: "the adapter misread it" } },
+    };
+    await refreshSource(store, sourceOf([listed("a", { datum: "MSL" })], overrides), {
+      now: "2027-01-05T00:00:00Z",
+    });
+    // December 2026's fill, counted once in each epoch's file.
+    const december = Array.from({ length: 12 }, (_, m) => (m === 11 ? 3 : 0));
+    await writeYears(
+      store,
+      "test",
+      [1, 2].map((epoch) => ({
+        id: "test/a",
+        epoch,
+        year: 2026,
+        hours: 1,
+        flags: [1, 0, 0, 0, 0],
+        version: "x",
+        below_span: december,
+        above_span: december.map(() => 0),
+      })),
+    );
+    const result = await publishStations(store, [sourceOf([], overrides)], ["test"], []);
+    assert.ok("checks" in result);
+    assert.deepEqual(
+      result.checks.rows
+        .filter((r) => r.finding === "out_of_span")
+        .map((r) => [r.station, r.count, r.years]),
+      [["test/a", 3, [2026]]],
+    );
+  });
+
   it("names a source's stations when its inventory can't be read, and publishes the rest", async () => {
     await refreshSource(store, sourceOf([listed("b"), listed("a")]), { now: NOW });
     await mkdir(dirname(yearsPath(store, "test")), { recursive: true });
