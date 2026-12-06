@@ -3,7 +3,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { readRows, readYearStats, writeObservations, writeRecent } from "../src/store/parquet.ts";
+import {
+  checkFile,
+  readRows,
+  readYearStats,
+  writeObservations,
+  writeRecent,
+  writeRows,
+} from "../src/store/parquet.ts";
+import { FILES } from "../src/store/files.ts";
 import { recentDayPath, seriesPath, yearsPath } from "../src/store/paths.ts";
 import { compactRecent } from "../src/store/recent.ts";
 import {
@@ -11,8 +19,11 @@ import {
   dropYears,
   fileKey,
   markYears,
+  outOfSpan,
+  readYears,
   reconcileYears,
   usableShares,
+  withMonths,
   writeYears,
 } from "../src/store/years.ts";
 import { Flag, type StoredStation, type Observation, type Source } from "../src/schema.ts";
@@ -28,9 +39,16 @@ const rows = (n: number, flag: Flag = Flag.good): Observation[] =>
   // Two values an hour, so `hours` is half the values.
   Array.from({ length: n }, (_, i) => ({ time: T + i * 30 * 60_000, level: i / 10, flag }));
 
-/** A source's rows as a reader sees them, without the version. */
+/** A source's rows as a reader sees them, without the version and the counts of levels outside the span. */
 async function years(root: string): Promise<unknown[]> {
-  return (await readRows(yearsPath(root, "test"))).map(({ version: _, path: __, ...r }) => r);
+  return (await readRows(yearsPath(root, "test"))).map(
+    ({ version: _, path: __, below_span: ___, above_span: ____, ...r }) => r,
+  );
+}
+
+/** A source's rows as `readYears` gives them. */
+async function inventory(root: string) {
+  return [...((await readYears(root, "test"))?.values() ?? [])];
 }
 
 describe("year stats", () => {
@@ -94,7 +112,7 @@ describe("fileKey", () => {
 describe("the source's years", () => {
   it("give each station's share of values not flagged suspect or bad", async () => {
     const root = store();
-    assert.deepEqual(await usableShares(root, "test"), new Map());
+    assert.deepEqual(usableShares(await inventory(root)), new Map());
     await writeObservations(
       seriesPath(root, "levels", "test", "a", 2023),
       [...rows(1), ...rows(1, Flag.interpolated), ...rows(1, Flag.preliminary)].map((o, i) => ({
@@ -115,7 +133,7 @@ describe("the source's years", () => {
     );
     await reconcileYears(root, "test", { start: true });
     assert.deepEqual(
-      await usableShares(root, "test"),
+      usableShares(await inventory(root)),
       new Map([
         ["test/a", 0.75],
         ["test/b", 0],
@@ -123,7 +141,7 @@ describe("the source's years", () => {
     );
     // A station being written has no share until its rows are current.
     await markYears(root, "test", ["test/b"]);
-    assert.deepEqual(await usableShares(root, "test"), new Map([["test/a", 0.75]]));
+    assert.deepEqual(usableShares(await inventory(root)), new Map([["test/a", 0.75]]));
   });
 
   it("are built by a rebuild, and left alone by other runs until then", async () => {
@@ -396,5 +414,222 @@ describe("the source's years", () => {
       .next().value!;
     const [row] = await readRows(yearsPath(root, "test"));
     assert.deepEqual([row!.year, row!.hours, row!.version], [2026, 1, stats.version]);
+  });
+});
+
+describe("levels outside the span", () => {
+  const a = {
+    id: "test/a",
+    source: "test",
+    source_id: "a",
+    datum: "NAP",
+    products: ["levels"],
+    status: "active",
+    live: true,
+    epochs: [{ id: 1, datum: "NAP", since: null, until: null, state: "open" }],
+  } as unknown as StoredStation;
+  const start = Date.UTC(2026, 10, 4);
+  const blank = (months: Record<number, number | null>) =>
+    Array.from({ length: 12 }, (_, m) => (m in months ? months[m]! : null));
+  const counts = async (root: string) => {
+    const [row] = await inventory(root);
+    return [row!.below_span, row!.above_span];
+  };
+
+  it("go on a fetched file's row, stay through rewrites from stored rows, and are replaced by a refetch", async () => {
+    const root = store();
+    await writeYears(root, "test", []);
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    const stats = await writeObservations(file, rows(4), "NAP");
+    // A fetch of January and February, with three levels below the span and one above in January.
+    await commitYears(
+      root,
+      "test",
+      [],
+      new Map([[file, stats]]),
+      new Map([
+        [
+          file,
+          new Map<number, [number, number] | null>([
+            [0, [3, 1]],
+            [1, [0, 0]],
+          ]),
+        ],
+      ]),
+    );
+    assert.deepEqual(await counts(root), [blank({ 0: 3, 1: 0 }), blank({ 0: 1, 1: 0 })]);
+
+    // Requalify's commit: the file rewritten from its stored rows, which hold none of them.
+    await commitYears(
+      root,
+      "test",
+      [],
+      new Map([[file, await writeObservations(file, rows(5), "NAP")]]),
+    );
+    assert.deepEqual(await counts(root), [blank({ 0: 3, 1: 0 }), blank({ 0: 1, 1: 0 })]);
+
+    // Compaction folds a day in, and its reconcile reads again a station a stopped run left marked.
+    await markYears(root, "test", ["test/a"]);
+    await writeRecent(recentDayPath(root, "test", "2026-11-04"), [
+      [{ time: start + HOUR, level: 1, flag: Flag.good, station: a.id, epoch: 1 }],
+    ]);
+    const summary = await compactRecent({
+      source: { metadata: { id: "test" } } as Source,
+      stations: [a],
+      storeFor: () => root,
+      start,
+      end: start + 24 * HOUR,
+    });
+    assert.deepEqual(summary.failed, []);
+    assert.equal((await inventory(root))[0]!.flags![0], 6);
+    assert.deepEqual(await counts(root), [blank({ 0: 3, 1: 0 }), blank({ 0: 1, 1: 0 })]);
+    // As does a rebuild.
+    await reconcileYears(root, "test", { rebuild: true });
+    assert.deepEqual(await counts(root), [blank({ 0: 3, 1: 0 }), blank({ 0: 1, 1: 0 })]);
+
+    // A refetch of January replaces its counts rather than adding to them, and blanks
+    // February, which it reached only part of; the file needn't change for that.
+    await commitYears(
+      root,
+      "test",
+      [],
+      new Map(),
+      new Map([
+        [
+          file,
+          new Map<number, [number, number] | null>([
+            [0, [2, 0]],
+            [1, null],
+          ]),
+        ],
+      ]),
+    );
+    assert.deepEqual(await counts(root), [blank({ 0: 2 }), blank({ 0: 0 })]);
+    assert.deepEqual(
+      outOfSpan(await inventory(root)),
+      new Map([["test/a", { below: 2, above: 0, years: [2026] }]]),
+    );
+    assert.deepEqual(await checkFile(yearsPath(root, "test"), FILES.inventory), []);
+  });
+
+  it("are none for a file no fetch has counted, and zero for one counted with none", async () => {
+    const root = store();
+    await writeYears(root, "test", []);
+    const [counted, uncounted] = ["a", "b"].map((id) =>
+      seriesPath(root, "levels", "test", id, 2026),
+    );
+    await commitYears(
+      root,
+      "test",
+      [],
+      new Map([
+        [counted!, await writeObservations(counted!, rows(2), "NAP")],
+        [uncounted!, await writeObservations(uncounted!, rows(2), "NAP")],
+      ]),
+      new Map([[counted!, new Map<number, [number, number] | null>([[3, [0, 0]]])]]),
+    );
+    const [a, b] = await inventory(root);
+    assert.deepEqual([a!.below_span, a!.above_span], [blank({ 3: 0 }), blank({ 3: 0 })]);
+    assert.deepEqual([b!.below_span, b!.above_span], [undefined, undefined]);
+    assert.deepEqual(
+      (await readRows(yearsPath(root, "test"))).map((r) => r.below_span === null),
+      [false, true],
+    );
+    // A fetched year with no file has no row to count on.
+    const none = seriesPath(root, "levels", "test", "c", 2026);
+    await commitYears(root, "test", [], new Map(), new Map([[none, new Map([[0, [5, 0]]])]]));
+    assert.equal((await inventory(root)).length, 2);
+    assert.deepEqual(outOfSpan(await inventory(root)), new Map());
+  });
+
+  it("are none in an inventory written before they were kept, which still matches its definition", async () => {
+    const root = store();
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    const stats = await writeObservations(file, rows(2), "NAP");
+    const old = FILES.inventory.columns.filter(
+      (c) => !["below_span", "above_span"].includes(c.name),
+    );
+    await writeRows(
+      yearsPath(root, "test"),
+      [
+        {
+          id: "test/a",
+          epoch: 1,
+          year: 2026,
+          path: "test/a/levels/1/2026.parquet",
+          hours: stats.hours,
+          good: 2,
+          interpolated: 0,
+          preliminary: 0,
+          suspect: 0,
+          bad: 0,
+          version: stats.version,
+        },
+      ],
+      Object.fromEntries(old.map((c) => [c.name, c.type])),
+      "id",
+    );
+    assert.deepEqual(await checkFile(yearsPath(root, "test"), FILES.inventory), []);
+    const [row] = await inventory(root);
+    assert.deepEqual(
+      [row!.below_span, row!.above_span, row!.version],
+      [undefined, undefined, stats.version],
+    );
+    // The next write adds the columns, still not counted.
+    await commitYears(root, "test", [], new Map([[file, stats]]));
+    assert.deepEqual(
+      (await readRows(yearsPath(root, "test"))).map((r) => [r.below_span, r.above_span]),
+      [[null, null]],
+    );
+    // And a fetch counts it.
+    await commitYears(root, "test", [], new Map(), new Map([[file, new Map([[0, [0, 4]]])]]));
+    assert.deepEqual(
+      outOfSpan(await inventory(root)),
+      new Map([["test/a", { below: 0, above: 4, years: [2026] }]]),
+    );
+  });
+
+  it("add up over a station's epochs and years, leaving out marks and counted months of none", () => {
+    const row = (
+      id: string,
+      epoch: number | null,
+      year: number | null,
+      below: (number | null)[] | null,
+      above: (number | null)[] | null,
+    ) => ({
+      id,
+      epoch,
+      year,
+      below_span: below,
+      above_span: above,
+    });
+    assert.deepEqual(
+      outOfSpan([
+        row("test/a", null, null, null, null),
+        row("test/a", 1, 2009, blank({ 0: 5, 1: null }), blank({ 0: 1 })),
+        row("test/a", 2, 2004, blank({ 11: 2 }), blank({})),
+        row("test/a", 2, 2005, blank({ 0: 0 }), blank({ 0: 0 })),
+        row("test/b", 1, 2010, null, null),
+        row("test/c", 1, 2010, blank({ 0: 0 }), blank({ 0: 0 })),
+      ]),
+      new Map([["test/a", { below: 7, above: 1, years: [2004, 2009] }]]),
+    );
+    // Only the months that reach into each file's epoch, and none of a file without one.
+    const split = Date.UTC(2009, 5, 15);
+    assert.deepEqual(
+      outOfSpan(
+        [
+          row("test/a", 1, 2009, blank({ 0: 5, 5: 2, 6: 9 }), blank({ 11: 1 })),
+          row("test/a", 2, 2009, blank({ 5: 1, 6: 3 }), blank({})),
+          row("test/a", 3, 2010, blank({ 0: 4 }), blank({})),
+        ],
+        (_, epoch) => (epoch === 1 ? [-Infinity, split] : epoch === 2 ? [split, Infinity] : null),
+      ),
+      new Map([["test/a", { below: 11, above: 0, years: [2009] }]]),
+    );
+    assert.deepEqual(withMonths(undefined, new Map([[2, [1, 0]]])), {
+      below_span: blank({ 2: 1 }),
+      above_span: blank({ 2: 0 }),
+    });
   });
 });

@@ -5,9 +5,14 @@
  * the tests and the weekly bucket check compare written files with it
  * (`checkFile`), and publish writes it to the store as `datapackage.json`. It
  * imports nothing, so anything can read it without DuckDB, such as a docs site
- * rendering schema tables. The store also holds files ingest keeps for itself,
+ * rendering schema tables, and a change to a definition is a change to this
+ * file, which the Publish workflow watches. Text that states a constant from
+ * elsewhere, such as `SPAN_M`'s bounds, is held to it by a test. The store also holds files ingest keeps for itself,
  * under `.state/` and each source's `<source>/.state/`, which aren't defined here.
  */
+
+/** `SPAN_M` (src/span.ts) as the definitions give it, which test/files.test.ts holds to the constant. */
+export const SPAN_WORDS = { below: "−500 m", above: "9,000 m", span: "−500 to 9,000 m" } as const;
 
 export interface Column {
   name: string;
@@ -585,13 +590,12 @@ export const FILES = {
     example: "checks.parquet",
     title: "Checks",
     description:
-      "What publish found wrong with links between stations and with their datums, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. The rows are derived from the stations' lists, levels and datums and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies.",
+      "What publish found wrong with links between stations, with their datums and with the levels their sources send, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. The rows are derived from the stations' lists, levels and datums and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies.",
     columns: [
       {
         name: "finding",
         type: "VARCHAR",
-        description:
-          "What was found: `link_dropped`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; `link_skipped`, a link that would join stations the rules keep apart; `group_wide`, a group of linked stations more than 10 km across, or with a station without a position; `levels_differ`, linked stations whose levels in `matches.parquet` say two gauges; `levels_shifted`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; `datum_join_far`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; `datums_differ`, a datum slackwater-database gives that differs from the source's by more than 5 cm.",
+        description: `What was found: \`link_dropped\`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; \`link_skipped\`, a link that would join stations the rules keep apart; \`group_wide\`, a group of linked stations more than 10 km across, or with a station without a position; \`levels_differ\`, linked stations whose levels in \`matches.parquet\` say two gauges; \`levels_shifted\`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; \`datum_join_far\`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; \`datums_differ\`, a datum slackwater-database gives that differs from the source's by more than 5 cm; \`out_of_span\`, a station whose source sent levels outside ${SPAN_WORDS.span}, such as a fill value, which the store leaves out; \`inventory_unread\`, a source whose inventory is missing or publish couldn't read it, so none of its stations has an \`out_of_span\` row.`,
       },
       {
         name: "station",
@@ -610,7 +614,8 @@ export const FILES = {
         name: "stations",
         type: "VARCHAR[]",
         nullable: true,
-        description: "For `group_wide`, every station in the group, sorted; null otherwise.",
+        description:
+          "For `group_wide`, every station in the group, and for `inventory_unread`, every station the source lists, sorted; null otherwise.",
       },
       {
         name: "how",
@@ -684,6 +689,34 @@ export const FILES = {
           "For `datums_differ`, the offset from `record`, which `datums` in `stations.parquet` carries.",
       },
       {
+        name: "count",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description: `For \`out_of_span\`, how many levels outside ${SPAN_WORDS.span} the source sent, over the months of its year files the source's inventory counts (\`below_span\` and \`above_span\`) that fall in each file's epoch.`,
+      },
+      {
+        name: "below",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description: `For \`out_of_span\`, how many of \`count\` are below ${SPAN_WORDS.below}.`,
+      },
+      {
+        name: "above",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description: `For \`out_of_span\`, how many of \`count\` are above ${SPAN_WORDS.above}.`,
+      },
+      {
+        name: "years",
+        type: "INTEGER[]",
+        nullable: true,
+        optional: true,
+        description: "For `out_of_span`, the UTC years that hold them, in order.",
+      },
+      {
         name: "detail",
         type: "VARCHAR",
         description: "The finding in one sentence.",
@@ -736,6 +769,20 @@ export const FILES = {
         nullable: true,
         description:
           "A hash of the file's rows, which changes when any row's `time`, `level_m`, `flag`, `source_flag` or `received` does, and only then.",
+      },
+      {
+        name: "below_span",
+        type: "INTEGER[]",
+        nullable: true,
+        optional: true,
+        description: `How many levels below ${SPAN_WORDS.below}, which no gauge can read, the source sent for each month of the year, January first, as the last fetch that got a level in the month counted them, each time once. The store leaves such levels out, so the file doesn't hold them, except in a year of nothing else, whose rows are flagged \`bad\`. A month is null where that fetch reached only part of it, where no fetch has got a level in it, and where it lies outside the file's epoch; the list is null where no fetch has counted the file.`,
+      },
+      {
+        name: "above_span",
+        type: "INTEGER[]",
+        nullable: true,
+        optional: true,
+        description: `The same as \`below_span\`, for levels above ${SPAN_WORDS.above}.`,
       },
     ],
     sort: ["id", "epoch NULLS FIRST", "year NULLS FIRST"],
