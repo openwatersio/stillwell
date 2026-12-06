@@ -1,6 +1,6 @@
 import { dayAfter, flaggedSpan, impossibleDropped, type ErrataFile } from "../../errata.ts";
 import { Flag } from "../../schema.ts";
-import { checkArchiveCorrection } from "./archive-corrections.ts";
+import { checkArchiveCorrection, eichhorstSuspect } from "./archive-corrections.ts";
 import {
   differences,
   held,
@@ -368,11 +368,13 @@ export default {
       stations: ["pegelonline/693320", "pegelonline/693330"],
       since: "2026-11-10",
       until: "2026-11-11",
-      handling: "kept",
+      from: eichhorstSuspect[0],
+      to: eichhorstSuspect[1],
+      handling: "flagged",
       error:
         "PEGELONLINE's REST API gives Eichhorst OP and Eichhorst UP 0 cm at 03:30 UTC on 10 November 2026, then no readings until 05:15.",
       response:
-        "The store keeps the raw-data download for this period. WSV recommends the download for an open database ([#26](https://github.com/openwatersio/stillwell/issues/26)). It holds 3.89 m at Eichhorst OP and 1.07 m at Eichhorst UP every quarter hour from 03:00 through 05:30 UTC.",
+        "The store uses the raw-data download, which WSV recommends for an open database ([#26](https://github.com/openwatersio/stillwell/issues/26)). It flags the seven archive readings from 03:30 to before 05:15 UTC as suspect at each gauge because their origin is unconfirmed.",
       evidence:
         "On 5 December 2026 the REST API still returned the zeros and the gap. The raw-data download and the store agreed at all 11 quarter hours at each gauge, including 03:30 and the six missing REST timestamps. The 4 December 2026 archive backfill wrote both stations. Neighboring canal gauges Grafenbrück OP (5.5 km) and Leesenbrück OP (6.7 km) also held steady at 4.40 and 3.13 m over those quarter hours. The neighboring gauges support stable water during the gap. WSV has not said whether the archive values at the REST gaps were measured or carried forward.",
       check: async (store, e) => {

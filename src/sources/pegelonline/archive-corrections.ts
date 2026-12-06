@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { Flag, type Observation } from "../../schema.ts";
 import type { StoreReader } from "../../errata.ts";
 
+export const eichhorstSuspect = ["2026-11-10T03:30Z", "2026-11-10T05:15Z"] as const;
+
 // Fingerprints of WSV's raw-data downloads, measured on 5 December 2026.
 // Errata `pegelonline-eichhorst-zero`, `pegelonline-rechtenfleth-2026-11-11` and `pegelonline-nienburg-2026-11-06`.
 export const archiveCorrections: Record<
@@ -11,6 +13,7 @@ export const archiveCorrections: Record<
     first: string;
     last: string;
     flags: [string, string, number];
+    suspect?: readonly [string, string];
     fingerprint?: string;
     level?: number;
   }
@@ -20,6 +23,7 @@ export const archiveCorrections: Record<
     first: "2026-11-10T03:00Z",
     last: "2026-11-10T05:30Z",
     flags: ["2026-11-10T03:00Z", "2026-11-10T05:31Z", 11],
+    suspect: eichhorstSuspect,
     level: 3.89,
   },
   "693330": {
@@ -27,6 +31,7 @@ export const archiveCorrections: Record<
     first: "2026-11-10T03:00Z",
     last: "2026-11-10T05:30Z",
     flags: ["2026-11-10T03:00Z", "2026-11-10T05:31Z", 11],
+    suspect: eichhorstSuspect,
     level: 1.07,
   },
   "4970030": {
@@ -75,6 +80,7 @@ export async function checkArchiveCorrection(
   const {
     days,
     flags: [first, end, count],
+    suspect,
   } = archiveCorrections[id]!;
   const rows = await store.levels(`pegelonline/${id}`, ...days);
   verifyArchive(id, rows);
@@ -82,11 +88,17 @@ export async function checkArchiveCorrection(
   const from = Date.parse(first);
   const to = Date.parse(end);
   const affected = rows.filter((row) => row.time >= from && row.time < to);
+  const suspectFrom = suspect ? Date.parse(suspect[0]) : Infinity;
+  const suspectUntil = suspect ? Date.parse(suspect[1]) : Infinity;
   if (
     affected.length !== count ||
-    affected.some((row) => row.flag !== Flag.preliminary || row.source_flag !== Flag.preliminary)
+    affected.some((row) => {
+      const expected =
+        row.time >= suspectFrom && row.time < suspectUntil ? Flag.suspect : Flag.preliminary;
+      return row.flag !== expected || row.source_flag !== Flag.preliminary;
+    })
   )
     throw new Error(
-      `${id} must hold ${count} preliminary archive readings in the repaired interval`,
+      `${id} must hold ${count} archive readings with the expected flags in the repaired interval`,
     );
 }
