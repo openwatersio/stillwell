@@ -212,7 +212,7 @@ describe("inventory_unread", () => {
           "test/a",
           ["test/a", "test/b"],
           null,
-          "test's inventory couldn't be read, so its levels outside −500 to 9,000 m aren't counted at its 2 stations.",
+          "test's inventory is missing or couldn't be read, so its levels outside −500 to 9,000 m aren't counted at its 2 stations.",
         ],
       ],
     );

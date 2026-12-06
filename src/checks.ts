@@ -181,7 +181,7 @@ export function checkRows(
       finding: "inventory_unread" as const,
       station: stations[0]!,
       stations,
-      detail: `${source}'s inventory couldn't be read, so its levels outside ${SPAN_TEXT} aren't counted at its ${counted(stations.length)} ${stations.length === 1 ? "station" : "stations"}.`,
+      detail: `${source}'s inventory is missing or couldn't be read, so its levels outside ${SPAN_TEXT} aren't counted at its ${counted(stations.length)} ${stations.length === 1 ? "station" : "stations"}.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];

@@ -80,7 +80,7 @@ export default {
         for (const row of checks) {
           const source = String(row.station).split("/")[0]!;
           if (row.finding === "inventory_unread" && SOURCES.includes(source))
-            wrong.push(`publish couldn't read ${source}'s inventory`);
+            wrong.push(`${source}'s inventory is missing or publish couldn't read it`);
           if (row.finding !== "out_of_span") continue;
           const id = String(row.station);
           if (!stations.has(id))

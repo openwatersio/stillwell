@@ -960,6 +960,19 @@ describe("publishStations", () => {
     assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
   });
 
+  it("names a source's stations when its inventory file is missing, and none when it's empty", async () => {
+    await refreshSource(store, sourceOf([listed("b"), listed("a")]), { now: NOW });
+    const rows = async () => {
+      const result = await publishStations(store, [sourceOf([])], ["test"], []);
+      assert.ok("count" in result);
+      return result.checks.rows.map((r) => [r.finding, r.station, r.stations]);
+    };
+    // The refresh wrote an empty one, which is read, with nothing counted.
+    assert.deepEqual(await rows(), []);
+    await rm(yearsPath(store, "test"));
+    assert.deepEqual(await rows(), [["inventory_unread", "test/a", ["test/a", "test/b"]]]);
+  });
+
   it("prefers a shorter record over a longer one whose values are all flagged", async () => {
     const { stations } = await refreshSource(
       store,

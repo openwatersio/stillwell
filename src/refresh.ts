@@ -443,9 +443,20 @@ async function linkedStations(
     }
     // An inventory that can't be read doesn't stop publishing. Its stations count as having a
     // record, whole, so `rank` never demotes one for a read that failed, and have no levels
-    // counted outside the span, which `unread` names for checks.parquet.
+    // counted outside the span, which `unread` names for checks.parquet. A missing one is a loss,
+    // since a refresh writes one for every source: it ranks as an empty inventory does, and
+    // `unread` names it too. One that exists with no rows is read, with nothing counted.
+    let lost = false;
     const years = await readYears(store, source.metadata.id).then(
-      (rows) => [...(rows?.values() ?? [])],
+      (rows) => {
+        if (!rows) {
+          lost = true;
+          console.warn(
+            `${source.metadata.id}: the inventory file is missing, so no levels outside the span are counted`,
+          );
+        }
+        return [...(rows?.values() ?? [])];
+      },
       (error: unknown) => {
         console.warn(
           `${source.metadata.id}: ranking without the inventory, and counting no levels outside the span: ${String(error)}`,
@@ -466,7 +477,8 @@ async function linkedStations(
       return epochWindow(list, epoch);
     });
     for (const [id, found] of counts) spans.set(id, found);
-    if (!years && kept.length) unread.set(source.metadata.id, kept.map((s) => s.id).sort());
+    if ((!years || lost) && kept.length)
+      unread.set(source.metadata.id, kept.map((s) => s.id).sort());
   }
   if (missing.length || !listed.length) return { missing };
   const { stations: gauges, report } = linkGauges(
