@@ -28,7 +28,7 @@ import {
   skipped,
   written,
 } from "../src/jobs/migrations.ts";
-import { refetchSteps } from "../src/migrations/20261206-count-fill-values.ts";
+import { answeredNothing, refetchSteps } from "../src/migrations/20261206-count-fill-values.ts";
 import { errata } from "../src/sources/index.ts";
 
 const NOW = new Date("2026-11-16T00:00:00Z");
@@ -144,6 +144,12 @@ describe("migration problems", () => {
       .filter((e) => e.id !== "usgs-fill-values")
       .map((e) => (e.id === "cdec-fill-values" ? { ...e, stations: [] } : e));
     assert.deepEqual(sources(pruned), ["cco", "cmems", "gesla", "pegelonline", "usace"]);
+  });
+
+  it("fails a fill-value source only where it answered nothing for every station with files", () => {
+    assert.equal(answeredNothing(3, 3), true);
+    assert.equal(answeredNothing(3, 1), false);
+    assert.equal(answeredNothing(0, 0), false);
   });
 
   it("orders migrations by ID", async () => {

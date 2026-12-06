@@ -39,6 +39,14 @@ export function refetchSteps(from: Erratum[]): { ingest: string; timeout: number
   });
 }
 
+/**
+ * Whether a source answered its whole step with nothing, as an outage can, which several adapters
+ * don't fail on: it has stations with fetched files (`fetched`) and none of them is counted
+ * (`uncounted`). Some counted and some not is a source that answered for part of its stations.
+ */
+export const answeredNothing = (fetched: number, uncounted: number): boolean =>
+  fetched > 0 && uncounted === fetched;
+
 /** The years [from, to) an erratum names: from its `since` to its `until`, or through this year. */
 const yearsOf = (e: Erratum): [number, number] => [
   e.since ? Number(e.since.slice(0, 4)) : ARCHIVE_START,
@@ -89,7 +97,11 @@ export default {
         const control = checks.find(
           (r) => r.finding === "out_of_span" && String(r.station) === CONTROL.id,
         );
-        if (!list<number>(control?.years).map(Number).includes(CONTROL.year))
+        // Only where GESLA's step ran, which an erratum pruned of stations skips.
+        if (
+          fillValues(errata, "gesla") &&
+          !list<number>(control?.years).map(Number).includes(CONTROL.year)
+        )
           wrong.push(
             `no out_of_span row counts ${CONTROL.id} in ${CONTROL.year}, whose source sends levels below the span there`,
           );
@@ -126,7 +138,7 @@ export default {
           const unfetched = e.stations!.filter((id) => !sending.has(id) && !fetched(id).length);
           // A fetch that got any level counts its months, so a station with fetched files and no count
           // is one its source answered nothing for in those years. The control shows the counting
-          // works, so these are reported, not failed.
+          // works, so these are reported, unless the source answered nothing for all of them.
           const uncounted = e.stations!.filter(
             (id) => fetched(id).length && !fetched(id).some((r) => r.below_span),
           );
@@ -141,6 +153,11 @@ export default {
               `  ${uncounted.length} aren't counted: ${uncounted.join(", ") || "none"}`,
             ].join("\n"),
           );
+          const withFiles = e.stations!.filter((id) => fetched(id).length).length;
+          if (answeredNothing(withFiles, uncounted.length))
+            wrong.push(
+              `${source} answered nothing for any of its ${withFiles} stations with files from ${from} to ${to - 1}, as in an outage; retry its step`,
+            );
         }
         if (wrong.length)
           throw new Error(`${wrong.length} problems, such as: ${wrong.slice(0, 5).join("; ")}`);
