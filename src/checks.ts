@@ -5,7 +5,9 @@
  * query them. `FILES.checks` in `src/store/files.ts` defines the columns.
  */
 import type { DatumReport } from "./datums.ts";
-import { ID_KM, type How, type LinkReport } from "./same-as.ts";
+import { moved } from "./positions.ts";
+import { ID_KM, isCopyOf, relays, type How, type LinkReport } from "./same-as.ts";
+import type { Station } from "./schema.ts";
 
 export const FINDINGS = [
   "link_dropped",
@@ -118,6 +120,7 @@ export function checkRows(
       finding: "levels_shifted" as const,
       station: m.a,
       other: m.b,
+      how: m.how,
       ...measured(m),
       detail: `${m.a} and ${m.b} agree within ${cm(m.lag_rms_m)} RMS over ${m.months} months only with ${m.b}'s times moved ${m.lag_h} h.`,
     })),
@@ -151,6 +154,116 @@ export function checkRows(
     withheld: ours.length - kept.length,
   };
 }
+
+/** Who hears of a finding: the source to report it to, with its station it's about, or why no agency does. */
+export type Recipient = { source: string; about: string } | { none: string };
+
+/** What `recipient` reads about the stations a finding names. */
+export interface Stations {
+  /** A station as `stations.parquet` has it, with its source list's own fields; throws for one it lacks. */
+  station(id: string): Station;
+  /** Whether the source's own record of `id`'s station, as its list holds it, names `other` (`Source.linkInRecord`). */
+  inRecord(id: string, other: string): boolean;
+}
+
+/**
+ * Whom a finding is reported to. A finding goes to the agency whose own
+ * published data it contradicts, and only where the store quotes that data
+ * as the agency publishes it:
+ *
+ * - an ID the agency's own record holds (`inRecord`) that names a listed
+ *   gauge more than `ID_KM` away;
+ * - a position more than `ID_KM` from slackwater-database's record of the
+ *   same station;
+ * - a datum offset it publishes;
+ * - for its copy of another agency's gauge (`isCopyOf`), levels that differ
+ *   from the original's where the two are linked directly by an ID the copy's
+ *   record holds, or a clock shifted by whole hours where they're linked
+ *   directly, by such an ID or as a relay of the original's source (`relays`).
+ *
+ * The rest is the store's to settle, never an agency's: its rules at work, the
+ * groups its links form, the links it infers, decides or derives from its own
+ * tables, an ID naming a station no list has, a station without a position or
+ * one that stands where `POSITIONS` moved it (`moved`), whose coordinates are
+ * then the store's, and a pair of two copies or two originators.
+ */
+export function recipient(row: CheckRow, stations: Stations): Recipient {
+  return RECIPIENTS[row.finding](row, stations);
+}
+
+const own = (id: string): Recipient => ({ source: sourceOf(id), about: id });
+
+const MOVED: Recipient = {
+  none: "A station's position is one POSITIONS moves, so its coordinates are the store's, not the agency's.",
+};
+
+/** The copy of a directly linked pair, whose source hears of it where `stated` says the link is the copy's word. */
+function theCopy(
+  row: CheckRow,
+  stations: Stations,
+  stated: (copy: Station, original: Station) => boolean,
+): Recipient {
+  const [a, b] = [stations.station(row.station), stations.station(row.other!)];
+  const [aCopies, bCopies] = [isCopyOf(a, b), isCopyOf(b, a)];
+  if (aCopies === bCopies)
+    return {
+      none: "Both stations are copies, or neither is, so the levels can't say whose series is wrong.",
+    };
+  const [copy, original] = aCopies ? [a, b] : [b, a];
+  if (!stated(copy, original))
+    return {
+      none: "The link isn't one the copy's own record states, so it may itself be what's wrong.",
+    };
+  return own(copy.id);
+}
+
+const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipient> = {
+  // Only an ID that names a listed station too far away has a distance: a decision in
+  // `LINKS`, `UNLINKS` or `PREFER`, an ID naming a station no list has, and a station
+  // without a position have none.
+  link_dropped: (row, stations) => {
+    if (row.km === null)
+      return {
+        none: "The link names a station no list has or one without a position, or is the store's own decision.",
+      };
+    if (moved(stations.station(row.station)) || moved(stations.station(row.other!))) return MOVED;
+    // Such as a GESLA file name matched to a CMEMS platform, or a table in an adapter.
+    if (!stations.inRecord(row.station, row.other!))
+      return { none: "The ID is the store's, not one the source's own record holds." };
+    return own(row.station);
+  },
+  link_skipped: () => ({ none: "The store's own rules kept the pair apart." }),
+  group_wide: () => ({
+    none: "The group is the store's links taken together; a wrong ID or copy in it is a finding of its own.",
+  }),
+  levels_differ: (row, stations) =>
+    row.how !== "id"
+      ? { none: "The store inferred or decided the link, which may itself be what's wrong." }
+      : theCopy(row, stations, (copy, original) => stations.inRecord(copy.id, original.id)),
+  // Levels that agree within `SAME_GAUGE` once shifted are one series, so a relay's direct link by
+  // nearness or levels is enough; two gauges linked only through others can show the tide's lag.
+  levels_shifted: (row, stations) =>
+    row.how === null || row.how === "group"
+      ? {
+          none: "The store doesn't link the pair directly, so a shift may be the water's own lag between two gauges.",
+        }
+      : theCopy(
+          row,
+          stations,
+          (copy, original) =>
+            relays(copy, original) || (row.how === "id" && stations.inRecord(copy.id, original.id)),
+        ),
+  // The station's position is one of the two that disagree, and its source the only agency in the
+  // store that published either.
+  datum_join_far: (row, stations) => {
+    if (row.km === null)
+      return {
+        none: "The station or the record has no position, so there's no distance to report.",
+      };
+    return moved(stations.station(row.station)) ? MOVED : own(row.station);
+  },
+  datums_differ: (row) => own(row.station),
+};
 
 function measured(m: {
   months: number;

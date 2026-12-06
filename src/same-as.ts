@@ -234,6 +234,20 @@ export function redistributed(s: Station): boolean {
  */
 const COPIES: Record<string, string> = { usace: "usgs", usgs: "crms" };
 
+/**
+ * Whether `a`'s series is a copy of `b`'s gauge, as `rank` reads a pair: a
+ * redistributor's record beside one that isn't, or a relay of `b`'s source
+ * (`COPIES`).
+ */
+export function isCopyOf(a: Station, b: Station): boolean {
+  return relays(a, b) || (redistributed(a) && !redistributed(b));
+}
+
+/** Whether `a`'s source relays the gauges of `b`'s (`COPIES`). */
+export function relays(a: Pick<Station, "source">, b: Pick<Station, "source">): boolean {
+  return COPIES[a.source] === b.source;
+}
+
 /** The stations in a group that copy another member's gauge, by `COPIES`. */
 function copiesIn(group: Station[]): Set<string> {
   const sources = new Set(group.map((s) => s.source));
@@ -293,8 +307,11 @@ export interface LinkReport {
   wide: string[][];
   /** Pairs in one group whose levels say two gauges (`differsByData`), with how they're linked: directly, or through the group. */
   disagree: (DataMatch & { how: How | "group" })[];
-  /** Pairs whose levels agree only with one clock moved by whole hours (`shiftedByData`): a likely erratum. */
-  shifted: DataMatch[];
+  /**
+   * Pairs whose levels agree only with one clock moved by whole hours (`shiftedByData`): a likely erratum.
+   * `how` is the pair's own link, `group` where only other links join them, and null where they're in no group together.
+   */
+  shifted: (DataMatch & { how: How | "group" | null })[];
 }
 
 /** Why an ID link was dropped as too far, with the distance, NaN where either station has no position. */
@@ -498,7 +515,12 @@ export function linkGauges<T extends Station>(
       disagree: matches
         .filter((m) => differsByData(m) && listed(m) && root(m.a) === root(m.b))
         .map((m) => ({ ...m, how: edges.get(pairKey(m.a, m.b)) ?? "group" })),
-      shifted: matches.filter((m) => shiftedByData(m) && listed(m)),
+      shifted: matches
+        .filter((m) => shiftedByData(m) && listed(m))
+        .map((m) => ({
+          ...m,
+          how: root(m.a) === root(m.b) ? (edges.get(pairKey(m.a, m.b)) ?? "group") : null,
+        })),
     },
   };
 }

@@ -166,6 +166,39 @@ describe("Monthly's keepalive", () => {
   });
 });
 
+describe("Monthly's agency drafts", () => {
+  // The drafts read what the publish just wrote, in its group, so no other publish comes between.
+  it("follow the publish in its job, keep the drafts as an artifact, and leave the publish standing", () => {
+    const { jobs } = parse(readFileSync(".github/workflows/monthly.yml", "utf8"));
+    assert.equal(jobs.drafts, undefined);
+    const steps: (Step & { id?: string; if?: string; env?: Record<string, string> })[] =
+      jobs.publish.steps;
+    const publish = steps.findIndex((s) => s.run === "node scripts/ingest.ts publish");
+    const drafts = steps.findIndex((s) => s.run?.includes("node scripts/checks-drafts.ts"));
+    assert.ok(publish >= 0 && drafts === publish + 1);
+    const step = steps[drafts] as (typeof steps)[number] & { "continue-on-error"?: boolean };
+    assert.equal(step["continue-on-error"], true);
+    assert.equal(step.env?.STILLWELL_STORE, steps[publish].env?.STILLWELL_STORE);
+    assert.doesNotMatch(JSON.stringify(jobs.publish), /GH_TOKEN|gh (issue|pr|api)/);
+    // The job summary holds the counts, never a draft.
+    assert.doesNotMatch(step.run!, /drafts\/\*/);
+    // Its own time, inside the job's, so a stalled read can't fail the publish job.
+    const timed = step as { "timeout-minutes"?: number };
+    const publishing = steps[publish] as { "timeout-minutes"?: number };
+    assert.ok(
+      publishing["timeout-minutes"]! + timed["timeout-minutes"]! < jobs.publish["timeout-minutes"],
+    );
+    // A failure is said in the summary.
+    const failed = steps[drafts + 1];
+    assert.equal(failed.if, `\${{ steps.${step.id}.outcome == 'failure' }}`);
+    assert.match(failed.run!, /GITHUB_STEP_SUMMARY/);
+    const upload = steps[drafts + 2];
+    assert.ok(upload.uses?.startsWith("actions/upload-artifact@"));
+    assert.equal(upload.if, `\${{ steps.${step.id}.outcome == 'success' }}`);
+    assert.match(String(upload.with?.path), /drafts\//);
+  });
+});
+
 describe("Apply errata", () => {
   const workflow = () => parse(readFileSync(".github/workflows/apply-errata.yml", "utf8"));
 

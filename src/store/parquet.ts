@@ -764,6 +764,23 @@ export function writeChecks(path: string, rows: CheckRow[]): Promise<void> {
   return writeTable(path, rows, FILES.checks);
 }
 
+/** `checks.parquet`'s rows, as `checkRows` gives them; throws where there's no file, so a missing one never reads as no findings. */
+export async function readChecks(path: string): Promise<CheckRow[]> {
+  return (await readJsonRows(path, "finding, station, other, record, datum, detail")) as CheckRow[];
+}
+
+/** A published `stations.parquet`'s stations, as its rows give them; throws where there's no file. */
+export async function readPublishedStations(path: string): Promise<StoredStation[]> {
+  return (await readJsonRows(path, "id")) as StoredStation[];
+}
+
+/** Every row of a file as JSON gives it, so lists and maps read as arrays and objects. */
+async function readJsonRows(path: string, order: string): Promise<object[]> {
+  if (!(await exists(path))) throw new Error(`no ${path}`);
+  const rows = await read(path, "SELECT to_json(t)::VARCHAR AS row", order, "t");
+  return rows.map((r) => JSON.parse(String(r.row)) as object);
+}
+
 const STATION_FIELDS = new Set(FILES.stations.columns.map((c) => c.name));
 
 /**
@@ -819,6 +836,19 @@ export function writtenAt(path: string, value: unknown): number {
   return at;
 }
 
+/** When a file was last written, in milliseconds (`writtenAt`). */
+export function lastWritten(path: string): Promise<number> {
+  return serial(async () => {
+    const db = await connection();
+    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
+    // Only the metadata: read_blob doesn't fetch the content unless it's selected.
+    const reader = await db.runAndReadAll(
+      `SELECT epoch_ms(last_modified) AS t FROM read_blob(${quote(path)})`,
+    );
+    return writtenAt(path, reader.getRowObjects()[0]?.t);
+  });
+}
+
 /**
  * Each station's epochs as a published `stations.parquet` gives them, and when
  * that file was last written; null when there's no file.
@@ -828,15 +858,7 @@ export async function readPublishedEpochs(
 ): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
   if (!(await exists(path))) return null;
   const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
-  const written = await serial(async () => {
-    const db = await connection();
-    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
-    // Only the metadata: read_blob doesn't fetch the content unless it's selected.
-    const reader = await db.runAndReadAll(
-      `SELECT epoch_ms(last_modified) AS t FROM read_blob(${quote(path)})`,
-    );
-    return writtenAt(path, reader.getRowObjects()[0]?.t);
-  });
+  const written = await lastWritten(path);
   return {
     epochs: new Map(
       rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
