@@ -507,9 +507,12 @@ export const source: Source = {
 async function observations(s: Station, start: Date, end: Date): Promise<Observation[]> {
   const rest = Date.now() - REST_DAYS * DAY_MS;
   if (start.getTime() >= rest) {
-    const correction = archiveCorrections[s.source_id];
+    const correction = Object.hasOwn(archiveCorrections, s.source_id)
+      ? archiveCorrections[s.source_id]
+      : undefined;
     if (!correction) return levels(s.source_id, start, end, s.datum);
-    const [from, to] = correction.days.map((day) => new Date(day)) as [Date, Date];
+    const from = new Date(correction.first);
+    const to = new Date(Date.parse(correction.last) + 1);
     if (end <= from || start >= to) return levels(s.source_id, start, end, s.datum);
     const archive = await history(s.source_id, from, to, s.datum);
     verifyArchive(s.source_id, archive);

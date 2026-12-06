@@ -1263,6 +1263,37 @@ describe("pegelonline", () => {
     assert.equal(requested.length, 1);
   });
 
+  it("joins the corrected archive readings with REST readings on each side", async (t) => {
+    t.mock.method(Date, "now", () => Date.parse("2026-12-05T00:00Z"));
+    const zip = readFileSync(new URL("fixtures/pegelonline-nienburg-archive.zip", import.meta.url));
+    serve([
+      [/stations\/47900118\.json/, JSON.stringify({ uuid: "nienburg" })],
+      [/stations\/47900118\/W\.json/, JSON.stringify({ unit: "cm" })],
+      [
+        /download\/prepare/,
+        JSON.stringify({ downloadUrl: "/gast/download?filename=nienburg.zip" }),
+      ],
+      [/gast\/download\?/, zip.toString("base64")],
+      [
+        /measurements\.json/,
+        JSON.stringify([
+          { timestamp: "2026-11-06T17:45:00Z", value: 366 },
+          { timestamp: "2026-11-06T18:45:00Z", value: 554 },
+          { timestamp: "2026-11-07T08:45:00Z", value: 368 },
+        ]),
+      ],
+    ]);
+    const rows = await pegelonline.source.observations!(
+      { source_id: "47900118", datum: "PNP" } as Station,
+      new Date("2026-11-06T17:45:00Z"),
+      new Date("2026-11-07T09:00:00Z"),
+    );
+    assert.equal(rows.length, 61);
+    assert.equal(rows[0]!.time, Date.parse("2026-11-06T17:45Z"));
+    assert.equal(rows.at(-1)!.time, Date.parse("2026-11-07T08:45Z"));
+    assert.equal(rows.find((row) => row.time === Date.parse("2026-11-06T18:45Z"))?.level, 3.65);
+  });
+
   it("reads each station's first downloadable day from the download dialog", async () => {
     const modal = fixture("pegelonline-modal.html");
     serve([[/download\/modal/, modal]]);

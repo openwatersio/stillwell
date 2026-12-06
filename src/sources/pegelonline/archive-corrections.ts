@@ -3,6 +3,7 @@ import { Flag, type Observation } from "../../schema.ts";
 import type { StoreReader } from "../../errata.ts";
 
 // Fingerprints of WSV's raw-data downloads, measured on 5 December 2026.
+// Errata `pegelonline-eichhorst-zero`, `pegelonline-rechtenfleth-2026-11-11` and `pegelonline-nienburg-2026-11-06`.
 export const archiveCorrections: Record<
   string,
   {
@@ -33,14 +34,14 @@ export const archiveCorrections: Record<
     first: "2026-11-11T08:30Z",
     last: "2026-11-11T12:00Z",
     flags: ["2026-11-11T08:33Z", "2026-11-11T11:29Z", 175],
-    fingerprint: "587bd5c9c9201db5971d89df10fc18d8e0fcad1e27668873edb257e27edc241f",
+    fingerprint: "2553aae2628eff67aa99ace4e28a80356cfdf98becbf93fbc2b60c318719c35f",
   },
   "47900118": {
     days: ["2026-11-06", "2026-11-08"],
     first: "2026-11-06T18:00Z",
     last: "2026-11-07T08:30Z",
     flags: ["2026-11-06", "2026-11-08", 192],
-    fingerprint: "ec071fad51324613a2f80b93a417f4fb387225b7d570cf272a1c36d6a120c5f3",
+    fingerprint: "011e6b81cb69cbbf82f2d0c50661496228d8dacb756100ce338eb4d9ae5df595",
   },
 };
 
@@ -53,7 +54,7 @@ export function verifyArchive(id: string, rows: Observation[]): void {
   if (window.some((row) => !Number.isFinite(row.level))) throw wrong();
   if (fingerprint) {
     const digest = createHash("sha256")
-      .update(JSON.stringify(window.map((o) => [o.time, Math.round(o.level * 100)])))
+      .update(JSON.stringify(window.map((o) => [o.time, Math.round(o.level * 10_000)])))
       .digest("hex");
     if (digest !== fingerprint) throw wrong();
   } else if (

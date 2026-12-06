@@ -368,13 +368,13 @@ export default {
       stations: ["pegelonline/693320", "pegelonline/693330"],
       since: "2026-11-10",
       until: "2026-11-11",
-      handling: "corrected",
+      handling: "kept",
       error:
         "PEGELONLINE's REST API gives Eichhorst OP and Eichhorst UP 0 cm at 03:30 UTC on 10 November 2026, then no readings until 05:15.",
       response:
-        "The store uses the raw-data download for this period. It holds 3.89 m at Eichhorst OP and 1.07 m at Eichhorst UP every quarter hour from 03:00 through 05:30 UTC.",
+        "The store keeps the raw-data download for this period. WSV recommends the download for an open database ([#26](https://github.com/openwatersio/stillwell/issues/26)). It holds 3.89 m at Eichhorst OP and 1.07 m at Eichhorst UP every quarter hour from 03:00 through 05:30 UTC.",
       evidence:
-        "On 5 December 2026 the REST API still returned the zeros and the gap. The raw-data download and the store agreed at all 11 quarter hours at each gauge, including 03:30 and the six missing REST timestamps. The 4 December 2026 archive backfill wrote both stations.",
+        "On 5 December 2026 the REST API still returned the zeros and the gap. The raw-data download and the store agreed at all 11 quarter hours at each gauge, including 03:30 and the six missing REST timestamps. The 4 December 2026 archive backfill wrote both stations. Neighboring canal gauges Grafenbrück OP (5.5 km) and Leesenbrück OP (6.7 km) also held steady at 4.40 and 3.13 m over those quarter hours. The neighboring gauges support stable water during the gap. WSV has not said whether the archive values at the REST gaps were measured or carried forward.",
       check: async (store, e) => {
         for (const station of e.stations!)
           await checkArchiveCorrection(store, station.split("/")[1]!);
@@ -479,7 +479,7 @@ export default {
       response:
         "The store uses the raw-data download. The erratum adds no flags to those readings. Standard QC judges them from their original source flags.",
       evidence:
-        "On 5 December 2026 the store and raw-data download agreed on 210 readings between 08:30 and 12:00 UTC, from 3.22 to 6.30 m. The REST API ranged from 0.15 to 10.58 m and differed at 179 of the 207 shared timestamps. The 4 December 2026 archive backfill wrote the station.",
+        "On 5 December 2026 the store and raw-data download agreed on 210 readings between 08:30 and 12:00 UTC, from 3.22 to 6.30 m. The REST API ranged from 0.15 to 10.58 m and differed at 179 of the 207 shared timestamps. The 4 December 2026 archive backfill wrote the station. Neighboring gauges on the Weser corroborate the rising tide: Brake, 7.3 km away, rises from 3.18 to 6.26 m, and Nordenham, 9.3 km away, rises from 3.48 to 6.44 m over the same hours, alongside Rechtenfleth.",
       check: async (store) => {
         await checkArchiveCorrection(store, "4970030");
       },
