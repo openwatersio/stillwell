@@ -18,7 +18,7 @@ function corrections() {
 }
 
 export default {
-  description: "Release obsolete flags on PEGELONLINE archive readings and publish the errata",
+  description: "Requalify PEGELONLINE archive readings and publish the errata",
   touches: ["pegelonline"],
   steps: [
     { ingest: "publish" },
@@ -37,6 +37,7 @@ export default {
         );
       },
     },
+    // Include Eichhorst so the public read-back can verify all three errata in this migration.
     { ingest: "requalify pegelonline 4970030,47900118,693320,693330 2026 2027" },
     {
       check: "The public store holds the archive readings with the flags recomputed",

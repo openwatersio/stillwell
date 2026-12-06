@@ -66,7 +66,7 @@ describe("errata files", () => {
         source_flag: Flag.preliminary,
         epoch: 1,
       }));
-    const store = (suspect: boolean) =>
+    const store = (wrong?: [number, Flag]) =>
       ({
         levels: async (id: string) => {
           const raw = rows(id === "pegelonline/693320" ? 3.89 : 1.07);
@@ -75,12 +75,13 @@ describe("errata files", () => {
             [erratum],
           );
           const observations = await source.observations!(station(id), new Date(0), new Date(0));
-          if (!suspect) observations[2]!.flag = Flag.preliminary;
+          if (wrong) observations[wrong[0]]!.flag = wrong[1];
           return observations;
         },
       }) as unknown as StoreReader;
-    await erratum.check!(store(true), erratum);
-    await assert.rejects(erratum.check!(store(false), erratum), /expected flags/);
+    await erratum.check!(store(), erratum);
+    await assert.rejects(erratum.check!(store([2, Flag.preliminary]), erratum), /expected flags/);
+    await assert.rejects(erratum.check!(store([9, Flag.suspect]), erratum), /expected flags/);
   });
 
   it("are every source's that has one, each for a registered source", () => {
