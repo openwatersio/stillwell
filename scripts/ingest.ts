@@ -607,6 +607,8 @@ async function publish(store: string): Promise<void> {
     console.log(
       `${checksPath(store)}: ${FINDINGS.map((f) => `${rows.filter((c) => c.finding === f).length} ${f}`).join(", ")}; left out ${otherSource} naming a source this store doesn't hold and ${withheld} naming a withheld station`,
     );
+    for (const line of result.unreadFits)
+      console.warn(`  no datum_differs_from_fit rows for ${line}`);
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );

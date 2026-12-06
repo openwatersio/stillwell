@@ -585,13 +585,13 @@ export const FILES = {
     example: "checks.parquet",
     title: "Checks",
     description:
-      "What publish found wrong with links between stations and with their datums, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. The rows are derived from the stations' lists, levels and datums and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies.",
+      "What publish found wrong with links between stations and with their datums, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. A `datum_differs_from_fit` row compares a station's datums with its own harmonic fit: a fit counts while its datums row belongs to the station's current fit and epoch, a station waiting for its new epochs' files has none, and a source whose fit files can't be read has none of these rows, which publish says. No row changes a published datum. The rows are derived from the stations' lists, levels, datums and fits and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies.",
     columns: [
       {
         name: "finding",
         type: "VARCHAR",
         description:
-          "What was found: `link_dropped`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; `link_skipped`, a link that would join stations the rules keep apart; `group_wide`, a group of linked stations more than 10 km across, or with a station without a position; `levels_differ`, linked stations whose levels in `matches.parquet` say two gauges; `levels_shifted`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; `datum_join_far`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; `datums_differ`, a datum slackwater-database gives that differs from the source's by more than 5 cm.",
+          "What was found: `link_dropped`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; `link_skipped`, a link that would join stations the rules keep apart; `group_wide`, a group of linked stations more than 10 km across, or with a station without a position; `levels_differ`, linked stations whose levels in `matches.parquet` say two gauges; `levels_shifted`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; `datum_join_far`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; `datums_differ`, a datum slackwater-database gives that differs from the source's by more than 5 cm; `datum_differs_from_fit`, a station's offset to LAT, MSL or MLLW in `datums` that differs from its own current fit's by more than 0.2 m and more than the fit's held-out RMS, at a station whose levels carry a tide (`tidal`).",
       },
       {
         name: "station",
@@ -635,7 +635,8 @@ export const FILES = {
         name: "rms_m",
         type: "DOUBLE",
         nullable: true,
-        description: "For a finding from `matches.parquet`, its `rms_m`.",
+        description:
+          "For a finding from `matches.parquet`, its `rms_m`; for `datum_differs_from_fit`, the fit's `held_out_rms_m` in `<source>/fits.parquet`.",
       },
       {
         name: "lag_h",
@@ -667,14 +668,15 @@ export const FILES = {
         name: "datum",
         type: "VARCHAR",
         nullable: true,
-        description: "For `datums_differ`, the datum the two disagree on.",
+        description:
+          "For `datums_differ` and `datum_differs_from_fit`, the datum the two disagree on.",
       },
       {
         name: "offset_m",
         type: "DOUBLE",
         nullable: true,
         description:
-          "For `datums_differ`, the source's offset to `datum`, in meters to add to a level in the station's datum.",
+          "For `datums_differ`, the source's offset to `datum`, and for `datum_differs_from_fit`, the offset `datums` in `stations.parquet` holds, in meters to add to a level in the station's datum.",
       },
       {
         name: "record_offset_m",
@@ -682,6 +684,20 @@ export const FILES = {
         nullable: true,
         description:
           "For `datums_differ`, the offset from `record`, which `datums` in `stations.parquet` carries.",
+      },
+      {
+        name: "fit_offset_m",
+        type: "DOUBLE",
+        nullable: true,
+        description:
+          "For `datum_differs_from_fit`, the offset to `datum` from the station's own fit in `<source>/datums.parquet`, in the same sense as `offset_m`: LAT from its `predicted` datums, MSL and MLLW from its `observed` ones.",
+      },
+      {
+        name: "datums_source",
+        type: "VARCHAR",
+        nullable: true,
+        description:
+          "For `datum_differs_from_fit`, where `offset_m` came from, as `datums_source` in `stations.parquet` gives it: `source`, `slackwater-database` or `computed` from a linked series.",
       },
       {
         name: "detail",

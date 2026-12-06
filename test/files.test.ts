@@ -295,6 +295,17 @@ describe("published file definitions", () => {
             ],
           },
           new Set(["test"]),
+          () => false,
+          [
+            {
+              station: "test/a",
+              datum: "LAT",
+              offset_m: -1.5,
+              fit_offset_m: -1.2,
+              datums_source: "computed",
+              held_out_rms_m: 0.05,
+            },
+          ],
         ).rows,
       ),
     inventory: () =>
