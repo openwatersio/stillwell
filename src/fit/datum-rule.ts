@@ -22,14 +22,15 @@ export type FitDatum = keyof typeof FIT_DATUMS;
 /**
  * The gap, in meters, between a station's offset and its fit's that a row
  * needs to exceed. It is a reporting cutoff, not a measured bound on a right
- * datum. docs/fits.md ("What was measured") finds that at 20 CO-OPS gauges
- * the fit's MSL stands 3 to 156 mm above NOAA's, which is reduced over the
- * National Tidal Datum Epoch, 1983 through 2001, from the change in mean sea
- * level since, and that LAT from the fit's constants is within 70 mm of LAT
- * from NOAA's at all but Anchorage, where it is 176 mm. The cutoff stands
+ * datum. docs/fits.md ("What was measured") finds that at 18 of 20 CO-OPS
+ * gauges the fit's MSL stands 3 to 156 mm above NOAA's, which is reduced over
+ * the National Tidal Datum Epoch, 1983 through 2001, from the change in mean
+ * sea level since, and that LAT from the fit's constants is within 70 mm of
+ * LAT from NOAA's at all but Anchorage, where it is 176 mm. The cutoff stands
  * above that change in mean level, so a datum reduced over another epoch
- * gives no row on it alone, but a right LAT that carries both differences
- * can.
+ * gives no row on it alone. A right MLLW, which also carries any change in
+ * the tide's range between the epochs, or a right LAT, which also carries the
+ * difference between two sets of constants, can.
  */
 export const DIFFERS_FROM_FIT_M = 0.2;
 
