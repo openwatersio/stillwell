@@ -125,12 +125,20 @@ describe("linkGauges", () => {
       }),
       station("pegelonline/2", { lat: 50, lon: 3 }),
       station("bsh/3", { lat: NaN, same_as: ["pegelonline/2"] }),
+      // Near 0°N 0°E, where a missing position read as 0 would pass for close.
+      station("bsh/4", {
+        lat: null as unknown as number,
+        lon: null as unknown as number,
+        same_as: ["pegelonline/5"],
+      }),
+      station("pegelonline/5", { lat: 0.01, lon: 0.01 }),
     ]);
     assert.deepEqual(
       report.dropped.map((d) => [d.from, d.reason, Number.isNaN(d.km)]),
       [
         ["bsh/1", "one has no position", true],
         ["bsh/3", "one has no position", true],
+        ["bsh/4", "one has no position", true],
       ],
     );
   });

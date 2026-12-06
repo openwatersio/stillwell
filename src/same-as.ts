@@ -353,7 +353,7 @@ export function linkGauges<T extends Station>(
       else if (alone.has(other))
         dropped.push({ from: s.id, to: other, reason: "a GESLA record that isDropped finds" });
       // A position that isn't a number can't vouch for an ID either.
-      else if (target.source !== s.source && !(km(s, target) <= ID_KM))
+      else if (target.source !== s.source && !(reportedKm(s, target) <= ID_KM))
         dropped.push({ from: s.id, to: other, ...tooFar(s, target) });
       else {
         add(s.id, other, "id");
@@ -365,7 +365,7 @@ export function linkGauges<T extends Station>(
       }
     }
   for (const [s, target] of geslaCmems(linkable))
-    if (!(km(s, target) <= ID_KM))
+    if (!(reportedKm(s, target) <= ID_KM))
       dropped.push({ from: s.id, to: target.id, ...tooFar(s, target) });
     else add(s.id, target.id, "id");
   /** Both of a match's stations are listed and may join a group. */

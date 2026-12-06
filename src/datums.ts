@@ -162,14 +162,10 @@ export function withDatums(
     const prefix = t.id.split("/")[0]!;
     const join = (station: StoredStation | undefined, zero: number | undefined) => {
       if (!station) return;
-      const distance = km(station, { lat: t.latitude, lon: t.longitude });
+      const distance = reportedKm(station, { lat: t.latitude, lon: t.longitude });
       // A position that isn't a number can't vouch for an ID.
       if (!(distance <= ID_KM))
-        report.far.push({
-          station: station.id,
-          record: t.id,
-          km: reportedKm(station, { lat: t.latitude, lon: t.longitude }),
-        });
+        report.far.push({ station: station.id, record: t.id, km: distance });
       else {
         const joined = {
           record: t,

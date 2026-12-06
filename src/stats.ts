@@ -11,7 +11,7 @@ export function distanceKm(
 }
 
 /**
- * `distanceKm` for a report: NaN where either end's position isn't a number, as a list read
+ * `distanceKm` for a guard or a report: NaN where either end's position isn't a number, as a list read
  * from the store gives a missing one as null, which `distanceKm` would measure from 0°N 0°E.
  */
 export function reportedKm(

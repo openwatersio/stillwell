@@ -314,6 +314,15 @@ describe("withDatums", () => {
       report.far.map((f) => [f.station, f.record, Number.isNaN(f.km)]),
       [["gesla/a-1-x-uhslc_fd", "ticon/a-1-x-uhslc_fd", true]],
     );
+    // Near 0°N 0°E, where a missing position read as 0 would pass for close.
+    const origin = tide("ticon/a-1-x-uhslc_fd", {
+      latitude: 0.01,
+      longitude: 0.01,
+      datums: { MSL: 1 },
+    });
+    const near = withDatums([gesla], [origin]);
+    assert.equal(near.report.far.length, 1);
+    assert.deepEqual(near.stations[0]!.datums, {});
   });
 
   it("leaves a record in the constituent frame out", () => {
