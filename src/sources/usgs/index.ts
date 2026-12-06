@@ -374,6 +374,14 @@ export type UsgsStation = ListedStation & {
   series_end: string | null;
   /** The site's altitude in meters where it gives no offsets, for the tidal judgment (`judge`). */
   ground_m?: number;
+  /**
+   * Why the site's altitude gives a gage-height station no offsets: `unsurveyed` for a method
+   * that isn't a survey (erratum `usgs-unsurveyed-altitudes`), `imprecise` for a survey too coarse
+   * (erratum `usgs-imprecise-altitudes`); null where the altitude isn't judged by its method, as
+   * for a station on another datum, one `GAGE_DATUMS` decides, or one listed with neither altitude
+   * nor method. Those errata take their stations from it.
+   */
+  altitude_unused: "unsurveyed" | "imprecise" | null;
 };
 
 /** Every USGS-run site with a water-level series, each with its preferred one. */
@@ -719,6 +727,12 @@ function toStation(
       typeof location.altitude === "number"
         ? !surveyed
         : !SURVEYED.has(location.altitude_method_code ?? "");
+  const unused =
+    datum === GAGE && !decided && !gap && noDatums
+      ? SURVEYED.has(location.altitude_method_code ?? "")
+        ? "imprecise"
+        : "unsurveyed"
+      : null;
   // The ground's altitude still says how far above the sea the site is, for the tidal judgment.
   // An answer with no altitude keeps the ground the store held.
   const ground =
@@ -742,6 +756,7 @@ function toStation(
     datums,
     ...(noDatums && { no_datums: true }),
     ...(ground !== null && { ground_m: ground }),
+    altitude_unused: unused,
     products: ["levels"],
     first: null,
     last: null,
