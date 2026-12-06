@@ -54,7 +54,13 @@ import { linkGauges, type LinkReport } from "./same-as.ts";
 import { linkShifts, readLinks } from "./links.ts";
 import { readMatches } from "./matches.ts";
 import { JSON_FILES, dataPackage } from "./store/files.ts";
-import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums.ts";
+import {
+  offsetRows,
+  tideStations,
+  withDatums,
+  type BuiltStation,
+  type DatumReport,
+} from "./datums.ts";
 import { checkRows, type CheckRow } from "./checks.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
@@ -467,7 +473,7 @@ function asPublished<T extends StoredStation>(station: T, epochs: Epoch[]): T {
  * offsets carried through shared references but none through measured
  * shifts, so a pair is chosen by the offsets its stations have without it.
  */
-export async function stationsToMeasure(store: string, all: Source[]): Promise<StoredStation[]> {
+export async function stationsToMeasure(store: string, all: Source[]): Promise<BuiltStation[]> {
   const built = await linkedStations(store, all, []);
   if ("missing" in built) return [];
   return withDatums(built.gauges, await tideStations()).stations;

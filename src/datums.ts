@@ -175,6 +175,16 @@ export interface DatumReport {
   above: Above[];
 }
 
+/** A station as `withDatums` builds it. */
+export type BuiltStation = StoredStation & {
+  /**
+   * The fixed chart surfaces it may not name, as more than `CHART_ABOVE_M`
+   * above its LAT, which publish still carries to its linked series as
+   * offsets. Not in `stations.parquet`.
+   */
+  chart_refused?: string[];
+};
+
 /** A fixed chart surface not named a station's `chart_datum`. */
 export interface Above {
   station: string;
@@ -194,7 +204,7 @@ export function withDatums(
   stations: StoredStation[],
   tide: TideStation[],
   shifts: Map<string, number> = new Map(),
-): { stations: StoredStation[]; report: DatumReport } {
+): { stations: BuiltStation[]; report: DatumReport } {
   // A fixed chart surface can't be measured against a station's LAT until both have been carried
   // to it, so the stations are built again without each name found to stand too far above, until
   // none does. A station gives a linked series no name it doesn't hold, so a pass can find more.
@@ -219,7 +229,7 @@ function build(
   tide: TideStation[],
   shifts: Map<string, number>,
   above: ReadonlyMap<string, Above>,
-): { stations: StoredStation[]; report: DatumReport } {
+): { stations: BuiltStation[]; report: DatumReport } {
   const report: DatumReport = {
     joined: 0,
     fromTide: 0,
@@ -277,13 +287,13 @@ function build(
   report.joined = records.size;
   const constituent = new Set(tide.filter((t) => t.datum_frame === "constituent").map((t) => t.id));
 
-  const out = new Map<string, StoredStation>();
+  const out = new Map<string, BuiltStation>();
   for (const s of stations) {
     const { record, zero } = records.get(s.id) ?? {};
     const datums_source: Record<string, DatumSource> = Object.fromEntries(
       Object.keys(s.datums).map((k) => [k, "source"]),
     );
-    const station: StoredStation = {
+    const station: BuiltStation = {
       ...s,
       datums: { ...s.datums },
       datums_source,
@@ -298,6 +308,7 @@ function build(
       datums_attribution: [],
       chart_datum: null,
       frame: "unknown",
+      ...(refused.has(s.id) && { chart_refused: refused.get(s.id) }),
     };
     if (record && zero !== undefined) {
       const chart = record.chart_datum;
@@ -363,7 +374,7 @@ function build(
           ...CARRIED,
           ...(other.chart_datum ? [other.chart_datum] : []),
           // A surface the linked series may not name is still carried, as an offset.
-          ...(refused.get(other.id) ?? []),
+          ...(other.chart_refused ?? []),
         ];
         const near = km(s, other) <= TIDAL_KM;
         for (const key of keys) {
@@ -457,29 +468,6 @@ function offsetsOf(s: StoredStation): Record<string, number> {
   const zero = note && GESLA_ZEROS.find(([pattern]) => pattern.test(note))?.[1];
   if (s.source === "gesla" && zero) offsets[zero] = 0;
   return offsets;
-}
-
-/**
- * The fixed chart surfaces a built station could have been named and isn't,
- * because they stand more than `CHART_ABOVE_M` above its LAT, which publish
- * carries to its linked series as offsets. A surface could have been named
- * where the station names nothing, or where it is the source's own chart datum
- * and slackwater-database's record didn't name the station's, since a record's
- * name is taken before the source's is tried.
- */
-export function refusedSurfaces(s: StoredStation): string[] {
-  const offsets = offsetsOf(s);
-  const lat = offsets.LAT;
-  if (lat === undefined) return [];
-  const own = sources[s.source]?.metadata.chart_datum;
-  return FIXED_CHARTS.filter(
-    (f) =>
-      offsets[f] !== undefined &&
-      s.chart_datum !== f &&
-      (!s.chart_datum ||
-        (f === own && s.datums_source?.[s.chart_datum] !== "slackwater-database")) &&
-      round(lat - offsets[f]) > CHART_ABOVE_M,
-  );
 }
 
 /** The first reference both stations give an offset to, in `REFERENCES` order. */

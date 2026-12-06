@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { refusedSurfaces, withDatums } from "../src/datums.ts";
+import { withDatums } from "../src/datums.ts";
 import {
   byMinute,
   linkShifts,
@@ -200,35 +200,76 @@ describe("pairsToMeasure", () => {
       [],
     );
     assert.equal(stations[0]!.chart_datum, null);
-    assert.deepEqual(refusedSurfaces(stations[0]!), ["CD"]);
+    assert.deepEqual(stations[0]!.chart_refused, ["CD"]);
     assert.equal(pairsToMeasure(stations).length, 1);
   });
 
-  it("takes a pair where one's own source surface was refused and it names a linked series' datum", () => {
+  it("takes a pair where one was refused its source's surface and names a linked series' datum", () => {
     // Its source charts to CD, 0.7 m above LAT; the name it has, LAT, was carried in.
-    const cco = station("cco/a", {
-      datum: "CD",
-      datums: { LAT: 0.7 },
-      datums_source: { LAT: "computed" },
-      chart_datum: "LAT",
-      same_as: ["ea/a"],
-    });
+    const cco = {
+      ...station("cco/a", {
+        datum: "CD",
+        datums: { LAT: 0.7 },
+        datums_source: { LAT: "computed" },
+        chart_datum: "LAT",
+        same_as: ["ea/a"],
+      }),
+      chart_refused: ["CD"],
+    };
     const ea = station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] });
     assert.equal(pairsToMeasure([cco, ea]).length, 1);
   });
 
+  /** A station of `id` and an unrelated one beside it, linked, built with slackwater-database's record of the first. */
+  const recorded = (
+    id: string,
+    fields: Partial<StoredStation>,
+    record: { id: string; datums: Record<string, number>; chart_datum: string },
+  ) =>
+    withDatums(
+      [
+        station(id, { ...fields, same_as: ["test/b"] }),
+        station("test/b", { datums: { MSL: -3, MLLW: -2, LAT: -1.8 }, same_as: [id] }),
+      ],
+      [
+        {
+          ...record,
+          source: { id: id.slice(id.indexOf("/") + 1) },
+          latitude: 54,
+          longitude: 8,
+          license: { commercial_use: true },
+          attribution: "credit",
+        },
+      ],
+    ).stations;
+
+  it("takes a pair where slackwater-database names a fixed surface too high and the source's own is named", () => {
+    // NOAA's record names CD, 0.7 m above LAT, so CO-OPS's own MLLW is named and CD is carried.
+    const stations = recorded(
+      "coops/1",
+      { datum: "STND", datums: { MSL: -2, MLLW: -1 } },
+      {
+        id: "noaa/1",
+        datums: { STND: 0, MSL: 2, MLLW: 1, LAT: 0.8, CD: 1.5 },
+        chart_datum: "CD",
+      },
+    );
+    assert.equal(stations[0]!.chart_datum, "MLLW");
+    assert.deepEqual(stations[0]!.chart_refused, ["CD"]);
+    // CD is the only offset one holds and the other lacks.
+    assert.equal(pairsToMeasure(stations).length, 1);
+  });
+
   it("leaves out a pair whose fixed surface stands too high where slackwater-database names another datum", () => {
-    // slackwater-database names LAT, so publish never tries CD, 0.7 m above it, and never carries it.
-    const cco = station("cco/a", {
-      datum: "CD",
-      datums: { LAT: 0.7 },
-      datums_source: { LAT: "slackwater-database" },
-      chart_datum: "LAT",
-      same_as: ["ea/a"],
-    });
-    const ea = station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] });
-    assert.deepEqual(refusedSurfaces(cco), []);
-    assert.deepEqual(pairsToMeasure([cco, ea]), []);
+    // Kartverket's record names LAT, so publish never tries CD, 0.7 m above it, and never carries it.
+    const stations = recorded(
+      "kartverket/ABC",
+      { datum: "CD", datums: { MSL: -1, MLLW: 0 } },
+      { id: "kartverket/ABC", datums: { CD: 0, LAT: -0.7, MSL: 1 }, chart_datum: "LAT" },
+    );
+    assert.equal(stations[0]!.chart_datum, "LAT");
+    assert.equal(stations[0]!.chart_refused, undefined);
+    assert.deepEqual(pairsToMeasure(stations), []);
   });
 
   it("leaves out a pair whose only difference is a fixed surface publish doesn't carry", () => {
