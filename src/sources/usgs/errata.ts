@@ -1,4 +1,5 @@
 import {
+  idsOf,
   impossibleDropped,
   type Erratum,
   type ErrataFile,
@@ -63,12 +64,14 @@ function offsetsOf(row: Record<string, unknown>): string[][] {
 
 /**
  * Throws unless `stations.parquet` lists a rule's erratum at `example` and at
- * more than `least` stations, none of them with a NAVD88 or NGVD29 offset on
- * its own or any epoch, and at each station the source's list decides the
- * rule for exactly where the list marks it. A list written after
- * `stations.parquet` may mark stations the next publish lists, and a file
- * written while it is read isn't one publish's, so then the check can't
- * judge the erratum this run (`StoreReadError`), once the rest has passed.
+ * no fewer than `least` stations, none of them with a NAVD88 or NGVD29 offset
+ * on its own or any epoch, and at each station the source's list decides the
+ * rule for exactly where the list marks it. The members and their rows come
+ * from one read of `stations.parquet`, so a publish meanwhile can't mix two.
+ * A list written after `stations.parquet` may mark stations the next publish
+ * lists, and a file written while it is read isn't one publish's, so then the
+ * check can't judge the erratum this run (`StoreReadError`), once the rest
+ * has passed.
  */
 async function listedWithoutOffsets(
   store: StoreReader,
@@ -78,19 +81,21 @@ async function listedWithoutOffsets(
 ): Promise<void> {
   const rule = e.rule;
   if (!rule) throw new Error(`${e.id} isn't given by a rule`);
-  const members = new Set(e.stations ?? []);
-  if (!members.size)
-    throw new Error(
-      `${e.id} has no stations: one given by a rule is checked at the stations stations.parquet lists it at, which \`publishedMembers\` fills in`,
-    );
-  if (members.size <= least)
-    throw new Error(
-      `stations.parquet lists ${e.id} at ${members.size} stations, not over ${least}`,
-    );
-  if (!members.has(example)) throw new Error(`stations.parquet doesn't list ${e.id} at ${example}`);
   const before = await store.written("stations.parquet");
   const rows = await store.rows("stations.parquet");
   const written = await store.written("stations.parquet");
+  const members = new Set(
+    rows.filter((r) => idsOf(r.errata).includes(e.id)).map((r) => String(r.id)),
+  );
+  if (!members.size)
+    throw new Error(
+      `stations.parquet lists ${e.id} at no station: one given by a rule is checked at the stations its \`errata\` column lists it at`,
+    );
+  if (members.size < least)
+    throw new Error(
+      `stations.parquet lists ${e.id} at ${members.size} stations, fewer than ${least}`,
+    );
+  if (!members.has(example)) throw new Error(`stations.parquet doesn't list ${e.id} at ${example}`);
   for (const row of rows) {
     if (!members.has(String(row.id))) continue;
     for (const keys of offsetsOf(row))
@@ -279,15 +284,16 @@ export default {
         "A station whose altitude wasn't surveyed has no offsets, and a refresh clears the ones the store held for a station it lists. Its altitude is kept as the site's ground for the tidal judgment's sea-level guard only. Each refresh marks such a station in the USGS list, and the erratum is at every station it marks.",
       evidence:
         "Each USGS station's `altitude_method_code` and the mean of its stored levels over the 7 days to 15 November 2026 (the last year file for one not live), November 2026.",
-      // First Mallard Branch keeps its 6 ft DEM altitude as ground, under water that reads about 27 ft.
+      // First Mallard Branch keeps its 6 ft DEM altitude as ground, under water that reads about 27 ft; checked before
+      // the comparison with the list, which may not be judged this run, so a failure here isn't hidden by that.
       check: async (store, e) => {
-        await listedWithoutOffsets(store, e, "usgs/381142122015801", 1000);
         const { ground_m } = await listed(store, "usgs/381142122015801");
         if (ground_m === undefined || Math.abs(ground_m - 6 * 0.3048) > 0.01)
           throw new Error(`the store keeps First Mallard Branch's ground as ${ground_m}, not 6 ft`);
         const level = await weekMedian(store, "usgs/381142122015801");
         if (level < 7)
           throw new Error(`First Mallard Branch's median level is ${level} m, not about 27 ft`);
+        await listedWithoutOffsets(store, e, "usgs/381142122015801", 1000);
       },
     },
     {
