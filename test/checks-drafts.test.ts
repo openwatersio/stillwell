@@ -314,7 +314,7 @@ describe("checksDrafts", () => {
       [
         "IDs that name a gauge far away",
         "Copies whose levels differ from the original",
-        "Copies whose clock differs from the original",
+        "Copies that agree with the original only at a shift of hours",
         "Positions far from another record of the station",
         "Credits",
       ],
