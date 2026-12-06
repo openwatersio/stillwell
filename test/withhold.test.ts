@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { DuckDBInstance } from "@duckdb/node-api";
+import { readCampaigns, writeCampaign } from "../src/jobs/backfill-left.ts";
 import {
   readRecent,
   readStationBounds,
@@ -193,6 +194,7 @@ describe("refreshSource with withheld stations", () => {
       { id: "test/x0", years: [[1990, 2027]] },
       { id: "test/k12", years: [[1990, 2027]] },
     ]);
+    await writeCampaign(store, "test", [], "a campaign", ["test/k12", "test/x0"]);
     const verdict = (id: string) => ({
       id,
       analyzed: NOW,
@@ -287,6 +289,9 @@ describe("refreshSource with withheld stations", () => {
       ),
       ["test/k12"],
     );
+    assert.deepEqual(await readCampaigns(store, "test"), [
+      { key: "a campaign", done: ["test/k12"] },
+    ]);
     // Its analysis, and the history of it, which carry the station's measures.
     assert.deepEqual([...(await readAnalysis(store, "test")).keys()], ["test/k12"]);
     // Constants fitted to a withheld station's values leave with them.

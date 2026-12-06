@@ -318,4 +318,6 @@ export const source: Source = {
   metadata,
   stations,
   observations: (s, start, end) => levels(s as UnamStation, start, end),
+  // SMN's files hold 5 days, so the poller keeps all the record there is.
+  pollOnly: () => true,
 };
