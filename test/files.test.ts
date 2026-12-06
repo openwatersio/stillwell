@@ -296,16 +296,27 @@ describe("published file definitions", () => {
           },
           new Set(["test"]),
           () => false,
-          [
-            {
-              station: "test/a",
-              datum: "LAT",
-              offset_m: -1.5,
-              fit_offset_m: -1.2,
-              datums_source: "computed",
-              held_out_rms_m: 0.05,
-            },
-          ],
+          {
+            gaps: [
+              {
+                station: "test/a",
+                datum: "LAT",
+                offset_m: -1.5,
+                fit_offset_m: -1.2,
+                offset_source: "computed",
+                held_out_rms_m: 0.05,
+              },
+              {
+                station: "test/a",
+                datum: "MSL",
+                offset_m: -1,
+                fit_offset_m: -1.3,
+                offset_source: "source",
+                held_out_rms_m: null,
+              },
+            ],
+            unread: [{ source: "test", stations: ["test/a", "test/b"] }],
+          },
         ).rows,
       ),
     inventory: () =>

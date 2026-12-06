@@ -1,14 +1,26 @@
 /**
  * `checks.parquet`: what publish found wrong with links and datums, from the
  * reports of `linkGauges` (`src/same-as.ts`) and `withDatums`
- * (`src/datums.ts`) and the gaps `fitDatumGaps` finds between a station's
- * datums and its own fit's (`src/fit/datum-checks.ts`), one row per finding,
+ * (`src/datums.ts`), the gaps `fitDatumGaps` finds between a station's
+ * datums and its own fit's (`src/fit/datum-checks.ts`) and the sources whose
+ * fits couldn't be read for that comparison, one row per finding,
  * so readers and later rules can query them. `FILES.checks` in
  * `src/store/files.ts` defines the columns.
  */
 import type { DatumReport } from "./datums.ts";
-import { DIFFERS_FROM_FIT_M, type FitDatumGap } from "./fit/datum-checks.ts";
+import type { FitDatumGap } from "./fit/datum-checks.ts";
+import { DIFFERS_FROM_FIT_M, FIT_DATUMS, toTenthMm } from "./fit/datum-rule.ts";
 import { ID_KM, type How, type LinkReport } from "./same-as.ts";
+
+/**
+ * What publish found comparing stations' datums with their fits: the gaps,
+ * and each source whose fit files couldn't be read, with its tidal stations,
+ * sorted, which weren't compared.
+ */
+export interface FitReport {
+  gaps: readonly FitDatumGap[];
+  unread: readonly { source: string; stations: string[] }[];
+}
 
 export const FINDINGS = [
   "link_dropped",
@@ -19,6 +31,7 @@ export const FINDINGS = [
   "datum_join_far",
   "datums_differ",
   "datum_differs_from_fit",
+  "fits_unread",
 ] as const;
 
 export type Finding = (typeof FINDINGS)[number];
@@ -41,7 +54,7 @@ export interface CheckRow {
   offset_m: number | null;
   record_offset_m: number | null;
   fit_offset_m: number | null;
-  datums_source: string | null;
+  offset_source: string | null;
   detail: string;
 }
 
@@ -60,7 +73,7 @@ const EMPTY = {
   offset_m: null,
   record_offset_m: null,
   fit_offset_m: null,
-  datums_source: null,
+  offset_source: null,
 } as const;
 
 /** A distance, or null for NaN, which a station or record without a position gives. */
@@ -69,7 +82,7 @@ const distance = (km: number | undefined): number | null =>
 
 const cm = (m: number) => `${(m * 100).toFixed(1)} cm`;
 
-/** Where a station's offset came from, as `datums_source` names it, in a sentence. */
+/** Where a station's offset came from, as `datums_source` in `stations.parquet` names it, in a sentence. */
 const ORIGIN: Record<string, string> = {
   source: "its source",
   "slackwater-database": "slackwater-database",
@@ -91,7 +104,7 @@ export function checkRows(
   datums: DatumReport,
   held: Set<string>,
   withheld: (id: string) => boolean = () => false,
-  fits: readonly FitDatumGap[] = [],
+  fits: FitReport = { gaps: [], unread: [] },
 ): { rows: CheckRow[]; otherSource: number; withheld: number } {
   const rows: CheckRow[] = [
     ...links.dropped.map((d) => ({
@@ -157,7 +170,7 @@ export function checkRows(
       record_offset_m: d.record_m,
       detail: `${d.station}'s offset to ${d.datum} is ${d.source_m} m from its source and ${d.record_m} m from ${d.record}.`,
     })),
-    ...fits.map((g) => ({
+    ...fits.gaps.map((g) => ({
       ...EMPTY,
       finding: "datum_differs_from_fit" as const,
       station: g.station,
@@ -165,8 +178,15 @@ export function checkRows(
       datum: g.datum,
       offset_m: g.offset_m,
       fit_offset_m: g.fit_offset_m,
-      datums_source: g.datums_source,
-      detail: `${g.station}'s offset to ${g.datum} is ${g.offset_m} m, from ${ORIGIN[g.datums_source] ?? g.datums_source}, and ${g.fit_offset_m} m from its own fit: ${cm(Math.abs(g.offset_m - g.fit_offset_m))} apart, more than ${cm(DIFFERS_FROM_FIT_M)} and the fit's held-out RMS of ${cm(g.held_out_rms_m)}.`,
+      offset_source: g.offset_source,
+      detail: `${g.station}'s offset to ${g.datum} is ${g.offset_m} m, from ${ORIGIN[g.offset_source] ?? g.offset_source}, and ${g.fit_offset_m} m from its own fit: ${cm(toTenthMm(Math.abs(g.offset_m - g.fit_offset_m)))} apart, more than ${cm(DIFFERS_FROM_FIT_M)}${FIT_DATUMS[g.datum] === "predicted" && g.held_out_rms_m !== null ? ` and the fit's held-out RMS of ${cm(g.held_out_rms_m)}` : ""}.`,
+    })),
+    ...fits.unread.map((u) => ({
+      ...EMPTY,
+      finding: "fits_unread" as const,
+      station: u.stations[0]!,
+      stations: u.stations,
+      detail: `${u.source}'s fits couldn't be read, so its ${u.stations.length} tidal stations weren't compared with them.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];

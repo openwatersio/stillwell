@@ -54,6 +54,7 @@ import { datumsDigest, datumsVersion, writeFitDatums } from "../src/fit/datums.t
 import { engineVersion, type Fit } from "../src/fit/fit.ts";
 import { emptyInputs } from "../src/fit/series.ts";
 import { writeFits } from "../src/fit/store.ts";
+import type { SourceComparison } from "../src/fit/datum-checks.ts";
 import {
   Flag,
   type Kind,
@@ -710,7 +711,7 @@ describe("publishStations", () => {
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
       checks: { rows: [], otherSource: 0, withheld: 0 },
       // No station is tidal, so no fit is read.
-      unreadFits: [],
+      fitComparisons: [],
       unknownErrata: [],
       waiting: new Map(),
     });
@@ -842,8 +843,14 @@ describe("publishStations", () => {
     await writeAnalysis(store, "test", [analysis("test/a"), analysis("test/b")]);
     const first = await publishStations(store, [sourceOf([])], ["test"], []);
     assert.ok("count" in first);
-    // A source that has never been fitted has no fit files, and publish says so.
-    assert.deepEqual(first.unreadFits, [`test: ${fitsPath(store, "test")} doesn't exist`]);
+    // A source that has never been fitted has no fit files: its stations count as not fitted.
+    const counts = (c: SourceComparison) => [
+      c.source,
+      c.compared,
+      c.skipped["not fitted"],
+      c.error,
+    ];
+    assert.deepEqual(first.fitComparisons.map(counts), [["test", 0, 2, null]]);
     const [a] = (await readStationList(stationsPath(store)))!;
     const epochs = a!.epochs.map(({ id, since, until, to_current, state }) => ({
       ...{ id, since, until, to_current, state },
@@ -885,32 +892,47 @@ describe("publishStations", () => {
       const db = await (await DuckDBInstance.create(":memory:")).connect();
       return (
         await db.runAndReadAll(
-          `SELECT station, datum, offset_m, fit_offset_m, datums_source, rms_m FROM '${checksPath(store)}' WHERE finding = 'datum_differs_from_fit'`,
+          `SELECT finding, station, datum, offset_m, fit_offset_m, offset_source, rms_m, stations FROM '${checksPath(store)}' WHERE finding IN ('datum_differs_from_fit', 'fits_unread')`,
         )
       ).getRowObjectsJson();
     };
     const second = await publishStations(store, [sourceOf([])], ["test"], []);
     assert.ok("count" in second);
-    assert.deepEqual(second.unreadFits, []);
+    assert.deepEqual(second.fitComparisons.map(counts), [["test", 1, 1, null]]);
     // MSL is within the limit; test/b has no fit.
     assert.deepEqual(await fitRows(), [
       {
+        finding: "datum_differs_from_fit",
         station: "test/a",
         datum: "LAT",
         offset_m: -1.5,
         fit_offset_m: -1.2,
-        datums_source: "source",
+        offset_source: "source",
         rms_m: 0.05,
+        stations: null,
       },
     ]);
     const stations = await readStationList(stationsPath(store));
-    // A fits file that can't be read costs only its source's rows, and the stations are published as before.
+    // A fits file that can't be read costs only its source's rows, which checks.parquet says, and
+    // the stations are published as before.
     await writeFile(fitsPath(store, "test"), "not parquet");
     const third = await publishStations(store, [sourceOf([])], ["test"], []);
     assert.ok("count" in third);
-    assert.equal(third.unreadFits.length, 1);
-    assert.match(third.unreadFits[0]!, /^test: /);
-    assert.deepEqual(await fitRows(), []);
+    assert.equal(third.fitComparisons.length, 1);
+    assert.deepEqual(third.fitComparisons.map(counts).slice(0, 1)[0]!.slice(0, 3), ["test", 0, 0]);
+    assert.match(third.fitComparisons[0]!.error!, /./);
+    assert.deepEqual(await fitRows(), [
+      {
+        finding: "fits_unread",
+        station: "test/a",
+        datum: null,
+        offset_m: null,
+        fit_offset_m: null,
+        offset_source: null,
+        rms_m: null,
+        stations: ["test/a", "test/b"],
+      },
+    ]);
     assert.deepEqual(await readStationList(stationsPath(store)), stations);
   });
 
@@ -1028,7 +1050,7 @@ describe("publishStations", () => {
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
       checks: { rows: [], otherSource: 0, withheld: 0 },
       // No station is tidal, so no fit is read.
-      unreadFits: [],
+      fitComparisons: [],
       unknownErrata: [],
       waiting: new Map(),
     });
