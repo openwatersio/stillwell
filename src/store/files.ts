@@ -365,6 +365,48 @@ const FLAG: Column = {
     "Quality, from best to worst: 0 good, 1 interpolated, 2 preliminary, 3 suspect, 4 bad, after the store's quality checks. `flag <= 2` keeps everything not flagged as a problem.",
 };
 
+/**
+ * A pair's readings compared as they're stamped, month by month, where its hourly levels agree only
+ * at a whole-hour lag (`readingLag` in src/reading-lag.ts, judged by `confirmsMonth` in src/matches.ts).
+ */
+const READING_COLUMNS: Column[] = [
+  {
+    name: "reading_months",
+    type: "INTEGER",
+    nullable: true,
+    description:
+      "Null unless the pair's hourly levels agree within 1 cm only at a `lag_h` other than 0 and `matches` has since compared its good and preliminary readings over the same window, as they're stamped, month by month: the months in which some lag, up to 3 hours either way in steps of the finer record's own interval, shares 200 readings. A month's lag is the one at which the most of `a`'s readings equal `b`'s within 2 mm, once the median difference is removed.",
+  },
+  {
+    name: "reading_confirmed",
+    type: "INTEGER",
+    nullable: true,
+    description:
+      "Of those months, how many confirm a clock offset: their lag isn't 0 and is the same way as `lag_h`, at least 0.5 of the readings are equal there, and the share equal at the same times was measured and is at least 0.2 lower. One record then relays the other's readings at other times than the other gives them; 6 such months, as many as `months` needs, confirm the pair.",
+  },
+  {
+    name: "reading_lag_min",
+    type: "INTEGER",
+    nullable: true,
+    description:
+      "The median of the confirming months' lags, to the minute, in minutes to add to `b`'s times; null where no month confirms.",
+  },
+  {
+    name: "reading_share",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "The median of the confirming months' shares of readings equal at their lag; null where no month confirms.",
+  },
+  {
+    name: "reading_share_zero",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "The median of the confirming months' shares of readings equal at the same times; null where no month confirms.",
+  },
+];
+
 const SOURCE_FLAG: Column = {
   name: "source_flag",
   type: "UTINYINT",
@@ -577,6 +619,7 @@ export const FILES = {
         type: "DOUBLE",
         description: "`rms_m` with `b`'s times moved by `lag_h`.",
       },
+      ...READING_COLUMNS.map((c) => ({ ...c, optional: true })),
     ],
     sort: ["a", "b"],
   },
@@ -649,6 +692,11 @@ export const FILES = {
         nullable: true,
         description: "For a finding from `matches.parquet`, its `lag_rms_m`.",
       },
+      ...READING_COLUMNS.map((c) => ({
+        ...c,
+        optional: true,
+        description: `For \`levels_shifted\`, its \`${c.name}\` in \`matches.parquet\`: ${c.description[0]!.toLowerCase()}${c.description.slice(1)}`,
+      })),
       {
         name: "km",
         type: "DOUBLE",

@@ -5,6 +5,7 @@
  * query them. `FILES.checks` in `src/store/files.ts` defines the columns.
  */
 import type { DatumReport } from "./datums.ts";
+import { confirmedShift, MIN_MONTHS, type DataMatch } from "./matches.ts";
 import { ID_KM, type How, type LinkReport } from "./same-as.ts";
 
 export const FINDINGS = [
@@ -31,6 +32,11 @@ export interface CheckRow {
   rms_m: number | null;
   lag_h: number | null;
   lag_rms_m: number | null;
+  reading_months: number | null;
+  reading_confirmed: number | null;
+  reading_lag_min: number | null;
+  reading_share: number | null;
+  reading_share_zero: number | null;
   km: number | null;
   record: string | null;
   datum: string | null;
@@ -48,6 +54,11 @@ const EMPTY = {
   rms_m: null,
   lag_h: null,
   lag_rms_m: null,
+  reading_months: null,
+  reading_confirmed: null,
+  reading_lag_min: null,
+  reading_share: null,
+  reading_share_zero: null,
   km: null,
   record: null,
   datum: null,
@@ -119,7 +130,8 @@ export function checkRows(
       station: m.a,
       other: m.b,
       ...measured(m),
-      detail: `${m.a} and ${m.b} agree within ${cm(m.lag_rms_m)} RMS over ${m.months} months only with ${m.b}'s times moved ${m.lag_h} h.`,
+      ...readings(m),
+      detail: `${m.a} and ${m.b} agree within ${cm(m.lag_rms_m)} RMS over ${m.months} months only with ${m.b}'s times moved ${m.lag_h} h. ${readingsSay(m)}`,
     })),
     ...datums.far.map((f) => ({
       ...EMPTY,
@@ -166,4 +178,26 @@ function measured(m: {
     lag_h: m.lag_h,
     lag_rms_m: m.lag_rms_m,
   };
+}
+
+/** A `levels_shifted` pair's `reading_*` columns, null where it has none. */
+function readings(m: DataMatch) {
+  return {
+    reading_months: m.reading_months ?? null,
+    reading_confirmed: m.reading_confirmed ?? null,
+    reading_lag_min: m.reading_lag_min ?? null,
+    reading_share: m.reading_share ?? null,
+    reading_share_zero: m.reading_share_zero ?? null,
+  };
+}
+
+const pct = (share: number) => `${Math.round(share * 100)}%`;
+
+/** What a shifted pair's readings say: they confirm a clock offset, they don't, or they weren't compared. */
+function readingsSay(m: DataMatch): string {
+  if (m.reading_months == null) return "Their readings haven't been compared.";
+  const of = `${m.reading_confirmed ?? 0} of ${m.reading_months} months`;
+  if (confirmedShift(m))
+    return `Their readings confirm a clock offset: in ${of}, most are equal at a lag, by median ${m.reading_lag_min} min with ${pct(m.reading_share!)} equal against ${pct(m.reading_share_zero!)} at the same times.`;
+  return `Their readings don't confirm a clock offset: ${of} do, under the ${MIN_MONTHS} needed.`;
 }

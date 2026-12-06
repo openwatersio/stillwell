@@ -135,6 +135,50 @@ describe("checkRows", () => {
   });
 });
 
+describe("levels_shifted", () => {
+  const months = (confirmed: number) => ({
+    reading_months: 30,
+    reading_confirmed: confirmed,
+    reading_lag_min: confirmed ? 60 : null,
+    reading_share: confirmed ? 0.9 : null,
+    reading_share_zero: confirmed ? 0.25 : null,
+  });
+  const shifted = (fields: Partial<DataMatch>) =>
+    rows({ ...NO_LINKS, shifted: [{ ...SHIFTED, ...fields }] })[0]!;
+
+  it("says whether the readings confirm a clock offset, don't, or weren't compared", () => {
+    const confirmed = shifted(months(24));
+    assert.deepEqual(
+      [
+        confirmed.reading_months,
+        confirmed.reading_confirmed,
+        confirmed.reading_lag_min,
+        confirmed.reading_share,
+        confirmed.reading_share_zero,
+      ],
+      [30, 24, 60, 0.9, 0.25],
+    );
+    assert.match(
+      confirmed.detail,
+      /Their readings confirm a clock offset: in 24 of 30 months, most are equal at a lag, by median 60 min with 90% equal against 25% at the same times\.$/,
+    );
+    assert.match(
+      shifted(months(5)).detail,
+      /Their readings don't confirm a clock offset: 5 of 30 months do, under the 6 needed\.$/,
+    );
+    const unread = shifted({});
+    assert.match(unread.detail, /Their readings haven't been compared\.$/);
+    assert.equal(unread.reading_months, null);
+    // Measured, with no month that confirms, isn't the same as not compared.
+    assert.equal(shifted(months(0)).reading_months, 30);
+  });
+
+  it("writes the reading columns as the file's definition says", async () => {
+    await writeChecks(checksPath(store), [shifted(months(24)), shifted({})]);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+});
+
 describe("checks.parquet", () => {
   it("sorts rows that differ only in their detail by it", async () => {
     // LINKS and UNLINKS both naming a missing station give two rows alike but for the reason.
