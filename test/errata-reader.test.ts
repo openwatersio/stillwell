@@ -117,11 +117,23 @@ describe("errataReader", () => {
     await writeStations(stationsPath(store), [publishedStation]);
     await writeJsonArray(errataPath(store), [{ ...row, evidence: "old" }, row!]);
     await assert.rejects(checkPublishedErrata(store, [entry]), /one current coops-test/);
+    await writeJsonArray(errataPath(store), [{ ...row, evidence: "old" }]);
+    await assert.rejects(checkPublishedErrata(store, [entry]), /one current coops-test/);
     await writeJsonArray(errataPath(store), [row!, { ...row, id: "coops-unrelated" }]);
     await writeStations(stationsPath(store), [{ ...publishedStation, id: "coops/2", errata: [] }]);
     await assert.rejects(checkPublishedErrata(store, [entry]), /must list coops\/1/);
     await writeStations(stationsPath(store), [publishedStation]);
     await checkPublishedErrata(store, [entry]);
+    await writeStations(stationsPath(store), [
+      publishedStation,
+      { ...publishedStation, id: "coops/2" },
+    ]);
+    await assert.rejects(checkPublishedErrata(store, [entry]), /unexpected station/);
+    const sourceWide = { ...entry, stations: null };
+    await writeJsonArray(errataPath(store), published([sourceWide]));
+    await assert.rejects(checkPublishedErrata(store, [sourceWide]), /unexpected station/);
+    await writeStations(stationsPath(store), [publishedStation]);
+    await checkPublishedErrata(store, [sourceWide]);
   });
 
   it("reads a rejected epoch's files as the epoch before's, which wins a time they share", async () => {
