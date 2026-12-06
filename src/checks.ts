@@ -5,7 +5,8 @@
  * query them. `FILES.checks` in `src/store/files.ts` defines the columns.
  */
 import type { DatumReport } from "./datums.ts";
-import { ID_KM, type How, type LinkReport } from "./same-as.ts";
+import { ID_KM, isCopyOf, type How, type LinkReport } from "./same-as.ts";
+import type { Station } from "./schema.ts";
 
 export const FINDINGS = [
   "link_dropped",
@@ -151,6 +152,81 @@ export function checkRows(
     withheld: ours.length - kept.length,
   };
 }
+
+/** Who hears of a finding: the source to report it to, with its station it's about, or why no agency does. */
+export type Recipient = { source: string; about: string } | { none: string };
+
+/**
+ * Whom a finding is reported to. A finding goes to the agency whose own
+ * published data it contradicts: an ID its record carries that names a gauge
+ * more than `ID_KM` away, a position more than `ID_KM` from slackwater-database's
+ * record of the same station, a datum offset it publishes, or, for its copy of
+ * another agency's gauge that the store holds as one gauge, levels or a clock
+ * that differ from the original's. The rest is the store's to settle, never
+ * an agency's: its rules at work, the groups its links form, the links it
+ * infers or decides, an ID naming a station no list has, a station without a
+ * position, and a pair it doesn't hold as one gauge. `station` gives a station
+ * as `stations.parquet` has it, with its list's own fields, to tell a copy
+ * from its original (`isCopyOf`) and read its `same_as`.
+ */
+export function recipient(row: CheckRow, station: (id: string) => Station | undefined): Recipient {
+  return RECIPIENTS[row.finding](row, station);
+}
+
+const own = (id: string): Recipient => ({ source: sourceOf(id), about: id });
+
+/**
+ * The station of a pair that is a copy of the other's gauge, whose source
+ * hears of it. Only a pair the store links is one gauge: two gauges a few
+ * kilometers apart on one water can agree with the tide's lag between them.
+ */
+function theCopy(row: CheckRow, station: (id: string) => Station | undefined): Recipient {
+  const [a, b] = [station(row.station), station(row.other ?? "")];
+  if (!a || !b) return { none: "A station of the pair isn't in stations.parquet." };
+  if (!a.same_as.includes(b.id))
+    return {
+      none: "The store doesn't link the two as one gauge, so a shift may be the water's own lag between two gauges.",
+    };
+  const [aCopies, bCopies] = [isCopyOf(a, b), isCopyOf(b, a)];
+  if (aCopies === bCopies)
+    return {
+      none: "Neither station is a copy of the other's gauge, so the levels can't say whose series is wrong.",
+    };
+  return own(aCopies ? a.id : b.id);
+}
+
+const RECIPIENTS: Record<
+  Finding,
+  (row: CheckRow, station: (id: string) => Station | undefined) => Recipient
+> = {
+  // Only an ID that names a listed station too far away has a distance: a decision in
+  // `LINKS`, `UNLINKS` or `PREFER`, an ID naming a station no list has, and a station
+  // without a position have none.
+  link_dropped: (row) =>
+    row.km === null
+      ? {
+          none: "The link names a station no list has or one without a position, or is the store's own decision.",
+        }
+      : own(row.station),
+  link_skipped: () => ({ none: "The store's own rules kept the pair apart." }),
+  group_wide: () => ({
+    none: "The group is the store's links taken together; a wrong ID or copy in it is a finding of its own.",
+  }),
+  // Only a link by ID is the agency's word that the two are one gauge; a link the store
+  // infers or decides may itself be what's wrong.
+  levels_differ: (row, station) =>
+    row.how === "id"
+      ? theCopy(row, station)
+      : { none: "The store inferred or decided the link, which may itself be what's wrong." },
+  levels_shifted: theCopy,
+  // The station's position is one of the two that disagree, and its source the only agency in the
+  // store that published either.
+  datum_join_far: (row) =>
+    row.km === null
+      ? { none: "The station or the record has no position, so there's no distance to report." }
+      : own(row.station),
+  datums_differ: (row) => own(row.station),
+};
 
 function measured(m: {
   months: number;

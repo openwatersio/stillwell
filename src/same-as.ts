@@ -234,6 +234,15 @@ export function redistributed(s: Station): boolean {
  */
 const COPIES: Record<string, string> = { usace: "usgs", usgs: "crms" };
 
+/**
+ * Whether `a`'s series is a copy of `b`'s gauge, as `rank` reads a pair: a
+ * redistributor's record beside one that isn't, or a relay of `b`'s source
+ * (`COPIES`).
+ */
+export function isCopyOf(a: Station, b: Station): boolean {
+  return COPIES[a.source] === b.source || (redistributed(a) && !redistributed(b));
+}
+
 /** The stations in a group that copy another member's gauge, by `COPIES`. */
 function copiesIn(group: Station[]): Set<string> {
   const sources = new Set(group.map((s) => s.source));

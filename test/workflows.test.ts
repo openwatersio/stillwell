@@ -166,6 +166,24 @@ describe("Monthly's keepalive", () => {
   });
 });
 
+describe("Monthly's agency drafts", () => {
+  // The drafts are kept, never sent: the job can read the public store and nothing else.
+  it("follow publish, read only the public store, and keep the drafts as an artifact", () => {
+    const job = parse(readFileSync(".github/workflows/monthly.yml", "utf8")).jobs.drafts;
+    assert.deepEqual(job.needs, ["plan", "publish"]);
+    assert.deepEqual(job.permissions, { contents: "read" });
+    assert.equal(job.environment, undefined);
+    assert.equal(job.concurrency, undefined);
+    const text = JSON.stringify(job);
+    assert.doesNotMatch(text, /secrets\.|GH_TOKEN|gh (issue|pr|api)/);
+    const steps: (Step & { env?: Record<string, string> })[] = job.steps;
+    const run = steps.find((s) => s.run?.includes("node scripts/checks-drafts.ts"))!;
+    assert.deepEqual(run.env, { STILLWELL_STORE: "https://stillwell.openwaters.io" });
+    const upload = steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
+    assert.match(String(upload?.with?.path), /drafts\//);
+  });
+});
+
 describe("Apply errata", () => {
   const workflow = () => parse(readFileSync(".github/workflows/apply-errata.yml", "utf8"));
 

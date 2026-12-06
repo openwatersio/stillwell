@@ -461,6 +461,44 @@ jobs:
             report.md
             findings.json
 
+  # A draft to each agency of what publish found wrong with its own records
+  # (scripts/checks-drafts.ts, from checks.parquet), in the job summary and the
+  # `agency drafts` artifact, each naming the month it rests on. It reads the
+  # public bucket, sends nothing and opens no issue, so it needs no store
+  # credentials or group, and fails only when the store's files can't be read.
+  # Only a full refresh runs it, once publish has written checks.parquet.
+  drafts:
+    needs: [plan, publish]
+    if: ${{ always() && needs.plan.result == 'success' && needs.publish.result == 'success' && needs.plan.outputs.sources != '[]' && !inputs.sources }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+      - run: npm ci
+      - run: |
+          shopt -s nullglob
+          node scripts/checks-drafts.ts drafts > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          for draft in drafts/*.md; do
+            { echo; cat "$draft"; } >> "$GITHUB_STEP_SUMMARY"
+          done
+        env:
+          STILLWELL_STORE: https://stillwell.openwaters.io
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: agency drafts
+          path: |
+            summary.md
+            drafts/
+
   # GitHub disables a public repo's scheduled workflows after 60 days without
   # a commit. Enabling a workflow through the API restarts that count, as the
   # keepalive-workflow action relies on, so this monthly call keeps every

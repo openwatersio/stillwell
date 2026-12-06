@@ -116,7 +116,7 @@ const FIXED_CHARTS = ["SKN", "CD"];
 export const TIDAL_KM = 1;
 
 /** Where slackwater-database's value and the source's differ by more than this, publish reports it. */
-const DISAGREE_M = 0.05;
+export const DISAGREE_M = 0.05;
 
 /**
  * The most an epoch a reduction period overlaps may convert by, so datums
