@@ -503,49 +503,76 @@ describe("readPublishedErrata", () => {
 
 describe("the USGS altitude errata's check", () => {
   const imprecise = errata.find((e) => e.id === "usgs-imprecise-altitudes")!;
-  const ids = ["usgs/01173000", ...Array.from({ length: 50 }, (_, i) => `usgs/s${i}`)];
+  const unsurveyed = errata.find((e) => e.id === "usgs-unsurveyed-altitudes")!;
+  const mallard = "usgs/381142122015801";
+  const many = (n: number, first: string) => [
+    first,
+    ...Array.from({ length: n - 1 }, (_, i) => `usgs/s${i}`),
+  ];
+  const ids = many(51, "usgs/01173000");
   const offsets = (...keys: string[]) => ({ entries: keys.map((key) => ({ key, value: 1 })) });
-  /** `stations.parquet`'s rows as DuckDB gives them, and the USGS list, with `ids` marked and usgs/t not. */
+  /**
+   * `stations.parquet`'s rows as DuckDB gives them, listing `e` at `members`, and the USGS
+   * list, marking `members` and not usgs/t; First Mallard Branch with its ground and levels.
+   */
   const reader = (
     fields: {
+      e?: Erratum;
+      members?: string[];
       marks?: Record<string, unknown>;
       epoch?: string[];
       listWritten?: number;
       /** `stations.parquet`'s write times, one for each read, then 2. */
       times?: number[];
+      ground?: number;
     } = {},
-  ): StoreReader => ({
-    levels: async () => [],
-    station: async () => null,
-    rows: async () =>
-      [...ids, "usgs/t"].map((id, i) => ({
-        id,
-        datums: offsets(),
-        epochs: {
-          items: [{ entries: { datums: offsets(...(i === 1 ? (fields.epoch ?? []) : [])) } }],
-        },
-      })),
-    list: async () => ({
-      stations: [...ids, "usgs/t"].map(
-        (id) =>
-          ({
-            id,
-            source: "usgs",
-            altitude_unused:
-              id in (fields.marks ?? {}) ? fields.marks![id] : id === "usgs/t" ? null : "imprecise",
-          }) as never,
-      ),
-      written: fields.listWritten ?? 1,
-    }),
-    written: async () => fields.times?.shift() ?? 2,
-  });
-  const check = (store: StoreReader, stations = ids) =>
-    imprecise.check!(store, { ...imprecise, stations });
+  ): StoreReader => {
+    const e = fields.e ?? imprecise;
+    const members = fields.members ?? ids;
+    const why = e === imprecise ? "imprecise" : "unsurveyed";
+    return {
+      levels: async () => [{ time: 0, level: 8, flag: Flag.good, epoch: 1 }],
+      station: async (id) =>
+        id === mallard ? ({ id, ground_m: fields.ground ?? 1.8288 } as never) : null,
+      rows: async () =>
+        [...members, "usgs/t"].map((id, i) => ({
+          id,
+          errata: { items: id === "usgs/t" ? [] : [e.id] },
+          datums: offsets(),
+          epochs: {
+            items: [{ entries: { datums: offsets(...(i === 1 ? (fields.epoch ?? []) : [])) } }],
+          },
+        })),
+      list: async () => ({
+        stations: [...members, "usgs/t"].map(
+          (id) =>
+            ({
+              id,
+              source: "usgs",
+              altitude_unused:
+                id in (fields.marks ?? {}) ? fields.marks![id] : id === "usgs/t" ? null : why,
+            }) as never,
+        ),
+        written: fields.listWritten ?? 1,
+      }),
+      written: async () => fields.times?.shift() ?? 2,
+    };
+  };
+  // The entry as the registry has it, with no stations: the check takes them from the rows.
+  const check = (store: StoreReader, e = imprecise) => e.check!(store, e);
 
   it("passes where stations.parquet lists the erratum at the stations the list marks", async () => {
     await check(reader());
     // A station whose list doesn't hold the fact keeps what was published.
     await check(reader({ marks: { "usgs/s0": undefined } }));
+  });
+
+  it("takes as few stations as its floor, and no fewer", async () => {
+    await check(reader({ members: many(50, "usgs/01173000") }));
+    await assert.rejects(
+      check(reader({ members: many(49, "usgs/01173000") })),
+      /at 49 stations, fewer than 50/,
+    );
   });
 
   it("fails on a member with an offset on any epoch", async () => {
@@ -563,21 +590,28 @@ describe("the USGS altitude errata's check", () => {
     );
   });
 
+  const unjudged = (store: StoreReader, e = imprecise) =>
+    assert.rejects(check(store, e), (error) => {
+      assert.ok(error instanceof StoreReadError);
+      assert.match(error.message, /check again after the next publish/);
+      return true;
+    });
+
   it("can't judge the erratum against a list written after stations.parquet, or a file written while it's read", async () => {
-    const unjudged = (fields: Parameters<typeof reader>[0]) =>
-      assert.rejects(check(reader(fields)), (error) => {
-        assert.ok(error instanceof StoreReadError);
-        assert.match(error.message, /check again after the next publish/);
-        return true;
-      });
-    await unjudged({ marks: { "usgs/t": "imprecise" }, listWritten: 3 });
-    await unjudged({ times: [2, 4] });
+    await unjudged(reader({ marks: { "usgs/t": "imprecise" }, listWritten: 3 }));
+    await unjudged(reader({ times: [2, 4] }));
     // What it can judge still fails first.
     await assert.rejects(check(reader({ epoch: ["NAVD88"], listWritten: 3 })), /offsets in NAVD88/);
   });
 
-  it("says an entry without the stations stations.parquet lists it at has none", async () => {
-    await assert.rejects(check(reader(), []), /has no stations: one given by a rule/);
+  it("judges First Mallard Branch before the comparison it may not judge", async () => {
+    const own = { e: unsurveyed, members: many(1000, mallard), listWritten: 3 };
+    await assert.rejects(check(reader({ ...own, ground: 3 }), unsurveyed), /ground as 3, not 6 ft/);
+    await unjudged(reader(own), unsurveyed);
+  });
+
+  it("says where stations.parquet lists the erratum at no station", async () => {
+    await assert.rejects(check(reader({ members: [] })), /at no station: one given by a rule/);
   });
 });
 
