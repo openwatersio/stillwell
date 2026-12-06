@@ -123,6 +123,10 @@ describe("confirmsMonth", () => {
 });
 
 describe("readingColumns", () => {
+  it("is null throughout where no month could be measured", () => {
+    assert.deepEqual(Object.values(readingColumns([], -1)), [null, null, null, null, null]);
+  });
+
   const m = (month: number, lag_min: number, share: number, share_zero: number | null) => ({
     month,
     lag_min,
@@ -502,6 +506,22 @@ describe("compareStations", () => {
       assert.equal(fresh[0]!.reading_lag_min, -60);
       assert.equal(fresh[0]!.reading_share, 1);
       assert.equal(confirmedShift(fresh[0]!), true);
+      // A file gone between the hourly read and the readings' leaves the shift, not compared.
+      const lost = await compareStations(dir, [a, b], 2, fresh, undefined, async () => null);
+      assert.equal(lost.rows[0]!.lag_h, -1);
+      assert.equal(lost.rows[0]!.reading_months ?? null, null);
+      assert.equal(lost.failed, 0);
+      // Hourly means aren't compared as readings: nothing reads them.
+      let read = 0;
+      await compareStations(
+        dir,
+        [a, b],
+        2,
+        [],
+        () => true,
+        async () => (read++, null),
+      );
+      assert.equal(read, 0);
       // A pair level at its own times isn't read again.
       await store(dir, [[b, 0]]);
       const { rows: same } = await compareStations(dir, [a, b], 2);

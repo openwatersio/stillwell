@@ -118,8 +118,20 @@ export const confirmsMonth = (m: MonthLag, lag_h: number) =>
 export const confirmedShift = (m: DataMatch) =>
   shiftedByData(m) && (m.reading_confirmed ?? 0) >= MIN_MONTHS;
 
-/** The `reading_*` columns of a pair at `lag_h` from its months: medians over the months that confirm an offset. */
+/**
+ * The `reading_*` columns of a pair at `lag_h` from its months: medians over
+ * the months that confirm an offset. All null where no month could be
+ * measured, which says nothing either way.
+ */
 export function readingColumns(months: MonthLag[], lag_h: number) {
+  if (!months.length)
+    return {
+      reading_months: null,
+      reading_confirmed: null,
+      reading_lag_min: null,
+      reading_share: null,
+      reading_share_zero: null,
+    };
   const confirming = months.filter((m) => confirmsMonth(m, lag_h));
   const mid = (xs: number[]) => (xs.length ? median(xs) : null);
   const share = (xs: number[]) => {
@@ -336,6 +348,7 @@ export async function compareStations(
   concurrency: number,
   previous: DataMatch[] = [],
   meansOf: (station: StoredStation) => boolean = () => false,
+  readings: typeof readReadings = readReadings,
 ): Promise<{ rows: DataMatch[]; failed: number; pairs: number }> {
   const pairs = pairsToCompare(stations);
   // Hours of any flag, and the most of them that can be good or preliminary (`usableHours`).
@@ -529,21 +542,18 @@ export async function compareStations(
           ...m,
         };
         // A shift by whole hours is tested on the readings as they're stamped, over the same years.
-        if (shiftedByData(row)) {
+        // Hourly means aren't readings: they equal no reading within the tolerance at any lag.
+        if (shiftedByData(row) && !means) {
           const files = (s: StoredStation) =>
             years.flatMap((year) =>
               (epochs.get(`${s.id} ${year}`) ?? []).map((epoch) => ({ year, epoch })),
             );
-          const [ra, rb] = [
-            await readReadings(store, a, files(a)),
-            await readReadings(store, b, files(b)),
-          ];
-          // A file gone since the hourly read keeps last month's row, as one gone before it does.
-          if (!ra || !rb) {
-            keep.add(key);
-            continue;
-          }
-          fresh.set(key, { ...row, ...readingColumns(readingLag(ra, rb), row.lag_h) });
+          const [ra, rb] = [await readings(store, a, files(a)), await readings(store, b, files(b))];
+          // A file gone since the hourly read leaves the shift found, with its readings not compared.
+          fresh.set(
+            key,
+            ra && rb ? { ...row, ...readingColumns(readingLag(ra, rb), row.lag_h) } : row,
+          );
         } else fresh.set(key, row);
       } catch (error) {
         console.error(`${key}: ${String(error)}`);

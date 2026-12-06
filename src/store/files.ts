@@ -375,7 +375,7 @@ const READING_COLUMNS: Column[] = [
     type: "INTEGER",
     nullable: true,
     description:
-      "Null unless the pair's hourly levels agree within 1 cm only at a `lag_h` other than 0 and `matches` has since compared its good and preliminary readings over the same window, as they're stamped, month by month: the months in which some lag, up to 3 hours either way in steps of the finer record's own interval, shares 200 readings. A month's lag is the one at which the most of `a`'s readings equal `b`'s within 2 mm, once the median difference is removed.",
+      "Null unless the pair's hourly levels agree within 1 cm only at a `lag_h` other than 0 and `matches` has since compared its good and preliminary readings over the same window, as they're stamped, month by month: the months in which some lag, up to 3 hours either way in steps of the finer record's own interval, shares 200 readings. A month's lag is the one at which the most of `a`'s readings equal `b`'s within 2 mm, once the median difference is removed. Null too where no month shares that many, and where either record holds hourly means, which equal no reading.",
   },
   {
     name: "reading_confirmed",
