@@ -568,6 +568,192 @@ describe("withDatums across a distance", () => {
   });
 });
 
+describe("withDatums with a fixed chart surface above low water", () => {
+  /** A gauge's three series: its agency's, which gives SKN `skn` m below the zero, another's, and GESLA's copy, whose TICON record gives LAT `lat` m above the zero. */
+  const group = (skn: number, lat: number) => {
+    const at = { lat: 53.7, lon: 9.5 };
+    const ids = ["bsh/1", "gesla/a-1-deu-wsv", "pegelonline/1"];
+    const others = (id: string) => ids.filter((other) => other !== id);
+    return withDatums(
+      [
+        station("bsh/1", {
+          ...at,
+          datum: "PNP",
+          datums: { NHN: -5.03, SKN: -skn },
+          same_as: others("bsh/1"),
+        }),
+        station("gesla/a-1-deu-wsv", {
+          ...at,
+          datum_information: "Pegelnullpunkt",
+          same_as: others("gesla/a-1-deu-wsv"),
+        } as Partial<StoredStation>),
+        station("pegelonline/1", {
+          ...at,
+          datum: "PNP",
+          datums: { NHN: -5.03 },
+          same_as: others("pegelonline/1"),
+        }),
+      ],
+      [
+        tide("ticon/a-1-deu-wsv", {
+          ...{ latitude: at.lat, longitude: at.lon },
+          datums: { MSL: 5.3, LAT: lat },
+          datum_frame: "gauge",
+          chart_datum: "LAT",
+        }),
+      ],
+      // GESLA's file is in the gauge zero, which the two measured series share.
+      new Map([
+        ["bsh/1 gesla/a-1-deu-wsv", 0],
+        ["pegelonline/1 gesla/a-1-deu-wsv", 0],
+      ]),
+    );
+  };
+
+  it("doesn't name SKN the chart datum where it stands over 0.5 m above LAT, and keeps its offset", () => {
+    // SKN 5.03 m above the gauge zero, where the lowest tide is 3.2 m above it.
+    const { stations, report } = group(5.03, 3.2);
+    for (const id of ["bsh/1", "pegelonline/1"]) {
+      const s = byId(stations, id);
+      assert.equal(s.chart_datum, "LAT", id);
+      assert.equal(s.datums.SKN, -5.03, id);
+      assert.equal(s.datums.LAT, -3.2, id);
+    }
+    assert.equal(byId(stations, "bsh/1").datums_source!.SKN, "source");
+    assert.equal(byId(stations, "pegelonline/1").datums_source!.SKN, "computed");
+    assert.deepEqual(report.above, [
+      { station: "bsh/1", datum: "SKN", above_m: 1.83, lat: "datums" },
+      { station: "pegelonline/1", datum: "SKN", above_m: 1.83, lat: "datums" },
+    ]);
+  });
+
+  it("names SKN where it stands within 0.5 m above LAT, or any distance below it", () => {
+    // A few centimeters above a lowest tide that hardly moves; 0.5 m is still within.
+    for (const lat of [4.9, 4.53, 5.6]) {
+      const { stations, report } = group(5.03, lat);
+      for (const id of ["bsh/1", "pegelonline/1"])
+        assert.equal(byId(stations, id).chart_datum, "SKN", `${id} ${lat}`);
+      assert.deepEqual(report.above, []);
+    }
+  });
+
+  it("names SKN at a station with no LAT to measure it against", () => {
+    const bsh = station("bsh/1", { datum: "PNP", datums: { NHN: -5.03, SKN: -5.03 } });
+    const { stations, report } = withDatums([bsh], []);
+    assert.equal(stations[0]!.chart_datum, "SKN");
+    assert.deepEqual(report.above, []);
+  });
+
+  it("leaves the station without a chart datum where no linked series names another", () => {
+    const bsh = station("bsh/1", { datum: "PNP", datums: { NHN: -5.03, SKN: -5.03, LAT: -3.2 } });
+    const [s] = withDatums([bsh], []).stations;
+    assert.equal(s!.chart_datum, null);
+    assert.equal(s!.frame, "unknown");
+    assert.equal(s!.datums.SKN, -5.03);
+  });
+
+  it("carries a surface a linked series may not name, and no name with it", () => {
+    // BODC's levels are in chart datum, which stands 0.6 m above the gauge's LAT.
+    const at = { lat: 57.144, lon: -2.08 };
+    const bodc = station("bodc/abe", {
+      ...at,
+      datum: "CD",
+      datums: { AOD: -2.25, LAT: 0.6 },
+      same_as: ["ea/E70739"],
+    });
+    const ea = station("ea/E70739", { ...at, datum: "AOD", same_as: ["bodc/abe"] });
+    const { stations } = withDatums([bodc, ea], []);
+    const s = byId(stations, "ea/E70739");
+    assert.equal(s.datums.CD, 2.25);
+    assert.equal(s.datums.LAT, 2.85);
+    assert.equal(s.chart_datum, null);
+    assert.equal(byId(stations, "bodc/abe").chart_datum, null);
+  });
+
+  it("measures a station whose zero is the surface itself, and keeps its row in the offsets", () => {
+    const own = station("bsh/1", { datum: "SKN", datums: { LAT: 0.6 } });
+    const [unnamed] = withDatums([own], []).stations;
+    assert.equal(unnamed!.chart_datum, null);
+    assert.deepEqual(
+      offsetRows(unnamed!).map((r) => [r.datum, r.offset_m]),
+      [
+        ["LAT", 0.6],
+        ["SKN", 0],
+      ],
+    );
+    const under = station("bsh/1", { datum: "SKN", datums: { LAT: 0.5 } });
+    assert.equal(withDatums([under], []).stations[0]!.chart_datum, "SKN");
+  });
+
+  describe("against the station's own fit", () => {
+    /** An agency's series and another's of the same gauge, with SKN 5.03 m above the zero and no LAT in either's datums. */
+    const pair = (lats: Map<string, number>) => {
+      const at = { lat: 53.7, lon: 9.5 };
+      return withDatums(
+        [
+          station("bsh/1", {
+            ...at,
+            datum: "PNP",
+            datums: { NHN: -5.03, SKN: -5.03 },
+            same_as: ["pegelonline/1"],
+          }),
+          station("pegelonline/1", {
+            ...at,
+            datum: "PNP",
+            datums: { NHN: -5.03 },
+            same_as: ["bsh/1"],
+          }),
+        ],
+        [],
+        new Map(),
+        lats,
+      );
+    };
+
+    it("tests the surface against the fit's LAT where `datums` has none", () => {
+      const { stations, report } = pair(new Map([["pegelonline/1", -3.2]]));
+      const s = byId(stations, "pegelonline/1");
+      assert.equal(s.chart_datum, null);
+      assert.equal(s.datums.SKN, -5.03);
+      // The fit's LAT tests the surface, and isn't published.
+      assert.equal(s.datums.LAT, undefined);
+      // The agency's series has no fit, so nothing tests it.
+      assert.equal(byId(stations, "bsh/1").chart_datum, "SKN");
+      assert.deepEqual(report.above, [
+        { station: "pegelonline/1", datum: "SKN", above_m: 1.83, lat: "fit" },
+      ]);
+    });
+
+    it("names the surface where the fit's LAT is within 0.5 m below it, or above it", () => {
+      for (const lat of [-4.6, -5.5]) {
+        const { stations, report } = pair(new Map([["pegelonline/1", lat]]));
+        assert.equal(byId(stations, "pegelonline/1").chart_datum, "SKN", `${lat}`);
+        assert.deepEqual(report.above, []);
+      }
+    });
+
+    it("takes the LAT in `datums` over the fit's", () => {
+      const named = withDatums(
+        [station("bsh/1", { datum: "PNP", datums: { SKN: -5.03, LAT: -4.9 } })],
+        [],
+        new Map(),
+        new Map([["bsh/1", -3.2]]),
+      );
+      assert.equal(named.stations[0]!.chart_datum, "SKN");
+      const refused = withDatums(
+        [station("bsh/1", { datum: "PNP", datums: { SKN: -5.03, LAT: -3.2 } })],
+        [],
+        new Map(),
+        new Map([["bsh/1", -4.9]]),
+      );
+      assert.equal(refused.stations[0]!.chart_datum, null);
+      assert.deepEqual(refused.report.above, [
+        { station: "bsh/1", datum: "SKN", above_m: 1.83, lat: "datums" },
+      ]);
+    });
+  });
+});
+
 describe("withDatums with records it can't trust", () => {
   it("joins nothing to a GESLA file whose values are another gauge's", () => {
     const gesla = station("gesla/uddevalla-2541-swe-smhi");
@@ -661,7 +847,7 @@ describe("tideStations", () => {
 });
 
 describe("offsetRows", () => {
-  it("gives no row for a station's own label unless it's the station's chart datum", () => {
+  it("gives no row for a station's own label unless it's the station's chart datum or a fixed chart surface", () => {
     // RWS's offshore platforms are measured from RWS's own MSL, with no surveyed offsets.
     const k13a = station("rws/k13a", { datum: "MSL" });
     const [platform] = withDatums([k13a], []).stations;

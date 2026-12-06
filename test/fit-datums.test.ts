@@ -15,7 +15,7 @@ import {
   writeFitDatums,
   type FitDatums,
 } from "../src/fit/datums.ts";
-import { constantsOf, datumsSource } from "../src/fit/datums-store.ts";
+import { constantsOf, datumsSource, fittedLats } from "../src/fit/datums-store.ts";
 import { engineVersion, type Fit, type FittedCandidate } from "../src/fit/fit.ts";
 import { Busy, emptyInputs, readSeries } from "../src/fit/series.ts";
 import { dropFits, readFits, writeFits } from "../src/fit/store.ts";
@@ -533,5 +533,89 @@ describe("datumsSource", () => {
       ),
       [{ name: "M2", amplitude: 1, phase: 10 }],
     );
+  });
+});
+
+describe("fittedLats", () => {
+  const store = mkdtempSync(join(tmpdir(), "stillwell-datums-lats-"));
+  after(() => rmSync(store, { recursive: true, force: true }));
+  const row = (id: string, fields: Partial<FitDatums> = {}): FitDatums => ({
+    id: `test/${id}`,
+    version: "v1",
+    fitted: NOW.toISOString(),
+    reduced: NOW.toISOString(),
+    reason: null,
+    datum: "STND",
+    epoch: 1,
+    since: null,
+    until: null,
+    months: null,
+    observed_hours: null,
+    inferred_hours: null,
+    observed: null,
+    predicted_since: "2007-01-01T00:00:00.000Z",
+    predicted_until: "2026-01-01T00:00:00.000Z",
+    predicted: { LAT: 1.25, MSL: 2 },
+    ignored: [],
+    package: datumsVersion(),
+    digest: datumsDigest(datumsVersion()),
+    ...fields,
+  });
+  const tidal = (id: string, epochs?: object[]) =>
+    ({ ...station(id, epochs), tidal: true }) as StoredStation;
+  const MOVED = [
+    { ...EPOCHS[0]!, until: "2020-01-01T00:00:00.000Z" },
+    { ...EPOCHS[0]!, id: 2, since: "2020-01-01T00:00:00.000Z" },
+  ];
+
+  it("gives the LAT of each sound fit as an offset to it, and none from a fit it can't trust", async () => {
+    const sound = { variance_explained: 0.9 };
+    await writeFits(
+      store,
+      "test",
+      [
+        fitOf("sound", sound),
+        fitOf("flat", sound),
+        fitOf("poor", { variance_explained: 0.3 }),
+        fitOf("refit", { ...sound, version: "v2" }),
+        fitOf("moved", sound),
+        fitOf("old", sound),
+        fitOf("none", sound),
+      ],
+      [],
+    );
+    await writeFitDatums(store, "test", [
+      row("sound"),
+      row("flat"),
+      row("poor"),
+      // The row is from an earlier fit.
+      row("refit"),
+      // The fit read one epoch, and the station has two now.
+      row("moved"),
+      // The row's heights are above another epoch's zero.
+      row("old", { epoch: 0 }),
+      row("none", { predicted: null }),
+    ]);
+    const lats = await fittedLats(store, "test", [
+      tidal("sound"),
+      // Levels that carry no tide.
+      { ...station("flat"), tidal: false } as StoredStation,
+      tidal("poor"),
+      tidal("refit"),
+      tidal("moved", MOVED),
+      tidal("old"),
+      tidal("none"),
+      tidal("unfitted"),
+    ]);
+    assert.deepEqual([...lats], [["test/sound", -1.25]]);
+  });
+
+  it("gives none for a source with no datums", async () => {
+    const empty = mkdtempSync(join(tmpdir(), "stillwell-datums-lats-none-"));
+    try {
+      assert.equal((await fittedLats(empty, "test", [tidal("sound")])).size, 0);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
   });
 });

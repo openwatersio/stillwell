@@ -192,7 +192,7 @@ const STATION_COLUMNS: Column[] = [
     type: "VARCHAR",
     nullable: true,
     description:
-      "The datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`; null where the station has no offset to one.",
+      "The datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`; null where the station has no offset to one, or only to `SKN` or `CD` where that stands more than 0.5 m above the station's LAT.",
   },
   {
     name: "frame",
@@ -1256,7 +1256,7 @@ export const FILES = {
     example: "smhi/datums.parquet",
     title: "Tidal datums",
     description:
-      "One row per station with constants in `<source>/fits.parquet`: tidal datums reduced from the station's own measured levels, and the datums of a 19-year prediction from its constants, each as heights above the station's zero, by `@slackwater/datums`. The observed datums cover the latest whole years of complete months the station has from the start of the fit's window to the end of its held-out year, and `reason` says why a station has none. Which of them is a station's chart datum is slackwater-database's choice, and `stations.parquet` doesn't read this file.",
+      "One row per station with constants in `<source>/fits.parquet`: tidal datums reduced from the station's own measured levels, and the datums of a 19-year prediction from its constants, each as heights above the station's zero, by `@slackwater/datums`. The observed datums cover the latest whole years of complete months the station has from the start of the fit's window to the end of its held-out year, and `reason` says why a station has none. Which of them is a station's chart datum is slackwater-database's choice, and `stations.parquet` publishes none of them; it reads a sound fit's `LAT` only to test whether `SKN` or `CD` stands too far above the lowest tide to be named its `chart_datum`.",
     columns: [
       { name: "id", type: "VARCHAR", description: "The station's `id` in `stations.parquet`." },
       {

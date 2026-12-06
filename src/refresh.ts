@@ -58,6 +58,7 @@ import { backfillStatus } from "./backfilled.ts";
 import { usableShares, writeYears } from "./store/years.ts";
 import { unwrittenSplits } from "./store/splits.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
+import { fittedLats } from "./fit/datums-store.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
   dropWithheldRows,
@@ -295,10 +296,15 @@ export async function publishStations(
   const built = await linkedStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
   const { gauges, listed, report, steps, since, waiting } = built;
+  // Each station's LAT from its own fit, which tests a fixed chart surface where `datums` has no LAT.
+  const lats = new Map<string, number>();
+  for (const source of listed)
+    for (const [id, lat] of await fittedLats(store, source.metadata.id, gauges)) lats.set(id, lat);
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
     linkShifts(await readLinks(store), gauges),
+    lats,
   );
   // A store's errata are its own sources' and those listing their copies; a restricted source's stay out of the public store, even where a public copy is listed.
   const held = new Set(listed.map((s) => s.metadata.id));
