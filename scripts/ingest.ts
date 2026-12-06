@@ -51,8 +51,7 @@
  * src/store/recent.ts); `--rebuild-bounds` reads every station's again rather
  * than keep the ones it knows. It prints a summary, and adds it to
  * the workflow run's page. `requalify` works the flags of stations' observed
- * levels out again over the years or UTC days [start, end) from the store alone (src/store/requalify.ts),
- * with UTC days changing flags only inside that window,
+ * levels out again over the years [start, end) from the store alone (src/store/requalify.ts),
  * so a QC rule change reaches stored values without fetching them again;
  * with `--budget` it starts stations only for that many minutes.
  * `withhold` deletes the files of a source's withheld stations, whose owner
@@ -166,8 +165,7 @@ import {
   type Record as MigrationRecord,
 } from "../src/jobs/migrations.ts";
 import { chainOutputs, fitCounts, requalifyCounts, type Counts } from "../src/jobs/chain.ts";
-import { requalifyInWorker, WorkerDied, type RequalifyOptions } from "../src/store/requalify.ts";
-import { utcDay } from "../src/errata.ts";
+import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
 import {
   analyze,
   markRequalified,
@@ -388,23 +386,7 @@ switch (command) {
     const [source, ids, start, end] = args;
     if (!source || !ids || !start || !end) usage();
     if (values.budget === undefined) {
-      if (/^\d{4}$/.test(start) && /^\d{4}$/.test(end)) {
-        await requalifyStations(source, ids, parseYear(start), parseYear(end));
-      } else {
-        const from = utcDay(start);
-        const to = utcDay(end);
-        if (from >= to) throw new Error("requalify needs a nonempty range of UTC days");
-        await requalifyStations(
-          source,
-          ids,
-          new Date(from).getUTCFullYear(),
-          new Date(to - 1).getUTCFullYear() + 1,
-          undefined,
-          undefined,
-          undefined,
-          [from, to],
-        );
-      }
+      await requalifyStations(source, ids, parseYear(start), parseYear(end));
       break;
     }
     // A budgeted run saves the stations it didn't finish, each with its years,
@@ -1238,7 +1220,6 @@ async function requalifyStations(
   until = Infinity,
   finished?: (id: string) => Promise<void>,
   first = new Map<string, { start: number; end: number }>(),
-  window?: RequalifyOptions["window"],
 ): Promise<RunSummary & { left: string[] }> {
   if (start >= end)
     throw new Error(`requalify ${start} ${end} holds no year; the end is exclusive`);
@@ -1311,7 +1292,6 @@ async function requalifyStations(
             first.get(station.id)?.start ?? start,
             first.get(station.id)?.end ?? end,
             written,
-            { window },
           );
           if (files) s.updated++;
           s.files += files;

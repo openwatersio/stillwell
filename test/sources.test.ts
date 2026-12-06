@@ -981,11 +981,12 @@ describe("pegelonline", () => {
   });
 
   /** Serve the raw-data download from the recorded zip, keeping each request's body. */
-  function serveDownload(bodies: string[]): void {
+  function serveDownload(bodies: string[], station = "5990020"): void {
     const zip = readFileSync(new URL("fixtures/pegelonline-download.zip", import.meta.url));
     setTransport(async (url, options) => {
-      if (/stations\/5990020\.json/.test(url))
+      if (url.endsWith(`/stations/${station}.json`))
         return JSON.stringify({ uuid: "aad49293-242a-43ad-a8b1-e91d7792c4b2" });
+      if (url.endsWith(`/stations/${station}/W.json`)) return JSON.stringify({ unit: "cm" });
       if (/download\/prepare/.test(url)) {
         bodies.push(String(options.body));
         return JSON.stringify({ downloadUrl: "/gast/download?filename=x.zip-abc" });
@@ -1244,6 +1245,22 @@ describe("pegelonline", () => {
       pegelonline.source.observations!(station, new Date(now - 3_600_000), new Date(now)),
       /measurements\.json.*returned 404/,
     );
+  });
+
+  it("requires the archive for a corrected date even while it is in the REST window", async (t) => {
+    t.mock.method(Date, "now", () => Date.parse("2026-12-05T00:00Z"));
+    const requested: string[] = [];
+    serveDownload(requested, "47900118");
+    const station = { source_id: "47900118", datum: "PNP" } as Station;
+    await assert.rejects(
+      pegelonline.source.observations!(
+        station,
+        new Date("2026-11-06T18:00Z"),
+        new Date("2026-11-07T08:30Z"),
+      ),
+      /differs from the checked WSV archive readings/,
+    );
+    assert.equal(requested.length, 1);
   });
 
   it("reads each station's first downloadable day from the download dialog", async () => {

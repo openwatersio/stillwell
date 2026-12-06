@@ -32,7 +32,7 @@ export async function requalify(
   start: number,
   end: number,
   written = new Map<string, YearStats>(),
-  { dryRun = false, spans, window }: RequalifyOptions = {},
+  { dryRun = false, spans }: RequalifyOptions = {},
 ): Promise<{
   files: number;
   changed: number;
@@ -116,14 +116,7 @@ export async function requalify(
       }
       // Kept flags can only get worse, so a looser rule doesn't clear a mark there.
       const start = unjudged ? withSpans(had, suspect) : fromSource(had, suspect);
-      let next = qc(start, opts, nearContext(start, opts, [...before.rows, ...after.rows]));
-      if (window) {
-        const [from, to] = window;
-        const judged = new Map(
-          next.filter((row) => row.time >= from && row.time < to).map((row) => [row.time, row]),
-        );
-        next = stored.map((row) => judged.get(row.time) ?? row);
-      }
+      const next = qc(start, opts, nearContext(start, opts, [...before.rows, ...after.rows]));
       // From here this year is only the next one's context, so only the part qc sees stays in memory.
       cache.set(year, Promise.resolve({ rows: nearContext(after.rows, opts, had), datums }));
       if (sameRows(stored, next)) continue;
@@ -138,7 +131,7 @@ export async function requalify(
           else if (r.flag > (flags.get(r.time) ?? r.flag)) count.raised++;
           else count.cleared++;
       }
-      if (!window) dropped.merge(out);
+      dropped.merge(out);
       if (!dryRun) written.set(path(year), await writeObservations(path(year), next, datums[0]!));
       files++;
     }
@@ -164,8 +157,6 @@ export interface RequalifyOptions {
   dryRun?: boolean;
   /** `[from, to)` times in ms whose flag changes count as `inside`; the rest are outside. */
   spans?: [number, number][];
-  /** Persist flags only on existing rows in this `[from, to)` window, in ms. */
-  window?: [number, number];
 }
 
 /** A year's changed flags: inside the spans asked about, and outside them, raised or cleared. */

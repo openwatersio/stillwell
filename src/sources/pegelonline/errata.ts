@@ -1,5 +1,6 @@
 import { dayAfter, flaggedSpan, impossibleDropped, type ErrataFile } from "../../errata.ts";
 import { Flag } from "../../schema.ts";
+import { checkArchiveCorrection } from "./archive-corrections.ts";
 import {
   differences,
   held,
@@ -375,14 +376,8 @@ export default {
       evidence:
         "On 5 December 2026 the REST API still returned the zeros and the gap. The raw-data download and the store agreed at all 11 quarter hours at each gauge, including 03:30 and the six missing REST timestamps. The 4 December 2026 archive backfill wrote both stations.",
       check: async (store, e) => {
-        const day = e.since!;
-        const start = Date.parse(`${day}T03:00Z`);
-        for (const station of e.stations!) {
-          const values = await levels(store, station, day);
-          const level = station.endsWith("320") ? 3.89 : 1.07;
-          for (let i = 0; i <= 10; i++)
-            kept(values, station, new Date(start + i * 900_000).toISOString(), level);
-        }
+        for (const station of e.stations!)
+          await checkArchiveCorrection(store, station.split("/")[1]!);
       },
     },
     {
@@ -485,16 +480,8 @@ export default {
         "The store uses the raw-data download. The erratum adds no flags to those readings. Standard QC judges them from their original source flags.",
       evidence:
         "On 5 December 2026 the store and raw-data download agreed on 210 readings between 08:30 and 12:00 UTC, from 3.22 to 6.30 m. The REST API ranged from 0.15 to 10.58 m and differed at 179 of the 207 shared timestamps. The 4 December 2026 archive backfill wrote the station.",
-      check: async (store, e) => {
-        const day = e.since!;
-        const [from, to] = [Date.parse(`${day}T08:30Z`), Date.parse(`${day}T12:00Z`)];
-        const archive = (await levels(store, e.stations![0]!, day)).filter(
-          (o) => o.time >= from && o.time <= to,
-        );
-        if (archive.length < 200 || archive.some((o) => o.level < 3.21 || o.level > 6.31))
-          throw new Error(
-            `Rechtenfleth lacks the archive's rising tide from 08:30 to 12:00 on ${day}`,
-          );
+      check: async (store) => {
+        await checkArchiveCorrection(store, "4970030");
       },
     },
     {
@@ -508,17 +495,9 @@ export default {
       response:
         "The store uses the raw-data download. The erratum adds no flags to those readings. Standard QC judges them from their original source flags.",
       evidence:
-        "The Weser gauges on either side stay within their previous day's range throughout: Drakenburg (6 km), Liebenau (11 km), Stolzenau (16 km) and Hoya (18 km). On 5 December 2026 the download and the store agreed at all 59 quarter hours between 18:00 and 08:30 UTC. The REST API still peaked at 5.58 m and differed at 57 of those timestamps. The 4 December 2026 archive backfill wrote the station. [Report on revisions](https://github.com/openwatersio/stillwell/issues/544).",
-      check: async (store, e) => {
-        const since = e.since!;
-        const next = dayAfter(since, 1);
-        const from = Date.parse(`${since}T18:00Z`);
-        const to = Date.parse(`${next}T08:30Z`);
-        const archive = (await levels(store, e.stations![0]!, since, e.until!)).filter(
-          (o) => o.time >= from && o.time <= to,
-        );
-        if (archive.length !== 59 || archive.some((o) => o.level < 3.64 || o.level > 3.71))
-          throw new Error("Nienburg lacks the archive's 3.65 to 3.70 m levels through the episode");
+        "The neighboring Weser gauges at Drakenburg (6 km), Liebenau (8 km), Stolzenau (16 km) and Hoya (18 km) show no comparable rise. Hoya was 1 cm above its previous day's maximum at 18:30 UTC. On 5 December 2026 the download and the store agreed at all 59 quarter hours between 18:00 and 08:30 UTC. The REST API still peaked at 5.58 m and differed at 57 of those timestamps. The 4 December 2026 archive backfill wrote the station. [Report on revisions](https://github.com/openwatersio/stillwell/issues/544).",
+      check: async (store) => {
+        await checkArchiveCorrection(store, "47900118");
       },
     },
     {

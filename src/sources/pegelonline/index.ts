@@ -11,6 +11,7 @@ import {
   type Station,
 } from "../../schema.ts";
 import * as kuestendaten from "./kuestendaten.ts";
+import { archiveCorrections, verifyArchive } from "./archive-corrections.ts";
 
 /**
  * PEGELONLINE, the WSV's gauge service: raw water levels in centimeters above
@@ -505,7 +506,19 @@ export const source: Source = {
  */
 async function observations(s: Station, start: Date, end: Date): Promise<Observation[]> {
   const rest = Date.now() - REST_DAYS * DAY_MS;
-  if (start.getTime() >= rest) return levels(s.source_id, start, end, s.datum);
+  if (start.getTime() >= rest) {
+    const correction = archiveCorrections[s.source_id];
+    if (!correction) return levels(s.source_id, start, end, s.datum);
+    const [from, to] = correction.days.map((day) => new Date(day)) as [Date, Date];
+    if (end <= from || start >= to) return levels(s.source_id, start, end, s.datum);
+    const archive = await history(s.source_id, from, to, s.datum);
+    verifyArchive(s.source_id, archive);
+    return [
+      ...(start < from ? await levels(s.source_id, start, from, s.datum) : []),
+      ...archive.filter((row) => row.time >= +start && row.time < +end),
+      ...(end > to ? await levels(s.source_id, to, end, s.datum) : []),
+    ];
+  }
   // HPA's gauges offer only 31 days here; their history is on kuestendaten.de.
   if (kuestendaten.GAUGES[s.source_id])
     return kuestendaten.levels(s.source_id, start, end, s.datum);

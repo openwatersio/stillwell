@@ -110,24 +110,6 @@ describe("qc with context", () => {
 });
 
 describe("requalify", () => {
-  it("changes flags only inside a requested time window", async () => {
-    const root = mkdtempSync(join(tmpdir(), "stillwell-requalify-window-"));
-    const path = seriesPath(root, "levels", "test", "1", 2025);
-    const rows = withSourceFlag(hourly(NEW_YEAR, NEW_YEAR + 72 * HOUR));
-    rows[23]!.flag = Flag.suspect;
-    rows[24]!.flag = Flag.suspect;
-    rows[48]!.flag = Flag.suspect;
-    await writeObservations(path, rows, "NAP");
-    await requalify(source(), station, root, 2025, 2026, new Map(), {
-      window: [NEW_YEAR + 24 * HOUR, NEW_YEAR + 48 * HOUR],
-    });
-    const { rows: updated } = await readObservationFile(path);
-    assert.deepEqual(
-      [23, 24, 48].map((i) => updated[i]!.flag),
-      [Flag.suspect, Flag.good, Flag.suspect],
-    );
-  });
-
   it("drops stored levels outside the span, and writes nothing once they're gone", async () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-requalify-"));
     const path = seriesPath(root, "levels", "test", "1", 2024);
