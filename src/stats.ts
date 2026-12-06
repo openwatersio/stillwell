@@ -10,6 +10,19 @@ export function distanceKm(
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+/**
+ * `distanceKm` for a report: NaN where either end's position isn't a number, as a list read
+ * from the store gives a missing one as null, which `distanceKm` would measure from 0°N 0°E.
+ */
+export function reportedKm(
+  a: { lat: number | null; lon: number | null },
+  b: { lat: number | null; lon: number | null },
+): number {
+  const placed = (p: typeof a): p is { lat: number; lon: number } =>
+    Number.isFinite(p.lat) && Number.isFinite(p.lon);
+  return placed(a) && placed(b) ? distanceKm(a, b) : NaN;
+}
+
 export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import type { DataMatch } from "../src/matches.ts";
 import type { Station } from "../src/schema.ts";
+import { sources } from "../src/sources/index.ts";
 import {
   copyPairs,
   geslaCmems,
@@ -112,6 +113,40 @@ describe("linkGauges", () => {
         { from: "bsh/1", to: "pegelonline/2", reason: "111 km apart", km: 111 },
       ],
     );
+  });
+
+  it("reports no distance for a dropped ID link from a station without a position", () => {
+    // A list read back from the store gives a missing position as null, which arithmetic reads as 0.
+    const { report } = linkGauges([
+      station("bsh/1", {
+        lat: null as unknown as number,
+        lon: null as unknown as number,
+        same_as: ["pegelonline/2"],
+      }),
+      station("pegelonline/2", { lat: 50, lon: 3 }),
+      station("bsh/3", { lat: NaN, same_as: ["pegelonline/2"] }),
+    ]);
+    assert.deepEqual(
+      report.dropped.map((d) => [d.from, d.reason, Number.isNaN(d.km)]),
+      [
+        ["bsh/1", "one has no position", true],
+        ["bsh/3", "one has no position", true],
+      ],
+    );
+  });
+
+  it("names only registered sources in LINKS, UNLINKS and PREFER", () => {
+    // The real decisions, which this file's tests set aside.
+    const ids = [...DECISIONS, ...APART]
+      .flatMap(({ a, b }) => [a, b])
+      .concat(Object.keys(PREFERRED));
+    assert.ok(ids.length > 0);
+    assert.deepEqual(
+      ids.filter((id) => !(id.slice(0, id.indexOf("/")) in sources)),
+      [],
+    );
+    // As a mistyped one would be found.
+    assert.equal("coop" in sources, false);
   });
 
   it("reports a group wider than any one link reaches, and not a large close one", () => {

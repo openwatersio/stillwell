@@ -7,7 +7,8 @@ import { checkRows, type CheckRow } from "../src/checks.ts";
 import { writeMatches, type DataMatch } from "../src/matches.ts";
 import migration from "../src/migrations/20261206-checks-file.ts";
 import type { LinkReport } from "../src/same-as.ts";
-import { writeChecks, writeRows } from "../src/store/parquet.ts";
+import { checkFile, writeChecks, writeRows } from "../src/store/parquet.ts";
+import { FILES, columnTypes } from "../src/store/files.ts";
 import { checksPath, stationsPath } from "../src/store/paths.ts";
 
 let store: string;
@@ -32,7 +33,6 @@ const match = (a: string, b: string, fields: Partial<DataMatch> = {}): DataMatch
 // Linked a and b whose levels differ, and c and d, not linked, that agree only an hour apart.
 const DIFFER = match("test/a", "test/b", { rms_m: 0.08, lag_rms_m: 0.08 });
 const SHIFTED = match("test/c", "test/d", { rms_m: 0.12, lag_h: 1, lag_rms_m: 0.003 });
-const MATCHES = [DIFFER, SHIFTED, match("test/a", "test/c", { rms_m: 0.2, lag_rms_m: 0.2 })];
 
 const NO_LINKS: LinkReport = {
   pairs: {},
@@ -62,17 +62,17 @@ const writeStore = async (rows: CheckRow[]) => {
     { id: "VARCHAR", source: "VARCHAR", source_id: "VARCHAR", same_as: "VARCHAR[]" },
     "id",
   );
-  await writeMatches(store, MATCHES);
   await writeChecks(checksPath(store), rows);
 };
-const rows = (links: LinkReport, held = new Set(["test"])) => checkRows(links, NO_DATUMS, held);
+const rows = (links: LinkReport, held = new Set(["test"])) =>
+  checkRows(links, NO_DATUMS, held).rows;
 const verify = async () => {
   const check = migration.steps.find((s) => "check" in s)!;
   await ("verify" in check ? check.verify?.(store) : undefined);
 };
 
 describe("checkRows", () => {
-  it("leaves out a finding that names a station of a source the store doesn't hold", () => {
+  it("leaves out a finding that names a station of a source the store doesn't hold, and counts it", () => {
     const links: LinkReport = {
       ...NO_LINKS,
       dropped: [
@@ -81,15 +81,38 @@ describe("checkRows", () => {
       ],
       wide: [["secret/y", "test/b"]],
     };
+    const out = checkRows(links, NO_DATUMS, new Set(["test"]));
     assert.deepEqual(
-      rows(links).map((r) => [r.finding, r.station, r.other, r.stations]),
+      out.rows.map((r) => [r.finding, r.station, r.other, r.stations]),
       [["link_dropped", "test/a", "test/gone", null]],
     );
+    assert.deepEqual([out.otherSource, out.withheld], [2, 0]);
     assert.equal(rows(links, new Set(["test", "secret"])).length, 3);
   });
 
+  it("leaves out a finding that names a withheld station, in any column, and counts it", () => {
+    const links: LinkReport = {
+      ...NO_LINKS,
+      dropped: [
+        { from: "test/a", to: "test/held", reason: "no such station" },
+        { from: "test/held", to: "test/held", reason: "PREFER names no such station" },
+        { from: "test/a", to: "test/gone", reason: "no such station" },
+      ],
+      wide: [["test/b", "test/held"]],
+    };
+    const out = checkRows(links, NO_DATUMS, new Set(["test"]), (id) => id === "test/held");
+    assert.deepEqual(
+      out.rows.map((r) => [r.station, r.other]),
+      [["test/a", "test/gone"]],
+    );
+    assert.deepEqual([out.otherSource, out.withheld], [0, 3]);
+    assert.ok(out.rows.every((r) => !r.detail.includes("test/held")));
+  });
+
   it("carries the reports' numbers in typed columns", () => {
-    const [far, differ] = checkRows(
+    const {
+      rows: [far, differ],
+    } = checkRows(
       NO_LINKS,
       {
         ...NO_DATUMS,
@@ -109,31 +132,60 @@ describe("checkRows", () => {
   });
 });
 
+describe("checks.parquet", () => {
+  it("sorts rows that differ only in their detail by it", async () => {
+    // LINKS and UNLINKS both naming a missing station give two rows alike but for the reason.
+    const tied = rows({
+      ...NO_LINKS,
+      dropped: [
+        { from: "test/a", to: "test/gone", reason: "LINKS names no such station" },
+        { from: "test/a", to: "test/gone", reason: "UNLINKS names no such station" },
+      ],
+    });
+    // Written in the other order, the file isn't sorted as its definition says.
+    await writeRows(checksPath(store), tied.reverse(), columnTypes(FILES.checks), "finding");
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), ["2 rows out of order"]);
+  });
+});
+
 describe("20261206-checks-file", () => {
-  it("passes when the file holds the store's own stations and every linked pair that differs", async () => {
+  it("passes when the file holds listed stations, a dropped link to a station no list has, and a linked pair that differs", async () => {
     await writeStore(rows(REPORT));
     await verify();
   });
 
-  it("fails on a pair it lacks, a pair matches.parquet doesn't support, or a station not listed", async () => {
-    await writeStore(rows({ ...REPORT, disagree: [] }));
-    await assert.rejects(verify, /levels_differ lacks test\/a test\/b/);
-    await writeStore(rows({ ...REPORT, shifted: [] }));
-    await assert.rejects(verify, /levels_shifted lacks test\/c test\/d/);
-    await writeStore(
-      rows({ ...REPORT, disagree: [...REPORT.disagree, { ...MATCHES[2]!, how: "group" }] }),
-    );
-    await assert.rejects(verify, /levels_differ names test\/a test\/c, which matches.parquet/);
+  it("reads no matches.parquet, so a newer comparison can't fail it", async () => {
+    await writeStore(rows(REPORT));
+    await writeMatches(store, [match("test/a", "test/b"), match("test/c", "test/d")]);
+    await verify();
+  });
+
+  it("fails on an empty file, a row twice, a station not listed or withheld, or a differing pair not linked", async () => {
+    await writeStore([]);
+    await assert.rejects(verify, /has no rows/);
+    const [dropped] = rows(REPORT);
+    await writeStore([...rows(REPORT), dropped!]);
+    await assert.rejects(verify, /a link_dropped row is there twice/);
     await writeStore(
       rows({ ...REPORT, skipped: [{ a: "test/a", b: "test/z", how: "near", reason: "x" }] }),
     );
     await assert.rejects(verify, /link_skipped names test\/z, which stations.parquet lacks/);
+    await writeStore(rows({ ...REPORT, shifted: [{ ...SHIFTED, b: "test/z" }] }));
+    await assert.rejects(verify, /levels_shifted names test\/z, which stations.parquet lacks/);
+    // CO-OPS withholds its GPS buoy.
     await writeStore(
       rows(
-        { ...REPORT, dropped: [{ from: "test/a", to: "secret/x", reason: "no such station" }] },
-        new Set(["test", "secret"]),
+        {
+          ...REPORT,
+          dropped: [{ from: "coops/1", to: "coops/9414796", reason: "no such station" }],
+        },
+        new Set(["test", "coops"]),
       ),
     );
-    await assert.rejects(verify, /names secret\/x, of a source this store doesn't hold/);
+    await assert.rejects(verify, /link_dropped names coops\/9414796, which is withheld/);
+    await writeStore(
+      rows({ ...REPORT, disagree: [{ ...match("test/a", "test/c"), how: "group" }] }),
+    );
+    await assert.rejects(verify, /levels_differ names test\/a and test\/c, which aren't linked/);
   });
 });

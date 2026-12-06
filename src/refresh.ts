@@ -287,8 +287,8 @@ export async function publishStations(
       count: number;
       links: LinkReport;
       datums: DatumReport;
-      /** The rows written to `checks.parquet`. */
-      checks: CheckRow[];
+      /** The rows written to `checks.parquet`, and how many were left out for naming another source's or a withheld station. */
+      checks: { rows: CheckRow[]; otherSource: number; withheld: number };
       unknownErrata: string[];
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
       waiting: Map<string, string>;
@@ -325,9 +325,10 @@ export async function publishStations(
   // Files written one after the other: if a later write fails, they're from
   // different publishes until the next one.
   await writeOffsets(offsetsPath(store), linked.flatMap(offsetRows));
-  // What linking and datums found, naming only this store's stations, as `shown` does.
-  const checks = checkRows(report, datums, held);
-  await writeChecks(checksPath(store), checks);
+  // What linking and datums found, naming only this store's stations, as `shown` does, and none withheld.
+  const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
+  const checks = checkRows(report, datums, held, withheld);
+  await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does.
   await writeStations(
@@ -353,7 +354,6 @@ export async function publishStations(
     await writeJson(`${store}/${path.replace(/\.json$/, ".schema.json")}`, schema);
   const ids = new Set(linked.map((s) => s.id));
   // A withheld station is gone on purpose, though an erratum may still name it.
-  const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
   const unknownErrata = [...errata, ...questions].flatMap((e) =>
     (e.stations ?? [])
       .filter((id) => held.has(id.slice(0, id.indexOf("/"))) && !ids.has(id) && !withheld(id))

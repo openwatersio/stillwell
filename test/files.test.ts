@@ -295,7 +295,7 @@ describe("published file definitions", () => {
             ],
           },
           new Set(["test"]),
-        ),
+        ).rows,
       ),
     inventory: () =>
       writeYears(store, "test", [

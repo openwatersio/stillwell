@@ -2,7 +2,7 @@ import { urlSafe } from "./store/paths.ts";
 import { ID_KM } from "./same-as.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import type { Epoch, StoredStation } from "./schema.ts";
-import { distanceKm as km } from "./stats.ts";
+import { distanceKm as km, reportedKm } from "./stats.ts";
 import { sources } from "./sources/index.ts";
 
 /**
@@ -131,7 +131,7 @@ export interface DatumReport {
   joined: number;
   fromTide: number;
   computed: number;
-  /** ID joins dropped as too far apart, or with a record that has no position (`km` NaN). */
+  /** ID joins dropped as too far apart, or where the station or the record has no position (`km` NaN). */
   far: { station: string; record: string; km: number }[];
   /** Where slackwater-database and the source differ by more than `DISAGREE_M`: each one's offset to `datum`, in meters. */
   disagree: {
@@ -165,7 +165,11 @@ export function withDatums(
       const distance = km(station, { lat: t.latitude, lon: t.longitude });
       // A position that isn't a number can't vouch for an ID.
       if (!(distance <= ID_KM))
-        report.far.push({ station: station.id, record: t.id, km: distance });
+        report.far.push({
+          station: station.id,
+          record: t.id,
+          km: reportedKm(station, { lat: t.latitude, lon: t.longitude }),
+        });
       else {
         const joined = {
           record: t,

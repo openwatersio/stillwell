@@ -585,7 +585,7 @@ export const FILES = {
     example: "checks.parquet",
     title: "Checks",
     description:
-      "What publish found wrong with links between stations and with their datums, one row per finding, rewritten whole with `stations.parquet`. It names only the store's own stations.",
+      "What publish found wrong with links between stations and with their datums, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. The rows are derived from the stations' lists, levels and datums and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies.",
     columns: [
       {
         name: "finding",
@@ -597,14 +597,14 @@ export const FILES = {
         name: "station",
         type: "VARCHAR",
         description:
-          "The station the finding is about, its `id` in `stations.parquet`: `a` of a pair in `matches.parquet`, a group's first station, or the station that names a link. A `link_dropped` row can name one no list has.",
+          "The station the finding is about, its `id` in `stations.parquet`: `a` of a pair in `matches.parquet`, a group's first station, or the station that names a link. A `link_dropped` row can name one no list has, but never a withheld one.",
       },
       {
         name: "other",
         type: "VARCHAR",
         nullable: true,
         description:
-          "The other station of a pair, `b` in `matches.parquet` or the station a link names; null where there is none.",
+          "The other station of a pair, `b` in `matches.parquet` or the station a link names; null where there is none. A `link_dropped` row can name one no list has, but never a withheld one.",
       },
       {
         name: "stations",
@@ -654,7 +654,7 @@ export const FILES = {
         type: "DOUBLE",
         nullable: true,
         description:
-          "How far apart the two stations, or the station and `record`, are, in kilometers, for a finding about a distance; null where one has no position.",
+          "How far apart the two stations, or the station and `record`, are, in kilometers, for a finding about a distance; null where either has no position.",
       },
       {
         name: "record",
@@ -689,7 +689,7 @@ export const FILES = {
         description: "The finding in one sentence.",
       },
     ],
-    sort: ["finding", "station", "other", "record", "datum"],
+    sort: ["finding", "station", "other", "record", "datum", "detail"],
   },
   inventory: {
     path: "<source>/inventory.parquet",

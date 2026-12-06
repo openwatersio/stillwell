@@ -2,7 +2,7 @@ import { differsByData, MATCH_KM, sameByData, shiftedByData, type DataMatch } fr
 import type { Station } from "./schema.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { nameScore } from "./names.ts";
-import { distanceKm as km } from "./stats.ts";
+import { distanceKm as km, reportedKm } from "./stats.ts";
 
 /**
  * Which series in the store share a gauge, and which of them to use. A link
@@ -281,7 +281,7 @@ export type How = "id" | "data" | "near" | "copy" | "manual";
 export interface LinkReport {
   /** Links made, by `<source>~<source>` (sorted) and how. */
   pairs: Record<string, Partial<Record<How, number>>>;
-  /** Links and decisions dropped: to a station no list has, or too far away, with how far (NaN without a position). */
+  /** Links and decisions dropped: to a station no list has, or too far away, with how far (NaN where either has no position). */
   dropped: { from: string; to: string; reason: string; km?: number }[];
   /** Links found but not made, since they'd join what the rules keep apart. */
   skipped: { a: string; b: string; how: How; reason: string }[];
@@ -295,6 +295,15 @@ export interface LinkReport {
   disagree: (DataMatch & { how: How | "group" })[];
   /** Pairs whose levels agree only with one clock moved by whole hours (`shiftedByData`): a likely erratum. */
   shifted: DataMatch[];
+}
+
+/** Why an ID link was dropped as too far, with the distance, NaN where either station has no position. */
+function tooFar(a: Station, b: Station): { reason: string; km: number } {
+  const d = reportedKm(a, b);
+  return {
+    reason: Number.isFinite(d) ? `${Math.round(d)} km apart` : "one has no position",
+    km: d,
+  };
 }
 
 /** The order links join groups in: `LINKS` first, inferred ones last. */
@@ -344,10 +353,9 @@ export function linkGauges<T extends Station>(
       else if (alone.has(other))
         dropped.push({ from: s.id, to: other, reason: "a GESLA record that isDropped finds" });
       // A position that isn't a number can't vouch for an ID either.
-      else if (target.source !== s.source && !(km(s, target) <= ID_KM)) {
-        const d = km(s, target);
-        dropped.push({ from: s.id, to: other, reason: `${Math.round(d)} km apart`, km: d });
-      } else {
+      else if (target.source !== s.source && !(km(s, target) <= ID_KM))
+        dropped.push({ from: s.id, to: other, ...tooFar(s, target) });
+      else {
         add(s.id, other, "id");
         if (target.source !== s.source)
           (
@@ -357,10 +365,9 @@ export function linkGauges<T extends Station>(
       }
     }
   for (const [s, target] of geslaCmems(linkable))
-    if (!(km(s, target) <= ID_KM)) {
-      const d = km(s, target);
-      dropped.push({ from: s.id, to: target.id, reason: `${Math.round(d)} km apart`, km: d });
-    } else add(s.id, target.id, "id");
+    if (!(km(s, target) <= ID_KM))
+      dropped.push({ from: s.id, to: target.id, ...tooFar(s, target) });
+    else add(s.id, target.id, "id");
   /** Both of a match's stations are listed and may join a group. */
   const listed = (m: DataMatch) =>
     byId.has(m.a) && byId.has(m.b) && !alone.has(m.a) && !alone.has(m.b);

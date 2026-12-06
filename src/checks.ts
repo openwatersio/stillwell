@@ -64,12 +64,19 @@ const cm = (m: number) => `${(m * 100).toFixed(1)} cm`;
 const sourceOf = (id: string) => id.slice(0, id.indexOf("/"));
 
 /**
- * The rows of `checks.parquet` for a store holding the sources in `held`: a
+ * The rows of `checks.parquet` for a store holding the sources in `held`. A
  * finding that names a station of any other source, such as a link from a
  * public station to a restricted one, is left out, so no store's file names
- * another store's stations.
+ * another store's stations; so is one that names a station `withheld` finds,
+ * whose ID the store keeps out of every file it publishes. Returns how many
+ * rows each rule left out.
  */
-export function checkRows(links: LinkReport, datums: DatumReport, held: Set<string>): CheckRow[] {
+export function checkRows(
+  links: LinkReport,
+  datums: DatumReport,
+  held: Set<string>,
+  withheld: (id: string) => boolean = () => false,
+): { rows: CheckRow[]; otherSource: number; withheld: number } {
   const rows: CheckRow[] = [
     ...links.dropped.map((d) => ({
       ...EMPTY,
@@ -122,7 +129,7 @@ export function checkRows(links: LinkReport, datums: DatumReport, held: Set<stri
       km: distance(f.km),
       detail: Number.isFinite(f.km)
         ? `${f.station}'s slackwater-database record ${f.record} is ${f.km.toFixed(1)} km away, so its datums aren't used.`
-        : `${f.station}'s slackwater-database record ${f.record} has no position, so its datums aren't used.`,
+        : `${f.station} or its slackwater-database record ${f.record} has no position, so the record's datums aren't used.`,
     })),
     ...datums.disagree.map((d) => ({
       ...EMPTY,
@@ -135,11 +142,14 @@ export function checkRows(links: LinkReport, datums: DatumReport, held: Set<stri
       detail: `${d.station}'s offset to ${d.datum} is ${d.source_m} m from its source and ${d.record_m} m from ${d.record}.`,
     })),
   ];
-  return rows.filter((r) =>
-    [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])].every((id) =>
-      held.has(sourceOf(id)),
-    ),
-  );
+  const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];
+  const ours = rows.filter((r) => named(r).every((id) => held.has(sourceOf(id))));
+  const kept = ours.filter((r) => !named(r).some(withheld));
+  return {
+    rows: kept,
+    otherSource: rows.length - ours.length,
+    withheld: ours.length - kept.length,
+  };
 }
 
 function measured(m: {
