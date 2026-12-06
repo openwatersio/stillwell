@@ -1,11 +1,14 @@
 /**
  * `checks.parquet`: what publish found wrong with links and datums, from the
  * reports of `linkGauges` (`src/same-as.ts`) and `withDatums`
- * (`src/datums.ts`), one row per finding, so readers and later rules can
- * query them. `FILES.checks` in `src/store/files.ts` defines the columns.
+ * (`src/datums.ts`), and the stations whose sources sent levels outside the
+ * span, from the inventories (`outOfSpan` in `src/store/years.ts`), one row
+ * per finding, so readers and later rules can query them. `FILES.checks` in
+ * `src/store/files.ts` defines the columns.
  */
 import type { DatumReport } from "./datums.ts";
 import { ID_KM, type How, type LinkReport } from "./same-as.ts";
+import type { OutOfSpan } from "./store/years.ts";
 
 export const FINDINGS = [
   "link_dropped",
@@ -15,6 +18,7 @@ export const FINDINGS = [
   "levels_shifted",
   "datum_join_far",
   "datums_differ",
+  "out_of_span",
 ] as const;
 
 export type Finding = (typeof FINDINGS)[number];
@@ -36,6 +40,10 @@ export interface CheckRow {
   datum: string | null;
   offset_m: number | null;
   record_offset_m: number | null;
+  count: number | null;
+  below: number | null;
+  above: number | null;
+  years: number[] | null;
   detail: string;
 }
 
@@ -53,6 +61,10 @@ const EMPTY = {
   datum: null,
   offset_m: null,
   record_offset_m: null,
+  count: null,
+  below: null,
+  above: null,
+  years: null,
 } as const;
 
 /** A distance, or null for NaN, which a station or record without a position gives. */
@@ -63,8 +75,16 @@ const cm = (m: number) => `${(m * 100).toFixed(1)} cm`;
 
 const sourceOf = (id: string) => id.slice(0, id.indexOf("/"));
 
+const counted = (n: number) => n.toLocaleString("en-US");
+
+const yearsText = (years: number[]) =>
+  years.length === 1
+    ? `in ${years[0]}`
+    : `in ${years.length} years from ${years[0]} to ${years.at(-1)}`;
+
 /**
- * The rows of `checks.parquet` for a store holding the sources in `held`. A
+ * The rows of `checks.parquet` for a store holding the sources in `held`, with
+ * the stations whose sources sent levels outside the span, `spans`. A
  * finding that names a station of any other source, such as a link from a
  * public station to a restricted one, is left out, so no store's file names
  * another store's stations; so is one that names a station `withheld` finds,
@@ -76,6 +96,7 @@ export function checkRows(
   datums: DatumReport,
   held: Set<string>,
   withheld: (id: string) => boolean = () => false,
+  spans: Map<string, OutOfSpan> = new Map(),
 ): { rows: CheckRow[]; otherSource: number; withheld: number } {
   const rows: CheckRow[] = [
     ...links.dropped.map((d) => ({
@@ -140,6 +161,16 @@ export function checkRows(
       offset_m: d.source_m,
       record_offset_m: d.record_m,
       detail: `${d.station}'s offset to ${d.datum} is ${d.source_m} m from its source and ${d.record_m} m from ${d.record}.`,
+    })),
+    ...[...spans].map(([station, s]) => ({
+      ...EMPTY,
+      finding: "out_of_span" as const,
+      station,
+      count: s.below + s.above,
+      below: s.below,
+      above: s.above,
+      years: s.years,
+      detail: `${station}'s source sent ${counted(s.below + s.above)} ${s.below + s.above === 1 ? "level" : "levels"} outside −500 to 9,000 m ${yearsText(s.years)}, ${counted(s.below)} below and ${counted(s.above)} above.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];

@@ -813,6 +813,52 @@ describe("publishStations", () => {
     assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
   });
 
+  it("writes the listed stations whose sources sent levels outside the span to checks.parquet", async () => {
+    await refreshSource(store, sourceOf([listed("a"), listed("b"), listed("c")]), { now: NOW });
+    const months = (n: number | null) => Array.from({ length: 12 }, (_, m) => (m === 3 ? n : null));
+    const row = (id: string, year: number, below: number | null, above: number | null) => ({
+      id,
+      epoch: 1,
+      year,
+      hours: 1,
+      flags: [1, 0, 0, 0, 0],
+      version: "x",
+      below_span: months(below),
+      above_span: months(above),
+    });
+    await writeYears(store, "test", [
+      row("test/a", 2008, 5, 0),
+      row("test/a", 2009, 2, 1),
+      // Counted, with none.
+      row("test/b", 2009, 0, 0),
+      // Not counted.
+      { id: "test/c", epoch: 1, year: 2009, hours: 1, flags: [1, 0, 0, 0, 0], version: "x" },
+      // A station no list has, and a withheld one.
+      row("test/gone", 2009, 7, 0),
+      row("test/held", 2009, 7, 0),
+    ]);
+    const test: Source = { ...sourceOf([]), withheld: (id) => (id === "held" ? "asked" : null) };
+    const result = await publishStations(store, [test], ["test"], []);
+    assert.ok("count" in result);
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    const rows = (
+      await db.runAndReadAll(
+        `SELECT finding, station, count, below, above, years FROM '${checksPath(store)}' WHERE finding = 'out_of_span'`,
+      )
+    ).getRowObjectsJson();
+    assert.deepEqual(rows, [
+      {
+        finding: "out_of_span",
+        station: "test/a",
+        count: 8,
+        below: 7,
+        above: 1,
+        years: [2008, 2009],
+      },
+    ]);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
   it("prefers a shorter record over a longer one whose values are all flagged", async () => {
     const { stations } = await refreshSource(
       store,

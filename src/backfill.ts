@@ -16,7 +16,16 @@ import {
 import { csvFields } from "./csv.ts";
 import { qcFor, refuseOtherDatum } from "./store/recent.ts";
 import { judgeFetched } from "./store/requalify.ts";
-import { Dropped, leaveOutInto, possible, tallying } from "./span.ts";
+import {
+  Dropped,
+  leaveOutInto,
+  possible,
+  SPAN_M,
+  storable,
+  tallying,
+  type DroppedRow,
+} from "./span.ts";
+import type { MonthCounts } from "./store/years.ts";
 import { Flag } from "./schema.ts";
 import type {
   Epoch,
@@ -471,6 +480,40 @@ export function readerOf(product: Product) {
 export interface YearReport {
   dropped: Dropped;
   allOutOfSpan: boolean;
+  /** The fetch's levels outside the span by month, for the file's inventory row; none when the source sent nothing. */
+  months?: MonthCounts;
+}
+
+/**
+ * The levels below and above `SPAN_M` in `dropped` for each month of `year`
+ * a fetch of [from, to) at `now` reached, within the file's `window` (its
+ * epoch's span). A month it reached whole gets its counts; one it reached
+ * only part of gets null, since the rest of the month was counted by another
+ * fetch or not at all. A fetch that reaches the present reaches its own month
+ * whole so far, and a month after `now` isn't reached.
+ */
+export function monthCounts(
+  dropped: DroppedRow[],
+  year: number,
+  from: number,
+  to: number,
+  now: number,
+  window: [number, number],
+): MonthCounts {
+  const months: MonthCounts = new Map();
+  for (let m = 0; m < 12; m++) {
+    const start = Math.max(Date.UTC(year, m, 1), window[0]);
+    const end = Math.min(Date.UTC(year, m + 1, 1), window[1]);
+    if (start >= end || end <= from || start >= Math.min(to, now)) continue;
+    months.set(m, from <= start && to >= Math.min(end, now) ? [0, 0] : null);
+  }
+  for (const r of dropped) {
+    if (r.time < from || r.time >= to) continue;
+    const date = new Date(r.time);
+    const count = date.getUTCFullYear() === year ? months.get(date.getUTCMonth()) : undefined;
+    if (count) count[r.level < SPAN_M[0] ? 0 : 1]++;
+  }
+  return months;
 }
 
 /**
@@ -480,11 +523,12 @@ export interface YearReport {
  * A year file of levels it writes goes in `written`, for the source's years.
  *
  * Levels outside `SPAN_M` are left out of the fetch and of the rows it
- * replaces, and counted in `report`. When they are all the fetch holds, the
- * year isn't empty: with no level in its file, the year is written as those
- * rows, flagged `bad`, so it counts as written and as bad values, not as an
- * outage that `--skip-written` would record as done. A year whose file holds
- * levels keeps them, as it does when a fetch comes back empty.
+ * replaces, and counted in `report`, the fetch's by month as well
+ * (`monthCounts`). When they are all the fetch holds, the year isn't empty:
+ * with no level in its file, the year is written as those rows, flagged
+ * `bad`, so it counts as written and as bad values, not as an outage that
+ * `--skip-written` would record as done. A year whose file holds levels keeps
+ * them, as it does when a fetch comes back empty.
  */
 export async function backfillYear(
   source: Source,
@@ -509,14 +553,21 @@ export async function backfillYear(
     const fetched = await tallying(() => get(station, from, to), product === "levels");
     report.dropped.merge(fetched.dropped);
     let rows = fetched.result;
+    // Any answer counts the months it reached, a year of fill and one that leaves its file as it was included.
+    if (product === "levels" && (rows.length || fetched.dropped.count))
+      report.months = monthCounts(fetched.rows, year, ...range, Date.now(), [
+        epoch.since ? Date.parse(epoch.since) : -Infinity,
+        epoch.until ? Date.parse(epoch.until) : Infinity,
+      ]);
+    const kept = fetched.rows.filter((r) => storable(r.level));
     // The levels the source sent, every one outside the span.
-    const bad = !rows.length && fetched.rows.length > 0;
+    const bad = !rows.length && kept.length > 0;
     // An empty fetch is an outage, a year the source no longer publishes, or a
     // datum it no longer serves; it never empties a file.
     if (!rows.length && !bad) return "empty";
     // Flagged bad here, since no gauge reads such a level; the source's own flag stays as it sent it, where it's known.
     if (bad)
-      rows = fetched.rows.map((r) => ({
+      rows = kept.map((r) => ({
         time: r.time,
         level: r.level,
         flag: Flag.bad,

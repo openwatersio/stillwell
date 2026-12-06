@@ -58,7 +58,7 @@ import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums
 import { checkRows, type CheckRow } from "./checks.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
-import { usableShares, writeYears } from "./store/years.ts";
+import { outOfSpan, readYears, usableShares, writeYears, type OutOfSpan } from "./store/years.ts";
 import { unwrittenSplits } from "./store/splits.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
@@ -299,7 +299,7 @@ export async function publishStations(
   const earlier = await readPublishedEpochs(stationsPath(store));
   const built = await linkedStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since, waiting } = built;
+  const { gauges, listed, report, steps, since, waiting, spans } = built;
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
@@ -327,7 +327,7 @@ export async function publishStations(
   await writeOffsets(offsetsPath(store), linked.flatMap(offsetRows));
   // What linking and datums found, naming only this store's stations, as `shown` does, and none withheld.
   const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
-  const checks = checkRows(report, datums, held, withheld);
+  const checks = checkRows(report, datums, held, withheld, spans);
   await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does.
@@ -385,10 +385,13 @@ async function linkedStations(
       /** Each source's `backfillStatus` `since`, absent where it isn't known. */
       since: Map<string, number | null>;
       waiting: Map<string, string>;
+      /** The listed stations whose sources sent levels outside the span. */
+      spans: Map<string, OutOfSpan>;
     }
   | { missing: string[] }
 > {
   const stations: StoredStation[] = [];
+  const spans = new Map<string, OutOfSpan>();
   const listed: Source[] = [];
   const missing: string[] = [];
   const usable = new Map<string, number>();
@@ -435,12 +438,20 @@ async function linkedStations(
       if (s.interval_s === null && step != null) steps.set(s.id, step);
     }
     // An inventory that can't be read doesn't stop publishing. Its stations count as having a
-    // record, whole, so `rank` never demotes one for a read that failed.
-    const shares = await usableShares(store, source.metadata.id).catch((error: unknown) => {
-      console.warn(`${source.metadata.id}: ranking without the inventory: ${String(error)}`);
-      return new Map(kept.map((s) => [s.id, 1] as const));
-    });
+    // record, whole, so `rank` never demotes one for a read that failed, and have no levels
+    // counted outside the span.
+    const years = await readYears(store, source.metadata.id).then(
+      (rows) => [...(rows?.values() ?? [])],
+      (error: unknown) => {
+        console.warn(`${source.metadata.id}: ranking without the inventory: ${String(error)}`);
+        return null;
+      },
+    );
+    const shares = years ? usableShares(years) : new Map(kept.map((s) => [s.id, 1] as const));
     for (const [id, share] of shares) usable.set(id, share);
+    // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere.
+    const ids = new Set(kept.map((s) => s.id));
+    for (const [id, found] of outOfSpan(years ?? [])) if (ids.has(id)) spans.set(id, found);
   }
   if (missing.length || !listed.length) return { missing };
   const { stations: gauges, report } = linkGauges(
@@ -449,7 +460,7 @@ async function linkedStations(
     usable,
     await readMatches(store),
   );
-  return { gauges, listed, report, steps, since, waiting };
+  return { gauges, listed, report, steps, since, waiting, spans };
 }
 
 /**

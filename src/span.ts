@@ -11,7 +11,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
  * The store leaves out a level outside it: every fetch of levels drops one,
  * and CO-OPS's fetch of high and low waters drops one,
  * as do backfill, compaction and requalify from the stored rows they write.
- * Each counts what it left out in a `Dropped`, and why, for its log and summary.
+ * Each counts what it left out in a `Dropped`, and why, for its log and summary,
+ * and backfill keeps its fetch's count by month in the source's inventory
+ * (`SpanCounts` in src/store/years.ts), which publish turns into `out_of_span` findings.
  * A year that holds nothing else is written as rows flagged `bad`, not as an empty year.
  */
 export const SPAN_M = [-500, 9000] as const;
@@ -110,7 +112,8 @@ const ledgers = new AsyncLocalStorage<Ledger>();
  * Runs `work` and returns what it dropped: every call to `inSpan` or
  * `leaveOut` inside it, down its awaits, lands here. `keepRows` also collects
  * the dropped rows' times and levels (as given to `inSpan`), for the caller
- * that writes a year of nothing else.
+ * that counts them by month and writes a year of nothing else. A level that
+ * isn't a number has no side of the span, so it's counted and not collected.
  */
 export async function tallying<T>(
   work: () => Promise<T>,
@@ -130,12 +133,14 @@ export function inSpan(level: number, time?: number, flag?: number): boolean {
   const ledger = ledgers.getStore();
   if (ledger) {
     ledger.dropped.add(level);
-    // Only a number the file's FLOAT holds can be a stored level; anything else is counted and not kept.
-    if (ledger.rows && time !== undefined && Number.isFinite(Math.fround(level)))
+    if (ledger.rows && time !== undefined && !Number.isNaN(level))
       ledger.rows.push({ time, level, ...(flag !== undefined && { flag }) });
   }
   return false;
 }
+
+/** Whether a level outside the span can be a stored one: only a number the file's FLOAT holds. */
+export const storable = (level: number) => Number.isFinite(Math.fround(level));
 
 /** The rows of `rows` within the span, the others counted as `inSpan` counts them. */
 export function leaveOut<
