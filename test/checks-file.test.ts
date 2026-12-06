@@ -135,6 +135,92 @@ describe("checkRows", () => {
   });
 });
 
+describe("out_of_span", () => {
+  const spans = new Map([
+    ["test/a", { below: 1200, above: 1, years: [2004, 2005, 2009] }],
+    ["test/b", { below: 0, above: 1, years: [2026] }],
+    ["test/held", { below: 3, above: 0, years: [2020] }],
+    ["secret/x", { below: 3, above: 0, years: [2020] }],
+  ]);
+
+  it("names each station whose source sent levels outside the span, with the counts in typed columns", () => {
+    const out = checkRows(
+      NO_LINKS,
+      NO_DATUMS,
+      new Set(["test"]),
+      (id) => id === "test/held",
+      spans,
+    );
+    assert.deepEqual(
+      out.rows.map((r) => [r.finding, r.station, r.count, r.below, r.above, r.years, r.detail]),
+      [
+        [
+          "out_of_span",
+          "test/a",
+          1201,
+          1200,
+          1,
+          [2004, 2005, 2009],
+          "test/a's source sent 1,201 levels outside −500 to 9,000 m in 3 years from 2004 to 2009, 1,200 below and 1 above.",
+        ],
+        [
+          "out_of_span",
+          "test/b",
+          1,
+          0,
+          1,
+          [2026],
+          "test/b's source sent 1 level outside −500 to 9,000 m in 2026, 0 below and 1 above.",
+        ],
+      ],
+    );
+    // Another store's station and a withheld one are left out, and counted.
+    assert.deepEqual([out.otherSource, out.withheld], [1, 1]);
+    // The other findings' columns stay empty.
+    assert.deepEqual(
+      [out.rows[0]!.other, out.rows[0]!.km, out.rows[0]!.months],
+      [null, null, null],
+    );
+  });
+
+  it("writes rows the file's definition and the migration's check accept", async () => {
+    await writeStore(
+      checkRows(NO_LINKS, NO_DATUMS, new Set(["test"]), () => false, spans).rows.filter(
+        (r) => r.station !== "test/held",
+      ),
+    );
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+    await verify();
+  });
+});
+
+describe("inventory_unread", () => {
+  it("names each source whose inventory couldn't be read, with its listed stations", async () => {
+    const out = checkRows(
+      NO_LINKS,
+      NO_DATUMS,
+      new Set(["test"]),
+      () => false,
+      new Map(),
+      new Map([["test", ["test/a", "test/b"]]]),
+    );
+    assert.deepEqual(
+      out.rows.map((r) => [r.finding, r.station, r.stations, r.count, r.detail]),
+      [
+        [
+          "inventory_unread",
+          "test/a",
+          ["test/a", "test/b"],
+          null,
+          "test's inventory is missing or couldn't be read, so its levels outside −500 to 9,000 m aren't counted at its 2 stations.",
+        ],
+      ],
+    );
+    await writeStore(out.rows);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+});
+
 describe("checks.parquet", () => {
   it("sorts rows that differ only in their detail by it", async () => {
     // LINKS and UNLINKS both naming a missing station give two rows alike but for the reason.

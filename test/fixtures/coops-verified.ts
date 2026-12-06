@@ -4,7 +4,8 @@
 // and the data inventory with no station, so the details give the window.
 // With EXIT_AFTER set, the process dies at that many data requests, as when a
 // job hits its time limit. Years in EMPTY_YEARS (comma-separated) have no data,
-// and years in FAIL_YEARS answer with an error.
+// years in FAIL_YEARS answer with an error, and years in FILL_YEARS add a fill
+// value of −99,999 six minutes after the value.
 import { pacing } from "../../src/sources/coops/index.ts";
 
 pacing.metadataMs = 0;
@@ -23,5 +24,8 @@ globalThis.fetch = (async (url: string | URL | Request) => {
   if ((process.env.FAIL_YEARS ?? "").split(",").includes(begin.slice(0, 4)))
     return new Response(JSON.stringify({ error: { message: "Server busy" } }));
   const t = `${begin.slice(0, 4)}-${begin.slice(4, 6)}-${begin.slice(6, 8)} ${begin.slice(9)}`;
-  return new Response(JSON.stringify({ data: [{ t, v: "1.000", f: "0,0,0,0", q: "v" }] }));
+  const data = [{ t, v: "1.000", f: "0,0,0,0", q: "v" }];
+  if ((process.env.FILL_YEARS ?? "").split(",").includes(begin.slice(0, 4)))
+    data.push({ t: `${t.slice(0, 11)}00:06`, v: "-99999.000", f: "0,0,0,0", q: "v" });
+  return new Response(JSON.stringify({ data }));
 }) as typeof fetch;

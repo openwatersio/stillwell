@@ -9,6 +9,7 @@ import {
   earliestPreliminary,
   type YearReport,
   epochSpans,
+  monthCounts,
   orderStations,
   parseShard,
   parseStationList,
@@ -42,7 +43,7 @@ import {
   seriesPath,
   stationListPath,
 } from "../src/store/paths.ts";
-import { writeYears } from "../src/store/years.ts";
+import { readYears, writeYears } from "../src/store/years.ts";
 import { keepsEmptyYears, readEmptyYears, writeEmptyYears } from "../src/empty-years.ts";
 import { readBackfilled } from "../src/backfilled.ts";
 import { Dropped } from "../src/span.ts";
@@ -1147,6 +1148,60 @@ describe("backfill script", () => {
     assert.equal(after.filter((p) => p === null).length, 100);
   });
 
+  it("keeps the levels outside the span each fetch sent, by month, on the year's row, and a refetch replaces them", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+    const store = join(root, "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
+    // With an inventory, which backfill keeps only where the source has one.
+    await writeYears(store, "coops", []);
+    const backfill = (...flags: string[]) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "./test/fixtures/coops-verified.ts",
+          "scripts/ingest.ts",
+          "backfill",
+          "coops",
+          "1",
+          "2024",
+          "2025",
+          "--concurrency",
+          "1",
+          ...flags,
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            STILLWELL_STORE: store,
+            STILLWELL_CACHE: join(root, "cache"),
+            FILL_YEARS: "2024",
+          },
+        },
+      );
+    const counts = async () =>
+      [...((await readYears(store, "coops"))?.values() ?? [])].map((r) => [
+        r.year,
+        r.below_span,
+        r.above_span,
+      ]);
+    const run = backfill();
+    assert.equal(run.status, 0, run.stderr);
+    // One fill value in each month's request, none of them in the file.
+    const monthly = Array.from({ length: 12 }, () => 1);
+    const none = Array.from({ length: 12 }, () => 0);
+    assert.deepEqual(await counts(), [[2024, monthly, none]]);
+    assert.ok(
+      (await readObservations(seriesPath(store, "levels", "coops", "1", 2024))).every(
+        (r) => r.level > -500,
+      ),
+    );
+    // The same answer fetched again is the same count, not twice it, though the file is unchanged.
+    assert.equal(backfill("--refetch").status, 0);
+    assert.deepEqual(await counts(), [[2024, monthly, none]]);
+  });
+
   it("stops, and fails the run, once CO-OPS blocks it", async () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
     const store = join(root, "store");
@@ -1669,6 +1724,49 @@ describe("backfillYear", () => {
       assert.equal((await readYearFiles(dirOf(store), [2000])).get(2000)!.usable, 0);
     });
 
+    it("counts the fetch's levels outside the span by month, on either side, and none of a fetch of nothing", async () => {
+      const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+      const report = fresh();
+      const sent = hours.map((r, i) =>
+        i % 100 === 7
+          ? { ...r, level: -9999 }
+          : i === 50
+            ? { ...r, level: 1e40 }
+            : i === 51
+              ? { ...r, level: Number.NaN }
+              : r,
+      );
+      await run(store, sent, report);
+      // July, the month fetched; not a number is on neither side.
+      assert.deepEqual(
+        report.months,
+        new Map([[6, [sent.filter((r) => r.level === -9999).length, 1]]]),
+      );
+      // A year of fill is counted as it's written.
+      const fill = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+      const all = fresh();
+      await run(
+        fill,
+        hours.map((r) => ({ ...r, level: -9999 })),
+        all,
+      );
+      assert.deepEqual(all.months, new Map([[6, [hours.length, 0]]]));
+      // As is a fetch of fill into a file whose levels stay.
+      const kept = fresh();
+      assert.equal(
+        await run(
+          store,
+          hours.map((r) => ({ ...r, level: 99999 })),
+          kept,
+        ),
+        "empty",
+      );
+      assert.deepEqual(kept.months, new Map([[6, [0, hours.length]]]));
+      const empty = fresh();
+      await run(store, [], empty);
+      assert.equal(empty.months, undefined);
+    });
+
     it("still calls a fetch of nothing empty", async () => {
       const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
       const report = fresh();
@@ -1732,6 +1830,123 @@ describe("backfillYear", () => {
         new Map(),
       );
     assert.equal(reads, 1);
+  });
+});
+
+describe("monthCounts", () => {
+  const year = 2026;
+  const at = (month: number, day = 1) => Date.UTC(year, month, day);
+  const everything: [number, number] = [-Infinity, Infinity];
+  const rows = [
+    { time: at(0, 5), level: -9999 },
+    { time: at(0, 6), level: 1e6 },
+    { time: at(2, 20), level: -9999 },
+    { time: at(5, 2), level: -9999 },
+    // Outside the fetch's range, as a source that answers more than it's asked for may send.
+    { time: Date.UTC(2025, 11, 31), level: -9999 },
+  ];
+  // A level kept on the 10th of every month.
+  const kept = Array.from({ length: 12 }, (_, m) => at(m, 10));
+  const whole = Date.UTC(year + 1, 0, 1);
+  const later = Date.UTC(2027, 5, 1);
+
+  it("counts each month a whole year's fetch reaches, on each side", () => {
+    const months = monthCounts(rows, kept, year, at(0), whole, later, everything);
+    assert.equal(months.size, 12);
+    assert.deepEqual(months.get(0), [1, 1]);
+    assert.deepEqual(months.get(2), [1, 0]);
+    assert.deepEqual(months.get(5), [1, 0]);
+    assert.deepEqual(months.get(11), [0, 0]);
+  });
+
+  it("leaves alone a month the fetch got no level in", () => {
+    // Kept levels in January and March only; June's comes from the fill alone.
+    const months = monthCounts(rows, [at(0, 10), at(2, 10)], year, at(0), whole, later, everything);
+    assert.deepEqual([...months.keys()], [0, 2, 5]);
+    assert.deepEqual(monthCounts([], [], year, at(0), whole, later, everything), new Map());
+  });
+
+  it("counts a time sent twice once", () => {
+    const twice = [...rows, { time: at(0, 5), level: -9999 }, { time: at(0, 5), level: -9999 }];
+    assert.deepEqual(
+      monthCounts(twice, kept, year, at(0), whole, later, everything).get(0),
+      [1, 1],
+    );
+  });
+
+  it("leaves alone the months a fetch from a month's start doesn't reach", () => {
+    // The monthly refetch from the earliest preliminary value's month, March.
+    const months = monthCounts(rows, kept, year, at(2), whole, Date.UTC(2027, 0, 5), everything);
+    assert.deepEqual([...months.keys()], [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    assert.deepEqual(months.get(2), [1, 0]);
+  });
+
+  it("blanks a month it reaches only part of", () => {
+    const months = monthCounts(
+      rows,
+      kept,
+      year,
+      at(2, 5),
+      at(5, 15),
+      Date.UTC(2027, 0, 5),
+      everything,
+    );
+    assert.deepEqual(
+      [...months],
+      [
+        [2, null],
+        [3, [0, 0]],
+        [4, [0, 0]],
+        [5, null],
+      ],
+    );
+  });
+
+  it("counts the present month whole so far, and leaves the months after it", () => {
+    const months = monthCounts(rows, kept, year, at(0), whole, at(5, 15), everything);
+    assert.deepEqual([...months.keys()], [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual(months.get(5), [1, 0]);
+  });
+
+  it("counts nothing after the present, though the fetch's range runs on", () => {
+    // A level stamped in the future, such as a forecast a source sends with its record.
+    const ahead = [...rows, { time: at(5, 20), level: -9999 }, { time: at(6, 2), level: -9999 }];
+    const months = monthCounts(
+      ahead,
+      [...kept, at(6, 3)],
+      year,
+      at(0),
+      whole,
+      at(5, 15),
+      everything,
+    );
+    assert.deepEqual(months.get(5), [1, 0]);
+    assert.equal(months.has(6), false);
+  });
+
+  it("counts a month an epoch starts in whole from the epoch's start", () => {
+    const months = monthCounts(rows, kept, year, at(2, 15), whole, Date.UTC(2027, 0, 5), [
+      at(2, 15),
+      Infinity,
+    ]);
+    assert.deepEqual(months.get(2), [1, 0]);
+    // The months before the epoch hold none of its levels.
+    assert.deepEqual(months.get(0), null);
+    assert.deepEqual(months.get(1), null);
+    // The epoch before, cut off at the same instant.
+    const before = monthCounts(rows, kept, year, at(0), at(2, 15), Date.UTC(2027, 0, 5), [
+      -Infinity,
+      at(2, 15),
+    ]);
+    assert.deepEqual(
+      [...before],
+      [
+        [0, [1, 1]],
+        [1, [0, 0]],
+        [2, [0, 0]],
+        ...Array.from({ length: 9 }, (_, i) => [i + 3, null]),
+      ],
+    );
   });
 });
 
