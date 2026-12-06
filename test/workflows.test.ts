@@ -184,7 +184,10 @@ describe("Monthly's agency drafts", () => {
     assert.doesNotMatch(step.run!, /drafts\/\*/);
     // Its own time, inside the job's, so a stalled read can't fail the publish job.
     const timed = step as { "timeout-minutes"?: number };
-    assert.ok(timed["timeout-minutes"]! < jobs.publish["timeout-minutes"]);
+    const publishing = steps[publish] as { "timeout-minutes"?: number };
+    assert.ok(
+      publishing["timeout-minutes"]! + timed["timeout-minutes"]! < jobs.publish["timeout-minutes"],
+    );
     // A failure is said in the summary.
     const failed = steps[drafts + 1];
     assert.equal(failed.if, `\${{ steps.${step.id}.outcome == 'failure' }}`);

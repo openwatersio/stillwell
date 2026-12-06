@@ -1218,7 +1218,6 @@ export const source: Source = {
   overrides,
   stations,
   seriesChanged,
-  // The CRMS gauge a site relays, which USGS names the site for.
   observations: async (s: Station, start, end) => {
     const id = checked(s);
     const range = within(s, start, end);

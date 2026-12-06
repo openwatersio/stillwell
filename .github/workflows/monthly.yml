@@ -357,6 +357,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/ingest.ts publish
+        # Leaves the drafts step its own time within the job's.
+        timeout-minutes: 25
         env:
           STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}

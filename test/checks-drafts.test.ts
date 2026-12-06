@@ -501,4 +501,19 @@ describe("scripts/checks-drafts.ts", () => {
     assert.notEqual(done.status, 0);
     assert.match(done.stderr, /names 1 stations stations\.parquet lacks, such as usgs\/9/);
   });
+
+  it("passes a decision naming a station no list has, and fails a far ID from one", async () => {
+    const dropped = {
+      ...find("link_dropped", "gesla/copy-1-usa-noaa", "coops/gone"),
+      station: "coops/gone",
+      other: "coops/1",
+    };
+    await writeChecks(checksPath(store), [...ROWS, dropped]);
+    assert.equal(run().status, 0);
+    await rm(out, { recursive: true });
+    await writeChecks(checksPath(store), [...ROWS, { ...dropped, km: 12 }]);
+    const done = run();
+    assert.notEqual(done.status, 0);
+    assert.match(done.stderr, /such as coops\/gone/);
+  });
 });
