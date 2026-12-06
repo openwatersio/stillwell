@@ -907,6 +907,63 @@ describe("publishStations", () => {
     );
   });
 
+  it("lists an erratum given by a rule at the stations the list marks, and keeps the published ones a list doesn't mark yet", async () => {
+    const erratum = (stations: string[], rule?: Erratum["rule"]): Erratum => ({
+      id: "test-ruled",
+      source: "test",
+      stations,
+      since: null,
+      until: null,
+      error: "",
+      handling: "avoided",
+      response: "",
+      evidence: null,
+      reported: null,
+      report: null,
+      ...(rule ? { rule } : {}),
+    });
+    const rule = {
+      where: "every marked station",
+      test: (s: Record<string, unknown>) => (s.marked === undefined ? null : s.marked === true),
+    };
+    const published = async () => {
+      const db = await (await DuckDBInstance.create(":memory:")).connect();
+      const column = (
+        await db.runAndReadAll(`SELECT id, errata FROM '${stationsPath(store)}' ORDER BY id`)
+      ).getRowObjectsJson();
+      const file = JSON.parse(await readFile(errataPath(store), "utf8")) as Erratum[];
+      return { column, file: file.map((e) => [e.id, e.stations, "rule" in e]) };
+    };
+    const mark = (code: string, marked?: boolean) =>
+      ({ ...listed(code), ...(marked === undefined ? {} : { marked }) }) as ListedStation;
+    // A list written before the adapter marked its stations, published with a list kept by hand.
+    await refreshSource(store, sourceOf([mark("a"), mark("b"), mark("c")]), { now: NOW });
+    await publishStations(store, [sourceOf([])], ["test"], [erratum(["test/a", "test/c"])]);
+    // The rule over that list decides nothing, so the published stations stay.
+    await publishStations(store, [sourceOf([])], ["test"], [erratum([], rule)]);
+    assert.deepEqual(await published(), {
+      column: [
+        { id: "test/a", errata: ["test-ruled"] },
+        { id: "test/b", errata: [] },
+        { id: "test/c", errata: ["test-ruled"] },
+      ],
+      file: [["test-ruled", ["test/a", "test/c"], false]],
+    });
+    // Once the list marks them, the rule decides, both ways.
+    await refreshSource(store, sourceOf([mark("a", false), mark("b", true), mark("c", true)]), {
+      now: NOW,
+    });
+    await publishStations(store, [sourceOf([])], ["test"], [erratum([], rule)]);
+    assert.deepEqual(await published(), {
+      column: [
+        { id: "test/a", errata: [] },
+        { id: "test/b", errata: ["test-ruled"] },
+        { id: "test/c", errata: ["test-ruled"] },
+      ],
+      file: [["test-ruled", ["test/b", "test/c"], false]],
+    });
+  });
+
   it("publishes nothing while a source it should hold has no list", async () => {
     const other: Source = { ...sourceOf([]), metadata: { ...metadata, id: "other" } };
     assert.deepEqual(await publishStations(store, [sourceOf([])], ["test"], []), {

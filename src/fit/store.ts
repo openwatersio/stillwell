@@ -1,8 +1,14 @@
-import type { Erratum } from "../errata.ts";
+import { resolved, type Erratum } from "../errata.ts";
 import type { Source, StoredStation } from "../schema.ts";
 import { FILES } from "../store/files.ts";
-import { exists, readRows, writeTable } from "../store/parquet.ts";
-import { constituentsPath, fitsPath, referencesPath, seriesPath } from "../store/paths.ts";
+import { exists, readPublishedErrata, readRows, writeTable } from "../store/parquet.ts";
+import {
+  constituentsPath,
+  fitsPath,
+  referencesPath,
+  seriesPath,
+  stationsPath,
+} from "../store/paths.ts";
 import { poolUntil } from "../store/recent.ts";
 import { readYears, type YearRow } from "../store/years.ts";
 import {
@@ -424,12 +430,14 @@ export async function fitSource(
     unfit = error.message;
   }
 
-  const base = { store, metadata, years, errata: options.errata, now: options.now, engine };
+  // An erratum given by a rule is at the stations of this list it takes, as publish lists them.
+  const errata = resolved(options.errata, stations, await readPublishedErrata(stationsPath(store)));
+  const base = { store, metadata, years, errata, now: options.now, engine };
   const digestOf = (station: StoredStation) =>
     inputsDigest(station, {
       metadata,
       years,
-      errata: options.errata,
+      errata,
       now: options.now,
       finalYear: final,
     });

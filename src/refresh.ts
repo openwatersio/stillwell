@@ -15,6 +15,7 @@ import {
   recentEpochs,
   readStationBounds,
   readPublishedEpochs,
+  readPublishedErrata,
   readStationList,
   writeJson,
   writeJsonArray,
@@ -49,7 +50,7 @@ import type {
   SourceMetadata,
   Station,
 } from "./schema.ts";
-import { covers, errataOf, published, type Erratum, type Question } from "./errata.ts";
+import { covers, errataOf, published, resolved, type Erratum, type Question } from "./errata.ts";
 import { linkGauges, type LinkReport } from "./same-as.ts";
 import { linkShifts, readLinks } from "./links.ts";
 import { readMatches } from "./matches.ts";
@@ -311,7 +312,9 @@ export async function publishStations(
   const open = new Set(
     all.filter((s) => s.metadata.license.redistribution).map((s) => s.metadata.id),
   );
-  const shown = errata
+  // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts.
+  const ruled = resolved(errata, gauges, await readPublishedErrata(stationsPath(store)));
+  const shown = ruled
     .filter(
       (e) =>
         held.has(e.source) || (open.has(e.source) && [...held].some((source) => covers(e, source))),

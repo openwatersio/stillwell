@@ -478,6 +478,29 @@ describe("reading back what was published", () => {
   });
 });
 
+describe("reading back an erratum given by a rule", () => {
+  const ruled = errataOf("rws", [
+    {
+      id: "rws-ruled",
+      handling: "kept",
+      stations: { where: "every marked gauge", test: () => true },
+    },
+  ]);
+
+  it("passes where errata.json lists it at the stations stations.parquet does, and names what differs", () => {
+    const stations = [
+      { id: "rws/a", source: "rws", errata: ["rws-ruled"] },
+      { id: "rws/b", source: "rws", errata: [] },
+    ];
+    const listed = (ids: string[]) =>
+      (published(ruled) as Erratum[]).map((e) => ({ ...e, stations: ids }));
+    assert.deepEqual(unpublished(listed(["rws/a"]), stations, "rws", ruled), []);
+    assert.deepEqual(unpublished(listed(["rws/a", "rws/b"]), stations, "rws", ruled), [
+      "errata.json differs on rws-ruled",
+    ]);
+  });
+});
+
 describe("released spans", () => {
   const work = [
     {

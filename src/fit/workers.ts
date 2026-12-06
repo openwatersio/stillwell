@@ -118,7 +118,7 @@ function run<T extends Result>(
     pooled.task = { resolve: resolve as (result: Result) => void, reject };
     pooled.worker.ref();
     // An erratum's check is a function, which a message can't carry and a fit doesn't use.
-    const errata = context.errata.map(({ check: _, ...erratum }) => erratum);
+    const errata = context.errata.map(({ check: _, rule: _rule, ...erratum }) => erratum);
     const task: Task = {
       id,
       station,

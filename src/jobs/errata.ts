@@ -3,7 +3,9 @@ import {
   covers,
   dayAfter,
   errataOf,
+  idsOf,
   published,
+  publishedMembers,
   spans,
   utcDay,
   type Erratum,
@@ -480,14 +482,17 @@ export async function checkReleased(
  * What `errata.json` and `stations.parquet` don't hold as the code would
  * publish them for `source`: the errata that cover it, each with only the
  * source's stations, since another source's copies are listed only once it has
- * a list, and each of its stations' `errata`.
+ * a list, and each of its stations' `errata`. An erratum given by a rule is
+ * judged at the stations `stations.parquet` lists it at, since the lists the
+ * rule read may have changed since the publish.
  */
 export function unpublished(
   errataRows: object[],
   stationRows: Record<string, unknown>[],
   source: string,
-  errata: Erratum[],
+  code: Erratum[],
 ): string[] {
+  const errata = publishedMembers(code, stationRows);
   const own = (rows: object[]) =>
     new Map(
       (rows as Erratum[])
@@ -525,16 +530,10 @@ export function misListed(
   source: string,
   errata: Erratum[],
 ): string[] {
-  const ids = (v: unknown): string[] =>
-    Array.isArray(v)
-      ? v.map(String)
-      : v && typeof v === "object" && "items" in v
-        ? (v.items as unknown[]).map(String)
-        : [];
   return rows
     .filter((r) => r.source === source)
     .flatMap((r) => {
-      const has = ids(r.errata).sort();
+      const has = idsOf(r.errata).sort();
       const should = errataOf({ id: String(r.id), source }, errata).sort();
       return sha(has) === sha(should)
         ? []

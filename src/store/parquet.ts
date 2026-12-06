@@ -845,6 +845,23 @@ export async function readPublishedEpochs(
   };
 }
 
+/**
+ * Each station's errata as a published `stations.parquet` lists them, for a
+ * rule over a list written before the field it reads (`resolved` in
+ * `src/errata.ts`); empty when there's no file.
+ */
+export async function readPublishedErrata(path: string): Promise<Map<string, string[]>> {
+  if (!(await exists(path))) return new Map();
+  // Through the row's JSON, so a file without the column reads as no errata.
+  const rows = await read(path, "SELECT id, (to_json(t)->'errata')::VARCHAR AS errata", "id", "t");
+  return new Map(
+    rows.map((r) => [
+      String(r.id),
+      (JSON.parse(String(r.errata ?? "null")) as string[] | null) ?? [],
+    ]),
+  );
+}
+
 /** The distinct station IDs in list files, such as a source's list and its snapshots. */
 export async function listedIds(files: string[]): Promise<string[]> {
   if (!files.length) return [];

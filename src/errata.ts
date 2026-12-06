@@ -12,7 +12,9 @@
  * Once the agency fixes the data and the store has refetched it, the entry
  * goes and its ID moves to `retired`. The same file holds the source's
  * `questions` to its agency that aren't errors, which go in the same message
- * and aren't published. See docs/contributing/sources.md.
+ * and aren't published. An entry whose stations an adapter's own rule decides
+ * gives that rule in place of a list (`StationRule`). See
+ * docs/contributing/sources.md.
  */
 import {
   Flag,
@@ -46,9 +48,12 @@ export interface Erratum {
    * source. Partial or empty where the source doesn't say which stations, or
    * they aren't in the store; `error` says which. Other sources' records that
    * copy the source's values, such as GESLA's copy of a gauge, are listed here
-   * too, so one erratum covers every record that carries the error.
+   * too, so one erratum covers every record that carries the error. Empty for
+   * an entry with a `rule` until `resolved` or `publishedMembers` fills it.
    */
   stations: string[] | null;
+  /** The rule over the source's listed stations that gives `stations`, in place of a list. */
+  rule?: StationRule;
   /**
    * The UTC days of values the error is in, `since` to before `until`; null
    * for an open end or none. What the store lacks or changed as a result can
@@ -86,6 +91,74 @@ export interface Erratum {
   /** Reads the store back and throws where it doesn't hold what the entry says (`npm run errata:check`). */
   check?: Check;
 }
+
+/**
+ * Which of a source's listed stations an erratum is at, where the adapter
+ * decides that by a rule of its own and keeps what it decided on each
+ * station in its list. The erratum's stations are then the source's listed
+ * stations the rule takes, never a list kept by hand. A rule names only the
+ * source's own stations, and isn't for a `flagged` entry, whose span the
+ * store flags as it fetches, before a list holds what the rule reads.
+ */
+export interface StationRule {
+  /** The stations in plain English, for the report to the agency, such as "every gage whose altitude…". */
+  where: string;
+  /**
+   * Whether a station, as its source's list keeps it with the adapter's own
+   * fields, is one; null where the list doesn't record the field the rule
+   * reads, as a list written before the adapter kept it doesn't.
+   */
+  test: (station: Record<string, unknown>) => boolean | null;
+}
+
+/**
+ * `errata` with each rule's stations filled from `listed`, every station in
+ * the store's lists as publish or a fit reads them: those of the erratum's
+ * source the rule takes. A station whose list doesn't record what the rule
+ * reads keeps what was last published, the errata `earlier` gives it from
+ * `stations.parquet`, until its list is next written with the field.
+ */
+export function resolved(
+  errata: Erratum[],
+  listed: Iterable<{ id: string; source: string }>,
+  earlier: Map<string, string[]> = new Map(),
+): Erratum[] {
+  if (!errata.some((e) => e.rule)) return errata;
+  const stations = [...listed];
+  return errata.map((e) => {
+    const rule = e.rule;
+    if (!rule) return e;
+    const members = stations.filter((s) => {
+      if (s.source !== e.source) return false;
+      const taken = rule.test(s as unknown as Record<string, unknown>);
+      return taken === null ? (earlier.get(s.id) ?? []).includes(e.id) : taken;
+    });
+    return { ...e, stations: members.map((s) => s.id).sort() };
+  });
+}
+
+/**
+ * `errata` with each rule's stations as `stations.parquet` published them:
+ * the stations whose `errata` holds its ID. A reader of the published files,
+ * such as an erratum's check or the read-back after a publish, judges the
+ * stations a publish gave, since the lists the rule read may have changed
+ * since.
+ */
+export function publishedMembers(errata: Erratum[], rows: Record<string, unknown>[]): Erratum[] {
+  if (!errata.some((e) => e.rule)) return errata;
+  const listed = new Map<string, string[]>();
+  for (const r of rows)
+    for (const id of idsOf(r.errata)) listed.set(id, [...(listed.get(id) ?? []), String(r.id)]);
+  return errata.map((e) => (e.rule ? { ...e, stations: (listed.get(e.id) ?? []).sort() } : e));
+}
+
+/** A list column as DuckDB gives it in a row: an array, or a vector with `items`. */
+export const idsOf = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v.map(String)
+    : v && typeof v === "object" && "items" in v
+      ? (v.items as unknown[]).map(String)
+      : [];
 
 /**
  * Reads the store back, as a migration's check does, and throws where it
@@ -329,7 +402,7 @@ export interface Question {
 export interface ErrataFile {
   errata: {
     id: string;
-    stations: string[] | "every station";
+    stations: string[] | "every station" | StationRule;
     since?: string | null;
     until?: string | null;
     /** Runs of days in place of `since` and `until`. */
@@ -471,12 +544,16 @@ export function parseErrata(
       throw new Error(`${at}: ID ${id} isn't ${source}-<what>`);
     if (retired.includes(id)) throw new Error(`${at}: ID ${id} is retired`);
     const listed = raw.stations;
+    const rule = isRule(listed) ? listed : undefined;
     if (
+      !rule &&
       listed !== "every station" &&
       !(Array.isArray(listed) && listed.every((s) => typeof s === "string"))
     )
-      throw new Error(`${at}: "stations" is neither a list nor "every station"`);
-    const stations = listed === "every station" ? null : (listed as string[]);
+      throw new Error(`${at}: "stations" is neither a list, "every station" nor a rule`);
+    if (rule && raw.handling === "flagged")
+      throw new Error(`${at}: a "flagged" entry lists its stations, never a rule`);
+    const stations = listed === "every station" ? null : rule ? [] : (listed as string[]);
     for (const s of stations ?? [])
       if (!/^[a-z0-9-]+\/./.test(s)) throw new Error(`${at}: station ${s} isn't <source>/<id>`);
     // Another source's record is listed only beside the original it copies.
@@ -523,10 +600,24 @@ export function parseErrata(
       evidence: text("evidence", false),
       reported: day("reported"),
       report: text("report", false),
+      ...(rule ? { rule } : {}),
       ...(raw.check ? { check: raw.check as Check } : {}),
     };
   });
   return { errata, retired };
+}
+
+/** Whether an entry's `stations` is a rule: plain-English text and a test. */
+function isRule(value: unknown): value is StationRule {
+  const v = value as Partial<StationRule> | null;
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    !Array.isArray(v) &&
+    typeof v.where === "string" &&
+    v.where.trim() !== "" &&
+    typeof v.test === "function"
+  );
 }
 
 /**
@@ -725,7 +816,7 @@ export function withErrata(source: Source, errata: Erratum[]): Source {
 /** `errata.json`: each erratum with a link to the file it's kept in. */
 export function published(errata: Erratum[]): object[] {
   // `from` and `to` only narrow what the store flags: the published span is in whole days.
-  return errata.map(({ check: _, from: _from, to: _to, ...e }) => ({
+  return errata.map(({ check: _, rule: _rule, from: _from, to: _to, ...e }) => ({
     ...e,
     url: `https://github.com/${REPO}/blob/main/src/sources/${e.source}/errata.ts`,
   }));
@@ -768,10 +859,12 @@ export function draft(
   ];
   if (!due.length && !ask.length) return { text: null, held };
   const { email, url } = metadata.contact;
-  const stations = (list: string[] | null) =>
-    list === null
-      ? "every station"
-      : list.filter((s) => s.startsWith(`${source}/`)).join(", ") || "none listed";
+  const stations = (list: string[] | null, rule?: StationRule) =>
+    rule
+      ? rule.where
+      : list === null
+        ? "every station"
+        : list.filter((s) => s.startsWith(`${source}/`)).join(", ") || "none listed";
   const block = (lines: string[]) => lines.filter(Boolean).join("\n\n") + "\n";
   const text = [
     `## ${metadata.name}\n\nTo: ${[email, url].filter(Boolean).join(" or ")}\n`,
@@ -779,7 +872,7 @@ export function draft(
       block([
         `### ${e.id}`,
         e.error,
-        `Stations: ${stations(e.stations)}${between(e.since, e.until) ? `; values ${between(e.since, e.until)}` : ""}${e.days ? `, only on ${e.days.map(dayRange).join(", ")}` : ""}.`,
+        `Stations: ${stations(e.stations, e.rule)}${between(e.since, e.until) ? `; values ${between(e.since, e.until)}` : ""}${e.days ? `, only on ${e.days.map(dayRange).join(", ")}` : ""}.`,
         e.evidence ?? "",
         `What we do meanwhile: ${e.response}`,
       ]),

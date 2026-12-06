@@ -12,7 +12,9 @@ import {
   parseErrata,
   parseQuestions,
   published,
+  publishedMembers,
   readErrata,
+  resolved,
   spans,
   withErrata,
   type Erratum,
@@ -395,6 +397,66 @@ describe("questions", () => {
     });
     assert.deepEqual(badErratum.errata, []);
     assert.equal(badErratum.questions.length, 1);
+  });
+});
+
+describe("an erratum given by a rule", () => {
+  const rule = {
+    where: "every marked gauge",
+    test: (s: Record<string, unknown>) => (s.marked === undefined ? null : s.marked === true),
+  };
+  const ruled = () =>
+    parseErrata("uhslc", file([entry({ stations: rule, handling: "kept" })])).errata;
+
+  it("is read with no stations, and refused on a flagged entry or without its text", () => {
+    const [e] = ruled();
+    assert.deepEqual(e!.stations, []);
+    assert.equal(e!.rule, rule);
+    const refused = (stations: unknown, handling = "kept") =>
+      assert.throws(() => parseErrata("uhslc", file([entry({ stations, handling })])));
+    refused(rule, "flagged");
+    refused({ ...rule, where: " " });
+    refused({ where: rule.where });
+  });
+
+  it("takes the source's listed stations the rule marks, and a published one where the list doesn't say", () => {
+    const listed = [
+      { id: "uhslc/1", source: "uhslc", marked: true },
+      { id: "uhslc/2", source: "uhslc", marked: false },
+      { id: "uhslc/3", source: "uhslc" },
+      { id: "uhslc/4", source: "uhslc" },
+      // Another source's station isn't the rule's, whatever it holds.
+      { id: "gesla/1", source: "gesla", marked: true },
+    ];
+    const earlier = new Map([
+      ["uhslc/2", ["uhslc-hong-kong-hour-early"]],
+      ["uhslc/3", ["uhslc-hong-kong-hour-early"]],
+    ]);
+    const [e] = resolved(ruled(), listed, earlier);
+    assert.deepEqual(e!.stations, ["uhslc/1", "uhslc/3"]);
+    assert.deepEqual(errataOf({ id: "uhslc/3", source: "uhslc" }, [e!]), [e!.id]);
+    // An erratum with a list keeps it.
+    const listedOne = parseErrata("uhslc", file([entry()])).errata;
+    assert.equal(resolved(listedOne, listed)[0], listedOne[0]);
+  });
+
+  it("is judged at the stations stations.parquet lists it at", () => {
+    const rows = [
+      { id: "uhslc/2", errata: { items: ["uhslc-hong-kong-hour-early"] } },
+      { id: "uhslc/1", errata: ["uhslc-hong-kong-hour-early", "other"] },
+      { id: "uhslc/3", errata: [] },
+    ];
+    assert.deepEqual(publishedMembers(ruled(), rows)[0]!.stations, ["uhslc/1", "uhslc/2"]);
+  });
+
+  it("is drafted with the rule's words and published without it", () => {
+    const own = ruled();
+    const { text } = draft("uhslc", { name: "UHSLC", contact: {} }, own, []);
+    assert.match(text!, /Stations: every marked gauge; values 2020-01-01/);
+    const marked = [{ id: "uhslc/1", source: "uhslc", marked: true }];
+    const [shown] = published(resolved(own, marked));
+    assert.ok(!("rule" in (shown as object)));
+    assert.deepEqual((shown as Erratum).stations, ["uhslc/1"]);
   });
 });
 
