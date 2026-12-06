@@ -1,0 +1,4 @@
+{"target": "marine-institute/howth-water-level-1", "neighbors": ["marine-institute/dublin-port", "marine-institute/skerries-harbour", "marine-institute/wexford-harbour", "marine-institute/rosslare"], "test": 2024}
+{"target": "marine-institute/dunmore-east-harbour", "neighbors": ["marine-institute/wexford-harbour", "marine-institute/rosslare", "marine-institute/ballycotton-harbour", "marine-institute/dublin-port"], "test": 2024}
+{"target": "marine-institute/killybegs-port", "neighbors": ["marine-institute/sligo", "marine-institute/aranmore-island-leabgarrow", "marine-institute/ballyglass-harbour", "uhslc/834"], "test": 2024}
+{"target": "dmi/21009", "neighbors": ["dmi/9004201", "dmi/9004303", "dmi/9005103", "dmi/20566", "dmi/20043"], "test": 2024}
