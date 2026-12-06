@@ -293,7 +293,7 @@ describe("published file definitions", () => {
             disagree: [
               { station: "test/a", datum: "MSL", source_m: -1, record: "noaa/a", record_m: -1.2 },
             ],
-            above: [],
+            above: [{ station: "test/b", datum: "SKN", above_m: 0.97 }],
           },
           new Set(["test"]),
         ).rows,

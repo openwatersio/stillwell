@@ -591,7 +591,7 @@ export const FILES = {
         name: "finding",
         type: "VARCHAR",
         description:
-          "What was found: `link_dropped`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; `link_skipped`, a link that would join stations the rules keep apart; `group_wide`, a group of linked stations more than 10 km across, or with a station without a position; `levels_differ`, linked stations whose levels in `matches.parquet` say two gauges; `levels_shifted`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; `datum_join_far`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; `datums_differ`, a datum slackwater-database gives that differs from the source's by more than 5 cm.",
+          "What was found: `link_dropped`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; `link_skipped`, a link that would join stations the rules keep apart; `group_wide`, a group of linked stations more than 10 km across, or with a station without a position; `levels_differ`, linked stations whose levels in `matches.parquet` say two gauges; `levels_shifted`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; `datum_join_far`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; `datums_differ`, a datum slackwater-database gives that differs from the source's by more than 5 cm; `chart_datum_above_lat`, a chart datum fixed for a stretch of coast, `SKN` or `CD`, that stands more than 0.5 m above the LAT in the station's `datums`, so it isn't named its `chart_datum`.",
       },
       {
         name: "station",
@@ -667,7 +667,8 @@ export const FILES = {
         name: "datum",
         type: "VARCHAR",
         nullable: true,
-        description: "For `datums_differ`, the datum the two disagree on.",
+        description:
+          "For `datums_differ`, the datum the two disagree on; for `chart_datum_above_lat`, the fixed chart surface not named.",
       },
       {
         name: "offset_m",
@@ -682,6 +683,13 @@ export const FILES = {
         nullable: true,
         description:
           "For `datums_differ`, the offset from `record`, which `datums` in `stations.parquet` carries.",
+      },
+      {
+        name: "above_m",
+        type: "DOUBLE",
+        nullable: true,
+        description:
+          "For `chart_datum_above_lat`, how far `datum` stands above the station's LAT, in meters: the LAT's offset in `datums` less `datum`'s.",
       },
       {
         name: "detail",
