@@ -620,9 +620,7 @@ async function publish(store: string): Promise<void> {
     for (const f of far) console.log(`  datums join dropped: ${f}`);
     for (const d of disagree) console.log(`  datums differ: ${d}`);
     for (const a of above)
-      console.log(
-        `  chart datum not named: ${a.station} ${a.datum}, ${a.above_m} m above LAT from ${a.lat === "fit" ? "its fit" : "datums"}`,
-      );
+      console.log(`  chart datum not named: ${a.station} ${a.datum}, ${a.above_m} m above LAT`);
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );

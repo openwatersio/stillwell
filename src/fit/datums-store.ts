@@ -1,4 +1,3 @@
-import { currentEpoch } from "../epochs.ts";
 import type { Erratum } from "../errata.ts";
 import type { Source, StoredStation } from "../schema.ts";
 import { pool } from "../store/recent.ts";
@@ -55,52 +54,6 @@ export interface DatumsReport {
   current: number;
   /** Stations due that a run with `until` didn't start, left due for the next run. */
   left: number;
-}
-
-/**
- * The least share of the held-out year's tidal-band variance a fit's constants
- * must explain (`variance_explained`) for its LAT to test a chart datum. Half:
- * constants that explain less predict a lowest tide nobody can lean on.
- */
-export const SOUND_VARIANCE = 0.5;
-
-/**
- * Each station's lowest astronomical tide from its own fit, as an offset in
- * `datums`' sense (meters to add to a level to refer it to LAT), for
- * `withDatums` to test a fixed chart surface against where `datums` has no
- * LAT. A fit counts only where it is sound: the station's levels carry a tide
- * (`tidal`), the constants explain at least `SOUND_VARIANCE` of the held-out
- * year's tidal band, the datums row belongs to the station's fit, and the fit
- * read the station's epochs as they are now, so the row's heights are above
- * the zero of its current epoch. A file that can't be read throws.
- */
-export async function fittedLats(
-  store: string,
-  source: string,
-  stations: readonly StoredStation[],
-): Promise<Map<string, number>> {
-  const rows = await readFitDatums(store, source);
-  if (!rows.size) return new Map();
-  const fits = await readFits(store, source);
-  const lats = new Map<string, number>();
-  for (const station of stations) {
-    const [row, fit] = [rows.get(station.id), fits.get(station.id)];
-    const lat = row?.predicted?.LAT;
-    if (
-      lat === undefined ||
-      !fit ||
-      station.tidal !== true ||
-      !((fit.variance_explained ?? -Infinity) >= SOUND_VARIANCE) ||
-      row!.version !== fit.version ||
-      row!.fitted !== fit.fitted ||
-      row!.datum !== station.datum ||
-      row!.epoch !== currentEpoch(station.epochs).id ||
-      !readCurrentEpochs(station, fit)
-    )
-      continue;
-    lats.set(station.id, Math.round(-lat * 1e4) / 1e4 + 0);
-  }
-  return lats;
 }
 
 /** How many stations are reduced between writes, so a run that stops loses at most these. */

@@ -4,16 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { withDatums } from "../src/datums.ts";
-import { writeFitDatums, type FitDatums } from "../src/fit/datums.ts";
-import { emptyInputs } from "../src/fit/series.ts";
-import { writeFits } from "../src/fit/store.ts";
-import type { Fit } from "../src/fit/fit.ts";
 import { problems } from "../src/jobs/migrations.ts";
 import migration from "../src/migrations/20261206-chart-datum-against-lat.ts";
 import type { Epoch, StoredStation } from "../src/schema.ts";
-import { writeAnalysis } from "../src/store/analysis.ts";
-import { writeStationList, writeStations } from "../src/store/parquet.ts";
-import { stationListPath, stationsPath } from "../src/store/paths.ts";
+import { writeStations } from "../src/store/parquet.ts";
+import { stationsPath } from "../src/store/paths.ts";
 
 const EPOCH: Epoch = {
   id: 1,
@@ -28,33 +23,45 @@ const EPOCH: Epoch = {
   state: "open",
 };
 
-/** A BSH series in PNP with SKN `skn` m and LAT `lat` m below the zero, as offsets; no LAT where it's undefined. */
-const series = (number: number, skn: number, lat?: number): StoredStation => ({
-  id: `bsh/${number}`,
-  source: "bsh",
-  source_id: String(number),
-  name: "",
-  lat: 54,
-  lon: number,
-  country_code: null,
-  kind: null,
-  interval_s: 60,
-  datum: "PNP",
-  datums: { SKN: skn, ...(lat === undefined ? {} : { LAT: lat }) },
-  products: ["levels"],
-  first: null,
-  last: null,
-  license: "CC0-1.0",
-  commercial_use: true,
-  attribution: "",
-  tide_station: null,
-  same_as: [],
-  status: "active",
-  live: true,
-  min_interval_s: null,
-  source_url: null,
-  epochs: [EPOCH],
-});
+/** A series in PNP at `id`, with `datums` as offsets. */
+const series = (
+  id: string,
+  datums: Record<string, number>,
+  fields: Partial<StoredStation> = {},
+): StoredStation => {
+  const [source, source_id] = id.split("/") as [string, string];
+  return {
+    id,
+    source,
+    source_id,
+    name: "",
+    lat: 54,
+    lon: 8,
+    country_code: null,
+    kind: null,
+    interval_s: 60,
+    datum: "PNP",
+    datums,
+    products: ["levels"],
+    first: null,
+    last: null,
+    license: "CC0-1.0",
+    commercial_use: true,
+    attribution: "",
+    tide_station: null,
+    same_as: [],
+    status: "active",
+    live: true,
+    min_interval_s: null,
+    source_url: null,
+    epochs: [EPOCH],
+    ...fields,
+  };
+};
+
+// SKN 1.83 m above LAT, which isn't named; 0.13 m above it, which is.
+const ABOVE = series("bsh/1", { SKN: -5.03, LAT: -3.2 });
+const WITHIN = series("bsh/2", { SKN: -5.03, LAT: -4.9 });
 
 const check = migration.steps.find((s) => "check" in s);
 
@@ -65,108 +72,64 @@ describe("the chart datum migration", () => {
   });
   afterEach(() => rm(store, { recursive: true, force: true }));
 
-  /** Writes the list and `stations.parquet` as publish would, with `edit` applied to the published stations. */
+  /** Writes `stations.parquet` as publish would, with `edit` applied to the published stations. */
   const publish = async (
     list: StoredStation[],
-    lats: Map<string, number> = new Map(),
     edit: (s: StoredStation) => StoredStation = (s) => s,
   ) => {
-    await writeStationList(stationListPath(store, "bsh"), list);
-    const { stations } = withDatums(list, [], new Map(), lats);
+    const { stations } = withDatums(list, []);
     await writeStations(stationsPath(store), stations.map(edit));
+    return stations;
   };
   const verify = () => {
     assert.ok(check && "verify" in check);
     return check.verify!(store);
   };
-  // SKN 1.83 m above LAT; 0.13 m above it; no LAT.
-  const LIST = [series(1, -5.03, -3.2), series(2, -5.03, -4.9), series(3, -5.03)];
 
   it("is a migration the workflow can run", () => {
     assert.deepEqual(problems(migration), []);
   });
 
   it("passes a store published under the rule", async () => {
-    await publish(LIST);
+    await publish([ABOVE, WITHIN]);
+    await verify();
+  });
+
+  it("passes a series that received a surface from one that may not name it", async () => {
+    // Linked 3 km apart through NHN, so SKN is carried and LAT isn't; one has a LAT of its own within the limit.
+    const at = { same_as: ["pegelonline/1", "pegelonline/2"], lon: 8 };
+    const far = (id: string, datums: Record<string, number>) =>
+      series(id, { NHN: -5.03, ...datums }, { same_as: ["bsh/1"], lon: 8.05 });
+    const stations = await publish([
+      series("bsh/1", { NHN: -5.03, SKN: -5.03, LAT: -3.2 }, at),
+      far("pegelonline/1", {}),
+      far("pegelonline/2", { LAT: -4.9 }),
+      WITHIN,
+    ]);
+    for (const id of ["pegelonline/1", "pegelonline/2"]) {
+      const s = stations.find((x) => x.id === id)!;
+      assert.equal(s.datums.SKN, -5.03, id);
+      assert.equal(s.chart_datum, null, id);
+    }
     await verify();
   });
 
   it("fails a station that names a surface too far above its LAT", async () => {
-    await publish(LIST, new Map(), (s) => (s.id === "bsh/1" ? { ...s, chart_datum: "SKN" } : s));
+    await publish([ABOVE, WITHIN], (s) => (s.id === "bsh/1" ? { ...s, chart_datum: "SKN" } : s));
     await assert.rejects(verify, /bsh\/1 names SKN, 1.83 m above its LAT/);
   });
 
-  it("fails a station whose source charts to a surface within the limit that doesn't name it", async () => {
-    await publish(LIST, new Map(), (s) => (s.id === "bsh/2" ? { ...s, chart_datum: null } : s));
-    await assert.rejects(verify, /bsh\/2 doesn't name SKN, 0.13 m above its LAT/);
+  it("fails a store where no station names a surface within the limit", async () => {
+    await publish([ABOVE, WITHIN], (s) => (s.id === "bsh/2" ? { ...s, chart_datum: null } : s));
+    await assert.rejects(verify, /0 stations name SKN or CD within/);
   });
 
-  it("fails a station with no LAT that doesn't name its source's surface", async () => {
-    await publish(LIST, new Map(), (s) => (s.id === "bsh/3" ? { ...s, chart_datum: null } : s));
-    await assert.rejects(verify, /bsh\/3 doesn't name SKN, with no LAT to test it/);
-  });
-
-  it("tests against a station's own fit where `datums` has no LAT", async () => {
-    const fit = {
-      id: "bsh/3",
-      fitted: "2026-11-25T00:00:00.000Z",
-      reason: null,
-      version: "v1",
-      variance_explained: 0.95,
-      engine: "e",
-      inputs: JSON.stringify({ ...emptyInputs(), epochs: [EPOCH] }),
-    } as unknown as Fit;
-    await writeFits(store, "bsh", [fit], []);
-    await writeFitDatums(store, "bsh", [
-      {
-        id: "bsh/3",
-        version: "v1",
-        fitted: fit.fitted,
-        reduced: fit.fitted,
-        reason: null,
-        datum: "PNP",
-        epoch: 1,
-        since: null,
-        until: null,
-        months: null,
-        observed_hours: null,
-        inferred_hours: null,
-        observed: null,
-        predicted_since: null,
-        predicted_until: null,
-        predicted: { LAT: 3.2 },
-        ignored: [],
-        package: "p",
-        digest: "d",
-      } satisfies FitDatums,
-    ]);
-    await writeAnalysis(store, "bsh", [
-      {
-        id: "bsh/3",
-        analyzed: "2026-11-01T00:00:00Z",
-        rules: "r",
-        judge: "j",
-        tidal: true,
-        tide_m: 1.4,
-        days: 365,
-        drains: 0,
-        step_s: 60,
-        sea_level: null,
-        requalified: null,
-      },
-    ]);
-    const lats = new Map([["bsh/3", -3.2]]);
-    await publish(LIST, lats);
-    await verify();
-    // The fit puts SKN 1.83 m above the lowest tide, which a station naming it fails.
-    await publish(LIST, lats, (s) => (s.id === "bsh/3" ? { ...s, chart_datum: "SKN" } : s));
-    await assert.rejects(verify, /bsh\/3 names SKN, 1.83 m above its LAT/);
+  it("fails a store where no station holds its source's surface above the limit without the name", async () => {
+    await publish([WITHIN]);
+    await assert.rejects(verify, /and 0 hold one/);
   });
 
   it("fails a store it can't read", async () => {
     await assert.rejects(verify);
-    await publish(LIST);
-    await rm(stationListPath(store, "bsh"));
-    await assert.rejects(verify, /bsh has stations published and no list/);
   });
 });

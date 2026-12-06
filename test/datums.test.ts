@@ -622,8 +622,8 @@ describe("withDatums with a fixed chart surface above low water", () => {
     assert.equal(byId(stations, "bsh/1").datums_source!.SKN, "source");
     assert.equal(byId(stations, "pegelonline/1").datums_source!.SKN, "computed");
     assert.deepEqual(report.above, [
-      { station: "bsh/1", datum: "SKN", above_m: 1.83, lat: "datums" },
-      { station: "pegelonline/1", datum: "SKN", above_m: 1.83, lat: "datums" },
+      { station: "bsh/1", datum: "SKN", above_m: 1.83 },
+      { station: "pegelonline/1", datum: "SKN", above_m: 1.83 },
     ]);
   });
 
@@ -685,72 +685,17 @@ describe("withDatums with a fixed chart surface above low water", () => {
     assert.equal(withDatums([under], []).stations[0]!.chart_datum, "SKN");
   });
 
-  describe("against the station's own fit", () => {
-    /** An agency's series and another's of the same gauge, with SKN 5.03 m above the zero and no LAT in either's datums. */
-    const pair = (lats: Map<string, number>) => {
-      const at = { lat: 53.7, lon: 9.5 };
-      return withDatums(
-        [
-          station("bsh/1", {
-            ...at,
-            datum: "PNP",
-            datums: { NHN: -5.03, SKN: -5.03 },
-            same_as: ["pegelonline/1"],
-          }),
-          station("pegelonline/1", {
-            ...at,
-            datum: "PNP",
-            datums: { NHN: -5.03 },
-            same_as: ["bsh/1"],
-          }),
-        ],
-        [],
-        new Map(),
-        lats,
-      );
-    };
-
-    it("tests the surface against the fit's LAT where `datums` has none", () => {
-      const { stations, report } = pair(new Map([["pegelonline/1", -3.2]]));
-      const s = byId(stations, "pegelonline/1");
-      assert.equal(s.chart_datum, null);
-      assert.equal(s.datums.SKN, -5.03);
-      // The fit's LAT tests the surface, and isn't published.
-      assert.equal(s.datums.LAT, undefined);
-      // The agency's series has no fit, so nothing tests it.
-      assert.equal(byId(stations, "bsh/1").chart_datum, "SKN");
-      assert.deepEqual(report.above, [
-        { station: "pegelonline/1", datum: "SKN", above_m: 1.83, lat: "fit" },
-      ]);
+  it("refuses a surface slackwater-database names, and names another fixed surface within the limit", () => {
+    // The record names SKN, 1.83 m above its LAT; the source's own CD stands 0.3 m above it.
+    const s = station("kartverket/ABC", { datums: { CD: -3.5 } });
+    const record = tide("kartverket/ABC", {
+      datums: { ZERO: 0, SKN: 5.03, LAT: 3.2 },
+      chart_datum: "SKN",
     });
-
-    it("names the surface where the fit's LAT is within 0.5 m below it, or above it", () => {
-      for (const lat of [-4.6, -5.5]) {
-        const { stations, report } = pair(new Map([["pegelonline/1", lat]]));
-        assert.equal(byId(stations, "pegelonline/1").chart_datum, "SKN", `${lat}`);
-        assert.deepEqual(report.above, []);
-      }
-    });
-
-    it("takes the LAT in `datums` over the fit's", () => {
-      const named = withDatums(
-        [station("bsh/1", { datum: "PNP", datums: { SKN: -5.03, LAT: -4.9 } })],
-        [],
-        new Map(),
-        new Map([["bsh/1", -3.2]]),
-      );
-      assert.equal(named.stations[0]!.chart_datum, "SKN");
-      const refused = withDatums(
-        [station("bsh/1", { datum: "PNP", datums: { SKN: -5.03, LAT: -3.2 } })],
-        [],
-        new Map(),
-        new Map([["bsh/1", -4.9]]),
-      );
-      assert.equal(refused.stations[0]!.chart_datum, null);
-      assert.deepEqual(refused.report.above, [
-        { station: "bsh/1", datum: "SKN", above_m: 1.83, lat: "datums" },
-      ]);
-    });
+    const { stations, report } = withDatums([s], [record]);
+    assert.equal(stations[0]!.chart_datum, "CD");
+    assert.equal(stations[0]!.datums.SKN, -5.03);
+    assert.deepEqual(report.above, [{ station: "kartverket/ABC", datum: "SKN", above_m: 1.83 }]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { CARRIED, sharedReference, TIDAL_KM } from "./datums.ts";
+import { CARRIED, FIXED_CHARTS, sharedReference, TIDAL_KM } from "./datums.ts";
 import { Flag, type Epoch, type Observation, type StoredStation } from "./schema.ts";
 import { FILES } from "./store/files.ts";
 import { isMissing, readObservationFile, readRows, writeTable } from "./store/parquet.ts";
@@ -69,7 +69,10 @@ export function pairsToMeasure(
     for (const id of a.same_as ?? []) {
       const b = byId.get(id);
       if (!b || a.id >= b.id || km(a, b) > TIDAL_KM || sharedReference(a, b)) continue;
-      const keys = [...CARRIED, a.chart_datum, b.chart_datum].filter((k): k is string => !!k);
+      // A fixed chart surface counts whether or not it is named, since publish carries it either way.
+      const keys = [...CARRIED, ...FIXED_CHARTS, a.chart_datum, b.chart_datum].filter(
+        (k): k is string => !!k,
+      );
       if (!keys.some((k) => own(a, k) !== own(b, k))) continue;
       const [ea, eb] = [openEpoch(a), openEpoch(b)];
       if (!ea || !eb || !a.products.includes("levels") || !b.products.includes("levels")) continue;

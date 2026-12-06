@@ -190,6 +190,19 @@ describe("pairsToMeasure", () => {
     assert.deepEqual(pairsToMeasure([gesla(), pegel({ datums: { MSL: 5, LAT: 3 } })]), []);
   });
 
+  it("takes a pair where one holds a fixed chart surface publish doesn't name", () => {
+    // CCO's levels are in chart datum, 0.6 m above the gauge's LAT, so publish doesn't name it.
+    const { stations } = withDatums(
+      [
+        station("cco/a", { datum: "CD", datums: { LAT: 0.6 }, same_as: ["ea/a"] }),
+        station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] }),
+      ],
+      [],
+    );
+    assert.equal(stations[0]!.chart_datum, null);
+    assert.equal(pairsToMeasure(stations).length, 1);
+  });
+
   it("starts at the open epoch", () => {
     const epochs = [
       open("PNP", { state: "closed", until: "2024-03-01T00:00:00Z" }),
