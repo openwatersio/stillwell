@@ -100,6 +100,7 @@ export function errataReader(
   return reader;
 }
 
+/** Checks errata and station epochs published for the entries' own sources. */
 export async function checkPublishedErrata(root: string, entries: Erratum[]): Promise<void> {
   const [rows, stations] = await Promise.all([
     readJsonArray(errataPath(root)),
@@ -112,6 +113,8 @@ export async function checkPublishedErrata(root: string, entries: Erratum[]): Pr
   const fields = (row: object) =>
     Object.fromEntries(Object.entries(row).filter(([, value]) => value != null));
   for (const entry of entries) {
+    if (entry.stations?.some((id) => !id.startsWith(`${entry.source}/`)))
+      throw new Error(`${entry.id} needs a cross-source publication check`);
     const found = (rows as { id: string }[]).filter((row) => row.id === entry.id);
     if (found.length !== 1 || !isDeepStrictEqual(fields(found[0]!), fields(published([entry])[0]!)))
       throw new Error(`errata.json must contain one current ${entry.id}`);
