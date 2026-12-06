@@ -219,6 +219,34 @@ describe("readingLag", () => {
     assert.ok(readingLag(relay, gauge).every((x) => x.lag_min === -25));
   });
 
+  it("takes the next lag where the sample's best shares too few readings", () => {
+    const at = (i: number) => t0 + i * 5 * MIN;
+    const level = (i: number) => Math.round(river(at(i)) * 1000) / 1000;
+    // A gauge that reads for two hours in every four, so its lag is chosen on every second reading.
+    const held = Array.from({ length: (31 * 1440) / 5 }, (_, i) => i).filter(
+      (i) => Math.floor(i / 24) % 2 === 0,
+    );
+    const gauge: Readings = {
+      times: Float64Array.from(held, at),
+      levels: Float64Array.from(held, level),
+    };
+    const rows: [number, number][] = [];
+    // 150 readings an hour early, each on the sample: all equal there, too few over the month.
+    for (const i of held.filter((i) => i % 2 === 0).slice(0, 150))
+      rows.push([at(i - 12), level(i) - 1]);
+    // The rest an hour late, a quarter of them wrong, and half of those on the sample.
+    for (const i of held.filter((i) => i >= 2000))
+      rows.push([at(i + 12), level(i) - 1 + (i % 4 ? 0 : 0.5)]);
+    const relay: Readings = {
+      times: Float64Array.from(rows, (r) => r[0]),
+      levels: Float64Array.from(rows, (r) => r[1]),
+    };
+    const months = readingLag(gauge, relay);
+    assert.equal(months.length, 1);
+    assert.equal(months[0]!.lag_min, -60);
+    assert.equal(months[0]!.share, 0.75);
+  });
+
   it("chooses a 1-minute record's lag on a sample, and measures it on every reading", () => {
     const gauge = series(31, 1, river);
     const relay = series(31, 1, (t) => river(t - 7 * MIN));

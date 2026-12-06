@@ -101,22 +101,27 @@ function shareAt(
  */
 function monthLag(a: Readings, span: [number, number], b: Readings, step: number) {
   const stride = Math.max(1, Math.floor((span[1] - span[0]) / SAMPLE));
-  let best: { lag: number; share: number } | null = null;
+  const sampled: { lag: number; share: number }[] = [];
   for (let n = 0; n * step <= MAX_LAG_MIN; n++)
     for (const lag of n ? [-n * step, n * step] : [0]) {
       const { share, n: shared } = shareAt(a, span, b, lag, stride);
-      if (shared * stride < MIN_READINGS) continue;
-      if (!best || share > best.share) best = { lag, share };
+      if (shared * stride >= MIN_READINGS) sampled.push({ lag, share });
     }
-  if (!best) return null;
-  const at = shareAt(a, span, b, best.lag, 1);
-  if (at.n < MIN_READINGS) return null;
-  const zero = best.lag ? shareAt(a, span, b, 0, 1) : at;
-  return {
-    lag_min: best.lag,
-    share: at.share,
-    share_zero: zero.n < MIN_READINGS ? null : zero.share,
-  };
+  // The sample only estimates how many readings a lag shares, so the best lag on it can fall
+  // short on every reading, as where a record's gaps keep step with the sample. The next best is
+  // tried then. The sort keeps the order of equal shares.
+  sampled.sort((x, y) => y.share - x.share);
+  for (const { lag } of sampled) {
+    const at = shareAt(a, span, b, lag, 1);
+    if (at.n < MIN_READINGS) continue;
+    const zero = lag ? shareAt(a, span, b, 0, 1) : at;
+    return {
+      lag_min: lag,
+      share: at.share,
+      share_zero: zero.n < MIN_READINGS ? null : zero.share,
+    };
+  }
+  return null;
 }
 
 /**
