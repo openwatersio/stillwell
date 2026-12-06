@@ -302,6 +302,29 @@ describe("withDatums", () => {
     assert.equal(report.far.length, 1);
   });
 
+  it("reports no distance for a join from a station without a position", () => {
+    // A list read back from the store gives a missing position as null, which arithmetic reads as 0.
+    const gesla = station("gesla/a-1-x-uhslc_fd", {
+      lat: null as unknown as number,
+      lon: null as unknown as number,
+    });
+    const record = tide("ticon/a-1-x-uhslc_fd", { latitude: 50, longitude: 3, datums: { MSL: 1 } });
+    const { report } = withDatums([gesla], [record]);
+    assert.deepEqual(
+      report.far.map((f) => [f.station, f.record, Number.isNaN(f.km)]),
+      [["gesla/a-1-x-uhslc_fd", "ticon/a-1-x-uhslc_fd", true]],
+    );
+    // Near 0°N 0°E, where a missing position read as 0 would pass for close.
+    const origin = tide("ticon/a-1-x-uhslc_fd", {
+      latitude: 0.01,
+      longitude: 0.01,
+      datums: { MSL: 1 },
+    });
+    const near = withDatums([gesla], [origin]);
+    assert.equal(near.report.far.length, 1);
+    assert.deepEqual(near.stations[0]!.datums, {});
+  });
+
   it("leaves a record in the constituent frame out", () => {
     const gesla = station("gesla/a-1-x-uhslc_fd");
     const record = tide("ticon/a-1-x-uhslc_fd", { datums: { MSL: 0 }, datum_frame: "constituent" });
@@ -333,7 +356,7 @@ describe("withDatums", () => {
     const s = station("coops/1", { datum: "STND", datums: { MSL: -1 } });
     const record = tide("noaa/1", { datums: { STND: 0, MSL: 1.2 } });
     assert.deepEqual(withDatums([s], [record]).report.disagree, [
-      "coops/1 MSL: source -1, noaa/1 -1.2",
+      { station: "coops/1", datum: "MSL", source_m: -1, record: "noaa/1", record_m: -1.2 },
     ]);
   });
 });
