@@ -71,9 +71,9 @@ const enough = (m: DataMatch) => m.months >= MIN_MONTHS;
 /** One gauge recorded twice. */
 export const sameByData = (m: DataMatch) => enough(m) && m.rms_m < SAME_GAUGE;
 /**
- * One record held twice: the same values hour for hour. `rms_m` is kept to 0.1
- * mm, so the median month's differences round to none, which two instruments
- * on one water don't do, however still it is.
+ * One record held twice: the same values hour for hour. `rms_m` is rounded to
+ * 0.1 mm, and two instruments' readings don't round to zero, even on still
+ * water.
  */
 export const identicalByData = (m: DataMatch) => enough(m) && m.rms_m === 0;
 /** One gauge recorded twice with one clock off by whole hours: a likely erratum, not a link. */

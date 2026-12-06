@@ -277,8 +277,11 @@ export function linkGauges<T extends Station>(
   const near = (from: T, to: T) => {
     const d = km(from, to);
     if (d <= ID_KM) return true;
-    if (Number.isFinite(d)) far.push([from.id, to.id]);
-    if (vouched(from, to)) return true;
+    // Only a position that is a number, and too far: one that isn't can't be vouched for.
+    if (Number.isFinite(d)) {
+      far.push([from.id, to.id]);
+      if (vouched(from, to)) return true;
+    }
     dropped.push({
       from: from.id,
       to: to.id,

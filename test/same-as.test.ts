@@ -148,6 +148,15 @@ describe("linkGauges", () => {
     assert.deepEqual(levels(agree(["gesla/owenga-chit-nzl-ttw", "linz/CHIT"])).same_as, [
       "linz/CHIT",
     ]);
+    // A station with no position has no distance for levels that agree to overrule.
+    const unplaced = linkGauges(
+      [{ ...list[0]!, lat: NaN }, list[1]!],
+      NOW,
+      new Map(),
+      close(["gesla/owenga-chit-nzl-ttw", "linz/CHIT"]),
+    );
+    assert.deepEqual(unplaced.stations[0]!.same_as, []);
+    assert.deepEqual(unplaced.report.far, []);
   });
 
   it("refuses a link between two series that place the same gauge zero apart", () => {
