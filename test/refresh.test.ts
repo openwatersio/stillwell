@@ -700,6 +700,7 @@ describe("publishStations", () => {
         wide: [],
         disagree: [],
         shifted: [],
+        far: [],
       },
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
       unknownErrata: [],
@@ -870,7 +871,7 @@ describe("publishStations", () => {
     // A new source with no list yet doesn't hold up the others.
     assert.deepEqual(await publishStations(store, [sourceOf([]), other], ["test"], []), {
       count: 0,
-      links: { pairs: {}, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] },
+      links: { pairs: {}, dropped: [], skipped: [], wide: [], disagree: [], shifted: [], far: [] },
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
       unknownErrata: [],
       waiting: new Map(),

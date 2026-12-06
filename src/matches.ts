@@ -1,7 +1,7 @@
 import { monthlyAgreement, SAME_GAUGE, type Hourly } from "./cross-check.ts";
 import { distanceKm as km, median } from "./stats.ts";
 import { Flag, type StoredStation } from "./schema.ts";
-import { comparable, joinsNoGroup } from "./same-as.ts";
+import { comparable, joinsNoGroup, NEAR_KM } from "./same-as.ts";
 import { FILES } from "./store/files.ts";
 import {
   isMissing,
@@ -70,6 +70,12 @@ const MEAN_GAP_MS = 15 * MINUTE_MS;
 const enough = (m: DataMatch) => m.months >= MIN_MONTHS;
 /** One gauge recorded twice. */
 export const sameByData = (m: DataMatch) => enough(m) && m.rms_m < SAME_GAUGE;
+/**
+ * One record held twice: the same values hour for hour. `rms_m` is kept to 0.1
+ * mm, so the median month's differences round to none, which two instruments
+ * on one water don't do, however still it is.
+ */
+export const identicalByData = (m: DataMatch) => enough(m) && m.rms_m === 0;
 /** One gauge recorded twice with one clock off by whole hours: a likely erratum, not a link. */
 export const shiftedByData = (m: DataMatch) =>
   enough(m) && !sameByData(m) && m.lag_h !== 0 && m.lag_rms_m < SAME_GAUGE;
@@ -101,12 +107,17 @@ export function withoutGone<T extends { a: string; b: string }>(
 
 /**
  * The pairs to compare, `a` < `b`, nearest first: every pair within `MATCH_KM` that
- * `linkGauges` could join by data (`comparable`), and every linked pair, at any
- * distance, so links whose levels disagree are found; each with records that overlap.
+ * `linkGauges` could join by data (`comparable`); every pair of one source within
+ * `NEAR_KM`, which it joins only where the source holds one record twice
+ * (`identicalByData`); every linked pair, at any distance, so links whose levels
+ * disagree are found; and every `declared` pair, each an ID names more than
+ * `ID_KM` apart, which only their levels can vouch for. Each with records
+ * that overlap.
  */
 export function pairsToCompare(
   stations: StoredStation[],
   radius = MATCH_KM,
+  declared: [string, string][] = [],
 ): [StoredStation, StoredStation][] {
   const located = stations
     .filter((s) => hasLevels(s) && Number.isFinite(s.lat) && Number.isFinite(s.lon))
@@ -123,7 +134,8 @@ export function pairsToCompare(
     const a = located[i]!;
     for (let j = i + 1; j < located.length && located[j]!.lat - a.lat <= window; j++) {
       const b = located[j]!;
-      if (comparable(a, b) && km(a, b) <= radius) add(a, b);
+      const d = km(a, b);
+      if (d <= radius && (comparable(a, b) || (a.source === b.source && d <= NEAR_KM))) add(a, b);
     }
   }
   const byId = new Map(stations.filter(hasLevels).map((s) => [s.id, s]));
@@ -132,6 +144,10 @@ export function pairsToCompare(
       const b = byId.get(id);
       if (b) add(a, b);
     }
+  for (const [x, y] of declared) {
+    const [a, b] = [byId.get(x), byId.get(y)];
+    if (a && b) add(a, b);
+  }
   // Neighbors in turn, so the station-years they share are still cached.
   return [...pairs.values()].sort(([a], [b]) => a.lat - b.lat || a.lon - b.lon);
 }
@@ -276,8 +292,9 @@ export async function compareStations(
   concurrency: number,
   previous: DataMatch[] = [],
   meansOf: (station: StoredStation) => boolean = () => false,
+  declared: [string, string][] = [],
 ): Promise<{ rows: DataMatch[]; failed: number; pairs: number }> {
-  const pairs = pairsToCompare(stations);
+  const pairs = pairsToCompare(stations, MATCH_KM, declared);
   // Hours of any flag, and the most of them that can be good or preliminary (`usableHours`).
   const [hours, usable] = [new Map<string, number>(), new Map<string, number>()];
   const epochs = new Map<string, number[]>();
