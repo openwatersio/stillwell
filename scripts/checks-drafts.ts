@@ -34,12 +34,15 @@ const path = checksPath(STORE);
 const rows = await readChecks(path);
 const month = monthOf(await lastWritten(path));
 const published = new Map((await readPublishedStations(stationsPath(STORE))).map((s) => [s.id, s]));
-// Every station a finding names is in stations.parquet, but a dropped link's target, which can
-// name a station no list has.
+// Every station a finding names is in stations.parquet, but those of a dropped link with no
+// distance: a decision or an ID that names a station no list has, at either end.
 const missing = [
   ...new Set(
     rows.flatMap((r) =>
-      [r.station, ...(r.finding === "link_dropped" ? [] : [r.other]), ...(r.stations ?? [])]
+      [
+        ...(r.finding === "link_dropped" && r.km === null ? [] : [r.station, r.other]),
+        ...(r.stations ?? []),
+      ]
         .filter((id): id is string => id !== null)
         .filter((id) => !published.has(id)),
     ),

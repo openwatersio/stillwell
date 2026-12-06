@@ -340,16 +340,21 @@ export async function stations(): Promise<GeslaStation[]> {
 }
 
 /**
- * Whether GESLA's record names `id`: a link `originatorIds` reads from the
- * record's site code, the originator's own ID. ISPRA's and UNAM's come from the
- * file name through tables of the store's, and a UHSLC research-quality
- * record's link to GESLA's fast-delivery record is the store's choice.
+ * Whether GESLA's record names `id`: a link whose ID is the record's site
+ * code as GESLA writes it, in either case. An ID `originatorIds` builds from
+ * the code (a zero put back on a USGS number, DWR's `Q`, SFWMD's `_T`, a CRMS
+ * site's first gauge), reads from the file name through a table (ISPRA, UNAM)
+ * or chooses (a UHSLC research-quality record's fast-delivery sibling) is the
+ * store's.
  */
 export function linkInRecord(s: Station, id: string): boolean {
-  const { contributor } = s as GeslaStation;
-  if (!s.same_as.includes(id) || ["ISPRA", "UNAM"].includes(contributor.toUpperCase()))
-    return false;
-  return contributor.toUpperCase() !== "UHSLC_RQ" || id.startsWith("uhslc/");
+  // The file name is `<name>-<code>-<country>-<contributor>`.
+  const code = (s as GeslaStation).source_id.split("-").at(-3);
+  return (
+    s.same_as.includes(id) &&
+    code !== undefined &&
+    id.slice(id.indexOf("/") + 1).toLowerCase() === code.toLowerCase()
+  );
 }
 
 /**

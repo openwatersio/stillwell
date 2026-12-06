@@ -400,7 +400,8 @@ export interface Source {
   /**
    * Whether the source's own record of `station`, as its list holds it, names
    * `id`, an ID in the station's `same_as`, rather than the adapter deriving
-   * it from a table in the adapter or a match by name, number or file name.
+   * it from a table in the adapter, a match by name, number or file name, or
+   * an ID it builds from the record's.
    * Only such an ID is the source's word that the two are one gauge, which a
    * report to it can quote (src/checks.ts). Without it, none is.
    */

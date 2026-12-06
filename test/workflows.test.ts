@@ -182,7 +182,14 @@ describe("Monthly's agency drafts", () => {
     assert.doesNotMatch(JSON.stringify(jobs.publish), /GH_TOKEN|gh (issue|pr|api)/);
     // The job summary holds the counts, never a draft.
     assert.doesNotMatch(step.run!, /drafts\/\*/);
-    const upload = steps[drafts + 1];
+    // Its own time, inside the job's, so a stalled read can't fail the publish job.
+    const timed = step as { "timeout-minutes"?: number };
+    assert.ok(timed["timeout-minutes"]! < jobs.publish["timeout-minutes"]);
+    // A failure is said in the summary.
+    const failed = steps[drafts + 1];
+    assert.equal(failed.if, `\${{ steps.${step.id}.outcome == 'failure' }}`);
+    assert.match(failed.run!, /GITHUB_STEP_SUMMARY/);
+    const upload = steps[drafts + 2];
     assert.ok(upload.uses?.startsWith("actions/upload-artifact@"));
     assert.equal(upload.if, `\${{ steps.${step.id}.outcome == 'success' }}`);
     assert.match(String(upload.with?.path), /drafts\//);

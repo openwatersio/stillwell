@@ -1219,7 +1219,6 @@ export const source: Source = {
   stations,
   seriesChanged,
   // The CRMS gauge a site relays, which USGS names the site for.
-  linkInRecord: (s, id) => s.same_as.includes(id) && id.startsWith("crms/"),
   observations: async (s: Station, start, end) => {
     const id = checked(s);
     const range = within(s, start, end);

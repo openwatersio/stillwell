@@ -32,12 +32,13 @@ const station = (id: string, fields: Fields = {}) =>
 
 /** Each station as its source's list has it, with the adapter's own `same_as`. */
 const LISTED = [
-  // GESLA's copy of a CO-OPS gauge, which GESLA's site code names, and one that names a gauge far away.
+  // GESLA's copy of a CO-OPS gauge, which GESLA's site code names, and one whose code names a gauge far away.
   station("gesla/copy-1-usa-noaa", {
     contributor: "NOAA",
-    same_as: ["coops/1", "coops/far"],
+    same_as: ["coops/1"],
     errata: ["gesla-known"],
   }),
+  station("gesla/away-far-usa-noaa", { contributor: "NOAA", same_as: ["coops/far"] }),
   station("coops/1"),
   station("coops/far", { lat: 41.5 }),
   // GESLA's CMEMS record, which the store matches to CMEMS's platform by file name.
@@ -122,7 +123,7 @@ const lagged = { rms_m: 0.02, lag_rms_m: 0.004 };
 const LINKS: LinkReport = {
   pairs: {},
   dropped: [
-    { from: "gesla/copy-1-usa-noaa", to: "coops/far", reason: "111 km apart", km: 111.2 },
+    { from: "gesla/away-far-usa-noaa", to: "coops/far", reason: "111 km apart", km: 111.2 },
     { from: "gesla/kihnu-kih-est-cmems", to: "cmems/Kihnu", reason: "11 km apart", km: 11.1 },
     { from: "gesla/sciacca-sci-ita-ispra", to: "ispra/porto", reason: "31 km apart", km: 31.5 },
     { from: "gesla/copy-1-usa-noaa", to: "coops/gone", reason: "no such station" },
@@ -175,8 +176,8 @@ const find = (finding: string, station: string, other: string | null = null) => 
 describe("recipient", () => {
   it("reports an ID the source's own record holds, naming a listed gauge too far away, to that source", () => {
     assert.equal(
-      to(find("link_dropped", "gesla/copy-1-usa-noaa", "coops/far")),
-      "gesla/copy-1-usa-noaa",
+      to(find("link_dropped", "gesla/away-far-usa-noaa", "coops/far")),
+      "gesla/away-far-usa-noaa",
     );
   });
 
@@ -251,15 +252,34 @@ describe("linkInRecord", () => {
     assert.ok(!holds(rq, "gesla/x-001-usa-uhslc_fd"));
   });
 
-  it("counts UHSLC's originator number, BSH's PEGELONLINE gauge and USGS's CRMS name", () => {
+  it("counts no ID the GESLA adapter builds from the site code", () => {
+    const usgs = station("gesla/site-1234567-usa-usgs", {
+      contributor: "USGS",
+      same_as: ["usgs/01234567"],
+    });
+    assert.ok(!holds(usgs, "usgs/01234567"));
+    const whole = station("gesla/site-12345678-usa-usgs", {
+      contributor: "USGS",
+      same_as: ["usgs/12345678"],
+    });
+    assert.ok(holds(whole, "usgs/12345678"));
+    const crms = station("gesla/site-crms0001-usa-crms", {
+      contributor: "CRMS",
+      same_as: ["crms/CRMS0001-H01"],
+    });
+    assert.ok(!holds(crms, "crms/CRMS0001-H01"));
+    const bodc = station("gesla/site-ABE-gbr-bodc", { contributor: "BODC", same_as: ["bodc/abe"] });
+    assert.ok(holds(bodc, "bodc/abe"));
+  });
+
+  it("counts UHSLC's originator number and BSH's PEGELONLINE gauge", () => {
     assert.ok(holds(BY_ID.get("uhslc/005")!, "jodc/HD05"));
     assert.ok(!holds(station("uhslc/005b", { same_as: ["uhslc/005"] }), "uhslc/005"));
     assert.ok(holds(BY_ID.get("bsh/4")!, "pegelonline/4"));
-    assert.ok(holds(station("usgs/x", { same_as: ["crms/CRMS0001-H01"] }), "crms/CRMS0001-H01"));
   });
 
   it("counts nothing for an adapter whose links come from its own tables", () => {
-    for (const id of ["bom", "cco", "crms", "ea", "rws"])
+    for (const id of ["bom", "cco", "crms", "ea", "rws", "usgs"])
       assert.equal(sources[id]!.linkInRecord, undefined, id);
   });
 });
