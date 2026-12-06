@@ -957,7 +957,13 @@ describe("publishStations", () => {
     await refreshSource(store, sourceOf([mark("a", false), mark("b", true), mark("c", true)]), {
       now: NOW,
     });
-    const decided = await publishStations(store, [sourceOf([])], ["test"], [erratum([], rule)]);
+    // A rule of a source the store doesn't hold isn't in the report.
+    const decided = await publishStations(
+      store,
+      [sourceOf([])],
+      ["test"],
+      [erratum([], rule), { ...erratum([], rule), id: "other-ruled", source: "other" }],
+    );
     assert.deepEqual("carried" in decided && [...decided.carried], [
       ["test-ruled", { stations: 2, carried: 0 }],
     ]);

@@ -3,6 +3,7 @@ import {
   type Erratum,
   type ErrataFile,
   type StationRule,
+  StoreReadError,
   type StoreReader,
 } from "../../errata.ts";
 import type { StoredStation } from "../../schema.ts";
@@ -63,8 +64,9 @@ function offsetsOf(row: Record<string, unknown>): string[][] {
  * more than `least` stations, none of them with a NAVD88 or NGVD29 offset on
  * its own or any epoch, and at each station the source's list decides the
  * rule for exactly where the list marks it. A list written after
- * `stations.parquet` may mark stations the next publish lists, so then the
- * check says so and doesn't compare them.
+ * `stations.parquet` may mark stations the next publish lists, and a file
+ * written while it is read isn't one publish's, so then the check can't
+ * judge the erratum this run (`StoreReadError`), once the rest has passed.
  */
 async function listedWithoutOffsets(
   store: StoreReader,
@@ -84,7 +86,9 @@ async function listedWithoutOffsets(
       `stations.parquet lists ${e.id} at ${members.size} stations, not over ${least}`,
     );
   if (!members.has(example)) throw new Error(`stations.parquet doesn't list ${e.id} at ${example}`);
+  const before = await store.written("stations.parquet");
   const rows = await store.rows("stations.parquet");
+  const written = await store.written("stations.parquet");
   for (const row of rows) {
     if (!members.has(String(row.id))) continue;
     for (const keys of offsetsOf(row))
@@ -95,13 +99,10 @@ async function listedWithoutOffsets(
   }
   const list = await store.list(e.source);
   if (!list) throw new Error(`the store has no ${e.source} list`);
-  const written = await store.written("stations.parquet");
-  if (written !== null && list.written > written) {
-    console.log(
-      `${e.id}: the ${e.source} list was written after stations.parquet, so the stations it marks aren't compared with those stations.parquet lists the erratum at until the next publish`,
+  if (before !== written || (written !== null && list.written > written))
+    throw new StoreReadError(
+      `the ${e.source} list was written after stations.parquet, or stations.parquet while it was read, so the stations the list marks weren't compared with those stations.parquet lists ${e.id} at; check again after the next publish`,
     );
-    return;
-  }
   // Only stations both files hold, and whose list holds what the rule reads: a list written before the adapter kept it has the erratum carry what was published.
   const published = new Set(rows.map((r) => String(r.id)));
   const [unlisted, extra]: string[][] = [[], []];

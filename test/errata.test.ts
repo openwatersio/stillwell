@@ -20,6 +20,7 @@ import {
   spans,
   withErrata,
   type Erratum,
+  StoreReadError,
   type StoreReader,
   utcDay,
 } from "../src/errata.ts";
@@ -510,6 +511,8 @@ describe("the USGS altitude errata's check", () => {
       marks?: Record<string, unknown>;
       epoch?: string[];
       listWritten?: number;
+      /** `stations.parquet`'s write times, one for each read, then 2. */
+      times?: number[];
     } = {},
   ): StoreReader => ({
     levels: async () => [],
@@ -534,7 +537,7 @@ describe("the USGS altitude errata's check", () => {
       ),
       written: fields.listWritten ?? 1,
     }),
-    written: async () => 2,
+    written: async () => fields.times?.shift() ?? 2,
   });
   const check = (store: StoreReader, stations = ids) =>
     imprecise.check!(store, { ...imprecise, stations });
@@ -560,8 +563,17 @@ describe("the USGS altitude errata's check", () => {
     );
   });
 
-  it("doesn't compare a list written after stations.parquet", async () => {
-    await check(reader({ marks: { "usgs/t": "imprecise" }, listWritten: 3 }));
+  it("can't judge the erratum against a list written after stations.parquet, or a file written while it's read", async () => {
+    const unjudged = (fields: Parameters<typeof reader>[0]) =>
+      assert.rejects(check(reader(fields)), (error) => {
+        assert.ok(error instanceof StoreReadError);
+        assert.match(error.message, /check again after the next publish/);
+        return true;
+      });
+    await unjudged({ marks: { "usgs/t": "imprecise" }, listWritten: 3 });
+    await unjudged({ times: [2, 4] });
+    // What it can judge still fails first.
+    await assert.rejects(check(reader({ epoch: ["NAVD88"], listWritten: 3 })), /offsets in NAVD88/);
   });
 
   it("says an entry without the stations stations.parquet lists it at has none", async () => {

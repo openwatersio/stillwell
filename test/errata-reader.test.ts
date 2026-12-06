@@ -136,6 +136,22 @@ describe("errataReader", () => {
     await assert.rejects(reader.station("coops/1"), StoreReadError);
     assert.deepEqual(await reader.rows("missing.parquet"), []);
   });
+
+  it("reads a source's list afresh with its write time, not as an earlier check cached it", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
+    const write = (name: string) =>
+      writeStationList(stationListPath(store, "coops"), [
+        { id: "coops/1", source: "coops", source_id: "1", name, epochs: [] } as never,
+      ]);
+    await write("before");
+    const reader = errataReader(() => store, store);
+    assert.equal((await reader.station("coops/1"))!.name, "before");
+    await write("after");
+    const list = (await reader.list("coops"))!;
+    assert.equal(list.stations[0]!.name, "after");
+    assert.ok(list.written > 0);
+    assert.equal(await reader.list("other"), null);
+  });
 });
 
 describe("flaggedSpan", () => {

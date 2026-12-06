@@ -317,11 +317,11 @@ export async function publishStations(
   // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts.
   // Read after the epochs above, from the same file: one that can't be read stops publish there, before anything is written.
   const ruled = await resolvedWith(stationsPath(store), errata, gauges);
-  // A rule's stations whose list doesn't hold what it reads, which keep what was last published.
+  // A rule's stations whose list doesn't hold what it reads, which keep what was last published, for the sources this store holds.
   const carried = new Map(
     ruled.flatMap((e) => {
       const rule = e.rule;
-      if (!rule) return [];
+      if (!rule || !held.has(e.source)) return [];
       const at = new Set(e.stations);
       const kept = gauges.filter(
         (s) => at.has(s.id) && rule.test(s as unknown as Record<string, unknown>) === null,

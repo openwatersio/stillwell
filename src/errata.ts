@@ -175,6 +175,17 @@ export const idsOf = (v: unknown): string[] =>
  */
 export type Check = (store: StoreReader, erratum: Erratum) => Promise<void>;
 
+/**
+ * The store couldn't be read, or not as one publish wrote it, as against
+ * holding something a check didn't expect: the check says nothing about the
+ * erratum this run (`unreadable` in `npm run errata:check`).
+ */
+export class StoreReadError extends Error {
+  constructor(cause: unknown) {
+    super(`couldn't read the store: ${(cause as Error)?.message ?? cause}`, { cause });
+  }
+}
+
 /** What a check reads the store through; `npm run errata:check` gives it. */
 export interface StoreReader {
   /** A station's levels at times from `since` to before `until` (UTC days, `YYYY-MM-DD`), from every epoch's files, by time. */
