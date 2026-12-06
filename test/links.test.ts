@@ -203,6 +203,18 @@ describe("pairsToMeasure", () => {
     assert.equal(pairsToMeasure(stations).length, 1);
   });
 
+  it("leaves out a pair whose only difference is a fixed surface publish doesn't carry", () => {
+    // CD stands 0.2 m above LAT, and slackwater-database names LAT: CD is neither named nor refused.
+    const cco = station("cco/a", {
+      datum: "CD",
+      datums: { LAT: 0.2 },
+      chart_datum: "LAT",
+      same_as: ["ea/a"],
+    });
+    const ea = station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] });
+    assert.deepEqual(pairsToMeasure([cco, ea]), []);
+  });
+
   it("starts at the open epoch", () => {
     const epochs = [
       open("PNP", { state: "closed", until: "2024-03-01T00:00:00Z" }),

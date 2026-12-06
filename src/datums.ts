@@ -374,6 +374,22 @@ function build(
     }
   }
 
+  // A fixed surface the source charts to that was carried in without a name is named where the
+  // station's own LAT can test it, which the next pass does; a station with no LAT takes none.
+  for (const s of ordered) {
+    const own = sources[s.source]?.metadata.chart_datum;
+    const offsets = offsetsOf(s);
+    if (
+      !s.chart_datum &&
+      own &&
+      FIXED_CHARTS.includes(own) &&
+      own in offsets &&
+      offsets.LAT !== undefined &&
+      nameable(s.id, own)
+    )
+      s.chart_datum = own;
+  }
+
   for (const s of ordered) {
     if (!s.tide_station) s.tide_station = tideStationOf(s, out);
     if (Object.values(s.datums_source!).includes("computed")) report.computed++;
@@ -428,6 +444,21 @@ function offsetsOf(s: StoredStation): Record<string, number> {
   const zero = note && GESLA_ZEROS.find(([pattern]) => pattern.test(note))?.[1];
   if (s.source === "gesla" && zero) offsets[zero] = 0;
   return offsets;
+}
+
+/**
+ * The fixed chart surfaces a built station holds and doesn't name because they
+ * stand more than `CHART_ABOVE_M` above its LAT, which publish carries to its
+ * linked series as offsets.
+ */
+export function refusedSurfaces(s: StoredStation): string[] {
+  const offsets = offsetsOf(s);
+  const lat = offsets.LAT;
+  if (lat === undefined) return [];
+  return FIXED_CHARTS.filter(
+    (f) =>
+      offsets[f] !== undefined && s.chart_datum !== f && round(lat - offsets[f]) > CHART_ABOVE_M,
+  );
 }
 
 /** The first reference both stations give an offset to, in `REFERENCES` order. */

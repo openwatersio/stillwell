@@ -106,11 +106,13 @@ describe("the chart datum migration", () => {
       far("pegelonline/2", { LAT: -4.9 }),
       WITHIN,
     ]);
-    for (const id of ["pegelonline/1", "pegelonline/2"]) {
-      const s = stations.find((x) => x.id === id)!;
-      assert.equal(s.datums.SKN, -5.03, id);
-      assert.equal(s.chart_datum, null, id);
-    }
+    const byId = (id: string) => stations.find((x) => x.id === id)!;
+    for (const id of ["pegelonline/1", "pegelonline/2"])
+      assert.equal(byId(id).datums.SKN, -5.03, id);
+    // Its own LAT puts SKN within the limit, and its source charts to SKN.
+    assert.equal(byId("pegelonline/2").chart_datum, "SKN");
+    // With no LAT of its own, it takes no name from a series that may not hold it.
+    assert.equal(byId("pegelonline/1").chart_datum, null);
     await verify();
   });
 
@@ -120,8 +122,21 @@ describe("the chart datum migration", () => {
   });
 
   it("fails a store where no station names a surface within the limit", async () => {
-    await publish([ABOVE, WITHIN], (s) => (s.id === "bsh/2" ? { ...s, chart_datum: null } : s));
+    await publish([ABOVE]);
     await assert.rejects(verify, /0 stations name SKN or CD within/);
+  });
+
+  it("fails a station that names nothing where its source's surface is within the limit", async () => {
+    await publish([ABOVE, WITHIN], (s) => (s.id === "bsh/2" ? { ...s, chart_datum: null } : s));
+    await assert.rejects(verify, /bsh\/2 doesn't name SKN, 0.13 m above its LAT/);
+  });
+
+  it("passes a station that names another datum where its source's surface is within the limit", async () => {
+    const other = series("bsh/3", { SKN: -5.03, LAT: -4.9 });
+    await publish([ABOVE, WITHIN, other], (s) =>
+      s.id === "bsh/3" ? { ...s, chart_datum: "LAT" } : s,
+    );
+    await verify();
   });
 
   it("fails a store where no station holds its source's surface above the limit without the name", async () => {

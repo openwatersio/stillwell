@@ -1,4 +1,5 @@
 import { CHART_ABOVE_M, FIXED_CHARTS } from "../datums.ts";
+import { sources } from "../sources/index.ts";
 import { readRows } from "../store/parquet.ts";
 import { stationsPath } from "../store/paths.ts";
 import type { Migration } from "../jobs/migrations.ts";
@@ -22,7 +23,7 @@ export default {
   steps: [
     { ingest: "publish" },
     {
-      check: `no station names SKN or CD more than ${CHART_ABOVE_M} m above the LAT in its datums, some name one within that, and some hold one of their own source's above it without the name`,
+      check: `no station names SKN or CD more than ${CHART_ABOVE_M} m above the LAT in its datums, none that names nothing leaves its source's within that unnamed, some name one within it, and some hold one of their own source's above it without the name`,
       async verify(store) {
         const rows = await readRows(stationsPath(store));
         let [within, refused] = [0, 0];
@@ -45,6 +46,13 @@ export default {
               within++;
             } else if (above > CHART_ABOVE_M && (surface === datum || from[surface] === "source"))
               refused++;
+            // The other way: a station that names nothing, whose source charts to this surface, names it within the limit.
+            else if (
+              above <= CHART_ABOVE_M &&
+              chart === null &&
+              sources[String(r.source)]?.metadata.chart_datum === surface
+            )
+              throw new Error(`${id} doesn't name ${surface}, ${above} m above its LAT`);
           }
         }
         // A read that came back short would pass the loop above with nothing in it.
