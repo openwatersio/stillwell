@@ -840,12 +840,20 @@ export function lastWritten(path: string): Promise<number> {
  */
 export async function readTogether(
   paths: string[],
-  { tries = 6, wait = 30_000 }: { tries?: number; wait?: number } = {},
+  {
+    tries = 6,
+    wait = 30_000,
+    read = readRows,
+  }: {
+    tries?: number;
+    wait?: number;
+    read?: (path: string) => Promise<Record<string, unknown>[]>;
+  } = {},
 ): Promise<Record<string, unknown>[][]> {
   for (let attempt = 1; ; attempt++) {
     const before = await Promise.all(paths.map(lastWritten));
     const rows = [];
-    for (const path of paths) rows.push(await readRows(path));
+    for (const path of paths) rows.push(await read(path));
     const after = await Promise.all(paths.map(lastWritten));
     const same = before.every((t, i) => t === after[i]);
     const ordered = after.every((t, i) => i === 0 || t >= after[i - 1]!);

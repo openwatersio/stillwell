@@ -28,7 +28,7 @@ import { emptyInputs } from "../src/fit/series.ts";
 import { writeFits } from "../src/fit/store.ts";
 import type { StoredStation } from "../src/schema.ts";
 import { FILES } from "../src/store/files.ts";
-import { readTogether, writeRows } from "../src/store/parquet.ts";
+import { readRows, readTogether, writeRows } from "../src/store/parquet.ts";
 import { fitDatumsPath, fitsPath } from "../src/store/paths.ts";
 
 const NOW = "2026-11-25T00:00:00.000Z";
@@ -425,6 +425,43 @@ describe("readTogether", () => {
     await assert.rejects(
       readTogether([first, second], { tries: 2, wait: 0 }),
       /kept changing, or weren't written in that order, over 2 reads/,
+    );
+  });
+
+  it("reads again when a file is rewritten while it reads", async () => {
+    const [first, second] = [join(store, "first.parquet"), join(store, "second.parquet")];
+    const at = (path: string, t: number) => utimes(path, new Date(t), new Date(t));
+    const put = (path: string, id: string) => writeRows(path, [{ id }], { id: "VARCHAR" }, "id");
+    await put(first, "old");
+    await put(second, "old");
+    await at(first, 1_000_000);
+    await at(second, 2_000_000);
+    // Another run writes both files, in order, after the first has been read and before the second.
+    let reads = 0;
+    const read = async (path: string) => {
+      const rows = await readRows(path);
+      if (++reads === 1) {
+        await put(first, "new");
+        await put(second, "new");
+        await at(first, 3_000_000);
+        await at(second, 4_000_000);
+      }
+      return rows;
+    };
+    assert.deepEqual(await readTogether([first, second], { wait: 0, read }), [
+      [{ id: "new" }],
+      [{ id: "new" }],
+    ]);
+    assert.equal(reads, 4);
+    // A file that changes during every read never settles.
+    let t = 5_000_000;
+    const moving = async (path: string) => {
+      await at(second, (t += 1_000_000));
+      return readRows(path);
+    };
+    await assert.rejects(
+      readTogether([first, second], { tries: 2, wait: 0, read: moving }),
+      /kept changing/,
     );
   });
 });
