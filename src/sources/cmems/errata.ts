@@ -2,10 +2,13 @@ import {
   dayAfter,
   flaggedSpan,
   impossibleDropped,
+  medianGap,
+  splitInto,
   type ErrataFile,
   type StoreReader,
 } from "../../errata.ts";
 import { Flag } from "../../schema.ts";
+import { median } from "../../stats.ts";
 
 const iso = (time: number) => new Date(time).toISOString();
 
@@ -25,6 +28,18 @@ async function allSuspect(store: StoreReader, id: string, since: string, until: 
     throw new Error(
       `${missed.length} of ${id}'s ${rows.length} levels from ${since} to ${until} aren't suspect, the first at ${iso(missed[0]!.time)}`,
     );
+}
+
+/** `station` less `neighbor` over `span`, less the same over `ref`, from their hours in common. */
+async function shiftAgainst(
+  store: StoreReader,
+  station: string,
+  neighbor: string,
+  span: string[],
+  ref: string[],
+) {
+  const gap = ([since, until]: string[]) => medianGap(store, neighbor, station, since!, until!);
+  return (await gap(span)) - (await gap(ref));
 }
 
 export default {
@@ -537,6 +552,223 @@ export default {
           e.stations!.filter((id) => !west.includes(id)),
         );
         await flaggedSpan(store, e, west, { sinceDay: false });
+      },
+    },
+    {
+      id: "cmems-aberdeen-2018-low-readings",
+      stations: ["cmems/Aberdeen", "gesla/aberdeen-abe-gbr-cmems"],
+      since: "2018-03-02",
+      until: "2018-06-01",
+      handling: "flagged",
+      error:
+        "CMEMS's Aberdeen levels from 2 March to 31 May 2018 fall up to 2 m below the tide for part of each day, so daily means sit about 0.6 m low. CMEMS flags them good.",
+      response:
+        "The span is flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
+      evidence:
+        "Found in December 2026. Each gauge's CMEMS levels less a harmonic tide fitted to them, compared by day with the median of the eight nearest UK gauges, sit 0.4 to 0.65 m low from 3 March to 31 May 2018, and within 0.1 m just before and after. BODC flags its processed values of the span improbable: GESLA's copy of them (`gesla/aberdeen-abe-gbr-bodc`) holds none of its 8,736 as good. GESLA's copy of the CMEMS record (`gesla/aberdeen-abe-gbr-cmems`) holds the same values at all 2,184 times the two share, on 91 of the span's days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const shift = await shiftAgainst(
+          store,
+          e.stations![0]!,
+          "cmems/NorthShields",
+          ["2018-03-03", "2018-06-01"],
+          ["2019-03-03", "2019-06-01"],
+        );
+        if (shift > -0.5)
+          throw new Error(
+            `${e.stations![0]} against cmems/NorthShields shifts ${shift.toFixed(2)} m from 2019-03-03 to 2018-03-03`,
+          );
+      },
+    },
+    {
+      id: "cmems-aberdeen-2025-low-readings",
+      stations: ["cmems/Aberdeen", "gesla/aberdeen-abe-gbr-cmems"],
+      since: "2025-02-13",
+      until: "2025-03-13",
+      handling: "flagged",
+      error:
+        "CMEMS's Aberdeen levels from 13 February to 12 March 2025 are about 2.9 m low. CMEMS flags them good.",
+      response:
+        "The span is flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
+      evidence:
+        "Found in December 2026. Against a harmonic tide and the eight nearest UK gauges, the daily means sit 2.8 to 2.9 m low from 14 February to 11 March 2025, partly so on 13 February and 12 March, and within 0.1 m before and after. The values equal BODC's `ASLVBG02` channel, which BODC flags improbable there, while its `ASLVBH01` channel stays on the tide. GESLA's copy of the CMEMS record (`gesla/aberdeen-abe-gbr-cmems`) holds the same values at all 672 times the two share, on 28 of the span's days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const shift = await shiftAgainst(
+          store,
+          e.stations![0]!,
+          "cmems/NorthShields",
+          ["2025-02-14", "2025-03-12"],
+          ["2024-02-14", "2024-03-12"],
+        );
+        if (shift > -2.5)
+          throw new Error(
+            `${e.stations![0]} against cmems/NorthShields shifts ${shift.toFixed(2)} m from 2024-02-14 to 2025-02-14`,
+          );
+      },
+    },
+    {
+      id: "cmems-millport-2018-high-readings",
+      stations: ["cmems/Millport", "gesla/millport-mil-gbr-cmems", "gesla/millport-mil-gbr-bodc"],
+      since: "2017-12-31",
+      until: "2018-05-07",
+      handling: "flagged",
+      error:
+        "CMEMS's Millport levels read high from late on 31 December 2017, by about 0.8 m on 2 January 2018, falling to about 0.1 m by early May. CMEMS flags them good.",
+      response:
+        "The span is flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
+      evidence:
+        "Found in December 2026. Against a harmonic tide and the eight nearest UK gauges, the daily means step up by 0.54 m on 1 January 2018 and 0.82 m on the 2nd, then fall to about 0.1 m by 5 May and to nothing on 7 May; on 31 December single hours reach 0.9 m above the tide. BODC flags its processed values of the span improbable but for 45, on 30 April, 1 May and 6 May, which GESLA's copy of them (`gesla/millport-mil-gbr-bodc`) holds good within 7 mm of CMEMS. GESLA's copy of the CMEMS record (`gesla/millport-mil-gbr-cmems`) holds the same values at all 3,048 times the two share, on 127 of the span's days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const shift = await shiftAgainst(
+          store,
+          e.stations![0]!,
+          "cmems/Portpatrick",
+          ["2018-01-01", "2018-02-01"],
+          ["2019-01-01", "2019-02-01"],
+        );
+        if (shift < 0.4)
+          throw new Error(
+            `${e.stations![0]} against cmems/Portpatrick shifts ${shift.toFixed(2)} m from 2019-01-01 to 2018-01-01`,
+          );
+      },
+    },
+    {
+      id: "cmems-ullapool-2022-low-readings",
+      stations: ["cmems/Ullapool", "gesla/ullapool-ull-gbr-cmems"],
+      since: "2022-04-14",
+      until: "2022-09-30",
+      handling: "flagged",
+      error:
+        "CMEMS's Ullapool levels from 14 April to 29 September 2022 fall up to 5 m below the tide for part of each day, so daily means sit 0.25 to 2 m low. CMEMS flags all but two of them good.",
+      response:
+        "The span is flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
+      evidence:
+        "Found in December 2026. Against a harmonic tide and the eight nearest UK gauges, the daily means drop on 14 April 2022 and stay 0.25 to 0.8 m low, and about 2 m low on 29 September, after which the record holds no values until 6 October. The values follow BODC's `ASLVBG02` channel, which BODC flags improbable throughout: GESLA's copy of its processed values (`gesla/ullapool-ull-gbr-bodc`) holds none of its 16,224 as good. GESLA's copy of the CMEMS record (`gesla/ullapool-ull-gbr-cmems`) holds the same values at all 3,941 times the two share, on 169 of the span's days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        const [own, copy] = e.stations!;
+        await flaggedSpan(store, e, [own!]);
+        // The copy's day before the span is flagged for its raised zero (erratum `gesla-ullapool-2017-offset`).
+        await flaggedSpan(store, e, [copy!], { sinceDay: false });
+        const shift = await shiftAgainst(
+          store,
+          e.stations![0]!,
+          "cmems/Tobermory",
+          ["2022-05-01", "2022-09-27"],
+          ["2023-05-01", "2023-09-27"],
+        );
+        if (shift > -0.4)
+          throw new Error(
+            `${e.stations![0]} against cmems/Tobermory shifts ${shift.toFixed(2)} m from 2023-05-01 to 2022-05-01`,
+          );
+      },
+    },
+    {
+      id: "cmems-leith-2018-erratic",
+      stations: ["cmems/Leith", "gesla/leith-lei-gbr-cmems", "gesla/leith-lei-gbr-bodc"],
+      since: "2018-06-12",
+      until: "2018-09-02",
+      handling: "flagged",
+      error:
+        "CMEMS's Leith levels are erratic from 12 June to 1 September 2018, reading up to several meters above the tide, to 11.95 m. CMEMS flags 1,361 of the 1,400 good.",
+      response:
+        "The span is flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
+      evidence:
+        "Found in December 2026. Against a harmonic tide and the eight nearest UK gauges, the daily means jump on 12 June 2018 and reach 4 m high in late June, and spikes continue to 1 September; the days from 8 to 11 June are within 0.1 m and those after 1 September within 0.12 m. BODC flags most of its processed values of the span improbable, and 394 of the 7,872 in GESLA's copy of them (`gesla/leith-lei-gbr-bodc`) are good; 79 of the 96 of those that fall on a CMEMS hour are within 5 cm of CMEMS. GESLA's copy of the CMEMS record (`gesla/leith-lei-gbr-cmems`) holds the same values at all 1,400 times the two share, on 73 of the span's days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const shift = await shiftAgainst(
+          store,
+          e.stations![0]!,
+          "cmems/Whitby",
+          ["2018-06-12", "2018-09-02"],
+          ["2019-06-12", "2019-09-02"],
+        );
+        if (shift < 0.3)
+          throw new Error(
+            `${e.stations![0]} against cmems/Whitby shifts ${shift.toFixed(2)} m from 2019-06-12 to 2018-06-12`,
+          );
+      },
+    },
+    {
+      id: "cmems-leith-2005-offset",
+      stations: ["cmems/Leith", "gesla/leith-lei-gbr-cmems", "gesla/leith-lei-gbr-bodc"],
+      since: "2005-12-14",
+      until: "2006-03-02",
+      handling: "flagged",
+      error:
+        "Leith's levels from 14 December 2005 to 1 March 2006, a block between gaps, sit about 0.25 m high. CMEMS and BODC's processed files flag them good.",
+      response:
+        "The span is flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
+      evidence:
+        "Found in December 2026. Against a harmonic tide and the eight nearest UK gauges, the daily means of the block sit about 0.25 m high, with low and high waters raised alike, while the years before and after it sit within 0.1 m. The block's median difference from North Shields, Aberdeen and Whitby is 0.16 to 0.25 m higher than in the same months of 2006 to 2007. GESLA's copy of BODC's processed values (`gesla/leith-lei-gbr-bodc`) holds all 6,824 good, within 5 cm of CMEMS at 1,688 of the 1,690 hours they share. GESLA's copy of the CMEMS record (`gesla/leith-lei-gbr-cmems`) holds the same values at all 1,690 times the two share, on 73 of the span's days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const shift = await shiftAgainst(
+          store,
+          e.stations![0]!,
+          "cmems/Whitby",
+          ["2005-12-14", "2006-03-02"],
+          ["2006-12-14", "2007-03-02"],
+        );
+        if (shift < 0.15 || shift > 0.3)
+          throw new Error(
+            `${e.stations![0]} against cmems/Whitby shifts ${shift.toFixed(2)} m from 2006-12-14 to 2005-12-14`,
+          );
+      },
+    },
+    {
+      id: "cmems-ullapool-2017-zero",
+      stations: ["cmems/Ullapool"],
+      since: "2017-04-07",
+      until: "2022-04-14",
+      handling: "corrected",
+      error:
+        "CMEMS's Ullapool levels from 7 April 2017 to 13 April 2022 are on a zero that reads about 14 cm higher than the one before and after, in one record with one datum. CMEMS flags them good.",
+      response:
+        "The record splits into datum epochs on 7 April 2017 and 14 April 2022. The middle epoch converts to today's zero by subtracting 0.14 m, and the first, on today's zero within the neighbors' noise, by adding nothing. The values stay as served.",
+      evidence:
+        "Found in December 2026. Median differences of CMEMS's Ullapool from Tobermory, Kinlochbervie, Stornoway and Wick, good values only. April 2017 to April 2022 against November 2022 to November 2024 is 0.11 to 0.15 m higher, and against November 2022 to May 2026 0.12 to 0.16 m. April 2007 to April 2017 against the same two later spans differs by -0.03 to 0.03 m, and 6 to 31 October 2022 by -0.09 to 0.01 m. A harmonic tide fitted to each gauge shows the same step in low and high waters alike. From 14 April 2022 the sensor fails (erratum `cmems-ullapool-2022-low-readings`), and from November 2022 CMEMS's values equal BODC's radar channel.",
+      reported: null,
+      report: null,
+      check: async (store) => {
+        await splitInto(
+          store,
+          "cmems/Ullapool",
+          ["2017-04-07T00:00:00Z", "2022-04-14T00:00:00Z"],
+          [0, -0.14, 0],
+        );
+        // Each earlier span against 2023, less each of three neighbors.
+        const against = async (since: string, until: string) =>
+          median(
+            await Promise.all(
+              ["cmems/Tobermory", "cmems/Kinlochbervie", "cmems/Stornoway"].map(
+                async (n) =>
+                  (await medianGap(store, n, "cmems/Ullapool", since, until)) -
+                  (await medianGap(store, n, "cmems/Ullapool", "2023-04-07", "2024-04-07")),
+              ),
+            ),
+          );
+        const middle = await against("2020-04-07", "2022-04-07");
+        const first = await against("2013-04-07", "2017-04-07");
+        if (middle < 0.1 || middle > 0.19 || Math.abs(first) > 0.05)
+          throw new Error(
+            `Ullapool reads ${middle.toFixed(3)} m high in 2020 to 2022 and ${first.toFixed(3)} m in 2013 to 2017, not about 0.14 and 0`,
+          );
       },
     },
   ],

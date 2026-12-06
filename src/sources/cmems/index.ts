@@ -443,6 +443,32 @@ export const source: Source = {
   },
   stations,
   observations: (s, start, end) => levels(s.source_id, start, end, s as CmemsStation),
+  // Gauges whose zero moved with no change of datum marked, found from their
+  // values (docs/stations.md, "Unreported zero moves").
+  overrides: {
+    splits: {
+      "cmems/Ullapool": [
+        {
+          since: "2017-04-07",
+          note: "The levels rise about 14 cm against the neighbors (erratum `cmems-ullapool-2017-zero`).",
+        },
+        {
+          since: "2022-04-14",
+          note: "The sensor on the raised zero fails, and the record returns on the earlier zero (erratum `cmems-ullapool-2017-zero`).",
+        },
+      ],
+    },
+    epochs: {
+      "cmems/Ullapool start": {
+        to_current: 0,
+        note: "Ullapool against four neighbors is on the same zero before April 2017 as from November 2022, within 0.03 m.",
+      },
+      "cmems/Ullapool 2017-04-07T00:00:00Z": {
+        to_current: -0.14,
+        note: "Ullapool against four neighbors reads 0.11 to 0.16 m high from April 2017 to April 2022.",
+      },
+    },
+  },
   // A file's datum text names its gauge's zero; a new one is a new reference,
   // though every series is stored as ZERO.
   seriesChanged: (committed, listed) => {
