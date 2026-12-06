@@ -1,11 +1,26 @@
 /**
  * `checks.parquet`: what publish found wrong with links and datums, from the
  * reports of `linkGauges` (`src/same-as.ts`) and `withDatums`
- * (`src/datums.ts`), one row per finding, so readers and later rules can
- * query them. `FILES.checks` in `src/store/files.ts` defines the columns.
+ * (`src/datums.ts`), the gaps `fitDatumGaps` finds between a station's
+ * datums and its own fit's (`src/fit/datum-checks.ts`) and the sources whose
+ * fits couldn't be read for that comparison, one row per finding,
+ * so readers and later rules can query them. `FILES.checks` in
+ * `src/store/files.ts` defines the columns.
  */
 import type { DatumReport } from "./datums.ts";
+import type { FitDatumGap } from "./fit/datum-checks.ts";
+import { DIFFERS_FROM_FIT_M, FIT_DATUMS, toTenthMm } from "./fit/datum-rule.ts";
 import { ID_KM, type How, type LinkReport } from "./same-as.ts";
+
+/**
+ * What publish found comparing stations' datums with their fits: the gaps,
+ * and each source whose fit files couldn't be read, with its tidal stations,
+ * sorted, which weren't compared.
+ */
+export interface FitReport {
+  gaps: readonly FitDatumGap[];
+  unread: readonly { source: string; stations: string[] }[];
+}
 
 export const FINDINGS = [
   "link_dropped",
@@ -15,6 +30,8 @@ export const FINDINGS = [
   "levels_shifted",
   "datum_join_far",
   "datums_differ",
+  "datum_differs_from_fit",
+  "fits_unread",
 ] as const;
 
 export type Finding = (typeof FINDINGS)[number];
@@ -36,6 +53,8 @@ export interface CheckRow {
   datum: string | null;
   offset_m: number | null;
   record_offset_m: number | null;
+  fit_offset_m: number | null;
+  offset_source: string | null;
   detail: string;
 }
 
@@ -53,6 +72,8 @@ const EMPTY = {
   datum: null,
   offset_m: null,
   record_offset_m: null,
+  fit_offset_m: null,
+  offset_source: null,
 } as const;
 
 /** A distance, or null for NaN, which a station or record without a position gives. */
@@ -60,6 +81,13 @@ const distance = (km: number | undefined): number | null =>
   km !== undefined && Number.isFinite(km) ? km : null;
 
 const cm = (m: number) => `${(m * 100).toFixed(1)} cm`;
+
+/** Where a station's offset came from, as `datums_source` in `stations.parquet` names it, in a sentence. */
+const ORIGIN: Record<string, string> = {
+  source: "its source",
+  "slackwater-database": "slackwater-database",
+  computed: "a linked series",
+};
 
 const sourceOf = (id: string) => id.slice(0, id.indexOf("/"));
 
@@ -76,6 +104,7 @@ export function checkRows(
   datums: DatumReport,
   held: Set<string>,
   withheld: (id: string) => boolean = () => false,
+  fits: FitReport = { gaps: [], unread: [] },
 ): { rows: CheckRow[]; otherSource: number; withheld: number } {
   const rows: CheckRow[] = [
     ...links.dropped.map((d) => ({
@@ -140,6 +169,24 @@ export function checkRows(
       offset_m: d.source_m,
       record_offset_m: d.record_m,
       detail: `${d.station}'s offset to ${d.datum} is ${d.source_m} m from its source and ${d.record_m} m from ${d.record}.`,
+    })),
+    ...fits.gaps.map((g) => ({
+      ...EMPTY,
+      finding: "datum_differs_from_fit" as const,
+      station: g.station,
+      rms_m: g.held_out_rms_m,
+      datum: g.datum,
+      offset_m: g.offset_m,
+      fit_offset_m: g.fit_offset_m,
+      offset_source: g.offset_source,
+      detail: `${g.station}'s offset to ${g.datum} is ${g.offset_m} m, from ${ORIGIN[g.offset_source] ?? g.offset_source}, and ${g.fit_offset_m} m from its own fit: ${cm(toTenthMm(Math.abs(g.offset_m - g.fit_offset_m)))} apart, more than ${cm(DIFFERS_FROM_FIT_M)}${FIT_DATUMS[g.datum] === "predicted" && g.held_out_rms_m !== null ? ` and the fit's held-out RMS of ${cm(g.held_out_rms_m)}` : ""}.`,
+    })),
+    ...fits.unread.map((u) => ({
+      ...EMPTY,
+      finding: "fits_unread" as const,
+      station: u.stations[0]!,
+      stations: u.stations,
+      detail: `${u.source}'s fits couldn't be read, so its ${u.stations.length} tidal stations weren't compared with them.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];
