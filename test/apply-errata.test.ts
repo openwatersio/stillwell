@@ -340,6 +340,7 @@ describe("the release check", () => {
     rows: async () => [],
     list: async () => null,
     written: async () => null,
+    spanFiles: async () => null,
   });
 
   it("passes a station-day with one in ten still suspect, and fails one with more", async () => {

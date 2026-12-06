@@ -10,6 +10,7 @@ import {
 import { FILES, FLAG_COUNTS } from "./files.ts";
 import { seriesFileOf, seriesPath, sourceSeriesFiles, yearsPath } from "./paths.ts";
 import type { Timer } from "./recent.ts";
+import { reaches, type SpanFile } from "../span.ts";
 
 /**
  * A source's year files of levels, `<source>/inventory.parquet`: a row
@@ -210,10 +211,8 @@ export function outOfSpan(
     const span = window(r.id, r.epoch);
     if (!span) continue;
     const year = r.year;
-    const inside = (m: number) =>
-      Date.UTC(year, m, 1) < span[1] && Date.UTC(year, m + 1, 1) > span[0];
     const sum = (months: (number | null)[] | null | undefined) =>
-      (months ?? []).reduce<number>((a, n, m) => a + (inside(m) ? (n ?? 0) : 0), 0);
+      (months ?? []).reduce<number>((a, n, m) => a + (reaches(year, m, span) ? (n ?? 0) : 0), 0);
     const [below, above] = [sum(r.below_span), sum(r.above_span)];
     if (!below && !above) continue;
     const station = found.get(r.id) ?? { below: 0, above: 0, years: [] };
@@ -224,6 +223,38 @@ export function outOfSpan(
   }
   for (const station of found.values()) station.years.sort((a, b) => a - b);
   return found;
+}
+
+/**
+ * Each of `stations`' year files in `rows` whose epoch has a `window`, as
+ * `outOfSpan` takes it, with its counts, for a rule over them
+ * (`sentOutsideSpan` in src/span.ts); a station with no row has none. A
+ * station marked as being written is left out, so the rule leaves it
+ * undecided, since its rows may be out of date.
+ */
+export function spanFiles(
+  rows: YearRow[],
+  stations: string[],
+  window: (id: string, epoch: number) => [number, number] | null,
+): Map<string, SpanFile[]> {
+  const files = new Map(stations.map((id) => [id, [] as SpanFile[]]));
+  const marked = new Set<string>();
+  for (const r of rows) {
+    if (r.year === null || r.epoch === null) {
+      marked.add(r.id);
+      continue;
+    }
+    const span = files.has(r.id) ? window(r.id, r.epoch) : null;
+    if (span)
+      files.get(r.id)!.push({
+        year: r.year,
+        window: span,
+        below_span: r.below_span ?? null,
+        above_span: r.above_span ?? null,
+      });
+  }
+  for (const id of marked) files.delete(id);
+  return files;
 }
 
 export async function writeYears(store: string, source: string, rows: YearRow[]): Promise<void> {

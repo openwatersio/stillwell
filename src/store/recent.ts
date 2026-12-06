@@ -599,6 +599,16 @@ export function epochWindow(epochs: Epoch[], id: number): Span | null {
 }
 
 /**
+ * The times an epoch's counts of levels outside the span count in, as publish
+ * sums them (`outOfSpan` in src/store/years.ts): `epochWindow`, and none for a
+ * rejected epoch, whose span overlaps the epoch that took it back, whose file
+ * readers prefer, so counting both would count a time twice.
+ */
+export function countWindow(epochs: Epoch[], id: number): Span | null {
+  return epochs.find((e) => e.id === id)?.state === "rejected" ? null : epochWindow(epochs, id);
+}
+
+/**
  * The earliest and latest of `rows` inside `window`, and the earliest there
  * the source sent as preliminary, or null when none are inside.
  */

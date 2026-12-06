@@ -3,8 +3,10 @@ import { StoreReadError, utcDay, type StoreReader } from "../errata.ts";
 import type { StoredStation } from "../schema.ts";
 import { sourceOf } from "../sources/index.ts";
 import { lastWritten, readObservationsBetween, readRows, readStationList } from "./parquet.ts";
-import { seriesPath, stationListPath } from "./paths.ts";
+import { seriesPath, stationListPath, yearsPath } from "./paths.ts";
+import { countWindow } from "./recent.ts";
 import { STORE, storeOfSource } from "./stores.ts";
+import { readYears, spanFiles } from "./years.ts";
 
 export { StoreReadError };
 
@@ -57,6 +59,21 @@ export function errataReader(
       return { stations, written: before };
     },
     written: (path) => unreadable(() => lastWritten(`${root}/${path}`)),
+    async spanFiles(source) {
+      // The inventory's time on both sides too, so its rows are the file of that time.
+      const path = yearsPath(rootOf(source), source);
+      const before = await unreadable(() => lastWritten(path));
+      const list = await reader.list(source);
+      if (before === null || !list) return null;
+      const rows = await unreadable(() => readYears(rootOf(source), source));
+      if (!rows || (await unreadable(() => lastWritten(path))) !== before)
+        throw new StoreReadError(`${path} was written while it was read`);
+      const epochs = new Map(list.stations.map((s) => [s.id, s.epochs]));
+      const files = spanFiles([...rows.values()], [...epochs.keys()], (id, epoch) =>
+        countWindow(epochs.get(id)!, epoch),
+      );
+      return { files, written: Math.max(before, list.written) };
+    },
     rows: (path) => unreadable(() => readRows(`${root}/${path}`)),
     async levels(id, since, until) {
       const listed = await reader.station(id);

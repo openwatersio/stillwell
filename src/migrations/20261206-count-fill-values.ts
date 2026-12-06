@@ -1,6 +1,7 @@
 import { currentEpoch, isHeld } from "../epochs.ts";
 import { errata } from "../sources/index.ts";
-import type { Erratum } from "../errata.ts";
+import { listedAsCounted, publishedMembers, type Erratum } from "../errata.ts";
+import { errataReader } from "../store/errata-reader.ts";
 import { readRows, readStationList } from "../store/parquet.ts";
 import { checksPath, stationsPath } from "../store/paths.ts";
 import { readYears } from "../store/years.ts";
@@ -19,19 +20,27 @@ const ARCHIVE_START = 1996;
  */
 const CONTROL = { id: "gesla/cape_roberts-robt-nzl-ttw", year: 2010 };
 
-/** A source's fill-value erratum, or none where it's gone or names no stations, which then gets no step. */
+/**
+ * A source's fill-value erratum, or none where it's gone, or lists no stations and has no rule, which then gets
+ * no step.
+ */
 const fillValues = (from: Erratum[], source: string): Erratum | undefined =>
-  from.find((x) => x.id === `${source}-fill-values` && x.stations?.length);
+  from.find((x) => x.id === `${source}-fill-values` && (x.rule || x.stations?.length));
 
-/** A backfill step for each source whose fill-value erratum in `from` names stations. */
+/**
+ * A backfill step for each source whose fill-value erratum in `from` names stations: those it lists, or for one
+ * given by a rule, those `stations.parquet` lists it at when the step runs, which is the membership before any
+ * count exists, carried from the lists it had.
+ */
 export function refetchSteps(from: Erratum[]): { ingest: string; timeout: number }[] {
   return SOURCES.flatMap((source) => {
     const e = fillValues(from, source);
     if (!e) return [];
     const [first, end] = yearsOf(e);
+    const stations = e.rule ? `erratum:${e.id}` : e.stations!.join(",");
     return [
       {
-        ingest: `backfill ${source} ${e.stations!.join(",")} ${first} ${end} --refetch`,
+        ingest: `backfill ${source} ${stations} ${first} ${end} --refetch`,
         // CCO's year requests take up to several minutes each.
         timeout: source === "cco" ? 360 : 240,
       },
@@ -58,9 +67,10 @@ const list = <T>(value: unknown): T[] =>
   (value as { items?: T[] } | null)?.items ?? (value as T[] | null) ?? [];
 
 // Backfill counts the levels outside the span a fetch gets, by month, in each year file's inventory row, and
-// publish turns them into `out_of_span` rows. A file last fetched before the counts were kept has none, so the
-// stations and years each fill-value erratum names are fetched again, read from the errata as the steps run, and
-// the check reports which stations still send such levels, so the lists can be reviewed against it.
+// publish turns them into `out_of_span` rows and decides from them the stations of each fill-value erratum given
+// by a rule. A file last fetched before the counts were kept has none, so the stations and years each fill-value
+// erratum names are fetched again, and the check reads back each erratum's stations as the publish after gave
+// them, which the counts decide.
 export default {
   description: "Count the fill values the fill-value errata's stations send",
   touches: SOURCES,
@@ -69,12 +79,16 @@ export default {
     { ingest: "publish" },
     {
       check:
-        "each out_of_span row names a listed station once, with its count the sum of below and above, over sorted years; the control station-year is counted",
+        "each out_of_span row names a listed station once, with its count the sum of below and above, over sorted years; the control station-year is counted; each fill-value erratum given by a rule is at the stations the counts decide",
       async verify(store) {
         const checks = await readRows(checksPath(store));
+        const rows = await readRows(stationsPath(store));
         const stations = new Map(
           ((await readStationList(stationsPath(store))) ?? []).map((s) => [s.id, s]),
         );
+        // An erratum given by a rule is at the stations this publish gave it.
+        const published = publishedMembers(errata, rows);
+        const reader = errataReader(() => store, store);
         const wrong: string[] = [];
         const sending = new Set<string>();
         for (const row of checks) {
@@ -106,7 +120,7 @@ export default {
             `no out_of_span row counts ${CONTROL.id} in ${CONTROL.year}, whose source sends levels below the span there`,
           );
         for (const source of SOURCES) {
-          const e = fillValues(errata, source);
+          const e = fillValues(published, source);
           if (!e) {
             console.log(
               `${source}-fill-values: no such erratum with stations, so nothing was fetched`,
@@ -157,6 +171,12 @@ export default {
           if (answeredNothing(withFiles, uncounted.length))
             wrong.push(
               `${source} answered nothing for any of its ${withFiles} stations with files from ${from} to ${to - 1}, as in an outage; retry its step`,
+            );
+          // Its stations against the counts, both ways. Not its own check, whose example leaves once the agency has
+          // fixed it: that is for the errata report, and a fix is no reason to stop the migrations.
+          if (e.rule)
+            await listedAsCounted(reader, e).catch((error: Error) =>
+              wrong.push(`${e.id}: ${error.message}`),
             );
         }
         if (wrong.length)

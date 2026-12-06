@@ -142,8 +142,22 @@ describe("migration problems", () => {
     ]);
     const pruned = errata
       .filter((e) => e.id !== "usgs-fill-values")
-      .map((e) => (e.id === "cdec-fill-values" ? { ...e, stations: [] } : e));
+      .map((e) => (e.id === "cdec-fill-values" ? { ...e, stations: [], rule: undefined } : e));
     assert.deepEqual(sources(pruned), ["cco", "cmems", "gesla", "pegelonline", "usace"]);
+  });
+
+  // The stations of an erratum given by a rule are read from stations.parquet as the step runs, never listed here.
+  it("refetches a fill-value erratum given by a rule at the stations stations.parquet lists it at", () => {
+    const steps = refetchSteps(errata);
+    assert.equal(
+      steps.find((s) => s.ingest.startsWith("backfill usace "))?.ingest,
+      `backfill usace erratum:usace-fill-values 1982 ${new Date().getUTCFullYear() + 1} --refetch`,
+    );
+    // CCO's, whose fill values lie inside the span, keeps its list.
+    assert.equal(
+      steps.find((s) => s.ingest.startsWith("backfill cco "))?.ingest.split(" ")[2],
+      errata.find((e) => e.id === "cco-fill-values")!.stations!.join(","),
+    );
   });
 
   it("fails a fill-value source only where it answered nothing for every station with files", () => {

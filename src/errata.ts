@@ -12,9 +12,10 @@
  * Once the agency fixes the data and the store has refetched it, the entry
  * goes and its ID moves to `retired`. The same file holds the source's
  * `questions` to its agency that aren't errors, which go in the same message
- * and aren't published. An entry whose stations an adapter's own rule decides
- * gives that rule in place of a list (`StationRule`). See
- * docs/contributing/sources.md.
+ * and aren't published. An entry whose stations a rule over what the store
+ * records decides, such as an adapter's own rule or the levels a source sent
+ * outside the span (`OUT_OF_SPAN`), gives that rule in place of a list
+ * (`StationRule`). See docs/contributing/sources.md.
  */
 import {
   Flag,
@@ -24,7 +25,7 @@ import {
   type Station,
   type StoredStation,
 } from "./schema.ts";
-import { possible } from "./span.ts";
+import { possible, sentOutsideSpan, SPAN_TEXT, type SpanFile } from "./span.ts";
 import { median } from "./stats.ts";
 import { isUrlSafe, yearsPath } from "./store/paths.ts";
 
@@ -93,23 +94,44 @@ export interface Erratum {
 }
 
 /**
- * Which of a source's listed stations an erratum is at, where the adapter
- * decides that by a rule of its own and keeps what it decided on each
- * station in its list. The erratum's stations are then the source's listed
- * stations the rule takes, never a list kept by hand. A rule names only the
- * source's own stations, and isn't for a `flagged` entry, whose span the
- * store flags as it fetches, before a list holds what the rule reads.
+ * Which of a source's listed stations an erratum is at, where a rule over
+ * what the store records about each station decides it: a field the adapter
+ * keeps on each station in its list, or the year files' counts of levels
+ * outside the span (`OUT_OF_SPAN`). The erratum's stations are then the
+ * source's listed stations the rule takes, never a list kept by hand. A rule
+ * names only the source's own stations, and isn't for a `flagged` entry,
+ * whose span the store flags as it fetches, before anything holds what the
+ * rule reads.
  */
 export interface StationRule {
   /** The stations in plain English, for the report to the agency, such as "every gage whose altitude…". */
   where: string;
   /**
-   * Whether a station, as its source's list keeps it with the adapter's own
-   * fields, is one; null where the list doesn't record the field the rule
-   * reads, as a list written before the adapter kept it doesn't.
+   * Whether a station of `erratum`'s source is one, as its source's list keeps
+   * it with the adapter's own fields, and with `span_files` (`SpanFile[]`),
+   * its year files' counts of levels outside the span, where publish read
+   * them; null where the station doesn't record what the rule reads, as a list
+   * written before the adapter kept a field doesn't, or a reader other than
+   * publish, which gives no `span_files`.
    */
-  test: (station: Record<string, unknown>) => boolean | null;
+  test: (station: Record<string, unknown>, erratum: Erratum) => boolean | null;
 }
+
+/**
+ * The stations whose source sent a level outside the span in the entry's
+ * span of days, at the last fetch that counted each month
+ * (`sentOutsideSpan` in src/span.ts): the rule of a `<source>-fill-values`
+ * erratum. Only publish, and a check comparing with what it published, gives
+ * a station its `span_files`, from the source's inventory, so every other
+ * reader, a fit among them, takes the stations `stations.parquet` lists the
+ * entry at. A station leaves once a fetch of
+ * every one of its files in the span has counted none, as the agency fixing
+ * the data and the store refetching it would show.
+ */
+export const OUT_OF_SPAN: StationRule = {
+  where: `every station whose levels, as we last fetched them, include one outside ${SPAN_TEXT} in these days`,
+  test: (s, e) => sentOutsideSpan(s.span_files as SpanFile[] | undefined, span(e)),
+};
 
 /**
  * `errata` with each rule's stations filled from `listed`, every station in
@@ -130,7 +152,7 @@ export function resolved(
     if (!rule) return e;
     const members = stations.filter((s) => {
       if (s.source !== e.source) return false;
-      const taken = rule.test(s as unknown as Record<string, unknown>);
+      const taken = rule.test(s as unknown as Record<string, unknown>, e);
       return taken === null ? (earlier.get(s.id) ?? []).includes(e.id) : taken;
     });
     return { ...e, stations: members.map((s) => s.id).sort() };
@@ -202,6 +224,13 @@ export interface StoreReader {
   list(source: string): Promise<{ stations: StoredStation[]; written: number } | null>;
   /** When a file in the public store, by its path under the root, was last written, in milliseconds; null when there's no file. */
   written(path: string): Promise<number | null>;
+  /**
+   * A source's year files with their counts of levels outside the span, by
+   * listed station, as publish gives a rule them, and when its inventory or
+   * its list was last written, the later, in milliseconds; null when either
+   * file is missing.
+   */
+  spanFiles(source: string): Promise<{ files: Map<string, SpanFile[]>; written: number } | null>;
 }
 
 const DAY_MS = 86_400_000;
@@ -394,6 +423,60 @@ export async function impossibleDropped(
     );
   if (kept.some((o) => o.flag !== Flag.bad))
     throw new Error(`${station}'s ${year} holds impossible levels not flagged bad`);
+}
+
+/**
+ * Throws unless `stations.parquet` lists an `OUT_OF_SPAN` erratum at
+ * `example`, whose `year` holds levels outside the span only as rows flagged
+ * `bad` (`impossibleDropped`), and at the stations the counts decide
+ * (`listedAsCounted`). An example that leaves once the agency fixes its data
+ * and the store has refetched it fails here, which is the sign the entry
+ * needs looking at again.
+ */
+export async function listedOutsideSpan(
+  store: StoreReader,
+  e: Erratum,
+  example: string,
+  year: number,
+): Promise<void> {
+  if (!(e.stations ?? []).includes(example))
+    throw new Error(`stations.parquet doesn't list ${e.id} at ${example}`);
+  await impossibleDropped(store, example, year);
+  await listedAsCounted(store, e);
+}
+
+/**
+ * Throws unless `stations.parquet` lists an `OUT_OF_SPAN` erratum at each
+ * station whose counts decide the rule exactly where the rule takes it, both
+ * ways. A station the counts leave undecided keeps what was published before,
+ * which this can't judge. An inventory or list written after
+ * `stations.parquet`, or `stations.parquet` written while it was read, isn't
+ * what that publish read, so then it can't judge the erratum this run
+ * (`StoreReadError`).
+ */
+export async function listedAsCounted(store: StoreReader, e: Erratum): Promise<void> {
+  if (e.rule !== OUT_OF_SPAN) throw new Error(`${e.id} isn't given by the rule OUT_OF_SPAN`);
+  const members = new Set(e.stations ?? []);
+  const before = await store.written("stations.parquet");
+  const published = new Set((await store.rows("stations.parquet")).map((r) => String(r.id)));
+  const written = await store.written("stations.parquet");
+  const counted = await store.spanFiles(e.source);
+  if (!counted) throw new Error(`the store has no ${e.source} inventory or list`);
+  if (before !== written || (written !== null && counted.written > written))
+    throw new StoreReadError(
+      `the ${e.source} inventory or list was written after stations.parquet, or stations.parquet while it was read, so the stations the counts decide weren't compared with those stations.parquet lists ${e.id} at; check again after the next publish`,
+    );
+  const [unlisted, extra]: string[][] = [[], []];
+  for (const [id, files] of counted.files) {
+    if (!published.has(id)) continue;
+    const taken = OUT_OF_SPAN.test({ span_files: files }, e);
+    if (taken === true && !members.has(id)) unlisted.push(id);
+    if (taken === false && members.has(id)) extra.push(id);
+  }
+  if (unlisted.length || extra.length)
+    throw new Error(
+      `stations.parquet lists ${e.id} at stations other than the counts decide: missing at ${unlisted.length} (${unlisted.slice(0, 5).join(", ")}), at ${extra.length} whose files count none (${extra.slice(0, 5).join(", ")})`,
+    );
 }
 
 /**

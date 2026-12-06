@@ -36,6 +36,12 @@ Every backfill also keeps, in `<source>/.state/backfilled.json`, each station's 
 node scripts/ingest.ts backfill coops preliminary 2023 2026-11-01
 ```
 
+`erratum:<id>` in place of the station IDs takes the source's stations that `stations.parquet` lists the erratum at, as the last publish gave them, inactive ones included, so a migration refetches an erratum given by a rule without a list of its own. It fails on an erratum of another source and on a `stations.parquet` that lists no station's errata; an erratum listed at none of the source's stations, as one is once the agency has fixed its data, fetches nothing.
+
+```bash
+node scripts/ingest.ts backfill usace erratum:usace-fill-values 1982 2027 --refetch
+```
+
 `--first <file>` runs the stations a file names before the rest: one ID per line, or a CSV with an `originator_id`, `id` or `station` column, such as a report's CSV. An Ingest run reads only files committed to the repository. An unsharded run stops if the file names none of the stations; a shard can hold none of them, so it doesn't.
 
 ```bash

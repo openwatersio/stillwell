@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Dropped, inSpan, leaveOut, leaveOutInto, storable, tallying } from "../src/span.ts";
+import {
+  Dropped,
+  inSpan,
+  leaveOut,
+  leaveOutInto,
+  sentOutsideSpan,
+  storable,
+  tallying,
+  type SpanFile,
+} from "../src/span.ts";
 
 describe("Dropped", () => {
   it("counts each side of the span and names the values behind the count", () => {
@@ -120,5 +129,44 @@ describe("usableHours", () => {
     assert.equal(usableHours({ hours: 8760, flags: [100, 5000, 200, 3460, 0] }), 300);
     assert.equal(usableHours({ hours: 8760, flags: [87600, 0, 0, 100, 0] }), 8760);
     assert.equal(usableHours({ hours: 5 }), 5);
+  });
+});
+
+describe("sentOutsideSpan", () => {
+  const ALL: [number, number] = [-Infinity, Infinity];
+  const file = (year: number, months: Record<number, number> | null, window = ALL): SpanFile => ({
+    year,
+    window,
+    below_span: months && Array.from({ length: 12 }, (_, m) => months[m] ?? null),
+    above_span: months && Array.from({ length: 12 }, () => null),
+  });
+  const from2009: [number, number] = [Date.UTC(2009, 0, 1), Infinity];
+
+  it("takes a station whose counted months in the span hold one, and leaves one whose every file counts none", () => {
+    assert.equal(sentOutsideSpan([file(2009, { 3: 0 }), file(2010, { 5: 2 })], from2009), true);
+    assert.equal(sentOutsideSpan([file(2009, { 3: 0 }), file(2010, {})], from2009), false);
+    // A count above the span decides as one below does.
+    const above = { ...file(2009, { 3: 0 }), above_span: Array.from({ length: 12 }, () => 1) };
+    assert.equal(sentOutsideSpan([above], from2009), true);
+  });
+
+  it("decides nothing where a file in the span isn't counted, or there is none, or no files are given", () => {
+    assert.equal(sentOutsideSpan([file(2009, { 3: 0 }), file(2010, null)], from2009), null);
+    // An uncounted file doesn't hide one that counts some.
+    assert.equal(sentOutsideSpan([file(2009, null), file(2010, { 3: 1 })], from2009), true);
+    assert.equal(sentOutsideSpan([], from2009), null);
+    assert.equal(sentOutsideSpan(undefined, from2009), null);
+  });
+
+  it("reads only the months in both the span and the file's epoch", () => {
+    // Before the span, counted or not, it says nothing.
+    assert.equal(sentOutsideSpan([file(2008, { 3: 5 }), file(2009, { 3: 0 })], from2009), false);
+    assert.equal(sentOutsideSpan([file(2008, null), file(2009, { 3: 0 })], from2009), false);
+    // A file whose epoch ends in March doesn't count May's.
+    const march: [number, number] = [-Infinity, Date.UTC(2009, 3, 1)];
+    assert.equal(sentOutsideSpan([file(2009, { 4: 5 }, march)], from2009), false);
+    assert.equal(sentOutsideSpan([file(2009, { 2: 5 }, march)], from2009), true);
+    // A span that ends before a file's year leaves the file out.
+    assert.equal(sentOutsideSpan([file(2009, null)], [-Infinity, Date.UTC(2009, 0, 1)]), null);
   });
 });

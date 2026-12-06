@@ -24,6 +24,52 @@ export const meters = (level: number) => level.toLocaleString("en-US").replace("
 /** `SPAN_M` as text: −500 to 9,000 m. */
 export const SPAN_TEXT = `${meters(SPAN_M[0])} to ${meters(SPAN_M[1])} m`;
 
+/** Whether month `m` (0 for January) of `year` reaches into `window`, `[from, to)` in milliseconds. */
+export const reaches = (year: number, m: number, window: readonly [number, number]) =>
+  Date.UTC(year, m, 1) < window[1] && Date.UTC(year, m + 1, 1) > window[0];
+
+/**
+ * A year file's counts of levels outside the span by month, as its inventory
+ * row keeps them (`SpanCounts` in src/store/years.ts), with `window`, the
+ * times its epoch's files count in. Both lists are null where no fetch has
+ * counted the file.
+ */
+export interface SpanFile {
+  year: number;
+  window: [number, number];
+  below_span: (number | null)[] | null;
+  above_span: (number | null)[] | null;
+}
+
+/**
+ * Whether a station's source sent a level outside the span in `span`, as its
+ * year files' counts say: true where a month of a file that reaches into both
+ * the file's window and `span` counts one; false where every such file is
+ * counted and none does; null, undecided, where any such file isn't counted,
+ * where it has no such file, or where its files aren't given (`files`
+ * undefined), as for a station whose files are being written or whose
+ * inventory wasn't read. A month counted in part, or never got a level in,
+ * counts none, as `outOfSpan` in src/store/years.ts sums them.
+ */
+export function sentOutsideSpan(
+  files: SpanFile[] | undefined,
+  span: readonly [number, number],
+): boolean | null {
+  if (!files) return null;
+  let some = false;
+  let uncounted = false;
+  for (const f of files) {
+    const window = [Math.max(f.window[0], span[0]), Math.min(f.window[1], span[1])] as const;
+    const months = [...Array(12).keys()].filter((m) => reaches(f.year, m, window));
+    if (!months.length) continue;
+    some = true;
+    if (!f.below_span) uncounted = true;
+    else if (months.some((m) => (f.below_span![m] ?? 0) + (f.above_span?.[m] ?? 0) > 0))
+      return true;
+  }
+  return some && !uncounted ? false : null;
+}
+
 /** Whether a level is finite and within `SPAN_M`; NaN fails both comparisons. */
 export const possible = (level: number) => level >= SPAN_M[0] && level <= SPAN_M[1];
 

@@ -760,8 +760,9 @@ describe("gesla clocks", () => {
     assert.equal(isDropped("uddevalla-2541-swe-smhi"), true);
     assert.equal(isDropped("seattle-9447130-usa-noaa"), false);
     const entry = geslaErrata.errata.find((e) => e.id === "gesla-crms-wrong-site")!;
-    for (const id of entry.stations!) assert.ok(isDropped(id.replace(/^gesla\//, "")), id);
-    assert.equal(entry.stations!.length, 298);
+    const stations = entry.stations as string[];
+    for (const id of stations) assert.ok(isDropped(id.replace(/^gesla\//, "")), id);
+    assert.equal(stations.length, 298);
   });
 
   it("lists the same CRMS records as the erratum", () => {
@@ -889,7 +890,7 @@ describe("gesla clocks", () => {
     const listed = new Set<string>();
     for (const [id, h] of Object.entries(hours)) {
       const entry = geslaErrata.errata.find((e) => e.id === id)!;
-      for (const station of entry.stations!) {
+      for (const station of entry.stations as string[]) {
         const file = station.replace(/^gesla\//, "");
         listed.add(file);
         assert.equal(gesla.clockOf(file)?.hours, h, station);
@@ -897,9 +898,9 @@ describe("gesla clocks", () => {
     }
     for (const file of Object.keys(gesla.CLOCK)) assert.ok(listed.has(file), file);
     // Only the Queensland records have their day and month swapped.
-    const queensland = geslaErrata.errata
-      .find((e) => e.id === "gesla-queensland-2020-aest")!
-      .stations!.map((s) => s.replace(/^gesla\//, ""));
+    const queensland = (
+      geslaErrata.errata.find((e) => e.id === "gesla-queensland-2020-aest")!.stations as string[]
+    ).map((s) => s.replace(/^gesla\//, ""));
     assert.deepEqual(
       Object.keys(gesla.CLOCK).filter((file) => gesla.CLOCK[file]!.dayMonth),
       queensland,

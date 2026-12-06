@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, it } from "node:test";
+import { DuckDBInstance } from "@duckdb/node-api";
 import {
   backfillYear,
   earliestPreliminary,
@@ -1200,6 +1201,62 @@ describe("backfill script", () => {
     // The same answer fetched again is the same count, not twice it, though the file is unchanged.
     assert.equal(backfill("--refetch").status, 0);
     assert.deepEqual(await counts(), [[2024, monthly, none]]);
+  });
+
+  it("backfills the stations stations.parquet lists an erratum at, and refuses another source's erratum", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+    const store = join(root, "store");
+    await writeStationList(stationListPath(store, "coops"), [
+      coopsStation("1", "active"),
+      coopsStation("2", "inactive"),
+      coopsStation("3", "active"),
+    ]);
+    await writeYears(store, "coops", []);
+    const id = "coops-gps-buoy-9414796";
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    await db.run(
+      `COPY (SELECT * FROM (VALUES ('coops/1', ['other']), ('coops/2', ['${id}']), ('coops/3', [])) t(id, errata)) TO '${join(store, "stations.parquet")}' (FORMAT parquet)`,
+    );
+    const backfill = (stations: string) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "./test/fixtures/coops-verified.ts",
+          "scripts/ingest.ts",
+          "backfill",
+          "coops",
+          stations,
+          "2024",
+          "2025",
+          "--concurrency",
+          "1",
+        ],
+        {
+          encoding: "utf8",
+          env: { ...process.env, STILLWELL_STORE: store, STILLWELL_CACHE: join(root, "cache") },
+        },
+      );
+    const run = backfill(`erratum:${id}`);
+    assert.equal(run.status, 0, run.stderr);
+    // The inactive station the erratum is published at, and no other.
+    assert.match(run.stdout, /backfilling 1 stations/);
+    assert.deepEqual(
+      [...((await readYears(store, "coops"))?.values() ?? [])].map((r) => r.id),
+      ["coops/2"],
+    );
+    // An erratum listed at none of them, as one is once the agency has fixed it, has nothing to fetch.
+    const none = backfill("erratum:coops-inventory-omits-preliminary-before-1997");
+    assert.equal(none.status, 0, none.stderr);
+    assert.match(none.stdout, /backfilling 0 stations/);
+    const other = backfill("erratum:usace-fill-values");
+    assert.equal(other.status, 1);
+    assert.match(other.stderr, /usace-fill-values isn't an erratum of coops's/);
+    // Without stations.parquet's errata, a refetch of nothing would pass for one of every station.
+    rmSync(join(store, "stations.parquet"));
+    const unpublished = backfill(`erratum:${id}`);
+    assert.equal(unpublished.status, 1);
+    assert.match(unpublished.stderr, /lists no station's errata/);
   });
 
   it("stops, and fails the run, once CO-OPS blocks it", async () => {
