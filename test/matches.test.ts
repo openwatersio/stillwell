@@ -6,6 +6,11 @@ import { describe, it } from "node:test";
 import {
   compare,
   compareStations,
+  confirmedShift,
+  confirmsMonth,
+  MIN_MONTHS,
+  readingColumns,
+  readReadings,
   hourMeans,
   midHour,
   pairsToCompare,
@@ -13,6 +18,7 @@ import {
   withoutGone,
   type DataMatch,
 } from "../src/matches.ts";
+import { readingLag, type MonthLag, type Readings } from "../src/reading-lag.ts";
 import { linkGauges } from "../src/same-as.ts";
 import { Flag, type Epoch, type Observation, type StoredStation } from "../src/schema.ts";
 import { writeObservations } from "../src/store/parquet.ts";
@@ -87,6 +93,196 @@ const match = (a: string, b: string, fields: Partial<DataMatch> = {}): DataMatch
   lag_h: 0,
   lag_rms_m: 0.002,
   ...fields,
+});
+
+describe("confirmsMonth", () => {
+  const month = (fields: Partial<MonthLag> = {}): MonthLag => ({
+    month: 0,
+    lag_min: -60,
+    share: 0.9,
+    share_zero: 0.3,
+    ...fields,
+  });
+
+  it("takes a month mostly equal at a lag the same way as the hourly one, well more than at the same times", () => {
+    assert.equal(confirmsMonth(month(), -1), true);
+    // At the bounds, as the shares are stored: 0.70 against 0.50 is 0.2 higher, though floats subtract to less.
+    assert.equal(confirmsMonth(month({ share: 0.7, share_zero: 0.5 }), -1), true);
+    assert.equal(confirmsMonth(month({ share: 0.5, share_zero: 0.3 }), -1), true);
+    for (const fields of [
+      { share: 0.4999 },
+      { share: 0.7, share_zero: 0.5001 },
+      { lag_min: 0 },
+      // The other way from the hourly lag.
+      { lag_min: 60 },
+      // Not measured at the same times: no baseline, so no confirmation.
+      { share_zero: null },
+    ])
+      assert.equal(confirmsMonth(month(fields), -1), false, JSON.stringify(fields));
+  });
+});
+
+describe("readingColumns", () => {
+  it("is null throughout where no month could be measured", () => {
+    assert.deepEqual(Object.values(readingColumns([], -1)), [null, null, null, null, null]);
+  });
+
+  const m = (month: number, lag_min: number, share: number, share_zero: number | null) => ({
+    month,
+    lag_min,
+    share,
+    share_zero,
+  });
+
+  it("counts the months that confirm, and takes the medians over those alone", () => {
+    // A month at the other lag, and one that only matches the most at the same times, don't count.
+    const months = [
+      m(0, -60, 0.9, 0.8),
+      m(1, -60, 0.49, 0.1),
+      m(2, 60, 0.9, 0.1),
+      m(3, -60, 0.9, 0.2),
+      m(4, -45, 0.8, 0.3),
+      m(5, 0, 0.95, 0.95),
+    ];
+    assert.deepEqual(readingColumns(months, -1), {
+      reading_months: 6,
+      reading_confirmed: 2,
+      reading_lag_min: -52,
+      reading_share: 0.85,
+      reading_share_zero: 0.25,
+    });
+    assert.deepEqual(readingColumns([m(0, -60, 0.4, 0.1)], -1), {
+      reading_months: 1,
+      reading_confirmed: 0,
+      reading_lag_min: null,
+      reading_share: null,
+      reading_share_zero: null,
+    });
+  });
+
+  it("confirms a shift in as many months as the levels need to decide anything", () => {
+    const shifted = { rms_m: 0.03, lag_h: -1, lag_rms_m: 0.004 };
+    const confirmed = (n: number) =>
+      readingColumns(
+        Array.from({ length: 12 }, (_, i) => m(i, -60, i < n ? 0.9 : 0.3, 0.2)),
+        -1,
+      );
+    assert.equal(
+      confirmedShift(match("x/a", "y/a", { ...shifted, ...confirmed(MIN_MONTHS) })),
+      true,
+    );
+    assert.equal(
+      confirmedShift(match("x/a", "y/a", { ...shifted, ...confirmed(MIN_MONTHS - 1) })),
+      false,
+    );
+    // Not compared, and a pair the hourly levels don't find shifted.
+    assert.equal(confirmedShift(match("x/a", "y/a", shifted)), false);
+    assert.equal(confirmedShift(match("x/a", "y/a", confirmed(12))), false);
+  });
+});
+
+describe("readingLag", () => {
+  const MIN = 60_000;
+  const t0 = Date.UTC(2025, 0, 1);
+  /** Readings every `step` minutes for `days`, of `f` at each time. */
+  const series = (days: number, step: number, f: (t: number) => number): Readings => {
+    const times = Float64Array.from(
+      { length: (days * 1440) / step },
+      (_, i) => t0 + i * step * MIN,
+    );
+    return { times, levels: times.map((t) => Math.round(f(t) * 1000) / 1000) };
+  };
+  const river = (t: number) =>
+    3 + Math.sin(t / (9 * 3600_000)) + 0.4 * Math.sin(t / (31 * 3600_000));
+
+  it("finds a relay's readings stamped an hour late, month by month", () => {
+    const gauge = series(90, 15, river);
+    // The relay gives each reading an hour after the gauge does, a meter lower.
+    const relay = series(90, 15, (t) => river(t - 60 * MIN) - 1);
+    const months = readingLag(relay, gauge);
+    assert.equal(months.length, 3);
+    assert.deepEqual(
+      months.map((x) => x.month),
+      [2025 * 12, 2025 * 12 + 1, 2025 * 12 + 2],
+    );
+    for (const x of months) {
+      assert.equal(x.lag_min, 60);
+      assert.equal(x.share, 1);
+      assert.ok(x.share_zero! < 0.2);
+    }
+    assert.ok(readingLag(gauge, relay).every((x) => x.lag_min === -60));
+  });
+
+  it("tries lags in steps of the finer record's", () => {
+    const gauge = series(60, 5, river);
+    const relay = series(60, 15, (t) => river(t + 25 * MIN));
+    assert.ok(readingLag(relay, gauge).every((x) => x.lag_min === -25));
+  });
+
+  it("takes the next lag where the sample's best shares too few readings", () => {
+    const at = (i: number) => t0 + i * 5 * MIN;
+    const level = (i: number) => Math.round(river(at(i)) * 1000) / 1000;
+    // A gauge that reads for two hours in every four, so its lag is chosen on every second reading.
+    const held = Array.from({ length: (31 * 1440) / 5 }, (_, i) => i).filter(
+      (i) => Math.floor(i / 24) % 2 === 0,
+    );
+    const gauge: Readings = {
+      times: Float64Array.from(held, at),
+      levels: Float64Array.from(held, level),
+    };
+    const rows: [number, number][] = [];
+    // 150 readings an hour early, each on the sample: all equal there, too few over the month.
+    for (const i of held.filter((i) => i % 2 === 0).slice(0, 150))
+      rows.push([at(i - 12), level(i) - 1]);
+    // The rest an hour late, a quarter of them wrong, and half of those on the sample.
+    for (const i of held.filter((i) => i >= 2000))
+      rows.push([at(i + 12), level(i) - 1 + (i % 4 ? 0 : 0.5)]);
+    const relay: Readings = {
+      times: Float64Array.from(rows, (r) => r[0]),
+      levels: Float64Array.from(rows, (r) => r[1]),
+    };
+    const months = readingLag(gauge, relay);
+    assert.equal(months.length, 1);
+    assert.equal(months[0]!.lag_min, -60);
+    assert.equal(months[0]!.share, 0.75);
+  });
+
+  it("chooses a 1-minute record's lag on a sample, and measures it on every reading", () => {
+    const gauge = series(31, 1, river);
+    const relay = series(31, 1, (t) => river(t - 7 * MIN));
+    const [x] = readingLag(relay, gauge);
+    assert.equal(x!.lag_min, 7);
+    assert.equal(x!.share, 1);
+  });
+
+  it("finds few equal readings between gauges a river's travel time apart", () => {
+    const up = series(90, 15, river);
+    // Downstream an hour later, damped, with its own small wiggle.
+    const down = series(90, 15, (t) => 0.8 * river(t - 60 * MIN) + 0.01 * Math.sin(t / 700_000));
+    for (const x of readingLag(down, up)) assert.ok(x.share < 0.5, String(x.share));
+  });
+
+  it("leaves out a month without enough readings at a lag, and leaves the same times unmeasured without them there", () => {
+    assert.deepEqual(readingLag(series(1, 15, river), series(1, 15, river)), []);
+    assert.deepEqual(
+      readingLag({ times: new Float64Array(), levels: new Float64Array() }, series(30, 15, river)),
+      [],
+    );
+    // A gauge read on the hour and a quarter past, and a relay stamping its hourly readings at the half
+    // hour, half an hour late: nothing shared at the same times.
+    const every15 = series(31, 15, river);
+    const keep = every15.times.map((_, i) => i).filter((i) => i % 4 < 2);
+    const gauge = {
+      times: Float64Array.from(keep, (i) => every15.times[i]!),
+      levels: Float64Array.from(keep, (i) => every15.levels[i]!),
+    };
+    const relay = series(31, 60, river);
+    relay.times.forEach((t, i) => (relay.times[i] = t + 30 * MIN));
+    const [x] = readingLag(relay, gauge);
+    assert.equal(x!.lag_min, 30);
+    assert.equal(x!.share_zero, null);
+    assert.equal(confirmsMonth(x!, 1), false);
+  });
 });
 
 describe("compare", () => {
@@ -313,6 +509,92 @@ describe("compareStations", () => {
       assert.equal(rows[0]!.months, 12);
       assert.equal(rows[0]!.rms_m, 0);
       assert.equal(rows[0]!.since, "2025-01-01T00:00:00.000Z");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("compares the readings of a pair level only at a whole-hour offset, and keeps them on a failed read", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      const [a, b] = pair();
+      await store(dir, [[a, 0]]);
+      // b gives a's readings an hour later.
+      const rows: Observation[] = Array.from({ length: 8760 }, (_, i) => ({
+        time: (START + i) * HOUR_MS,
+        level: tide(START + i - 1),
+        flag: Flag.good,
+      }));
+      await writeObservations(seriesPath(dir, "levels", "b", "1", 2025), rows, "ZERO");
+      await writeYears(dir, "b", [{ id: "b/1", epoch: 1, year: 2025, hours: 8760, version: "v" }]);
+      const { rows: fresh } = await compareStations(dir, [a, b], 2);
+      assert.equal(fresh[0]!.lag_h, -1);
+      assert.equal(fresh[0]!.reading_months, 12);
+      assert.equal(fresh[0]!.reading_confirmed, 12);
+      assert.equal(fresh[0]!.reading_lag_min, -60);
+      assert.equal(fresh[0]!.reading_share, 1);
+      assert.equal(confirmedShift(fresh[0]!), true);
+      // A file gone between the hourly read and the readings' leaves the shift, not compared.
+      const lost = await compareStations(dir, [a, b], 2, fresh, undefined, async () => null);
+      assert.equal(lost.rows[0]!.lag_h, -1);
+      assert.equal(lost.rows[0]!.reading_months ?? null, null);
+      assert.equal(lost.failed, 0);
+      // Hourly means aren't compared as readings: nothing reads them.
+      let read = 0;
+      await compareStations(
+        dir,
+        [a, b],
+        2,
+        [],
+        () => true,
+        async () => (read++, null),
+      );
+      assert.equal(read, 0);
+      // A pair level at its own times isn't read again.
+      await store(dir, [[b, 0]]);
+      const { rows: same } = await compareStations(dir, [a, b], 2);
+      assert.equal(same[0]!.reading_months ?? null, null);
+      // b's file is gone: last month's row stays as it was.
+      await rm(seriesPath(dir, "levels", "b", "1", 2025));
+      const kept = await compareStations(dir, [a, b], 2, fresh);
+      assert.deepEqual(kept.rows, fresh);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a station's readings within each epoch's span, and none where a file is gone", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      // Epoch 1 to mid-year, epoch 2 after; each file also holds values outside its span.
+      const mid = Date.UTC(2025, 6, 1);
+      const s = station("b/1", {
+        epochs: [
+          epoch({ id: 1, until: new Date(mid).toISOString() }),
+          epoch({ id: 2, since: new Date(mid).toISOString() }),
+        ],
+      });
+      const rows = (level: number) =>
+        Array.from({ length: 8760 }, (_, i) => ({
+          time: (START + i) * HOUR_MS,
+          level,
+          flag: i % 100 ? Flag.good : Flag.bad,
+        }));
+      await writeObservations(seriesPath(dir, "levels", "b", "1", 2025, 1), rows(1), "ZERO");
+      await writeObservations(seriesPath(dir, "levels", "b", "1", 2025, 2), rows(2), "ZERO");
+      // Epoch 2's file first, as the inventory can list them.
+      const files = [
+        { year: 2025, epoch: 2 },
+        { year: 2025, epoch: 1 },
+      ];
+      const got = (await readReadings(dir, s, files))!;
+      assert.ok(got.times.every((t, i) => !i || t > got.times[i - 1]!));
+      assert.ok(got.times.every((t, i) => got.levels[i] === (t < mid ? 1 : 2)));
+      // Bad values are left out.
+      assert.equal(got.times.length, 8760 - 88);
+      // A file gone since the inventory listed it: no readings, so last month's row stays.
+      await rm(seriesPath(dir, "levels", "b", "1", 2025, 2));
+      assert.equal(await readReadings(dir, s, files), null);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

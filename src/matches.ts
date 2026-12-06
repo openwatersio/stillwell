@@ -1,4 +1,5 @@
 import { monthlyAgreement, SAME_GAUGE, type Hourly } from "./cross-check.ts";
+import { readingLag, type MonthLag, type Readings } from "./reading-lag.ts";
 import { distanceKm as km, median } from "./stats.ts";
 import { Flag, type StoredStation } from "./schema.ts";
 import { comparable, joinsNoGroup } from "./same-as.ts";
@@ -37,6 +38,21 @@ export interface DataMatch {
   lag_h: number;
   /** `rms_m` at `lag_h`. */
   lag_rms_m: number;
+  /**
+   * For a pair `shiftedByData` finds, its readings compared as they're stamped,
+   * month by month (`readingLag` in `src/reading-lag.ts`): the months with
+   * enough readings shared at some lag to measure. Null or absent where the
+   * readings weren't compared.
+   */
+  reading_months?: number | null;
+  /** Of those, the months `confirmsMonth` finds a clock offset in. */
+  reading_confirmed?: number | null;
+  /** The median, over the months that confirm one, of their lags in minutes to add to `b`'s times; null where none does. */
+  reading_lag_min?: number | null;
+  /** The median, over the same months, of the share of readings equal at their lag. */
+  reading_share?: number | null;
+  /** The median, over the same months, of the share of readings equal at the same times. */
+  reading_share_zero?: number | null;
 }
 
 /** Farthest apart two stations are compared, unless they're already linked. */
@@ -76,6 +92,62 @@ export const shiftedByData = (m: DataMatch) =>
 /** Two gauges, not one. */
 export const differsByData = (m: DataMatch) =>
   enough(m) && m.rms_m >= DIFFER_M && !shiftedByData(m);
+
+/** The share of a month's readings equal at a lag that confirms a clock offset: at least half. */
+export const CONFIRM_SHARE = 0.5;
+/** How much higher that share must be than the share equal at the same times, which still water raises at any lag. */
+export const CONFIRM_MARGIN = 0.2;
+/** A share in hundredths of a percent, as `matches.parquet` stores it, so a comparison isn't off by a float's last bit. */
+const bp = (share: number) => Math.round(share * 1e4);
+/**
+ * A month of a pair `shiftedByData` finds whose readings confirm the offset:
+ * at its best lag, other than zero and the same way as `lag_h`, at least
+ * `CONFIRM_SHARE` of `a`'s readings equal `b`'s, and the share equal at
+ * the same times, which must have been measured, is at least
+ * `CONFIRM_MARGIN` lower. One record relays the other's readings at other
+ * times than it gives them. A lag between two gauges' levels, such as a
+ * river's travel time, holds few equal readings.
+ */
+export const confirmsMonth = (m: MonthLag, lag_h: number) =>
+  m.lag_min !== 0 &&
+  Math.sign(m.lag_min) === Math.sign(lag_h) &&
+  m.share_zero !== null &&
+  bp(m.share) >= bp(CONFIRM_SHARE) &&
+  bp(m.share) - bp(m.share_zero) >= bp(CONFIRM_MARGIN);
+/** A shift whose readings confirm it in at least `MIN_MONTHS` months, as many as the levels need to decide anything. */
+export const confirmedShift = (m: DataMatch) =>
+  shiftedByData(m) && (m.reading_confirmed ?? 0) >= MIN_MONTHS;
+
+/**
+ * The `reading_*` columns of a pair at `lag_h` from its months: medians over
+ * the months that confirm an offset. All null where no month could be
+ * measured, which says nothing either way.
+ */
+export function readingColumns(months: MonthLag[], lag_h: number) {
+  if (!months.length)
+    return {
+      reading_months: null,
+      reading_confirmed: null,
+      reading_lag_min: null,
+      reading_share: null,
+      reading_share_zero: null,
+    };
+  const confirming = months.filter((m) => confirmsMonth(m, lag_h));
+  const mid = (xs: number[]) => (xs.length ? median(xs) : null);
+  const share = (xs: number[]) => {
+    const x = mid(xs);
+    return x === null ? null : round(x);
+  };
+  return {
+    reading_months: months.length,
+    reading_confirmed: confirming.length,
+    reading_lag_min: confirming.length
+      ? Math.round(median(confirming.map((m) => m.lag_min)))
+      : null,
+    reading_share: share(confirming.map((m) => m.share)),
+    reading_share_zero: share(confirming.map((m) => m.share_zero!)),
+  };
+}
 
 const hasLevels = (s: StoredStation) =>
   s.products.includes("levels") && s.first !== null && s.last !== null;
@@ -276,6 +348,7 @@ export async function compareStations(
   concurrency: number,
   previous: DataMatch[] = [],
   meansOf: (station: StoredStation) => boolean = () => false,
+  readings: typeof readReadings = readReadings,
 ): Promise<{ rows: DataMatch[]; failed: number; pairs: number }> {
   const pairs = pairsToCompare(stations);
   // Hours of any flag, and the most of them that can be good or preliminary (`usableHours`).
@@ -461,13 +534,27 @@ export async function compareStations(
           Date.UTC(Math.min(...years), 0, 1),
           Date.UTC(Math.max(...years) + 1, 0, 1),
         ];
-        fresh.set(key, {
+        const row: DataMatch = {
           a: a.id,
           b: b.id,
           since: new Date(since).toISOString(),
           until: new Date(until).toISOString(),
           ...m,
-        });
+        };
+        // A shift by whole hours is tested on the readings as they're stamped, over the same years.
+        // Hourly means aren't readings: they equal no reading within the tolerance at any lag.
+        if (shiftedByData(row) && !means) {
+          const files = (s: StoredStation) =>
+            years.flatMap((year) =>
+              (epochs.get(`${s.id} ${year}`) ?? []).map((epoch) => ({ year, epoch })),
+            );
+          const [ra, rb] = [await readings(store, a, files(a)), await readings(store, b, files(b))];
+          // A file gone since the hourly read leaves the shift found, with its readings not compared.
+          fresh.set(
+            key,
+            ra && rb ? { ...row, ...readingColumns(readingLag(ra, rb), row.lag_h) } : row,
+          );
+        } else fresh.set(key, row);
       } catch (error) {
         console.error(`${key}: ${String(error)}`);
         keep.add(key);
@@ -490,6 +577,50 @@ export async function compareStations(
   };
 }
 
+/**
+ * A station's good and preliminary readings in its year files, as stamped,
+ * each within its epoch's span; null when a file holds no value at all, as a
+ * missing one reads (`scanObservationsBetween`): the inventory lists only
+ * files with values, so it's gone since.
+ */
+export async function readReadings(
+  store: string,
+  s: StoredStation,
+  files: { year: number; epoch: number }[],
+): Promise<Readings | null> {
+  const [times, levels]: number[][] = [[], []];
+  for (const { year, epoch } of files) {
+    const window = epochWindow(s.epochs, epoch);
+    if (!window) continue;
+    // The whole year is read, so a file with values outside the span isn't taken for a missing one.
+    const read = await scanObservationsBetween(
+      seriesPath(store, "levels", s.source, s.source_id, year, epoch),
+      Date.UTC(year, 0, 1),
+      Date.UTC(year + 1, 0, 1),
+      (time, level, flag) => {
+        if (
+          time >= window[0] &&
+          time < window[1] &&
+          (flag === Flag.good || flag === Flag.preliminary) &&
+          Number.isFinite(level)
+        ) {
+          times.push(time);
+          levels.push(level);
+        }
+      },
+    );
+    if (!read) return null;
+  }
+  // Each file is in time order, and epochs don't overlap, but the files can come in any order.
+  if (!times.some((t, i) => i && t < times[i - 1]!))
+    return { times: Float64Array.from(times), levels: Float64Array.from(levels) };
+  const order = times.map((_, i) => i).sort((i, j) => times[i]! - times[j]!);
+  return {
+    times: Float64Array.from(order, (i) => times[i]!),
+    levels: Float64Array.from(order, (i) => levels[i]!),
+  };
+}
+
 export function writeMatches(store: string, rows: DataMatch[]): Promise<void> {
   return writeTable(matchesPath(store), rows, FILES.matches);
 }
@@ -506,8 +637,16 @@ export async function readMatches(store: string): Promise<DataMatch[]> {
     rms_m: Number(r.rms_m),
     lag_h: Number(r.lag_h),
     lag_rms_m: Number(r.lag_rms_m),
+    // Absent from a file written before the readings were compared.
+    reading_months: orNull(r.reading_months),
+    reading_confirmed: orNull(r.reading_confirmed),
+    reading_lag_min: orNull(r.reading_lag_min),
+    reading_share: orNull(r.reading_share),
+    reading_share_zero: orNull(r.reading_share_zero),
   }));
 }
+
+const orNull = (value: unknown) => (value === null || value === undefined ? null : Number(value));
 
 /** A TIMESTAMPTZ as DuckDB returns it, in ISO form. */
 const iso = (value: unknown) =>
