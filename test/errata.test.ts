@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
@@ -15,6 +16,7 @@ import {
   publishedMembers,
   readErrata,
   resolved,
+  sendable,
   spans,
   withErrata,
   type Erratum,
@@ -25,6 +27,7 @@ import { Flag, Unjudged, type Observation, type Source, type Station } from "../
 import { errata, errataFiles, errataProblems, sources, withinSpan } from "../src/sources/index.ts";
 import { released } from "../src/migrations/20261203-narrow-errata-times.ts";
 import { qcFlags } from "../src/sources/pegelonline/errata-checks.ts";
+import { readPublishedErrata, writeRows } from "../src/store/parquet.ts";
 
 const entry = (fields: Record<string, unknown> = {}) => ({
   id: "uhslc-hong-kong-hour-early",
@@ -457,6 +460,112 @@ describe("an erratum given by a rule", () => {
     const [shown] = published(resolved(own, marked));
     assert.ok(!("rule" in (shown as object)));
     assert.deepEqual((shown as Erratum).stations, ["uhslc/1"]);
+  });
+});
+
+describe("errata sent to a worker", () => {
+  it("are every registered erratum without the functions a message can't carry", () => {
+    // The registry gives a rule, whose test is a function, as well as checks.
+    assert.ok(errata.some((e) => e.rule));
+    const sent = sendable(errata);
+    assert.deepEqual(structuredClone(sent), sent);
+    assert.equal(sent.length, errata.length);
+  });
+});
+
+describe("readPublishedErrata", () => {
+  it("reads each station's errata, none from a file without the column, and none from no file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stillwell-published-errata-"));
+    const path = join(dir, "stations.parquet");
+    assert.deepEqual(await readPublishedErrata(path), new Map());
+    await writeRows(path, [{ id: "a/1" }], { id: "VARCHAR" }, "id");
+    assert.deepEqual(await readPublishedErrata(path), new Map());
+    await writeRows(
+      path,
+      [
+        { id: "a/1", errata: ["x", "y"] },
+        { id: "a/2", errata: [] },
+      ],
+      { id: "VARCHAR", errata: "VARCHAR[]" },
+      "id",
+    );
+    assert.deepEqual(
+      await readPublishedErrata(path),
+      new Map([
+        ["a/1", ["x", "y"]],
+        ["a/2", []],
+      ]),
+    );
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("the USGS altitude errata's check", () => {
+  const imprecise = errata.find((e) => e.id === "usgs-imprecise-altitudes")!;
+  const ids = ["usgs/01173000", ...Array.from({ length: 50 }, (_, i) => `usgs/s${i}`)];
+  const offsets = (...keys: string[]) => ({ entries: keys.map((key) => ({ key, value: 1 })) });
+  /** `stations.parquet`'s rows as DuckDB gives them, and the USGS list, with `ids` marked and usgs/t not. */
+  const reader = (
+    fields: {
+      marks?: Record<string, unknown>;
+      epoch?: string[];
+      listWritten?: number;
+    } = {},
+  ): StoreReader => ({
+    levels: async () => [],
+    station: async () => null,
+    rows: async () =>
+      [...ids, "usgs/t"].map((id, i) => ({
+        id,
+        datums: offsets(),
+        epochs: {
+          items: [{ entries: { datums: offsets(...(i === 1 ? (fields.epoch ?? []) : [])) } }],
+        },
+      })),
+    list: async () => ({
+      stations: [...ids, "usgs/t"].map(
+        (id) =>
+          ({
+            id,
+            source: "usgs",
+            altitude_unused:
+              id in (fields.marks ?? {}) ? fields.marks![id] : id === "usgs/t" ? null : "imprecise",
+          }) as never,
+      ),
+      written: fields.listWritten ?? 1,
+    }),
+    written: async () => 2,
+  });
+  const check = (store: StoreReader, stations = ids) =>
+    imprecise.check!(store, { ...imprecise, stations });
+
+  it("passes where stations.parquet lists the erratum at the stations the list marks", async () => {
+    await check(reader());
+    // A station whose list doesn't hold the fact keeps what was published.
+    await check(reader({ marks: { "usgs/s0": undefined } }));
+  });
+
+  it("fails on a member with an offset on any epoch", async () => {
+    await assert.rejects(check(reader({ epoch: ["NAVD88"] })), /usgs\/s0.*offsets in NAVD88/);
+  });
+
+  it("fails on a station the list marks and stations.parquet doesn't list, or the other way", async () => {
+    await assert.rejects(
+      check(reader({ marks: { "usgs/t": "imprecise" } })),
+      /missing at 1 \(usgs\/t\)/,
+    );
+    await assert.rejects(
+      check(reader({ marks: { "usgs/s0": null } })),
+      /at 1 it doesn't mark \(usgs\/s0\)/,
+    );
+  });
+
+  it("doesn't compare a list written after stations.parquet", async () => {
+    await check(reader({ marks: { "usgs/t": "imprecise" }, listWritten: 3 }));
+  });
+
+  it("says an entry without the stations stations.parquet lists it at has none", async () => {
+    await assert.rejects(check(reader(), []), /has no stations: one given by a rule/);
   });
 });
 

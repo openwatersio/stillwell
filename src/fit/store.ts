@@ -1,7 +1,7 @@
-import { resolved, type Erratum } from "../errata.ts";
+import type { Erratum } from "../errata.ts";
 import type { Source, StoredStation } from "../schema.ts";
 import { FILES } from "../store/files.ts";
-import { exists, readPublishedErrata, readRows, writeTable } from "../store/parquet.ts";
+import { exists, readRows, resolvedWith, writeTable } from "../store/parquet.ts";
 import {
   constituentsPath,
   fitsPath,
@@ -431,7 +431,7 @@ export async function fitSource(
   }
 
   // An erratum given by a rule is at the stations of this list it takes, as publish lists them.
-  const errata = resolved(options.errata, stations, await readPublishedErrata(stationsPath(store)));
+  const errata = await resolvedWith(stationsPath(store), options.errata, stations);
   const base = { store, metadata, years, errata, now: options.now, engine };
   const digestOf = (station: StoredStation) =>
     inputsDigest(station, {

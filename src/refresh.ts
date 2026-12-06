@@ -15,7 +15,7 @@ import {
   recentEpochs,
   readStationBounds,
   readPublishedEpochs,
-  readPublishedErrata,
+  resolvedWith,
   readStationList,
   writeJson,
   writeJsonArray,
@@ -50,7 +50,7 @@ import type {
   SourceMetadata,
   Station,
 } from "./schema.ts";
-import { covers, errataOf, published, resolved, type Erratum, type Question } from "./errata.ts";
+import { covers, errataOf, published, type Erratum, type Question } from "./errata.ts";
 import { linkGauges, type LinkReport } from "./same-as.ts";
 import { linkShifts, readLinks } from "./links.ts";
 import { readMatches } from "./matches.ts";
@@ -291,6 +291,8 @@ export async function publishStations(
       /** The rows written to `checks.parquet`, and how many were left out for naming another source's or a withheld station. */
       checks: { rows: CheckRow[]; otherSource: number; withheld: number };
       unknownErrata: string[];
+      /** Each erratum given by a rule, its stations and how many of them are carried from the last publish because their list holds no fact for the rule. */
+      carried: Map<string, { stations: number; carried: number }>;
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
       waiting: Map<string, string>;
     }
@@ -313,7 +315,20 @@ export async function publishStations(
     all.filter((s) => s.metadata.license.redistribution).map((s) => s.metadata.id),
   );
   // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts.
-  const ruled = resolved(errata, gauges, await readPublishedErrata(stationsPath(store)));
+  // Read after the epochs above, from the same file: one that can't be read stops publish there, before anything is written.
+  const ruled = await resolvedWith(stationsPath(store), errata, gauges);
+  // A rule's stations whose list doesn't hold what it reads, which keep what was last published.
+  const carried = new Map(
+    ruled.flatMap((e) => {
+      const rule = e.rule;
+      if (!rule) return [];
+      const at = new Set(e.stations);
+      const kept = gauges.filter(
+        (s) => at.has(s.id) && rule.test(s as unknown as Record<string, unknown>) === null,
+      );
+      return [[e.id, { stations: at.size, carried: kept.length }] as const];
+    }),
+  );
   const shown = ruled
     .filter(
       (e) =>
@@ -362,7 +377,7 @@ export async function publishStations(
       .filter((id) => held.has(id.slice(0, id.indexOf("/"))) && !ids.has(id) && !withheld(id))
       .map((id) => `${e.id} ${id}`),
   );
-  return { count: linked.length, links: report, datums, checks, unknownErrata, waiting };
+  return { count: linked.length, links: report, datums, checks, unknownErrata, carried, waiting };
 }
 
 /**

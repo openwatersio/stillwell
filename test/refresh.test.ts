@@ -705,6 +705,7 @@ describe("publishStations", () => {
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
       checks: { rows: [], otherSource: 0, withheld: 0 },
       unknownErrata: [],
+      carried: new Map(),
       waiting: new Map(),
     });
     assert.deepEqual(await publishedSources(stationsPath(store)), ["test"]);
@@ -939,8 +940,11 @@ describe("publishStations", () => {
     // A list written before the adapter marked its stations, published with a list kept by hand.
     await refreshSource(store, sourceOf([mark("a"), mark("b"), mark("c")]), { now: NOW });
     await publishStations(store, [sourceOf([])], ["test"], [erratum(["test/a", "test/c"])]);
-    // The rule over that list decides nothing, so the published stations stay.
-    await publishStations(store, [sourceOf([])], ["test"], [erratum([], rule)]);
+    // The rule over that list decides nothing, so the published stations stay, and the report says so.
+    const carrying = await publishStations(store, [sourceOf([])], ["test"], [erratum([], rule)]);
+    assert.deepEqual("carried" in carrying && [...carrying.carried], [
+      ["test-ruled", { stations: 2, carried: 2 }],
+    ]);
     assert.deepEqual(await published(), {
       column: [
         { id: "test/a", errata: ["test-ruled"] },
@@ -953,7 +957,10 @@ describe("publishStations", () => {
     await refreshSource(store, sourceOf([mark("a", false), mark("b", true), mark("c", true)]), {
       now: NOW,
     });
-    await publishStations(store, [sourceOf([])], ["test"], [erratum([], rule)]);
+    const decided = await publishStations(store, [sourceOf([])], ["test"], [erratum([], rule)]);
+    assert.deepEqual("carried" in decided && [...decided.carried], [
+      ["test-ruled", { stations: 2, carried: 0 }],
+    ]);
     assert.deepEqual(await published(), {
       column: [
         { id: "test/a", errata: [] },
@@ -984,6 +991,7 @@ describe("publishStations", () => {
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
       checks: { rows: [], otherSource: 0, withheld: 0 },
       unknownErrata: [],
+      carried: new Map(),
       waiting: new Map(),
     });
   });

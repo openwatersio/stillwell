@@ -157,6 +157,8 @@ describe("flaggedSpan", () => {
     },
     station: async () => null,
     rows: async () => [],
+    list: async () => null,
+    written: async () => null,
   });
   const entry = { id: "coops-x", stations: ["coops/1"], since: "2020-01-01", until: "2020-02-01" };
   const suspect = { flag: Flag.suspect };
@@ -233,6 +235,8 @@ describe("impossibleDropped", () => {
       })),
     station: async () => null,
     rows: async () => [],
+    list: async () => null,
+    written: async () => null,
   });
 
   it("passes a year without impossible levels, or one of nothing else flagged bad", async () => {
@@ -273,6 +277,8 @@ describe("medianGap", () => {
     },
     station: async () => null,
     rows: async () => [],
+    list: async () => null,
+    written: async () => null,
   });
 
   it("is the other station's level minus the first's", async () => {

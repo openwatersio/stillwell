@@ -4097,7 +4097,7 @@ describe("usgs", () => {
     );
     // Why each gage-height station's altitude gives no offsets, which the altitude errata take their stations from.
     assert.deepEqual(
-      list.filter((s) => s.altitude_unused !== null).map((s) => [s.id, s.altitude_unused]),
+      list.filter((s) => s.altitude_unused).map((s) => [s.id, s.altitude_unused]),
       [
         ["usgs/02035000", "unsurveyed"],
         ["usgs/02037500", "unsurveyed"],
@@ -4105,6 +4105,27 @@ describe("usgs", () => {
         ["usgs/381142122015801", "unsurveyed"],
       ],
     );
+    // An answer with no altitude that keeps the stored offsets keeps the stored reason, for either
+    // reason, and gives none where the list held none, so the erratum keeps its published stations.
+    const unused = (s: usgs.UsgsStation) =>
+      "altitude_unused" in s ? s.altitude_unused : "not given";
+    assert.deepEqual(
+      ["usgs/02130800", "usgs/08000002"].map((id) => unused(list.find((s) => s.id === id)!)),
+      ["not given", "not given"],
+    );
+    for (const why of ["unsurveyed", "imprecise"] as const) {
+      const again = await usgs.stations([
+        { id: "usgs/02130800", altitude_unused: why },
+        { id: "usgs/08000002", altitude_unused: why },
+        { id: "usgs/381142122015801", altitude_unused: "imprecise" },
+      ] as never);
+      assert.deepEqual(
+        ["usgs/02130800", "usgs/08000002", "usgs/381142122015801"].map((id) =>
+          unused(again.find((s) => s.id === id)!),
+        ),
+        [why, why, "unsurveyed"],
+      );
+    }
     assert.equal(
       list[0]!.source_url,
       "https://waterdata.usgs.gov/monitoring-location/USGS-0158540095/",

@@ -338,6 +338,8 @@ describe("the release check", () => {
         .map((o) => ({ ...o, epoch: 1 })),
     station: async () => null,
     rows: async () => [],
+    list: async () => null,
+    written: async () => null,
   });
 
   it("passes a station-day with one in ten still suspect, and fails one with more", async () => {

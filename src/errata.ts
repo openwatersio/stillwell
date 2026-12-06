@@ -145,12 +145,18 @@ export function resolved(
  * since.
  */
 export function publishedMembers(errata: Erratum[], rows: Record<string, unknown>[]): Erratum[] {
-  if (!errata.some((e) => e.rule)) return errata;
-  const listed = new Map<string, string[]>();
-  for (const r of rows)
-    for (const id of idsOf(r.errata)) listed.set(id, [...(listed.get(id) ?? []), String(r.id)]);
-  return errata.map((e) => (e.rule ? { ...e, stations: (listed.get(e.id) ?? []).sort() } : e));
+  const listed = new Map(errata.filter((e) => e.rule).map((e) => [e.id, [] as string[]]));
+  if (!listed.size) return errata;
+  for (const r of rows) for (const id of idsOf(r.errata)) listed.get(id)?.push(String(r.id));
+  return errata.map((e) => (e.rule ? { ...e, stations: listed.get(e.id)!.sort() } : e));
 }
+
+/** An erratum as a worker thread is sent it, without the functions a message can't carry; a fit uses neither, a rule's stations being resolved before. */
+export type SentErratum = Omit<Erratum, "check" | "rule">;
+
+/** `errata` as a worker thread is sent them (`SentErratum`). */
+export const sendable = (errata: Erratum[]): SentErratum[] =>
+  errata.map(({ check: _check, rule: _rule, ...erratum }) => erratum);
 
 /** A list column as DuckDB gives it in a row: an array, or a vector with `items`. */
 export const idsOf = (v: unknown): string[] =>
@@ -181,6 +187,10 @@ export interface StoreReader {
   station(id: string): Promise<StoredStation | null>;
   /** Every row of a Parquet file in the public store, by its path under the root, such as `stations.parquet`; none when there's no file. */
   rows(path: string): Promise<Record<string, unknown>[]>;
+  /** A source's list, every station with the adapter's own fields, and when it was last written, in milliseconds; null when there's no list. */
+  list(source: string): Promise<{ stations: StoredStation[]; written: number } | null>;
+  /** When a file in the public store, by its path under the root, was last written, in milliseconds; null when there's no file. */
+  written(path: string): Promise<number | null>;
 }
 
 const DAY_MS = 86_400_000;

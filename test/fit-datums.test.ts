@@ -21,8 +21,9 @@ import { Busy, emptyInputs, readSeries } from "../src/fit/series.ts";
 import { dropFits, readFits, writeFits } from "../src/fit/store.ts";
 import { datumsInWorker } from "../src/fit/workers.ts";
 import { Flag, type Source, type SourceMetadata, type StoredStation } from "../src/schema.ts";
-import { readYearStats, writeObservations } from "../src/store/parquet.ts";
-import { seriesPath } from "../src/store/paths.ts";
+import type { Erratum } from "../src/errata.ts";
+import { readYearStats, writeObservations, writeRows } from "../src/store/parquet.ts";
+import { seriesPath, stationsPath } from "../src/store/paths.ts";
 import { writeYears, type YearRow } from "../src/store/years.ts";
 
 const NOW = new Date("2026-11-25T00:00:00Z");
@@ -384,6 +385,54 @@ describe("datumsSource", () => {
     const rows = await readFitDatums(store, "test");
     assert.deepEqual([...rows.keys()], ["test/a", "test/b"]);
     assert.equal(rows.get("test/b")!.version, "v2");
+  });
+
+  it("reduces with a rule's stations taken from the list", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stillwell-datums-rule-"));
+    await writeYears(dir, "test", [
+      { id: "test/a", epoch: 1, year: 2024, hours: 1, flags: [1, 0, 0, 0, 0], version: "x" },
+    ]);
+    await writeFits(dir, "test", [fitOf("a")], [candidate("test/a", "v1", "M2")]);
+    // b's list doesn't say, so it keeps what was published.
+    await writeRows(
+      stationsPath(dir),
+      [{ id: "test/b", errata: ["test-rule"] }],
+      { id: "VARCHAR", errata: "VARCHAR[]" },
+      "id",
+    );
+    const rule = {
+      id: "test-rule",
+      source: "test",
+      stations: [],
+      since: null,
+      until: null,
+      error: "e",
+      handling: "kept",
+      response: "r",
+      evidence: null,
+      reported: null,
+      report: null,
+      rule: {
+        where: "every marked station",
+        test: (s: Record<string, unknown>) => (s.marked === undefined ? null : s.marked === true),
+      },
+    } satisfies Erratum;
+    let given: string[] | null | undefined;
+    await datumsSource(
+      dir,
+      source,
+      [{ ...station("a"), marked: true } as StoredStation, station("b")],
+      {
+        now: NOW,
+        errata: [rule],
+        reduce: async (s, fit, _constants, context) => {
+          given = context.errata.find((e) => e.id === "test-rule")?.stations;
+          return stored(s.id, { version: fit.version! });
+        },
+      },
+    );
+    assert.deepEqual(given, ["test/a", "test/b"]);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it("goes with its station when the station is withheld", async () => {

@@ -42,15 +42,29 @@ function altitudeUnused(why: "unsurveyed" | "imprecise"): StationRule {
   return {
     where:
       why === "unsurveyed"
-        ? "every gage-height station whose site's altitude in `monitoring-locations` was found by a method other than a survey (levels, GPS or GNSS), such as a map (M), a digital elevation model (N), lidar (J) or an altimeter (A)"
-        : "every gage-height station whose site's altitude in `monitoring-locations` was surveyed (levels, GPS or GNSS) with an `altitude_accuracy` of a foot or more, or with no accuracy by a method other than differentially corrected or survey-grade GPS",
+        ? "every gage-height station, but for the few whose gage datum the store takes from other evidence, whose site's altitude in `monitoring-locations` shows no survey (levels, GPS or GNSS): an altitude with another `altitude_method_code`, such as a map (M), a digital elevation model (N), lidar (J), an altimeter (A), reported (R) or unknown (U), or with none; or no altitude, with such a method"
+        : "every gage-height station, but for the few whose gage datum the store takes from other evidence, whose site's altitude in `monitoring-locations` was surveyed (levels, GPS or GNSS) with an `altitude_accuracy` of a foot or more, or with no accuracy by a method other than differentially corrected or survey-grade GPS",
     test: (s) => (s.altitude_unused === undefined ? null : s.altitude_unused === why),
   };
 }
 
+/** The keys of a map in a row as DuckDB gives it, with `entries`. */
+const keysOf = (map: unknown): string[] =>
+  ((map as { entries?: { key: string }[] } | null)?.entries ?? []).map((d) => d.key);
+
+/** A `stations.parquet` row's offsets, its own and each epoch's, as DuckDB gives a list (`items`) of structs (`entries`). */
+function offsetsOf(row: Record<string, unknown>): string[][] {
+  const epochs = (row.epochs as { items?: { entries: { datums: unknown } }[] } | null)?.items ?? [];
+  return [keysOf(row.datums), ...epochs.map((e) => keysOf(e.entries.datums))];
+}
+
 /**
  * Throws unless `stations.parquet` lists a rule's erratum at `example` and at
- * more than `least` stations, none of them with a NAVD88 or NGVD29 offset.
+ * more than `least` stations, none of them with a NAVD88 or NGVD29 offset on
+ * its own or any epoch, and at each station the source's list decides the
+ * rule for exactly where the list marks it. A list written after
+ * `stations.parquet` may mark stations the next publish lists, so then the
+ * check says so and doesn't compare them.
  */
 async function listedWithoutOffsets(
   store: StoreReader,
@@ -58,20 +72,49 @@ async function listedWithoutOffsets(
   example: string,
   least: number,
 ): Promise<void> {
+  const rule = e.rule;
+  if (!rule) throw new Error(`${e.id} isn't given by a rule`);
   const members = new Set(e.stations ?? []);
+  if (!members.size)
+    throw new Error(
+      `${e.id} has no stations: one given by a rule is checked at the stations stations.parquet lists it at, which \`publishedMembers\` fills in`,
+    );
   if (members.size <= least)
     throw new Error(
       `stations.parquet lists ${e.id} at ${members.size} stations, not over ${least}`,
     );
   if (!members.has(example)) throw new Error(`stations.parquet doesn't list ${e.id} at ${example}`);
-  for (const row of await store.rows("stations.parquet")) {
+  const rows = await store.rows("stations.parquet");
+  for (const row of rows) {
     if (!members.has(String(row.id))) continue;
-    const keys = ((row.datums as { entries?: { key: string }[] } | null)?.entries ?? []).map(
-      (d) => d.key,
-    );
-    if (keys.includes("NAVD88") || keys.includes("NGVD29"))
-      throw new Error(`stations.parquet gives ${String(row.id)}, listed at ${e.id}, offsets`);
+    for (const keys of offsetsOf(row))
+      if (keys.includes("NAVD88") || keys.includes("NGVD29"))
+        throw new Error(
+          `stations.parquet gives ${String(row.id)}, listed at ${e.id}, offsets in ${keys.join(", ")}`,
+        );
   }
+  const list = await store.list(e.source);
+  if (!list) throw new Error(`the store has no ${e.source} list`);
+  const written = await store.written("stations.parquet");
+  if (written !== null && list.written > written) {
+    console.log(
+      `${e.id}: the ${e.source} list was written after stations.parquet, so the stations it marks aren't compared with those stations.parquet lists the erratum at until the next publish`,
+    );
+    return;
+  }
+  // Only stations both files hold, and whose list holds what the rule reads: a list written before the adapter kept it has the erratum carry what was published.
+  const published = new Set(rows.map((r) => String(r.id)));
+  const [unlisted, extra]: string[][] = [[], []];
+  for (const station of list.stations) {
+    if (!published.has(station.id)) continue;
+    const taken = rule.test(station as unknown as Record<string, unknown>);
+    if (taken === true && !members.has(station.id)) unlisted.push(station.id);
+    if (taken === false && members.has(station.id)) extra.push(station.id);
+  }
+  if (unlisted.length || extra.length)
+    throw new Error(
+      `stations.parquet lists ${e.id} at stations other than the ${e.source} list marks: missing at ${unlisted.length} (${unlisted.slice(0, 5).join(", ")}), at ${extra.length} it doesn't mark (${extra.slice(0, 5).join(", ")})`,
+    );
 }
 
 /** A station's median level over `WEEK`; throws where the store holds none. */

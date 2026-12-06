@@ -1,6 +1,6 @@
-import { resolved, type Erratum } from "../errata.ts";
+import type { Erratum } from "../errata.ts";
 import type { Source, StoredStation } from "../schema.ts";
-import { readPublishedErrata } from "../store/parquet.ts";
+import { resolvedWith } from "../store/parquet.ts";
 import { stationsPath } from "../store/paths.ts";
 import { pool } from "../store/recent.ts";
 import { readYears } from "../store/years.ts";
@@ -172,7 +172,7 @@ export async function datumsSource(
   const reduce = options.reduce ?? datumsInWorker;
   const workers = workerCount(options.concurrency ?? 1);
   // An erratum given by a rule is at the stations of this list it takes, as publish lists them.
-  const errata = resolved(options.errata, stations, await readPublishedErrata(stationsPath(store)));
+  const errata = await resolvedWith(stationsPath(store), options.errata, stations);
   const context = { store, metadata, years, errata, now: options.now };
   const until = options.until ?? Infinity;
   const clock = options.clock ?? Date.now;

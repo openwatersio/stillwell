@@ -538,6 +538,59 @@ describe("fitSource", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("gives a fit a rule's stations from the list, reading stations.parquet only for a rule of the source", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stillwell-fit-rule-"));
+    await writeYears(dir, "test", [row(2024, "b")]);
+    const finalizes = { metadata: FINALIZES } as unknown as Source;
+    const rule = erratum({
+      id: "test-rule",
+      stations: [],
+      rule: {
+        where: "every marked station",
+        test: (s) => (s.marked === undefined ? null : s.marked === true),
+      },
+    });
+    const seen = new Map<string, string[] | null | undefined>();
+    const fitting = {
+      ...options,
+      all: true,
+      concurrency: 1,
+      fit: (async (s, context) => {
+        seen.set(s.id, context.errata.find((e) => e.id === "test-rule")?.stations);
+        return {
+          fit: { ...fit({ id: s.id, reason: "x", version: null }) } as Fit,
+          constituents: [],
+          references: [],
+        };
+      }) as typeof fitStation,
+    };
+    // A published file that can't be read stops only a source with a rule.
+    writeFileSync(stationsPath(dir), "not Parquet");
+    await fitSource(dir, finalizes, [station("a")], {
+      ...fitting,
+      errata: [{ ...rule, id: "other-rule", source: "other" }],
+    });
+    await assert.rejects(fitSource(dir, finalizes, [station("a")], { ...fitting, errata: [rule] }));
+    // b's list doesn't say, so it keeps what was published; c's list says it isn't one.
+    await writeRows(
+      stationsPath(dir),
+      [
+        { id: "test/b", errata: ["test-rule"] },
+        { id: "test/c", errata: ["test-rule"] },
+      ],
+      { id: "VARCHAR", errata: "VARCHAR[]" },
+      "id",
+    );
+    await fitSource(
+      dir,
+      finalizes,
+      [station("a", { marked: true }), station("b"), station("c", { marked: false })],
+      { ...fitting, errata: [rule] },
+    );
+    assert.deepEqual(seen.get("test/a"), ["test/a", "test/b"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it("refuses an empty list, which would take every station's rows with it", async () => {
     await writeYears(store, "test", [row(2024, "b")]);
     await assert.rejects(fitSource(store, source, [], options), /lists no stations/);
