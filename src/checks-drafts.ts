@@ -87,9 +87,9 @@ const SECTIONS: Partial<Record<Finding, Section>> = {
       `${says(about)} and ${says(otherOf(row, about))} differ by ${cm(row.rms_m!)} RMS in the median month, ${compared(row)}.`,
   },
   levels_shifted: {
-    heading: "Copies whose clock differs from the original",
+    heading: "Copies that agree with the original only at a shift of hours",
     means:
-      "Each of these records agrees with the gauge it copies only once its times are moved by whole hours, which points to a clock or time zone error in the copy.",
+      "Each of these records agrees with the gauge it copies only once its times are moved by whole hours. A clock or time zone error in the copy would do that. Hourly levels can't tell one from a copy that lags its original for another reason.",
     meanwhile:
       "What we do meanwhile: the store publishes the shift among its checks. Where an erratum already covers a record, it is named.",
     item: (row, about, says) =>
