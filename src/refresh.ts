@@ -21,6 +21,7 @@ import {
   writeStationList,
   writeOffsets,
   writeStations,
+  writeChecks,
 } from "./store/parquet.ts";
 import {
   boundsPath,
@@ -35,6 +36,7 @@ import {
   stationListPath,
   stationsPath,
   offsetsPath,
+  checksPath,
   sourcesPath,
   errataPath,
   PRODUCTS,
@@ -53,6 +55,7 @@ import { linkShifts, readLinks } from "./links.ts";
 import { readMatches } from "./matches.ts";
 import { JSON_FILES, dataPackage } from "./store/files.ts";
 import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums.ts";
+import { checkRows, type CheckRow } from "./checks.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
 import { usableShares, writeYears } from "./store/years.ts";
@@ -259,7 +262,7 @@ async function renumberAboveFiles(
 }
 
 /**
- * Rebuild `stations.parquet`, `offsets.parquet`, `sources.json` and `errata.json` in `store`, with
+ * Rebuild `stations.parquet`, `offsets.parquet`, `checks.parquet`, `sources.json` and `errata.json` in `store`, with
  * `datapackage.json` and the JSON Schemas that define them (`src/store/files.ts`), from the lists of
  * `all`, the sources it holds, their bounds, and their inventories' flag counts for `rank`. A source in `expected` that
  * has no list, because it went missing, stops the rebuild, which would
@@ -284,6 +287,8 @@ export async function publishStations(
       count: number;
       links: LinkReport;
       datums: DatumReport;
+      /** The rows written to `checks.parquet`. */
+      checks: CheckRow[];
       unknownErrata: string[];
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
       waiting: Map<string, string>;
@@ -317,9 +322,12 @@ export async function publishStations(
       stations: e.stations && e.stations.filter((id) => held.has(id.slice(0, id.indexOf("/")))),
     }));
   for (const station of linked) station.errata = errataOf(station, shown);
-  // Two files written one after the other: if the second write fails, they're from
+  // Files written one after the other: if a later write fails, they're from
   // different publishes until the next one.
   await writeOffsets(offsetsPath(store), linked.flatMap(offsetRows));
+  // What linking and datums found, naming only this store's stations, as `shown` does.
+  const checks = checkRows(report, datums, held);
+  await writeChecks(checksPath(store), checks);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does.
   await writeStations(
@@ -351,7 +359,7 @@ export async function publishStations(
       .filter((id) => held.has(id.slice(0, id.indexOf("/"))) && !ids.has(id) && !withheld(id))
       .map((id) => `${e.id} ${id}`),
   );
-  return { count: linked.length, links: report, datums, unknownErrata, waiting };
+  return { count: linked.length, links: report, datums, checks, unknownErrata, waiting };
 }
 
 /**

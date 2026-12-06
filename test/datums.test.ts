@@ -333,7 +333,7 @@ describe("withDatums", () => {
     const s = station("coops/1", { datum: "STND", datums: { MSL: -1 } });
     const record = tide("noaa/1", { datums: { STND: 0, MSL: 1.2 } });
     assert.deepEqual(withDatums([s], [record]).report.disagree, [
-      "coops/1 MSL: source -1, noaa/1 -1.2",
+      { station: "coops/1", datum: "MSL", source_m: -1, record: "noaa/1", record_m: -1.2 },
     ]);
   });
 });

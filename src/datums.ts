@@ -131,10 +131,16 @@ export interface DatumReport {
   joined: number;
   fromTide: number;
   computed: number;
-  /** ID joins dropped as too far apart: station, record, km. */
-  far: string[];
-  /** Where slackwater-database and the source differ by more than `DISAGREE_M`. */
-  disagree: string[];
+  /** ID joins dropped as too far apart, or with a record that has no position (`km` NaN). */
+  far: { station: string; record: string; km: number }[];
+  /** Where slackwater-database and the source differ by more than `DISAGREE_M`: each one's offset to `datum`, in meters. */
+  disagree: {
+    station: string;
+    datum: string;
+    source_m: number;
+    record: string;
+    record_m: number;
+  }[];
 }
 
 /**
@@ -158,7 +164,8 @@ export function withDatums(
       if (!station) return;
       const distance = km(station, { lat: t.latitude, lon: t.longitude });
       // A position that isn't a number can't vouch for an ID.
-      if (!(distance <= ID_KM)) report.far.push(`${station.id} ${t.id} ${distance.toFixed(1)} km`);
+      if (!(distance <= ID_KM))
+        report.far.push({ station: station.id, record: t.id, km: distance });
       else {
         const joined = {
           record: t,
@@ -220,7 +227,13 @@ export function withDatums(
         const offset = round(zero - height);
         const had = s.datums[key];
         if (had !== undefined && Math.abs(had - offset) > DISAGREE_M)
-          report.disagree.push(`${s.id} ${key}: source ${had}, ${record.id} ${offset}`);
+          report.disagree.push({
+            station: s.id,
+            datum: key,
+            source_m: had,
+            record: record.id,
+            record_m: offset,
+          });
         station.datums[key] = offset;
         datums_source[key] = "slackwater-database";
         gave = true;

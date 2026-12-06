@@ -580,6 +580,117 @@ export const FILES = {
     ],
     sort: ["a", "b"],
   },
+  checks: {
+    path: "checks.parquet",
+    example: "checks.parquet",
+    title: "Checks",
+    description:
+      "What publish found wrong with links between stations and with their datums, one row per finding, rewritten whole with `stations.parquet`. It names only the store's own stations.",
+    columns: [
+      {
+        name: "finding",
+        type: "VARCHAR",
+        description:
+          "What was found: `link_dropped`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; `link_skipped`, a link that would join stations the rules keep apart; `group_wide`, a group of linked stations more than 10 km across, or with a station without a position; `levels_differ`, linked stations whose levels in `matches.parquet` say two gauges; `levels_shifted`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; `datum_join_far`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; `datums_differ`, a datum slackwater-database gives that differs from the source's by more than 5 cm.",
+      },
+      {
+        name: "station",
+        type: "VARCHAR",
+        description:
+          "The station the finding is about, its `id` in `stations.parquet`: `a` of a pair in `matches.parquet`, a group's first station, or the station that names a link. A `link_dropped` row can name one no list has.",
+      },
+      {
+        name: "other",
+        type: "VARCHAR",
+        nullable: true,
+        description:
+          "The other station of a pair, `b` in `matches.parquet` or the station a link names; null where there is none.",
+      },
+      {
+        name: "stations",
+        type: "VARCHAR[]",
+        nullable: true,
+        description: "For `group_wide`, every station in the group, sorted; null otherwise.",
+      },
+      {
+        name: "how",
+        type: "VARCHAR",
+        nullable: true,
+        description:
+          "How the pair was linked or would have been, as in `same_as`: `id`, `data` (by levels), `near` (nearness and name), `copy` or `manual` (an entry in `LINKS`), or `group` where it was linked through other stations; null where it isn't known.",
+      },
+      {
+        name: "months",
+        type: "INTEGER",
+        nullable: true,
+        description: "For a finding from `matches.parquet`, its `months`.",
+      },
+      {
+        name: "hours",
+        type: "INTEGER",
+        nullable: true,
+        description: "For a finding from `matches.parquet`, its `hours`.",
+      },
+      {
+        name: "rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        description: "For a finding from `matches.parquet`, its `rms_m`.",
+      },
+      {
+        name: "lag_h",
+        type: "INTEGER",
+        nullable: true,
+        description: "For a finding from `matches.parquet`, its `lag_h`.",
+      },
+      {
+        name: "lag_rms_m",
+        type: "DOUBLE",
+        nullable: true,
+        description: "For a finding from `matches.parquet`, its `lag_rms_m`.",
+      },
+      {
+        name: "km",
+        type: "DOUBLE",
+        nullable: true,
+        description:
+          "How far apart the two stations, or the station and `record`, are, in kilometers, for a finding about a distance; null where one has no position.",
+      },
+      {
+        name: "record",
+        type: "VARCHAR",
+        nullable: true,
+        description:
+          "For `datum_join_far` and `datums_differ`, the slackwater-database record, as `tide_station` names one.",
+      },
+      {
+        name: "datum",
+        type: "VARCHAR",
+        nullable: true,
+        description: "For `datums_differ`, the datum the two disagree on.",
+      },
+      {
+        name: "offset_m",
+        type: "DOUBLE",
+        nullable: true,
+        description:
+          "For `datums_differ`, the source's offset to `datum`, in meters to add to a level in the station's datum.",
+      },
+      {
+        name: "record_offset_m",
+        type: "DOUBLE",
+        nullable: true,
+        description:
+          "For `datums_differ`, the offset from `record`, which `datums` in `stations.parquet` carries.",
+      },
+      {
+        name: "detail",
+        type: "VARCHAR",
+        description: "The finding in one sentence.",
+      },
+    ],
+    sort: ["finding", "station", "other", "record", "datum"],
+  },
   inventory: {
     path: "<source>/inventory.parquet",
     example: "rws/inventory.parquet",

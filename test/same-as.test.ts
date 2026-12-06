@@ -105,10 +105,13 @@ describe("linkGauges", () => {
     ]);
     assert.deepEqual(stations[0]!.same_as, []);
     assert.deepEqual(stations[2]!.same_as, ["uhslc/001a"]);
-    assert.deepEqual(report.dropped, [
-      { from: "bsh/1", to: "pegelonline/9", reason: "no such station" },
-      { from: "bsh/1", to: "pegelonline/2", reason: "111 km apart" },
-    ]);
+    assert.deepEqual(
+      report.dropped.map(({ km, ...d }) => ({ ...d, km: km && Math.round(km) })),
+      [
+        { from: "bsh/1", to: "pegelonline/9", reason: "no such station", km: undefined },
+        { from: "bsh/1", to: "pegelonline/2", reason: "111 km apart", km: 111 },
+      ],
+    );
   });
 
   it("reports a group wider than any one link reaches, and not a large close one", () => {
@@ -648,9 +651,17 @@ describe("geslaCmems", () => {
     );
     assert.deepEqual(stations[0]!.same_as, ["gesla/brementg-bre-deu-cmems"]);
     assert.deepEqual(stations[2]!.same_as, []);
-    assert.deepEqual(report.dropped, [
-      { from: "gesla/gomeratg-gom-esp-cmems", to: "cmems/GomeraTG", reason: "14 km apart" },
-    ]);
+    assert.deepEqual(
+      report.dropped.map(({ km, ...d }) => ({ ...d, km: Math.round(km!) })),
+      [
+        {
+          from: "gesla/gomeratg-gom-esp-cmems",
+          to: "cmems/GomeraTG",
+          reason: "14 km apart",
+          km: 14,
+        },
+      ],
+    );
   });
 });
 
