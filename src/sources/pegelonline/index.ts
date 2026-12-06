@@ -489,6 +489,9 @@ export const source: Source = {
   observations,
   // A gauge whose telemetry was down sends the missing days once it's back (README).
   fillsLate: true,
+  // A gauge with no raw-data download, outside kuestendaten.de, serves only the REST API's 31 days.
+  pollOnly: (s) =>
+    (s as Partial<PegelonlineStation>).history_since === null && !kuestendaten.GAUGES[s.source_id],
   overrides: {
     epochs: {
       "pegelonline/3500031 2026-06-18T23:00:00Z": {

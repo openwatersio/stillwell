@@ -113,6 +113,15 @@ describe("migration problems", () => {
     );
   });
 
+  it("refuses a budgeted backfill, which nothing takes up after its step", () => {
+    assert.deepEqual(one({ ingest: "backfill coops all 2024 2025" }), []);
+    assert.match(one({ ingest: "backfill coops all 2024 2025 --budget 500" })[0], /--budget/);
+    assert.match(
+      one({ ingest: "backfill coops all 2024 2025 --budget 9 --resume" })[0],
+      /--resume/,
+    );
+  });
+
   it("refuses --with-inactive on named stations, as ingest does", () => {
     assert.match(
       one({ ingest: "backfill coops 8574680 1990 1991 --refetch --with-inactive" })[0],
