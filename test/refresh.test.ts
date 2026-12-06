@@ -23,6 +23,7 @@ import {
   errataPath,
   historyDir,
   offsetsPath,
+  checksPath,
   recentDayPath,
   recentDays,
   seriesPath,
@@ -703,6 +704,7 @@ describe("publishStations", () => {
         far: [],
       },
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
+      checks: { rows: [], otherSource: 0, withheld: 0 },
       unknownErrata: [],
       waiting: new Map(),
     });
@@ -759,6 +761,57 @@ describe("publishStations", () => {
     );
     assert.deepEqual(await checkFile(stationsPath(store), FILES.stations), []);
     assert.deepEqual(await checkFile(offsetsPath(store), FILES.offsets), []);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
+  it("writes what linking found to checks.parquet, naming only the store's stations", async () => {
+    await refreshSource(
+      store,
+      sourceOf([
+        // An ID link to a station no list has, one to a station too far away for the same gauge, and one to a
+        // station withheld at its owner's request.
+        listed("a", { same_as: ["test/gone", "other/far", "test/held"] }),
+        listed("b", { same_as: ["secret/x"] }),
+      ]),
+      { now: NOW },
+    );
+    const test: Source = { ...sourceOf([]), withheld: (id) => (id === "held" ? "asked" : null) };
+    const other: Source = {
+      ...sourceOf([listed("far", { id: "other/far", source: "other", lat: 2 })]),
+      metadata: { ...metadata, id: "other" },
+    };
+    await refreshSource(store, other, { now: NOW });
+    const result = await publishStations(store, [test, other], ["test", "other"], []);
+    assert.ok("count" in result);
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    const rows = (
+      await db.runAndReadAll(
+        `SELECT finding, station, other, round(km) AS km, detail FROM '${checksPath(store)}'`,
+      )
+    ).getRowObjectsJson();
+    // The links to a restricted source's station, which this store doesn't hold, and to a withheld one are left out.
+    assert.deepEqual(rows, [
+      {
+        finding: "link_dropped",
+        station: "test/a",
+        other: "other/far",
+        km: 111,
+        detail: "Dropped test/a to other/far: 111 km apart.",
+      },
+      {
+        finding: "link_dropped",
+        station: "test/a",
+        other: "test/gone",
+        km: null,
+        detail: "Dropped test/a to test/gone: no such station.",
+      },
+    ]);
+    assert.deepEqual(
+      [result.checks.rows.length, result.checks.otherSource, result.checks.withheld],
+      [2, 1, 1],
+    );
+    assert.deepEqual(result.links.dropped.length, 4);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
   });
 
   it("prefers a shorter record over a longer one whose values are all flagged", async () => {
@@ -873,6 +926,7 @@ describe("publishStations", () => {
       count: 0,
       links: { pairs: {}, dropped: [], skipped: [], wide: [], disagree: [], shifted: [], far: [] },
       datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
+      checks: { rows: [], otherSource: 0, withheld: 0 },
       unknownErrata: [],
       waiting: new Map(),
     });

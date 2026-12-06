@@ -10,7 +10,7 @@ import {
 import type { Station } from "./schema.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { nameScore } from "./names.ts";
-import { distanceKm as km } from "./stats.ts";
+import { distanceKm as km, reportedKm } from "./stats.ts";
 
 /**
  * Which series in the store share a gauge, and which of them to use. A link
@@ -187,7 +187,7 @@ export type How = "id" | "data" | "near" | "copy" | "manual";
 export interface LinkReport {
   /** Links made, by `<source>~<source>` (sorted) and how. */
   pairs: Record<string, Partial<Record<How, number>>>;
-  /** Links and decisions dropped: to a station no list has, or too far away, with how far in `km`. */
+  /** Links and decisions dropped: to a station no list has, or too far away, with how far (NaN where either has no position). */
   dropped: { from: string; to: string; reason: string; km?: number }[];
   /** Links found but not made, since they'd join what the rules keep apart. */
   skipped: { a: string; b: string; how: How; reason: string }[];
@@ -203,6 +203,15 @@ export interface LinkReport {
   shifted: DataMatch[];
   /** Each pair an ID names more than `ID_KM` apart, linked or not, which `matches` compares so levels can vouch for the ID. */
   far: [string, string][];
+}
+
+/** Why an ID link was dropped as too far, with the distance, NaN where either station has no position. */
+function tooFar(a: Station, b: Station): { reason: string; km: number } {
+  const d = reportedKm(a, b);
+  return {
+    reason: Number.isFinite(d) ? `${Math.round(d)} km apart` : "one has no position",
+    km: d,
+  };
 }
 
 /** The order links join groups in: `LINKS` first, inferred ones last. */
@@ -275,19 +284,14 @@ export function linkGauges<T extends Station>(
   const far: LinkReport["far"] = [];
   /** Whether an ID names a station close enough, or one whose levels vouch for it; a far one is compared next. */
   const near = (from: T, to: T) => {
-    const d = km(from, to);
+    const d = reportedKm(from, to);
     if (d <= ID_KM) return true;
     // Only a position that is a number, and too far: one that isn't can't be vouched for.
     if (Number.isFinite(d)) {
       far.push([from.id, to.id]);
       if (vouched(from, to)) return true;
     }
-    dropped.push({
-      from: from.id,
-      to: to.id,
-      reason: `${Math.round(d)} km apart`,
-      ...(Number.isFinite(d) ? { km: d } : {}),
-    });
+    dropped.push({ from: from.id, to: to.id, ...tooFar(from, to) });
     return false;
   };
   /** How far apart two sources' series place one gauge zero, where past `ZERO_M`: one gauge has one zero. */

@@ -3,6 +3,7 @@ import { after, before, describe, it } from "node:test";
 import { zeroGap } from "../src/datums.ts";
 import type { DataMatch } from "../src/matches.ts";
 import type { Station } from "../src/schema.ts";
+import { sources } from "../src/sources/index.ts";
 import {
   copyPairs,
   geslaCmems,
@@ -221,6 +222,48 @@ describe("linkGauges", () => {
     } finally {
       LINKS.pop();
     }
+  });
+
+  it("reports no distance for a dropped ID link from a station without a position", () => {
+    // A list read back from the store gives a missing position as null, which arithmetic reads as 0.
+    const { report } = linkGauges([
+      station("bsh/1", {
+        lat: null as unknown as number,
+        lon: null as unknown as number,
+        same_as: ["pegelonline/2"],
+      }),
+      station("pegelonline/2", { lat: 50, lon: 3 }),
+      station("bsh/3", { lat: NaN, same_as: ["pegelonline/2"] }),
+      // Near 0°N 0°E, where a missing position read as 0 would pass for close.
+      station("bsh/4", {
+        lat: null as unknown as number,
+        lon: null as unknown as number,
+        same_as: ["pegelonline/5"],
+      }),
+      station("pegelonline/5", { lat: 0.01, lon: 0.01 }),
+    ]);
+    assert.deepEqual(
+      report.dropped.map((d) => [d.from, d.reason, Number.isNaN(d.km)]),
+      [
+        ["bsh/1", "one has no position", true],
+        ["bsh/3", "one has no position", true],
+        ["bsh/4", "one has no position", true],
+      ],
+    );
+  });
+
+  it("names only registered sources in LINKS, UNLINKS and PREFER", () => {
+    // The real decisions, which this file's tests set aside.
+    const ids = [...DECISIONS, ...APART]
+      .flatMap(({ a, b }) => [a, b])
+      .concat(Object.keys(PREFERRED));
+    assert.ok(ids.length > 0);
+    assert.deepEqual(
+      ids.filter((id) => !(id.slice(0, id.indexOf("/")) in sources)),
+      [],
+    );
+    // As a mistyped one would be found.
+    assert.equal("coop" in sources, false);
   });
 
   it("reports a group wider than any one link reaches, and not a large close one", () => {
