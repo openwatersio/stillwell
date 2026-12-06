@@ -398,6 +398,14 @@ export interface Source {
    */
   seriesChanged?(committed: Station, listed: ListedStation): string | null;
   /**
+   * Whether the source's own record of `station`, as its list holds it, names
+   * `id`, an ID in the station's `same_as`, rather than the adapter deriving
+   * it from a table in the adapter or a match by name, number or file name.
+   * Only such an ID is the source's word that the two are one gauge, which a
+   * report to it can quote (src/checks.ts). Without it, none is.
+   */
+  linkInRecord?(station: Station, id: string): boolean;
+  /**
    * The span of a station's record as the source states it, for one that has
    * no values outside it and will add none, such as a static release: the UTC
    * instants it starts and ends, null for an end it doesn't state. It may hold

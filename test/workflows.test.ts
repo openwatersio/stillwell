@@ -167,20 +167,25 @@ describe("Monthly's keepalive", () => {
 });
 
 describe("Monthly's agency drafts", () => {
-  // The drafts are kept, never sent: the job can read the public store and nothing else.
-  it("follow publish, read only the public store, and keep the drafts as an artifact", () => {
-    const job = parse(readFileSync(".github/workflows/monthly.yml", "utf8")).jobs.drafts;
-    assert.deepEqual(job.needs, ["plan", "publish"]);
-    assert.deepEqual(job.permissions, { contents: "read" });
-    assert.equal(job.environment, undefined);
-    assert.equal(job.concurrency, undefined);
-    const text = JSON.stringify(job);
-    assert.doesNotMatch(text, /secrets\.|GH_TOKEN|gh (issue|pr|api)/);
-    const steps: (Step & { env?: Record<string, string> })[] = job.steps;
-    const run = steps.find((s) => s.run?.includes("node scripts/checks-drafts.ts"))!;
-    assert.deepEqual(run.env, { STILLWELL_STORE: "https://stillwell.openwaters.io" });
-    const upload = steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
-    assert.match(String(upload?.with?.path), /drafts\//);
+  // The drafts read what the publish just wrote, in its group, so no other publish comes between.
+  it("follow the publish in its job, keep the drafts as an artifact, and leave the publish standing", () => {
+    const { jobs } = parse(readFileSync(".github/workflows/monthly.yml", "utf8"));
+    assert.equal(jobs.drafts, undefined);
+    const steps: (Step & { id?: string; if?: string; env?: Record<string, string> })[] =
+      jobs.publish.steps;
+    const publish = steps.findIndex((s) => s.run === "node scripts/ingest.ts publish");
+    const drafts = steps.findIndex((s) => s.run?.includes("node scripts/checks-drafts.ts"));
+    assert.ok(publish >= 0 && drafts === publish + 1);
+    const step = steps[drafts] as (typeof steps)[number] & { "continue-on-error"?: boolean };
+    assert.equal(step["continue-on-error"], true);
+    assert.equal(step.env?.STILLWELL_STORE, steps[publish].env?.STILLWELL_STORE);
+    assert.doesNotMatch(JSON.stringify(jobs.publish), /GH_TOKEN|gh (issue|pr|api)/);
+    // The job summary holds the counts, never a draft.
+    assert.doesNotMatch(step.run!, /drafts\/\*/);
+    const upload = steps[drafts + 1];
+    assert.ok(upload.uses?.startsWith("actions/upload-artifact@"));
+    assert.equal(upload.if, `\${{ steps.${step.id}.outcome == 'success' }}`);
+    assert.match(String(upload.with?.path), /drafts\//);
   });
 });
 

@@ -362,6 +362,32 @@ jobs:
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # A draft to each agency of what this publish found wrong with its own
+      # records (scripts/checks-drafts.ts), from the checks.parquet and
+      # stations.parquet just written, in the same group, so no other publish
+      # comes between. It sends nothing and opens no issue. The job summary
+      # holds only the counts; the drafts are in the `agency drafts` artifact.
+      # A failure here leaves the publish standing and the cross-check running.
+      # Only a full refresh drafts.
+      - id: drafts
+        if: ${{ !inputs.sources }}
+        continue-on-error: true
+        run: |
+          node scripts/checks-drafts.ts drafts > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "The drafts are in this run's \`agency drafts\` artifact." >> "$GITHUB_STEP_SUMMARY"
+        env:
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - if: ${{ steps.drafts.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: agency drafts
+          path: |
+            summary.md
+            drafts/
 
   # Backfill takes every station whose bounds hold a preliminary value, active
   # or not (unless the source's `schedule` gives its own runs), and fetches again from that value's month on, skipping ended years
@@ -460,44 +486,6 @@ jobs:
           path: |
             report.md
             findings.json
-
-  # A draft to each agency of what publish found wrong with its own records
-  # (scripts/checks-drafts.ts, from checks.parquet), in the job summary and the
-  # `agency drafts` artifact, each naming the month it rests on. It reads the
-  # public bucket, sends nothing and opens no issue, so it needs no store
-  # credentials or group, and fails only when the store's files can't be read.
-  # Only a full refresh runs it, once publish has written checks.parquet.
-  drafts:
-    needs: [plan, publish]
-    if: ${{ always() && needs.plan.result == 'success' && needs.publish.result == 'success' && needs.plan.outputs.sources != '[]' && !inputs.sources }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .mise.toml
-          cache: npm
-      - run: npm ci
-      - run: |
-          shopt -s nullglob
-          node scripts/checks-drafts.ts drafts > summary.md
-          cat summary.md >> "$GITHUB_STEP_SUMMARY"
-          for draft in drafts/*.md; do
-            { echo; cat "$draft"; } >> "$GITHUB_STEP_SUMMARY"
-          done
-        env:
-          STILLWELL_STORE: https://stillwell.openwaters.io
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: agency drafts
-          path: |
-            summary.md
-            drafts/
 
   # GitHub disables a public repo's scheduled workflows after 60 days without
   # a commit. Enabling a workflow through the API restarts that count, as the

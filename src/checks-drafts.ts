@@ -7,13 +7,12 @@
  * same bytes, so two months' drafts differ only where the findings do, and in
  * the month each names.
  */
-import { FINDINGS, recipient, type CheckRow, type Finding } from "./checks.ts";
+import { FINDINGS, recipient, type CheckRow, type Finding, type Stations } from "./checks.ts";
 import { SAME_GAUGE } from "./cross-check.ts";
 import { DISAGREE_M } from "./datums.ts";
 import { addressed, block } from "./errata.ts";
 import { DIFFER_M } from "./matches.ts";
 import { ID_KM } from "./same-as.ts";
-import type { Station } from "./schema.ts";
 
 /** The part of a source's metadata a draft needs. */
 export interface Agency {
@@ -24,7 +23,7 @@ export interface Agency {
 export interface ChecksDrafts {
   /** The month the findings were published in, as the drafts name it. */
   month: string;
-  /** One per source with findings to report and a contact, by source ID. */
+  /** One per source with findings to report and a contact, by source ID, with the bullets it holds of each finding. */
   drafts: { source: string; text: string; counts: Map<Finding, number> }[];
   /** Findings no agency hears of, by finding and why, in `FINDINGS` order. */
   left: { finding: Finding; reason: string; count: number }[];
@@ -50,16 +49,22 @@ interface Section {
   meanwhile: string;
   /** One finding as a sentence, about `about`, the agency's own station. */
   item: (row: CheckRow, about: string, says: (id: string) => string) => string;
+  /** Whether the sentence quotes `about`'s datum offsets, whose credit is its `datums_attribution`. */
+  offsets?: boolean;
 }
 
 /** The time `about`'s series needs moving by to agree with the other, from `lag_h`, which moves `other`'s. */
-const shift = (row: CheckRow, about: string) => {
+export function shift(row: CheckRow, about: string): string {
   const h = (about === row.other ? 1 : -1) * row.lag_h!;
   return `${Math.abs(h)} h ${h > 0 ? "later" : "earlier"}`;
-};
+}
 
 const compared = (row: CheckRow) =>
   `over the ${row.months} months both hold, ${count(row.hours!)} shared hours`;
+
+// `months` and `hours` are counted at the same hours, before any shift.
+const atSameHours = (row: CheckRow) =>
+  `over the ${row.months} months and ${count(row.hours!)} hours both records hold at the same time`;
 
 /** The other station of a pair, for a sentence about `about`. */
 const otherOf = (row: CheckRow, about: string) =>
@@ -75,7 +80,7 @@ const SECTIONS: Partial<Record<Finding, Section>> = {
   },
   levels_differ: {
     heading: "Copies whose levels differ from the original",
-    means: `Each of these records is linked by ID to the gauge it copies, but in the median month their hourly levels differ by ${cm(DIFFER_M)} RMS or more once the month's mean difference is taken out, where two records of one gauge agree within ${cm(SAME_GAUGE)}. The copy may hold another gauge's values, or values changed in copying.`,
+    means: `Each of these records carries the ID of the gauge it copies, but in the median month their hourly levels differ by ${cm(DIFFER_M)} RMS or more once the month's mean difference is taken out, where two records of one gauge agree within ${cm(SAME_GAUGE)}. The copy may hold another gauge's values, or values changed in copying.`,
     meanwhile:
       "What we do meanwhile: the store keeps the two records linked, as the ID says, and publishes the difference among its checks.",
     item: (row, about, says) =>
@@ -88,7 +93,7 @@ const SECTIONS: Partial<Record<Finding, Section>> = {
     meanwhile:
       "What we do meanwhile: the store publishes the shift among its checks. Where an erratum already covers a record, it is named.",
     item: (row, about, says) =>
-      `${says(about)} differs from ${says(otherOf(row, about))} by ${cm(row.rms_m!)} RMS in the median month at the same hours, and by ${cm(row.lag_rms_m!)} once its times are moved ${shift(row, about)}, ${compared(row)}.`,
+      `${says(about)} differs from ${says(otherOf(row, about))} by ${cm(row.rms_m!)} RMS in the median month at the same hours, and by ${cm(row.lag_rms_m!)} once its times are moved ${shift(row, about)}, ${atSameHours(row)}.`,
   },
   datum_join_far: {
     heading: "Positions far from another record of the station",
@@ -102,6 +107,7 @@ const SECTIONS: Partial<Record<Finding, Section>> = {
     means: `Each of these stations' offsets to a datum differs by more than ${cm(DISAGREE_M)} from the offset in the record of the same station in slackwater-database (${SLACKWATER}). An offset is in meters, to add to a level in the station's datum.`,
     meanwhile:
       "What we do meanwhile: the store publishes the record's offset, and says so in the station's `datums_source`.",
+    offsets: true,
     item: (row, about, says) =>
       `${says(about)}: ${row.offset_m!.toFixed(3)} m to ${row.datum} in your data, ${row.record_offset_m!.toFixed(3)} m in the record \`${row.record}\`.`,
   },
@@ -109,20 +115,21 @@ const SECTIONS: Partial<Record<Finding, Section>> = {
 
 /**
  * The drafts for `rows`, the findings of `checks.parquet` published in
- * `month`. `station` gives a station as `stations.parquet` has it, with its
- * source list's own fields, and `agency` a source's name and contact, or
- * undefined for a source the code doesn't know.
+ * `month`. `stations` gives the stations they name, and `agency` a source's
+ * name and contact, or undefined for a source the code doesn't know. Each
+ * draft closes with the credit of every station it quotes, and the credit for
+ * any offsets it quotes, as the store's terms ask.
  */
 export function checksDrafts(
   rows: CheckRow[],
-  station: (id: string) => Station | undefined,
+  stations: Stations,
   agency: (source: string) => Agency | undefined,
   month: string,
 ): ChecksDrafts {
   const bySource = new Map<string, { row: CheckRow; about: string }[]>();
   const left = new Map<string, { finding: Finding; reason: string; count: number }>();
   for (const row of rows) {
-    const to = recipient(row, station);
+    const to = recipient(row, stations);
     if ("none" in to) {
       const key = `${row.finding}\n${to.none}`;
       const had =
@@ -135,8 +142,7 @@ export function checksDrafts(
     }
   }
   const says = (id: string) => {
-    const s = station(id);
-    if (!s) return `\`${id}\``;
+    const s = stations.station(id);
     const where =
       Number.isFinite(s.lat) && Number.isFinite(s.lon)
         ? `${coordinate(s.lat, "N", "S")} ${coordinate(s.lon, "E", "W")}`
@@ -153,17 +159,22 @@ export function checksDrafts(
       continue;
     }
     const counts = new Map<Finding, number>();
+    const credits = new Set<string>();
     const sections = FINDINGS.flatMap((finding) => {
       const these = found.filter(({ row }) => row.finding === finding);
       if (!these.length) return [];
-      counts.set(finding, these.length);
       const section = SECTIONS[finding];
       if (!section)
         throw new Error(`recipient reports ${finding}, which drafts have no section for`);
       const items = [
         ...new Set(
           these.map(({ row, about }) => {
-            const errata = station(about)?.errata ?? [];
+            const station = stations.station(about);
+            for (const id of [about, ...(row.other ? [otherOf(row, about)] : [])])
+              credits.add(stations.station(id).attribution);
+            if (section.offsets)
+              for (const line of station.datums_attribution ?? []) credits.add(line);
+            const errata = station.errata ?? [];
             const known = errata.length
               ? ` The store already records ${errata.length === 1 ? "erratum" : "errata"} ${errata.map((e) => `\`${e}\``).join(", ")} for this record.`
               : "";
@@ -171,6 +182,7 @@ export function checksDrafts(
           }),
         ),
       ].sort();
+      counts.set(finding, items.length);
       return [
         block([`### ${section.heading}`, section.means, items.join("\n"), section.meanwhile]),
       ];
@@ -182,6 +194,15 @@ export function checksDrafts(
         addressed(metadata),
         `What follows is what Stillwell's checks (https://stillwell.openwaters.io), published in ${month}, found in your records, by kind.\n`,
         ...sections,
+        block([
+          "### Credits",
+          "The station data quoted above is credited as follows.",
+          [...credits]
+            .filter(Boolean)
+            .sort()
+            .map((c) => `- ${c}`)
+            .join("\n"),
+        ]),
       ].join("\n"),
     });
   }
@@ -197,21 +218,20 @@ export function checksDrafts(
   };
 }
 
-/** What a run drafted and left out, as Markdown for the job summary. */
+/** What a run drafted and left out, as Markdown for the job summary: bullets written, and rows left out. */
 export function draftsSummary(result: ChecksDrafts, total: number): string {
-  const reported = result.drafts.reduce(
-    (n, d) => n + [...d.counts.values()].reduce((a, b) => a + b, 0),
-    0,
-  );
+  const sum = (ns: Iterable<number>) => [...ns].reduce((a, b) => a + b, 0);
+  const written = sum(result.drafts.map((d) => sum(d.counts.values())));
+  const left = sum(result.left.map((l) => l.count));
   const lines = [
     "# Drafts to agencies",
     "",
-    `From \`checks.parquet\` as published in ${result.month}: ${total} findings, ${reported} of them in ${result.drafts.length} drafts.`,
+    `From \`checks.parquet\` as published in ${result.month}: ${count(total)} findings, ${count(written)} written as bullets in ${result.drafts.length} drafts and ${count(left)} left out.`,
   ];
   if (result.drafts.length) {
     lines.push("", "## Drafts", "");
     for (const d of result.drafts)
-      lines.push(`- \`${d.source}\`: ${[...d.counts].map(([f, n]) => `${n} ${f}`).join(", ")}`);
+      lines.push(`- \`${d.source}.md\`: ${[...d.counts].map(([f, n]) => `${n} ${f}`).join(", ")}`);
   }
   if (result.noContact.length) {
     lines.push("", "## No contact", "");

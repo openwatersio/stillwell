@@ -1,17 +1,22 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it } from "node:test";
-import { checkRows, recipient, type CheckRow } from "../src/checks.ts";
-import { checksDrafts, draftsSummary, monthOf, type Agency } from "../src/checks-drafts.ts";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { checkRows, recipient, type CheckRow, type Stations } from "../src/checks.ts";
+import { checksDrafts, draftsSummary, monthOf, shift, type Agency } from "../src/checks-drafts.ts";
 import type { DatumReport } from "../src/datums.ts";
 import type { DataMatch } from "../src/matches.ts";
 import type { LinkReport } from "../src/same-as.ts";
-import type { Station } from "../src/schema.ts";
-import { readChecks, writeChecks } from "../src/store/parquet.ts";
+import type { Station, StoredStation } from "../src/schema.ts";
+import { sources } from "../src/sources/index.ts";
+import { readChecks, writeChecks, writeStationList, writeStations } from "../src/store/parquet.ts";
+import { checksPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 
-const station = (id: string, fields: Partial<Station> & { contributor?: string } = {}) =>
+type Fields = Partial<Station> & { contributor?: string; originator?: string };
+
+const station = (id: string, fields: Fields = {}) =>
   ({
     id,
     source: id.slice(0, id.indexOf("/")),
@@ -21,28 +26,75 @@ const station = (id: string, fields: Partial<Station> & { contributor?: string }
     lon: -70.25,
     same_as: [],
     errata: [],
+    attribution: `Credit for ${id.slice(0, id.indexOf("/"))}`,
     ...fields,
   }) as unknown as Station;
 
-const STATIONS = new Map(
-  [
-    // GESLA's copy of a CO-OPS gauge, linked by the ID GESLA gives.
-    station("gesla/copy-1-usa-noaa", { same_as: ["coops/1"], errata: ["gesla-known"] }),
-    station("coops/1", { same_as: ["gesla/copy-1-usa-noaa"] }),
-    // A USACE relay of a USGS gauge, linked, and a USGS gauge nearby, not linked.
-    station("usace/relay", { same_as: ["usgs/2"] }),
-    station("usgs/2", { same_as: ["usace/relay"] }),
-    station("usgs/3"),
-    // Two originators linked by ID: neither is a copy.
-    station("bsh/4", { same_as: ["pegelonline/4"] }),
-    station("pegelonline/4", { same_as: ["bsh/4"] }),
-    // UHSLC's copy of a JODC gauge, by its contributor.
-    station("uhslc/5", { same_as: ["jodc/5"], contributor: "Japan Oceanographic Data Center" }),
-    station("jodc/5", { same_as: ["uhslc/5"] }),
-    station("coops/far", { lat: 41.5 }),
-  ].map((s) => [s.id, s]),
+/** Each station as its source's list has it, with the adapter's own `same_as`. */
+const LISTED = [
+  // GESLA's copy of a CO-OPS gauge, which GESLA's site code names, and one that names a gauge far away.
+  station("gesla/copy-1-usa-noaa", {
+    contributor: "NOAA",
+    same_as: ["coops/1", "coops/far"],
+    errata: ["gesla-known"],
+  }),
+  station("coops/1"),
+  station("coops/far", { lat: 41.5 }),
+  // GESLA's CMEMS record, which the store matches to CMEMS's platform by file name.
+  station("gesla/kihnu-kih-est-cmems", { contributor: "CMEMS" }),
+  station("cmems/Kihnu", { lat: 40.6 }),
+  // GESLA's ISPRA record, whose link the store reads from the file name.
+  station("gesla/porto-por-ita-ispra", { contributor: "ISPRA", same_as: ["ispra/porto"] }),
+  station("ispra/porto"),
+  // A USACE relay of a USGS gauge, and a USGS gauge nearby.
+  station("usace/relay"),
+  station("usgs/2"),
+  station("usgs/3"),
+  // Two originators linked by ID: neither is a copy.
+  station("bsh/4", { same_as: ["pegelonline/4"] }),
+  station("pegelonline/4"),
+  // UHSLC's copy of a JODC gauge, by its contributor and the originator's number.
+  station("uhslc/005", {
+    contributor: "Japan Oceanographic Data Center",
+    originator: "HD05",
+    same_as: ["jodc/HD05"],
+  }),
+  station("jodc/HD05"),
+  // A station POSITIONS moves.
+  station("gesla/sciacca-sci-ita-ispra", { contributor: "ISPRA" }),
+];
+/** As `stations.parquet` has them: each group's `same_as`, and the offsets' credit. */
+const GROUPS = [
+  ["gesla/copy-1-usa-noaa", "coops/1"],
+  ["usace/relay", "usgs/2"],
+  ["bsh/4", "pegelonline/4"],
+  ["uhslc/005", "jodc/HD05"],
+  ["gesla/porto-por-ita-ispra", "ispra/porto"],
+];
+const PUBLISHED = new Map(
+  LISTED.map((s) => {
+    const group = GROUPS.find((g) => g.includes(s.id)) ?? [];
+    const { contributor: _, originator: __, ...fields } = s as Station & Record<string, unknown>;
+    return [
+      s.id,
+      {
+        ...fields,
+        same_as: group.filter((id) => id !== s.id),
+        datums_attribution: s.id === "coops/1" ? ["Credit for noaa/1's datums"] : [],
+      } as unknown as Station,
+    ];
+  }),
 );
-const lookup = (id: string) => STATIONS.get(id);
+const BY_ID = new Map(LISTED.map((s) => [s.id, s]));
+const STATIONS: Stations = {
+  station(id) {
+    const s = PUBLISHED.get(id);
+    if (!s) throw new Error(`no ${id}`);
+    return { ...BY_ID.get(id), ...s } as Station;
+  },
+  inRecord: (id, other) =>
+    sources[BY_ID.get(id)!.source]?.linkInRecord?.(BY_ID.get(id)!, other) ?? false,
+};
 
 const AGENCIES: Record<string, Agency> = {
   gesla: { name: "GESLA", contact: { email: "gesla@example.org" } },
@@ -65,11 +117,14 @@ const match = (a: string, b: string, fields: Partial<DataMatch> = {}): DataMatch
   lag_rms_m: 0.08,
   ...fields,
 });
+const lagged = { rms_m: 0.02, lag_rms_m: 0.004 };
 
 const LINKS: LinkReport = {
   pairs: {},
   dropped: [
     { from: "gesla/copy-1-usa-noaa", to: "coops/far", reason: "111 km apart", km: 111.2 },
+    { from: "gesla/kihnu-kih-est-cmems", to: "cmems/Kihnu", reason: "11 km apart", km: 11.1 },
+    { from: "gesla/sciacca-sci-ita-ispra", to: "ispra/porto", reason: "31 km apart", km: 31.5 },
     { from: "gesla/copy-1-usa-noaa", to: "coops/gone", reason: "no such station" },
     { from: "coops/1", to: "coops/1", reason: "PREFER names no such station" },
   ],
@@ -78,12 +133,16 @@ const LINKS: LinkReport = {
   disagree: [
     { ...match("coops/1", "gesla/copy-1-usa-noaa"), how: "id" },
     { ...match("bsh/4", "pegelonline/4"), how: "id" },
-    { ...match("jodc/5", "uhslc/5", { rms_m: 0.09 }), how: "id" },
+    { ...match("jodc/HD05", "uhslc/005", { rms_m: 0.09 }), how: "id" },
+    { ...match("gesla/porto-por-ita-ispra", "ispra/porto"), how: "id" },
     { ...match("usace/relay", "usgs/2"), how: "near" },
   ],
   shifted: [
-    match("usace/relay", "usgs/2", { rms_m: 0.02, lag_h: -1, lag_rms_m: 0.004 }),
-    match("usace/relay", "usgs/3", { rms_m: 0.02, lag_h: 1, lag_rms_m: 0.006 }),
+    { ...match("usace/relay", "usgs/2", { ...lagged, lag_h: -1 }), how: "near" },
+    { ...match("usace/relay", "usgs/3", { ...lagged, lag_h: 1 }), how: null },
+    { ...match("bsh/4", "usace/relay", { ...lagged, lag_h: 1 }), how: "group" },
+    // The copy is `b`: its times move by `lag_h`.
+    { ...match("coops/1", "gesla/copy-1-usa-noaa", { ...lagged, lag_h: 2 }), how: "id" },
   ],
 };
 const DATUMS: DatumReport = {
@@ -92,30 +151,50 @@ const DATUMS: DatumReport = {
   computed: 0,
   far: [
     { station: "gesla/copy-1-usa-noaa", record: "ticon/copy-1-usa-noaa", km: 25.04 },
+    { station: "gesla/sciacca-sci-ita-ispra", record: "ticon/sciacca-sci-ita-ispra", km: 31.5 },
     { station: "coops/1", record: "noaa/1", km: NaN },
   ],
   disagree: [{ station: "coops/1", datum: "MSL", source_m: 1.2, record: "noaa/1", record_m: 1.31 }],
 };
-const HELD = new Set(["gesla", "coops", "usace", "usgs", "bsh", "pegelonline", "uhslc", "jodc"]);
+const HELD = new Set(LISTED.map((s) => s.source));
 const ROWS = checkRows(LINKS, DATUMS, HELD).rows;
+const reason = (row: CheckRow) => {
+  const r = recipient(row, STATIONS);
+  return "none" in r ? r.none : null;
+};
 const to = (row: CheckRow) => {
-  const r = recipient(row, lookup);
+  const r = recipient(row, STATIONS);
   return "none" in r ? null : r.about;
 };
-const find = (finding: string, station: string, other: string | null = null) =>
-  ROWS.find((r) => r.finding === finding && r.station === station && r.other === other)!;
+const find = (finding: string, station: string, other: string | null = null) => {
+  const row = ROWS.find((r) => r.finding === finding && r.station === station && r.other === other);
+  assert.ok(row, `${finding} ${station} ${other}`);
+  return row;
+};
 
 describe("recipient", () => {
-  it("reports an ID that names a listed gauge too far away to the source that gives it", () => {
+  it("reports an ID the source's own record holds, naming a listed gauge too far away, to that source", () => {
     assert.equal(
       to(find("link_dropped", "gesla/copy-1-usa-noaa", "coops/far")),
       "gesla/copy-1-usa-noaa",
     );
   });
 
-  it("reports no ID naming a station no list has, and no decision of the store's", () => {
+  it("reports no ID the store matched itself, none naming a station no list has, and no decision", () => {
+    assert.match(
+      reason(find("link_dropped", "gesla/kihnu-kih-est-cmems", "cmems/Kihnu"))!,
+      /store's/,
+    );
     assert.equal(to(find("link_dropped", "gesla/copy-1-usa-noaa", "coops/gone")), null);
     assert.equal(to(find("link_dropped", "coops/1")), null);
+  });
+
+  it("reports no position POSITIONS moves", () => {
+    assert.match(
+      reason(find("link_dropped", "gesla/sciacca-sci-ita-ispra", "ispra/porto"))!,
+      /POSITIONS/,
+    );
+    assert.match(reason(find("datum_join_far", "gesla/sciacca-sci-ita-ispra"))!, /POSITIONS/);
   });
 
   it("reports none of the store's own rules or groups", () => {
@@ -123,60 +202,103 @@ describe("recipient", () => {
     assert.equal(to(find("group_wide", "coops/1")), null);
   });
 
-  it("reports levels that differ to the copy's source, for a link by ID only", () => {
+  it("reports levels that differ to the copy's source, only for a link by the ID the copy's record holds", () => {
     assert.equal(
       to(find("levels_differ", "coops/1", "gesla/copy-1-usa-noaa")),
       "gesla/copy-1-usa-noaa",
     );
     // By contributor: UHSLC's record of another agency's gauge is the copy.
-    assert.equal(to(find("levels_differ", "jodc/5", "uhslc/5")), "uhslc/5");
-    // Two originators, and a link the store inferred.
-    assert.equal(to(find("levels_differ", "bsh/4", "pegelonline/4")), null);
-    assert.equal(to(find("levels_differ", "usace/relay", "usgs/2")), null);
+    assert.equal(to(find("levels_differ", "jodc/HD05", "uhslc/005")), "uhslc/005");
+    assert.match(
+      reason(find("levels_differ", "bsh/4", "pegelonline/4"))!,
+      /Both stations are copies, or neither/,
+    );
+    assert.match(
+      reason(find("levels_differ", "gesla/porto-por-ita-ispra", "ispra/porto"))!,
+      /copy's own record/,
+    );
+    assert.match(reason(find("levels_differ", "usace/relay", "usgs/2"))!, /inferred or decided/);
   });
 
-  it("reports a clock shift to the copy's source, only where the store links the two", () => {
+  it("reports a clock shift to the copy's source, only over a direct link of the copy's or a relay's", () => {
     assert.equal(to(find("levels_shifted", "usace/relay", "usgs/2")), "usace/relay");
-    assert.equal(to(find("levels_shifted", "usace/relay", "usgs/3")), null);
+    assert.equal(
+      to(find("levels_shifted", "coops/1", "gesla/copy-1-usa-noaa")),
+      "gesla/copy-1-usa-noaa",
+    );
+    assert.match(reason(find("levels_shifted", "usace/relay", "usgs/3"))!, /directly/);
+    assert.match(reason(find("levels_shifted", "bsh/4", "usace/relay"))!, /directly/);
   });
 
   it("reports a position or offset to the station's source, unless there's no distance", () => {
     assert.equal(to(find("datum_join_far", "gesla/copy-1-usa-noaa")), "gesla/copy-1-usa-noaa");
-    // No position on one side: no distance.
     assert.equal(to(find("datum_join_far", "coops/1")), null);
     assert.equal(to(find("datums_differ", "coops/1")), "coops/1");
   });
+});
 
-  it("says why for every finding no agency hears of", () => {
-    for (const row of ROWS) {
-      const r = recipient(row, lookup);
-      if ("none" in r) assert.ok(r.none.length > 10, row.detail);
-    }
+describe("linkInRecord", () => {
+  const holds = (s: Station, id: string) => sources[s.source]!.linkInRecord?.(s, id) ?? false;
+
+  it("counts an ID from GESLA's site code, but not one from a file name or the store's choice", () => {
+    assert.ok(holds(BY_ID.get("gesla/copy-1-usa-noaa")!, "coops/1"));
+    assert.ok(!holds(BY_ID.get("gesla/copy-1-usa-noaa")!, "coops/2"));
+    assert.ok(!holds(BY_ID.get("gesla/porto-por-ita-ispra")!, "ispra/porto"));
+    const rq = station("gesla/x-001a-usa-uhslc_rq", {
+      contributor: "UHSLC_RQ",
+      same_as: ["gesla/x-001-usa-uhslc_fd"],
+    });
+    assert.ok(!holds(rq, "gesla/x-001-usa-uhslc_fd"));
+  });
+
+  it("counts UHSLC's originator number, BSH's PEGELONLINE gauge and USGS's CRMS name", () => {
+    assert.ok(holds(BY_ID.get("uhslc/005")!, "jodc/HD05"));
+    assert.ok(!holds(station("uhslc/005b", { same_as: ["uhslc/005"] }), "uhslc/005"));
+    assert.ok(holds(BY_ID.get("bsh/4")!, "pegelonline/4"));
+    assert.ok(holds(station("usgs/x", { same_as: ["crms/CRMS0001-H01"] }), "crms/CRMS0001-H01"));
+  });
+
+  it("counts nothing for an adapter whose links come from its own tables", () => {
+    for (const id of ["bom", "cco", "crms", "ea", "rws"])
+      assert.equal(sources[id]!.linkInRecord, undefined, id);
+  });
+});
+
+describe("shift", () => {
+  it("moves `b`'s times by `lag_h` and `a`'s the other way", () => {
+    const row = find("levels_shifted", "coops/1", "gesla/copy-1-usa-noaa");
+    assert.equal(shift(row, "gesla/copy-1-usa-noaa"), "2 h later");
+    assert.equal(shift(row, "coops/1"), "2 h earlier");
   });
 });
 
 describe("checksDrafts", () => {
-  const result = checksDrafts(ROWS, lookup, agency, "December 2026");
+  const result = checksDrafts(ROWS, STATIONS, agency, "December 2026");
+  const text = (source: string) => result.drafts.find((d) => d.source === source)!.text;
 
   it("writes one draft per source with findings, grouped by kind in the order of FINDINGS", () => {
     assert.deepEqual(
       result.drafts.map((d) => [d.source, Object.fromEntries(d.counts)]),
       [
         ["coops", { datums_differ: 1 }],
-        ["gesla", { link_dropped: 1, levels_differ: 1, datum_join_far: 1 }],
+        ["gesla", { link_dropped: 1, levels_differ: 1, levels_shifted: 1, datum_join_far: 1 }],
         ["uhslc", { levels_differ: 1 }],
         ["usace", { levels_shifted: 1 }],
       ],
     );
-    const gesla = result.drafts.find((d) => d.source === "gesla")!.text;
+    const gesla = text("gesla");
     assert.ok(gesla.startsWith("## GESLA\n\nTo: gesla@example.org\n"));
     assert.match(gesla, /published in December 2026/);
-    const headings = [...gesla.matchAll(/^### (.*)$/gm)].map((m) => m[1]);
-    assert.deepEqual(headings, [
-      "IDs that name a gauge far away",
-      "Copies whose levels differ from the original",
-      "Positions far from another record of the station",
-    ]);
+    assert.deepEqual(
+      [...gesla.matchAll(/^### (.*)$/gm)].map((m) => m[1]),
+      [
+        "IDs that name a gauge far away",
+        "Copies whose levels differ from the original",
+        "Copies whose clock differs from the original",
+        "Positions far from another record of the station",
+        "Credits",
+      ],
+    );
     assert.match(
       gesla,
       /carries the ID of `coops\/far` \(Name of coops\/far, 41\.5000°N 70\.2500°W\), 111\.2 km away\./,
@@ -188,15 +310,23 @@ describe("checksDrafts", () => {
     assert.match(gesla, /already records erratum `gesla-known` for this record\./);
   });
 
-  it("gives the evidence of a clock shift and an offset", () => {
-    const usace = result.drafts.find((d) => d.source === "usace")!.text;
-    // `lag_h` −1 moves usgs/2's times an hour earlier, so the relay's an hour later.
+  it("gives the evidence of a clock shift and an offset, with the counts at the same hours", () => {
     assert.match(
-      usace,
-      /by 2\.0 cm RMS in the median month at the same hours, and by 0\.4 cm once its times are moved 1 h later/,
+      text("usace"),
+      /by 2\.0 cm RMS in the median month at the same hours, and by 0\.4 cm once its times are moved 1 h later, over the 24 months and 17,000 hours both records hold at the same time\./,
     );
-    const coops = result.drafts.find((d) => d.source === "coops")!.text;
-    assert.match(coops, /1\.200 m to MSL in your data, 1\.310 m in the record `noaa\/1`/);
+    assert.match(text("gesla"), /once its times are moved 2 h later/);
+    assert.match(text("coops"), /1\.200 m to MSL in your data, 1\.310 m in the record `noaa\/1`/);
+  });
+
+  it("credits every station a draft quotes, and the offsets it quotes", () => {
+    assert.ok(
+      text("gesla").endsWith(
+        "### Credits\n\nThe station data quoted above is credited as follows.\n\n- Credit for coops\n- Credit for gesla\n",
+      ),
+    );
+    assert.match(text("coops"), /- Credit for coops\n- Credit for noaa\/1's datums\n$/);
+    assert.match(text("usace"), /- Credit for usace\n- Credit for usgs\n$/);
   });
 
   it("counts what it leaves out, by finding and reason", () => {
@@ -207,55 +337,67 @@ describe("checksDrafts", () => {
       ]),
     );
     assert.deepEqual(left, {
-      link_dropped: 2,
+      link_dropped: 4,
       link_skipped: 1,
       group_wide: 1,
-      levels_differ: 2,
-      levels_shifted: 1,
-      datum_join_far: 1,
+      levels_differ: 3,
+      levels_shifted: 2,
+      datum_join_far: 2,
     });
-    const total = result.drafts.reduce(
-      (n, d) => n + [...d.counts.values()].reduce((a, b) => a + b, 0),
-      0,
+    assert.match(
+      draftsSummary(result, ROWS.length),
+      /: 20 findings, 7 written as bullets in 4 drafts and 13 left out\./,
     );
-    assert.equal(total + result.left.reduce((n, l) => n + l.count, 0), ROWS.length);
+  });
+
+  it("counts the bullets written, not the rows behind them", () => {
+    const twice = checksDrafts(
+      [...ROWS, find("datums_differ", "coops/1")],
+      STATIONS,
+      agency,
+      "December 2026",
+    );
+    assert.deepEqual(
+      twice.drafts.find((d) => d.source === "coops")!.counts,
+      new Map([["datums_differ", 1]]),
+    );
   });
 
   it("writes no draft for a source with no contact, and says so", () => {
     const none = checksDrafts(
       ROWS,
-      lookup,
+      STATIONS,
       (s) => (s === "gesla" ? AGENCIES.nocontact : agency(s)),
       "December 2026",
     );
     assert.ok(!none.drafts.some((d) => d.source === "gesla"));
-    assert.deepEqual(none.noContact, [{ source: "gesla", count: 3 }]);
+    assert.deepEqual(none.noContact, [{ source: "gesla", count: 4 }]);
     const unknown = checksDrafts(
       ROWS,
-      lookup,
+      STATIONS,
       (s) => (s === "uhslc" ? undefined : agency(s)),
       "December 2026",
     );
     assert.deepEqual(unknown.noContact, [{ source: "uhslc", count: 1 }]);
     assert.match(
       draftsSummary(none, ROWS.length),
-      /`gesla`: 3 findings, and no draft, since the source declares no contact\./,
+      /`gesla`: 4 findings, and no draft, since the source declares no contact\./,
     );
   });
 
   it("writes nothing for an empty file", () => {
-    const empty = checksDrafts([], lookup, agency, "December 2026");
+    const empty = checksDrafts([], STATIONS, agency, "December 2026");
     assert.deepEqual(empty.drafts, []);
     assert.deepEqual(empty.left, []);
     assert.deepEqual(empty.noContact, []);
     assert.equal(
       draftsSummary(empty, 0),
-      "# Drafts to agencies\n\nFrom `checks.parquet` as published in December 2026: 0 findings, 0 of them in 0 drafts.\n",
+      "# Drafts to agencies\n\nFrom `checks.parquet` as published in December 2026: 0 findings, 0 written as bullets in 0 drafts and 0 left out.\n",
     );
   });
 
   it("gives the same bytes for the same findings in any order", () => {
-    const again = checksDrafts([...ROWS].reverse(), lookup, agency, "December 2026");
+    const again = checksDrafts([...ROWS].reverse(), STATIONS, agency, "December 2026");
     assert.deepEqual(
       again.drafts.map((d) => d.text),
       result.drafts.map((d) => d.text),
@@ -281,5 +423,62 @@ describe("readChecks", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("scripts/checks-drafts.ts", () => {
+  let store: string;
+  let out: string;
+  beforeEach(async () => {
+    store = await mkdtemp(join(tmpdir(), "checks-drafts-store-"));
+    out = join(store, "drafts");
+    // UHSLC's contributor and every adapter's own `same_as` are only in the lists.
+    await writeStations(stationsPath(store), [...PUBLISHED.values()] as StoredStation[]);
+    for (const [source, list] of Map.groupBy(LISTED, (s) => s.source))
+      await writeStationList(
+        stationListPath(store, source),
+        list.map((s) => ({ ...s, epochs: [] })) as unknown as StoredStation[],
+      );
+    await writeChecks(checksPath(store), ROWS);
+  });
+  afterEach(() => rm(store, { recursive: true, force: true }));
+  const run = () =>
+    spawnSync(process.execPath, ["scripts/checks-drafts.ts", out], {
+      env: { ...process.env, STILLWELL_STORE: store },
+      encoding: "utf8",
+    });
+
+  it("writes a draft per source, reading the lists for what stations.parquet lacks", async () => {
+    const done = run();
+    assert.equal(done.status, 0, done.stderr);
+    assert.deepEqual((await readdir(out)).sort(), ["coops.md", "gesla.md", "uhslc.md", "usace.md"]);
+    // UHSLC's copy is found only by the contributor its list holds.
+    assert.match(await readFile(join(out, "uhslc.md"), "utf8"), /`uhslc\/005`/);
+    assert.match(done.stdout, /7 written as bullets in 4 drafts/);
+  });
+
+  it("refuses a directory that isn't empty", async () => {
+    await mkdir(out, { recursive: true });
+    await writeFile(join(out, "old.md"), "");
+    const done = run();
+    assert.notEqual(done.status, 0);
+    assert.match(done.stderr, /isn't empty/);
+  });
+
+  it("fails without a list a finding needs", async () => {
+    await rm(stationListPath(store, "jodc"));
+    const done = run();
+    assert.notEqual(done.status, 0);
+    assert.match(done.stderr, /no list for jodc/);
+  });
+
+  it("fails on a finding naming a station stations.parquet lacks", async () => {
+    await writeChecks(checksPath(store), [
+      ...ROWS,
+      { ...find("link_skipped", "coops/1", "usgs/3"), other: "usgs/9" },
+    ]);
+    const done = run();
+    assert.notEqual(done.status, 0);
+    assert.match(done.stderr, /names 1 stations stations\.parquet lacks, such as usgs\/9/);
   });
 });

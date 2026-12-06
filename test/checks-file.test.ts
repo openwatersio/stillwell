@@ -47,7 +47,7 @@ const REPORT: LinkReport = {
   ...NO_LINKS,
   dropped: [{ from: "test/a", to: "test/gone", reason: "no such station" }],
   disagree: [{ ...DIFFER, how: "data" }],
-  shifted: [SHIFTED],
+  shifted: [{ ...SHIFTED, how: null }],
 };
 
 const writeStore = async (rows: CheckRow[]) => {
@@ -176,7 +176,7 @@ describe("20261206-checks-file", () => {
       rows({ ...REPORT, skipped: [{ a: "test/a", b: "test/z", how: "near", reason: "x" }] }),
     );
     await assert.rejects(verify, /link_skipped names test\/z, which stations.parquet lacks/);
-    await writeStore(rows({ ...REPORT, shifted: [{ ...SHIFTED, b: "test/z" }] }));
+    await writeStore(rows({ ...REPORT, shifted: [{ ...SHIFTED, b: "test/z", how: null }] }));
     await assert.rejects(verify, /levels_shifted names test\/z, which stations.parquet lacks/);
     // A link to a restricted source's station, which this store doesn't hold.
     await writeStore(

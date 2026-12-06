@@ -2,17 +2,19 @@
  * Writes a draft to each agency of the findings in the store's
  * `checks.parquet` about its own records (src/checks-drafts.ts), one file per
  * source, `<dir>/<source>.md`, and prints what it drafted and left out as
- * Markdown. It sends nothing. Exits nonzero only when `checks.parquet`,
- * `stations.parquet` or a source's list can't be read.
+ * Markdown. It sends nothing. Exits nonzero when `checks.parquet`,
+ * `stations.parquet` or a source's list can't be read, or when a finding
+ * names a station `stations.parquet` lacks, which says the two files aren't
+ * from one publish.
  *
  *   STILLWELL_STORE=https://stillwell.openwaters.io npm run checks:drafts -- drafts
  *
- * The Monthly workflow runs it after each full publish.
+ * The Monthly workflow's publish job runs it right after its publish.
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checksDrafts, draftsSummary, monthOf } from "../src/checks-drafts.ts";
-import type { StoredStation } from "../src/schema.ts";
+import type { Station, StoredStation } from "../src/schema.ts";
 import { sources } from "../src/sources/index.ts";
 import {
   lastWritten,
@@ -25,35 +27,62 @@ import { STORE } from "../src/store/stores.ts";
 
 const [dir] = process.argv.slice(2);
 if (!dir) throw new Error("usage: npm run checks:drafts -- <empty directory for the drafts>");
+// A draft left from another run would read as this one's.
+if (existsSync(dir) && readdirSync(dir).length) throw new Error(`${dir} isn't empty`);
 
 const path = checksPath(STORE);
 const rows = await readChecks(path);
 const month = monthOf(await lastWritten(path));
-const published = await readPublishedStations(stationsPath(STORE));
-// A source's list holds the fields `isCopyOf` reads that stations.parquet doesn't, such as
-// UHSLC's contributor; read only those of sources a pair finding names.
-const paired = new Set(
+const published = new Map((await readPublishedStations(stationsPath(STORE))).map((s) => [s.id, s]));
+// Every station a finding names is in stations.parquet, but a dropped link's target, which can
+// name a station no list has.
+const missing = [
+  ...new Set(
+    rows.flatMap((r) =>
+      [r.station, ...(r.finding === "link_dropped" ? [] : [r.other]), ...(r.stations ?? [])]
+        .filter((id): id is string => id !== null)
+        .filter((id) => !published.has(id)),
+    ),
+  ),
+];
+if (missing.length)
+  throw new Error(
+    `checks.parquet names ${missing.length} stations stations.parquet lacks, such as ${missing.slice(0, 5).join(", ")}: the two aren't from one publish`,
+  );
+// A source's list holds what its record says, which `stations.parquet` doesn't: the adapter's own
+// `same_as`, and fields such as UHSLC's contributor. Only the lists of sources a finding that may
+// go to an agency names are read.
+const sourceOf = (id: string) => id.slice(0, id.indexOf("/"));
+const needed = new Set(
   rows
-    .filter((r) => r.finding === "levels_differ" || r.finding === "levels_shifted")
-    .flatMap((r) => [r.station, r.other!])
-    .map((id) => id.slice(0, id.indexOf("/"))),
+    .filter((r) => ["link_dropped", "levels_differ", "levels_shifted"].includes(r.finding))
+    .flatMap((r) => [r.station, ...(r.other && published.has(r.other) ? [r.other] : [])])
+    .map(sourceOf),
 );
 const listed = new Map<string, StoredStation>();
-for (const source of [...paired].sort()) {
+for (const source of [...needed].sort()) {
   const list = await readStationList(stationListPath(STORE, source));
   if (!list) throw new Error(`no list for ${source}, which checks.parquet names`);
   for (const s of list) listed.set(s.id, s);
 }
-const stations = new Map(published.map((s) => [s.id, { ...listed.get(s.id), ...s }]));
 
 const result = checksDrafts(
   rows,
-  (id) => stations.get(id),
+  {
+    station(id) {
+      const s = published.get(id);
+      if (!s) throw new Error(`stations.parquet has no ${id}`);
+      return { ...listed.get(id), ...s } as Station;
+    },
+    inRecord(id, other) {
+      const s = listed.get(id);
+      if (!s) throw new Error(`${id} isn't in its source's list`);
+      return sources[s.source]?.linkInRecord?.(s, other) ?? false;
+    },
+  },
   (source) => sources[source]?.metadata,
   month,
 );
-// A draft left from another run would read as this one's.
-if (existsSync(dir) && readdirSync(dir).length) throw new Error(`${dir} isn't empty`);
 mkdirSync(dir, { recursive: true });
 for (const d of result.drafts) writeFileSync(join(dir, `${d.source}.md`), d.text);
 console.log(draftsSummary(result, rows.length));
