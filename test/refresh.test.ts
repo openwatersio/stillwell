@@ -859,6 +859,72 @@ describe("publishStations", () => {
     assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
   });
 
+  it("counts each file's levels outside the span only within its epoch, as a split in the past moves them", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    const file = (year: number, epoch: number) =>
+      seriesPath(store, "levels", "test", "a", year, epoch);
+    // Hourly values, with the counts a backfill's fetch of each month keeps.
+    const write = async (
+      year: number,
+      epoch: number,
+      from: string,
+      to: string,
+      below: Record<number, number> = {},
+    ) => {
+      const rows = [];
+      for (let t = Date.parse(from); t < Date.parse(to); t += 3_600_000)
+        rows.push({ time: t, level: 1, flag: Flag.good });
+      const stats = await writeObservations(file(year, epoch), rows, "NAP");
+      const months = new Map<number, [number, number]>(
+        Array.from({ length: 12 }, (_, m) => [m, [below[m] ?? 0, 0]]),
+      );
+      await commitYears(
+        store,
+        "test",
+        [],
+        new Map([[file(year, epoch), stats]]),
+        new Map([[file(year, epoch), months]]),
+      );
+    };
+    // Fill in March and September 2025, both counted in epoch 1's file.
+    await write(2025, 1, "2025-01-01", "2026-01-01", { 2: 4, 8: 3 });
+    await write(2026, 1, "2026-01-01", "2026-11-04");
+    const counted = async (source: Source) => {
+      const result = await publishStations(store, [source], ["test"], []);
+      assert.ok("checks" in result);
+      return result.checks.rows
+        .filter((r) => r.finding === "out_of_span")
+        .map((r) => [r.station, r.count, r.years]);
+    };
+    assert.deepEqual(await counted(sourceOf([])), [["test/a", 7, [2025]]]);
+
+    // A split from June 2025, and a backfill of epoch 2 whose fetch of September found one.
+    const split = sourceOf([listed("a")], {
+      splits: { "test/a": [{ since: "2025-06-01", note: "moved" }] },
+    });
+    await refreshSource(store, split, { now: NOW });
+    // Until epoch 2 is written, the published epochs stand, and so do their counts.
+    assert.deepEqual(await counted(split), [["test/a", 7, [2025]]]);
+    await write(2025, 2, "2025-06-01", "2026-01-01", { 8: 1 });
+    await write(2026, 2, "2026-01-01", "2026-11-04");
+    // March from epoch 1's file and September from epoch 2's; epoch 1's September is the next epoch's.
+    assert.deepEqual(await counted(split), [["test/a", 5, [2025]]]);
+  });
+
+  it("names a source's stations when its inventory can't be read, and publishes the rest", async () => {
+    await refreshSource(store, sourceOf([listed("b"), listed("a")]), { now: NOW });
+    await mkdir(dirname(yearsPath(store, "test")), { recursive: true });
+    await writeFile(yearsPath(store, "test"), "not parquet");
+    const result = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("count" in result);
+    assert.equal(result.count, 2);
+    assert.deepEqual(
+      result.checks.rows.map((r) => [r.finding, r.station, r.stations]),
+      [["inventory_unread", "test/a", ["test/a", "test/b"]]],
+    );
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
   it("prefers a shorter record over a longer one whose values are all flagged", async () => {
     const { stations } = await refreshSource(
       store,

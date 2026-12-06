@@ -486,32 +486,62 @@ export interface YearReport {
 
 /**
  * The levels below and above `SPAN_M` in `dropped` for each month of `year`
- * a fetch of [from, to) at `now` reached, within the file's `window` (its
- * epoch's span). A month it reached whole gets its counts; one it reached
- * only part of gets null, since the rest of the month was counted by another
- * fetch or not at all. A fetch that reaches the present reaches its own month
- * whole so far, and a month after `now` isn't reached.
+ * in which a fetch of [from, to) at `now` got a level, kept (`kept`, their
+ * times) or left out, within the file's `window`, its epoch's span. A month
+ * the fetch reached whole gets its counts, a time sent twice counted once; one
+ * it reached only part of gets null, since the rest of the month was counted
+ * by another fetch or not at all. A month it got nothing in has no entry, so
+ * it keeps what an earlier fetch counted: an outage, or a source that no
+ * longer serves the month, says nothing about what it sent before. A month
+ * wholly outside the window is null, since none of its levels belong to the
+ * file, and one partly inside counts only that part. A fetch that reaches the present reaches its own month
+ * whole so far, and a month after `now` isn't reached. Only `[from, min(to,
+ * now))` counts, as only it decides which months were reached.
+ *
+ * A source that answers for only part of a month it was asked for whole, such
+ * as an archive of daily files missing a day, can't be told from one that
+ * answered for all of it, so the month takes what came.
  */
 export function monthCounts(
   dropped: DroppedRow[],
+  kept: number[],
   year: number,
   from: number,
   to: number,
   now: number,
   window: [number, number],
 ): MonthCounts {
+  const end = Math.min(to, now);
+  const span = (m: number) =>
+    [
+      Math.max(Date.UTC(year, m, 1), window[0]),
+      Math.min(Date.UTC(year, m + 1, 1), window[1]),
+    ] as const;
+  // The month of the year a time counts in, within the window and the fetch's range.
+  const monthOf = (time: number) => {
+    if (time < from || time >= end) return undefined;
+    const date = new Date(time);
+    if (date.getUTCFullYear() !== year) return undefined;
+    const [start, stop] = span(date.getUTCMonth());
+    return time >= start && time < stop ? date.getUTCMonth() : undefined;
+  };
+  const answered = new Set<number | undefined>();
+  for (const time of kept) answered.add(monthOf(time));
+  for (const r of dropped) answered.add(monthOf(r.time));
   const months: MonthCounts = new Map();
   for (let m = 0; m < 12; m++) {
-    const start = Math.max(Date.UTC(year, m, 1), window[0]);
-    const end = Math.min(Date.UTC(year, m + 1, 1), window[1]);
-    if (start >= end || end <= from || start >= Math.min(to, now)) continue;
-    months.set(m, from <= start && to >= Math.min(end, now) ? [0, 0] : null);
+    const [start, stop] = span(m);
+    if (start >= stop) months.set(m, null);
+    else if (answered.has(m))
+      months.set(m, from <= start && to >= Math.min(stop, now) ? [0, 0] : null);
   }
+  const seen = new Set<number>();
   for (const r of dropped) {
-    if (r.time < from || r.time >= to) continue;
-    const date = new Date(r.time);
-    const count = date.getUTCFullYear() === year ? months.get(date.getUTCMonth()) : undefined;
-    if (count) count[r.level < SPAN_M[0] ? 0 : 1]++;
+    const m = monthOf(r.time);
+    const count = m === undefined || seen.has(r.time) ? undefined : months.get(m);
+    if (!count) continue;
+    seen.add(r.time);
+    count[r.level < SPAN_M[0] ? 0 : 1]++;
   }
   return months;
 }
@@ -555,10 +585,17 @@ export async function backfillYear(
     let rows = fetched.result;
     // Any answer counts the months it reached, a year of fill and one that leaves its file as it was included.
     if (product === "levels" && (rows.length || fetched.dropped.count))
-      report.months = monthCounts(fetched.rows, year, ...range, Date.now(), [
-        epoch.since ? Date.parse(epoch.since) : -Infinity,
-        epoch.until ? Date.parse(epoch.until) : Infinity,
-      ]);
+      report.months = monthCounts(
+        fetched.rows,
+        rows.map((r) => r.time),
+        year,
+        ...range,
+        Date.now(),
+        [
+          epoch.since ? Date.parse(epoch.since) : -Infinity,
+          epoch.until ? Date.parse(epoch.until) : Infinity,
+        ],
+      );
     const kept = fetched.rows.filter((r) => storable(r.level));
     // The levels the source sent, every one outside the span.
     const bad = !rows.length && kept.length > 0;

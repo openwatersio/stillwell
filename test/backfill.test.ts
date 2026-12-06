@@ -1845,16 +1845,13 @@ describe("monthCounts", () => {
     // Outside the fetch's range, as a source that answers more than it's asked for may send.
     { time: Date.UTC(2025, 11, 31), level: -9999 },
   ];
+  // A level kept on the 10th of every month.
+  const kept = Array.from({ length: 12 }, (_, m) => at(m, 10));
+  const whole = Date.UTC(year + 1, 0, 1);
+  const later = Date.UTC(2027, 5, 1);
 
   it("counts each month a whole year's fetch reaches, on each side", () => {
-    const months = monthCounts(
-      rows,
-      year,
-      at(0),
-      Date.UTC(year + 1, 0, 1),
-      Date.UTC(2027, 5, 1),
-      everything,
-    );
+    const months = monthCounts(rows, kept, year, at(0), whole, later, everything);
     assert.equal(months.size, 12);
     assert.deepEqual(months.get(0), [1, 1]);
     assert.deepEqual(months.get(2), [1, 0]);
@@ -1862,22 +1859,38 @@ describe("monthCounts", () => {
     assert.deepEqual(months.get(11), [0, 0]);
   });
 
+  it("leaves alone a month the fetch got no level in", () => {
+    // Kept levels in January and March only; June's comes from the fill alone.
+    const months = monthCounts(rows, [at(0, 10), at(2, 10)], year, at(0), whole, later, everything);
+    assert.deepEqual([...months.keys()], [0, 2, 5]);
+    assert.deepEqual(monthCounts([], [], year, at(0), whole, later, everything), new Map());
+  });
+
+  it("counts a time sent twice once", () => {
+    const twice = [...rows, { time: at(0, 5), level: -9999 }, { time: at(0, 5), level: -9999 }];
+    assert.deepEqual(
+      monthCounts(twice, kept, year, at(0), whole, later, everything).get(0),
+      [1, 1],
+    );
+  });
+
   it("leaves alone the months a fetch from a month's start doesn't reach", () => {
     // The monthly refetch from the earliest preliminary value's month, March.
-    const months = monthCounts(
-      rows,
-      year,
-      at(2),
-      Date.UTC(year + 1, 0, 1),
-      Date.UTC(2027, 0, 5),
-      everything,
-    );
+    const months = monthCounts(rows, kept, year, at(2), whole, Date.UTC(2027, 0, 5), everything);
     assert.deepEqual([...months.keys()], [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     assert.deepEqual(months.get(2), [1, 0]);
   });
 
   it("blanks a month it reaches only part of", () => {
-    const months = monthCounts(rows, year, at(2, 15), at(5, 10), Date.UTC(2027, 0, 5), everything);
+    const months = monthCounts(
+      rows,
+      kept,
+      year,
+      at(2, 5),
+      at(5, 15),
+      Date.UTC(2027, 0, 5),
+      everything,
+    );
     assert.deepEqual(
       [...months],
       [
@@ -1890,29 +1903,50 @@ describe("monthCounts", () => {
   });
 
   it("counts the present month whole so far, and leaves the months after it", () => {
-    const months = monthCounts(rows, year, at(0), Date.UTC(year + 1, 0, 1), at(5, 15), everything);
+    const months = monthCounts(rows, kept, year, at(0), whole, at(5, 15), everything);
     assert.deepEqual([...months.keys()], [0, 1, 2, 3, 4, 5]);
     assert.deepEqual(months.get(5), [1, 0]);
   });
 
-  it("counts a month an epoch starts in whole from the epoch's start", () => {
+  it("counts nothing after the present, though the fetch's range runs on", () => {
+    // A level stamped in the future, such as a forecast a source sends with its record.
+    const ahead = [...rows, { time: at(5, 20), level: -9999 }, { time: at(6, 2), level: -9999 }];
     const months = monthCounts(
-      rows,
+      ahead,
+      [...kept, at(6, 3)],
       year,
-      at(2, 15),
-      Date.UTC(year + 1, 0, 1),
-      Date.UTC(2027, 0, 5),
-      [at(2, 15), Infinity],
+      at(0),
+      whole,
+      at(5, 15),
+      everything,
     );
+    assert.deepEqual(months.get(5), [1, 0]);
+    assert.equal(months.has(6), false);
+  });
+
+  it("counts a month an epoch starts in whole from the epoch's start", () => {
+    const months = monthCounts(rows, kept, year, at(2, 15), whole, Date.UTC(2027, 0, 5), [
+      at(2, 15),
+      Infinity,
+    ]);
     assert.deepEqual(months.get(2), [1, 0]);
-    assert.equal(months.has(1), false);
+    // The months before the epoch hold none of its levels.
+    assert.deepEqual(months.get(0), null);
+    assert.deepEqual(months.get(1), null);
     // The epoch before, cut off at the same instant.
-    const before = monthCounts(rows, year, at(0), at(2, 15), Date.UTC(2027, 0, 5), [
+    const before = monthCounts(rows, kept, year, at(0), at(2, 15), Date.UTC(2027, 0, 5), [
       -Infinity,
       at(2, 15),
     ]);
-    assert.deepEqual([...before.keys()], [0, 1, 2]);
-    assert.deepEqual(before.get(2), [0, 0]);
+    assert.deepEqual(
+      [...before],
+      [
+        [0, [1, 1]],
+        [1, [0, 0]],
+        [2, [0, 0]],
+        ...Array.from({ length: 9 }, (_, i) => [i + 3, null]),
+      ],
+    );
   });
 });
 

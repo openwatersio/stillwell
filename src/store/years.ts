@@ -41,16 +41,23 @@ export type YearRow = {
 /**
  * The levels outside `SPAN_M` (src/span.ts) the source sent for each month of
  * a year file, January first, below the span and above it, as the last fetch
- * that reached the whole month counted them. A fetch replaces the months it
- * reaches whole and blanks one it reaches only part of, such as the month an
- * epoch starts in, whose count it can't complete. A month no fetch has
- * reached so is null, and a file no fetch has counted has neither list. Only a
- * fetch sees them, since every write leaves them out, so a rewrite from stored
- * rows (compaction, requalify, `misplaced`, a reconcile's read) keeps the
- * counts the file had. A level that isn't a number is on neither side, and
- * isn't counted. A backfill stopped after writing a file and before setting
- * its row leaves the counts of the fetch before, until the year is fetched
- * again.
+ * that got a level in the month counted them (`monthCounts` in
+ * src/backfill.ts). A fetch counts a month it reaches whole, and from the
+ * epoch's start the month an epoch starts in, whose earlier part is another
+ * file's; it blanks one it reaches only part of, and the months outside the
+ * file's epoch. A month it got nothing in keeps its count. A month no fetch
+ * has counted is null, and a file no fetch has counted has neither list. Only
+ * a fetch sees them, since every write leaves them out, so a rewrite from
+ * stored rows (compaction, requalify, `misplaced`, a reconcile's read) keeps
+ * the counts the file had. A level that isn't a number is on neither side,
+ * and isn't counted.
+ *
+ * Some counts can be missing or stale until the year is fetched again: a
+ * backfill stopped after writing a file and before setting its row leaves the
+ * counts of the fetch before; a reconcile
+ * that can't read a file drops its row and with it the counts; and a build
+ * from before the columns that rewrites the inventory leaves them out, which
+ * reads as not counted, never as a wrong count.
  */
 export interface SpanCounts {
   below_span: (number | null)[] | null;
@@ -58,9 +65,9 @@ export interface SpanCounts {
 }
 
 /**
- * What a fetch found for each month it reached, by month (0 for January):
- * the levels below and above the span, or null for a month it reached only
- * part of.
+ * What a fetch found for each month it got a level in, by month (0 for
+ * January): the levels below and above the span, or null for a month it
+ * reached only part of or that lies outside the file's epoch.
  */
 export type MonthCounts = Map<number, [number, number] | null>;
 
@@ -180,20 +187,35 @@ export interface OutOfSpan {
 
 /**
  * Each station of a source's inventory `rows` whose counted months hold a
- * level outside the span, with the totals over every epoch.
+ * level outside the span, with the totals over every epoch. Given each file's
+ * `window`, the times its epoch's files count in (`epochWindow` in
+ * src/store/recent.ts), only the months that reach into it count, so a
+ * split dated into a file's past stops counting the months the next epoch
+ * took, and a file whose epoch has no window, such as a held one, counts
+ * none. The month a split falls in counts in both files, each for what it
+ * counted: a file counted before the split keeps that month's count whole
+ * until its year is fetched again.
  */
-export function outOfSpan(rows: YearRow[]): Map<string, OutOfSpan> {
+export function outOfSpan(
+  rows: YearRow[],
+  window: (id: string, epoch: number) => [number, number] | null = () => [-Infinity, Infinity],
+): Map<string, OutOfSpan> {
   const found = new Map<string, OutOfSpan>();
   for (const r of rows) {
-    if (r.year === null) continue;
+    if (r.year === null || r.epoch === null) continue;
+    const span = window(r.id, r.epoch);
+    if (!span) continue;
+    const year = r.year;
+    const inside = (m: number) =>
+      Date.UTC(year, m, 1) < span[1] && Date.UTC(year, m + 1, 1) > span[0];
     const sum = (months: (number | null)[] | null | undefined) =>
-      (months ?? []).reduce<number>((a, n) => a + (n ?? 0), 0);
+      (months ?? []).reduce<number>((a, n, m) => a + (inside(m) ? (n ?? 0) : 0), 0);
     const [below, above] = [sum(r.below_span), sum(r.above_span)];
     if (!below && !above) continue;
     const station = found.get(r.id) ?? { below: 0, above: 0, years: [] };
     station.below += below;
     station.above += above;
-    if (!station.years.includes(r.year)) station.years.push(r.year);
+    if (!station.years.includes(year)) station.years.push(year);
     found.set(r.id, station);
   }
   for (const station of found.values()) station.years.sort((a, b) => a - b);

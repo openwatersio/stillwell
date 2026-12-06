@@ -18,6 +18,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
  */
 export const SPAN_M = [-500, 9000] as const;
 
+/** A level in meters as text, such as −9,999 or 30,479.695, with a minus sign. */
+export const meters = (level: number) => level.toLocaleString("en-US").replace("-", "−");
+
+/** `SPAN_M` as text: −500 to 9,000 m. */
+export const SPAN_TEXT = `${meters(SPAN_M[0])} to ${meters(SPAN_M[1])} m`;
+
 /** Whether a level is finite and within `SPAN_M`; NaN fails both comparisons. */
 export const possible = (level: number) => level >= SPAN_M[0] && level <= SPAN_M[1];
 
@@ -80,16 +86,13 @@ export class Dropped {
     const top = [...this.values]
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3)
-      .map(
-        ([level, times]) =>
-          `${level.toLocaleString("en-US").replace("-", "−")} ×${times.toLocaleString("en-US")}`,
-      );
+      .map(([level, times]) => `${meters(level)} ×${times.toLocaleString("en-US")}`);
     const sides = [
       this.below && `${this.below.toLocaleString("en-US")} below`,
       this.above && `${this.above.toLocaleString("en-US")} above`,
       this.nan && `${this.nan.toLocaleString("en-US")} not a number`,
     ].filter(Boolean);
-    return `${this.count.toLocaleString("en-US")} ${this.count === 1 ? "level" : "levels"} outside −500 to 9,000 m (${sides.join(", ")}; ${top.join(", ")})`;
+    return `${this.count.toLocaleString("en-US")} ${this.count === 1 ? "level" : "levels"} outside ${SPAN_TEXT} (${sides.join(", ")}; ${top.join(", ")})`;
   }
 }
 

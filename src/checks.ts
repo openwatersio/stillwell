@@ -2,12 +2,13 @@
  * `checks.parquet`: what publish found wrong with links and datums, from the
  * reports of `linkGauges` (`src/same-as.ts`) and `withDatums`
  * (`src/datums.ts`), and the stations whose sources sent levels outside the
- * span, from the inventories (`outOfSpan` in `src/store/years.ts`), one row
- * per finding, so readers and later rules can query them. `FILES.checks` in
+ * span, from the inventories (`outOfSpan` in `src/store/years.ts`), or whose
+ * inventory couldn't be read to tell, one row per finding, so readers and later rules can query them. `FILES.checks` in
  * `src/store/files.ts` defines the columns.
  */
 import type { DatumReport } from "./datums.ts";
 import { ID_KM, type How, type LinkReport } from "./same-as.ts";
+import { SPAN_TEXT } from "./span.ts";
 import type { OutOfSpan } from "./store/years.ts";
 
 export const FINDINGS = [
@@ -19,6 +20,7 @@ export const FINDINGS = [
   "datum_join_far",
   "datums_differ",
   "out_of_span",
+  "inventory_unread",
 ] as const;
 
 export type Finding = (typeof FINDINGS)[number];
@@ -84,7 +86,8 @@ const yearsText = (years: number[]) =>
 
 /**
  * The rows of `checks.parquet` for a store holding the sources in `held`, with
- * the stations whose sources sent levels outside the span, `spans`. A
+ * the stations whose sources sent levels outside the span, `spans`, and the
+ * listed stations of each source whose inventory couldn't be read, `unread`. A
  * finding that names a station of any other source, such as a link from a
  * public station to a restricted one, is left out, so no store's file names
  * another store's stations; so is one that names a station `withheld` finds,
@@ -97,6 +100,7 @@ export function checkRows(
   held: Set<string>,
   withheld: (id: string) => boolean = () => false,
   spans: Map<string, OutOfSpan> = new Map(),
+  unread: Map<string, string[]> = new Map(),
 ): { rows: CheckRow[]; otherSource: number; withheld: number } {
   const rows: CheckRow[] = [
     ...links.dropped.map((d) => ({
@@ -170,7 +174,14 @@ export function checkRows(
       below: s.below,
       above: s.above,
       years: s.years,
-      detail: `${station}'s source sent ${counted(s.below + s.above)} ${s.below + s.above === 1 ? "level" : "levels"} outside −500 to 9,000 m ${yearsText(s.years)}, ${counted(s.below)} below and ${counted(s.above)} above.`,
+      detail: `${station}'s source sent ${counted(s.below + s.above)} ${s.below + s.above === 1 ? "level" : "levels"} outside ${SPAN_TEXT} ${yearsText(s.years)}, ${counted(s.below)} below and ${counted(s.above)} above.`,
+    })),
+    ...[...unread].map(([source, stations]) => ({
+      ...EMPTY,
+      finding: "inventory_unread" as const,
+      station: stations[0]!,
+      stations,
+      detail: `${source}'s inventory couldn't be read, so its levels outside ${SPAN_TEXT} aren't counted at its ${counted(stations.length)} ${stations.length === 1 ? "station" : "stations"}.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];

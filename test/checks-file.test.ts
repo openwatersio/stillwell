@@ -194,6 +194,33 @@ describe("out_of_span", () => {
   });
 });
 
+describe("inventory_unread", () => {
+  it("names each source whose inventory couldn't be read, with its listed stations", async () => {
+    const out = checkRows(
+      NO_LINKS,
+      NO_DATUMS,
+      new Set(["test"]),
+      () => false,
+      new Map(),
+      new Map([["test", ["test/a", "test/b"]]]),
+    );
+    assert.deepEqual(
+      out.rows.map((r) => [r.finding, r.station, r.stations, r.count, r.detail]),
+      [
+        [
+          "inventory_unread",
+          "test/a",
+          ["test/a", "test/b"],
+          null,
+          "test's inventory couldn't be read, so its levels outside −500 to 9,000 m aren't counted at its 2 stations.",
+        ],
+      ],
+    );
+    await writeStore(out.rows);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+});
+
 describe("checks.parquet", () => {
   it("sorts rows that differ only in their detail by it", async () => {
     // LINKS and UNLINKS both naming a missing station give two rows alike but for the reason.

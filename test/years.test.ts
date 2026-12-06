@@ -614,6 +614,19 @@ describe("levels outside the span", () => {
       ]),
       new Map([["test/a", { below: 7, above: 1, years: [2004, 2009] }]]),
     );
+    // Only the months that reach into each file's epoch, and none of a file without one.
+    const split = Date.UTC(2009, 5, 15);
+    assert.deepEqual(
+      outOfSpan(
+        [
+          row("test/a", 1, 2009, blank({ 0: 5, 5: 2, 6: 9 }), blank({ 11: 1 })),
+          row("test/a", 2, 2009, blank({ 5: 1, 6: 3 }), blank({})),
+          row("test/a", 3, 2010, blank({ 0: 4 }), blank({})),
+        ],
+        (_, epoch) => (epoch === 1 ? [-Infinity, split] : epoch === 2 ? [split, Infinity] : null),
+      ),
+      new Map([["test/a", { below: 11, above: 0, years: [2009] }]]),
+    );
     assert.deepEqual(withMonths(undefined, new Map([[2, [1, 0]]])), {
       below_span: blank({ 2: 1 }),
       above_span: blank({ 2: 0 }),
