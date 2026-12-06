@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, utimes, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -61,8 +61,8 @@ const LISTED = [
     same_as: ["jodc/HD05"],
   }),
   station("jodc/HD05"),
-  // A station POSITIONS moves.
-  station("gesla/sciacca-sci-ita-ispra", { contributor: "ISPRA" }),
+  // A station published where POSITIONS moves it.
+  station("gesla/sciacca-sci-ita-ispra", { contributor: "ISPRA", lat: 37.50454, lon: 13.07646 }),
 ];
 /** As `stations.parquet` has them: each group's `same_as`, and the offsets' credit. */
 const GROUPS = [
@@ -196,6 +196,19 @@ describe("recipient", () => {
       /POSITIONS/,
     );
     assert.match(reason(find("datum_join_far", "gesla/sciacca-sci-ita-ispra"))!, /POSITIONS/);
+  });
+
+  it("reports the position of a station its source has moved since POSITIONS named it", () => {
+    // The entry isn't applied, so the published position is the source's own.
+    const stale: Stations = {
+      ...STATIONS,
+      station: (id) =>
+        id === "gesla/sciacca-sci-ita-ispra"
+          ? ({ ...STATIONS.station(id), lat: 38.2, lon: 13.3 } as Station)
+          : STATIONS.station(id),
+    };
+    const far = recipient(find("datum_join_far", "gesla/sciacca-sci-ita-ispra"), stale);
+    assert.deepEqual(far, { source: "gesla", about: "gesla/sciacca-sci-ita-ispra" });
   });
 
   it("reports none of the store's own rules or groups", () => {
@@ -452,13 +465,16 @@ describe("scripts/checks-drafts.ts", () => {
   beforeEach(async () => {
     store = await mkdtemp(join(tmpdir(), "checks-drafts-store-"));
     out = join(store, "drafts");
-    // UHSLC's contributor and every adapter's own `same_as` are only in the lists.
-    await writeStations(stationsPath(store), [...PUBLISHED.values()] as StoredStation[]);
+    // UHSLC's contributor and every adapter's own `same_as` are only in the lists, which a
+    // publish reads before it writes stations.parquet.
     for (const [source, list] of Map.groupBy(LISTED, (s) => s.source))
       await writeStationList(
         stationListPath(store, source),
         list.map((s) => ({ ...s, epochs: [] })) as unknown as StoredStation[],
       );
+    await writeStations(stationsPath(store), [...PUBLISHED.values()] as StoredStation[]);
+    const later = new Date(Date.now() + 60_000);
+    await utimes(stationsPath(store), later, later);
     await writeChecks(checksPath(store), ROWS);
   });
   afterEach(() => rm(store, { recursive: true, force: true }));
@@ -483,6 +499,20 @@ describe("scripts/checks-drafts.ts", () => {
     const done = run();
     assert.notEqual(done.status, 0);
     assert.match(done.stderr, /isn't empty/);
+  });
+
+  it("fails on a list written after stations.parquet", async () => {
+    const later = new Date(Date.now() + 120_000);
+    await utimes(stationListPath(store, "jodc"), later, later);
+    const done = run();
+    assert.notEqual(done.status, 0);
+    assert.match(done.stderr, /jodc's list was written after stations\.parquet/);
+  });
+
+  it("reads only the lists the rule reads", async () => {
+    // CMEMS is named only as the target of a dropped link, where the rule reads the source's record.
+    await rm(stationListPath(store, "cmems"));
+    assert.equal(run().status, 0);
   });
 
   it("fails without a list a finding needs", async () => {

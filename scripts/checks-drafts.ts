@@ -53,19 +53,33 @@ if (missing.length)
     `checks.parquet names ${missing.length} stations stations.parquet lacks, such as ${missing.slice(0, 5).join(", ")}: the two aren't from one publish`,
   );
 // A source's list holds what its record says, which `stations.parquet` doesn't: the adapter's own
-// `same_as`, and fields such as UHSLC's contributor. Only the lists of sources a finding that may
-// go to an agency names are read.
+// `same_as`, and fields such as UHSLC's contributor. Only the lists `recipient` reads are read:
+// the source's of a dropped link with a distance, and both of a pair linked directly.
 const sourceOf = (id: string) => id.slice(0, id.indexOf("/"));
 const needed = new Set(
   rows
-    .filter((r) => ["link_dropped", "levels_differ", "levels_shifted"].includes(r.finding))
-    .flatMap((r) => [r.station, ...(r.other && published.has(r.other) ? [r.other] : [])])
+    .flatMap((r) =>
+      r.finding === "link_dropped" && r.km !== null
+        ? [r.station]
+        : (r.finding === "levels_differ" && r.how === "id") ||
+            (r.finding === "levels_shifted" && r.how !== null && r.how !== "group")
+          ? [r.station, r.other!]
+          : [],
+    )
     .map(sourceOf),
 );
+// Publish read each list before it wrote stations.parquet. A list written since isn't the one
+// the findings came from, and could send a finding to the wrong agency.
+const publishedAt = await lastWritten(stationsPath(STORE));
 const listed = new Map<string, StoredStation>();
 for (const source of [...needed].sort()) {
-  const list = await readStationList(stationListPath(STORE, source));
+  const listPath = stationListPath(STORE, source);
+  const list = await readStationList(listPath);
   if (!list) throw new Error(`no list for ${source}, which checks.parquet names`);
+  if ((await lastWritten(listPath)) > publishedAt)
+    throw new Error(
+      `${source}'s list was written after stations.parquet, so it isn't the one the findings came from`,
+    );
   for (const s of list) listed.set(s.id, s);
 }
 

@@ -12,6 +12,7 @@ import { SAME_GAUGE } from "./cross-check.ts";
 import { DISAGREE_M } from "./datums.ts";
 import { addressed, block } from "./errata.ts";
 import { DIFFER_M } from "./matches.ts";
+import { moved } from "./positions.ts";
 import { ID_KM } from "./same-as.ts";
 
 /** The part of a source's metadata a draft needs. */
@@ -143,6 +144,8 @@ export function checksDrafts(
   }
   const says = (id: string) => {
     const s = stations.station(id);
+    // A position the store corrected isn't the agency's to be quoted.
+    if (moved(s)) return `\`${id}\` (${s.name})`;
     const where =
       Number.isFinite(s.lat) && Number.isFinite(s.lon)
         ? `${coordinate(s.lat, "N", "S")} ${coordinate(s.lon, "E", "W")}`

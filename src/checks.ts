@@ -5,7 +5,7 @@
  * query them. `FILES.checks` in `src/store/files.ts` defines the columns.
  */
 import type { DatumReport } from "./datums.ts";
-import { POSITIONS } from "./positions.ts";
+import { moved } from "./positions.ts";
 import { ID_KM, isCopyOf, relays, type How, type LinkReport } from "./same-as.ts";
 import type { Station } from "./schema.ts";
 
@@ -184,8 +184,8 @@ export interface Stations {
  * The rest is the store's to settle, never an agency's: its rules at work, the
  * groups its links form, the links it infers, decides or derives from its own
  * tables, an ID naming a station no list has, a station without a position or
- * one `POSITIONS` moves, whose coordinates are then the store's, and a pair of
- * two copies or two originators.
+ * one that stands where `POSITIONS` moved it (`moved`), whose coordinates are
+ * then the store's, and a pair of two copies or two originators.
  */
 export function recipient(row: CheckRow, stations: Stations): Recipient {
   return RECIPIENTS[row.finding](row, stations);
@@ -226,7 +226,7 @@ const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipie
       return {
         none: "The link names a station no list has or one without a position, or is the store's own decision.",
       };
-    if (row.station in POSITIONS || row.other! in POSITIONS) return MOVED;
+    if (moved(stations.station(row.station)) || moved(stations.station(row.other!))) return MOVED;
     // Such as a GESLA file name matched to a CMEMS platform, or a table in an adapter.
     if (!stations.inRecord(row.station, row.other!))
       return { none: "The ID is the store's, not one the source's own record holds." };
@@ -255,12 +255,12 @@ const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipie
         ),
   // The station's position is one of the two that disagree, and its source the only agency in the
   // store that published either.
-  datum_join_far: (row) => {
+  datum_join_far: (row, stations) => {
     if (row.km === null)
       return {
         none: "The station or the record has no position, so there's no distance to report.",
       };
-    return row.station in POSITIONS ? MOVED : own(row.station);
+    return moved(stations.station(row.station)) ? MOVED : own(row.station);
   },
   datums_differ: (row) => own(row.station),
 };
