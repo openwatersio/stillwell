@@ -53,12 +53,15 @@ const REPORT: LinkReport = {
 const writeStore = async (rows: CheckRow[]) => {
   await writeRows(
     stationsPath(store),
-    ["a", "b", "c", "d"].map((code) => ({
-      id: `test/${code}`,
-      source: "test",
-      source_id: code,
-      same_as: code === "a" ? ["test/b"] : code === "b" ? ["test/a"] : [],
-    })),
+    [
+      ...["a", "b", "c", "d"].map((code) => ({
+        id: `test/${code}`,
+        source: "test",
+        source_id: code,
+        same_as: code === "a" ? ["test/b"] : code === "b" ? ["test/a"] : [],
+      })),
+      { id: "coops/1", source: "coops", source_id: "1", same_as: [] },
+    ],
     { id: "VARCHAR", source: "VARCHAR", source_id: "VARCHAR", same_as: "VARCHAR[]" },
     "id",
   );
@@ -143,7 +146,7 @@ describe("checks.parquet", () => {
       ],
     });
     // Written in the other order, the file isn't sorted as its definition says.
-    await writeRows(checksPath(store), tied.reverse(), columnTypes(FILES.checks), "finding");
+    await writeRows(checksPath(store), tied, columnTypes(FILES.checks), "finding, detail DESC");
     assert.deepEqual(await checkFile(checksPath(store), FILES.checks), ["2 rows out of order"]);
   });
 });
@@ -160,9 +163,12 @@ describe("20261206-checks-file", () => {
     await verify();
   });
 
-  it("fails on an empty file, a row twice, a station not listed or withheld, or a differing pair not linked", async () => {
+  it("passes an empty file, which a store with no findings among its own stations has", async () => {
     await writeStore([]);
-    await assert.rejects(verify, /has no rows/);
+    await verify();
+  });
+
+  it("fails on a row twice, a station not listed, of another source or withheld, or a differing pair not linked", async () => {
     const [dropped] = rows(REPORT);
     await writeStore([...rows(REPORT), dropped!]);
     await assert.rejects(verify, /a link_dropped row is there twice/);
@@ -172,6 +178,17 @@ describe("20261206-checks-file", () => {
     await assert.rejects(verify, /link_skipped names test\/z, which stations.parquet lacks/);
     await writeStore(rows({ ...REPORT, shifted: [{ ...SHIFTED, b: "test/z" }] }));
     await assert.rejects(verify, /levels_shifted names test\/z, which stations.parquet lacks/);
+    // A link to a restricted source's station, which this store doesn't hold.
+    await writeStore(
+      rows(
+        { ...REPORT, dropped: [{ from: "test/a", to: "secret/x", reason: "no such station" }] },
+        new Set(["test", "secret"]),
+      ),
+    );
+    await assert.rejects(
+      verify,
+      /link_dropped names secret\/x, of a source this store doesn't hold/,
+    );
     // CO-OPS withholds its GPS buoy.
     await writeStore(
       rows(

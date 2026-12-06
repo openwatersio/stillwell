@@ -1,4 +1,4 @@
-import { sources } from "../sources/index.ts";
+import { sources as registry } from "../sources/index.ts";
 import { FILES } from "../store/files.ts";
 import { checkFile, readRows } from "../store/parquet.ts";
 import { checksPath, stationsPath } from "../store/paths.ts";
@@ -10,7 +10,7 @@ const list = (value: unknown): string[] =>
   (value as { items?: string[] } | null)?.items ?? (value as string[] | null) ?? [];
 
 const withheld = (id: string) => {
-  const source = sources[id.slice(0, id.indexOf("/"))];
+  const source = registry[id.slice(0, id.indexOf("/"))];
   return source !== undefined && withheldReason(source, id) !== null;
 };
 
@@ -23,14 +23,15 @@ export default {
     { ingest: "publish" },
     {
       check:
-        "checks.parquet has its definition and rows, none twice, naming listed stations, none withheld, and linked pairs for levels_differ",
+        "checks.parquet has its definition, no row twice, and names only listed stations of the store's sources, none withheld, with linked pairs for levels_differ",
       async verify(store) {
         const problems = await checkFile(checksPath(store), FILES.checks);
         if (problems.length) throw new Error(`checks.parquet: ${problems.join("; ")}`);
+        // A store can have no findings among its own stations, so an empty file is a valid one.
         const checks = await readRows(checksPath(store));
-        // The store has dropped links and skipped ones every publish, so an empty file is one written short.
-        if (!checks.length) throw new Error("checks.parquet has no rows");
-        const byId = new Map((await readRows(stationsPath(store))).map((s) => [String(s.id), s]));
+        const stations = await readRows(stationsPath(store));
+        const byId = new Map(stations.map((s) => [String(s.id), s]));
+        const sources = new Set(stations.map((s) => String(s.source)));
         const wrong: string[] = [];
         const seen = new Set<string>();
         for (const row of checks) {
@@ -42,7 +43,10 @@ export default {
             (id): id is string => typeof id === "string",
           );
           for (const id of names) {
-            if (withheld(id)) wrong.push(`${String(row.finding)} names ${id}, which is withheld`);
+            if (!sources.has(id.slice(0, id.indexOf("/"))))
+              wrong.push(`${String(row.finding)} names ${id}, of a source this store doesn't hold`);
+            else if (withheld(id))
+              wrong.push(`${String(row.finding)} names ${id}, which is withheld`);
             // A dropped link or decision can name a station no list has.
             else if (!byId.has(id) && row.finding !== "link_dropped")
               wrong.push(`${String(row.finding)} names ${id}, which stations.parquet lacks`);
