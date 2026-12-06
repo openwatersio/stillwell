@@ -181,6 +181,7 @@ import {
   seriesDir,
   stationListPath,
   stationsPath,
+  checksPath,
   yearsPath,
   RECENT_DAYS,
   migrationsPath,
@@ -222,7 +223,7 @@ import {
   writeMatches,
   type DataMatch,
 } from "../src/matches.ts";
-import { ID_KM } from "../src/same-as.ts";
+import { FINDINGS } from "../src/checks.ts";
 import { INGEST_OPTIONS } from "../src/ingest-options.ts";
 
 useDiskCache();
@@ -591,34 +592,21 @@ async function publish(store: string): Promise<void> {
   const result = await publishStations(store, held, expected, errata, questions);
   if ("count" in result) {
     console.log(`${stationsPath(store)}: ${result.count} stations`);
-    const { pairs, dropped, skipped, wide, shifted } = result.links;
-    for (const [pair, counts] of Object.entries(pairs).sort())
+    for (const [pair, counts] of Object.entries(result.links.pairs).sort())
       console.log(
         `  same_as ${pair}: ${Object.entries(counts)
           .map(([how, n]) => `${n} by ${how}`)
           .join(", ")}`,
       );
-    for (const d of dropped) console.log(`  same_as dropped: ${d.from} to ${d.to}, ${d.reason}`);
-    for (const k of skipped)
-      console.log(`  same_as skipped: ${k.a} to ${k.b} by ${k.how}, ${k.reason}`);
-    for (const group of wide)
-      console.log(
-        `  same_as group over ${ID_KM} km wide, or with a station without a position: ${group.join(" ")}`,
-      );
-    for (const m of result.links.disagree)
-      console.log(
-        `  same_as levels differ: ${m.a} to ${m.b} by ${m.how}, ${(m.rms_m * 100).toFixed(1)} cm over ${m.months} months`,
-      );
-    for (const m of shifted)
-      console.log(
-        `  same_as levels agree only with ${m.b} moved ${m.lag_h} h: ${m.a}, ${(m.lag_rms_m * 100).toFixed(1)} cm over ${m.months} months`,
-      );
-    const { joined, fromTide, computed, far, disagree } = result.datums;
+    const { joined, fromTide, computed } = result.datums;
     console.log(
       `  datums: ${joined} joined to slackwater-database, ${fromTide} with its datums, ${computed} computed from a linked series`,
     );
-    for (const f of far) console.log(`  datums join dropped: ${f}`);
-    for (const d of disagree) console.log(`  datums differ: ${d}`);
+    // The rows themselves are in checks.parquet.
+    const { rows, otherSource, withheld } = result.checks;
+    console.log(
+      `${checksPath(store)}: ${FINDINGS.map((f) => `${rows.filter((c) => c.finding === f).length} ${f}`).join(", ")}; left out ${otherSource} naming a source this store doesn't hold and ${withheld} naming a withheld station`,
+    );
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );

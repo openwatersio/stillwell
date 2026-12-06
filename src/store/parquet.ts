@@ -15,6 +15,7 @@ import {
 } from "../schema.ts";
 import type { EventIndex } from "../types.ts";
 import type { OffsetRow } from "../datums.ts";
+import type { CheckRow } from "../checks.ts";
 import { FILES, IN_LIST_EXTRA, columnTypes, type Column, type ParquetFile } from "./files.ts";
 import { USER_AGENT } from "../http.ts";
 import { rereading } from "./rewrite.ts";
@@ -756,6 +757,11 @@ export function writeStations(path: string, stations: StoredStation[]): Promise<
 /** `offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
 export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
   return writeTable(path, rows, FILES.offsets);
+}
+
+/** `checks.parquet`: what publish found wrong with links and datums, one row per finding. */
+export function writeChecks(path: string, rows: CheckRow[]): Promise<void> {
+  return writeTable(path, rows, FILES.checks);
 }
 
 const STATION_FIELDS = new Set(FILES.stations.columns.map((c) => c.name));
