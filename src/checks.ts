@@ -4,7 +4,7 @@
  * (`src/datums.ts`), one row per finding, so readers and later rules can
  * query them. `FILES.checks` in `src/store/files.ts` defines the columns.
  */
-import type { DatumReport } from "./datums.ts";
+import { CHART_ABOVE_M, type DatumReport } from "./datums.ts";
 import { ID_KM, type How, type LinkReport } from "./same-as.ts";
 
 export const FINDINGS = [
@@ -15,6 +15,7 @@ export const FINDINGS = [
   "levels_shifted",
   "datum_join_far",
   "datums_differ",
+  "chart_datum_above_lat",
 ] as const;
 
 export type Finding = (typeof FINDINGS)[number];
@@ -36,6 +37,7 @@ export interface CheckRow {
   datum: string | null;
   offset_m: number | null;
   record_offset_m: number | null;
+  above_m: number | null;
   detail: string;
 }
 
@@ -53,6 +55,7 @@ const EMPTY = {
   datum: null,
   offset_m: null,
   record_offset_m: null,
+  above_m: null,
 } as const;
 
 /** A distance, or null for NaN, which a station or record without a position gives. */
@@ -140,6 +143,14 @@ export function checkRows(
       offset_m: d.source_m,
       record_offset_m: d.record_m,
       detail: `${d.station}'s offset to ${d.datum} is ${d.source_m} m from its source and ${d.record_m} m from ${d.record}.`,
+    })),
+    ...datums.above.map((a) => ({
+      ...EMPTY,
+      finding: "chart_datum_above_lat" as const,
+      station: a.station,
+      datum: a.datum,
+      above_m: a.above_m,
+      detail: `${a.station}'s ${a.datum} stands ${a.above_m} m above its LAT, more than ${CHART_ABOVE_M} m, so it isn't named its chart datum.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];

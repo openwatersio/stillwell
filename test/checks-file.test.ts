@@ -42,7 +42,7 @@ const NO_LINKS: LinkReport = {
   disagree: [],
   shifted: [],
 };
-const NO_DATUMS = { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] };
+const NO_DATUMS = { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [], above: [] };
 const REPORT: LinkReport = {
   ...NO_LINKS,
   dropped: [{ from: "test/a", to: "test/gone", reason: "no such station" }],
@@ -114,7 +114,7 @@ describe("checkRows", () => {
 
   it("carries the reports' numbers in typed columns", () => {
     const {
-      rows: [far, differ],
+      rows: [far, differ, above],
     } = checkRows(
       NO_LINKS,
       {
@@ -123,8 +123,19 @@ describe("checkRows", () => {
         disagree: [
           { station: "test/a", datum: "MSL", source_m: -1, record: "noaa/a", record_m: -1.2 },
         ],
+        above: [{ station: "test/b", datum: "SKN", above_m: 0.9732 }],
       },
       new Set(["test"]),
+    );
+    assert.deepEqual(
+      [above!.finding, above!.station, above!.datum, above!.above_m, above!.detail],
+      [
+        "chart_datum_above_lat",
+        "test/b",
+        "SKN",
+        0.9732,
+        "test/b's SKN stands 0.9732 m above its LAT, more than 0.5 m, so it isn't named its chart datum.",
+      ],
     );
     assert.deepEqual([far!.finding, far!.record, far!.km], ["datum_join_far", "ticon/a", null]);
     assert.match(far!.detail, /has no position/);
