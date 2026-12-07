@@ -46,7 +46,7 @@ export interface Readings {
 
 /** A slot of the coarser record's hour and its lag. */
 export interface SlotLag {
-  /** The minute of the hour the coarser record stamps the slot's readings at, the most common one in the slot. */
+  /** The minute of the hour the coarser record stamps the slot's readings at, the most common one in the months that give it its lag. */
   slot_min: number;
   /** The lag, in minutes to add to `b`'s times, at which the most of the slot's readings are equal. */
   lag_min: number;
@@ -54,7 +54,12 @@ export interface SlotLag {
 
 /** A slot of one month, whose lag is null where no lag shares `MIN_READINGS` of its readings. */
 export interface MonthSlot {
+  /** The minute of the hour the slot's part of the hour begins at, which keeps a slot one across months. */
+  bin: number;
+  /** The minute the coarser record stamps the most of the slot's readings at that month. */
   slot_min: number;
+  /** How many of the slot's readings that month are stamped at `slot_min`. */
+  count: number;
   lag_min: number | null;
   /**
    * Of the slot's readings with a counterpart at its lag, the share equal there, so a slot whose
@@ -223,7 +228,6 @@ function monthLag(
   [from, to]: [number, number],
   f: Readings,
   slot: number,
-  label: Map<number, number>,
   stamped: Set<number>,
 ): Omit<MonthLag, "month"> {
   const bins = new Map<number, number[]>();
@@ -237,10 +241,26 @@ function monthLag(
     .map(([bin, at]) => {
       const lag = bestLag(c, at, f, lagsFor(minutesAt(c, at), stamped));
       const own = lag === null ? null : equalOf(diffsAt(c, at, f, lag));
-      return { slot_min: label.get(bin)!, at, lag, share: own && own.equal / own.n };
+      const counts = new Array<number>(60).fill(0);
+      for (const i of at) counts[minuteOf(c.times[i]!)]!++;
+      const count = Math.max(...counts);
+      return {
+        bin,
+        slot_min: counts.indexOf(count),
+        count,
+        at,
+        lag,
+        share: own && own.equal / own.n,
+      };
     })
-    .sort((x, y) => x.slot_min - y.slot_min);
-  const lags = slots.map((s) => ({ slot_min: s.slot_min, lag_min: s.lag, share: s.share }));
+    .sort((x, y) => x.bin - y.bin);
+  const lags = slots.map(({ bin, slot_min, count, lag, share }) => ({
+    bin,
+    slot_min,
+    count,
+    lag_min: lag,
+    share,
+  }));
   if (slots.some((s) => s.lag === null)) return { lags, share: null, share_zero: null };
   let [equal, n] = [0, 0];
   const zero: number[] = [];
@@ -262,27 +282,16 @@ function monthLag(
 /**
  * `monthLag` for each month the coarser record `c` has readings in, in order,
  * its hour in slots of `slot` minutes, each named by the minute `c` stamps
- * most in it over all its readings.
+ * most in it that month.
  */
 function byMonth(c: Readings, f: Readings, slot: number): MonthLag[] {
-  const counts = new Map<number, Map<number, number>>();
-  for (const t of c.times) {
-    const minute = minuteOf(t);
-    const bin = slot < 60 ? Math.floor(minute / slot) * slot : 0;
-    const k = counts.get(bin) ?? new Map<number, number>();
-    k.set(minute, (k.get(minute) ?? 0) + 1);
-    counts.set(bin, k);
-  }
-  const label = new Map(
-    [...counts].map(([bin, k]) => [bin, [...k].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0]![0]]),
-  );
   const stamped = stampedMinutes(f);
   const out: MonthLag[] = [];
   for (let from = 0; from < c.times.length;) {
     const d = new Date(c.times[from]!);
     const month = d.getUTCFullYear() * 12 + d.getUTCMonth();
     const to = lowerBound(c.times, Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
-    out.push({ month, ...monthLag(c, [from, to], f, slot, label, stamped) });
+    out.push({ month, ...monthLag(c, [from, to], f, slot, stamped) });
     from = to;
   }
   return out;
@@ -294,7 +303,7 @@ function byMonth(c: Readings, f: Readings, slot: number): MonthLag[] {
  * at exactly each of its times less the lag, so a positive lag is a late
  * clock in `a`, as `lag_h` is in `matches.parquet`. The coarser record, the
  * one with the longer step, `a` where they're the same, gives the slots
- * (`slotMinutes` of its step), each named by the minute it stamps there, and
+ * (`slotMinutes` of its step), each named by the minute it stamps most there that month, and
  * the months, and the lags tried are those that move its readings onto
  * minutes the other stamps. Whichever is coarser, a lag is the one to add to
  * `b`'s times. A month with a slot that no lag shares `MIN_READINGS` readings

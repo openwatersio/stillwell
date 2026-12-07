@@ -4,6 +4,7 @@ import {
   MIN_READINGS,
   readingLag,
   type MonthLag,
+  type MonthSlot,
   type ReadingLag,
   type Readings,
   type SlotLag,
@@ -162,24 +163,37 @@ export type Unmeasured = keyof typeof UNMEASURED;
 /**
  * Each slot in `months`, which confirm an offset, and the lag most of them
  * give it, by slot. A tie goes to the lag nearer zero, and between a lag and
- * its opposite to the negative one, as within a month.
+ * its opposite to the negative one, as within a month. A slot is named by the
+ * minute the most of its readings are stamped at in the months that give it
+ * that lag, so a lag is never given at a minute it wasn't measured at.
  */
 function slotLags(months: MonthLag[]): SlotLag[] {
-  const counts = new Map<number, Map<number, number>>();
+  const bins = new Map<number, MonthSlot[]>();
   for (const { lags } of months)
-    for (const { slot_min, lag_min } of lags) {
-      const slot = counts.get(slot_min) ?? new Map<number, number>();
-      slot.set(lag_min!, (slot.get(lag_min!) ?? 0) + 1);
-      counts.set(slot_min, slot);
-    }
-  return [...counts]
-    .sort((x, y) => x[0] - y[0])
-    .map(([slot_min, lags]) => ({
-      slot_min,
-      lag_min: [...lags].sort(
-        (x, y) => y[1] - x[1] || Math.abs(x[0]) - Math.abs(y[0]) || x[0] - y[0],
-      )[0]![0],
-    }));
+    for (const l of lags) bins.set(l.bin, [...(bins.get(l.bin) ?? []), l]);
+  return [...bins]
+    .map(([, slots]) => {
+      const lag_min = mostOf(
+        slots.map((l) => [l.lag_min!, 1]),
+        (x, y) => Math.abs(x) - Math.abs(y) || x - y,
+      );
+      const at = slots.filter((l) => l.lag_min === lag_min);
+      return {
+        slot_min: mostOf(
+          at.map((l) => [l.slot_min, l.count]),
+          (x, y) => x - y,
+        ),
+        lag_min,
+      };
+    })
+    .sort((x, y) => x.slot_min - y.slot_min);
+}
+
+/** The key with the most weight among `pairs` of a key and a weight, `tie` ordering keys of equal weight. */
+function mostOf(pairs: [number, number][], tie: (x: number, y: number) => number): number {
+  const sums = new Map<number, number>();
+  for (const [k, w] of pairs) sums.set(k, (sums.get(k) ?? 0) + w);
+  return [...sums].sort((x, y) => y[1] - x[1] || tie(x[0], y[0]))[0]![0];
 }
 
 /**

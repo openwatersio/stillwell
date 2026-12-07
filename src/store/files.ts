@@ -375,7 +375,7 @@ const SLOT_FIELDS: Column[] = [
     name: "slot_min",
     type: "INTEGER",
     description:
-      "The minute of the hour `reading_slots_of` stamps the slot's readings at, the most common one among them.",
+      "The minute of the hour `reading_slots_of` stamps the slot's readings at, the most common one among them in the months that give the slot its lag.",
   },
   {
     name: "lag_min",
