@@ -9,7 +9,7 @@ import { sourceOf } from "../src/sources/index.ts";
 const LIVE_HEADER =
   " ID,Date,Water Level / Niveau d'eau (m),Grade,Symbol / Symbole,QA/QC,Discharge / Débit (cms),Grade,Symbol / Symbole,QA/QC";
 
-test("ECCC publishes live Datamart stages and excludes historical feeds", async (t) => {
+test("ECCC publishes live Datamart stages", async (t) => {
   t.mock.method(Date, "now", () => Date.parse("2026-12-04T12:00:00Z"));
   t.after(() => setTransport(fetchText));
   const calls: string[] = [];
@@ -69,8 +69,9 @@ test("ECCC publishes live Datamart stages and excludes historical feeds", async 
   assert.equal(station.live, true);
 
   assert.equal(eccc.metadata.license.redistribution, true);
-  assert.equal(eccc.observations, undefined);
   assert.equal(eccc.pollOnly!(station), true);
+  assert.equal(station.commercial_use, true);
+  assert.equal(station.license, eccc.metadata.license.id);
   const withoutDatum = { ...station, reported_datum: null };
 
   const live = await eccc.recent!(
@@ -133,4 +134,84 @@ test("ECCC publishes live Datamart stages and excludes historical feeds", async 
     );
     assert.match((bad.get(station.id) as Error).message, error);
   }
+});
+
+test("Alliston Wateroffice backfill preserves quality and stops at the Datamart handoff", async (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-07T16:00:00Z"));
+  t.after(() => setTransport(fetchText));
+  const eccc = sourceOf("eccc-wateroffice");
+  const calls: string[] = [];
+  setTransport(async (url) => {
+    calls.push(url);
+    if (url.includes("/hydrometric-stations/items")) {
+      return JSON.stringify({
+        features: [
+          {
+            geometry: { type: "Point", coordinates: [-79.89, 44.11] },
+            properties: {
+              STATION_NUMBER: "02ED101",
+              STATION_NAME: "NOTTAWASAGA RIVER NEAR ALLISTON",
+              PROV_TERR_STATE_LOC: "ON",
+              VERTICAL_DATUM: "ASSUMED DATUM",
+              STATUS_EN: "Active",
+              REAL_TIME: 1,
+            },
+          },
+        ],
+        numberMatched: 1,
+      });
+    }
+    const request = new URL(url);
+    assert.equal(request.pathname, "/services/real_time_data/csv/inline");
+    assert.equal(request.searchParams.get("stations[]"), "02ED101");
+    assert.equal(request.searchParams.get("parameters[]"), "46");
+    assert.equal(request.searchParams.get("end_date"), "2026-12-07 03:40:00");
+    return [
+      "\uFEFF ID,Date,Parameter/Paramètre,Value/Valeur,Qualifier/Qualificatif,Symbol/Symbole,Approval/Approbation,Grade/Classification,Qualifiers/Qualificatifs",
+      "02ED101,2026-12-07T03:20:00Z,46,6.9,,,Final/Finales,,",
+      "02ED101,2026-12-07T03:25:00Z,46,6.91,,,Provisional/Provisoire,,",
+      "02ED101,2026-12-07T03:30:00Z,46,6.92,,,Final/Finales,10,",
+      "02ED101,2026-12-07T03:35:00Z,46,6.93,,,Final/Finales,-2,",
+      "02ED101,2026-12-07T03:40:00Z,46,6.94,,,Provisional/Provisoire,,",
+    ].join("\n");
+  });
+  assert.ok(eccc.observations);
+  const [listed] = await eccc.stations();
+  assert.ok(listed?.datum);
+  assert.equal(listed.id, "eccc-wateroffice/02ED101");
+  assert.deepEqual(listed.same_as, ["eccc/02ED101"]);
+  assert.equal(listed.license, eccc.metadata.license.id);
+  assert.equal(listed.commercial_use, false);
+  assert.equal(listed.live, false);
+  assert.match(listed.attribution, /Environment Canada \(Wateroffice\)/);
+  const station = { ...listed, datum: listed.datum };
+  const start = new Date("2026-12-07T03:20Z");
+  const end = new Date("2026-12-08");
+  const rows = await eccc.observations(station, start, end);
+  assert.deepEqual(
+    rows.map(({ level, flag }) => [level, flag]),
+    [
+      [6.9, Flag.good],
+      [6.91, Flag.preliminary],
+      [6.92, Flag.suspect],
+      [6.93, Flag.bad],
+    ],
+  );
+  await assert.rejects(
+    eccc.observations({ ...station, source_id: "02HM008" }, start, end),
+    /Alliston/,
+  );
+  await assert.rejects(eccc.observations({ ...station, datum: "IGLD" }, start, end), /GAGE/);
+  assert.equal(calls.length, 2);
+
+  const recorded = await readFile(
+    new URL("./fixtures/eccc-alliston-wateroffice.csv", import.meta.url),
+    "utf8",
+  );
+  setTransport(async () => recorded);
+  assert.deepEqual(await eccc.observations(station, start, end), [
+    { time: Date.parse("2026-12-07T03:35:00Z"), level: 6.841, flag: Flag.preliminary },
+  ]);
+  setTransport(async () => recorded + "02ED101,2026-12-07T03:35:00Z,46,6.842,,,Final/Finales,,\n");
+  await assert.rejects(eccc.observations(station, start, end), /Conflicting.*2026-12-07T03:35/);
 });
