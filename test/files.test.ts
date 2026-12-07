@@ -359,6 +359,7 @@ describe("published file definitions", () => {
           days: null,
           drains: null,
           step_s: null,
+          level_m: null,
           sea_level: null,
           requalified: null,
         },

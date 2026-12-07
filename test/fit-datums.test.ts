@@ -13,10 +13,13 @@ import {
   reduceDatums,
   Stale,
   APART,
+  FROM_LAST_YEAR,
+  FROM_LAST_YEAR_M,
   stationFit,
   writeFitDatums,
   type FitDatums,
 } from "../src/fit/datums.ts";
+import { FILES } from "../src/store/files.ts";
 import { fitLats, readSourceFits } from "../src/fit/datum-checks.ts";
 import { constantsOf, datumsSource } from "../src/fit/datums-store.ts";
 import { engineVersion, type Fit, type FittedCandidate } from "../src/fit/fit.ts";
@@ -207,6 +210,30 @@ describe("stationFit", () => {
     const far = tidal("a", { datums: { MSL: -(mine.MSL! - 0.6) } });
     assert.equal(stationFit(far, fitOf("a"), row("a")).set, null);
     assert.equal(stationFit(far, fitOf("a"), row("a")).unused, APART);
+  });
+
+  it("gives no set whose mean sea level stands over the limit from the station's last year of levels", () => {
+    const mean = stationFit(tidal("a"), fitOf("a"), row("a")).set!.heights.MSL!;
+    // The gauge's zero moved after the years the set was reduced over, with no datum epoch.
+    const stepped = stationFit(tidal("a"), fitOf("a"), row("a"), mean - 1.08);
+    assert.equal(stepped.set, null);
+    assert.equal(stepped.unused, FROM_LAST_YEAR);
+    assert.match(FROM_LAST_YEAR, new RegExp(`over ${FROM_LAST_YEAR_M} m from`));
+    // The limit exactly is kept, either way, and a tenth of a millimeter more is not.
+    for (const sign of [1, -1]) {
+      assert.ok(stationFit(tidal("a"), fitOf("a"), row("a"), mean + sign * FROM_LAST_YEAR_M).set);
+      assert.equal(
+        stationFit(tidal("a"), fitOf("a"), row("a"), mean + sign * (FROM_LAST_YEAR_M + 1e-4)).set,
+        null,
+      );
+    }
+    // The analysis column's description states the limit.
+    assert.match(
+      FILES.analysis.columns.find((c) => c.name === "level_m")!.description,
+      new RegExp(`more than ${FROM_LAST_YEAR_M} m from`),
+    );
+    // A station whose last year isn't measured keeps its set.
+    assert.ok(stationFit(tidal("a"), fitOf("a"), row("a"), null).set);
   });
 
   it("gives no set where the fit's mean level and the observed one stand over half a meter apart", () => {

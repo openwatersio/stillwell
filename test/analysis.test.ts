@@ -78,6 +78,13 @@ describe("judge", () => {
     assert.equal(judge(river("2"), series(90, pooled)).tidal, false);
   });
 
+  it("measures the middle level of the last year's usable values", () => {
+    const raised = (h: number) => 2.4 + tide(0.5)(h);
+    assert.ok(Math.abs(judge(river("1"), series(90, raised)).level_m! - 2.4) < 0.05);
+    // Too few days to say, as for the verdict.
+    assert.equal(judge(river("1"), series(20, raised)).level_m, null);
+  });
+
   it("measures the most common step between the last year's values", () => {
     const tidal = judge(river("1"), series(90, tide(0.5)));
     assert.equal(tidal.step_s, 900);

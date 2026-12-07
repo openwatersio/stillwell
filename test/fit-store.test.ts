@@ -862,6 +862,7 @@ describe("ingest fit", () => {
         days: 2,
         drains: 0,
         step_s: 3600,
+        level_m: null,
         sea_level: seaLevelOf(listed(id)),
         requalified: null,
       })),

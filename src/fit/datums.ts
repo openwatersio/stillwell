@@ -173,6 +173,25 @@ const ORDER = ["HAT", "MHHW", "MHW", "MSL", "MLW", "MLLW", "LAT"];
  */
 export const MOVED_M = 0.5;
 
+/**
+ * The most a set's mean sea level may stand from the middle level of the
+ * station's last year of levels (`level_m` in `<source>/analysis.parquet`),
+ * in meters. The observed datums come from the longest run of whole years,
+ * which can end years before the record does. Where the gauge's zero moved
+ * since with no datum epoch to say so, the set describes the earlier zero:
+ * `usgs/11336685` reads 1.08 m lower from 2023 than in the 2012 to 2014 its
+ * set was reduced over. Of 889 stations with a set and a year of recent
+ * levels, the two stand a median 4.5 cm apart and 11.5 cm at the 90th
+ * percentile, and the 12 past this are gauges of the Sacramento-San Joaquin
+ * Delta with steps of 0.9 to 3.4 m and two rivers whose set was reduced in a
+ * year of high water. Between 0.3 m and this are tidal rivers, where the flow
+ * moves a year's level, so a lower limit refuses more of them.
+ */
+export const FROM_LAST_YEAR_M = 0.5;
+
+/** Why a set whose mean sea level stands further than `FROM_LAST_YEAR_M` from the station's last year of levels isn't taken. */
+export const FROM_LAST_YEAR = `its mean sea level stands over ${FROM_LAST_YEAR_M} m from the station's last year of levels`;
+
 /** Why a set that stands further than `MOVED_M` from its source's own datums isn't taken. */
 export const APART = "its datums stand over half a meter from its source's own";
 const round = (m: number) => Math.round(m * 1e4) / 1e4;
@@ -199,6 +218,8 @@ const period = (since: string, until: string): Period => ({
  *   series has highs and lows too, and a mean, but they are no tidal datums;
  * - the mean level of the years the fit read stands within `MOVED_M` of the
  *   observed mean sea level;
+ * - its mean sea level stands within `FROM_LAST_YEAR_M` of `lastYear`, the
+ *   middle level of the station's last year of levels, where that is known;
  * - no datum of it stands further than `MOVED_M` from the source's own of the
  *   same name, where the source gives one. Sea level moves an agency's datum
  *   by centimeters between its epoch and the fit's years, so past this the two
@@ -211,6 +232,7 @@ export function stationFit(
   station: StoredStation,
   fit: Fit | undefined,
   row: FitDatums | undefined,
+  lastYear: number | null = null,
 ): StationFit {
   const constants = !!fit && fit.version !== null && readCurrentEpochs(station, fit);
   const none = (unused: string | null): StationFit => ({ constants, set: null, unused });
@@ -245,6 +267,12 @@ export function stationFit(
   const fitMean = predictedMean ?? fit.z0_m;
   if (mean !== undefined && fitMean !== null && round(Math.abs(mean - fitMean)) > MOVED_M)
     return none("its mean level moved between the years its fit read and its observed datums");
+  if (
+    mean !== undefined &&
+    lastYear !== null &&
+    round(Math.abs(mean - lastYear)) > FROM_LAST_YEAR_M
+  )
+    return none(FROM_LAST_YEAR);
   // The source's own datums of the same names, as offsets from the same zero.
   const apart = ORDER.some((name) => {
     const [own, theirs] = [set.heights[name], station.datums[name]];

@@ -54,7 +54,13 @@ import {
 } from "../src/refresh.ts";
 import { sources as registry } from "../src/sources/index.ts";
 import * as pegelonline from "../src/sources/pegelonline/index.ts";
-import { datumsDigest, datumsVersion, writeFitDatums, type FitDatums } from "../src/fit/datums.ts";
+import {
+  datumsDigest,
+  datumsVersion,
+  FROM_LAST_YEAR_M,
+  writeFitDatums,
+  type FitDatums,
+} from "../src/fit/datums.ts";
 import { engineVersion, type Fit } from "../src/fit/fit.ts";
 import { emptyInputs } from "../src/fit/series.ts";
 import { writeFits } from "../src/fit/store.ts";
@@ -669,6 +675,7 @@ describe("publishStations", () => {
       days: 366,
       drains: 0,
       step_s,
+      level_m: null,
       sea_level: null,
       requalified: NOW,
     });
@@ -768,6 +775,38 @@ describe("publishStations", () => {
       // No fit, so no set and no chart datum.
       { id: "test/b", ...NO_SET, frame: "unknown" },
     ]);
+  });
+
+  it("publishes no set from a fit whose mean sea level stands over the limit from the last year of levels", async () => {
+    const { stations } = await refreshSource(store, sourceOf(coastal()), { now: NOW });
+    await fitA(stations.find((s) => s.id === "test/a")!);
+    const published = async (level_m: number | null) => {
+      await writeAnalysis(store, "test", [
+        {
+          id: "test/a",
+          analyzed: NOW,
+          rules: RULES,
+          judge: JUDGE,
+          tidal: true,
+          tide_m: 1,
+          days: 366,
+          drains: 0,
+          step_s: 600,
+          level_m,
+          sea_level: null,
+          requalified: NOW,
+        },
+      ]);
+      const result = await publishStations(store, [sourceOf([])], ["test"], []);
+      assert.ok("datums" in result);
+      return result.datums.fromFit;
+    };
+    // The fit's mean sea level is 1.5 m: the zero moved by a meter with no datum epoch.
+    assert.equal(await published(0.5), 0);
+    assert.deepEqual((await publishedDatums())[0], { id: "test/a", ...NO_SET, frame: "unknown" });
+    // The limit exactly keeps the set, and so does a last year that wasn't measured.
+    assert.equal(await published(1.5 - FROM_LAST_YEAR_M), 1);
+    assert.equal(await published(null), 1);
   });
 
   it("publishes no set from a fit's datums that belong to another fit, or to a river gauge", async () => {
@@ -1131,6 +1170,7 @@ describe("publishStations", () => {
       days: 366,
       drains: 0,
       step_s: 600,
+      level_m: null,
       sea_level: null,
       requalified: NOW,
     });
@@ -1229,6 +1269,7 @@ describe("publishStations", () => {
           days: 366,
           drains: 0,
           step_s: 600,
+          level_m: null,
           sea_level: null,
           requalified: NOW,
         },
@@ -1339,6 +1380,7 @@ describe("publishStations", () => {
           days: 366,
           drains: 0,
           step_s: 600,
+          level_m: null,
           sea_level: null,
           requalified: NOW,
         },

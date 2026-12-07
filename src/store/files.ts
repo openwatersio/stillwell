@@ -946,6 +946,15 @@ export const FILES = {
           "The most common step between the last year's values, in seconds; null with under two values, or in a row judged before it was kept.",
       },
       {
+        name: "level_m",
+        type: "DOUBLE",
+        nullable: true,
+        // A file written before it was kept has no such column.
+        optional: true,
+        description:
+          "The middle level of the last year's usable values, in meters above the zero of the station's current epoch; null with under 30 days of them, or in a row judged before it was kept. Publish doesn't take a fit's tidal datums where their mean sea level stands more than 0.5 m from it.",
+      },
+      {
         name: "sea_level",
         type: "VARCHAR",
         nullable: true,

@@ -57,6 +57,14 @@ export interface Analysis {
    */
   step_s: number | null;
   /**
+   * The middle level of the last year's usable values, in meters above the
+   * zero of the station's current epoch: where the water stands now, which
+   * `stationFit` sets a fit's mean sea level beside (`FROM_LAST_YEAR_M` in
+   * `src/fit/datums.ts`). Null under `COVERED_DAYS` days of them, or in a row
+   * judged before it was kept.
+   */
+  level_m: number | null;
+  /**
    * What the sea-level guard read from the station's list when it was judged
    * (`seaLevelOf`), so a station whose offsets or ground change is judged
    * again; null where it read neither, or in a row written before it was kept.
@@ -114,7 +122,7 @@ export function reaches(since: string, options: QcOptions, history = RULES_HISTO
  * verdict depends on, so `analyze` judges every station again and requalifies
  * only those whose QC changes with their verdict.
  */
-export const JUDGE = "ground-1";
+export const JUDGE = "level-1";
 
 /** Days of the last year with values that a verdict needs. */
 export const COVERED_DAYS = 30;
@@ -208,9 +216,10 @@ export function judge(
   const stored = [...new Set(rows.map((r) => r.time))].sort((a, b) => a - b);
   const latest = stored.at(-1) ?? 0;
   const step_s = modalStep(stored.filter((t) => t > latest - 366 * DAY_MS));
-  if (tide_m === null || days < COVERED_DAYS)
-    return { tidal: null, tide_m, days, drains: runs, step_s };
   const middle = usable.map((r) => r.level).sort((a, b) => a - b)[usable.length >> 1] ?? 0;
+  const level_m = days < COVERED_DAYS ? null : middle;
+  if (tide_m === null || days < COVERED_DAYS)
+    return { tidal: null, tide_m, days, drains: runs, step_s, level_m };
   const offset = toSeaLevel(station);
   const aboveSea =
     offset !== null
@@ -222,6 +231,7 @@ export function judge(
     days,
     drains: runs,
     step_s,
+    level_m,
   };
 }
 
@@ -303,6 +313,8 @@ export async function readAnalysis(store: string, source: string): Promise<Map<s
         drains: r.drains === null ? null : Number(r.drains),
         // A file written before `step_s` was kept has no such column.
         step_s: r.step_s == null ? null : Number(r.step_s),
+        // A file written before `level_m` was kept has no such column; its rows are of an earlier `JUDGE`.
+        level_m: r.level_m == null ? null : Number(r.level_m),
         // A file written before `sea_level` was kept has no such column, so each station is judged again.
         sea_level: r.sea_level == null ? null : String(r.sea_level),
         requalified: r.requalified == null ? null : new Date(r.requalified as string).toISOString(),
@@ -424,6 +436,8 @@ export async function analyze(
           next.set(station.id, {
             ...was,
             step_s: verdict.step_s ?? was.step_s,
+            // The last level that could be measured stands, as the verdict does.
+            level_m: verdict.level_m ?? was.level_m,
             // New rules that its options don't use leave its stored flags as they are.
             ...(was.rules !== RULES
               ? {

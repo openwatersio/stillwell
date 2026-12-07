@@ -420,6 +420,8 @@ async function linkedStations(
       report: LinkReport;
       /** Each station's measured step where its source gives no interval. */
       steps: Map<string, number>;
+      /** The middle level of each station's last year of levels, where its analysis has one. */
+      levels: Map<string, number>;
       /** Each source's `backfillStatus` `since`, absent where it isn't known. */
       since: Map<string, number | null>;
       waiting: Map<string, string>;
@@ -437,6 +439,7 @@ async function linkedStations(
   const missing: string[] = [];
   const usable = new Map<string, number>();
   const steps = new Map<string, number>();
+  const levels = new Map<string, number>();
   const since = new Map<string, number | null>();
   const waiting = new Map<string, string>();
   const now = Date.now();
@@ -477,6 +480,8 @@ async function linkedStations(
     for (const s of list) {
       const step = analysis.get(s.id)?.step_s;
       if (s.interval_s === null && step != null) steps.set(s.id, step);
+      const level = analysis.get(s.id)?.level_m;
+      if (level != null) levels.set(s.id, level);
     }
     // An inventory that can't be read doesn't stop publishing. Its stations count as having a
     // record, whole, so `rank` never demotes one for a read that failed, and have no levels
@@ -524,7 +529,7 @@ async function linkedStations(
     usable,
     await readMatches(store),
   );
-  return { gauges, listed, report, steps, since, waiting, spans, unread };
+  return { gauges, listed, report, steps, levels, since, waiting, spans, unread };
 }
 
 /**
@@ -556,7 +561,7 @@ export async function builtStations(
   // Each source's fits, read once: they give the stations their sets and test the fixed chart
   // surfaces here, and publish compares them with the datums.
   const sourceFits = await readFitsOf(store, listed);
-  const fits = stationFits(gauges, sourceFits);
+  const fits = stationFits(gauges, sourceFits, built.levels);
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
@@ -605,7 +610,7 @@ export async function toMeasure(
       built.gauges,
       await tideStations(),
       undefined,
-      stationFits(built.gauges, sourceFits),
+      stationFits(built.gauges, sourceFits, built.levels),
       fitLats(built.gauges, sourceFits, built.waiting),
     ).stations,
     declared: built.report.far,
@@ -638,17 +643,22 @@ async function readFitsOf(
 /**
  * What each fitted station's fit gives `stations.parquet` (`stationFit`), by
  * station ID. A source's rows are taken only with its fits, which say whether
- * each row is still the station's.
+ * each row is still the station's. `levels` holds the middle level of each
+ * station's last year of levels, which a set must stand near.
  */
 function stationFits(
   stations: StoredStation[],
   read: ReadonlyMap<string, SourceFits>,
+  levels: ReadonlyMap<string, number>,
 ): Map<string, StationFit> {
   const all = new Map<string, StationFit>();
   for (const s of stations) {
     const fits = read.get(s.source);
     if (fits?.fits.has(s.id))
-      all.set(s.id, stationFit(s, fits.fits.get(s.id), fits.datums.get(s.id)));
+      all.set(
+        s.id,
+        stationFit(s, fits.fits.get(s.id), fits.datums.get(s.id), levels.get(s.id) ?? null),
+      );
   }
   return all;
 }
