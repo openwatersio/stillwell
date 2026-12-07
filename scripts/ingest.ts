@@ -638,12 +638,12 @@ async function publish(store: string): Promise<void> {
     const comparisons = result.fitComparisons.map((c) => `  ${describeComparison(c)}`);
     for (const [i, line] of comparisons.entries())
       (result.fitComparisons[i]!.error ? console.warn : console.log)(line);
+    const refusals = describeRefusals(rows);
+    for (const line of refusals) console.log(line);
     for (const [id, { stations, carried }] of result.carried)
       console.log(
         `  ${id}: ${stations} stations by its rule, ${carried} of them carried from the last publish because nothing decides the rule there (their list holds no fact for it, or matches measured too little)`,
       );
-    const refusals = describeRefusals(rows);
-    for (const line of refusals) console.log(line);
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );
