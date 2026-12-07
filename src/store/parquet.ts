@@ -821,23 +821,6 @@ export function writtenAt(path: string, value: unknown): number {
 }
 
 /**
- * Each station's epochs as a published `stations.parquet` gives them, and when
- * that file was last written; null when there's no file.
- */
-export async function readPublishedEpochs(
-  path: string,
-): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
-  if (!(await exists(path))) return null;
-  const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
-  return {
-    epochs: new Map(
-      rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
-    ),
-    written: await lastWritten(path),
-  };
-}
-
-/**
  * Each station's errata as a published `stations.parquet` lists them, for a
  * rule over a list written before the field it reads (`resolved` in
  * `src/errata.ts`); empty when there's no file, or no `errata` column.
@@ -883,7 +866,7 @@ export async function resolvedWith(
   return resolved(errata, stations, await readPublishedErrata(published));
 }
 
-/** When a file was last written, in milliseconds. */
+/** When a file was last written, in milliseconds; throws where there's no file or no time. */
 export function lastWritten(path: string): Promise<number> {
   return serial(async () => {
     const db = await connection();
@@ -894,6 +877,58 @@ export function lastWritten(path: string): Promise<number> {
     );
     return writtenAt(path, reader.getRowObjects()[0]?.t);
   });
+}
+
+/**
+ * The rows of files one run writes in the order given, as one run wrote them:
+ * none was rewritten while they were read, and none was written before the
+ * one ahead of it, as when a run has written the first and not yet the next.
+ * Reads again, `wait` ms later, up to `tries` times, then throws.
+ */
+export async function readTogether(
+  paths: string[],
+  {
+    tries = 6,
+    wait = 30_000,
+    read = readRows,
+  }: {
+    tries?: number;
+    wait?: number;
+    read?: (path: string) => Promise<Record<string, unknown>[]>;
+  } = {},
+): Promise<Record<string, unknown>[][]> {
+  for (let attempt = 1; ; attempt++) {
+    const before = await Promise.all(paths.map(lastWritten));
+    const rows = [];
+    for (const path of paths) rows.push(await read(path));
+    const after = await Promise.all(paths.map(lastWritten));
+    const same = before.every((t, i) => t === after[i]);
+    const ordered = after.every((t, i) => i === 0 || t >= after[i - 1]!);
+    if (same && ordered) return rows;
+    if (attempt >= tries)
+      throw new Error(
+        `${paths.join(" and ")} kept changing, or weren't written in that order, over ${tries} reads ${wait / 1000} s apart`,
+      );
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+}
+
+/**
+ * Each station's epochs as a published `stations.parquet` gives them, and when
+ * that file was last written; null when there's no file.
+ */
+export async function readPublishedEpochs(
+  path: string,
+): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
+  if (!(await exists(path))) return null;
+  const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
+  const written = await lastWritten(path);
+  return {
+    epochs: new Map(
+      rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
+    ),
+    written,
+  };
 }
 
 /** The distinct station IDs in list files, such as a source's list and its snapshots. */
