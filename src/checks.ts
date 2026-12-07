@@ -10,7 +10,15 @@
 import type { DatumReport } from "./datums.ts";
 import type { FitDatumGap } from "./fit/datum-checks.ts";
 import { DIFFERS_FROM_FIT_M, FIT_DATUMS, toTenthMm } from "./fit/datum-rule.ts";
-import { confirmedShift, lagsText, MIN_MONTHS, type DataMatch } from "./matches.ts";
+import {
+  confirmedShift,
+  lagsText,
+  MIN_MONTHS,
+  readingsOf,
+  UNMEASURED,
+  type DataMatch,
+  type Unmeasured,
+} from "./matches.ts";
 import type { SlotLag } from "./reading-lag.ts";
 import { moved } from "./positions.ts";
 import { ID_KM, isCopyOf, relays, type How, type LinkReport } from "./same-as.ts";
@@ -53,8 +61,10 @@ export interface CheckRow {
   lag_h: number | null;
   lag_rms_m: number | null;
   reading_months: number | null;
+  reading_unmeasured: Unmeasured | null;
   reading_confirmed: number | null;
   reading_lags: SlotLag[] | null;
+  reading_slots_of: string | null;
   reading_share: number | null;
   reading_share_zero: number | null;
   km: number | null;
@@ -77,8 +87,10 @@ const EMPTY = {
   lag_h: null,
   lag_rms_m: null,
   reading_months: null,
+  reading_unmeasured: null,
   reading_confirmed: null,
   reading_lags: null,
+  reading_slots_of: null,
   reading_share: null,
   reading_share_zero: null,
   km: null,
@@ -163,7 +175,7 @@ export function checkRows(
       other: m.b,
       how: m.how,
       ...measured(m),
-      ...readings(m),
+      ...readingsOf(m),
       detail: `${m.a} and ${m.b} agree within ${cm(m.lag_rms_m)} RMS over ${m.months} months only with ${m.b}'s times moved ${m.lag_h} h. ${readingsSay(m)}`,
     })),
     ...datums.far.map((f) => ({
@@ -347,24 +359,20 @@ function measured(m: {
   };
 }
 
-/** A `levels_shifted` pair's `reading_*` columns, null where it has none. */
-function readings(m: DataMatch) {
-  return {
-    reading_months: m.reading_months ?? null,
-    reading_confirmed: m.reading_confirmed ?? null,
-    reading_lags: m.reading_lags ?? null,
-    reading_share: m.reading_share ?? null,
-    reading_share_zero: m.reading_share_zero ?? null,
-  };
-}
+/** A share as a whole percentage, as checks and the drafts to agencies give it. */
+export const pct = (share: number) => `${Math.round(share * 100)}%`;
 
-const pct = (share: number) => `${Math.round(share * 100)}%`;
-
-/** What a shifted pair's readings say: they confirm a clock offset, they don't, or they weren't compared. */
+/**
+ * What a shifted pair's readings say: they confirm a clock offset, they
+ * don't, they were compared and couldn't be measured, or they haven't been
+ * compared yet.
+ */
 function readingsSay(m: DataMatch): string {
-  if (m.reading_months == null) return "Their readings haven't been compared.";
-  const of = `${m.reading_confirmed ?? 0} of ${m.reading_months} months`;
+  if (m.reading_months == null) return "Their readings haven't been compared yet.";
+  if (m.reading_unmeasured)
+    return `Their readings were compared and couldn't be measured: ${UNMEASURED[m.reading_unmeasured]}.`;
+  const of = `${m.reading_confirmed ?? 0} of the ${m.reading_months} months measured`;
   if (confirmedShift(m))
-    return `Their readings confirm a clock offset: in ${of}, most are equal with ${m.b}'s times moved ${lagsText(m.reading_lags!)}, ${pct(m.reading_share!)} equal against ${pct(m.reading_share_zero!)} at the same times.`;
+    return `Their readings confirm a clock offset: in ${of}, most of those compared are equal with ${m.b}'s times moved ${lagsText(m.reading_lags!, m.reading_slots_of!)}, ${pct(m.reading_share!)} equal against ${pct(m.reading_share_zero!)} at the same times.`;
   return `Their readings don't confirm a clock offset: ${of} do, under the ${MIN_MONTHS} needed.`;
 }

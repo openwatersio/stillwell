@@ -775,11 +775,13 @@ describe("withhold", () => {
       lag_h: 0,
       lag_rms_m: 0.004,
       // Level at their own times, so their readings aren't compared.
+      reading_months: null,
+      reading_unmeasured: null,
+      reading_confirmed: null,
       reading_lags: null,
+      reading_slots_of: null,
       reading_share: null,
       reading_share_zero: null,
-      reading_months: null,
-      reading_confirmed: null,
     });
     await writeLinks(store, [link("crms/CRMS0153-H01", dropped), link("coops/1", "coops/2")]);
     await writeMatches(store, [match("coops/1", "coops/2"), match("crms/CRMS0153-H01", dropped)]);
