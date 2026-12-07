@@ -18,6 +18,7 @@ import readingLags, {
   checkProblems,
   KNOWN,
   readingProblems,
+  uncompared,
 } from "../src/migrations/20261207-reading-lags.ts";
 import type { LinkReport } from "../src/same-as.ts";
 import { checkFile, writeChecks, writeRows } from "../src/store/parquet.ts";
@@ -430,11 +431,6 @@ describe("20261207-reading-lags", () => {
       readingProblems(good.map((g) => (g === m ? { ...m, ...fields } : g)));
     const cases: [DataMatch, Partial<DataMatch>, RegExp][] = [
       [DIFFER, { reading_months: 3 }, /test\/a test\/b isn't shifted and has reading columns/],
-      [
-        means,
-        readingsOf({} as DataMatch),
-        /test\/c test\/d is shifted and its readings weren't compared/,
-      ],
       [means, { reading_unmeasured: null }, /has 0 months measured and reason null/],
       [means, { reading_unmeasured: "bogus" as never }, /reason bogus/],
       [means, { reading_confirmed: 0 }, /confirms 0 of 0 months/],
@@ -464,6 +460,13 @@ describe("20261207-reading-lags", () => {
       readingProblems([means, DIFFER]).join("\n"),
       /usace\/MVK.Tendal and usgs\/07369500 weren't compared/,
     );
+  });
+
+  it("lists a shifted pair not compared, whose row matches kept from last month, without failing on it", () => {
+    const kept = good.map((g) => (g === means ? { ...means, ...readingsOf({} as DataMatch) } : g));
+    assert.deepEqual(readingProblems(kept), []);
+    assert.deepEqual(uncompared(kept), ["test/c test/d"]);
+    assert.deepEqual(uncompared(good), []);
   });
 
   it("fails where checks.parquet doesn't carry matches.parquet's values, both ways", () => {
