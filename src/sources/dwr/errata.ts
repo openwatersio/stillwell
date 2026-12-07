@@ -24,10 +24,11 @@ async function zeroEpochs(store: StoreReader): Promise<void> {
     if (JSON.stringify(got) !== JSON.stringify(want))
       throw new Error(`${id}'s epochs are ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
   }
-  // GESLA's copy, on NAVD88 throughout, less the store's own values.
+  // GESLA's copy, on NAVD88 throughout, less the store's own values. September 2004 shares too few
+  // hours to judge: both records have a gap, and DWR's readings of 23 to 28 September are off the hour.
   for (const [since, until, expected] of [
     ["1986-09-01", "1986-10-01", 0.713],
-    ["2004-09-01", "2004-10-01", -0.201],
+    ["2003-09-01", "2003-10-01", -0.201],
     ["2006-09-01", "2006-10-01", 0],
   ] as const) {
     const gap = await medianGap(store, "dwr/B95060", THREE_MILE, since, until);

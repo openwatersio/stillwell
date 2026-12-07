@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { migrationsPath } from "../src/store/paths.ts";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,15 +14,18 @@ import {
   type Migration,
   type Record,
   begin,
+  claim,
   declarationProblems,
   done,
   fail,
   loadMigrations,
   next,
   problems,
+  release,
   retry,
   retryAll,
   skip,
+  skipped,
   written,
 } from "../src/jobs/migrations.ts";
 
@@ -167,10 +171,7 @@ describe("what a migration touches", () => {
   it("can't clean up moved rows in a step, which would fail while they wait", () => {
     const m = { ...steps({ ingest: "publish" }, { ingest: "misplaced ea" }), touches: ["ea"] };
     assert.deepEqual(declarationProblems("20261207-before", m), []);
-    assert.match(
-      declarationProblems("20261208-a", m)[0]!,
-      /run `misplaced` from the Ingest workflow/,
-    );
+    assert.match(declarationProblems("20261208-a", m)[0]!, /leave `misplaced` to Compact daily/);
   });
 
   it("is declared in full by a migration written since declarations began", () => {
@@ -254,14 +255,18 @@ describe("the record", () => {
         lane: "store-usgs",
         timeout: 300,
       },
+      more: false,
       failed: [{ id: "20261101-a", error: "exit 1", since: NOW.toISOString() }],
       waiting: [],
+      queued: [],
     });
     assert.equal(run(all, retry(failed, "20261101-a", NOW))?.step, 0);
     assert.deepEqual(next(all, skip(failed, all, "20261101-a", NOW)), {
       run: run(all, failed),
+      more: false,
       failed: [],
       waiting: [],
+      queued: [],
     });
     assert.throws(() => retry(empty, "20261101-a", NOW), /hasn't failed/);
     // A re-run of the failed step's old attempt can't undo the skip, or record a step the row isn't at.
@@ -471,6 +476,256 @@ describe("the record", () => {
   });
 });
 
+describe("steps taken side by side", () => {
+  /** A migration that declares what its step writes, and `more`. */
+  const one = (ingest: string, more: string[] = []): Migration => ({
+    description: "",
+    touches: [ingest.split(" ")[1]!, ...more],
+    steps: [{ ingest }, { ingest: "publish" }],
+  });
+  const all: [string, Migration][] = [
+    ["20261101-usgs", one("compact usgs")],
+    ["20261102-usgs-gesla", one("compact usgs", ["gesla"])],
+    ["20261103-gesla", one("compact gesla")],
+    ["20261104-ea", one("compact ea")],
+    ["20261105-rws", one("compact rws")],
+  ];
+  const empty: Record = { baseline: "", migrations: [] };
+  const plan = (migrations: [string, Migration][], record: Record) => {
+    const found = next(migrations, record);
+    if ("stopped" in found) throw new Error(found.stopped);
+    return found;
+  };
+  /** Each run's plan in turn, taking the step it finds, until one finds none. */
+  const taken = (migrations: [string, Migration][], from: Record) => {
+    let record = from;
+    const ids: string[] = [];
+    for (let run = 1; ; run++) {
+      const found = plan(migrations, record);
+      if (!found.run) return { ids, record, found };
+      assert.equal(
+        found.more,
+        plan(migrations, claim(record, migrations, found.run.id, found.run.step, `${run}`, NOW))
+          .run !== null,
+      );
+      record = claim(record, migrations, found.run.id, found.run.step, `${run}`, NOW);
+      ids.push(found.run.id);
+    }
+  };
+
+  it("takes a step of each migration that shares nothing with one before it, and queues the rest in name order", () => {
+    const { ids, found } = taken(all, empty);
+    assert.deepEqual(ids, ["20261101-usgs", "20261104-ea", "20261105-rws"]);
+    // The third shares nothing with the first, and still waits for the second, named before it.
+    assert.deepEqual(found.queued, [
+      { id: "20261102-usgs-gesla", behind: "20261101-usgs", over: "usgs" },
+      { id: "20261103-gesla", behind: "20261102-usgs-gesla", over: "gesla" },
+    ]);
+    assert.deepEqual(found.waiting, []);
+  });
+
+  it("never takes a step a run has taken, and takes the migration's next once that is recorded", () => {
+    let { record } = taken(all, empty);
+    assert.throws(() => claim(record, all, "20261101-usgs", 0, "9", NOW), /taken by run 1/);
+    assert.throws(() => claim(record, all, "20261103-gesla", 1, "9", NOW), /not started/);
+    record = done(record, all, "20261101-usgs", 0, NOW);
+    assert.equal(record.migrations.find((r) => r.id === "20261101-usgs")?.claimed, undefined);
+    // Its own next step, ahead of the one queued behind it.
+    assert.deepEqual(
+      [plan(all, record).run?.id, plan(all, record).run?.step, plan(all, record).more],
+      ["20261101-usgs", 1, false],
+    );
+    record = done(claim(record, all, "20261101-usgs", 1, "4", NOW), all, "20261101-usgs", 1, NOW);
+    assert.equal(plan(all, record).run?.id, "20261102-usgs-gesla");
+    assert.throws(() => claim(record, all, "20261101-usgs", 2, "9", NOW), /done at step 2/);
+  });
+
+  it("holds what a failed step's migration touches while the others' steps stay taken", () => {
+    let { record } = taken(all, empty);
+    record = fail(record, all, "20261101-usgs", 0, "exit 1", NOW);
+    const found = plan(all, record);
+    assert.equal(found.run, null);
+    assert.deepEqual(
+      found.waiting.map((w) => [w.id, w.behind]),
+      [
+        ["20261102-usgs-gesla", "20261101-usgs"],
+        ["20261103-gesla", "20261102-usgs-gesla"],
+      ],
+    );
+    assert.equal(record.migrations.find((r) => r.id === "20261101-usgs")?.claimed, undefined);
+    assert.equal(record.migrations.find((r) => r.id === "20261104-ea")?.claimed, "2");
+  });
+
+  it("takes again a step whose run ended without recording it", () => {
+    const { record } = taken(all, empty);
+    assert.equal(
+      release(record, () => false),
+      record,
+    );
+    // A row the claim began goes with it, so a migration whose file is then removed isn't missed.
+    const freed = release(record, (run) => run === "2");
+    assert.deepEqual(
+      freed.migrations.map((r) => [r.id, r.claimed]),
+      [
+        ["20261101-usgs", "1"],
+        ["20261105-rws", "3"],
+      ],
+    );
+    const found = plan(all, freed);
+    assert.deepEqual([found.run?.id, found.run?.step], ["20261104-ea", 0]);
+    assert.equal(plan(all, claim(freed, all, "20261104-ea", 0, "4", NOW)).run, null);
+    // A row with a step recorded, or one retried at its first step, stays, and is taken again.
+    const partway = claim(
+      done(record, all, "20261104-ea", 0, NOW),
+      all,
+      "20261104-ea",
+      1,
+      "5",
+      NOW,
+    );
+    const retried = claim(
+      retry(fail(record, all, "20261105-rws", 0, "exit 1", NOW), "20261105-rws", NOW),
+      all,
+      "20261105-rws",
+      0,
+      "6",
+      NOW,
+    );
+    for (const [held, id, step] of [
+      [partway, "20261104-ea", 1],
+      [retried, "20261105-rws", 0],
+    ] as const) {
+      const row = release(held, (run) => run !== "1").migrations.find((r) => r.id === id);
+      assert.deepEqual([row?.state, row?.step, row?.claimed], ["running", step, undefined]);
+    }
+  });
+
+  it("skips a migration whose step a run has taken, and starts nothing beside that step", () => {
+    const { record } = taken(all, empty);
+    assert.equal(skipped(record, "20261101-usgs"), false);
+    const after = skip(record, all, "20261101-usgs", NOW);
+    assert.equal(skipped(after, "20261101-usgs"), true);
+    // The step's own result is refused, so the workflow asks `skipped` first.
+    assert.throws(() => done(after, all, "20261101-usgs", 0, NOW), /done at step 0/);
+    // The run still has the step, so the one that shares its source stays queued, and no step of it is taken.
+    assert.equal(plan(all, after).run, null);
+    assert.deepEqual(plan(all, after).queued[0], {
+      id: "20261102-usgs-gesla",
+      behind: "20261101-usgs",
+      over: "usgs",
+    });
+    const over = release(after, (run) => run === "1");
+    assert.equal(skipped(over, "20261101-usgs"), true);
+    assert.equal(plan(all, over).run?.id, "20261102-usgs-gesla");
+    // A measurement, and a migration that declares nothing, hold the rest as long.
+    const measure: Migration = {
+      description: "",
+      touches: ["matches"],
+      steps: [{ ingest: "matches" }],
+    };
+    const undeclared: Migration = { description: "", steps: [{ ingest: "compact ea" }] };
+    for (const first of [measure, undeclared]) {
+      const pair: [string, Migration][] = [
+        ["20261101-first", first],
+        ["20261102-rws", one("compact rws")],
+      ];
+      const going = skip(
+        claim(empty, pair, "20261101-first", 0, "1", NOW),
+        pair,
+        "20261101-first",
+        NOW,
+      );
+      assert.equal(plan(pair, going).run, null);
+      assert.equal(
+        plan(
+          pair,
+          release(going, () => true),
+        ).run?.id,
+        "20261102-rws",
+      );
+    }
+    // One with no step taken has nothing going, and holds nothing.
+    assert.equal(plan(all, skip(empty, all, "20261101-usgs", NOW)).run?.id, "20261102-usgs-gesla");
+  });
+
+  it("runs a migration that declares nothing it touches alone, as its checks may read any source", () => {
+    const undeclared: Migration = { description: "", steps: [{ ingest: "publish" }] };
+    const mixed: [string, Migration][] = [
+      ["20261101-usgs", one("compact usgs")],
+      ["20261102-ea", one("compact ea")],
+      ["20261103-undeclared", undeclared],
+      ["20261104-empty", { ...undeclared, touches: [] }],
+      ["20261105-rws", one("compact rws")],
+    ];
+    const first = taken(mixed, empty);
+    assert.deepEqual(first.ids, ["20261101-usgs", "20261102-ea"]);
+    assert.deepEqual(
+      first.found.queued.map((q) => [q.id, q.behind]),
+      [
+        ["20261103-undeclared", "20261101-usgs"],
+        ["20261104-empty", "20261103-undeclared"],
+        ["20261105-rws", "20261103-undeclared"],
+      ],
+    );
+    // Once those before it are done it runs with nothing beside it.
+    let record = first.record;
+    for (const id of first.ids)
+      for (const step of [0, 1]) {
+        if (step) record = claim(record, mixed, id, step, "7", NOW);
+        record = done(record, mixed, id, step, NOW);
+      }
+    assert.deepEqual(taken(mixed, record).ids, ["20261103-undeclared"]);
+  });
+
+  it("measures links or matches whole with no source's step taken, and takes none while it measures", () => {
+    const measure: Migration = {
+      touches: ["links", "matches"],
+      description: "",
+      steps: [{ ingest: "matches" }, { ingest: "links" }],
+    };
+    const prune: Migration = {
+      description: "",
+      touches: ["links"],
+      steps: [{ ingest: "links --prune" }],
+    };
+    const before: [string, Migration][] = [
+      ["20261101-usgs", one("compact usgs")],
+      ["20261102-measure", measure],
+      ["20261103-ea", one("compact ea")],
+      ["20261104-prune", prune],
+    ];
+    // The measurement waits for the source before it, and holds the source and the links file after it.
+    const first = taken(before, empty);
+    assert.deepEqual(first.ids, ["20261101-usgs"]);
+    assert.deepEqual(
+      first.found.queued.map((q) => [q.id, q.behind, q.over]),
+      [
+        ["20261102-measure", "20261101-usgs", "usgs"],
+        ["20261103-ea", "20261102-measure", "ea"],
+        ["20261104-prune", "20261102-measure", "links"],
+      ],
+    );
+    // A migration that only reads matches waits for one that writes it, and the other way round.
+    const links: Migration = { description: "", touches: ["links"], steps: [{ ingest: "links" }] };
+    const matches: Migration = {
+      description: "",
+      touches: ["matches"],
+      steps: [{ ingest: "matches --prune" }],
+    };
+    for (const pair of [
+      [
+        ["20261101-links", links],
+        ["20261102-matches", matches],
+      ],
+      [
+        ["20261101-matches", matches],
+        ["20261102-links", links],
+      ],
+    ] as [string, Migration][][])
+      assert.deepEqual(taken(pair, empty).ids, [pair[0]![0]]);
+  });
+});
+
 describe("the stopped job", () => {
   const script: string = parse(readFileSync(".github/workflows/migrations.yml", "utf8")).jobs
     .stopped.steps[0].run;
@@ -584,6 +839,122 @@ describe("migrations.ts next", () => {
       assert.match(found.stdout, /stopped_since=2026-11-16T01:00:00.000Z/);
       assert.match(found.stdout, /^waiting=$/m);
     } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("migrations.ts next --claim", () => {
+  // Async, so the server below can answer the script.
+  const script = (args: string[], env: NodeJS.ProcessEnv) =>
+    new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+      const child = spawn(process.execPath, ["scripts/migrations.ts", ...args], {
+        env: { ...process.env, GITHUB_OUTPUT: "", GH_TOKEN: "", GITHUB_REPOSITORY: "", ...env },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => (stdout += d));
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("close", (status) => resolve({ status, stdout, stderr }));
+    });
+
+  it("names the run in the record, frees a step whose run ended, and records nothing of a step skipped as it ran", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "migrations-"));
+    // Run 2 has ended, GitHub fails on run 3, and any other is under way.
+    const server = createServer((req, res) => {
+      const run = req.url?.split("/").at(-1);
+      res.statusCode = run === "3" ? 500 : 200;
+      res.end(JSON.stringify({ status: run === "2" ? "completed" : "in_progress" }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    const github = {
+      STILLWELL_STORE: dir,
+      GH_TOKEN: "t",
+      GITHUB_REPOSITORY: "o/r",
+      GITHUB_API_URL: `http://127.0.0.1:${port}`,
+    };
+    try {
+      const all = await loadMigrations();
+      // Neither declares what it touches, so the second waits for the first.
+      const [usgs, dwr] = [
+        "20261201-usgs-lock-gages-and-columbus-datum",
+        "20261203-dwr-corrected-files",
+      ];
+      const started = begin(all, all.at(-1)![0], NOW);
+      const record: Record = {
+        ...started,
+        migrations: started.migrations.filter((r) => ![usgs, dwr].includes(r.id)),
+      };
+      await mkdir(dirname(migrationsPath(dir)), { recursive: true });
+      await writeFile(migrationsPath(dir), JSON.stringify(record));
+      const read = async () =>
+        (JSON.parse(await readFile(migrationsPath(dir), "utf8")) as Record).migrations;
+      const rows = async () =>
+        (await read()).filter((r) => r.claimed).map((r) => [r.id, r.step, r.claimed]);
+
+      // Without --claim, it writes nothing.
+      const dry = await script(["next"], github);
+      assert.match(dry.stdout, new RegExp(`^id=${usgs}$`, "m"));
+      assert.deepEqual(await rows(), []);
+
+      const second = await script(["next", "--claim", "2"], github);
+      assert.equal(second.status, 0, second.stderr);
+      assert.match(second.stdout, new RegExp(`^id=${usgs}$`, "m"));
+      assert.match(second.stdout, /^more=$/m);
+      assert.deepEqual(await rows(), [[usgs, 0, "2"]]);
+      // Run 2 has ended with its step unrecorded, so run 3 takes it.
+      const third = await script(["next", "--claim", "3"], github);
+      assert.match(third.stdout, new RegExp(`^id=${usgs}$`, "m"));
+      assert.deepEqual(await rows(), [[usgs, 0, "3"]]);
+      // GitHub can't say whether run 3 has ended, so its step stays taken, and nothing else is free.
+      const fourth = await script(["next", "--claim", "4"], github);
+      assert.equal(fourth.status, 0, fourth.stderr);
+      assert.match(fourth.stdout, /^id=$/m);
+      assert.match(fourth.stderr, /::warning::run 3: GitHub answered 500/);
+      assert.deepEqual(await rows(), [[usgs, 0, "3"]]);
+      const list = await script(["list"], github);
+      assert.match(list.stdout, new RegExp(`^${usgs}\trunning, step 0, taken by run 3$`, "m"));
+      assert.match(
+        list.stdout,
+        new RegExp(`^${dwr}\tnot started, queued behind ${usgs} \\(everything, .*\\)$`, "m"),
+      );
+
+      // A recorded step says whether anything has failed or is stopped by then.
+      const recorded = await script(["done", usgs, "0"], github);
+      assert.equal(recorded.stdout, "clear=true\n");
+      await writeFile(
+        migrationsPath(dir),
+        JSON.stringify(fail({ ...record, migrations: await read() }, all, dwr, 0, "x", NOW)),
+      );
+      await script(["next", "--claim", "5"], github);
+      assert.deepEqual(await rows(), [[usgs, 1, "5"]]);
+      // Skipped while run 5 has its step: neither result of that step undoes the skip.
+      assert.equal((await script(["skip", usgs], github)).status, 0);
+      const row = async () => (await read()).find((r) => r.id === usgs);
+      assert.deepEqual(
+        [(await row())?.state, (await row())?.error, (await row())?.claimed],
+        ["done", "skipped", "5"],
+      );
+      // The other migration is still failed, and the step's result ends the claim.
+      const held = await readFile(migrationsPath(dir), "utf8");
+      for (const [result, out] of [
+        ["fail", "skipped=true\n"],
+        ["done", "clear=false\n"],
+      ] as const) {
+        // Each from the record as the skip left it, with the run's claim.
+        await writeFile(migrationsPath(dir), held);
+        const late = await script([result, usgs, "1"], github);
+        assert.equal(late.status, 0, late.stderr);
+        assert.match(late.stderr, /was skipped while step 1 ran/);
+        assert.equal(late.stdout, out);
+        assert.deepEqual(
+          [(await row())?.state, (await row())?.error, (await row())?.step, (await row())?.claimed],
+          ["done", "skipped", 1, undefined],
+        );
+      }
+    } finally {
+      server.close();
       await rm(dir, { recursive: true, force: true });
     }
   });

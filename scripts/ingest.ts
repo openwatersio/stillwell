@@ -13,7 +13,7 @@
  *       [--budget <minutes>]
  *   node scripts/ingest.ts withhold <source> [--accept-withheld]
  *   node scripts/ingest.ts drop <source> [--dry-run]
- *   node scripts/ingest.ts misplaced <source> [--dry-run]
+ *   node scripts/ingest.ts misplaced <source> [--dry-run | --unattended]
  *   node scripts/ingest.ts delete-years <source> <station> <epoch> <year,...>
  *   node scripts/ingest.ts inventory <source> [--rebuild-inventory]
  *   node scripts/ingest.ts analyze <source> [--all] [--requalify [--budget 120]]
@@ -59,7 +59,10 @@
  * (src/withhold.ts); the source's next refresh drops them from its list.
  * `misplaced` drops the rows in a datum epoch's files from outside its span that
  * the epoch holding their time already has, as an epoch opened with a start in
- * the past leaves them, and lists any others (src/store/misplaced.ts).
+ * the past leaves them, and lists any others (src/store/misplaced.ts); with
+ * `--unattended`, as Compact daily runs it, it leaves a source alone while a
+ * migration touching it is unfinished, and rows still waiting for the published
+ * list don't fail it.
  * `delete-years` deletes a station's year files of levels that hold only values
  * flagged bad and outside the span, which a year file can't be emptied of, and their rows in the
  * inventory (src/delete-years.ts); the bounds and `missing_years` follow
@@ -149,12 +152,18 @@ import {
   readStationList,
   writeJsonArray,
   type YearStats,
+  readJson,
 } from "../src/store/parquet.ts";
 import { commitYears, markYears, readYears, reconcileYears } from "../src/store/years.ts";
 import { loadReferences } from "../src/fit/reference-links.ts";
 import { datumsSource } from "../src/fit/datums-store.ts";
 import { fitSource, readFits } from "../src/fit/store.ts";
-import { waitingFails } from "../src/jobs/migrations.ts";
+import {
+  loadMigrations,
+  unfinished,
+  waitingFails,
+  type Record as MigrationRecord,
+} from "../src/jobs/migrations.ts";
 import { chainOutputs, fitCounts, requalifyCounts, type Counts } from "../src/jobs/chain.ts";
 import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
 import {
@@ -172,8 +181,10 @@ import {
   seriesDir,
   stationListPath,
   stationsPath,
+  checksPath,
   yearsPath,
   RECENT_DAYS,
+  migrationsPath,
 } from "../src/store/paths.ts";
 import {
   describeReport,
@@ -183,6 +194,7 @@ import {
   startedListOf,
   publishStations,
   stationsToMeasure,
+  toMeasure,
   refreshSource,
   AfterWrite,
   needsPerson,
@@ -199,7 +211,7 @@ import { errata, errataProblems, questions, sourceOf, sources } from "../src/sou
 import { DROPS, dropFiles, removePrefixes, withhold, withheldReason } from "../src/withhold.ts";
 import { deleteYears } from "../src/delete-years.ts";
 import { misplaced } from "../src/store/misplaced.ts";
-import { storeFor, storeOfSource } from "../src/store/stores.ts";
+import { storeFor, storeOfSource, STORE } from "../src/store/stores.ts";
 import { measureLinks, readLinks, writeLinks } from "../src/links.ts";
 import {
   compareStations,
@@ -212,7 +224,9 @@ import {
   writeMatches,
   type DataMatch,
 } from "../src/matches.ts";
-import { ID_KM } from "../src/same-as.ts";
+import { linkedByLevels } from "../src/same-as.ts";
+import { FINDINGS } from "../src/checks.ts";
+import { describeComparison } from "../src/fit/datum-checks.ts";
 import { INGEST_OPTIONS } from "../src/ingest-options.ts";
 
 useDiskCache();
@@ -317,7 +331,7 @@ switch (command) {
         await prune(matchesPath(store), stored.length, kept, (rows) => writeMatches(store, rows));
         continue;
       }
-      const stations = await stationsToMeasure(store, held);
+      const { stations, declared } = await toMeasure(store, held);
       // A missing list or inventory leaves no stations; last month's file stays.
       if (!stations.length) {
         console.error(`${store}: no stations to compare; matches unchanged`);
@@ -332,6 +346,7 @@ switch (command) {
         positive("concurrency"),
         previous,
         (s) => sources[s.source]?.hourlyMeans?.(s) ?? false,
+        declared,
       );
       // A link by levels lasts while they agree; these won't be linked by them at the next publish.
       const agreeing = new Set(rows.filter(sameByData).map((m) => `${m.a} ${m.b}`));
@@ -352,7 +367,11 @@ switch (command) {
         (m.lag_h
           ? `, ${(m.lag_rms_m * 100).toFixed(1)} cm with b ${m.lag_h > 0 ? "+" : ""}${m.lag_h} h`
           : "");
-      const fresh = rows.filter((m) => sameByData(m) && !linked.has(`${m.a} ${m.b}`));
+      const byId = new Map(stations.map((s) => [s.id, s]));
+      // Only what the next publish links by levels: two of a source's stations that merely agree are two sensors.
+      const linkable = (m: DataMatch) =>
+        byId.has(m.a) && byId.has(m.b) && linkedByLevels(m, byId.get(m.a)!, byId.get(m.b)!);
+      const fresh = rows.filter((m) => linkable(m) && !linked.has(`${m.a} ${m.b}`));
       const differ = rows.filter((m) => differsByData(m) && linked.has(`${m.a} ${m.b}`));
       const shifted = rows.filter(shiftedByData);
       console.log(
@@ -445,7 +464,7 @@ switch (command) {
   }
   case "misplaced": {
     const [source] = args;
-    if (!source) usage();
+    if (!source || (values.unattended && values["dry-run"])) usage();
     await misplacedRows(source);
     break;
   }
@@ -581,41 +600,44 @@ async function publish(store: string): Promise<void> {
   const result = await publishStations(store, held, expected, errata, questions);
   if ("count" in result) {
     console.log(`${stationsPath(store)}: ${result.count} stations`);
-    const { pairs, dropped, skipped, wide, shifted } = result.links;
-    for (const [pair, counts] of Object.entries(pairs).sort())
+    for (const [pair, counts] of Object.entries(result.links.pairs).sort())
       console.log(
         `  same_as ${pair}: ${Object.entries(counts)
           .map(([how, n]) => `${n} by ${how}`)
           .join(", ")}`,
       );
-    for (const d of dropped) console.log(`  same_as dropped: ${d.from} to ${d.to}, ${d.reason}`);
-    for (const k of skipped)
-      console.log(`  same_as skipped: ${k.a} to ${k.b} by ${k.how}, ${k.reason}`);
-    for (const group of wide)
-      console.log(
-        `  same_as group over ${ID_KM} km wide, or with a station without a position: ${group.join(" ")}`,
-      );
-    for (const m of result.links.disagree)
-      console.log(
-        `  same_as levels differ: ${m.a} to ${m.b} by ${m.how}, ${(m.rms_m * 100).toFixed(1)} cm over ${m.months} months`,
-      );
-    for (const m of shifted)
-      console.log(
-        `  same_as levels agree only with ${m.b} moved ${m.lag_h} h: ${m.a}, ${(m.lag_rms_m * 100).toFixed(1)} cm over ${m.months} months`,
-      );
-    const { joined, fromFit, computed, far, unused } = result.datums;
+    const { joined, fromFit, computed, unused } = result.datums;
     console.log(
       `  datums: ${fromFit} with the tidal datums of their own fit, ${computed} with an offset computed from a linked series, ${joined} joined to a slackwater-database record`,
     );
     for (const [reason, count] of Object.entries(unused))
       console.log(`  fit datums not taken at ${count} stations: ${reason}`);
-    for (const f of far) console.log(`  datums join dropped: ${f}`);
+    // The rows themselves are in checks.parquet.
+    const { rows, otherSource, withheld } = result.checks;
+    console.log(
+      `${checksPath(store)}: ${FINDINGS.map((f) => `${rows.filter((c) => c.finding === f).length} ${f}`).join(", ")}; left out ${otherSource} naming a source this store doesn't hold and ${withheld} naming a withheld station`,
+    );
+    // What the comparison of datums with fits covered, so a source with few or no rows isn't read as agreement.
+    const comparisons = result.fitComparisons.map((c) => `  ${describeComparison(c)}`);
+    for (const [i, line] of comparisons.entries())
+      (result.fitComparisons[i]!.error ? console.warn : console.log)(line);
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );
     for (const line of waiting) console.warn(line);
     // On the run's page too, since nothing else says a split is waiting on a backfill.
     const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary && comparisons.length)
+      await appendFile(
+        summary,
+        [
+          "Tidal stations' datums compared with their own fits, by source (`datum_differs_from_fit` in checks.parquet):",
+          "```",
+          ...comparisons,
+          "```",
+          "",
+        ].join("\n"),
+      );
     if (summary && waiting.length)
       await appendFile(
         summary,
@@ -1544,8 +1566,18 @@ async function dropStations(sourceId: string): Promise<void> {
 /** Drop rows outside their epoch's span that the right epoch holds, or with --dry-run list them. */
 async function misplacedRows(sourceId: string): Promise<void> {
   const store = storeOfSource(sourceOf(sourceId).metadata);
-  const list = await listOf(store, sourceOf(sourceId));
   const dryRun = values["dry-run"];
+  const unattended = values.unattended;
+  if (unattended) {
+    // A migration's check may still be reading the rows this would drop, and one that fails
+    // can mean a split is wrong, so its source is left alone until it's done.
+    const record = (await readJson(migrationsPath(STORE))) as MigrationRecord | null;
+    const waits = unfinished(await loadMigrations(), record).get(sourceId);
+    if (waits)
+      return note(`${sourceId}: rows outside their epoch's span stay until ${waits} is done`);
+    if (!(await startedListOf(store, sourceOf(sourceId)))) return notStarted(sourceId);
+  }
+  const list = await listOf(store, sourceOf(sourceId));
   const { files, unlisted, failed, settles } = await misplaced(
     store,
     sourceId,
@@ -1554,15 +1586,18 @@ async function misplacedRows(sourceId: string): Promise<void> {
     {
       dryRun,
       keep: (id) => withheldReason(sourceOf(sourceId), id) === null,
+      requirePublished: unattended,
     },
   );
   const iso = (t: number) => new Date(t).toISOString();
+  const fileLines = files.map(
+    (f) =>
+      `  ${f.file}: ${f.dropped} ${dryRun ? "to drop" : "dropped"}${f.emptied ? ", empty" : ""}${f.kept.length ? `, ${f.kept.length} kept (${f.kept.filter((k) => k.epoch === null).length} in no epoch's span) from ${iso(f.kept[0]!.time)}` : ""}${f.waiting ? `, ${f.waiting} waiting for the published list` : ""}`,
+  );
+  const perFile = new Set(fileLines);
   const lines = [
     `${sourceId}: ${files.length} files with rows outside their epoch's span; ${files.reduce((n, f) => n + f.dropped, 0)} rows ${dryRun ? "to drop (dry run)" : "dropped"}, ${files.filter((f) => f.emptied).length} files ${dryRun ? "to delete" : "deleted"}, ${files.reduce((n, f) => n + f.kept.length, 0)} rows kept`,
-    ...files.map(
-      (f) =>
-        `  ${f.file}: ${f.dropped} ${dryRun ? "to drop" : "dropped"}${f.emptied ? ", empty" : ""}${f.kept.length ? `, ${f.kept.length} kept (${f.kept.filter((k) => k.epoch === null).length} in no epoch's span) from ${iso(f.kept[0]!.time)}` : ""}${f.waiting ? `, ${f.waiting} waiting for the published list` : ""}`,
-    ),
+    ...fileLines,
     ...(files.some((f) => f.waiting)
       ? [
           settles === null
@@ -1584,15 +1619,31 @@ async function misplacedRows(sourceId: string): Promise<void> {
     );
     process.exitCode = 1;
   }
-  // Rows that wait are work left undone, so a run that leaves them fails, as a migration step would otherwise pass.
-  if (!dryRun && files.some((f) => f.waiting)) process.exitCode = 1;
-  if (!dryRun && files.some((f) => f.dropped))
+  // Rows that wait are work left undone, so a run that leaves them fails. An unattended run
+  // comes round again, so it only warns: any publish in the six hours before it makes them wait.
+  if (unattended && files.some((f) => f.waiting) && process.env.GITHUB_ACTIONS)
+    console.log(
+      `::warning title=Moved rows wait::${sourceId}: ${files.reduce((n, f) => n + f.waiting, 0)} rows left for a later run`,
+    );
+  if (!dryRun && !unattended && files.some((f) => f.waiting)) process.exitCode = 1;
+  // Compact daily publishes after its unattended runs.
+  if (!dryRun && !unattended && files.some((f) => f.dropped))
     lines.push(
-      `Run \`compact ${sourceId} --rebuild-bounds\` and \`publish\` to rebuild the bounds and stations.parquet.`,
+      "Run `publish` to rebuild stations.parquet. Bounds count only rows within an epoch's span, so they stand.",
     );
   for (const line of lines) console.log(line);
   const file = process.env.GITHUB_STEP_SUMMARY;
-  if (file) await appendFile(file, ["```", ...lines, "```", ""].join("\n"));
+  // An unattended run lists the same files every night, so its page leaves out each file's line.
+  const page = unattended ? lines.filter((line) => !perFile.has(line)) : lines;
+  if (file && !(unattended && !files.length && !unlisted.length))
+    await appendFile(file, ["```", ...page, "```", ""].join("\n"));
+}
+
+/** Print a line and add it to the workflow run's page, when there is one. */
+async function note(line: string): Promise<void> {
+  console.log(line);
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) await appendFile(file, `${line}\n`);
 }
 
 function parseEpoch(value: string): number {
@@ -1613,7 +1664,7 @@ function parseDate(value: string): Date {
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }

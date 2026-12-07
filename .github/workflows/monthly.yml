@@ -249,7 +249,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
-  # Pairs of stations within 10 km, and every linked pair, compared by their
+  # Pairs of stations within 10 km, two of one source within 100 m, each pair an
+  # ID names farther apart, and every linked pair, compared by their
   # hourly levels (src/matches.ts), for publish to link those that agree within
   # 1 cm and report links whose levels disagree. It reads levels and writes
   # only matches.parquet, which publish reads, so it needs no source's
@@ -339,7 +340,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     environment: lake
     permissions:
       contents: read
@@ -357,11 +358,45 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/ingest.ts publish
+        # Leaves the drafts step its own time within the job's.
+        timeout-minutes: 25
         env:
           STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # A draft to each agency of what this publish found wrong with its own
+      # records (scripts/checks-drafts.ts), from the checks.parquet and
+      # stations.parquet just written, in the same group, so no other publish
+      # comes between. It sends nothing and opens no issue. The job summary
+      # holds only the counts; the drafts are in the `agency drafts` artifact.
+      # A failure here, or the step running out of its own time, leaves the
+      # publish standing and the cross-check running, and the next step says so
+      # in the summary. Only a full refresh drafts.
+      - id: drafts
+        if: ${{ !inputs.sources }}
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          node scripts/checks-drafts.ts drafts > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "The drafts are in this run's \`agency drafts\` artifact." >> "$GITHUB_STEP_SUMMARY"
+        env:
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - if: ${{ steps.drafts.outcome == 'failure' }}
+        run: |
+          echo "::warning::The agency drafts weren't written: see the drafts step's log."
+          echo "The agency drafts weren't written this month: see the drafts step's log." >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ steps.drafts.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: agency drafts
+          path: |
+            summary.md
+            drafts/
 
   # Backfill takes every station whose bounds hold a preliminary value, active
   # or not (unless the source's `schedule` gives its own runs), and fetches again from that value's month on, skipping ended years

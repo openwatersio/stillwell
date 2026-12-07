@@ -7,6 +7,7 @@ import type { Product } from "../schema.ts";
  *   offsets.parquet                                       each station's offsets by epoch, rebuilt with stations.parquet
  *   links.parquet                                         offsets measured between linked series' levels, once a month
  *   matches.parquet                                       nearby series compared by their levels, once a month, for linking
+ *   checks.parquet                                        what publish found wrong with links and datums, rebuilt with stations.parquet
  *   sources.json                                          license, attribution, contact, finalizes and active stations per source
  *   errata.json                                           errors in what sources publish, and what the store does about them
  *   datapackage.json                                      the definition of each file here for readers (files.ts)
@@ -319,6 +320,11 @@ export function linksPath(root: string): string {
 /** Pairs of series compared by their levels, which publish links by (`src/matches.ts`). */
 export function matchesPath(root: string): string {
   return under(root, "matches.parquet");
+}
+
+/** What publish found wrong with links and datums, one row per finding (`src/checks.ts`). */
+export function checksPath(root: string): string {
+  return under(root, "checks.parquet");
 }
 
 export function sourcesPath(root: string): string {

@@ -1,8 +1,24 @@
-/** What the levels API needs of a station from `stations.parquet`. */
+import type { Kind } from "../schema.ts";
+
+/** What the API needs of a station from `stations.parquet`. */
 export interface CatalogStation {
   id: string;
   source: string;
   name: string;
+  latitude: number | null;
+  longitude: number | null;
+  country_code: string | null;
+  kind: Kind | null;
+  status: "active" | "inactive" | null;
+  /** Whether the poller asks for the station's current values. */
+  live: boolean;
+  /** The station's first and last observation in the store, as ISO times. */
+  first: string | null;
+  last: string | null;
+  /** The station to read for the gauge's observed levels, its own ID when it's the one. */
+  preferred: string | null;
+  /** The other stations of the same gauge, by ID. */
+  same_as: string[];
   /** The current epoch's own reference, such as NAP, STND or PNP. */
   datum: string | null;
   chart_datum: string | null;
@@ -47,7 +63,7 @@ export const CATALOG_MAX_AGE_MS = 30 * 60_000;
 /**
  * The catalog of `stations.parquet`'s rows, with each epoch's `id`, `since`,
  * `until`, `to_current` and `state` as arrays in step (`epoch_ids` for the
- * IDs), and `offsets.parquet`'s.
+ * IDs), `first` and `last` as ISO times, and `offsets.parquet`'s.
  */
 export function buildCatalog(
   stations: Record<string, unknown>[],
@@ -68,6 +84,16 @@ export function buildCatalog(
       id: String(s.id),
       source: String(s.source),
       name: String(s.name),
+      latitude: (s.lat as number | null) ?? null,
+      longitude: (s.lon as number | null) ?? null,
+      country_code: (s.country_code as string | null) ?? null,
+      kind: (s.kind as Kind | null) ?? null,
+      status: (s.status as "active" | "inactive" | null) ?? null,
+      live: s.live === true,
+      first: (s.first as string | null) ?? null,
+      last: (s.last as string | null) ?? null,
+      preferred: (s.preferred as string | null) ?? null,
+      same_as: (s.same_as as string[] | null) ?? [],
       datum: (s.datum as string | null) ?? null,
       chart_datum: (s.chart_datum as string | null) ?? null,
       official_chart_datum_offset_m: (s.official_chart_datum_offset_m as number | null) ?? null,

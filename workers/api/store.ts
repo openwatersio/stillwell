@@ -145,6 +145,16 @@ const STATION_COLUMNS = [
   "id",
   "source",
   "name",
+  "lat",
+  "lon",
+  "country_code",
+  "kind",
+  "status",
+  "live",
+  "first",
+  "last",
+  "preferred",
+  "same_as",
   "datum",
   "chart_datum",
   "official_chart_datum_offset_m",
@@ -176,6 +186,8 @@ export async function loadCatalog(bucket: Bucket): Promise<Catalog> {
     state: string;
   };
   const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
+  // Whole seconds, as the API writes every other time.
+  const seconds = (t: unknown) => iso((t as number | null) ?? null)?.replace(".000Z", "Z") ?? null;
   const stations: Record<string, unknown>[] = [];
   // Each epoch's fields as arrays in step, as buildCatalog takes them, made
   // as each row is read so the rest of the epoch, such as its datums, isn't kept.
@@ -183,6 +195,8 @@ export async function loadCatalog(bucket: Bucket): Promise<Catalog> {
     const list = (epochs ?? []) as Epoch[];
     stations.push({
       ...s,
+      first: seconds(s.first),
+      last: seconds(s.last),
       epoch_ids: list.map((e) => e.id),
       since: list.map((e) => iso(e.since)),
       until: list.map((e) => iso(e.until)),

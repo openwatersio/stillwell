@@ -4,7 +4,7 @@ import { urlSafe } from "./store/paths.ts";
 import { ID_KM } from "./same-as.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import type { Epoch, StoredStation } from "./schema.ts";
-import { distanceKm as km } from "./stats.ts";
+import { distanceKm as km, reportedKm } from "./stats.ts";
 import { sources } from "./sources/index.ts";
 
 /**
@@ -182,8 +182,19 @@ export interface DatumReport {
   fromFit: number;
   /** Stations with an offset carried from a linked series. */
   computed: number;
-  /** ID joins dropped as too far apart: station, record, km. */
-  far: string[];
+  /** ID joins dropped as too far apart, or where the station or the record has no position (`km` NaN). */
+  far: { station: string; record: string; km: number }[];
+  /**
+   * Where slackwater-database and the source differ: each one's offset to `datum`, in meters.
+   * No record's datums are joined to a station, so it is empty; `checks.parquet` keeps the finding.
+   */
+  disagree: {
+    station: string;
+    datum: string;
+    source_m: number;
+    record: string;
+    record_m: number;
+  }[];
   /** Stations whose fit has constants and gives them no set, by the reason (`stationFit`). */
   unused: Record<string, number>;
   /** Stations refused a set, their fit's or a linked series', since it stands apart from their agency's chart datum. Each may hold another. */
@@ -236,6 +247,7 @@ function build(
     fromFit: 0,
     computed: 0,
     far: [],
+    disagree: [],
     unused: refused.length ? { [CHART_APART]: refused.length } : {},
     apart: refused,
   };
@@ -245,10 +257,10 @@ function build(
     if (dropped(t.id)) continue;
     const station = byId.get(seriesOf(t) ?? "");
     if (!station) continue;
-    const distance = km(station, { lat: t.latitude, lon: t.longitude });
+    const distance = reportedKm(station, { lat: t.latitude, lon: t.longitude });
     // A position that isn't a number can't vouch for an ID.
     if (!(distance <= ID_KM)) {
-      report.far.push(`${station.id} ${t.id} ${distance.toFixed(1)} km`);
+      report.far.push({ station: station.id, record: t.id, km: distance });
       continue;
     }
     // An accepted record wins over a copy, then the later reduction, then the lower ID, so the
@@ -509,6 +521,22 @@ function offsetsOf(s: StoredStation): Record<string, number> {
   const zero = note && GESLA_ZEROS.find(([pattern]) => pattern.test(note))?.[1];
   if (s.source === "gesla" && zero) offsets[zero] = 0;
   return offsets;
+}
+
+/**
+ * How far apart two series place one gauge zero, in meters: where both name
+ * the same zero, which isn't itself a reference, and each source gives that
+ * zero's height in a reference they share. One gauge has one zero, so two
+ * series of it give the same height; undefined where the two can't be compared.
+ */
+export function zeroGap(
+  a: Pick<StoredStation, "datum" | "datums">,
+  b: Pick<StoredStation, "datum" | "datums">,
+): number | undefined {
+  const [x, y] = [a.datums ?? {}, b.datums ?? {}];
+  if (a.datum !== b.datum || isReference(a.datum)) return undefined;
+  const via = Object.keys(x).find((k) => isReference(k) && y[k] !== undefined);
+  return via === undefined ? undefined : round(Math.abs(x[via]! - y[via]!));
 }
 
 /** The first reference both stations give an offset to, in `REFERENCES` order. */

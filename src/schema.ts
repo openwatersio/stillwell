@@ -263,6 +263,12 @@ export interface Overrides {
   restarts?: Record<string, EpochRestart>;
   /** By station: where to split its epochs, each split opening an epoch from that day or instant. */
   splits?: Record<string, EpochSplit[]>;
+  /**
+   * By station: spans of UTC days, from the first to before the second, whose readings the source no
+   * longer serves, found by asking it. The store keeps them, and no backfill can write them into a
+   * new epoch's files, so publish doesn't wait for them (`src/store/splits.ts`).
+   */
+  withdrawn?: Record<string, [string, string][]>;
 }
 
 export interface SourceMetadata {
@@ -404,6 +410,15 @@ export interface Source {
    * does, though its datum's name is unchanged; null when it still does.
    */
   seriesChanged?(committed: Station, listed: ListedStation): string | null;
+  /**
+   * Whether the source's own record of `station`, as its list holds it, names
+   * `id`, an ID in the station's `same_as`, rather than the adapter deriving
+   * it from a table in the adapter, a match by name, number or file name, or
+   * an ID it builds from the record's.
+   * Only such an ID is the source's word that the two are one gauge, which a
+   * report to it can quote (src/checks.ts). Without it, none is.
+   */
+  linkInRecord?(station: Station, id: string): boolean;
   /**
    * The span of a station's record as the source states it, for one that has
    * no values outside it and will add none, such as a static release: the UTC

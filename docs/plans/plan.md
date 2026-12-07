@@ -120,7 +120,7 @@ Estimate: 4 days.
 - [x] QC v1 ([`src/qc.ts`](../../src/qc.ts)), with rules chosen per station by its measured tide ([stations.md](../stations.md#analysis)) and `requalify` to rerun QC over stored years without fetching again. On 127 tidal station-years from every public source ([qc/scripts/jumps.ts](../qc/scripts/jumps.ts)), residual jumps add 59 flags at 4: Jersey's 0.0 m before a gap, Kilrush Lough's four hours near −5.8 m, Este's 3.20 m before a gap and Bangor's clipped levels in 2005, with 5 of Kilrush's noise; none in the storms and hurricanes the sample holds, nor at Hoek van Holland's seiches. On RWS 2024 at six tide gauges the rules before held levels add 14 flags, all real (a stuck sensor at Vlissingen, jumps at Bath), and none on a clean year. Held levels, on a year at each of 295 stations from every source: at Wangerooge's CMEMS copy in 2024 and 2025 they flag 105 of the 134 values QC passed that PEGELONLINE's copy shows more than 0.2 m off, and none of the rest; elsewhere 7 values at 2 stations, both a reading held while the level moved.
 - [x] Tests: each adapter parses a committed fixture; the writer round-trips through DuckDB; merge and QC cases.
 - [ ] A `restore` command for a station-list snapshot ([stations.md](../stations.md#a-refresh) has the steps by hand).
-- [ ] Series pins in each source's `overrides`, which holds epoch decisions, splits and restarts only.
+- [ ] Series pins in each source's `overrides`, which holds epoch decisions, splits, restarts and withdrawn days only.
 
 ### Phase 2: TICON inventory
 
@@ -353,7 +353,7 @@ Estimate: 8 days.
 
 The rest of the API in `workers/api`, reading the year files on R2 for any range ([workers/api](../../workers/api/README.md)). Gated on a go or no-go decision on a public API, 90 days in; the realtime levels in phase 9 aren't, since Slackwater needs it either way.
 
-- [ ] `GET /water-levels/stations` with the tides API's `query`, `latitude`, `longitude`, `maxDistance`, `maxResults` and `bbox`, plus `kind`, `source` and `tide_station`, from `stations.parquet` held in memory.
+- [ ] `GET /water-levels/stations` with the tides API's `query`, `latitude`, `longitude`, `maxDistance`, `maxResults` and `bbox`, plus `kind`, `source` and `tide_station`, from `stations.parquet` held in memory. `maxResults`, `kind`, `source`, `tide_station`, `live` and `status` are served ([api.md](api.md#get-water-levelsstations)); `query`, `latitude`, `longitude`, `maxDistance`, `bbox`, `distance` and resolving a subordinate `tide_station` to its reference gauge remain.
 - [ ] `GET /water-levels/stations/{source}/{id}`: metadata, datums, license, attribution and freshness.
 - [ ] `GET /water-levels/stations/{source}/{id}/levels` and `/extremes`, with `start`, `end`, `datum` (chart datum by default, as in the tides API), `units` and `include=predicted,residual,received`. Any range, from D1 and the year files; converts datums, adds Slackwater predictions with `@slackwater/engine` and `@slackwater/database` when `tide_station` is set, and the residual (observed minus predicted).
 - [ ] `GET /water-levels/at?latitude&longitude&time`: best estimate with `method` and `uncertainty_m`. Nearest gauge with data at that time; else prediction plus residual from gauges within crowd-depth's distances (fast within about 100 km, slow within a few hundred); else prediction plus modeled surge; else model. Same rules crowd-depth uses today, so crowd-depth can switch to it.

@@ -132,6 +132,7 @@ describe("withDatums against operators' published levels", () => {
       fromFit: 1,
       computed: 0,
       far: [],
+      disagree: [],
       unused: {},
       apart: [],
     });
@@ -521,6 +522,25 @@ describe("withDatums with slackwater-database's records", () => {
     assert.equal(report.joined, 0);
     const nowhere = tide("ticon/a-1-x-uhslc_fd", { latitude: NaN });
     assert.equal(withDatums([station("gesla/a-1-x-uhslc_fd")], [nowhere]).report.far.length, 1);
+  });
+
+  it("reports no distance for a join from a station without a position", () => {
+    // A list read back from the store gives a missing position as null, which arithmetic reads as 0.
+    const gesla = station("gesla/a-1-x-uhslc_fd", {
+      lat: null as unknown as number,
+      lon: null as unknown as number,
+    });
+    const record = tide("ticon/a-1-x-uhslc_fd", { latitude: 50, longitude: 3 });
+    const { report } = withDatums([gesla], [record]);
+    assert.deepEqual(
+      report.far.map((f) => [f.station, f.record, Number.isNaN(f.km)]),
+      [["gesla/a-1-x-uhslc_fd", "ticon/a-1-x-uhslc_fd", true]],
+    );
+    // Near 0°N 0°E, where a missing position read as 0 would pass for close.
+    const origin = tide("ticon/a-1-x-uhslc_fd", { latitude: 0.01, longitude: 0.01 });
+    const near = withDatums([gesla], [origin]);
+    assert.equal(near.report.far.length, 1);
+    assert.equal(near.stations[0]!.tide_station, null);
   });
 
   it("links a duplicate record's series to the station that replaces it", () => {

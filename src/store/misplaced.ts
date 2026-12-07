@@ -129,7 +129,14 @@ export async function misplaced(
     dryRun = false,
     keep = () => true,
     now = Date.now(),
-  }: { dryRun?: boolean; keep?: (id: string) => boolean; now?: number } = {},
+    requirePublished = false,
+  }: {
+    dryRun?: boolean;
+    keep?: (id: string) => boolean;
+    now?: number;
+    /** Throw where the store has no published list, rather than take it that nothing reads one, as a run by hand does. */
+    requirePublished?: boolean;
+  } = {},
 ): Promise<{
   files: MisplacedFile[];
   unlisted: string[];
@@ -138,6 +145,9 @@ export async function misplaced(
   settles: number | null;
 }> {
   const published = await readPublishedEpochs(stationsPath(store));
+  // With no published list, what readers hold can't be told, such as while one is restored.
+  if (!published && requirePublished)
+    throw new Error(`no published ${stationsPath(store)}, so no rows are dropped`);
   const settles =
     published && now - published.written < PUBLISHED_FOR_MS
       ? published.written + PUBLISHED_FOR_MS

@@ -10,6 +10,11 @@ import type { Overrides } from "../../schema.ts";
  * the water doesn't make.
  */
 export const overrides: Overrides = {
+  withdrawn: {
+    // The Water Data API holds no gage height from 13 November to 3 December 2023, asked on
+    // 4 December 2026 (erratum `usgs-unmarked-zero-moves`).
+    "usgs/11455315": [["2023-11-13", "2023-12-04"]],
+  },
   splits: {
     "usgs/01029500": [
       {

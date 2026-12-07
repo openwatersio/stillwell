@@ -381,3 +381,62 @@ describe("the response", () => {
     assert.equal(maxAge(seattle(), NOW - 8 * DAY, NOW), 86_400);
   });
 });
+
+describe("buildCatalog", () => {
+  it("carries a station's place, kind, status, span and preferred station", () => {
+    const station = catalog({
+      lat: 47.6026,
+      lon: -122.3393,
+      country_code: "US",
+      kind: "coastal",
+      first: "1898-01-01T00:00:00Z",
+      last: "2026-11-13T11:54:00Z",
+      preferred: "coops/9447130",
+      same_as: ["uhslc/057"],
+    }).get("coops/9447130")!;
+    assert.deepEqual(station.same_as, ["uhslc/057"]);
+    assert.deepEqual(
+      {
+        latitude: station.latitude,
+        longitude: station.longitude,
+        country_code: station.country_code,
+        kind: station.kind,
+        status: station.status,
+        live: station.live,
+        first: station.first,
+        last: station.last,
+        preferred: station.preferred,
+      },
+      {
+        latitude: 47.6026,
+        longitude: -122.3393,
+        country_code: "US",
+        kind: "coastal",
+        status: "active",
+        live: true,
+        first: "1898-01-01T00:00:00Z",
+        last: "2026-11-13T11:54:00Z",
+        preferred: "coops/9447130",
+      },
+    );
+  });
+
+  it("gives nulls, and not live, for a row without them", () => {
+    const station = catalog({ live: undefined, status: undefined }).get("coops/9447130")!;
+    assert.deepEqual(station.same_as, []);
+    assert.deepEqual(
+      [
+        station.latitude,
+        station.longitude,
+        station.country_code,
+        station.kind,
+        station.status,
+        station.live,
+        station.first,
+        station.last,
+        station.preferred,
+      ],
+      [null, null, null, null, null, false, null, null, null],
+    );
+  });
+});

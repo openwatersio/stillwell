@@ -15,6 +15,7 @@ import {
 } from "../schema.ts";
 import type { EventIndex } from "../types.ts";
 import type { OffsetRow } from "../datums.ts";
+import type { CheckRow } from "../checks.ts";
 import { FILES, IN_LIST_EXTRA, columnTypes, type Column, type ParquetFile } from "./files.ts";
 import { USER_AGENT } from "../http.ts";
 import { rereading } from "./rewrite.ts";
@@ -758,6 +759,28 @@ export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
   return writeTable(path, rows, FILES.offsets);
 }
 
+/** `checks.parquet`: what publish found wrong with links and datums, one row per finding. */
+export function writeChecks(path: string, rows: CheckRow[]): Promise<void> {
+  return writeTable(path, rows, FILES.checks);
+}
+
+/** `checks.parquet`'s rows, as `checkRows` gives them; throws where there's no file, so a missing one never reads as no findings. */
+export async function readChecks(path: string): Promise<CheckRow[]> {
+  return (await readJsonRows(path, "finding, station, other, record, datum, detail")) as CheckRow[];
+}
+
+/** A published `stations.parquet`'s stations, as its rows give them; throws where there's no file. */
+export async function readPublishedStations(path: string): Promise<StoredStation[]> {
+  return (await readJsonRows(path, "id")) as StoredStation[];
+}
+
+/** Every row of a file as JSON gives it, so lists and maps read as arrays and objects. */
+async function readJsonRows(path: string, order: string): Promise<object[]> {
+  if (!(await exists(path))) throw new Error(`no ${path}`);
+  const rows = await read(path, "SELECT to_json(t)::VARCHAR AS row", order, "t");
+  return rows.map((r) => JSON.parse(String(r.row)) as object);
+}
+
 const STATION_FIELDS = new Set(FILES.stations.columns.map((c) => c.name));
 
 /**
@@ -813,6 +836,53 @@ export function writtenAt(path: string, value: unknown): number {
   return at;
 }
 
+/** When a file was last written, in milliseconds; throws where there's no file or no time. */
+export function lastWritten(path: string): Promise<number> {
+  return serial(async () => {
+    const db = await connection();
+    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
+    // Only the metadata: read_blob doesn't fetch the content unless it's selected.
+    const reader = await db.runAndReadAll(
+      `SELECT epoch_ms(last_modified) AS t FROM read_blob(${quote(path)})`,
+    );
+    return writtenAt(path, reader.getRowObjects()[0]?.t);
+  });
+}
+
+/**
+ * The rows of files one run writes in the order given, as one run wrote them:
+ * none was rewritten while they were read, and none was written before the
+ * one ahead of it, as when a run has written the first and not yet the next.
+ * Reads again, `wait` ms later, up to `tries` times, then throws.
+ */
+export async function readTogether(
+  paths: string[],
+  {
+    tries = 6,
+    wait = 30_000,
+    read = readRows,
+  }: {
+    tries?: number;
+    wait?: number;
+    read?: (path: string) => Promise<Record<string, unknown>[]>;
+  } = {},
+): Promise<Record<string, unknown>[][]> {
+  for (let attempt = 1; ; attempt++) {
+    const before = await Promise.all(paths.map(lastWritten));
+    const rows = [];
+    for (const path of paths) rows.push(await read(path));
+    const after = await Promise.all(paths.map(lastWritten));
+    const same = before.every((t, i) => t === after[i]);
+    const ordered = after.every((t, i) => i === 0 || t >= after[i - 1]!);
+    if (same && ordered) return rows;
+    if (attempt >= tries)
+      throw new Error(
+        `${paths.join(" and ")} kept changing, or weren't written in that order, over ${tries} reads ${wait / 1000} s apart`,
+      );
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+}
+
 /**
  * Each station's epochs as a published `stations.parquet` gives them, and when
  * that file was last written; null when there's no file.
@@ -822,15 +892,7 @@ export async function readPublishedEpochs(
 ): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
   if (!(await exists(path))) return null;
   const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
-  const written = await serial(async () => {
-    const db = await connection();
-    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
-    // Only the metadata: read_blob doesn't fetch the content unless it's selected.
-    const reader = await db.runAndReadAll(
-      `SELECT epoch_ms(last_modified) AS t FROM read_blob(${quote(path)})`,
-    );
-    return writtenAt(path, reader.getRowObjects()[0]?.t);
-  });
+  const written = await lastWritten(path);
   return {
     epochs: new Map(
       rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),

@@ -355,11 +355,19 @@ const timestamp = (value: unknown) =>
 const number = (value: unknown) => (value === null || value === undefined ? null : Number(value));
 const text = (value: unknown) => (value === null || value === undefined ? null : String(value));
 
-/** A MAP as DuckDB returns it, as an object; null stays null. */
-function mapOf(value: unknown): Record<string, number> | null {
+/**
+ * A MAP as DuckDB returns it, as an object; null stays null. An entry whose
+ * value is null or not a finite number is left out, so a height nobody
+ * reduced never reads as 0 (`Number(null)`).
+ */
+export function mapOf(value: unknown): Record<string, number> | null {
   if (value === null || value === undefined) return null;
   const { entries } = value as { entries: { key: unknown; value: unknown }[] };
-  return Object.fromEntries(entries.map((e) => [String(e.key), Number(e.value)]));
+  return Object.fromEntries(
+    entries
+      .filter((e) => e.value !== null && e.value !== undefined && Number.isFinite(Number(e.value)))
+      .map((e) => [String(e.key), Number(e.value)]),
+  );
 }
 
 /** A source's datum rows by station; none before its first run. */
