@@ -1,15 +1,30 @@
 /**
  * `checks.parquet`: what publish found wrong with links and datums, from the
  * reports of `linkGauges` (`src/same-as.ts`) and `withDatums`
- * (`src/datums.ts`), and the stations whose sources sent levels outside the
- * span, from the inventories (`outOfSpan` in `src/store/years.ts`), or whose
- * inventory couldn't be read to tell, one row per finding, so readers and later rules can query them. `FILES.checks` in
+ * (`src/datums.ts`), the gaps `fitDatumGaps` finds between a station's
+ * datums and its own fit's (`src/fit/datum-checks.ts`), the stations whose
+ * sources sent levels outside the span, from the inventories (`outOfSpan` in
+ * `src/store/years.ts`), and the sources whose fits or inventory couldn't be
+ * read for those, one row per finding, so readers and later rules can query
+ * them. `FILES.checks` in
  * `src/store/files.ts` defines the columns.
  */
 import type { DatumReport } from "./datums.ts";
+import type { FitDatumGap } from "./fit/datum-checks.ts";
+import { DIFFERS_FROM_FIT_M, FIT_DATUMS, toTenthMm } from "./fit/datum-rule.ts";
 import { ID_KM, type How, type LinkReport } from "./same-as.ts";
 import { SPAN_TEXT } from "./span.ts";
 import type { OutOfSpan } from "./store/years.ts";
+
+/**
+ * What publish found comparing stations' datums with their fits: the gaps,
+ * and each source whose fit files couldn't be read, with its tidal stations,
+ * sorted, which weren't compared.
+ */
+export interface FitReport {
+  gaps: readonly FitDatumGap[];
+  unread: readonly { source: string; stations: string[] }[];
+}
 
 export const FINDINGS = [
   "link_dropped",
@@ -19,6 +34,8 @@ export const FINDINGS = [
   "levels_shifted",
   "datum_join_far",
   "datums_differ",
+  "datum_differs_from_fit",
+  "fits_unread",
   "out_of_span",
   "inventory_unread",
 ] as const;
@@ -42,6 +59,8 @@ export interface CheckRow {
   datum: string | null;
   offset_m: number | null;
   record_offset_m: number | null;
+  fit_offset_m: number | null;
+  offset_source: string | null;
   count: number | null;
   below: number | null;
   above: number | null;
@@ -63,6 +82,8 @@ const EMPTY = {
   datum: null,
   offset_m: null,
   record_offset_m: null,
+  fit_offset_m: null,
+  offset_source: null,
   count: null,
   below: null,
   above: null,
@@ -75,6 +96,13 @@ const distance = (km: number | undefined): number | null =>
 
 const cm = (m: number) => `${(m * 100).toFixed(1)} cm`;
 
+/** Where a station's offset came from, as `datums_source` in `stations.parquet` names it, in a sentence. */
+const ORIGIN: Record<string, string> = {
+  source: "its source",
+  "slackwater-database": "slackwater-database",
+  computed: "a linked series",
+};
+
 const sourceOf = (id: string) => id.slice(0, id.indexOf("/"));
 
 const counted = (n: number) => n.toLocaleString("en-US");
@@ -86,8 +114,9 @@ const yearsText = (years: number[]) =>
 
 /**
  * The rows of `checks.parquet` for a store holding the sources in `held`, with
- * the stations whose sources sent levels outside the span, `spans`, and the
- * listed stations of each source whose inventory couldn't be read, `unread`. A
+ * what comparing datums with fits found (`fits`), and from the inventories
+ * the stations whose sources sent levels outside the span (`spans`) and the
+ * listed stations of each source whose inventory couldn't be read (`unread`). A
  * finding that names a station of any other source, such as a link from a
  * public station to a restricted one, is left out, so no store's file names
  * another store's stations; so is one that names a station `withheld` finds,
@@ -99,8 +128,11 @@ export function checkRows(
   datums: DatumReport,
   held: Set<string>,
   withheld: (id: string) => boolean = () => false,
-  spans: Map<string, OutOfSpan> = new Map(),
-  unread: Map<string, string[]> = new Map(),
+  fits: FitReport = { gaps: [], unread: [] },
+  inventories: { spans: Map<string, OutOfSpan>; unread: Map<string, string[]> } = {
+    spans: new Map(),
+    unread: new Map(),
+  },
 ): { rows: CheckRow[]; otherSource: number; withheld: number } {
   const rows: CheckRow[] = [
     ...links.dropped.map((d) => ({
@@ -166,7 +198,25 @@ export function checkRows(
       record_offset_m: d.record_m,
       detail: `${d.station}'s offset to ${d.datum} is ${d.source_m} m from its source and ${d.record_m} m from ${d.record}.`,
     })),
-    ...[...spans].map(([station, s]) => ({
+    ...fits.gaps.map((g) => ({
+      ...EMPTY,
+      finding: "datum_differs_from_fit" as const,
+      station: g.station,
+      rms_m: g.held_out_rms_m,
+      datum: g.datum,
+      offset_m: g.offset_m,
+      fit_offset_m: g.fit_offset_m,
+      offset_source: g.offset_source,
+      detail: `${g.station}'s offset to ${g.datum} is ${g.offset_m} m, from ${ORIGIN[g.offset_source] ?? g.offset_source}, and ${g.fit_offset_m} m from its own fit: ${cm(toTenthMm(Math.abs(g.offset_m - g.fit_offset_m)))} apart, more than ${cm(DIFFERS_FROM_FIT_M)}${FIT_DATUMS[g.datum] === "predicted" && g.held_out_rms_m !== null ? ` and the fit's held-out RMS of ${cm(g.held_out_rms_m)}` : ""}.`,
+    })),
+    ...fits.unread.map((u) => ({
+      ...EMPTY,
+      finding: "fits_unread" as const,
+      station: u.stations[0]!,
+      stations: u.stations,
+      detail: `${u.source}'s fits couldn't be read, so its ${u.stations.length} tidal stations weren't compared with them.`,
+    })),
+    ...[...inventories.spans].map(([station, s]) => ({
       ...EMPTY,
       finding: "out_of_span" as const,
       station,
@@ -176,12 +226,12 @@ export function checkRows(
       years: s.years,
       detail: `${station}'s source sent ${counted(s.below + s.above)} ${s.below + s.above === 1 ? "level" : "levels"} outside ${SPAN_TEXT} ${yearsText(s.years)}, ${counted(s.below)} below and ${counted(s.above)} above.`,
     })),
-    ...[...unread].map(([source, stations]) => ({
+    ...[...inventories.unread].map(([source, stations]) => ({
       ...EMPTY,
       finding: "inventory_unread" as const,
       station: stations[0]!,
       stations,
-      detail: `${source}'s inventory is missing or couldn't be read, so its levels outside ${SPAN_TEXT} aren't counted at its ${counted(stations.length)} ${stations.length === 1 ? "station" : "stations"}.`,
+      detail: `${source}'s inventory is missing or couldn't be read, so its ${counted(stations.length)} ${stations.length === 1 ? "station's" : "stations'"} levels outside ${SPAN_TEXT} weren't counted.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];

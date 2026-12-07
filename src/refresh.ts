@@ -56,6 +56,14 @@ import { readMatches } from "./matches.ts";
 import { JSON_FILES, dataPackage } from "./store/files.ts";
 import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums.ts";
 import { checkRows, type CheckRow } from "./checks.ts";
+import {
+  fitDatumGaps,
+  readSourceFits,
+  unread,
+  type FitDatumGap,
+  type SourceComparison,
+  type SourceFits,
+} from "./fit/datum-checks.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
 import { outOfSpan, readYears, usableShares, writeYears, type OutOfSpan } from "./store/years.ts";
@@ -290,6 +298,8 @@ export async function publishStations(
       datums: DatumReport;
       /** The rows written to `checks.parquet`, and how many were left out for naming another source's or a withheld station. */
       checks: { rows: CheckRow[]; otherSource: number; withheld: number };
+      /** For each source with a tidal station, what the comparison of datums with fits covered, or why its fits couldn't be read. */
+      fitComparisons: SourceComparison[];
       unknownErrata: string[];
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
       waiting: Map<string, string>;
@@ -300,7 +310,7 @@ export async function publishStations(
   const earlier = await readPublishedEpochs(stationsPath(store));
   const built = await linkedStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since, waiting, spans, unread } = built;
+  const { gauges, listed, report, steps, since, waiting, spans, unread: inventoriesUnread } = built;
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
@@ -328,7 +338,34 @@ export async function publishStations(
   await writeOffsets(offsetsPath(store), linked.flatMap(offsetRows));
   // What linking and datums found, naming only this store's stations, as `shown` does, and none withheld.
   const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
-  const checks = checkRows(report, datums, held, withheld, spans, unread);
+  // Each source's fits are read on their own, so one that can't be read costs only its own rows,
+  // and checks.parquet names it.
+  const fits: { gaps: FitDatumGap[]; unread: { source: string; stations: string[] }[] } = {
+    gaps: [],
+    unread: [],
+  };
+  const fitComparisons: SourceComparison[] = [];
+  for (const source of listed) {
+    const id = source.metadata.id;
+    // Only a station whose levels carry a tide is compared, so a source with none has nothing to read.
+    const tidal = linked.filter((s) => s.source === id && s.tidal === true);
+    if (!tidal.length) continue;
+    let read: SourceFits;
+    try {
+      read = await readSourceFits(store, id);
+    } catch (error) {
+      fitComparisons.push(unread(id, error instanceof Error ? error.message : String(error)));
+      fits.unread.push({ source: id, stations: tidal.map((s) => s.id).sort() });
+      continue;
+    }
+    const { gaps, comparison } = fitDatumGaps(id, tidal, read, waiting);
+    fits.gaps.push(...gaps);
+    fitComparisons.push(comparison);
+  }
+  const checks = checkRows(report, datums, held, withheld, fits, {
+    spans,
+    unread: inventoriesUnread,
+  });
   await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does.
@@ -360,7 +397,15 @@ export async function publishStations(
       .filter((id) => held.has(id.slice(0, id.indexOf("/"))) && !ids.has(id) && !withheld(id))
       .map((id) => `${e.id} ${id}`),
   );
-  return { count: linked.length, links: report, datums, checks, unknownErrata, waiting };
+  return {
+    count: linked.length,
+    links: report,
+    datums,
+    checks,
+    fitComparisons,
+    unknownErrata,
+    waiting,
+  };
 }
 
 /**
