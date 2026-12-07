@@ -411,7 +411,7 @@ const READING_COLUMNS: Column[] = [
     type: "INTEGER",
     nullable: true,
     description:
-      "Of the months measured, how many hold the two records' readings equal at the same times: in each slot of the hour, at least 0.5 of the readings with a counterpart both at the slot's lag and at the same time are, and no fewer than at its lag, so still water an hour off, nearly as equal at the same times, doesn't count. A month with a slot that has no reading at the same time as the other's doesn't count. Null where no month was measured or the readings weren't compared, and in a row written before the column.",
+      "Of the months measured, how many hold the two records' readings equal at the same times: in each slot of the hour, at least 0.5 of the readings with a counterpart both at the slot's lag and at the same time, at least 200 of them, are, and no fewer than at its lag, so still water an hour off, nearly as equal at the same times, doesn't count. A month with a slot that has fewer than 200 such readings doesn't count. Null where no month was measured or the readings weren't compared, and in a row written before the column.",
   },
   {
     name: "reading_lags",

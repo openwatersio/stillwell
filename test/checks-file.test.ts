@@ -31,9 +31,22 @@ import relayClocks, {
 } from "../src/migrations/20261207-relay-clock-offsets.ts";
 import { MatchesChangedError, StoreReadError } from "../src/errata.ts";
 import type { LinkReport } from "../src/same-as.ts";
-import { checkFile, writeChecks, writeRows } from "../src/store/parquet.ts";
+import {
+  checkFile,
+  writeChecks,
+  writeObservations,
+  writeRows,
+  writeStationList,
+} from "../src/store/parquet.ts";
 import { FILES, columnTypes } from "../src/store/files.ts";
-import { checksPath, matchesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
+import {
+  checksPath,
+  matchesPath,
+  seriesPath,
+  stationListPath,
+  stationsPath,
+} from "../src/store/paths.ts";
+import { Flag, type StoredStation } from "../src/schema.ts";
 
 let store: string;
 beforeEach(async () => {
@@ -610,5 +623,74 @@ describe("20261207-relay-clock-offsets", () => {
     excuseChanged(new MatchesChangedError("matches.parquet changed"));
     assert.throws(() => excuseChanged(new StoreReadError("503")), StoreReadError);
     assert.throws(() => excuseChanged(new Error("wrong")), /wrong/);
+  });
+
+  it("passes on Tendal's levels where matches.parquet changed since publish, which leaves the members unjudged", async () => {
+    const list = (id: string) =>
+      ({
+        id,
+        source: id.slice(0, id.indexOf("/")),
+        source_id: id.slice(id.indexOf("/") + 1),
+        datum: "STND",
+        products: ["levels"],
+        status: "active",
+        live: false,
+        interval_s: 3600,
+        kind: "river",
+        commercial_use: true,
+        epochs: [],
+      }) as unknown as StoredStation;
+    // Tendal's value at each hour is USGS's an hour later.
+    const HOUR = 3_600_000;
+    const level = (t: number) => ((t / HOUR) % 24) * 0.1;
+    const hours = (from: string, to: string) =>
+      Array.from(
+        { length: (Date.parse(to) - Date.parse(from)) / HOUR },
+        (_, i) => Date.parse(from) + i * HOUR,
+      );
+    for (const [id, observations] of [
+      [
+        KNOWN.a,
+        hours("2026-10-01T00:00Z", "2026-11-01T00:00Z").map((t) => ({
+          time: t,
+          level: level(t),
+          flag: Flag.good,
+        })),
+      ],
+      [
+        KNOWN.b,
+        hours("2026-10-01T00:00Z", "2026-11-02T00:00Z").map((t) => ({
+          time: t,
+          level: level(t - HOUR),
+          flag: Flag.good,
+        })),
+      ],
+    ] as const) {
+      const station = list(id);
+      await writeStationList(stationListPath(store, station.source), [station]);
+      await writeObservations(
+        seriesPath(store, "levels", station.source, station.source_id, 2026, 1),
+        [...observations],
+        "STND",
+      );
+    }
+    await writeMatches(
+      store,
+      LISTED.map((id) => pair(id)),
+    );
+    // Written with no digest, as by a publish before matches.parquet changed.
+    await writeRows(
+      stationsPath(store),
+      listing(LISTED).map((r) => ({ ...r, preferred: r.id === KNOWN.a ? KNOWN.b : null })),
+      {
+        id: "VARCHAR",
+        source: "VARCHAR",
+        errata: "VARCHAR[]",
+        same_as: "VARCHAR[]",
+        preferred: "VARCHAR",
+      },
+      "id",
+    );
+    await verify();
   });
 });

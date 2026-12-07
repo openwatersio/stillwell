@@ -189,20 +189,26 @@ export const linkedCopy = (a: StoredStation, b: StoredStation) =>
 
 /**
  * A measured month whose readings are equal at the same times: in each slot,
- * at least `CONFIRM_SHARE` of those with a counterpart both at the slot's
- * lag and at the same time are, and no fewer than at its lag. On still water
- * most readings are equal at any lag, so a clock an hour off can find nearly
- * as many equal at the same times, but a copy holds its readings equal at
- * its own lag, so a month counts only where no lag finds more. A slot with
- * no reading at the same time as the other's, as a 15-minute relay's :15
- * against a 6-minute gauge, shows nothing, so its months don't count.
+ * at least `MIN_READINGS` readings have a counterpart both at the slot's lag
+ * and at the same time, at least `CONFIRM_SHARE` of them are equal at the
+ * same time, and no fewer than at its lag. On still water most readings are
+ * equal at any lag, so a clock an hour off can find nearly as many equal at
+ * the same times, but a copy holds its readings equal at its own lag, so a
+ * month counts only where no lag finds more. A slot with too few readings at
+ * the same time as the other's, as a 15-minute relay's :15 against a
+ * 6-minute gauge, shows nothing, so its months don't count, and a pair whose
+ * slots never show it, or on water too still to tell the lags apart, may
+ * never be decided on time.
  */
 export const onTime = (m: MonthLag) =>
   m.share !== null &&
   m.share_zero !== null &&
   m.lags.every(
     ({ paired: p }) =>
-      p !== null && bp(p.share_zero) >= bp(CONFIRM_SHARE) && bp(p.share) <= bp(p.share_zero),
+      p !== null &&
+      p.n >= MIN_READINGS &&
+      bp(p.share_zero) >= bp(CONFIRM_SHARE) &&
+      bp(p.share) <= bp(p.share_zero),
   );
 
 /**
@@ -218,7 +224,7 @@ export const onTime = (m: MonthLag) =>
  * wrote), or one measured too little, confirmed in too few months or with
  * months neither way. A pair's months are those of its whole window, so a
  * relay that stops being offset stays one while its window holds a month it
- * was. Against another copy of the same gauge, such as a redistributor's
+ * was, and longer where its months can't be found on time (`onTime`). Against another copy of the same gauge, such as a redistributor's
  * record of the gauge a relay copies, a copy shows the relay's clock, not its
  * own, so it isn't judged there. A gauge that copies another station, as a
  * USGS gauge that serves a CRMS station's readings, still gives its own

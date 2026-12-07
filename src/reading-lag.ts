@@ -68,10 +68,11 @@ export interface MonthSlot {
    */
   share: number | null;
   /**
-   * Of the slot's readings with a counterpart both at its lag and at the same time, the shares
-   * equal at each, which the month's shares pool. Null with `lag_min`, or where none has both.
+   * Of the slot's readings with a counterpart both at its lag and at the same time, how many,
+   * and the shares equal at each, which the month's shares pool. Null with `lag_min`, or where
+   * none has both.
    */
-  paired: { share: number; share_zero: number } | null;
+  paired: { n: number; share: number; share_zero: number } | null;
 }
 
 /** One month's result. */
@@ -280,7 +281,8 @@ function monthLag(
     both.forEach((v, k) => {
       if (!Number.isNaN(v)) own.push(atZero[k]!);
     });
-    if (r.n) lags[i]!.paired = { share: r.equal / r.n, share_zero: equalOf(own).equal / r.n };
+    if (r.n)
+      lags[i]!.paired = { n: r.n, share: r.equal / r.n, share_zero: equalOf(own).equal / r.n };
     equal += r.equal;
     n += r.n;
     zero.push(...own);

@@ -200,7 +200,12 @@ export class StoreReadError extends Error {
  * read, by the digest it recorded, as when `matches` wrote it since: nothing
  * failed to read, and the next publish reads it.
  */
-export class MatchesChangedError extends StoreReadError {}
+export class MatchesChangedError extends StoreReadError {
+  constructor(message: string) {
+    super(message);
+    this.message = message;
+  }
+}
 
 /** What a check reads the store through; `npm run errata:check` gives it. */
 export interface StoreReader {

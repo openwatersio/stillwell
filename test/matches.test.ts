@@ -190,7 +190,7 @@ describe("readingColumns", () => {
         count: 1,
         lag_min,
         share,
-        paired: share === null ? null : { share, share_zero: share_zero! },
+        paired: share === null ? null : { n: MIN_READINGS, share, share_zero: share_zero! },
       },
     ],
     share,
@@ -333,7 +333,7 @@ describe("readingColumns", () => {
       count: 1,
       lag_min,
       share,
-      paired: { share, share_zero },
+      paired: { n: MIN_READINGS, share, share_zero },
     });
     const lags = [slot(0, 0, 1, 1), slot(15, 0, 1, 1), slot(30, 0, 1, 1), slot(45, -60, 0.8, 0.1)];
     // :45 is an hour off: 0.95 equal at the slots' lags against 0.775 at the same times, pooled.
@@ -343,6 +343,13 @@ describe("readingColumns", () => {
     // A slot with no reading at the same time as the other's shows nothing.
     const none = at.map((s) => (s.bin === 45 ? { ...s, paired: null } : s));
     assert.equal(onTime({ month: 0, lags: none, share: 1, share_zero: 1 }), false);
+    // Nor do too few: one reading is always equal to itself, at any lag.
+    for (const n of [1, MIN_READINGS - 1]) {
+      const few = at.map((s) =>
+        s.bin === 45 ? { ...s, paired: { n, share: 1, share_zero: 1 } } : s,
+      );
+      assert.equal(onTime({ month: 0, lags: few, share: 1, share_zero: 1 }), false, String(n));
+    }
   });
 
   it("names each slot by the minute most of its readings are stamped at in the months that give its lag", () => {
@@ -508,7 +515,7 @@ describe("readingLag", () => {
             ...lags([0, 60])[0]!,
             count: 31 * 24,
             share: 1,
-            paired: { share: 1, share_zero: 7 / 743 },
+            paired: { n: 743, share: 1, share_zero: 7 / 743 },
           },
         ],
         share: 1,
@@ -522,7 +529,7 @@ describe("readingLag", () => {
             ...lags([0, 60])[0]!,
             count: 28 * 24,
             share: 1,
-            paired: { share: 1, share_zero: 11 / 672 },
+            paired: { n: 672, share: 1, share_zero: 11 / 672 },
           },
         ],
         share: 1,
@@ -536,7 +543,7 @@ describe("readingLag", () => {
             ...lags([0, 60])[0]!,
             count: 31 * 24,
             share: 1,
-            paired: { share: 1, share_zero: 7 / 744 },
+            paired: { n: 744, share: 1, share_zero: 7 / 744 },
           },
         ],
         share: 1,

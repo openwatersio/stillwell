@@ -238,7 +238,10 @@ describe("errataReader", () => {
     assert.deepEqual([...read.offsets], [["usace/R", true]]);
     // matches wrote another file since the publish, or the publish recorded none: no judging this run.
     await writeMatches(store, [pair(2)]);
-    await assert.rejects(reader.relaysOffset(), MatchesChangedError);
+    await assert.rejects(
+      reader.relaysOffset(),
+      (e) => e instanceof MatchesChangedError && /^matches.parquet isn.t the file/.test(e.message),
+    );
     await writeStations(stationsPath(store), stations);
     await assert.rejects(reader.relaysOffset(), MatchesChangedError);
     await publish();
