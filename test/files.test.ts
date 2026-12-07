@@ -283,7 +283,7 @@ describe("published file definitions", () => {
             ],
             wide: [["test/a", "test/d"]],
             disagree: [{ ...MATCH, how: "group" }],
-            shifted: [{ ...MATCH, lag_h: 1, lag_rms_m: 0.004 }],
+            shifted: [{ ...MATCH, lag_h: 1, lag_rms_m: 0.004, how: null }],
             far: [],
           },
           {
