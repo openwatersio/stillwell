@@ -103,19 +103,23 @@ export const unread = (source: string, error: string): SourceComparison => ({
  * method (`datumsDue`), is in the station's datum and current epoch, and its
  * fit read the epochs the station has now (`readCurrentEpochs`). A station in
  * `waiting`, published with its earlier epochs until a backfill writes its
- * new ones, has none.
+ * new ones, has none. With `due`, a row awaiting reduction still counts while
+ * it is in the station's datum and current epoch: one reduced under another
+ * package or method, or from the fit before a refit the reduction hasn't
+ * reached, whose RMS the refit's stands in for.
  */
 export function currentFit(
   station: StoredStation,
   fits: SourceFits,
   pkg: string,
   waiting: ReadonlySet<string> | ReadonlyMap<string, unknown> = new Set(),
+  { due = false }: { due?: boolean } = {},
 ): { fit: Fit; row: FitDatums; rms: number | null } | Skip {
   if (waiting.has(station.id)) return "waiting";
   const fit = fits.fits.get(station.id);
   if (!fit || fit.version === null) return "not fitted";
   const row = fits.datums.get(station.id);
-  if (!row || datumsDue(fit, row, pkg)) return "awaiting reduction";
+  if (!row || (!due && datumsDue(fit, row, pkg))) return "awaiting reduction";
   let epoch: number | null;
   try {
     epoch = currentEpoch(station.epochs).id;
@@ -135,7 +139,9 @@ export function currentFit(
  * Each tidal station's LAT from its current fit (`currentFit`), from the
  * fit's 19-year prediction, as an offset in the sense of `datums`, with the
  * fit's held-out RMS: what tests a station's fixed chart surfaces
- * (`CHART_ABOVE_M` in `src/datums.ts`). `fits` holds each source's fits as
+ * (`CHART_ABOVE_M` in `src/datums.ts`). A row awaiting reduction still gives
+ * it, so a package update or a refit doesn't name a surface its fit refused
+ * until the reduction runs again. `fits` holds each source's fits as
  * `readSourceFits` gives them; a source missing from it, as one whose fits
  * couldn't be read, gives none.
  */
@@ -149,7 +155,7 @@ export function fitLats(
   for (const station of stations) {
     const read = fits.get(station.source);
     if (station.tidal !== true || !read) continue;
-    const current = currentFit(station, read, pkg, waiting);
+    const current = currentFit(station, read, pkg, waiting, { due: true });
     if (typeof current === "string") continue;
     const height = current.row.predicted?.LAT;
     if (height === undefined || !Number.isFinite(height)) continue;

@@ -371,6 +371,26 @@ describe("fitLats", () => {
     assert.deepEqual(fitLats([station("a")], new Map()).size, 0);
     assert.deepEqual(fitLats([station("a")], read, new Set(["test/a"])).size, 0);
   });
+
+  it("gives a row awaiting reduction, after a package update or a refit, while it is in the station's epoch", () => {
+    const due = new Map([
+      [
+        "test",
+        fitsOf(
+          [fitOf("a"), fitOf("b", { fitted: "2026-12-01T00:00:00.000Z", held_out_rms_m: 0.08 })],
+          [rowOf("a", { digest: "another package" }), rowOf("b")],
+        ),
+      ],
+    ]);
+    assert.deepEqual(
+      [...fitLats([station("a"), station("b")], due)],
+      [
+        ["test/a", { lat_m: -1.2, rms_m: 0.05 }],
+        ["test/b", { lat_m: -1.2, rms_m: 0.08 }],
+      ],
+    );
+    assert.deepEqual(fitLats([station("a", { datum: "OTHER" })], due).size, 0);
+  });
 });
 
 describe("readSourceFits", () => {
