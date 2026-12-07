@@ -698,6 +698,57 @@ describe("withDatums with a fixed chart surface above low water", () => {
     }
   });
 
+  it("names a fixed surface carried from a linked series at a station with no fit that tests", () => {
+    // The agency's series names SKN untested; the other has no fit, so takes the name with the offset.
+    const at = { lat: 53.7, lon: 9.5 };
+    const { stations } = withDatums(
+      [
+        station("bsh/1", { ...at, datum: "PNP", datums: { SKN: -5.03 }, same_as: ["coops/1"] }),
+        station("coops/1", { ...at, datum: "STND", same_as: ["bsh/1"] }),
+      ],
+      [],
+      new Map([
+        ["coops/1 bsh/1", 0],
+        ["bsh/1 coops/1", 0],
+      ]),
+    );
+    assert.deepEqual(
+      [byId(stations, "coops/1").datums.SKN, byId(stations, "coops/1").chart_datum],
+      [-5.03, "SKN"],
+    );
+  });
+
+  it("names a linked series' chart datum, carried with its offset, at a station that refuses its own", () => {
+    // SKN reaches the PEGELONLINE series 1.83 m above its fit's LAT, and CO-OPS's MLLW comes with its name.
+    const at = { lat: 53.7, lon: 9.5 };
+    const ids = ["bsh/1", "coops/1", "pegelonline/1"];
+    const others = (id: string) => ids.filter((other) => other !== id);
+    const shifts = new Map(
+      ids.flatMap((a) => others(a).map((b) => [`${a} ${b}`, 0] as [string, number])),
+    );
+    const { stations, report } = withDatums(
+      [
+        station("bsh/1", { ...at, datum: "PNP", datums: { SKN: -5.03 }, same_as: others("bsh/1") }),
+        station("coops/1", {
+          ...at,
+          datum: "PNP",
+          datums: { MLLW: -3.3 },
+          same_as: others("coops/1"),
+        }),
+        station("pegelonline/1", { ...at, datum: "PNP", same_as: others("pegelonline/1") }),
+      ],
+      [],
+      shifts,
+      new Map([["pegelonline/1", fit(3.2)]]),
+    );
+    const s = byId(stations, "pegelonline/1");
+    assert.deepEqual([s.datums.SKN, s.datums.MLLW, s.chart_datum], [-5.03, -3.3, "MLLW"]);
+    assert.deepEqual(
+      report.above.map((a) => [a.station, a.datum]),
+      [["pegelonline/1", "SKN"]],
+    );
+  });
+
   it("leaves the station without a chart datum where no linked series names another", () => {
     const bsh = station("bsh/1", { datum: "PNP", datums: { NHN: -5.03, SKN: -5.03 } });
     const [s] = withDatums([bsh], [], new Map(), new Map([["bsh/1", fit(3.2)]])).stations;
