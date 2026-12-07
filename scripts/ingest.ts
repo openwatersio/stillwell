@@ -639,10 +639,12 @@ async function publish(store: string): Promise<void> {
           .map(([how, n]) => `${n} by ${how}`)
           .join(", ")}`,
       );
-    const { joined, fromTide, computed } = result.datums;
+    const { joined, fromFit, computed, unused } = result.datums;
     console.log(
-      `  datums: ${joined} joined to slackwater-database, ${fromTide} with its datums, ${computed} computed from a linked series`,
+      `  datums: ${fromFit} with the tidal datums of their own fit, ${computed} with an offset computed from a linked series, ${joined} joined to a slackwater-database record`,
     );
+    for (const [reason, count] of Object.entries(unused))
+      console.log(`  fit datums not taken at ${count} stations: ${reason}`);
     // The rows themselves are in checks.parquet.
     const { rows, otherSource, withheld } = result.checks;
     console.log(
@@ -654,8 +656,7 @@ async function publish(store: string): Promise<void> {
       );
     // What the comparison of datums with fits covered, so a source with few or no rows isn't read as agreement.
     const comparisons = result.fitComparisons.map((c) => `  ${describeComparison(c)}`);
-    for (const [i, line] of comparisons.entries())
-      (result.fitComparisons[i]!.error ? console.warn : console.log)(line);
+    for (const line of comparisons) console.log(line);
     const refusals = describeRefusals(rows);
     for (const line of refusals) console.log(line);
     const waiting = [...result.waiting].map(

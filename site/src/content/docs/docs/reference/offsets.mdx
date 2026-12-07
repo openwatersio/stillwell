@@ -19,8 +19,8 @@ import QueryResult from "../../../../components/QueryResult.astro";
 ## Which rows an epoch has
 
 - An epoch that converts to the current one has a row for every datum in the station's current `datums`: its offset there plus the epoch's `to_current`.
-- An epoch that doesn't convert (`to_current` null) has rows only for its own frozen offsets, from its `datums` in `epochs`. One with none has no rows.
-- A station's own label, such as NAP, STND or the `MSL` RWS measures its offshore platforms from, isn't the datum of that name. It has a row only where it's the station's `chart_datum` or is `SKN` or `CD`, as Kartverket's `CD` is, and only in an epoch that converts. Its offset is the epoch's `to_current`, which is 0 in the current epoch.
+- An epoch that doesn't convert (`to_current` null) has rows only for its own frozen offsets, from its `datums` in `epochs`. One with none has no rows. Where the station's set of tidal datums comes from its fit or a linked station, such an epoch has no row for a tidal datum: its frozen one is the source's, and under the same name it would be another surface than the current epoch's.
+- A station's own label, such as NAP, STND or the `MSL` RWS measures its offshore platforms from, isn't the datum of that name. `datums` holds it only where it's the station's `chart_datum`, as Kartverket's `CD` is. It has a row only there or where it is `SKN` or `CD`, and only in an epoch that converts. Its offset is the epoch's `to_current`, which is 0 in the current epoch.
 - A `rejected` epoch has rows carrying the offsets of the epoch before it, since its values read as that epoch's.
 
 A join on a datum the epoch has no row for finds nothing.

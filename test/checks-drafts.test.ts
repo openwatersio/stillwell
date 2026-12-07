@@ -159,14 +159,15 @@ const LINKS: LinkReport = {
 };
 const DATUMS: DatumReport = {
   joined: 0,
-  fromTide: 0,
+  fromFit: 0,
+  unused: {},
+  apart: [],
   computed: 0,
   far: [
     { station: "gesla/copy-1-usa-noaa", record: "ticon/copy-1-usa-noaa", km: 25.04 },
     { station: "gesla/sciacca-sci-ita-ispra", record: "ticon/sciacca-sci-ita-ispra", km: 31.5 },
     { station: "coops/1", record: "noaa/1", km: NaN },
   ],
-  disagree: [{ station: "coops/1", datum: "MSL", source_m: 1.2, record: "noaa/1", record_m: 1.31 }],
   above: [],
 };
 const HELD = new Set(LISTED.map((s) => s.source));
@@ -266,9 +267,9 @@ describe("recipient", () => {
     assert.match(reason(find("levels_shifted", "bsh/4", "usace/relay"))!, /directly/);
   });
 
-  it("reports no position or offset that differs from slackwater-database's record", () => {
-    const rows = ROWS.filter((r) => ["datum_join_far", "datums_differ"].includes(r.finding));
-    assert.equal(rows.length, 4);
+  it("reports no position that differs from slackwater-database's record", () => {
+    const rows = ROWS.filter((r) => r.finding === "datum_join_far");
+    assert.equal(rows.length, 3);
     for (const row of rows)
       assert.equal(
         reason(row),
@@ -278,7 +279,7 @@ describe("recipient", () => {
     assert.deepEqual(checksDrafts(rows, STATIONS, agency, "December 2026").drafts, []);
   });
 
-  it("reports nothing the store's own fits say or refuse, or couldn't read", () => {
+  it("reports nothing the store's own fits say or refuse", () => {
     const empty = { ...LINKS, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] };
     const above = {
       station: "coops/1",
@@ -289,25 +290,18 @@ describe("recipient", () => {
       rms_m: 0.05,
       source: "computed" as const,
     };
-    const { rows } = checkRows(
-      empty,
-      { ...DATUMS, far: [], disagree: [], above: [above] },
-      HELD,
-      () => false,
-      {
-        gaps: [
-          {
-            station: "coops/1",
-            datum: "MSL",
-            offset_m: 1.2,
-            fit_offset_m: 1.31,
-            offset_source: "source",
-            held_out_rms_m: 0.004,
-          },
-        ],
-        unread: [{ source: "usgs", stations: ["usgs/2", "usgs/3"] }],
-      },
-    );
+    const { rows } = checkRows(empty, { ...DATUMS, far: [], above: [above] }, HELD, () => false, {
+      gaps: [
+        {
+          station: "coops/1",
+          datum: "MSL",
+          offset_m: 1.2,
+          fit_offset_m: 1.31,
+          offset_source: "source",
+          held_out_rms_m: 0.004,
+        },
+      ],
+    });
     assert.deepEqual(
       rows.map((r) => [r.finding, reason(r)]),
       [
@@ -318,10 +312,6 @@ describe("recipient", () => {
         [
           "datum_differs_from_fit",
           "The other offset is the store's own fit, which may itself be what's wrong.",
-        ],
-        [
-          "fits_unread",
-          "The store couldn't read its own fits; it says nothing of the agency's data.",
         ],
       ],
     );
@@ -334,10 +324,10 @@ describe("levels outside the span", () => {
     const empty = { ...LINKS, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] };
     const { rows } = checkRows(
       empty,
-      { ...DATUMS, far: [], disagree: [] },
+      { ...DATUMS, far: [] },
       HELD,
       () => false,
-      { gaps: [], unread: [] },
+      { gaps: [] },
       {
         spans: new Map([["coops/1", { below: 3, above: 0, years: [2005] }]]),
         unread: new Map([["usgs", ["usgs/2", "usgs/3"]]]),
@@ -562,11 +552,10 @@ describe("checksDrafts", () => {
       levels_differ: 3,
       levels_shifted: 2,
       datum_join_far: 3,
-      datums_differ: 1,
     });
     assert.match(
       draftsSummary(result, ROWS.length),
-      /: 20 findings, 5 written as bullets in 3 drafts and 15 left out\./,
+      /: 19 findings, 5 written as bullets in 3 drafts and 14 left out\./,
     );
   });
 

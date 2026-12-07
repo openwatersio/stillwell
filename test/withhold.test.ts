@@ -205,6 +205,7 @@ describe("refreshSource with withheld stations", () => {
       days: 366,
       drains: 0,
       step_s: 600,
+      level_m: null,
       sea_level: null,
       requalified: null,
     });
@@ -619,6 +620,7 @@ describe("withhold", () => {
       days: 366,
       drains: 0,
       step_s: 600,
+      level_m: null,
       sea_level: null,
       requalified: null,
     });

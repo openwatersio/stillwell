@@ -81,7 +81,15 @@ const NO_LINKS: LinkReport = {
   shifted: [],
   far: [],
 };
-const NO_DATUMS = { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [], above: [] };
+const NO_DATUMS = {
+  joined: 0,
+  fromFit: 0,
+  computed: 0,
+  far: [],
+  unused: {},
+  apart: [],
+  above: [],
+};
 const REPORT: LinkReport = {
   ...NO_LINKS,
   dropped: [{ from: "test/a", to: "test/gone", reason: "no such station" }],
@@ -153,15 +161,12 @@ describe("checkRows", () => {
 
   it("carries the reports' numbers in typed columns", () => {
     const {
-      rows: [far, differ, above],
+      rows: [far, above],
     } = checkRows(
       NO_LINKS,
       {
         ...NO_DATUMS,
         far: [{ station: "test/a", record: "ticon/a", km: NaN }],
-        disagree: [
-          { station: "test/a", datum: "MSL", source_m: -1, record: "noaa/a", record_m: -1.2 },
-        ],
         above: [
           {
             station: "test/b",
@@ -202,10 +207,6 @@ describe("checkRows", () => {
     );
     assert.deepEqual([far!.finding, far!.record, far!.km], ["datum_join_far", "ticon/a", null]);
     assert.match(far!.detail, /has no position/);
-    assert.deepEqual(
-      [differ!.datum, differ!.offset_m, differ!.record_offset_m, differ!.detail],
-      ["MSL", -1, -1.2, "test/a's offset to MSL is -1 m from its source and -1.2 m from noaa/a."],
-    );
   });
 
   it("describes the chart datums publish didn't name, for its log and step summary", () => {
@@ -525,12 +526,10 @@ describe("20261206-fit-datum-findings", () => {
   // As publish writes them: checks.parquet, then stations.parquet.
   const writeFitStore = async (
     gaps: FitDatumGap[],
-    { tidal = true, unread = [] as { source: string; stations: string[] }[] } = {},
+    { tidal = true, extra = (_rows: CheckRow[]): CheckRow[] => [] } = {},
   ) => {
-    await writeChecks(
-      checksPath(store),
-      checkRows(NO_LINKS, NO_DATUMS, new Set(["test"]), () => false, { gaps, unread }).rows,
-    );
+    const { rows } = checkRows(NO_LINKS, NO_DATUMS, new Set(["test"]), () => false, { gaps });
+    await writeChecks(checksPath(store), [...rows, ...extra(rows)]);
     await writeRows(
       stationsPath(store),
       [
@@ -573,7 +572,18 @@ describe("20261206-fit-datum-findings", () => {
   });
 
   it("fails where publish couldn't read a source's fits", async () => {
-    await writeFitStore([], { unread: [{ source: "test", stations: ["test/a"] }] });
+    // A row as an earlier publish wrote one: no publish writes the finding now.
+    await writeFitStore([gap()], {
+      extra: ([row]) => [
+        {
+          ...row!,
+          finding: "fits_unread" as never,
+          datum: null,
+          stations: ["test/a"],
+          detail: "test's fits couldn't be read.",
+        },
+      ],
+    });
     await assert.rejects(verifyFits, /publish couldn't read the fits of 1 sources: test's fits/);
   });
 

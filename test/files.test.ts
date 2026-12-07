@@ -60,6 +60,7 @@ const STATION: Required<StoredStation> = {
   datums_epoch: { MSL: { start: "2001-01-01", end: "2019-12-31" } },
   datums_attribution: [],
   chart_datum: "LAT",
+  official_chart_datum_offset_m: null,
   frame: "source",
   products: ["levels"],
   first: "2001-01-01T00:00:00Z",
@@ -299,12 +300,11 @@ describe("published file definitions", () => {
           },
           {
             joined: 0,
-            fromTide: 0,
+            fromFit: 0,
+            unused: {},
+            apart: [],
             computed: 0,
             far: [{ station: "test/a", record: "ticon/a", km: NaN }],
-            disagree: [
-              { station: "test/a", datum: "MSL", source_m: -1, record: "noaa/a", record_m: -1.2 },
-            ],
             above: [
               {
                 station: "test/b",
@@ -338,7 +338,6 @@ describe("published file definitions", () => {
                 held_out_rms_m: null,
               },
             ],
-            unread: [{ source: "test", stations: ["test/a", "test/b"] }],
           },
         ).rows,
       ),
@@ -360,6 +359,7 @@ describe("published file definitions", () => {
           days: null,
           drains: null,
           step_s: null,
+          level_m: null,
           sea_level: null,
           requalified: null,
         },
