@@ -249,7 +249,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
-  # Pairs of stations within 10 km, and every linked pair, compared by their
+  # Pairs of stations within 10 km, two of one source within 100 m, each pair an
+  # ID names farther apart, and every linked pair, compared by their
   # hourly levels (src/matches.ts), for publish to link those that agree within
   # 1 cm and report links whose levels disagree. It reads levels and writes
   # only matches.parquet, which publish reads, so it needs no source's

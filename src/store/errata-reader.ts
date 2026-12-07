@@ -5,6 +5,7 @@ import type { StoredStation } from "../schema.ts";
 import { sourceOf } from "../sources/index.ts";
 import { withheldReason } from "../withhold.ts";
 import {
+  exists,
   lastWritten,
   readJsonArray,
   readObservationsBetween,
@@ -15,6 +16,9 @@ import { errataPath, seriesPath, stationListPath, stationsPath } from "./paths.t
 import { STORE, storeOfSource } from "./stores.ts";
 
 export { StoreReadError };
+
+/** When the file at `path` was last written; null when there's no file. */
+const writtenIfAny = async (path: string) => ((await exists(path)) ? lastWritten(path) : null);
 
 /** `read`, with any failure marked as the store's: a file that isn't there reads as empty, not as a failure. */
 async function unreadable<T>(read: () => Promise<T>): Promise<T> {
@@ -57,14 +61,14 @@ export function errataReader(
     async list(source) {
       // Read afresh, its time on both sides, so the stations are the file of that time, not one cached by an earlier check.
       const path = stationListPath(rootOf(source), source);
-      const before = await unreadable(() => lastWritten(path));
+      const before = await unreadable(() => writtenIfAny(path));
       if (before === null) return null;
       const stations = await unreadable(() => readStationList(path));
-      if (!stations || (await unreadable(() => lastWritten(path))) !== before)
+      if (!stations || (await unreadable(() => writtenIfAny(path))) !== before)
         throw new StoreReadError(`${path} was written while it was read`);
       return { stations, written: before };
     },
-    written: (path) => unreadable(() => lastWritten(`${root}/${path}`)),
+    written: (path) => unreadable(() => writtenIfAny(`${root}/${path}`)),
     rows: (path) => unreadable(() => readRows(`${root}/${path}`)),
     async levels(id, since, until) {
       const listed = await reader.station(id);
