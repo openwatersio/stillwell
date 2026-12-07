@@ -528,7 +528,7 @@ export const FILES = {
     example: "matches.parquet",
     title: "Level matches",
     description:
-      "Pairs of stations within 10 km, and every linked pair, compared once a month by their hourly levels: each series' value on the hour or, where one holds hourly means stamped at the middle of their hour, those and the other's mean over the same hour, which takes values at least every 15 minutes. Publish links a pair whose levels agree within 1 cm.",
+      "Pairs of stations within 10 km, two of one source within 100 m, each pair an ID names farther apart, and every linked pair, compared once a month by their hourly levels: each series' value on the hour or, where one holds hourly means stamped at the middle of their hour, those and the other's mean over the same hour, which takes values at least every 15 minutes. Publish links a pair that holds the same values, and one within 10 km on tidal water whose levels agree within 1 cm.",
     columns: [
       {
         name: "a",
