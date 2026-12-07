@@ -16,7 +16,16 @@ import {
 import { csvFields } from "./csv.ts";
 import { qcFor, refuseOtherDatum } from "./store/recent.ts";
 import { judgeFetched } from "./store/requalify.ts";
-import { Dropped, leaveOutInto, possible, tallying } from "./span.ts";
+import {
+  Dropped,
+  leaveOutInto,
+  possible,
+  SPAN_M,
+  storable,
+  tallying,
+  type DroppedRow,
+} from "./span.ts";
+import type { MonthCounts } from "./store/years.ts";
 import { Flag } from "./schema.ts";
 import type {
   Epoch,
@@ -471,6 +480,70 @@ export function readerOf(product: Product) {
 export interface YearReport {
   dropped: Dropped;
   allOutOfSpan: boolean;
+  /** The fetch's levels outside the span by month, for the file's inventory row; none when the source sent nothing. */
+  months?: MonthCounts;
+}
+
+/**
+ * The levels below and above `SPAN_M` in `dropped` for each month of `year`
+ * in which a fetch of [from, to) at `now` got a level, kept (`kept`, their
+ * times) or left out, within the file's `window`, its epoch's span. A month
+ * the fetch reached whole gets its counts, a time sent twice counted once; one
+ * it reached only part of gets null, since the rest of the month was counted
+ * by another fetch or not at all. A month it got nothing in has no entry, so
+ * it keeps what an earlier fetch counted: an outage, or a source that no
+ * longer serves the month, says nothing about what it sent before. A month
+ * wholly outside the window is null, since none of its levels belong to the
+ * file, and one partly inside counts only that part. A fetch that reaches the present reaches its own month
+ * whole so far, and a month after `now` isn't reached. Only `[from, min(to,
+ * now))` counts, as only it decides which months were reached.
+ *
+ * A source that answers for only part of a month it was asked for whole, such
+ * as an archive of daily files missing a day, can't be told from one that
+ * answered for all of it, so the month takes what came.
+ */
+export function monthCounts(
+  dropped: DroppedRow[],
+  kept: number[],
+  year: number,
+  from: number,
+  to: number,
+  now: number,
+  window: [number, number],
+): MonthCounts {
+  const end = Math.min(to, now);
+  const span = (m: number) =>
+    [
+      Math.max(Date.UTC(year, m, 1), window[0]),
+      Math.min(Date.UTC(year, m + 1, 1), window[1]),
+    ] as const;
+  // The month of the year a time counts in, within the window and the fetch's range.
+  const monthOf = (time: number) => {
+    if (time < from || time >= end) return undefined;
+    const date = new Date(time);
+    if (date.getUTCFullYear() !== year) return undefined;
+    const [start, stop] = span(date.getUTCMonth());
+    return time >= start && time < stop ? date.getUTCMonth() : undefined;
+  };
+  const answered = new Set<number | undefined>();
+  for (const time of kept) answered.add(monthOf(time));
+  for (const r of dropped) answered.add(monthOf(r.time));
+  const months: MonthCounts = new Map();
+  for (let m = 0; m < 12; m++) {
+    const [start, stop] = span(m);
+    if (start >= stop) months.set(m, null);
+    else if (answered.has(m))
+      months.set(m, from <= start && to >= Math.min(stop, now) ? [0, 0] : null);
+  }
+  const seen = new Set<number>();
+  for (const r of dropped) {
+    const m = monthOf(r.time);
+    const count = m === undefined || seen.has(r.time) ? undefined : months.get(m);
+    if (!count) continue;
+    seen.add(r.time);
+    count[r.level < SPAN_M[0] ? 0 : 1]++;
+  }
+  return months;
 }
 
 /**
@@ -480,11 +553,12 @@ export interface YearReport {
  * A year file of levels it writes goes in `written`, for the source's years.
  *
  * Levels outside `SPAN_M` are left out of the fetch and of the rows it
- * replaces, and counted in `report`. When they are all the fetch holds, the
- * year isn't empty: with no level in its file, the year is written as those
- * rows, flagged `bad`, so it counts as written and as bad values, not as an
- * outage that `--skip-written` would record as done. A year whose file holds
- * levels keeps them, as it does when a fetch comes back empty.
+ * replaces, and counted in `report`, the fetch's by month as well
+ * (`monthCounts`). When they are all the fetch holds, the year isn't empty:
+ * with no level in its file, the year is written as those rows, flagged
+ * `bad`, so it counts as written and as bad values, not as an outage that
+ * `--skip-written` would record as done. A year whose file holds levels keeps
+ * them, as it does when a fetch comes back empty.
  */
 export async function backfillYear(
   source: Source,
@@ -509,14 +583,28 @@ export async function backfillYear(
     const fetched = await tallying(() => get(station, from, to), product === "levels");
     report.dropped.merge(fetched.dropped);
     let rows = fetched.result;
+    // Any answer counts the months it reached, a year of fill and one that leaves its file as it was included.
+    if (product === "levels" && (rows.length || fetched.dropped.count))
+      report.months = monthCounts(
+        fetched.rows,
+        rows.map((r) => r.time),
+        year,
+        ...range,
+        Date.now(),
+        [
+          epoch.since ? Date.parse(epoch.since) : -Infinity,
+          epoch.until ? Date.parse(epoch.until) : Infinity,
+        ],
+      );
+    const kept = fetched.rows.filter((r) => storable(r.level));
     // The levels the source sent, every one outside the span.
-    const bad = !rows.length && fetched.rows.length > 0;
+    const bad = !rows.length && kept.length > 0;
     // An empty fetch is an outage, a year the source no longer publishes, or a
     // datum it no longer serves; it never empties a file.
     if (!rows.length && !bad) return "empty";
     // Flagged bad here, since no gauge reads such a level; the source's own flag stays as it sent it, where it's known.
     if (bad)
-      rows = fetched.rows.map((r) => ({
+      rows = kept.map((r) => ({
         time: r.time,
         level: r.level,
         flag: Flag.bad,

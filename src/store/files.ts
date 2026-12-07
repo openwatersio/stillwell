@@ -5,9 +5,14 @@
  * the tests and the weekly bucket check compare written files with it
  * (`checkFile`), and publish writes it to the store as `datapackage.json`. It
  * imports nothing, so anything can read it without DuckDB, such as a docs site
- * rendering schema tables. The store also holds files ingest keeps for itself,
+ * rendering schema tables, and a change to a definition is a change to this
+ * file, which the Publish workflow watches. Text that states a constant from
+ * elsewhere, such as `SPAN_M`'s bounds, is held to it by a test. The store also holds files ingest keeps for itself,
  * under `.state/` and each source's `<source>/.state/`, which aren't defined here.
  */
+
+/** `SPAN_M` (src/span.ts) as the definitions give it, which test/files.test.ts holds to the constant. */
+export const SPAN_WORDS = { below: "−500 m", above: "9,000 m", span: "−500 to 9,000 m" } as const;
 
 export interface Column {
   name: string;
@@ -365,6 +370,77 @@ const FLAG: Column = {
     "Quality, from best to worst: 0 good, 1 interpolated, 2 preliminary, 3 suspect, 4 bad, after the store's quality checks. `flag <= 2` keeps everything not flagged as a problem.",
 };
 
+/**
+ * A pair's readings compared as they're stamped, month by month and slot by slot of the hour, where its
+ * hourly levels agree only at a whole-hour lag (`readingLag` in src/reading-lag.ts, judged by
+ * `confirmsMonth` in src/matches.ts).
+ */
+const SLOT_FIELDS: Column[] = [
+  {
+    name: "slot_min",
+    type: "INTEGER",
+    description:
+      "The minute of the hour `reading_slots_of` stamps the slot's readings at, the most common one among them in the months that give the slot its lag.",
+  },
+  {
+    name: "lag_min",
+    type: "INTEGER",
+    description: "The slot's lag, in minutes to add to `b`'s times.",
+  },
+];
+
+const READING_COLUMNS: Column[] = [
+  {
+    name: "reading_months",
+    type: "INTEGER",
+    nullable: true,
+    description:
+      "Null unless the pair's hourly levels agree within 1 cm only at a `lag_h` other than 0, until `matches` compares its good and preliminary readings over the same window as they're stamped, month by month: then the months measured, and 0 where none could be, as `reading_unmeasured` says. The record with the longer step between readings, `a` where they're the same, gives the months and slots. Where it's read every 15, 20 or 30 minutes, each of its readings in an hour has a slot, named by the minute it stamps there, with a lag of its own, and otherwise the hour is one slot. A slot's lag is the one, of those up to 3 hours either way that move its readings that month onto minutes the other record stamps, at which the most of its readings with a counterpart there equal it within 2 mm once the median difference is removed, and it needs 200 counterparts. A month is measured where every slot it has readings in has a lag and 200 of its readings have a counterpart both at their slot's lag and at the same time. Those are the readings compared.",
+  },
+  {
+    name: "reading_unmeasured",
+    type: "VARCHAR",
+    nullable: true,
+    description:
+      "Where the readings were compared and no month was measured, why: `hourly_means`, where one record holds hourly means, which equal no reading, or `too_few_readings`, where no month has 200 readings shared at a lag in every slot and at the same times. Null otherwise.",
+  },
+  {
+    name: "reading_confirmed",
+    type: "INTEGER",
+    nullable: true,
+    description:
+      "Of the months measured, how many confirm a clock offset: every slot's lag is other than 0 and the same way as `lag_h`, at least 0.5 of each slot's own readings with a counterpart at its lag are equal there, at least 0.5 of the readings compared are equal at their slot's lag, and the share of the same readings equal at the same times is at least 0.2 lower, over the slots together, as a slot can have no reading at the same time as the other record's. One record then relays the other's readings at other times than the other gives them. 6 such months, as many as `months` needs, confirm the pair.",
+  },
+  {
+    name: "reading_lags",
+    type: structList(SLOT_FIELDS),
+    nullable: true,
+    description:
+      "Each slot of the coarser record's hour and its lag: the lag most confirming months give the slot, the one nearer 0 on a tie. Sorted by slot, and null where no month confirms. A relay that stamps two of the other's readings in each hour 105 and 120 minutes early has two slots with those lags.",
+    fields: SLOT_FIELDS,
+  },
+  {
+    name: "reading_slots_of",
+    type: "VARCHAR",
+    nullable: true,
+    description:
+      "The station whose minutes `reading_lags` gives, the coarser record, `a` or `b`, and null with `reading_lags`.",
+  },
+  {
+    name: "reading_share",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "The median of the confirming months' shares of their readings compared that are equal at their slot's lag, and null where no month confirms.",
+  },
+  {
+    name: "reading_share_zero",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "The median of the confirming months' shares of the same readings equal at the same times, and null where no month confirms.",
+  },
+];
 const SOURCE_FLAG: Column = {
   name: "source_flag",
   type: "UTINYINT",
@@ -577,6 +653,7 @@ export const FILES = {
         type: "DOUBLE",
         description: "`rms_m` with `b`'s times moved by `lag_h`.",
       },
+      ...READING_COLUMNS.map((c) => ({ ...c, optional: true })),
     ],
     sort: ["a", "b"],
   },
@@ -585,13 +662,12 @@ export const FILES = {
     example: "checks.parquet",
     title: "Checks",
     description:
-      "What publish found wrong with links between stations and with their datums, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. A `datum_differs_from_fit` row compares a station's datums with its own harmonic fit: a fit counts while its datums row belongs to the station's current fit and epoch, a station waiting for its new epochs' files has none, and a source whose fit files can't be read has a `fits_unread` row instead. A station not compared, as one not fitted yet, has no row, so no row is not agreement; publish prints how many stations of each source it compared and why it left out the rest. No row changes a published datum. The rows are derived from the stations' lists, levels, datums and fits and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies. A `datum_differs_from_fit` row's `offset_m` from slackwater-database or a linked series carries the credits in that station's `datums_attribution`, which apply wherever it is shown, as the terms guide says (https://stillwell.openwaters.io/docs/guides/terms/).",
+      "What publish found wrong with links between stations, with their datums and with the levels their sources send, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. A `datum_differs_from_fit` row compares a station's datums with its own harmonic fit: a fit counts while its datums row belongs to the station's current fit and epoch, a station waiting for its new epochs' files has none, and a source whose fit files can't be read has a `fits_unread` row instead. A station not compared, as one not fitted yet, has no row, so no row is not agreement; publish prints how many stations of each source it compared and why it left out the rest. No row changes a published datum. The rows are derived from the stations' lists, levels, datums and fits and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies. A `datum_differs_from_fit` row's `offset_m` from slackwater-database or a linked series carries the credits in that station's `datums_attribution`, which apply wherever it is shown, as the terms guide says (https://stillwell.openwaters.io/docs/guides/terms/).",
     columns: [
       {
         name: "finding",
         type: "VARCHAR",
-        description:
-          "What was found: `link_dropped`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; `link_skipped`, a link that would join stations the rules keep apart; `group_wide`, a group of linked stations more than 10 km across, or with a station without a position; `levels_differ`, linked stations whose levels in `matches.parquet` say two gauges; `levels_shifted`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; `datum_join_far`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; `datums_differ`, a datum slackwater-database gives that differs from the source's by more than 5 cm; `datum_differs_from_fit`, a station's offset to LAT, MSL or MLLW in `datums` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (`tidal`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; `fits_unread`, a source whose fit files couldn't be read, so none of its tidal stations, which `stations` lists, was compared with its fit, and none of their fixed chart datums was tested against its fit's LAT, so each keeps the name its source gives; `chart_datum_above_lat`, a chart datum fixed for a stretch of coast, `SKN` or `CD`, that stands more than 0.46 m above the LAT of the station's own current fit, at a tidal station whose fit's held-out RMS is no more than 0.46 m, so it isn't named its `chart_datum`.",
+        description: `What was found: \`link_dropped\`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; \`link_skipped\`, a link that would join stations the rules keep apart; \`group_wide\`, a group of linked stations more than 10 km across, or with a station without a position; \`levels_differ\`, linked stations whose levels in \`matches.parquet\` say two gauges; \`levels_shifted\`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; \`datum_join_far\`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; \`datums_differ\`, a datum slackwater-database gives that differs from the source's by more than 5 cm; \`datum_differs_from_fit\`, a station's offset to LAT, MSL or MLLW in \`datums\` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (\`tidal\`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; \`fits_unread\`, a source whose fit files couldn't be read, so none of its tidal stations, which \`stations\` lists, was compared with its fit, and none of their fixed chart datums was tested against its fit's LAT, so each keeps the name its source gives; \`chart_datum_above_lat\`, a chart datum fixed for a stretch of coast, \`SKN\` or \`CD\`, that stands more than 0.46 m above the LAT of the station's own current fit, at a tidal station whose fit's held-out RMS is no more than 0.46 m, so it isn't named its \`chart_datum\`; \`out_of_span\`, a station whose source sent levels outside ${SPAN_WORDS.span}, such as a fill value, which the store leaves out; \`inventory_unread\`, a source whose inventory is missing or publish couldn't read it, so none of its stations, which \`stations\` lists, has an \`out_of_span\` row.`,
       },
       {
         name: "station",
@@ -611,7 +687,7 @@ export const FILES = {
         type: "VARCHAR[]",
         nullable: true,
         description:
-          "For `group_wide`, every station in the group, and for `fits_unread`, every tidal station of the source, sorted; null otherwise.",
+          "For `group_wide`, every station in the group, for `fits_unread`, every tidal station of the source, and for `inventory_unread`, every station the source lists, sorted; null otherwise.",
       },
       {
         name: "how",
@@ -651,6 +727,11 @@ export const FILES = {
         nullable: true,
         description: "For a finding from `matches.parquet`, its `lag_rms_m`.",
       },
+      ...READING_COLUMNS.map((c) => ({
+        ...c,
+        optional: true,
+        description: `For \`levels_shifted\`, its \`${c.name}\` in \`matches.parquet\`: ${c.description[0]!.toLowerCase()}${c.description.slice(1)}`,
+      })),
       {
         name: "km",
         type: "DOUBLE",
@@ -708,6 +789,34 @@ export const FILES = {
           "For `chart_datum_above_lat`, how far `datum` stands above the LAT of the station's own fit, in meters: `fit_offset_m` less `offset_m`.",
       },
       {
+        name: "count",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description: `For \`out_of_span\`, how many levels outside ${SPAN_WORDS.span} the source sent, over the months of its year files the source's inventory counts (\`below_span\` and \`above_span\`) that fall in each file's epoch.`,
+      },
+      {
+        name: "below",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description: `For \`out_of_span\`, how many of \`count\` are below ${SPAN_WORDS.below}.`,
+      },
+      {
+        name: "above",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description: `For \`out_of_span\`, how many of \`count\` are above ${SPAN_WORDS.above}.`,
+      },
+      {
+        name: "years",
+        type: "INTEGER[]",
+        nullable: true,
+        optional: true,
+        description: "For `out_of_span`, the UTC years that hold them, in order.",
+      },
+      {
         name: "detail",
         type: "VARCHAR",
         description: "The finding in one sentence.",
@@ -760,6 +869,20 @@ export const FILES = {
         nullable: true,
         description:
           "A hash of the file's rows, which changes when any row's `time`, `level_m`, `flag`, `source_flag` or `received` does, and only then.",
+      },
+      {
+        name: "below_span",
+        type: "INTEGER[]",
+        nullable: true,
+        optional: true,
+        description: `How many levels below ${SPAN_WORDS.below}, which no gauge can read, the source sent for each month of the year, January first, as the last fetch that got a level in the month counted them, each time once. The store leaves such levels out, so the file doesn't hold them, except in a year of nothing else, whose rows are flagged \`bad\`. A month is null where that fetch reached only part of it, where no fetch has got a level in it, and where it lies outside the file's epoch; the list is null where no fetch has counted the file.`,
+      },
+      {
+        name: "above_span",
+        type: "INTEGER[]",
+        nullable: true,
+        optional: true,
+        description: `The same as \`below_span\`, for levels above ${SPAN_WORDS.above}.`,
       },
     ],
     sort: ["id", "epoch NULLS FIRST", "year NULLS FIRST"],

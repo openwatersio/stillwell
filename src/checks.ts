@@ -2,18 +2,32 @@
  * `checks.parquet`: what publish found wrong with links and datums, from the
  * reports of `linkGauges` (`src/same-as.ts`) and `withDatums`
  * (`src/datums.ts`), the gaps `fitDatumGaps` finds between a station's
- * datums and its own fit's (`src/fit/datum-checks.ts`) and the sources whose
- * fits couldn't be read for that comparison and for testing fixed chart
- * datums against a fit's LAT, one row per finding,
- * so readers and later rules can query them. `FILES.checks` in
+ * datums and its own fit's (`src/fit/datum-checks.ts`), the stations whose
+ * sources sent levels outside the span, from the inventories (`outOfSpan` in
+ * `src/store/years.ts`), and the sources whose fits or inventory couldn't be
+ * read for those comparisons, for testing fixed chart datums against a fit's
+ * LAT, or for counting, one row per finding, so readers and later rules can
+ * query them. `FILES.checks` in
  * `src/store/files.ts` defines the columns.
  */
 import { CHART_ABOVE_M, type DatumReport } from "./datums.ts";
 import type { FitDatumGap } from "./fit/datum-checks.ts";
 import { DIFFERS_FROM_FIT_M, FIT_DATUMS, toTenthMm } from "./fit/datum-rule.ts";
+import {
+  confirmedShift,
+  lagsText,
+  MIN_MONTHS,
+  readingsOf,
+  UNMEASURED,
+  type DataMatch,
+  type Unmeasured,
+} from "./matches.ts";
+import type { SlotLag } from "./reading-lag.ts";
 import { moved } from "./positions.ts";
 import { ID_KM, isCopyOf, relays, type How, type LinkReport } from "./same-as.ts";
 import type { Station } from "./schema.ts";
+import { SPAN_TEXT } from "./span.ts";
+import type { OutOfSpan } from "./store/years.ts";
 
 /**
  * What publish found comparing stations' datums with their fits: the gaps,
@@ -36,6 +50,8 @@ export const FINDINGS = [
   "chart_datum_above_lat",
   "datum_differs_from_fit",
   "fits_unread",
+  "out_of_span",
+  "inventory_unread",
 ] as const;
 
 export type Finding = (typeof FINDINGS)[number];
@@ -52,6 +68,13 @@ export interface CheckRow {
   rms_m: number | null;
   lag_h: number | null;
   lag_rms_m: number | null;
+  reading_months: number | null;
+  reading_unmeasured: Unmeasured | null;
+  reading_confirmed: number | null;
+  reading_lags: SlotLag[] | null;
+  reading_slots_of: string | null;
+  reading_share: number | null;
+  reading_share_zero: number | null;
   km: number | null;
   record: string | null;
   datum: string | null;
@@ -60,6 +83,10 @@ export interface CheckRow {
   above_m: number | null;
   fit_offset_m: number | null;
   offset_source: string | null;
+  count: number | null;
+  below: number | null;
+  above: number | null;
+  years: number[] | null;
   detail: string;
 }
 
@@ -72,6 +99,13 @@ const EMPTY = {
   rms_m: null,
   lag_h: null,
   lag_rms_m: null,
+  reading_months: null,
+  reading_unmeasured: null,
+  reading_confirmed: null,
+  reading_lags: null,
+  reading_slots_of: null,
+  reading_share: null,
+  reading_share_zero: null,
   km: null,
   record: null,
   datum: null,
@@ -80,6 +114,10 @@ const EMPTY = {
   above_m: null,
   fit_offset_m: null,
   offset_source: null,
+  count: null,
+  below: null,
+  above: null,
+  years: null,
 } as const;
 
 /** A distance, or null for NaN, which a station or record without a position gives. */
@@ -96,6 +134,13 @@ const ORIGIN: Record<string, string> = {
 };
 
 const sourceOf = (id: string) => id.slice(0, id.indexOf("/"));
+
+const counted = (n: number) => n.toLocaleString("en-US");
+
+const yearsText = (years: number[]) =>
+  years.length === 1
+    ? `in ${years[0]}`
+    : `in ${years.length} years from ${years[0]} to ${years.at(-1)}`;
 
 /**
  * What publish prints, and puts in the step summary, of the fixed chart
@@ -117,7 +162,10 @@ export function refusalSummary(rows: readonly CheckRow[]): string {
 }
 
 /**
- * The rows of `checks.parquet` for a store holding the sources in `held`. A
+ * The rows of `checks.parquet` for a store holding the sources in `held`, with
+ * what comparing datums with fits found (`fits`), and from the inventories
+ * the stations whose sources sent levels outside the span (`spans`) and the
+ * listed stations of each source whose inventory couldn't be read (`unread`). A
  * finding that names a station of any other source, such as a link from a
  * public station to a restricted one, is left out, so no store's file names
  * another store's stations; so is one that names a station `withheld` finds,
@@ -130,6 +178,10 @@ export function checkRows(
   held: Set<string>,
   withheld: (id: string) => boolean = () => false,
   fits: FitReport = { gaps: [], unread: [] },
+  inventories: { spans: Map<string, OutOfSpan>; unread: Map<string, string[]> } = {
+    spans: new Map(),
+    unread: new Map(),
+  },
 ): { rows: CheckRow[]; otherSource: number; withheld: number } {
   const rows: CheckRow[] = [
     ...links.dropped.map((d) => ({
@@ -174,7 +226,8 @@ export function checkRows(
       other: m.b,
       how: m.how,
       ...measured(m),
-      detail: `${m.a} and ${m.b} agree within ${cm(m.lag_rms_m)} RMS over ${m.months} months only with ${m.b}'s times moved ${m.lag_h} h.`,
+      ...readingsOf(m),
+      detail: `${m.a} and ${m.b} agree within ${cm(m.lag_rms_m)} RMS over ${m.months} months only with ${m.b}'s times moved ${m.lag_h} h. ${readingsSay(m)}`,
     })),
     ...datums.far.map((f) => ({
       ...EMPTY,
@@ -225,6 +278,23 @@ export function checkRows(
       station: u.stations[0]!,
       stations: u.stations,
       detail: `${u.source}'s fits couldn't be read, so its ${u.stations.length} tidal stations weren't compared with them, and none of their fixed chart datums was tested against a fit's LAT.`,
+    })),
+    ...[...inventories.spans].map(([station, s]) => ({
+      ...EMPTY,
+      finding: "out_of_span" as const,
+      station,
+      count: s.below + s.above,
+      below: s.below,
+      above: s.above,
+      years: s.years,
+      detail: `${station}'s source sent ${counted(s.below + s.above)} ${s.below + s.above === 1 ? "level" : "levels"} outside ${SPAN_TEXT} ${yearsText(s.years)}, ${counted(s.below)} below and ${counted(s.above)} above.`,
+    })),
+    ...[...inventories.unread].map(([source, stations]) => ({
+      ...EMPTY,
+      finding: "inventory_unread" as const,
+      station: stations[0]!,
+      stations,
+      detail: `${source}'s inventory is missing or couldn't be read, so its ${counted(stations.length)} ${stations.length === 1 ? "station's" : "stations'"} levels outside ${SPAN_TEXT} weren't counted.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];
@@ -356,6 +426,15 @@ const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipie
   fits_unread: () => ({
     none: "The store couldn't read its own fits; it says nothing of the agency's data.",
   }),
+  // A level outside the span is the agency's own value, such as a fill value it sends for a
+  // missing reading, which the store leaves out; it contradicts nothing else the agency publishes.
+  // The source's fill-value erratum records it, and its `report` says what the agency was told.
+  out_of_span: () => ({
+    none: "The levels are the agency's own placeholders, which the store leaves out; they contradict nothing it publishes.",
+  }),
+  inventory_unread: () => ({
+    none: "The store couldn't read its own inventory; it says nothing of the agency's data.",
+  }),
 };
 
 function measured(m: {
@@ -372,4 +451,22 @@ function measured(m: {
     lag_h: m.lag_h,
     lag_rms_m: m.lag_rms_m,
   };
+}
+
+/** A share as a whole percentage, as checks and the drafts to agencies give it. */
+export const pct = (share: number) => `${Math.round(share * 100)}%`;
+
+/**
+ * What a shifted pair's readings say: they confirm a clock offset, they
+ * don't, they were compared and couldn't be measured, or they haven't been
+ * compared yet.
+ */
+function readingsSay(m: DataMatch): string {
+  if (m.reading_months == null) return "Their readings haven't been compared yet.";
+  if (m.reading_unmeasured)
+    return `Their readings were compared and couldn't be measured: ${UNMEASURED[m.reading_unmeasured]}.`;
+  const of = `${m.reading_confirmed ?? 0} of the ${m.reading_months} months measured`;
+  if (confirmedShift(m))
+    return `Their readings confirm a clock offset: in ${of}, most of those compared are equal with ${m.b}'s times moved ${lagsText(m.reading_lags!, m.reading_slots_of!)}, ${pct(m.reading_share!)} equal against ${pct(m.reading_share_zero!)} at the same times.`;
+  return `Their readings don't confirm a clock offset: ${of} do, under the ${MIN_MONTHS} needed.`;
 }

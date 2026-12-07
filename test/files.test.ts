@@ -9,12 +9,14 @@ import { writeMatches } from "../src/matches.ts";
 import { checkRows } from "../src/checks.ts";
 import { sourceEntry } from "../src/refresh.ts";
 import { Flag, type StoredStation } from "../src/schema.ts";
+import { meters, SPAN_M, SPAN_TEXT } from "../src/span.ts";
 import { errata, sources } from "../src/sources/index.ts";
 import { JUDGE, readAnalysis, writeAnalysis } from "../src/store/analysis.ts";
 import {
   ERRATA_SCHEMA,
   FILES,
   SOURCES_SCHEMA,
+  SPAN_WORDS,
   columnTypes,
   dataPackage,
   jsonProblems,
@@ -224,6 +226,15 @@ const MATCH = {
 };
 
 describe("published file definitions", () => {
+  // files.ts imports nothing, so its text of the span is checked against the constant here.
+  it("give the span as SPAN_M has it", () => {
+    assert.deepEqual(SPAN_WORDS, {
+      below: `${meters(SPAN_M[0])} m`,
+      above: `${meters(SPAN_M[1])} m`,
+      span: SPAN_TEXT,
+    });
+  });
+
   let store: string;
   before(async () => {
     store = await mkdtemp(join(tmpdir(), "files-"));
@@ -566,6 +577,17 @@ describe("published file definitions", () => {
       "id",
     );
     assert.deepEqual(await checkFile(path, FILES.analysis), []);
+  });
+
+  it("passes a matches.parquet or checks.parquet written before the readings were compared", async () => {
+    for (const name of ["matches", "checks"] as const) {
+      const path = join(store, `old-${name}.parquet`);
+      const columns = Object.fromEntries(
+        Object.entries(columnTypes(FILES[name])).filter(([c]) => !c.startsWith("reading_")),
+      );
+      await writeRows(path, [], columns, FILES[name].sort.join(", "));
+      assert.deepEqual(await checkFile(path, FILES[name]), [], name);
+    }
   });
 
   it("reads an analysis file an older build rewrote without `step_s` as judged under no `JUDGE`", async () => {
