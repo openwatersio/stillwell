@@ -1,6 +1,7 @@
 import type { CheckRow } from "../checks.ts";
 import {
   MIN_MONTHS,
+  oneWay,
   readingsOf,
   readMatches,
   shiftedByData,
@@ -25,21 +26,17 @@ export const uncompared = (matches: DataMatch[]) =>
   matches.filter((m) => shiftedByData(m) && m.reading_months == null).map((m) => `${m.a} ${m.b}`);
 
 /**
- * What's wrong with the `reading_*` columns of `matches`, both ways: a
- * shifted pair compared without a reason none was measured, another pair with
- * them, or a malformed value, and the known pair not confirmed at its lag. A
- * shifted pair not compared yet is one `uncompared` lists.
+ * What's wrong with the `reading_*` columns of `matches`: a pair compared
+ * without a reason none was measured, a malformed value, or lags that aren't
+ * one offset, and the known pair not confirmed at its lag. A shifted pair not
+ * compared yet is one `uncompared` lists; a linked pair of which one copies
+ * the other has them too, which this can't tell without the links.
  */
 export function readingProblems(matches: DataMatch[]): string[] {
   const wrong: string[] = [];
   for (const m of matches) {
     const pair = `${m.a} ${m.b}`;
     const r = readingsOf(m);
-    if (!shiftedByData(m)) {
-      if (Object.values(r).some((v) => v !== null))
-        wrong.push(`${pair} isn't shifted and has reading columns`);
-      continue;
-    }
     if (r.reading_months === null) continue;
     if (
       (r.reading_months === 0) !== (r.reading_unmeasured !== null) ||
@@ -76,14 +73,11 @@ export function readingProblems(matches: DataMatch[]): string[] {
         slot_min >= 0 &&
         slot_min < 60 &&
         (i === 0 || slot_min > lags[i - 1]!.slot_min);
-      const lag =
-        Number.isInteger(lag_min) &&
-        lag_min !== 0 &&
-        Math.abs(lag_min) <= MAX_LAG_MIN &&
-        Math.sign(lag_min) === Math.sign(m.lag_h);
-      if (!ordered || !lag)
-        wrong.push(`${pair} has a slot :${slot_min} at ${lag_min} min against ${m.lag_h} h`);
+      const lag = Number.isInteger(lag_min) && Math.abs(lag_min) <= MAX_LAG_MIN;
+      if (!ordered || !lag) wrong.push(`${pair} has a slot :${slot_min} at ${lag_min} min`);
     });
+    if (lags && !oneWay(lags.map((l) => l.lag_min)))
+      wrong.push(`${pair} has lags ${lags.map((l) => l.lag_min).join(", ")}, not one offset`);
   }
   const known = matches.find((m) => m.a === KNOWN.a && m.b === KNOWN.b);
   if (!known) wrong.push(`${KNOWN.a} and ${KNOWN.b} weren't compared`);

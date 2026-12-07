@@ -1,6 +1,7 @@
 /**
  * The per-reading clock test behind `matches`: for a pair whose hourly levels
- * agree only once one's times move by whole hours (`shiftedByData`), month by
+ * agree only once one's times move by whole hours (`shiftedByData`), or a
+ * linked pair of which one copies the other (`linkedCopy`), month by
  * month and slot by slot of the coarser record's hour, the lag at which most
  * of the two records' own readings hold the same value, the share equal there,
  * and the share equal at the same times. A relay that passes another agency's

@@ -53,7 +53,7 @@ import type {
 import { covers, errataOf, published, type Erratum, type Question } from "./errata.ts";
 import { linkGauges, type LinkReport } from "./same-as.ts";
 import { linkShifts, readLinks } from "./links.ts";
-import { readMatches } from "./matches.ts";
+import { readMatches, relaysOffset, type DataMatch } from "./matches.ts";
 import { JSON_FILES, dataPackage } from "./store/files.ts";
 import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums.ts";
 import { checkRows, type CheckRow } from "./checks.ts";
@@ -312,7 +312,7 @@ export async function publishStations(
   const earlier = await readPublishedEpochs(stationsPath(store));
   const built = await linkedStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since, waiting } = built;
+  const { gauges, listed, report, steps, since, waiting, matches } = built;
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
@@ -324,16 +324,19 @@ export async function publishStations(
   const open = new Set(
     all.filter((s) => s.metadata.license.redistribution).map((s) => s.metadata.id),
   );
-  // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts.
-  // Read after the epochs above, from the same file: one that can't be read stops publish there, before anything is written.
-  const ruled = await resolvedWith(stationsPath(store), errata, gauges);
+  // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts, and from
+  // what `matches` measured of a copy's clock. Read after the epochs above, from the same file: one that can't
+  // be read stops publish there, before anything is written.
+  const offsets = relaysOffset(gauges, matches);
+  const judged = gauges.map((s) => ({ ...s, relays_offset: offsets.get(s.id) ?? null }));
+  const ruled = await resolvedWith(stationsPath(store), errata, judged);
   // A rule's stations whose list doesn't hold what it reads, which keep what was last published, for the sources this store holds.
   const carried = new Map(
     ruled.flatMap((e) => {
       const rule = e.rule;
       if (!rule || !held.has(e.source)) return [];
       const at = new Set(e.stations);
-      const kept = gauges.filter(
+      const kept = judged.filter(
         (s) => at.has(s.id) && rule.test(s as unknown as Record<string, unknown>) === null,
       );
       return [[e.id, { stations: at.size, carried: kept.length }] as const];
@@ -446,6 +449,8 @@ async function linkedStations(
       /** Each source's `backfillStatus` `since`, absent where it isn't known. */
       since: Map<string, number | null>;
       waiting: Map<string, string>;
+      /** The pairs `matches` compared, which linked them. */
+      matches: DataMatch[];
     }
   | { missing: string[] }
 > {
@@ -504,13 +509,9 @@ async function linkedStations(
     for (const [id, share] of shares) usable.set(id, share);
   }
   if (missing.length || !listed.length) return { missing };
-  const { stations: gauges, report } = linkGauges(
-    stations,
-    new Date(),
-    usable,
-    await readMatches(store),
-  );
-  return { gauges, listed, report, steps, since, waiting };
+  const matches = await readMatches(store);
+  const { stations: gauges, report } = linkGauges(stations, new Date(), usable, matches);
+  return { gauges, listed, report, steps, since, waiting, matches };
 }
 
 /**

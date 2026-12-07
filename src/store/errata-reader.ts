@@ -1,7 +1,15 @@
 /** The store as the erratum checks read it (`npm run errata:check`). */
 import { isDeepStrictEqual } from "node:util";
-import { published, StoreReadError, utcDay, type Erratum, type StoreReader } from "../errata.ts";
-import type { StoredStation } from "../schema.ts";
+import {
+  idsOf,
+  published,
+  StoreReadError,
+  utcDay,
+  type Erratum,
+  type StoreReader,
+} from "../errata.ts";
+import { matchOf, relaysOffset } from "../matches.ts";
+import type { Station, StoredStation } from "../schema.ts";
 import { sourceOf } from "../sources/index.ts";
 import { withheldReason } from "../withhold.ts";
 import {
@@ -70,6 +78,15 @@ export function errataReader(
     },
     written: (path) => unreadable(() => writtenIfAny(`${root}/${path}`)),
     rows: (path) => unreadable(() => readRows(`${root}/${path}`)),
+    async relaysOffset(stations) {
+      const matches = await unreadable(() => readRows(`${root}/matches.parquet`));
+      return relaysOffset(
+        stations.map(
+          (r) => ({ ...r, id: String(r.id), same_as: idsOf(r.same_as) }) as unknown as Station,
+        ),
+        matches.map(matchOf),
+      );
+    },
     async levels(id, since, until) {
       const listed = await reader.station(id);
       if (!listed) throw new Error(`the store doesn't list ${id}`);

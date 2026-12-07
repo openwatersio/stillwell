@@ -1,4 +1,12 @@
-import { flaggedSpan, impossibleDropped, type ErrataFile, type StoreReader } from "../../errata.ts";
+import {
+  flaggedSpan,
+  idsOf,
+  impossibleDropped,
+  StoreReadError,
+  type ErrataFile,
+  type Erratum,
+  type StoreReader,
+} from "../../errata.ts";
 import { POSITIONS } from "../../positions.ts";
 import type { StoredStation } from "../../schema.ts";
 import { distanceKm } from "../../stats.ts";
@@ -19,6 +27,52 @@ async function moved(store: StoreReader, id: string): Promise<void> {
   if (distanceKm(station, at) > 0.1 || distanceKm(station, served) < 10)
     throw new Error(
       `the store lists ${id} at ${station.lat}, ${station.lon}, not ${at.lat}, ${at.lon}`,
+    );
+}
+
+/**
+ * Throws unless `stations.parquet` lists `e`, an erratum given by a rule over what `matches.parquet` measured of
+ * a relay's clock (`relaysOffset`), at `example`, and, both ways, at the stations the rule takes from the pairs in
+ * `matches.parquet` and the links in `stations.parquet`: at each it decides is one, and at none it decides isn't.
+ * A station it doesn't decide keeps what was published before, so it isn't judged. A `matches.parquet` written
+ * after `stations.parquet`, or either file written while it is read, isn't the one that publish read, so then the
+ * check can't judge the erratum this run (`StoreReadError`).
+ */
+async function membersByMatches(store: StoreReader, e: Erratum, example: string): Promise<void> {
+  const rule = e.rule;
+  if (!rule) throw new Error(`${e.id} isn't given by a rule`);
+  const times = () =>
+    Promise.all([store.written("stations.parquet"), store.written("matches.parquet")]);
+  const before = await times();
+  const rows = await store.rows("stations.parquet");
+  const offsets = await store.relaysOffset(rows);
+  const after = await times();
+  const members = new Set(
+    rows.filter((r) => idsOf(r.errata).includes(e.id)).map((r) => String(r.id)),
+  );
+  if (!members.has(example)) throw new Error(`stations.parquet doesn't list ${e.id} at ${example}`);
+  const [stations, matches] = after;
+  if (
+    before[0] !== stations ||
+    before[1] !== matches ||
+    stations === null ||
+    matches === null ||
+    matches > stations
+  )
+    throw new StoreReadError(
+      `matches.parquet was written after stations.parquet, or either while it was read, so the stations ${e.id} is at weren't compared with those its pairs give; check again after the next publish`,
+    );
+  const [unlisted, extra]: string[][] = [[], []];
+  for (const row of rows) {
+    const id = String(row.id);
+    if (row.source !== e.source) continue;
+    const taken = rule.test({ ...row, relays_offset: offsets.get(id) ?? null });
+    if (taken === true && !members.has(id)) unlisted.push(id);
+    if (taken === false && members.has(id)) extra.push(id);
+  }
+  if (unlisted.length || extra.length)
+    throw new Error(
+      `stations.parquet lists ${e.id} at stations other than matches.parquet gives: missing at ${unlisted.length} (${unlisted.slice(0, 5).join(", ")}), at ${extra.length} it doesn't give (${extra.slice(0, 5).join(", ")})`,
     );
 }
 
@@ -183,29 +237,21 @@ export default {
     },
     {
       id: "usace-relay-clock-offsets",
-      stations: [
-        "usace/LRP.DuquesneHeights",
-        "usace/LRP.Hall",
-        "usace/LRP.LittleEtna",
-        "usace/LRP.SandRun",
-        "usace/MVK.Bush",
-        "usace/MVK.Calhoun_City",
-        "usace/MVK.Franklinton",
-        "usace/MVK.Oxford",
-        "usace/MVK.Tendal",
-        "usace/MVS.Eureka-Meramec",
-        "usace/MVS.Taylor-S_Fabius",
-        "usace/MVS.Union-Bourbeuse",
-      ],
+      stations: {
+        where:
+          "every station that relays the readings of a USGS gauge it's linked to at other times than USGS gives them: where the store's comparison of the two records' readings, month by month and by the minute of the hour each is stamped at, finds most of them equal at a lag other than zero in at least 6 months of the latest three years both hold",
+        test: (s) => (typeof s.relays_offset === "boolean" ? s.relays_offset : null),
+      },
       handling: "kept",
       error:
-        "Some district series in CWMS relay a USGS gauge's readings at other times than USGS gives them: in 2026, 12 gauges' values equal their USGS gauge's 45 minutes to 2 hours later (Hall, Franklinton), or an hour earlier (Little Pine Creek near Etna), on 52 to 96% of readings. The offset differs by gauge, isn't a whole number of hours at most of them, doesn't change with daylight saving time, and at Hall moves between 105 and 120 minutes from month to month. It isn't one time zone taken for another, and CDA's times are epoch milliseconds, which the adapter keeps as they are.",
+        "Some district series in CWMS relay a USGS gauge's readings at other times than USGS gives them, minutes to hours early or late. The offset differs by gauge, needn't be a whole number of hours, can differ with the minute of the hour a reading is stamped at, doesn't change with daylight saving time, and can change from month to month or stop. It isn't one time zone taken for another, and CDA's times are epoch milliseconds, which the adapter keeps as they are.",
       response:
-        "Kept as served, since no steady offset could correct them. Every one links to its USGS gauge, which its group prefers for observed levels: eleven by nearness and name, and Tendal by a decision in `LINKS` (src/same-as.ts).",
+        "Kept as served, since no steady offset could correct them. Each relay links to its USGS gauge, which its group prefers for observed levels, by nearness and name or by a decision in `LINKS` (src/same-as.ts). The Monthly `matches` job compares the readings of every linked pair of which one record copies the other, and the erratum is at each USACE station whose pair with its USGS gauge confirms an offset (`relaysOffset` in src/matches.ts), with each slot's lag in the pair's `reading_lags`. A station leaves once at least 6 months of the pair's window are measured and none confirms an offset. One whose pair isn't compared, or is measured or confirmed in too few months, keeps what `stations.parquet` last listed.",
       evidence:
-        "November 2026: each gauge's 2026 values against its USGS gauge's at 15-minute lags from −3 to +3 hours, in millimeters. Best lags, with the share of readings equal there: Tendal +60 min (95%), Union +45 (96%), Eureka +45 (89%), Sand Run +90 (83%), Bush +105 (73%), Little Pine Creek −60 (70%), Franklinton +120 (65%), Duquesne Heights +105 (64%), Taylor +45 (57%), Oxford +45 (54%), Calhoun City +60 (53%), Hall +120 (52%). At their own times, equal readings are rare outside slack water. Hall in 2024 and 2025 fits best at 105 or 120 minutes, month by month. Found by the store's level match of November 2026, which put 23 USACE gauges level with their USGS twins only at an hour or two's offset; the other 11 match on fewer than half their readings at any lag in 2026, or best at no lag.",
-      // Tendal's values equal its USGS gauge's an hour later, and at its own times much less often.
-      check: async (store) => {
+        "Each pair's readings, compared month by month and slot by slot of the hour, as the `reading_*` columns of `matches.parquet` give them. First found by the store's level match of November 2026, which put USACE gauges level with their USGS twins only at an hour or two's offset, and confirmed on their readings at 15-minute lags from −3 to +3 hours: most are equal at the lag, and few at the same times outside slack water.",
+      // Tendal's values equal its USGS gauge's an hour later, and at its own times much less often; checked before
+      // the comparison with `matches.parquet`, which may not be judged this run, so a failure here isn't hidden by that.
+      check: async (store, e) => {
         const tendal = await store.levels("usace/MVK.Tendal", "2026-10-01", "2026-11-01");
         const usgs = new Map(
           (await store.levels("usgs/07369500", "2026-10-01", "2026-11-02")).map((o) => [
@@ -230,6 +276,7 @@ export default {
         const row = (await store.rows("stations.parquet")).find((r) => r.id === "usace/MVK.Tendal");
         if (row?.preferred !== "usgs/07369500")
           throw new Error(`Tendal's group prefers ${row?.preferred}, not USGS 07369500`);
+        await membersByMatches(store, e, "usace/MVK.Tendal");
       },
     },
     {

@@ -340,6 +340,7 @@ describe("the release check", () => {
     rows: async () => [],
     list: async () => null,
     written: async () => null,
+    relaysOffset: async () => new Map(),
   });
 
   it("passes a station-day with one in ten still suspect, and fails one with more", async () => {

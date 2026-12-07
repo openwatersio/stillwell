@@ -95,18 +95,22 @@ export interface Erratum {
 /**
  * Which of a source's listed stations an erratum is at, where the adapter
  * decides that by a rule of its own and keeps what it decided on each
- * station in its list. The erratum's stations are then the source's listed
- * stations the rule takes, never a list kept by hand. A rule names only the
- * source's own stations, and isn't for a `flagged` entry, whose span the
- * store flags as it fetches, before a list holds what the rule reads.
+ * station in its list, or where `matches` measures it, as whether a copy
+ * relays its gauge's readings on another clock, which publish gives each
+ * station as `relays_offset` (`relaysOffset` in src/matches.ts). The
+ * erratum's stations are then the source's listed stations the rule takes,
+ * never a list kept by hand. A rule names only the source's own stations,
+ * and isn't for a `flagged` entry, whose span the store flags as it fetches,
+ * before a list holds what the rule reads.
  */
 export interface StationRule {
   /** The stations in plain English, for the report to the agency, such as "every gage whose altitude…". */
   where: string;
   /**
    * Whether a station, as its source's list keeps it with the adapter's own
-   * fields, is one; null where the list doesn't record the field the rule
-   * reads, as a list written before the adapter kept it doesn't.
+   * fields, and with `relays_offset` in publish, is one; null where the
+   * station doesn't hold the field the rule reads, as a list written before
+   * the adapter kept it doesn't, or where `matches` decided nothing.
    */
   test: (station: Record<string, unknown>) => boolean | null;
 }
@@ -114,9 +118,11 @@ export interface StationRule {
 /**
  * `errata` with each rule's stations filled from `listed`, every station in
  * the store's lists as publish or a fit reads them: those of the erratum's
- * source the rule takes. A station whose list doesn't record what the rule
- * reads keeps what was last published, the errata `earlier` gives it from
- * `stations.parquet`, until its list is next written with the field.
+ * source the rule takes. A station that doesn't hold what the rule reads
+ * keeps what was last published, the errata `earlier` gives it from
+ * `stations.parquet`, until its list is next written with the field or
+ * `matches` decides it; a fit reads the lists alone, so it keeps those of a
+ * rule over `relays_offset` as published.
  */
 export function resolved(
   errata: Erratum[],
@@ -202,6 +208,13 @@ export interface StoreReader {
   list(source: string): Promise<{ stations: StoredStation[]; written: number } | null>;
   /** When a file in the public store, by its path under the root, was last written, in milliseconds; null when there's no file. */
   written(path: string): Promise<number | null>;
+  /**
+   * Whether each copy relays the readings of a gauge it's linked to on another
+   * clock, as `relaysOffset` in src/matches.ts finds it from the pairs in
+   * `matches.parquet` and the links in `stations`, rows of `stations.parquet`;
+   * absent where it decides nothing.
+   */
+  relaysOffset(stations: Record<string, unknown>[]): Promise<Map<string, boolean>>;
 }
 
 const DAY_MS = 86_400_000;

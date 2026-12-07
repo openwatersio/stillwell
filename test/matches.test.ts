@@ -23,6 +23,7 @@ import {
   hourMeans,
   midHour,
   pairsToCompare,
+  relaysOffset,
   tooManyStopped,
   withoutGone,
   type DataMatch,
@@ -134,19 +135,25 @@ describe("confirmsMonth", () => {
       share: lag_min === null ? null : share,
     }));
 
-  it("takes a month mostly equal at a lag the same way as the hourly one, well more than at the same times", () => {
-    assert.equal(confirmsMonth(month(), -1), true);
+  it("takes a month mostly equal at a lag, each slot's the same way, well more than at the same times", () => {
+    assert.equal(confirmsMonth(month()), true);
+    // Either way, whatever the hourly lag: Calhoun City's relay is 15 to 105 minutes early where its hourly
+    // levels agree best an hour late, and a relay 15 minutes late agrees best within the hour.
+    assert.equal(confirmsMonth(month({ lags: lags([0, 60]) })), true);
+    assert.equal(
+      confirmsMonth(month({ lags: lags([0, -45], [15, -15], [30, -105], [45, -75]) })),
+      true,
+    );
+    assert.equal(confirmsMonth(month({ lags: lags([0, 15], [30, 45]) })), true);
     // At the bounds, as the shares are stored: 0.70 against 0.50 is 0.2 higher, though floats subtract to less.
-    assert.equal(confirmsMonth(month({ share: 0.7, share_zero: 0.5 }), -1), true);
-    assert.equal(confirmsMonth(month({ share: 0.5, share_zero: 0.3 }), -1), true);
+    assert.equal(confirmsMonth(month({ share: 0.7, share_zero: 0.5 })), true);
+    assert.equal(confirmsMonth(month({ share: 0.5, share_zero: 0.3 })), true);
     // Each slot of the hour at a lag of its own, all the same way.
-    assert.equal(confirmsMonth(month({ lags: lags([0, -105], [30, -120]) }), -1), true);
+    assert.equal(confirmsMonth(month({ lags: lags([0, -105], [30, -120]) })), true);
     for (const fields of [
       { share: 0.4999 },
       { share: 0.7, share_zero: 0.5001 },
       { lags: lags([0, 0]) },
-      // The other way from the hourly lag.
-      { lags: lags([0, 60]) },
       // One slot at no lag, or the other way.
       { lags: lags([0, -105], [30, 0]) },
       { lags: lags([0, -105], [30, 15]) },
@@ -158,7 +165,7 @@ describe("confirmsMonth", () => {
       { share: null, share_zero: null },
       { share_zero: null },
     ])
-      assert.equal(confirmsMonth(month(fields), -1), false, JSON.stringify(fields));
+      assert.equal(confirmsMonth(month(fields)), false, JSON.stringify(fields));
   });
 });
 
@@ -187,9 +194,9 @@ describe("readingColumns", () => {
       reading_share: null,
       reading_share_zero: null,
     };
-    assert.deepEqual(readingColumns(of([]), -1, pair), none);
+    assert.deepEqual(readingColumns(of([]), pair), none);
     // A month with a slot no lag could be measured in counts as none.
-    assert.deepEqual(readingColumns(of([m(0, null, null, null)]), -1, pair), none);
+    assert.deepEqual(readingColumns(of([m(0, null, null, null)]), pair), none);
     assert.deepEqual(unmeasuredColumns("hourly_means"), {
       ...none,
       reading_unmeasured: "hourly_means",
@@ -197,17 +204,17 @@ describe("readingColumns", () => {
   });
 
   it("counts the months measured and those that confirm, and takes the medians over those alone", () => {
-    // A month at the other lag, one that only matches the most at the same times, and one not measured, don't count.
+    // A month at no lag, one that only matches the most at the same times, and one not measured, don't count.
     const months = [
       m(0, -60, 0.9, 0.8),
       m(1, -60, 0.49, 0.1),
-      m(2, 60, 0.9, 0.1),
+      m(2, 0, 0.9, 0.1),
       m(3, -60, 0.9, 0.2),
       m(4, -45, 0.8, 0.3),
       m(5, 0, 0.95, 0.95),
       m(6, null, null, null),
     ];
-    assert.deepEqual(readingColumns(of(months), -1, pair), {
+    assert.deepEqual(readingColumns(of(months), pair), {
       reading_months: 6,
       reading_unmeasured: null,
       reading_confirmed: 2,
@@ -218,8 +225,8 @@ describe("readingColumns", () => {
       reading_share_zero: 0.25,
     });
     // The coarser record names whose minutes the slots are.
-    assert.equal(readingColumns(of(months, "b"), -1, pair).reading_slots_of, "y/a");
-    assert.deepEqual(readingColumns(of([m(0, -60, 0.4, 0.1)]), -1, pair), {
+    assert.equal(readingColumns(of(months, "b"), pair).reading_slots_of, "y/a");
+    assert.deepEqual(readingColumns(of([m(0, -60, 0.4, 0.1)]), pair), {
       reading_months: 1,
       reading_unmeasured: null,
       reading_confirmed: 0,
@@ -241,7 +248,7 @@ describe("readingColumns", () => {
       share_zero: 0.3,
     });
     const months = [two(0, -105, -120), two(1, -105, -120), two(2, -90, -120), two(3, -105, -105)];
-    assert.deepEqual(readingColumns(of(months), -2, pair).reading_lags, [
+    assert.deepEqual(readingColumns(of(months), pair).reading_lags, [
       { slot_min: 0, lag_min: -105 },
       { slot_min: 30, lag_min: -120 },
     ]);
@@ -256,14 +263,12 @@ describe("readingColumns", () => {
     });
     // Two months on the hour at -60, and one with more readings at :45 at -63: the slot's lag is -60, measured on the hour.
     const months = [at(0, 0, 744, -60), at(1, 0, 672, -60), at(2, 45, 1500, -63)];
-    assert.deepEqual(readingColumns(of(months), -1, pair).reading_lags, [
+    assert.deepEqual(readingColumns(of(months), pair).reading_lags, [
       { slot_min: 0, lag_min: -60 },
     ]);
     // Among the months at -60, the minute with the most readings.
     const more = [...months, at(3, 45, 744, -60), at(4, 45, 720, -60)];
-    assert.deepEqual(readingColumns(of(more), -1, pair).reading_lags, [
-      { slot_min: 45, lag_min: -60 },
-    ]);
+    assert.deepEqual(readingColumns(of(more), pair).reading_lags, [{ slot_min: 45, lag_min: -60 }]);
   });
 
   it("confirms a shift in as many months as the levels need to decide anything", () => {
@@ -271,7 +276,6 @@ describe("readingColumns", () => {
     const confirmed = (n: number) =>
       readingColumns(
         of(Array.from({ length: 12 }, (_, i) => m(i, -60, i < n ? 0.9 : 0.3, 0.2))),
-        -1,
         pair,
       );
     assert.equal(
@@ -353,7 +357,7 @@ describe("readingLag", () => {
     for (const x of months) {
       assert.deepEqual(slots(x), lags([0, 60], [15, 63], [30, 60], [45, 63]));
       assert.equal(x.share, 1);
-      assert.equal(confirmsMonth(x, 1), true);
+      assert.equal(confirmsMonth(x), true);
     }
   });
 
@@ -437,7 +441,7 @@ describe("readingLag", () => {
     assert.deepEqual(slots(x!), lags([0, -105], [30, -120]));
     assert.equal(x!.share, 1);
     assert.ok(x!.share_zero! < 0.2);
-    assert.equal(confirmsMonth(x!, -2), true);
+    assert.equal(confirmsMonth(x!), true);
   });
 
   it("gives a relay that is `b` its slots by its own minutes, whatever the lags", () => {
@@ -449,7 +453,7 @@ describe("readingLag", () => {
     assert.equal(by, "b");
     assert.deepEqual(slots(x!), lags([0, 105], [30, 120]));
     assert.equal(x!.share, 1);
-    assert.equal(confirmsMonth(x!, 2), true);
+    assert.equal(confirmsMonth(x!), true);
     // 105 minutes early at :00 and 135 at :30 move both onto the gauge's :45, and stay two slots.
     const far = series(31, 30, (t) => river(t + (minute(t) ? 135 : 105) * MIN));
     assert.deepEqual(slots(readingLag(gauge, far).months[0]!), lags([0, 105], [30, 135]));
@@ -463,7 +467,7 @@ describe("readingLag", () => {
     assert.equal(ab.by, "b");
     assert.deepEqual(slots(ab.months[0]!), lags([0, -60]));
     assert.equal(ab.months[0]!.share, 1);
-    assert.equal(confirmsMonth(ab.months[0]!, -1), true);
+    assert.equal(confirmsMonth(ab.months[0]!), true);
     const ba = readingLag(relay, gauge);
     assert.equal(ba.by, "a");
     assert.deepEqual(slots(ba.months[0]!), lags([0, 60]));
@@ -488,11 +492,11 @@ describe("readingLag", () => {
     const [jan, feb] = readingLag(relay, gauge).months;
     assert.deepEqual(slots(jan!), lags([0, 60], [15, null], [30, 60], [45, 60]));
     assert.equal(measured(jan!), false);
-    assert.equal(confirmsMonth(jan!, 1), false);
+    assert.equal(confirmsMonth(jan!), false);
     // In February it stamps no reading at a quarter past, so every slot it stamps is measured.
     assert.deepEqual(slots(feb!), lags([0, 60], [30, 60], [45, 60]));
     assert.equal(feb!.share, 1);
-    assert.equal(confirmsMonth(feb!, 1), true);
+    assert.equal(confirmsMonth(feb!), true);
   });
 
   it("takes both shares over the same readings, those with a counterpart at their slot's lag and at the same time", () => {
@@ -534,7 +538,7 @@ describe("readingLag", () => {
         x.lags.some((l) => l.share! < 0.5),
         JSON.stringify(x.lags),
       );
-      assert.equal(confirmsMonth(x, 1), false);
+      assert.equal(confirmsMonth(x), false);
     }
     // A 1-minute gauge: every slot is compared, and three of four equal outweigh one that isn't.
     const gauge = series(31, 1, river);
@@ -548,7 +552,7 @@ describe("readingLag", () => {
       JSON.stringify(x!.lags),
     );
     assert.ok(x!.lags.find((l) => l.slot_min === 45)!.share! < 0.5, JSON.stringify(x!.lags));
-    assert.equal(confirmsMonth(x!, 1), false);
+    assert.equal(confirmsMonth(x!), false);
   });
 
   it("tries the lags for the minutes a month's readings are stamped at, and names the slot by the most common", () => {
@@ -566,14 +570,14 @@ describe("readingLag", () => {
     const [first, ...rest] = result.months;
     assert.deepEqual(slots(first!), lags([0, 60]));
     assert.ok(measured(first!));
-    assert.equal(confirmsMonth(first!, 1), true);
+    assert.equal(confirmsMonth(first!), true);
     // After January each reading has its lag, but no counterpart at the same time to measure it against.
     for (const x of rest) {
       assert.deepEqual(slots(x), lags([45, 63]));
       assert.equal(measured(x), false);
     }
     // January alone confirms, so the slot is given at the minute it was measured at.
-    assert.deepEqual(readingColumns(result, 1, { a: "x/r", b: "y/g" }).reading_lags, [
+    assert.deepEqual(readingColumns(result, { a: "x/r", b: "y/g" }).reading_lags, [
       { slot_min: 0, lag_min: 60 },
     ]);
   });
@@ -582,7 +586,7 @@ describe("readingLag", () => {
     const up = series(90, 15, river);
     // Downstream an hour later, damped, with its own small wiggle.
     const down = series(90, 15, (t) => 0.8 * river(t - 60 * MIN) + 0.01 * Math.sin(t / 700_000));
-    for (const x of readingLag(down, up).months) assert.ok(!confirmsMonth(x, 1), String(x.share));
+    for (const x of readingLag(down, up).months) assert.ok(!confirmsMonth(x), String(x.share));
   });
 
   it("doesn't measure a month without enough readings, or without readings at the same times", () => {
@@ -602,7 +606,7 @@ describe("readingLag", () => {
     const [x] = readingLag(relay, gauge).months;
     assert.deepEqual(slots(x!), lags([30, 30]));
     assert.equal(x!.share_zero, null);
-    assert.equal(confirmsMonth(x!, 1), false);
+    assert.equal(confirmsMonth(x!), false);
   });
 });
 
@@ -983,6 +987,59 @@ describe("compareStations", () => {
       await store(dir, [[b, 0]]);
       const { rows: same } = await compareStations(dir, [a, b], 2);
       assert.equal(same[0]!.reading_months ?? null, null);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("compares the readings of a linked pair of which one copies the other, at any hourly lag", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "matches-"));
+    try {
+      // A district series relaying a USGS gauge's 15-minute readings 15 minutes late: level within the hour,
+      // so the hourly levels find no shift.
+      const relay = station("usace/1", { interval_s: 900, same_as: ["usgs/1"] });
+      const gauge = station("usgs/1", { lat: 54.03, interval_s: 900, same_as: ["usace/1"] });
+      const quarters = (late: number): Observation[] =>
+        Array.from({ length: 8760 * 4 }, (_, i) => ({
+          time: START * HOUR_MS + i * 900_000,
+          level: tide(START + (i - late) / 4),
+          flag: Flag.good,
+        }));
+      for (const [s, late] of [
+        [relay, 1],
+        [gauge, 0],
+      ] as const) {
+        await writeObservations(
+          seriesPath(dir, "levels", s.source, s.source_id, 2025),
+          quarters(late),
+          "ZERO",
+        );
+        await writeYears(dir, s.source, [
+          { id: s.id, epoch: 1, year: 2025, hours: 8760, version: "v" },
+        ]);
+      }
+      const [linked] = (await compareStations(dir, [relay, gauge], 2)).rows;
+      assert.equal(linked!.lag_h, 0);
+      assert.equal(linked!.reading_confirmed, 12);
+      assert.deepEqual(
+        linked!.reading_lags,
+        [0, 15, 30, 45].map((slot_min) => ({ slot_min, lag_min: 15 })),
+      );
+      // Not linked, or linked with neither a copy of the other: the readings aren't compared.
+      const unlinked = [
+        { ...relay, same_as: [] },
+        { ...gauge, same_as: [] },
+      ];
+      const twins = [
+        { ...relay, id: "a/1", source: "a", source_id: "1", same_as: ["b/1"] },
+        { ...gauge, id: "b/1", source: "b", source_id: "1", same_as: ["a/1"] },
+      ];
+      assert.equal((await compareStations(dir, unlinked, 2)).rows[0]!.reading_months ?? null, null);
+      await writeObservations(seriesPath(dir, "levels", "a", "1", 2025), quarters(1), "ZERO");
+      await writeObservations(seriesPath(dir, "levels", "b", "1", 2025), quarters(0), "ZERO");
+      await writeYears(dir, "a", [{ id: "a/1", epoch: 1, year: 2025, hours: 8760, version: "v" }]);
+      await writeYears(dir, "b", [{ id: "b/1", epoch: 1, year: 2025, hours: 8760, version: "v" }]);
+      assert.equal((await compareStations(dir, twins, 2)).rows[0]!.reading_months ?? null, null);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -1623,6 +1680,72 @@ describe("the readings' thresholds", () => {
     assert.equal(
       lags.type,
       `STRUCT(${lags.fields!.map((f) => `${f.name} ${f.type}`).join(", ")})[]`,
+    );
+  });
+});
+
+describe("relaysOffset", () => {
+  // A district series and the USGS gauge it relays, linked, and a USGS gauge nearby that isn't.
+  const relay = station("usace/MVK.R", { same_as: ["usgs/1"] });
+  const gauge = station("usgs/1", { same_as: ["usace/MVK.R"] });
+  const other = station("usgs/2");
+  const stations = [relay, gauge, other];
+  const read = (months: number, confirmed: number) => ({
+    reading_months: months,
+    reading_confirmed: confirmed,
+  });
+  const of = (...rows: DataMatch[]) => Object.fromEntries(relaysOffset(stations, rows));
+
+  it("finds a relay on another clock where its readings confirm an offset in enough months", () => {
+    // Clarksdale's readings are an hour off for most of its window, then equal at the same times: the window
+    // still holds the offset months, whose values the store keeps, so it stays one.
+    assert.deepEqual(of(match(relay.id, gauge.id, read(35, 20))), { [relay.id]: true });
+    assert.deepEqual(of(match(relay.id, gauge.id, read(35, MIN_MONTHS))), { [relay.id]: true });
+    // Only the copy: the gauge it relays keeps its own clock.
+    assert.equal(
+      relaysOffset(stations, [match(relay.id, gauge.id, read(35, 20))]).has(gauge.id),
+      false,
+    );
+  });
+
+  it("finds one isn't only where enough months were measured and none confirms an offset", () => {
+    assert.deepEqual(of(match(relay.id, gauge.id, read(MIN_MONTHS, 0))), { [relay.id]: false });
+    // Undecided: a confirming month too few, too few measured, none measured, or not compared.
+    for (const fields of [
+      read(35, 1),
+      read(35, MIN_MONTHS - 1),
+      read(MIN_MONTHS - 1, 0),
+      { reading_months: 0, reading_unmeasured: "too_few_readings" as const },
+      {},
+    ])
+      assert.deepEqual(of(match(relay.id, gauge.id, fields)), {}, JSON.stringify(fields));
+    // One pair that confirms is enough; one undecided pair leaves the others' "none" undecided.
+    const third = station("usgs/3", { same_as: [relay.id] });
+    const both = [relay, { ...gauge, same_as: [relay.id, third.id] }, third];
+    const pairs = (a: Partial<DataMatch>, b: Partial<DataMatch>) =>
+      Object.fromEntries(
+        relaysOffset(
+          both.map((s) => (s.id === relay.id ? { ...s, same_as: [gauge.id, third.id] } : s)),
+          [match(relay.id, gauge.id, a), match(relay.id, third.id, b)],
+        ),
+      );
+    assert.deepEqual(pairs(read(12, 0), read(12, 8)), { [relay.id]: true });
+    assert.deepEqual(pairs(read(12, 0), read(12, 2)), {});
+    assert.deepEqual(pairs(read(12, 0), read(12, 0)), { [relay.id]: false });
+  });
+
+  it("judges only a copy's pairs with a gauge it's linked to", () => {
+    // Unlinked, as two USGS gauges near each other, or two originators linked.
+    assert.deepEqual(of(match(relay.id, other.id, read(35, 20))), {});
+    const twin = station("usgs/4", { same_as: ["usgs/2"] });
+    assert.deepEqual(
+      Object.fromEntries(
+        relaysOffset(
+          [{ ...other, same_as: ["usgs/4"] }, twin],
+          [match("usgs/2", "usgs/4", read(35, 20))],
+        ),
+      ),
+      {},
     );
   });
 });

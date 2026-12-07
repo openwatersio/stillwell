@@ -20,6 +20,7 @@ import readingLags, {
   readingProblems,
   uncompared,
 } from "../src/migrations/20261207-reading-lags.ts";
+import relayClocks, { LISTED, lost } from "../src/migrations/20261207-relay-clock-offsets.ts";
 import type { LinkReport } from "../src/same-as.ts";
 import { checkFile, writeChecks, writeRows } from "../src/store/parquet.ts";
 import { FILES, columnTypes } from "../src/store/files.ts";
@@ -430,7 +431,8 @@ describe("20261207-reading-lags", () => {
     const without = (m: DataMatch, fields: Partial<DataMatch>) =>
       readingProblems(good.map((g) => (g === m ? { ...m, ...fields } : g)));
     const cases: [DataMatch, Partial<DataMatch>, RegExp][] = [
-      [DIFFER, { reading_months: 3 }, /test\/a test\/b isn't shifted and has reading columns/],
+      // A pair that isn't shifted, as a linked copy, is judged as any other.
+      [DIFFER, { reading_months: 3 }, /test\/a test\/b confirms null of 3 months/],
       [means, { reading_unmeasured: null }, /has 0 months measured and reason null/],
       [means, { reading_unmeasured: "bogus" as never }, /reason bogus/],
       [means, { reading_confirmed: 0 }, /confirms 0 of 0 months/],
@@ -439,7 +441,17 @@ describe("20261207-reading-lags", () => {
       [known, { reading_share: null }, /has lags, minutes or shares only in part/],
       [known, { reading_slots_of: "test/z" }, /gives slots of test\/z/],
       [known, { reading_share_zero: 1.5 }, /has a share of 1.5/],
-      [known, { reading_lags: [{ slot_min: 0, lag_min: 60 }] }, /a slot :0 at 60 min against -1 h/],
+      [
+        known,
+        {
+          reading_lags: [
+            { slot_min: 0, lag_min: -60 },
+            { slot_min: 30, lag_min: 60 },
+          ],
+        },
+        /lags -60, 60, not one offset/,
+      ],
+      [known, { reading_lags: [{ slot_min: 0, lag_min: 0 }] }, /lags 0, not one offset/],
       [known, { reading_lags: [{ slot_min: 0, lag_min: -240 }] }, /a slot :0 at -240 min/],
       [known, { reading_lags: [{ slot_min: 60, lag_min: -60 }] }, /a slot :60 at -60 min/],
       [
@@ -500,5 +512,50 @@ describe("20261207-reading-lags", () => {
     await assert.rejects(verifyReadings, /problems in checks.parquet/);
     await writeBoth([means, DIFFER], published(good), false);
     await assert.rejects(verifyReadings, /problems in matches.parquet/);
+  });
+});
+
+describe("20261207-relay-clock-offsets", () => {
+  const ID = "usace-relay-clock-offsets";
+  const listing = (ids: string[], at: string[] = ids) =>
+    ids.map((id) => ({ id, source: "usace", errata: at.includes(id) ? [ID] : [] }));
+  const verify = async () => {
+    const check = relayClocks.steps.find((s) => "check" in s)!;
+    await ("verify" in check ? check.verify?.(store) : undefined);
+  };
+  const known = match(KNOWN.a, KNOWN.b, {
+    reading_months: 30,
+    reading_unmeasured: null,
+    reading_confirmed: 24,
+    reading_lags: [{ slot_min: 0, lag_min: KNOWN.lag_min }],
+    reading_slots_of: KNOWN.a,
+    reading_share: 0.9,
+    reading_share_zero: 0.3,
+  });
+  const write = (rows: Record<string, unknown>[]) =>
+    writeRows(
+      stationsPath(store),
+      rows,
+      { id: "VARCHAR", source: "VARCHAR", errata: "VARCHAR[]" },
+      "id",
+    );
+
+  it("names each relay of the hand list stations.parquet doesn't list the erratum at", () => {
+    assert.deepEqual(lost(listing(LISTED)), []);
+    const [first, ...rest] = LISTED;
+    assert.deepEqual(lost(listing(LISTED, rest)), [first]);
+    assert.deepEqual(lost(listing(rest)), [first]);
+  });
+
+  it("fails on malformed reading columns, then on a relay of the hand list not listed, before the erratum's check", async () => {
+    await write(listing(LISTED));
+    await writeMatches(store, [{ ...known, reading_lags: [{ slot_min: 0, lag_min: 0 }] }]);
+    await assert.rejects(verify, /problems in matches.parquet/);
+    await writeMatches(store, [known]);
+    await write(listing(LISTED, LISTED.slice(1)));
+    await assert.rejects(verify, new RegExp(`doesn't list ${ID} at ${LISTED[0]}`));
+    // Then the erratum's own check, which reads Tendal's levels.
+    await write(listing(LISTED));
+    await assert.rejects(verify, /Tendal|usace\/MVK.Tendal/);
   });
 });
