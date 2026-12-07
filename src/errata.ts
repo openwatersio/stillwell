@@ -744,6 +744,18 @@ const between = (since: string | null, until: string | null) =>
         ? `before ${until}`
         : "";
 
+/** A draft's head: the agency's name, and the channel in its `metadata.contact`. */
+export function addressed(metadata: {
+  name: string;
+  contact: { email?: string; url?: string };
+}): string {
+  const { email, url } = metadata.contact;
+  return `## ${metadata.name}\n\nTo: ${[email, url].filter(Boolean).join(" or ")}\n`;
+}
+
+/** A section of a draft: its non-empty paragraphs. */
+export const block = (lines: string[]): string => lines.filter(Boolean).join("\n\n") + "\n";
+
 /**
  * The draft of the message to `source`'s agency (`npm run errata`): its
  * errata not yet reported, then its questions not yet asked, under
@@ -767,14 +779,12 @@ export function draft(
     ...asks.filter((q) => q.answer).map((q) => `${q.id} held: ${q.answer}`),
   ];
   if (!due.length && !ask.length) return { text: null, held };
-  const { email, url } = metadata.contact;
   const stations = (list: string[] | null) =>
     list === null
       ? "every station"
       : list.filter((s) => s.startsWith(`${source}/`)).join(", ") || "none listed";
-  const block = (lines: string[]) => lines.filter(Boolean).join("\n\n") + "\n";
   const text = [
-    `## ${metadata.name}\n\nTo: ${[email, url].filter(Boolean).join(" or ")}\n`,
+    addressed(metadata),
     ...due.map((e) =>
       block([
         `### ${e.id}`,

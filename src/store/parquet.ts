@@ -764,6 +764,23 @@ export function writeChecks(path: string, rows: CheckRow[]): Promise<void> {
   return writeTable(path, rows, FILES.checks);
 }
 
+/** `checks.parquet`'s rows, as `checkRows` gives them; throws where there's no file, so a missing one never reads as no findings. */
+export async function readChecks(path: string): Promise<CheckRow[]> {
+  return (await readJsonRows(path, "finding, station, other, record, datum, detail")) as CheckRow[];
+}
+
+/** A published `stations.parquet`'s stations, as its rows give them; throws where there's no file. */
+export async function readPublishedStations(path: string): Promise<StoredStation[]> {
+  return (await readJsonRows(path, "id")) as StoredStation[];
+}
+
+/** Every row of a file as JSON gives it, so lists and maps read as arrays and objects. */
+async function readJsonRows(path: string, order: string): Promise<object[]> {
+  if (!(await exists(path))) throw new Error(`no ${path}`);
+  const rows = await read(path, "SELECT to_json(t)::VARCHAR AS row", order, "t");
+  return rows.map((r) => JSON.parse(String(r.row)) as object);
+}
+
 const STATION_FIELDS = new Set(FILES.stations.columns.map((c) => c.name));
 
 /**

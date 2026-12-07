@@ -10,6 +10,7 @@ import {
   type Observation,
   type Source,
   type SourceMetadata,
+  type Station,
   Unjudged,
 } from "../../schema.ts";
 import { TIDAL } from "../dwr/index.ts";
@@ -336,6 +337,24 @@ export async function stations(): Promise<GeslaStation[]> {
         : { ...s, same_as: originatorIds(s.contributor, code, s.lon, fd, s.file ?? s.source_id) },
     )
     .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * Whether GESLA's record names `id`: a link whose ID is the record's site
+ * code as GESLA writes it, in either case. An ID `originatorIds` builds from
+ * the code (a zero put back on a USGS number, DWR's `Q`, SFWMD's `_T`, a CRMS
+ * site's first gauge), reads from the file name through a table (ISPRA, UNAM)
+ * or chooses (a UHSLC research-quality record's fast-delivery sibling) is the
+ * store's.
+ */
+export function linkInRecord(s: Station, id: string): boolean {
+  // The file name is `<name>-<code>-<country>-<contributor>`.
+  const code = (s as GeslaStation).source_id.split("-").at(-3);
+  return (
+    s.same_as.includes(id) &&
+    code !== undefined &&
+    id.slice(id.indexOf("/") + 1).toLowerCase() === code.toLowerCase()
+  );
 }
 
 /**
@@ -946,6 +965,7 @@ export const source: Source = {
   metadata,
   stations,
   withheld,
+  linkInRecord,
   observations: (s, start, end) => levels(s as GeslaStation, start, end),
   // WSV's records are hourly means, which `parse` moves to the middle of their hour. Every one
   // in the release is hourly, and the stored list gives no interval to ask.
