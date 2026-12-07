@@ -15,6 +15,7 @@ import {
   writeFitDatums,
   type FitDatums,
 } from "../src/fit/datums.ts";
+import { fitLats, readSourceFits } from "../src/fit/datum-checks.ts";
 import { constantsOf, datumsSource } from "../src/fit/datums-store.ts";
 import { engineVersion, type Fit, type FittedCandidate } from "../src/fit/fit.ts";
 import { Busy, emptyInputs, readSeries } from "../src/fit/series.ts";
@@ -341,14 +342,19 @@ describe("datumsSource", () => {
     ...fields,
   });
 
-  it("reduces due stations from their fits' constants, keeps current rows and drops stale ones", async () => {
+  it("reduces due stations from their fits' constants, keeps rows until a reduction replaces them, and drops those without constants", async () => {
     await writeYears(store, "test", [
       { id: "test/a", epoch: 1, year: 2024, hours: 1, flags: [1, 0, 0, 0, 0], version: "x" },
     ]);
     await writeFits(
       store,
       "test",
-      [fitOf("a"), fitOf("b", { version: "v2" }), fitOf("c"), fitOf("d", { version: null })],
+      [
+        fitOf("a"),
+        fitOf("b", { version: "v2" }),
+        fitOf("c", { held_out_rms_m: 0.1 }),
+        fitOf("d", { version: null }),
+      ],
       [
         candidate("test/a", "v1", "M2"),
         candidate("test/b", "v2", "M2"),
@@ -356,8 +362,14 @@ describe("datumsSource", () => {
         candidate("test/c", "v1", "M2"),
       ],
     );
-    // a is current; b's row is from an earlier fit; e has left the list.
-    await writeFitDatums(store, "test", [stored("test/a"), stored("test/b"), stored("test/e")]);
+    // a is current; b's and c's rows are from an earlier fit; d has no constants; e has left the list.
+    await writeFitDatums(store, "test", [
+      stored("test/a"),
+      stored("test/b"),
+      stored("test/c", { version: "v0" }),
+      stored("test/d"),
+      stored("test/e"),
+    ]);
     const calls: { id: string; constants: unknown }[] = [];
     const report = await datumsSource(
       store,
@@ -382,8 +394,17 @@ describe("datumsSource", () => {
     assert.equal(report.current, 1);
     assert.match(report.failed[0]!, /^test\/c: boom/);
     const rows = await readFitDatums(store, "test");
-    assert.deepEqual([...rows.keys()], ["test/a", "test/b"]);
+    assert.deepEqual([...rows.keys()], ["test/a", "test/b", "test/c"]);
     assert.equal(rows.get("test/b")!.version, "v2");
+    // c's refit failed to reduce, so it keeps the earlier fit's row, and its LAT, until one succeeds.
+    assert.equal(rows.get("test/c")!.version, "v0");
+    const tidal = { ...station("c"), tidal: true } as StoredStation;
+    assert.deepEqual(
+      fitLats([tidal], new Map([["test", await readSourceFits(store, "test")]])).get("test/c"),
+      { lat_m: 0, rms_m: 0.1 },
+    );
+    // Rewritten for the next case, which reads these rows.
+    await writeFitDatums(store, "test", [rows.get("test/a")!, rows.get("test/b")!]);
   });
 
   it("goes with its station when the station is withheld", async () => {
@@ -463,7 +484,7 @@ describe("datumsSource", () => {
     }
   });
 
-  it("starts nothing past its deadline, leaves the due stations, and still drops stale rows", async () => {
+  it("starts nothing past its deadline, leaves the due stations with their rows, and still drops a left station's", async () => {
     const other = mkdtempSync(join(tmpdir(), "stillwell-datums-until-"));
     try {
       await writeYears(other, "test", [
@@ -475,8 +496,12 @@ describe("datumsSource", () => {
         [fitOf("a"), fitOf("b"), fitOf("c")],
         ["a", "b", "c"].map((id) => candidate(`test/${id}`, "v1", "M2")),
       );
-      // a is current; b and c are due; e has left the list.
-      await writeFitDatums(other, "test", [stored("test/a"), stored("test/e")]);
+      // a is current; b, with an earlier fit's row, and c are due; e has left the list.
+      await writeFitDatums(other, "test", [
+        stored("test/a"),
+        stored("test/b", { version: "v0" }),
+        stored("test/e"),
+      ]);
       let called = false;
       const report = await datumsSource(
         other,
@@ -497,7 +522,7 @@ describe("datumsSource", () => {
       assert.equal(report.left, 2);
       assert.equal(report.current, 1);
       assert.deepEqual(report.reduced, []);
-      assert.deepEqual([...(await readFitDatums(other, "test")).keys()], ["test/a"]);
+      assert.deepEqual([...(await readFitDatums(other, "test")).keys()], ["test/a", "test/b"]);
     } finally {
       rmSync(other, { recursive: true, force: true });
     }

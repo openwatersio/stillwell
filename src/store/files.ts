@@ -1404,7 +1404,7 @@ export const FILES = {
         name: "fitted",
         type: "TIMESTAMPTZ",
         description:
-          "The `fitted` of that fit. A row whose `version` or `fitted` isn't its fit's is from an earlier fit.",
+          "The `fitted` of that fit. A row whose `version` or `fitted` isn't its fit's is from an earlier fit, kept until a reduction of the current one succeeds.",
       },
       { name: "reduced", type: "TIMESTAMPTZ", description: "When the datums were reduced." },
       {

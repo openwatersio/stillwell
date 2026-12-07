@@ -105,8 +105,12 @@ export const unread = (source: string, error: string): SourceComparison => ({
  * `waiting`, published with its earlier epochs until a backfill writes its
  * new ones, has none. With `due`, a row awaiting reduction still counts while
  * it is in the station's datum and current epoch: one reduced under another
- * package or method, or from the fit before a refit the reduction hasn't
- * reached, whose RMS the refit's stands in for.
+ * package or method, or from the fit before a refit whose reduction hasn't
+ * succeeded (`datumsSource` keeps it until one does), whose RMS the refit's
+ * stands in for. Such a row is tied to the station by that datum and epoch
+ * alone: the epochs its fit read aren't stored, so after a change to an
+ * earlier epoch's conversion that keeps the current epoch, and a refit, the
+ * earlier fit's row counts until the reduction succeeds.
  */
 export function currentFit(
   station: StoredStation,
@@ -140,8 +144,8 @@ export function currentFit(
  * fit's 19-year prediction, as an offset in the sense of `datums`, with the
  * fit's held-out RMS: what tests a station's fixed chart surfaces
  * (`CHART_ABOVE_M` in `src/datums.ts`). A row awaiting reduction still gives
- * it, so a package update or a refit doesn't name a surface its fit refused
- * until the reduction runs again. `fits` holds each source's fits as
+ * it (`currentFit` with `due`), so a package update, or a refit whose
+ * reduction fails or waits, doesn't name a surface the fit refused. `fits` holds each source's fits as
  * `readSourceFits` gives them; a source missing from it, as one whose fits
  * couldn't be read, gives none.
  */
