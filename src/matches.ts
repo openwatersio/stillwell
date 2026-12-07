@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { monthlyAgreement, SAME_GAUGE, type Hourly } from "./cross-check.ts";
 import {
   measured,
@@ -10,8 +11,8 @@ import {
   type SlotLag,
 } from "./reading-lag.ts";
 import { distanceKm as km, median } from "./stats.ts";
-import { Flag, type StoredStation } from "./schema.ts";
-import { comparable, joinsNoGroup, NEAR_KM } from "./same-as.ts";
+import { Flag, type Station, type StoredStation } from "./schema.ts";
+import { comparable, isCopyOf, joinsNoGroup, NEAR_KM } from "./same-as.ts";
 import { FILES } from "./store/files.ts";
 import {
   isMissing,
@@ -48,7 +49,7 @@ export interface DataMatch {
   /** `rms_m` at `lag_h`. */
   lag_rms_m: number;
   /**
-   * For a pair `shiftedByData` finds, its readings compared as they're stamped,
+   * For a pair `shiftedByData` finds, or a `linkedCopy`, its readings compared as they're stamped,
    * month by month (`readingLag` in `src/reading-lag.ts`): the months measured,
    * 0 where it was compared and none could be (`reading_unmeasured` says why).
    * Null or absent where the readings haven't been compared.
@@ -56,8 +57,16 @@ export interface DataMatch {
   reading_months?: number | null;
   /** Why a compared pair has no month measured (`UNMEASURED`), and null otherwise. */
   reading_unmeasured?: Unmeasured | null;
-  /** Of the months measured, those `confirmsMonth` finds a clock offset in. */
+  /**
+   * Of the months measured, those `confirmsMonth` finds a clock offset in, the way most of
+   * them find it (`oneDirection`), so `reading_lags` gives one offset.
+   */
   reading_confirmed?: number | null;
+  /**
+   * Of the months measured, those whose readings are equal at the same times (`onTime`). Null
+   * where the readings weren't compared, as in a row a build without the column wrote.
+   */
+  reading_on_time?: number | null;
   /**
    * Each slot of the coarser record's hour, by the minute it stamps there,
    * and its lag in minutes to add to `b`'s times: the lag most of the months
@@ -123,9 +132,9 @@ export const CONFIRM_MARGIN = 0.2;
 /** A share in hundredths of a percent, as `matches.parquet` stores it, so a comparison isn't off by a float's last bit. */
 const bp = (share: number) => Math.round(share * 1e4);
 /**
- * A month of a pair `shiftedByData` finds whose readings confirm the offset:
- * it was measured, every slot the coarser record stamps readings in that month
- * has a lag other than zero and the same way as `lag_h`, at which at least
+ * A month of a pair whose readings confirm a clock offset: it was measured,
+ * every slot the coarser record stamps readings in that month has a lag other
+ * than zero, all of them the same way (`oneWay`), at which at least
  * `CONFIRM_SHARE` of the slot's own readings with a counterpart there are
  * equal, at least `CONFIRM_SHARE` of the compared readings of all slots are
  * equal at their slot's lag, and the share of the same readings equal at the
@@ -136,22 +145,120 @@ const bp = (share: number) => Math.round(share * 1e4);
  * between two gauges' levels, such as a river's travel time, holds few equal
  * readings.
  */
-export const confirmsMonth = (m: MonthLag, lag_h: number) =>
+export const confirmsMonth = (m: MonthLag) =>
   m.share !== null &&
   m.share_zero !== null &&
-  m.lags.every(
-    ({ lag_min, share }) =>
-      lag_min !== null &&
-      lag_min !== 0 &&
-      Math.sign(lag_min) === Math.sign(lag_h) &&
-      share !== null &&
-      bp(share) >= bp(CONFIRM_SHARE),
-  ) &&
+  oneWay(m.lags.map((l) => l.lag_min)) &&
+  m.lags.every(({ share }) => share !== null && bp(share) >= bp(CONFIRM_SHARE)) &&
   bp(m.share) >= bp(CONFIRM_SHARE) &&
   bp(m.share) - bp(m.share_zero) >= bp(CONFIRM_MARGIN);
+
+/**
+ * Whether lags are an offset: each other than zero, and all the same way. The
+ * way needn't be the hourly lag's, which a relay a fraction of an hour off
+ * can give the other way, or as zero.
+ */
+export const oneWay = (lags: (number | null)[]) =>
+  lags.length > 0 &&
+  lags.every((l) => l !== null && l !== 0) &&
+  new Set(lags.map((l) => Math.sign(l!))).size === 1;
+/**
+ * Whether a pair's readings move its clock the other way from its hourly
+ * levels, as a relay a fraction of an hour off can agree best at a whole
+ * hour the other way, so the readings are the ones to go by.
+ */
+export const againstHours = (m: { lag_h: number | null; reading_lags?: SlotLag[] | null }) =>
+  !!m.lag_h &&
+  !!m.reading_lags?.length &&
+  Math.sign(m.reading_lags[0]!.lag_min) !== Math.sign(m.lag_h);
+/** What a draft or a check's detail says where `againstHours` holds. */
+export const AGAINST_HOURS =
+  "The hourly levels and the readings move it different ways, as a clock a fraction of an hour off can agree best at a whole hour the other way, so the readings say which way it's off.";
+
 /** A shift whose readings confirm it in at least `MIN_MONTHS` months, as many as the levels need to decide anything. */
 export const confirmedShift = (m: DataMatch) =>
   shiftedByData(m) && (m.reading_confirmed ?? 0) >= MIN_MONTHS;
+
+/**
+ * Whether one of two linked stations copies the other's gauge (`isCopyOf`):
+ * its readings are compared at any hourly lag, since a relay can stamp them
+ * minutes off the original's, which hourly levels don't show.
+ */
+export const linkedCopy = (a: StoredStation, b: StoredStation) =>
+  a.same_as.includes(b.id) && (isCopyOf(a, b) || isCopyOf(b, a));
+
+/**
+ * A measured month whose readings are equal at the same times: in each slot,
+ * at least `MIN_READINGS` readings have a counterpart both at the slot's lag
+ * and at the same time, at least `CONFIRM_SHARE` of them are equal at the
+ * same time, and no fewer than at its lag. On still water most readings are
+ * equal at any lag, so a clock an hour off can find nearly as many equal at
+ * the same times, but a copy holds its readings equal at its own lag, so a
+ * month counts only where no lag finds more. A slot with too few readings at
+ * the same time as the other's, as a 15-minute relay's :15 against a
+ * 6-minute gauge, shows nothing, so its months don't count, and a pair whose
+ * slots never show it, or on water too still to tell the lags apart, may
+ * never be decided on time.
+ */
+export const onTime = (m: MonthLag) =>
+  m.share !== null &&
+  m.share_zero !== null &&
+  m.lags.every(
+    ({ paired: p }) =>
+      p !== null &&
+      p.n >= MIN_READINGS &&
+      bp(p.share_zero) >= bp(CONFIRM_SHARE) &&
+      bp(p.share) <= bp(p.share_zero),
+  );
+
+/**
+ * For each station that copies a gauge it's linked to (`isCopyOf`), one that
+ * doesn't copy a station the copy copies too, whether it relays the
+ * gauge's readings at other times than the gauge gives them, by their pairs
+ * in `matches`. True where a pair's readings confirm an offset in
+ * `MIN_MONTHS` months. False only where every such pair has a row whose
+ * readings were measured in `MIN_MONTHS` months and are equal at the same
+ * times in each of them (`onTime`), so no confirmation alone takes a station
+ * out. Absent otherwise: a pair with no row, one whose readings weren't
+ * compared (`reading_on_time` null, as in a row a build without the column
+ * wrote), or one measured too little, confirmed in too few months or with
+ * months neither way. A pair's months are those of its whole window, so a
+ * relay that stops being offset stays one while its window holds a month it
+ * was, and longer where its months can't be found on time (`onTime`). Against another copy of the same gauge, such as a redistributor's
+ * record of the gauge a relay copies, a copy shows the relay's clock, not its
+ * own, so it isn't judged there. A gauge that copies another station, as a
+ * USGS gauge that serves a CRMS station's readings, still gives its own
+ * readings its own clock, so its relay is judged against it.
+ */
+export function relaysOffset(stations: Station[], matches: DataMatch[]): Map<string, boolean> {
+  const byId = new Map(stations.map((s) => [s.id, s]));
+  const rows = new Map(matches.map((m) => [`${m.a} ${m.b}`, m]));
+  const linked = (s: Station) => s.same_as.flatMap((id) => byId.get(id) ?? []);
+  // Another copy of a station the copy copies too, as GESLA's record of a gauge against its relay.
+  const sibling = (copy: Station, o: Station) =>
+    linked(o).some((x) => isCopyOf(o, x) && isCopyOf(copy, x));
+  const decided = (m: DataMatch | undefined): m is DataMatch =>
+    m !== undefined && m.reading_months != null && m.reading_on_time != null;
+  const out = new Map<string, boolean>();
+  for (const copy of stations) {
+    const of = linked(copy)
+      .filter((o) => isCopyOf(copy, o) && !sibling(copy, o))
+      .map((o) => rows.get(`${copy.id} ${o.id}`) ?? rows.get(`${o.id} ${copy.id}`));
+    if (!of.length) continue;
+    if (of.some((m) => decided(m) && (m.reading_confirmed ?? 0) >= MIN_MONTHS))
+      out.set(copy.id, true);
+    else if (
+      of.every(
+        (m) =>
+          decided(m) &&
+          (m.reading_months ?? 0) >= MIN_MONTHS &&
+          m.reading_on_time === m.reading_months,
+      )
+    )
+      out.set(copy.id, false);
+  }
+  return out;
+}
 
 /** Why a pair whose readings were compared has no month measured, by `reading_unmeasured`. */
 export const UNMEASURED = {
@@ -161,7 +268,22 @@ export const UNMEASURED = {
 export type Unmeasured = keyof typeof UNMEASURED;
 
 /**
- * Each slot in `months`, which confirm an offset, and the lag most of them
+ * The months of `confirming` whose offset is the way most of them are, a tie
+ * going to the negative way, as a tie between a lag and its opposite does
+ * within a month. Each month is one way (`oneWay`), but a relay's offset can
+ * turn from month to month, and a row's lags are one offset, so a month the
+ * other way counts for neither.
+ */
+export function oneDirection(confirming: MonthLag[]): MonthLag[] {
+  const way = (m: MonthLag) => Math.sign(m.lags[0]!.lag_min!);
+  const late = confirming.filter((m) => way(m) > 0);
+  return late.length > confirming.length - late.length
+    ? late
+    : confirming.filter((m) => way(m) < 0);
+}
+
+/**
+ * Each slot in `months`, which confirm an offset the same way, and the lag most of them
  * give it, by slot. A tie goes to the lag nearer zero, and between a lag and
  * its opposite to the negative one, as within a month. A slot is named by the
  * minute the most of its readings are stamped at in the months that give it
@@ -197,20 +319,22 @@ function mostOf(pairs: [number, number][], tie: (x: number, y: number) => number
 }
 
 /**
- * The `reading_*` columns of the pair `a`, `b` at `lag_h` from its readings
- * compared: the months measured, and over those that confirm an offset each
- * slot's lag most of them agree on, by the coarser record's minutes, and the
- * median shares.
+ * The `reading_*` columns of the pair `a`, `b` from its readings
+ * compared: the months measured, those equal at the same times, and over
+ * those that confirm an offset the way most do (`oneDirection`) each slot's
+ * lag most of them agree on, by the coarser record's minutes, and the median
+ * shares.
  */
-export function readingColumns(result: ReadingLag, lag_h: number, pair: { a: string; b: string }) {
+export function readingColumns(result: ReadingLag, pair: { a: string; b: string }) {
   const months = result.months.filter(measured);
   if (!months.length) return unmeasuredColumns("too_few_readings");
-  const confirming = months.filter((m) => confirmsMonth(m, lag_h));
+  const confirming = oneDirection(months.filter(confirmsMonth));
   const share = (xs: number[]) => (xs.length ? round(median(xs)) : null);
   return {
     reading_months: months.length,
     reading_unmeasured: null,
     reading_confirmed: confirming.length,
+    reading_on_time: months.filter(onTime).length,
     reading_lags: confirming.length ? slotLags(confirming) : null,
     reading_slots_of: confirming.length ? pair[result.by] : null,
     reading_share: share(confirming.map((m) => m.share!)),
@@ -223,6 +347,7 @@ export const unmeasuredColumns = (why: Unmeasured) => ({
   reading_months: 0,
   reading_unmeasured: why,
   reading_confirmed: null,
+  reading_on_time: null,
   reading_lags: null,
   reading_slots_of: null,
   reading_share: null,
@@ -234,6 +359,7 @@ export const readingsOf = (m: DataMatch) => ({
   reading_months: m.reading_months ?? null,
   reading_unmeasured: m.reading_unmeasured ?? null,
   reading_confirmed: m.reading_confirmed ?? null,
+  reading_on_time: m.reading_on_time ?? null,
   reading_lags: m.reading_lags ?? null,
   reading_slots_of: m.reading_slots_of ?? null,
   reading_share: m.reading_share ?? null,
@@ -658,8 +784,8 @@ export async function compareStations(
           until: new Date(until).toISOString(),
           ...m,
         };
-        // A shift by whole hours is tested on the readings as they're stamped, over the same years.
-        if (!shiftedByData(row)) fresh.set(key, row);
+        // A shift by whole hours, or a copy's clock, is tested on the readings as they're stamped, over the same years.
+        if (!shiftedByData(row) && !linkedCopy(a, b)) fresh.set(key, row);
         // Hourly means aren't readings: they equal no reading within the tolerance at any lag.
         else if (means) fresh.set(key, { ...row, ...unmeasuredColumns("hourly_means") });
         else {
@@ -676,7 +802,7 @@ export async function compareStations(
             ]);
           const [ra, rb] = [await readings(store, a, files(a)), await readings(store, b, files(b))];
           if (ra && rb && sameAsHourly(ra, x, bounds(a)) && sameAsHourly(rb, y, bounds(b)))
-            fresh.set(key, { ...row, ...readingColumns(readingLag(ra, rb), row.lag_h, row) });
+            fresh.set(key, { ...row, ...readingColumns(readingLag(ra, rb), row) });
           else {
             // A file gone or rewritten since the hourly read: last month's readings stand where they
             // judged the same shift, and otherwise the shift's readings wait for the next run.
@@ -792,9 +918,26 @@ export function writeMatches(store: string, rows: DataMatch[]): Promise<void> {
   return writeTable(matchesPath(store), rows, FILES.matches);
 }
 
+/**
+ * A digest of the pairs as `readMatches` gives them, which publish records in
+ * `stations.parquet` (`MATCHES_DIGEST`) so a check can tell whether the
+ * `matches.parquet` it reads is the one publish read: the `matches` job
+ * writes it in a lane of its own, so it can change between them.
+ */
+export const matchesDigest = (matches: DataMatch[]) =>
+  createHash("sha256").update(JSON.stringify(matches)).digest("hex");
+
+/** The key-value metadata of `stations.parquet` that holds `matchesDigest` of the pairs its publish read. */
+export const MATCHES_DIGEST = "matches_sha256";
+
 /** The compared pairs, none before the first comparison. */
 export async function readMatches(store: string): Promise<DataMatch[]> {
-  return (await readRows(matchesPath(store))).map((r) => ({
+  return (await readRows(matchesPath(store))).map(matchOf);
+}
+
+/** A row of `matches.parquet` as DuckDB gives it. */
+export function matchOf(r: Record<string, unknown>): DataMatch {
+  return {
     a: String(r.a),
     b: String(r.b),
     since: iso(r.since),
@@ -809,11 +952,12 @@ export async function readMatches(store: string): Promise<DataMatch[]> {
     reading_unmeasured:
       r.reading_unmeasured == null ? null : (String(r.reading_unmeasured) as Unmeasured),
     reading_confirmed: orNull(r.reading_confirmed),
+    reading_on_time: orNull(r.reading_on_time),
     reading_lags: slotLagsOf(r.reading_lags),
     reading_slots_of: r.reading_slots_of == null ? null : String(r.reading_slots_of),
     reading_share: orNull(r.reading_share),
     reading_share_zero: orNull(r.reading_share_zero),
-  }));
+  };
 }
 
 const orNull = (value: unknown) => (value === null || value === undefined ? null : Number(value));

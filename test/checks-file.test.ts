@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { checkRows, describeRefusals, refusalSummary, type CheckRow } from "../src/checks.ts";
 import { CHART_ABOVE_M } from "../src/datums.ts";
 import {
+  MATCHES_DIGEST,
+  matchesDigest,
   readingsOf,
+  readMatches,
   shiftedByData,
   unmeasuredColumns,
   writeMatches,
@@ -21,10 +24,30 @@ import readingLags, {
   readingProblems,
   uncompared,
 } from "../src/migrations/20261207-reading-lags.ts";
+import relayClocks, {
+  excuseChanged,
+  LISTED,
+  lost,
+  unjudged,
+} from "../src/migrations/20261207-relay-clock-offsets.ts";
+import { MatchesChangedError, StoreReadError } from "../src/errata.ts";
 import type { LinkReport } from "../src/same-as.ts";
-import { checkFile, writeChecks, writeRows } from "../src/store/parquet.ts";
+import {
+  checkFile,
+  writeChecks,
+  writeObservations,
+  writeRows,
+  writeStationList,
+} from "../src/store/parquet.ts";
 import { FILES, columnTypes } from "../src/store/files.ts";
-import { checksPath, matchesPath, stationsPath } from "../src/store/paths.ts";
+import {
+  checksPath,
+  matchesPath,
+  seriesPath,
+  stationListPath,
+  stationsPath,
+} from "../src/store/paths.ts";
+import { Flag, type StoredStation } from "../src/schema.ts";
 
 let store: string;
 beforeEach(async () => {
@@ -629,7 +652,33 @@ describe("20261207-reading-lags", () => {
     const without = (m: DataMatch, fields: Partial<DataMatch>) =>
       readingProblems(good.map((g) => (g === m ? { ...m, ...fields } : g)));
     const cases: [DataMatch, Partial<DataMatch>, RegExp][] = [
-      [DIFFER, { reading_months: 3 }, /test\/a test\/b isn't shifted and has reading columns/],
+      // A pair that isn't shifted, as a linked copy, is judged as any other.
+      [DIFFER, { reading_months: 3 }, /test\/a test\/b confirms null of 3 months/],
+      // Not compared: every reading column null.
+      [
+        DIFFER,
+        { reading_confirmed: 8 },
+        /test\/a test\/b has reading columns with no months measured/,
+      ],
+      [DIFFER, { reading_on_time: 0 }, /has reading columns with no months measured/],
+      [
+        DIFFER,
+        { reading_unmeasured: "too_few_readings" },
+        /has reading columns with no months measured/,
+      ],
+      [
+        DIFFER,
+        { reading_lags: [{ slot_min: 0, lag_min: -60 }] },
+        /has reading columns with no months/,
+      ],
+      // Counts are whole numbers from 0, though they add up.
+      [
+        known,
+        { reading_on_time: -1 },
+        /counts 30 months, 24 confirming and -1 on time, not whole numbers/,
+      ],
+      [known, { reading_confirmed: -2 }, /-2 confirming .* not whole numbers/],
+      [known, { reading_months: 30.5 }, /counts 30.5 months/],
       [means, { reading_unmeasured: null }, /has 0 months measured and reason null/],
       [means, { reading_unmeasured: "bogus" as never }, /reason bogus/],
       [means, { reading_confirmed: 0 }, /confirms 0 of 0 months/],
@@ -638,7 +687,19 @@ describe("20261207-reading-lags", () => {
       [known, { reading_share: null }, /has lags, minutes or shares only in part/],
       [known, { reading_slots_of: "test/z" }, /gives slots of test\/z/],
       [known, { reading_share_zero: 1.5 }, /has a share of 1.5/],
-      [known, { reading_lags: [{ slot_min: 0, lag_min: 60 }] }, /a slot :0 at 60 min against -1 h/],
+      [
+        known,
+        {
+          reading_lags: [
+            { slot_min: 0, lag_min: -60 },
+            { slot_min: 30, lag_min: 60 },
+          ],
+        },
+        /lags -60, 60, not one offset/,
+      ],
+      [known, { reading_lags: [{ slot_min: 0, lag_min: 0 }] }, /lags 0, not one offset/],
+      [known, { reading_on_time: 7 }, /on time in 7 and confirms 24 of 30 months/],
+      [means, { reading_on_time: 0 }, /on time in 0 and confirms 0 of 0 months/],
       [known, { reading_lags: [{ slot_min: 0, lag_min: -240 }] }, /a slot :0 at -240 min/],
       [known, { reading_lags: [{ slot_min: 60, lag_min: -60 }] }, /a slot :60 at -60 min/],
       [
@@ -699,5 +760,161 @@ describe("20261207-reading-lags", () => {
     await assert.rejects(verifyReadings, /problems in checks.parquet/);
     await writeBoth([means, DIFFER], published(good), false);
     await assert.rejects(verifyReadings, /problems in matches.parquet/);
+  });
+});
+
+describe("20261207-relay-clock-offsets", () => {
+  const ID = "usace-relay-clock-offsets";
+  const gauge = (id: string) => (id === KNOWN.a ? KNOWN.b : id.replace("usace/", "usgs/"));
+  const listing = (ids: string[], at: string[] = ids) =>
+    ids.flatMap((id) => [
+      { id, source: "usace", errata: at.includes(id) ? [ID] : [], same_as: [gauge(id)] },
+      { id: gauge(id), source: "usgs", errata: [], same_as: [id] },
+    ]);
+  const verify = async () => {
+    const check = relayClocks.steps.find((s) => "check" in s)!;
+    await ("verify" in check ? check.verify?.(store) : undefined);
+  };
+  /** A relay's pair, its readings confirmed on another clock in `confirmed` months. */
+  const pair = (id: string, confirmed = 24) =>
+    match(id, gauge(id), {
+      reading_months: 30,
+      reading_unmeasured: null,
+      reading_confirmed: confirmed,
+      reading_on_time: 0,
+      reading_lags: confirmed ? [{ slot_min: 0, lag_min: KNOWN.lag_min }] : null,
+      reading_slots_of: confirmed ? id : null,
+      reading_share: confirmed ? 0.9 : null,
+      reading_share_zero: confirmed ? 0.3 : null,
+    });
+  /** stations.parquet, naming the pairs in matches.parquet as read where `published`, as publish does. */
+  const write = async (rows: Record<string, unknown>[], published = true) =>
+    writeRows(
+      stationsPath(store),
+      rows,
+      { id: "VARCHAR", source: "VARCHAR", errata: "VARCHAR[]", same_as: "VARCHAR[]" },
+      "id",
+      published ? { [MATCHES_DIGEST]: matchesDigest(await readMatches(store)) } : {},
+    );
+
+  it("names each relay of the hand list stations.parquet doesn't list the erratum at, or matches.parquet doesn't find", () => {
+    assert.deepEqual(lost(listing(LISTED)), []);
+    const [first, ...rest] = LISTED;
+    assert.deepEqual(lost(listing(LISTED, rest)), [first]);
+    assert.deepEqual(lost(listing(rest)), [first]);
+    assert.deepEqual(unjudged(new Map(LISTED.map((id) => [id, true] as const))), []);
+    assert.deepEqual(unjudged(new Map(rest.map((id) => [id, true] as const))), [first]);
+    assert.deepEqual(unjudged(new Map(LISTED.map((id) => [id, id !== first] as const))), [first]);
+  });
+
+  it("fails on malformed reading columns, a relay of the hand list not listed or not found, then the erratum's check", async () => {
+    await writeMatches(store, [{ ...pair(KNOWN.a), reading_lags: [{ slot_min: 0, lag_min: 0 }] }]);
+    await write(listing(LISTED));
+    await assert.rejects(verify, /problems in matches.parquet/);
+    await writeMatches(
+      store,
+      LISTED.map((id) => pair(id)),
+    );
+    await write(listing(LISTED, LISTED.slice(1)));
+    await assert.rejects(verify, new RegExp(`doesn't list ${ID} at ${LISTED[0]}`));
+    // A relay this run left undecided, as one whose pair was kept from a build without `reading_on_time`.
+    await writeMatches(store, [...LISTED.slice(1).map((id) => pair(id)), pair(LISTED[0]!, 3)]);
+    await write(listing(LISTED));
+    await assert.rejects(verify, new RegExp(`doesn't find ${LISTED[0]} on another clock`));
+    // Then the erratum's own check, which reads Tendal's levels from the lists this store doesn't have.
+    await writeMatches(
+      store,
+      LISTED.map((id) => pair(id)),
+    );
+    await write(listing(LISTED));
+    await assert.rejects(verify, /the store doesn't list usace\/MVK.Tendal/);
+    // Where matches.parquet isn't the one publish read, Tendal is still checked, and the hand list from it as it is.
+    await write(listing(LISTED), false);
+    await assert.rejects(verify, /the store doesn't list usace\/MVK.Tendal/);
+    await writeMatches(store, [...LISTED.slice(1).map((id) => pair(id)), pair(LISTED[0]!, 3)]);
+    await assert.rejects(verify, new RegExp(`doesn't find ${LISTED[0]} on another clock`));
+    // A list of Tendal's that can't be read fails the step, so it runs again.
+    await writeMatches(
+      store,
+      LISTED.map((id) => pair(id)),
+    );
+    await mkdir(dirname(stationListPath(store, "usace")), { recursive: true });
+    await writeFile(stationListPath(store, "usace"), "not parquet");
+    await assert.rejects(verify, StoreReadError);
+  });
+
+  it("excuses only a matches.parquet written since publish", () => {
+    excuseChanged(new MatchesChangedError("matches.parquet changed"));
+    assert.throws(() => excuseChanged(new StoreReadError("503")), StoreReadError);
+    assert.throws(() => excuseChanged(new Error("wrong")), /wrong/);
+  });
+
+  it("passes on Tendal's levels where matches.parquet changed since publish, which leaves the members unjudged", async () => {
+    const list = (id: string) =>
+      ({
+        id,
+        source: id.slice(0, id.indexOf("/")),
+        source_id: id.slice(id.indexOf("/") + 1),
+        datum: "STND",
+        products: ["levels"],
+        status: "active",
+        live: false,
+        interval_s: 3600,
+        kind: "river",
+        commercial_use: true,
+        epochs: [],
+      }) as unknown as StoredStation;
+    // Tendal's value at each hour is USGS's an hour later.
+    const HOUR = 3_600_000;
+    const level = (t: number) => ((t / HOUR) % 24) * 0.1;
+    const hours = (from: string, to: string) =>
+      Array.from(
+        { length: (Date.parse(to) - Date.parse(from)) / HOUR },
+        (_, i) => Date.parse(from) + i * HOUR,
+      );
+    for (const [id, observations] of [
+      [
+        KNOWN.a,
+        hours("2026-10-01T00:00Z", "2026-11-01T00:00Z").map((t) => ({
+          time: t,
+          level: level(t),
+          flag: Flag.good,
+        })),
+      ],
+      [
+        KNOWN.b,
+        hours("2026-10-01T00:00Z", "2026-11-02T00:00Z").map((t) => ({
+          time: t,
+          level: level(t - HOUR),
+          flag: Flag.good,
+        })),
+      ],
+    ] as const) {
+      const station = list(id);
+      await writeStationList(stationListPath(store, station.source), [station]);
+      await writeObservations(
+        seriesPath(store, "levels", station.source, station.source_id, 2026, 1),
+        [...observations],
+        "STND",
+      );
+    }
+    await writeMatches(
+      store,
+      LISTED.map((id) => pair(id)),
+    );
+    // Written with no digest, as by a publish before matches.parquet changed.
+    await writeRows(
+      stationsPath(store),
+      listing(LISTED).map((r) => ({ ...r, preferred: r.id === KNOWN.a ? KNOWN.b : null })),
+      {
+        id: "VARCHAR",
+        source: "VARCHAR",
+        errata: "VARCHAR[]",
+        same_as: "VARCHAR[]",
+        preferred: "VARCHAR",
+      },
+      "id",
+    );
+    await verify();
   });
 });

@@ -13,7 +13,12 @@ import {
   type StoreReader,
 } from "../src/errata.ts";
 import { Flag, type Observation, type StoredStation } from "../src/schema.ts";
-import { checkPublishedErrata, errataReader, StoreReadError } from "../src/store/errata-reader.ts";
+import {
+  checkPublishedErrata,
+  errataReader,
+  MatchesChangedError,
+  StoreReadError,
+} from "../src/store/errata-reader.ts";
 import {
   writeJsonArray,
   writeObservations,
@@ -21,6 +26,13 @@ import {
   writeStations,
 } from "../src/store/parquet.ts";
 import { errataPath, seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
+import {
+  MATCHES_DIGEST,
+  matchesDigest,
+  readMatches,
+  writeMatches,
+  type DataMatch,
+} from "../src/matches.ts";
 import { writeYears } from "../src/store/years.ts";
 
 const at = (iso: string) => Date.parse(`${iso}Z`);
@@ -275,6 +287,50 @@ describe("errataReader", () => {
     assert.deepEqual(await reader.rows("missing.parquet"), []);
   });
 
+  it("finds relays on another clock only from the matches.parquet that stations.parquet's publish read", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
+    const station = (id: string, other: string) =>
+      ({ id, source: id.slice(0, id.indexOf("/")), same_as: [other], epochs: [] }) as never;
+    const stations = [station("usace/R", "usgs/1"), station("usgs/1", "usace/R")];
+    const pair = (confirmed: number): DataMatch => ({
+      a: "usace/R",
+      b: "usgs/1",
+      since: "2024-01-01T00:00:00.000Z",
+      until: "2027-01-01T00:00:00.000Z",
+      months: 30,
+      hours: 20000,
+      rms_m: 0.02,
+      lag_h: 0,
+      lag_rms_m: 0.02,
+      reading_months: 30,
+      reading_confirmed: confirmed,
+      reading_on_time: 0,
+    });
+    const publish = async () =>
+      writeStations(stationsPath(store), stations, {
+        [MATCHES_DIGEST]: matchesDigest(await readMatches(store)),
+      });
+    const reader = errataReader(() => store, store);
+    await writeMatches(store, [pair(12)]);
+    await publish();
+    const read = await reader.relaysOffset();
+    assert.deepEqual(
+      read.rows.map((r) => r.id),
+      ["usace/R", "usgs/1"],
+    );
+    assert.deepEqual([...read.offsets], [["usace/R", true]]);
+    // matches wrote another file since the publish, or the publish recorded none: no judging this run.
+    await writeMatches(store, [pair(2)]);
+    await assert.rejects(
+      reader.relaysOffset(),
+      (e) => e instanceof MatchesChangedError && /^matches.parquet isn.t the file/.test(e.message),
+    );
+    await writeStations(stationsPath(store), stations);
+    await assert.rejects(reader.relaysOffset(), MatchesChangedError);
+    await publish();
+    assert.deepEqual([...(await reader.relaysOffset()).offsets], []);
+  });
+
   it("reads a source's list afresh with its write time, not as an earlier check cached it", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
     const write = (name: string) =>
@@ -313,6 +369,7 @@ describe("flaggedSpan", () => {
     rows: async () => [],
     list: async () => null,
     written: async () => null,
+    relaysOffset: async () => ({ rows: [], offsets: new Map() }),
     spanFiles: async () => null,
   });
   const entry = { id: "coops-x", stations: ["coops/1"], since: "2020-01-01", until: "2020-02-01" };
@@ -392,6 +449,7 @@ describe("impossibleDropped", () => {
     rows: async () => [],
     list: async () => null,
     written: async () => null,
+    relaysOffset: async () => ({ rows: [], offsets: new Map() }),
     spanFiles: async () => null,
   });
 
@@ -435,6 +493,7 @@ describe("medianGap", () => {
     rows: async () => [],
     list: async () => null,
     written: async () => null,
+    relaysOffset: async () => ({ rows: [], offsets: new Map() }),
     spanFiles: async () => null,
   });
 

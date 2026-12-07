@@ -780,6 +780,7 @@ describe("withhold", () => {
       reading_months: null,
       reading_unmeasured: null,
       reading_confirmed: null,
+      reading_on_time: null,
       reading_lags: null,
       reading_slots_of: null,
       reading_share: null,

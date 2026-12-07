@@ -96,12 +96,14 @@ export interface Erratum {
 /**
  * Which of a source's listed stations an erratum is at, where a rule over
  * what the store records about each station decides it: a field the adapter
- * keeps on each station in its list, or the year files' counts of levels
- * outside the span (`OUT_OF_SPAN`). The erratum's stations are then the
- * source's listed stations the rule takes, never a list kept by hand. A rule
- * names only the source's own stations, and isn't for a `flagged` entry,
- * whose span the store flags as it fetches, before anything holds what the
- * rule reads.
+ * keeps on each station in its list, the year files' counts of levels
+ * outside the span (`OUT_OF_SPAN`), or what `matches` measures, as whether a
+ * copy relays its gauge's readings on another clock, which publish gives each
+ * station as `relays_offset` (`relaysOffset` in src/matches.ts). The
+ * erratum's stations are then the source's listed stations the rule takes,
+ * never a list kept by hand. A rule names only the source's own stations,
+ * and isn't for a `flagged` entry, whose span the store flags as it fetches,
+ * before anything holds what the rule reads.
  */
 export interface StationRule {
   /** The stations in plain English, for the report to the agency, such as "every gage whose altitude…". */
@@ -110,9 +112,10 @@ export interface StationRule {
    * Whether a station of `erratum`'s source is one, as its source's list keeps
    * it with the adapter's own fields, and with `span_files` (`SpanFile[]`),
    * its year files' counts of levels outside the span, where publish read
-   * them; null where the station doesn't record what the rule reads, as a list
-   * written before the adapter kept a field doesn't, or a reader other than
-   * publish, which gives no `span_files`.
+   * them, and `relays_offset`, where publish gives it; null where the station
+   * doesn't record what the rule reads, as a list written before the adapter
+   * kept a field doesn't, a reader other than publish, which gives no
+   * `span_files`, or a station `matches` decided nothing of.
    */
   test: (station: Record<string, unknown>, erratum: Erratum) => boolean | null;
   /**
@@ -144,9 +147,14 @@ export const OUT_OF_SPAN: StationRule = {
 /**
  * `errata` with each rule's stations filled from `listed`, every station in
  * the store's lists as publish or a fit reads them: those of the erratum's
- * source the rule takes. A station whose list doesn't record what the rule
- * reads keeps what was last published, the errata `earlier` gives it from
- * `stations.parquet`, until its list is next written with the field.
+ * source the rule takes. A station that doesn't hold what the rule reads
+ * keeps what was last published, the errata `earlier` gives it from
+ * `stations.parquet`, until its list is next written with the field or
+ * `matches` decides it; a fit reads the lists alone, so it keeps those of a
+ * rule over `relays_offset` as published. What was last published is all a
+ * station carries, so a rollback to a build without the rule publishes that
+ * build's stations, and after it a station nothing decides keeps those until
+ * its list is written with the field or the next `matches` run decides it.
  */
 export function resolved(
   errata: Erratum[],
@@ -216,6 +224,18 @@ export class StoreReadError extends Error {
   }
 }
 
+/**
+ * `matches.parquet` isn't the file the publish that wrote `stations.parquet`
+ * read, by the digest it recorded, as when `matches` wrote it since: nothing
+ * failed to read, and the next publish reads it.
+ */
+export class MatchesChangedError extends StoreReadError {
+  constructor(message: string) {
+    super(message);
+    this.message = message;
+  }
+}
+
 /** What a check reads the store through; `npm run errata:check` gives it. */
 export interface StoreReader {
   /** A station's levels at times from `since` to before `until` (UTC days, `YYYY-MM-DD`), from every epoch's files, by time. */
@@ -232,6 +252,17 @@ export interface StoreReader {
   list(source: string): Promise<{ stations: StoredStation[]; written: number } | null>;
   /** When a file in the public store, by its path under the root, was last written, in milliseconds; null when there's no file. */
   written(path: string): Promise<number | null>;
+  /**
+   * The rows of `stations.parquet`, and whether each copy relays the readings
+   * of a gauge it's linked to on another clock, as `relaysOffset` in
+   * src/matches.ts finds it from the pairs in `matches.parquet` and the links
+   * in those rows; absent where it decides nothing. Throws
+   * `MatchesChangedError` where `matches.parquet` isn't the file the publish
+   * that wrote those rows read. The rows hold no source's own fields, such as
+   * UHSLC's contributor, so a copy only such a field shows (`redistributed` in
+   * src/same-as.ts) isn't found.
+   */
+  relaysOffset(): Promise<{ rows: Record<string, unknown>[]; offsets: Map<string, boolean> }>;
   /**
    * A source's year files with their counts of levels outside the span, by
    * station of the source in `stations.parquet`, each counted within its epoch

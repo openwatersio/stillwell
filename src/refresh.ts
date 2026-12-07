@@ -53,7 +53,13 @@ import type {
 import { covers, errataOf, published, type Erratum, type Question } from "./errata.ts";
 import { linkGauges, type LinkReport } from "./same-as.ts";
 import { linkShifts, readLinks } from "./links.ts";
-import { readMatches } from "./matches.ts";
+import {
+  MATCHES_DIGEST,
+  matchesDigest,
+  readMatches,
+  relaysOffset,
+  type DataMatch,
+} from "./matches.ts";
 import { JSON_FILES, dataPackage } from "./store/files.ts";
 import {
   offsetRows,
@@ -318,7 +324,7 @@ export async function publishStations(
       /** For each source with a tidal station, what the comparison of datums with fits covered. */
       fitComparisons: SourceComparison[];
       unknownErrata: string[];
-      /** Each erratum given by a rule, its stations and how many of them are carried from the last publish because nothing the rule reads decides them. */
+      /** Each erratum given by a rule, its stations and how many of them are carried from the last publish because nothing the rule reads decides them, as a list that holds no fact for it or a pair `matches` measured too little. */
       carried: Map<string, { stations: number; carried: number }>;
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
       waiting: Map<string, string>;
@@ -331,16 +337,22 @@ export async function publishStations(
   if ("missing" in built) return built;
   const { gauges, linked, datums, sourceFits, listed, report, steps, since, waiting, spans } =
     built;
-  const { unread: inventoriesUnread, files } = built;
+  const { unread: inventoriesUnread, files, matches } = built;
   // A store's errata are its own sources' and those listing their copies; a restricted source's stay out of the public store, even where a public copy is listed.
   const held = new Set(listed.map((s) => s.metadata.id));
   // A source not passed in, such as a restricted one when publishing the public store, counts as restricted.
   const open = new Set(
     all.filter((s) => s.metadata.license.redistribution).map((s) => s.metadata.id),
   );
-  // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts,
-  // and from each station's year files' counts of levels outside the span, which only publish gives a rule.
-  const facts = gauges.map((s) => (files.has(s.id) ? { ...s, span_files: files.get(s.id) } : s));
+  // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts, from what
+  // `matches` measured of a copy's clock, and from each station's year files' counts of levels outside the span,
+  // which only publish gives a rule.
+  const offsets = relaysOffset(gauges, matches);
+  const facts = gauges.map((s) => ({
+    ...s,
+    relays_offset: offsets.get(s.id) ?? null,
+    ...(files.has(s.id) ? { span_files: files.get(s.id) } : {}),
+  }));
   // Read after the epochs above, from the same file: one that can't be read stops publish there, before anything is written.
   const ruled = await resolvedWith(stationsPath(store), errata, facts);
   // A rule's stations that nothing it reads decides, which keep what was last published, for the sources this store holds.
@@ -389,12 +401,14 @@ export async function publishStations(
   });
   await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
-  // only, after ranking and pairing, which read the source's own, as ingest does.
+  // only, after ranking and pairing, which read the source's own, as ingest does. The digest of
+  // the pairs read lets a check tell whether it reads the same matches.parquet.
   await writeStations(
     stationsPath(store),
     linked.map((s) =>
       s.interval_s === null && steps.has(s.id) ? { ...s, interval_s: steps.get(s.id)! } : s,
     ),
+    { [MATCHES_DIGEST]: matchesDigest(matches) },
   );
   await writeJsonArray(
     sourcesPath(store),
@@ -455,6 +469,8 @@ async function linkedStations(
       /** Each source's `backfillStatus` `since`, absent where it isn't known. */
       since: Map<string, number | null>;
       waiting: Map<string, string>;
+      /** The pairs `matches` compared, which linked them. */
+      matches: DataMatch[];
       /** The listed stations whose sources sent levels outside the span. */
       spans: Map<string, OutOfSpan>;
       /** Each source whose inventory couldn't be read, with its listed stations, sorted. */
@@ -561,13 +577,9 @@ async function linkedStations(
       unread.set(source.metadata.id, kept.map((s) => s.id).sort());
   }
   if (missing.length || !listed.length) return { missing };
-  const { stations: gauges, report } = linkGauges(
-    stations,
-    new Date(),
-    usable,
-    await readMatches(store),
-  );
-  return { gauges, listed, report, steps, levels, since, waiting, spans, unread, files };
+  const matches = await readMatches(store);
+  const { stations: gauges, report } = linkGauges(stations, new Date(), usable, matches);
+  return { gauges, listed, report, steps, levels, since, waiting, matches, spans, unread, files };
 }
 
 /**
@@ -595,7 +607,7 @@ export async function builtStations(
 ) {
   const built = await linkedStations(store, all, expected, earlier);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since, waiting, spans, unread, files } = built;
+  const { gauges, listed, report, steps, since, waiting, matches, spans, unread, files } = built;
   // Each source's fits, read once: they give the stations their sets and test the fixed chart
   // surfaces here, and publish compares them with the datums.
   const sourceFits = await readFitsOf(store, listed);
@@ -618,6 +630,7 @@ export async function builtStations(
     steps,
     since,
     waiting,
+    matches,
     spans,
     unread,
     files,
