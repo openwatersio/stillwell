@@ -9,6 +9,7 @@ import {
   offsetRows,
   tideStations,
   withDatums,
+  type BuiltStation,
   type FitLat,
   type TideStation,
 } from "../src/datums.ts";
@@ -734,6 +735,53 @@ describe("withDatums with a fixed chart surface above low water", () => {
     );
     const under = withDatums([own], [], new Map(), new Map([["bsh/1", fit(-0.46)]]));
     assert.equal(under.stations[0]!.chart_datum, "SKN");
+  });
+
+  it("tests the offset a station ends with, where a later pass carries it another", () => {
+    // EA takes CD from BODC through PEGELONLINE, 1 m above its fit's LAT, and Kartverket's SKN
+    // can't reach it, from a record reduced in a span EA's unconverted epoch can't use. Once
+    // Kartverket's SKN is refused, Kartverket names its own CD, 0.2 m above LAT, which reaches EA.
+    const ids = ["bodc/a", "ea/a", "kartverket/a", "pegelonline/a"];
+    const others = (id: string) => ids.filter((other) => other !== id);
+    const shifts = new Map<string, number>();
+    for (const [a, b, m] of [
+      ["pegelonline/a", "bodc/a", -1],
+      ["ea/a", "pegelonline/a", 0],
+      ["ea/a", "kartverket/a", 0],
+    ] as const) {
+      shifts.set(`${a} ${b}`, m);
+      shifts.set(`${b} ${a}`, -m);
+    }
+    const { stations, report } = withDatums(
+      [
+        station("bodc/a", { datum: "CD", same_as: others("bodc/a") }),
+        station("ea/a", {
+          datum: "AOD",
+          same_as: others("ea/a"),
+          epochs: [open("AOD", { to_current: null })],
+        }),
+        station("kartverket/a", { datums: { CD: -0.2 }, same_as: others("kartverket/a") }),
+        station("pegelonline/a", { datum: "PNP", same_as: others("pegelonline/a") }),
+      ],
+      [
+        tide("kartverket/a", {
+          datums: { ZERO: 0, SKN: 2 },
+          chart_datum: "SKN",
+          datum_epoch: { start: "2000-01-01", end: "2010-12-31" },
+        }),
+      ],
+      shifts,
+      new Map([
+        ["ea/a", fit(0, 0.1)],
+        ["kartverket/a", fit(0, 0.1)],
+      ]),
+    );
+    const ea = byId(stations, "ea/a") as BuiltStation;
+    assert.deepEqual([ea.datums.CD, ea.chart_datum, ea.chart_refused], [-0.2, "CD", undefined]);
+    assert.deepEqual(
+      report.above.map((a) => [a.station, a.datum, a.offset_m]),
+      [["kartverket/a", "SKN", -2]],
+    );
   });
 
   it("refuses a surface slackwater-database names, and names another fixed surface within the limit", () => {

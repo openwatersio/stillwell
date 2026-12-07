@@ -234,8 +234,9 @@ export function withDatums(
 ): { stations: BuiltStation[]; report: DatumReport } {
   // A fixed chart surface can be carried to a station after it is named, so the stations are
   // built again without each name found to stand too far above, until none does. A station gives
-  // a linked series no name it doesn't hold, so a pass can find more. A refusal is of one surface
-  // at one station, so another fixed surface there can still be named.
+  // a linked series no name it doesn't hold, so a pass can find more. A refusal is of one offset to
+  // one surface at one station: another fixed surface there can still be named, and so can the same
+  // surface where a later pass gives it another offset. Refusals only accumulate, so the passes end.
   const above = new Map<string, Above>();
   for (;;) {
     const built = build(stations, tide, shifts, lats, above);
@@ -258,11 +259,15 @@ export function withDatums(
         : [];
     });
     if (!found.length) return built;
-    for (const a of found) above.set(`${a.station} ${a.datum}`, a);
+    for (const a of found) above.set(refusal(a.station, a.datum, a.offset_m), a);
   }
 }
 
-/** `withDatums` with no surface in `above` named `chart_datum` at its station. */
+/** The key of a refusal in `withDatums`' `above`. */
+const refusal = (station: string, datum: string, offset: number | undefined) =>
+  `${station} ${datum} ${offset}`;
+
+/** `withDatums` with no surface in `above` named `chart_datum` at its station at that offset. */
 function build(
   stations: StoredStation[],
   tide: TideStation[],
@@ -276,16 +281,13 @@ function build(
     computed: 0,
     far: [],
     disagree: [],
-    above: [...above.values()].sort(
-      (a, b) => a.station.localeCompare(b.station) || a.datum.localeCompare(b.datum),
-    ),
+    above: [],
   };
-  /** Whether `key` may be named the station's chart datum. */
-  const nameable = (id: string, key: string) => !above.has(`${id} ${key}`);
-  /** The surfaces each station may not name, which it still carries to linked series as offsets. */
-  const refused = new Map<string, string[]>();
-  for (const a of above.values())
-    refused.set(a.station, [...(refused.get(a.station) ?? []), a.datum]);
+  /** Whether `key` may be named the station's chart datum, at the offset the station has to it. */
+  const nameable = (s: StoredStation, key: string) =>
+    !above.has(refusal(s.id, key, offsetsOf(s)[key]));
+  /** The surfaces a station may not name, which it still carries to linked series as offsets. */
+  const refusedAt = (s: StoredStation) => FIXED_CHARTS.filter((key) => !nameable(s, key));
   const byId = new Map(stations.map((s) => [s.id, s]));
   const records = new Map<string, { record: TideStation; zero: number | undefined }>();
   for (const t of tide) {
@@ -348,7 +350,6 @@ function build(
       datums_attribution: [],
       chart_datum: null,
       frame: "unknown",
-      ...(refused.has(s.id) && { chart_refused: refused.get(s.id) }),
     };
     if (record && zero !== undefined) {
       const chart = record.chart_datum;
@@ -378,7 +379,7 @@ function build(
       }
       if (
         chart &&
-        nameable(s.id, chart) &&
+        nameable(station, chart) &&
         (chart === s.datum || station.datums[chart] !== undefined)
       )
         station.chart_datum = chart;
@@ -389,7 +390,7 @@ function build(
     if (
       !station.chart_datum &&
       fallback &&
-      nameable(s.id, fallback) &&
+      nameable(station, fallback) &&
       fallback in offsetsOf(station)
     )
       station.chart_datum = fallback;
@@ -414,7 +415,7 @@ function build(
           ...CARRIED,
           ...(other.chart_datum ? [other.chart_datum] : []),
           // A surface the linked series may not name is still carried, as an offset.
-          ...(other.chart_refused ?? []),
+          ...refusedAt(other),
         ];
         const near = km(s, other) <= TIDAL_KM;
         for (const key of keys) {
@@ -430,8 +431,7 @@ function build(
           for (const credit of [other.attribution, ...other.datums_attribution!])
             if (credit && !s.datums_attribution!.includes(credit))
               s.datums_attribution!.push(credit);
-          if (key === other.chart_datum && !s.chart_datum && nameable(s.id, key))
-            s.chart_datum = key;
+          if (key === other.chart_datum && !s.chart_datum && nameable(s, key)) s.chart_datum = key;
           changed = true;
         }
       }
@@ -448,10 +448,19 @@ function build(
       FIXED_CHARTS.includes(own) &&
       own in offsetsOf(s) &&
       testingLat(lats, s.id) !== undefined &&
-      nameable(s.id, own)
+      nameable(s, own)
     )
       s.chart_datum = own;
   }
+
+  // The refusals that hold are of the offsets the stations end with.
+  for (const s of ordered) {
+    const refused = refusedAt(s);
+    if (!refused.length) continue;
+    s.chart_refused = refused;
+    for (const key of refused) report.above.push(above.get(refusal(s.id, key, offsetsOf(s)[key]))!);
+  }
+  report.above.sort((a, b) => a.station.localeCompare(b.station) || a.datum.localeCompare(b.datum));
 
   for (const s of ordered) {
     if (!s.tide_station) s.tide_station = tideStationOf(s, out);
