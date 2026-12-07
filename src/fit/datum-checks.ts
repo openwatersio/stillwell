@@ -54,14 +54,10 @@ export interface SourceComparison {
   skipped: Record<Skip, number>;
   /** Of those compared, the ones whose fit has no held-out RMS, so whose LAT wasn't compared. */
   lat_without_rms: number;
-  /** Why the source's fit files couldn't be read; null where they could, or don't exist. */
-  error: string | null;
 }
 
 /** A comparison in one line, as publish prints it. */
 export function describeComparison(c: SourceComparison): string {
-  if (c.error !== null)
-    return `fits ${c.source}: couldn't be read, so no tidal station was compared: ${c.error}`;
   const skipped = SKIPS.filter((s) => c.skipped[s]).map((s) => `${c.skipped[s]} ${s}`);
   const lat = c.lat_without_rms
     ? `; ${c.lat_without_rms} without a held-out RMS, so LAT wasn't compared`
@@ -85,15 +81,6 @@ export async function readSourceFits(store: string, source: string): Promise<Sou
 
 const noSkips = (): Record<Skip, number> =>
   Object.fromEntries(SKIPS.map((s) => [s, 0])) as Record<Skip, number>;
-
-/** A comparison of `source` that couldn't read its fits. */
-export const unread = (source: string, error: string): SourceComparison => ({
-  source,
-  compared: 0,
-  skipped: noSkips(),
-  lat_without_rms: 0,
-  error,
-});
 
 /**
  * A tidal station's current fit, its datums row and the fit's held-out RMS
@@ -146,8 +133,7 @@ export function currentFit(
  * (`CHART_ABOVE_M` in `src/datums.ts`). A row awaiting reduction still gives
  * it (`currentFit` with `due`), so a package update, or a refit whose
  * reduction fails or waits, doesn't name a surface the fit refused. `fits` holds each source's fits as
- * `readSourceFits` gives them; a source missing from it, as one whose fits
- * couldn't be read, gives none.
+ * `readSourceFits` gives them; a source missing from it gives none.
  */
 export function fitLats(
   stations: readonly StoredStation[],
@@ -167,28 +153,6 @@ export function fitLats(
     lats.set(station.id, { lat_m: toTenthMm(-height), rms_m: current.rms });
   }
   return lats;
-}
-
-/**
- * Each source's fits, for the sources in `sources` with a tidal station in
- * `stations`, or why they couldn't be read. Each source's are read on their
- * own, so one that can't be read costs only its own stations.
- */
-export async function readTidalFits(
-  store: string,
-  sources: readonly string[],
-  stations: readonly StoredStation[],
-): Promise<Map<string, SourceFits | { error: string }>> {
-  const read = new Map<string, SourceFits | { error: string }>();
-  for (const source of sources) {
-    if (!stations.some((s) => s.source === source && s.tidal === true)) continue;
-    try {
-      read.set(source, await readSourceFits(store, source));
-    } catch (error) {
-      read.set(source, { error: error instanceof Error ? error.message : String(error) });
-    }
-  }
-  return read;
 }
 
 /**
@@ -213,7 +177,6 @@ export function fitDatumGaps(
     compared: 0,
     skipped: noSkips(),
     lat_without_rms: 0,
-    error: null,
   };
   for (const station of stations) {
     if (station.tidal !== true) continue;

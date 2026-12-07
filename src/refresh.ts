@@ -65,8 +65,7 @@ import { checkRows, type CheckRow } from "./checks.ts";
 import {
   fitDatumGaps,
   fitLats,
-  readTidalFits,
-  unread,
+  readSourceFits,
   type FitDatumGap,
   type SourceComparison,
   type SourceFits,
@@ -307,7 +306,7 @@ export async function publishStations(
       datums: DatumReport;
       /** The rows written to `checks.parquet`, and how many were left out for naming another source's or a withheld station. */
       checks: { rows: CheckRow[]; otherSource: number; withheld: number };
-      /** For each source with a tidal station, what the comparison of datums with fits covered, or why its fits couldn't be read. */
+      /** For each source with a tidal station, what the comparison of datums with fits covered. */
       fitComparisons: SourceComparison[];
       unknownErrata: string[];
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
@@ -343,10 +342,7 @@ export async function publishStations(
   await writeOffsets(offsetsPath(store), linked.flatMap(offsetRows));
   // What linking and datums found, naming only this store's stations, as `shown` does, and none withheld.
   const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
-  const fits: { gaps: FitDatumGap[]; unread: { source: string; stations: string[] }[] } = {
-    gaps: [],
-    unread: [],
-  };
+  const fits: { gaps: FitDatumGap[] } = { gaps: [] };
   const fitComparisons: SourceComparison[] = [];
   for (const source of listed) {
     const id = source.metadata.id;
@@ -354,11 +350,6 @@ export async function publishStations(
     const tidal = linked.filter((s) => s.source === id && s.tidal === true);
     const read = sourceFits.get(id);
     if (!tidal.length || !read) continue;
-    if ("error" in read) {
-      fitComparisons.push(unread(id, read.error));
-      fits.unread.push({ source: id, stations: tidal.map((s) => s.id).sort() });
-      continue;
-    }
     const { gaps, comparison } = fitDatumGaps(id, tidal, read, waiting);
     fits.gaps.push(...gaps);
     fitComparisons.push(comparison);
@@ -546,10 +537,6 @@ function asPublished<T extends StoredStation>(station: T, epochs: Epoch[]): T {
   return { ...station, epochs, datum: current.datum, datums: current.datums };
 }
 
-/** The sources whose fits `readTidalFits` read. */
-const readable = (read: ReadonlyMap<string, SourceFits | { error: string }>) =>
-  new Map([...read].filter((e): e is [string, SourceFits] => !("error" in e[1])));
-
 /**
  * The stations of `store`'s lists as `publishStations` publishes them, linked
  * and with their datums, before errata and the fields a publish adds to each
@@ -566,20 +553,16 @@ export async function builtStations(
   const built = await linkedStations(store, all, expected, earlier);
   if ("missing" in built) return built;
   const { gauges, listed, report, steps, since, waiting, spans, unread } = built;
-  const fits = await stationFits(store, listed, gauges);
-  // Each source's fits as the checks read them: they test the fixed chart surfaces here, and
-  // publish compares them with the datums.
-  const sourceFits = await readTidalFits(
-    store,
-    listed.map((s) => s.metadata.id),
-    gauges,
-  );
+  // Each source's fits, read once: they give the stations their sets and test the fixed chart
+  // surfaces here, and publish compares them with the datums.
+  const sourceFits = await readFitsOf(store, listed);
+  const fits = stationFits(gauges, sourceFits);
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
     linkShifts(await readLinks(store), gauges),
     fits,
-    fitLats(gauges, readable(sourceFits), waiting),
+    fitLats(gauges, sourceFits, waiting),
   );
   return { linked, datums, fits, sourceFits, listed, report, steps, since, waiting, spans, unread };
 }
@@ -611,58 +594,61 @@ export async function toMeasure(
   // A pair is chosen by what its stations have of their own. Without a source's fit files a
   // pair only its fits tell apart isn't chosen this month and keeps its last row; the monthly
   // files never wait on them.
-  const sets = fits
-    ? await stationFits(store, built.listed, built.gauges, (source, error) =>
+  // The fits also test the fixed chart surfaces as publish does, so the same surfaces are refused and carried.
+  const sourceFits = fits
+    ? await readFitsOf(store, built.listed, (source, error) =>
         console.warn(`${source}: measuring without its fits' datums: ${String(error)}`),
       )
-    : new Map<string, StationFit>();
-  // The fits test the fixed chart surfaces as publish does, so the same surfaces are refused and carried.
-  const sourceFits = fits
-    ? await readTidalFits(
-        store,
-        built.listed.map((s) => s.metadata.id),
-        built.gauges,
-      )
-    : new Map<string, SourceFits | { error: string }>();
+    : new Map<string, SourceFits>();
   return {
     stations: withDatums(
       built.gauges,
       await tideStations(),
       undefined,
-      sets,
-      fitLats(built.gauges, readable(sourceFits), built.waiting),
+      stationFits(built.gauges, sourceFits),
+      fitLats(built.gauges, sourceFits, built.waiting),
     ).stations,
     declared: built.report.far,
   };
 }
 
 /**
- * What each fitted station's fit gives `stations.parquet` (`stationFit`), for
- * the sources a store holds, by station ID. A source's rows are taken only
- * with its fits, which say whether each row is still the station's. A file
+ * The fits and their datums of each source a store holds, by source. A file
  * that can't be read throws, since publishing without it would take every
- * set of its source away, unless `unread` takes the error.
+ * set of its source away, unless `unread` takes the error, and then the
+ * source has none.
  */
-async function stationFits(
+async function readFitsOf(
   store: string,
   listed: Source[],
-  stations: StoredStation[],
   unread?: (source: string, error: unknown) => void,
-): Promise<Map<string, StationFit>> {
-  const all = new Map<string, StationFit>();
+): Promise<Map<string, SourceFits>> {
+  const all = new Map<string, SourceFits>();
   for (const { metadata } of listed) {
     try {
-      const [fits, rows] = [
-        await readFits(store, metadata.id),
-        await readFitDatums(store, metadata.id),
-      ];
-      for (const s of stations)
-        if (s.source === metadata.id && fits.has(s.id))
-          all.set(s.id, stationFit(s, fits.get(s.id), rows.get(s.id)));
+      all.set(metadata.id, await readSourceFits(store, metadata.id));
     } catch (error) {
       if (!unread) throw error;
       unread(metadata.id, error);
     }
+  }
+  return all;
+}
+
+/**
+ * What each fitted station's fit gives `stations.parquet` (`stationFit`), by
+ * station ID. A source's rows are taken only with its fits, which say whether
+ * each row is still the station's.
+ */
+function stationFits(
+  stations: StoredStation[],
+  read: ReadonlyMap<string, SourceFits>,
+): Map<string, StationFit> {
+  const all = new Map<string, StationFit>();
+  for (const s of stations) {
+    const fits = read.get(s.source);
+    if (fits?.fits.has(s.id))
+      all.set(s.id, stationFit(s, fits.fits.get(s.id), fits.datums.get(s.id)));
   }
   return all;
 }

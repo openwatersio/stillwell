@@ -839,7 +839,6 @@ describe("publishStations", () => {
         fromFit: 0,
         computed: 0,
         far: [],
-        disagree: [],
         unused: {},
         apart: [],
         above: [],
@@ -1139,13 +1138,8 @@ describe("publishStations", () => {
     const first = await publishStations(store, [sourceOf([])], ["test"], []);
     assert.ok("count" in first);
     // A source that has never been fitted has no fit files: its stations count as not fitted.
-    const counts = (c: SourceComparison) => [
-      c.source,
-      c.compared,
-      c.skipped["not fitted"],
-      c.error,
-    ];
-    assert.deepEqual(first.fitComparisons.map(counts), [["test", 0, 2, null]]);
+    const counts = (c: SourceComparison) => [c.source, c.compared, c.skipped["not fitted"]];
+    assert.deepEqual(first.fitComparisons.map(counts), [["test", 0, 2]]);
     const [a] = (await readStationList(stationsPath(store)))!;
     const epochs = a!.epochs.map(({ id, since, until, to_current, state }) => ({
       ...{ id, since, until, to_current, state },
@@ -1193,7 +1187,7 @@ describe("publishStations", () => {
     };
     const second = await publishStations(store, [sourceOf([])], ["test"], []);
     assert.ok("count" in second);
-    assert.deepEqual(second.fitComparisons.map(counts), [["test", 1, 1, null]]);
+    assert.deepEqual(second.fitComparisons.map(counts), [["test", 1, 1]]);
     // MSL is within the limit; test/b has no fit.
     assert.deepEqual(await fitRows(), [
       {
@@ -1537,7 +1531,6 @@ describe("publishStations", () => {
         fromFit: 0,
         computed: 0,
         far: [],
-        disagree: [],
         unused: {},
         apart: [],
         above: [],

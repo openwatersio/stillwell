@@ -305,9 +305,6 @@ describe("published file definitions", () => {
             apart: [],
             computed: 0,
             far: [{ station: "test/a", record: "ticon/a", km: NaN }],
-            disagree: [
-              { station: "test/a", datum: "MSL", source_m: -1, record: "noaa/a", record_m: -1.2 },
-            ],
             above: [
               {
                 station: "test/b",
@@ -341,7 +338,6 @@ describe("published file definitions", () => {
                 held_out_rms_m: null,
               },
             ],
-            unread: [{ source: "test", stations: ["test/a", "test/b"] }],
           },
         ).rows,
       ),

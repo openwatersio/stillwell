@@ -232,17 +232,6 @@ export interface DatumReport {
   computed: number;
   /** ID joins dropped as too far apart, or where the station or the record has no position (`km` NaN). */
   far: { station: string; record: string; km: number }[];
-  /**
-   * Where slackwater-database and the source differ: each one's offset to `datum`, in meters.
-   * No record's datums are joined to a station, so it is empty; `checks.parquet` keeps the finding.
-   */
-  disagree: {
-    station: string;
-    datum: string;
-    source_m: number;
-    record: string;
-    record_m: number;
-  }[];
   /** Stations whose fit has constants and gives them no set, by the reason (`stationFit`). */
   unused: Record<string, number>;
   /** Stations refused a set, their fit's or a linked series', since it stands apart from their agency's chart datum. Each may hold another. */
@@ -359,7 +348,6 @@ function build(
     fromFit: 0,
     computed: 0,
     far: [],
-    disagree: [],
     unused: refused.length ? { [CHART_APART]: refused.length } : {},
     apart: refused,
     above: [],

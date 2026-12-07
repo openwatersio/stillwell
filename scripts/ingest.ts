@@ -644,8 +644,7 @@ async function publish(store: string): Promise<void> {
     );
     // What the comparison of datums with fits covered, so a source with few or no rows isn't read as agreement.
     const comparisons = result.fitComparisons.map((c) => `  ${describeComparison(c)}`);
-    for (const [i, line] of comparisons.entries())
-      (result.fitComparisons[i]!.error ? console.warn : console.log)(line);
+    for (const line of comparisons) console.log(line);
     const refusals = describeRefusals(rows);
     for (const line of refusals) console.log(line);
     const waiting = [...result.waiting].map(

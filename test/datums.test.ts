@@ -139,7 +139,7 @@ describe("withDatums against operators' published levels", () => {
       fromFit: 1,
       computed: 0,
       far: [],
-      disagree: [],
+
       unused: {},
       apart: [],
       above: [],
