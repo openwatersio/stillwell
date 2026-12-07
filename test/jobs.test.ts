@@ -25,6 +25,7 @@ describe("sourcesFor", () => {
       "dmi",
       "dwr",
       "ea",
+      "eccc",
       "gesla",
       "imas-tasmania",
       "ispra",
@@ -43,12 +44,7 @@ describe("sourcesFor", () => {
       "usace",
       "usgs",
     ]);
-    assert.deepEqual(
-      sourcesFor("lists"),
-      Object.keys(sources)
-        .filter((id) => id !== "eccc")
-        .sort(),
-    );
+    assert.deepEqual(sourcesFor("lists"), Object.keys(sources).sort());
     assert.deepEqual(sourcesFor("refetch"), [
       "bodc",
       "bom",
@@ -114,20 +110,8 @@ describe("sourcesFor", () => {
 });
 
 describe("scripts/sources.ts", () => {
-  const noPackages = `data:text/javascript,${encodeURIComponent(`
-    import { registerHooks } from 'node:module';
-    registerHooks({
-      resolve(specifier, context, next) {
-        if (!/^(node:|file:|\\.|\\/)/.test(specifier))
-          throw new Error('Scheduler tried to load a package: ' + specifier);
-        return next(specifier, context);
-      },
-    });
-  `)}`;
   const run = (...args: string[]) =>
-    execFileSync(process.execPath, ["--import", noPackages, "scripts/sources.ts", ...args], {
-      encoding: "utf8",
-    });
+    execFileSync(process.execPath, ["scripts/sources.ts", ...args], { encoding: "utf8" });
 
   it("prints a job's sources as a JSON array for a workflow matrix", () => {
     assert.deepEqual(JSON.parse(run("compact")), sourcesFor("compact"));
@@ -141,8 +125,9 @@ describe("scripts/sources.ts", () => {
   });
 });
 
-// The workflows run scripts/sources.ts before npm ci. Check static imports here;
-// the runs above also refuse packages reached through dynamic imports.
+// The workflows run scripts/sources.ts with Node but no npm ci, so nothing it
+// reaches may import a package. CI installs packages before the tests, so this
+// walks the imports rather than run the script.
 describe("scripts/sources.ts imports", () => {
   it("reaches no package, only Node built-ins and the repo's own files", () => {
     const seen = new Set<string>();
@@ -156,7 +141,8 @@ describe("scripts/sources.ts imports", () => {
       ]
         .filter((m) => !m[2])
         .map((m) => m[3]!)
-        .concat([...text.matchAll(/^\s*import\s+"([^"]+)"/gm)].map((m) => m[1]!));
+        .concat([...text.matchAll(/^\s*import\s+"([^"]+)"/gm)].map((m) => m[1]!))
+        .concat([...text.matchAll(/\bimport\(\s*"([^"]+)"\s*\)/g)].map((m) => m[1]!));
       for (const specifier of specifiers) {
         if (specifier.startsWith(".")) walk(resolve(dirname(file), specifier));
         else if (!specifier.startsWith("node:")) packages.push(`${specifier} in ${file}`);
@@ -169,6 +155,30 @@ describe("scripts/sources.ts imports", () => {
 });
 
 describe("scheduled jobs for a source with no list yet", () => {
+  it("skips daily export before opening the live store", () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-export-"));
+    const out = spawnSync(process.execPath, ["server/export.ts", "eccc", "2026-12-07"], {
+      encoding: "utf8",
+      env: { ...process.env, STILLWELL_STORE: root, STILLWELL_LIVE: "" },
+    });
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stderr, /eccc: daily export waits for the station list/);
+  });
+
+  it("rejects backfill for a live-only source before touching its store", () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-poll-only-"));
+    const out = spawnSync(
+      process.execPath,
+      ["scripts/ingest.ts", "backfill", "eccc", "all", "2025", "2026"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: root },
+      },
+    );
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /eccc has no backfill feed/);
+  });
+
   it("skip it, saying the Monthly workflow starts its list", () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-jobs-"));
     for (const args of [["compact", "coops"]]) {

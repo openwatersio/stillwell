@@ -11,7 +11,6 @@ export const probes: Probes = {
         province: "ON",
         datum: "GAGE",
         reported_datum: "GAGE",
-        corrected_file: null,
       };
       const rows = (await recent([alliston], start, end)).get(alliston.id);
       if (rows instanceof Error) throw rows;

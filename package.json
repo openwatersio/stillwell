@@ -49,7 +49,6 @@
     "fzstd": "^0.1.1",
     "hyparquet": "^1.33.1",
     "ml-matrix": "^6.15.1",
-    "xz-decompress": "0.2.3",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

@@ -1,19 +1,15 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { DatumChanged } from "../src/epochs.ts";
 import { fetchText, setTransport } from "../src/http.ts";
 import { Flag } from "../src/schema.ts";
 import { sourceOf } from "../src/sources/index.ts";
-import { tallying } from "../src/span.ts";
 
-const ARCHIVE =
-  "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4AHAAPRdABGIBwfx4BGH4LJrF52NyKxmzkTUfYMl+OyTlj4UR1VU9KxHM24YWJTQ99y0aQM3QEva5ziyhuDBg1NjuHdLrceI6f0gzZ+46ARg+G56wQWYoqWcS2lWKc/tg4WDTPYyYb4UOvvHzGGpsSbbbZXg6uWHqZrZxu1Ds0sncLtlzqaFxu8UxyZOjW4ggQ45akYbypXidZW5Tj972fSUCAhm2uASaOi/tOUE8ARaTPfe6mTy7LaAzE/HP791Qx639xot/Vy2ZY+UbIMvC3B5apORElZ+gJ83km9joTtvAYFsbC+PjNfOdDOWVMdvvAJjLb5uZZwKAAAA6Slno4+okwYAAZACwQMAAMSmRGixxGf7AgAAAAAEWVo=";
-const STAGE_FILE = "Stage.Working@02ED101.20110101_corrected.csv.xz";
-const UNIT_HEADER =
-  " ID,Date,Parameter/Paramètre,Value/Valeur,Qualifier/Qualificatif,Symbol/Symbole,Approval/Approbation,Grade/Classification,Qualifiers/Qualificatifs";
 const LIVE_HEADER =
   " ID,Date,Water Level / Niveau d'eau (m),Grade,Symbol / Symbole,QA/QC,Discharge / Débit (cms),Grade,Symbol / Symbole,QA/QC";
 
-test("ECCC joins corrected and recent unit values and reads provincial live snapshots", async (t) => {
+test("ECCC publishes live Datamart stages and excludes historical feeds", async (t) => {
   t.mock.method(Date, "now", () => Date.parse("2026-12-04T12:00:00Z"));
   t.after(() => setTransport(fetchText));
   const calls: string[] = [];
@@ -31,46 +27,20 @@ test("ECCC joins corrected and recent unit values and reads provincial live snap
     },
   });
 
+  let currentDatum = "ASSUMED DATUM";
+  const catalog = () =>
+    JSON.stringify({
+      features: [
+        feature("02ED101", currentDatum, 1),
+        feature("02HM008", "INTERNATIONAL GREAT LAKES DATUM (1985)", 0),
+      ],
+      numberMatched: 2,
+    });
   setTransport(async (url, options) => {
     calls.push(url);
-    if (url.includes("/hydrometric-stations/items"))
-      return JSON.stringify({
-        features: [
-          feature("02ED101", "ASSUMED DATUM", 1),
-          feature("02HM008", "INTERNATIONAL GREAT LAKES DATUM (1985)", 0),
-        ],
-        numberMatched: 2,
-      });
-    if (url.endsWith("/corrected/02/"))
-      return [
-        `<a href="${STAGE_FILE}">stage</a></td><td align="right">2026-05-11 19:27  </td>`,
-        '<a href="Stage.Working@02ED101.20150501_corrected.csv.xz">older export</a></td><td align="right">2025-10-27 14:05  </td>',
-        "</body></html>",
-      ].join("\n");
-    if (url.endsWith(STAGE_FILE)) {
-      assert.equal(options.base64, true);
-      return ARCHIVE;
-    }
-    if (url.includes("/real_time_data/csv/inline")) {
-      const params = new URL(url).searchParams;
-      assert.equal(params.get("stations[]"), "02ED101");
-      assert.equal(params.get("parameters[]"), "46");
-      return [
-        UNIT_HEADER,
-        "02ED101,2026-04-30T23:50:00Z,46,9.999,,,Provisional/Provisoire,10,",
-        "02ED101,2026-04-30T23:50:00Z,46,9.999,,,Provisional/Provisoire,10,",
-        "02ED101,2026-04-30T23:55:00Z,46,6.958,,,Approved/Approuvé,,",
-        "02ED101,2026-04-30T23:55:00Z,46,999999,,,Approved/Approuvé,-2,",
-        "02ED101,2026-04-30T23:56:00Z,46,9.998,,,Provisional/Provisoire,-2,",
-        "02ED101,2026-04-30T23:57:00Z,46,9.997,,,Provisional/Provisoire,,",
-        "02ED101,2026-04-30T23:58:00Z,46,9.996,,,Provisional/Provisoire,10,",
-        "02ED101,2026-04-30T23:58:00Z,46,6.954,,,Approved/Approuvé,,",
-        "02ED101,2026-04-30T23:58:00Z,46,6.953,,,Approved/Approuvé,,",
-        "02ED101,2026-04-30T23:59:00Z,46,999999,,,Approved/Approuvé,-2,",
-        "02ED101,2026-04-30T23:59:00Z,46,6.952,,,Provisional/Provisoire,10,",
-        "02ED101,2026-05-01T00:00:00Z,46,6.958,,,Provisional/Provisoire,,",
-        "02ED101,2026-05-01T00:05:00Z,46,6.957,,,Approved/Approuvé,,",
-      ].join("\r\n");
+    if (url.includes("/hydrometric-stations/items")) {
+      assert.equal(options.timeout, 45);
+      return catalog();
     }
     if (url.endsWith("/ON/hourly/ON_hourly_hydrometric.csv")) {
       assert.equal(options.fresh, true);
@@ -78,6 +48,7 @@ test("ECCC joins corrected and recent unit values and reads provincial live snap
         LIVE_HEADER,
         "02ED101,2026-11-30T19:00:00-05:00,6.958,,,1,2.5,,,1",
         "02ED101,2026-11-30T19:05:00-05:00,6.959,,,5,2.5,,,5",
+        "02ED101,2026-11-30T19:05:00-05:00,99999,,,4,2.5,,,4",
         "02ED101,2026-11-30T19:10:00-05:00,,,,,2.5,,,1",
         '"02ED101",2026-11-30T19:15:00-05:00,6.96,,,4,2.5,,,4',
       ].join("\n");
@@ -97,28 +68,11 @@ test("ECCC joins corrected and recent unit values and reads provincial live snap
   assert.match(station.attribution, /ONTARIO MINISTRY OF NATURAL RESOURCES/);
   assert.equal(station.live, true);
 
+  assert.equal(eccc.metadata.license.redistribution, true);
+  assert.equal(eccc.observations, undefined);
+  assert.equal(eccc.pollOnly!(station), true);
   const withoutDatum = { ...station, reported_datum: null };
-  await assert.rejects(
-    eccc.observations!(withoutDatum, new Date("2026-04-30"), new Date("2026-05-01")),
-    /no current catalog datum/,
-  );
 
-  const { result: history, dropped } = await tallying(() =>
-    eccc.observations!(station, new Date("2026-04-30T23:50:00Z"), new Date("2026-05-01T00:05:00Z")),
-  );
-  assert.equal(dropped.count, 2);
-  assert.deepEqual(
-    history.map(({ time, level, flag }) => [new Date(time).toISOString(), level, flag]),
-    [
-      ["2026-04-30T23:50:00.000Z", 6.959, Flag.suspect],
-      ["2026-04-30T23:55:00.000Z", 6.958, Flag.good],
-      ["2026-04-30T23:56:00.000Z", 6.956, Flag.bad],
-      ["2026-04-30T23:57:00.000Z", 6.955, Flag.preliminary],
-      ["2026-04-30T23:58:00.000Z", 6.953, Flag.suspect],
-      ["2026-04-30T23:59:00.000Z", 6.952, Flag.suspect],
-      ["2026-05-01T00:00:00.000Z", 6.958, Flag.preliminary],
-    ],
-  );
   const live = await eccc.recent!(
     [station],
     new Date("2026-12-01T00:00:00Z"),
@@ -136,12 +90,42 @@ test("ECCC joins corrected and recent unit values and reads provincial live snap
   );
   assert.equal(calls.filter((url) => url.endsWith("ON_hourly_hydrometric.csv")).length, 1);
 
+  const missingDatum = await eccc.recent!([withoutDatum], new Date(0), new Date(1));
+  assert.match((missingDatum.get(station.id) as Error).message, /no current catalog datum/);
+
+  currentDatum = "INTERNATIONAL GREAT LAKES DATUM (1985)";
+  const changed = await eccc.recent!([station], new Date(0), new Date(1));
+  assert.ok(changed.get(station.id) instanceof DatumChanged);
+  assert.equal(calls.filter((url) => url.endsWith("ON_hourly_hydrometric.csv")).length, 1);
+  currentDatum = "ASSUMED DATUM";
+
+  // MSC Datamart Alliston hourly CSV, © Environment and Climate Change Canada,
+  // https://eccc-msc.github.io/open-data/licence/readme_en/
+  const recorded = await readFile(
+    new URL("./fixtures/eccc-alliston-datamart.csv", import.meta.url),
+    "utf8",
+  );
+  setTransport(async (url) => (url.includes("/hydrometric-stations/items") ? catalog() : recorded));
+  const sample = await eccc.recent!(
+    [station],
+    new Date("2026-12-05T05:00Z"),
+    new Date("2026-12-05T05:15Z"),
+  );
+  const sampleRows = sample.get(station.id);
+  assert.ok(Array.isArray(sampleRows));
+  assert.deepEqual(
+    sampleRows.map(({ level }) => level),
+    [6.819, 6.82, 6.82],
+  );
+
   for (const [row, error] of [
     ["02ED101,2026-02-31T00:00:00Z,,,,,2.5,,,1", /Invalid ECCC stage timestamp/],
     ["02ED101,2026-12-01T00:00:00Z,0x10,,,1,2.5,,,1", /Invalid ECCC stage value/],
     ["02ED101,2026-12-01T00:00:00Z,6", /fields, expected/],
   ] as const) {
-    setTransport(async () => `${LIVE_HEADER}\n${row}`);
+    setTransport(async (url) =>
+      url.includes("/hydrometric-stations/items") ? catalog() : `${LIVE_HEADER}\n${row}`,
+    );
     const bad = await eccc.recent!(
       [station],
       new Date("2026-12-01T00:00:00Z"),

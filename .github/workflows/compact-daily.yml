@@ -60,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
       # The sources come from each adapter's metadata (src/sources/jobs.ts).
-      # Job listing loads no packages (test/jobs.test.ts checks), so it
+      # The registry imports no packages (test/jobs.test.ts checks), so it
       # needs Node but not npm ci.
       - uses: actions/checkout@v7.0.1
         with:

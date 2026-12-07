@@ -296,15 +296,7 @@ if (values.resume && command !== "backfill") throw new Error("--resume goes with
 
 switch (command) {
   case "stations":
-    await refreshStations(
-      args.length
-        ? args
-        : Object.keys(sources).filter((id) => {
-            if (storesOf(sourceOf(id)).length) return true;
-            console.log(`${id}: skipped because its restricted store is unavailable`);
-            return false;
-          }),
-    );
+    await refreshStations(args.length ? args : Object.keys(sources));
     break;
   case "publish":
     for (const store of new Set(Object.values(sources).flatMap(storesOf))) await publish(store);
@@ -696,6 +688,8 @@ async function publish(store: string): Promise<void> {
 
 async function backfill(sourceId: string, ids: string, start: Date, end: Date): Promise<void> {
   const source = sourceOf(sourceId);
+  if (!source.observations && !source.predictions && !source.extremes && !source.predictedExtremes)
+    throw new Error(`${sourceId} has no backfill feed`);
   const store = storeOfSource(source.metadata);
   // Each worker writes its stations' years; on one connection they'd wait on each other's uploads.
   setConnections(positive("concurrency"));
