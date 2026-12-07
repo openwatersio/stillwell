@@ -5,7 +5,7 @@ Stage at tidal gauges in the Sacramento–San Joaquin Delta and Suisun Marsh, fr
 ## Data included
 
 - **Stations:** the DWR gauges TICON keeps (`TIDAL` in the adapter), each `dwr/<DWR station number>`, such as `dwr/B95050Q` for Fisherman's Cut. All are DWR's own gauges, listed in WDL as "DWR Hydstra". A gauge is left out where WDL gives no position, as at five closed ones such as Hood, or has no file with data. A station silent for a year is `inactive`.
-- **Parameters:** each station reads one raw point series (`RAW`): `WaterSurfaceElevationNAVD88`, "Water Surface Elevation (NAVD88) (feet)", where it has one with data, and otherwise `StreamLevel`, "Corrected Stage (Feet)", which a gauge whose zero changes always reads; one already listed in elevation is left out. Daily means are left out. `extra` in `stations/dwr.parquet` gives each station's parameter and the span of its record.
+- **Parameters:** each station reads one raw point series (`RAW`): `WaterSurfaceElevationNAVD88`, "Water Surface Elevation (NAVD88) (feet)", where it has one with data, and otherwise `StreamLevel`, "Corrected Stage (Feet)", which a gauge whose zero changes always reads; one already listed in elevation is left out. Daily means are left out. `extra` in `dwr/stations.parquet` gives each station's parameter and the span of its record.
 - **Levels:** feet, converted to meters and rounded to the millimeter, every 15 minutes on the quarter hour.
 
 ## Processing and revisions

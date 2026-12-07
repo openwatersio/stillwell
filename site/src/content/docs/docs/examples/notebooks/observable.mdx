@@ -28,7 +28,7 @@ Then query it from a SQL cell whose database is `db` (`var:db` in Notebook Kit),
 ```js
 levels = db.query(`
   SELECT time, level_m
-  FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
+  FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet'
   WHERE flag <= 2
   ORDER BY time
 `);

@@ -43,7 +43,7 @@ export async function readFile(
 }
 
 /**
- * One station's rows from a file sorted by station, such as a daily file under recent/: only the row groups
+ * One station's rows from a file sorted by station, such as a daily file: only the row groups
  * whose station statistics can hold it are read.
  */
 export const readStation = (url: string, station: string, columns: string[]) =>

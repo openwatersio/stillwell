@@ -11,7 +11,7 @@ import { FLAG_COUNTS } from "../src/store/files.ts";
 const counts = (values: number, flag = "preliminary") =>
   FLAG_COUNTS.map((f) => (f === flag ? values : 0));
 
-/** The year files the tables describe, as rows of the years file after the steps. */
+/** The year files the tables describe, as rows of the inventory after the steps. */
 const stored = () =>
   Object.entries(HOURS).flatMap(([id, [first, ...hours]]) =>
     hours.flatMap((h, i) =>

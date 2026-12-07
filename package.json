@@ -17,6 +17,7 @@
     "errata": "node scripts/errata.ts",
     "errata:check": "node scripts/errata-check.ts",
     "errata:copies": "node scripts/errata-copies.ts",
+    "checks:drafts": "node scripts/checks-drafts.ts",
     "evaluate:bsh": "node scripts/evaluate-bsh.ts",
     "evaluate:rws": "node scripts/evaluate-rws.ts",
     "calibrate:fits": "node scripts/calibrate-fits.ts",

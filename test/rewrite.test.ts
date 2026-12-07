@@ -15,7 +15,7 @@ test("retryRewrite reads again after a rewrite mid-read", async () => {
   // As DuckDB 2.0's httpfs reports a file replaced mid-read, whether the new one is the same size or shorter.
   const r = counted(
     2,
-    'HTTP Error: ETag on reading file "https://stillwell.openwaters.io/stations/years/rws.parquet" changed after it was opened: the server rejected "b2acd854ff668f4f482045d7990ca96e"',
+    'HTTP Error: ETag on reading file "https://stillwell.openwaters.io/rws/inventory.parquet" changed after it was opened: the server rejected "b2acd854ff668f4f482045d7990ca96e"',
   );
   assert.equal(await retryRewrite(r.read, 4, 0), "rows");
   assert.equal(r.calls(), 3);
@@ -35,7 +35,7 @@ test("retryRewrite reads again after hyparquet's pinned read is refused", async 
 });
 
 test("retryRewrite reads again after the levels API's pinned read is refused", async () => {
-  const r = counted(1, "obs/coops/9447130/2/2026.parquet changed while it was read");
+  const r = counted(1, "coops/9447130/levels/2/2026.parquet changed while it was read");
   assert.equal(await retryRewrite(r.read, 4, 0), "rows");
   assert.equal(r.calls(), 2);
 });
@@ -48,12 +48,12 @@ test("retryRewrite gives up after its tries", async () => {
 
 test("retryRewrite throws other errors at once", async () => {
   for (const message of [
-    "HTTP Error: HTTP HEAD error on 'https://stillwell.openwaters.io/obs/uhslc/416/1990.parquet' (HTTP 404 Not Found)",
+    "HTTP Error: HTTP HEAD error on 'https://stillwell.openwaters.io/uhslc/416/levels/1/1990.parquet' (HTTP 404 Not Found)",
     'Binder Error: Referenced column "ETag" not found in FROM clause!',
     "Conversion Error: Could not convert string '416' to INT32",
     "fetch with range failed 404",
-    'IO Error: No files found that match the pattern "obs/x/failed 412/2025.parquet"',
-    "obs/coops/9447130/2025.parquet is gone",
+    'IO Error: No files found that match the pattern "x/levels/failed 412/1/2025.parquet"',
+    "coops/9447130/levels/1/2025.parquet is gone",
     'IO Error: No files found that match the pattern "x.parquet changed while it was read"',
   ]) {
     const r = counted(9, message);

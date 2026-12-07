@@ -22,7 +22,7 @@ import { emptyInputs, readSeries, type Inputs, type ReadContext } from "./series
  * of complete months, the latest on a tie, that it has within the fit's window
  * and held-out year, and the
  * datums of a 19-year synthesis of the fit's constants, HAT and LAT among
- * them, over the epoch the package pins. A row of `fits/datums/<source>.parquet`
+ * them, over the epoch the package pins. A row of `<source>/datums.parquet`
  * belongs to one fit, joined on `id`, `version` and `fitted`.
  */
 
@@ -50,7 +50,7 @@ export const DATUMS_METHOD = 1;
 /** The package that reduces the datums and its version, as their provenance. */
 export const datumsVersion = () => packageVersion("@slackwater/datums");
 
-/** A row of `fits/datums/<source>.parquet`. */
+/** A row of `<source>/datums.parquet`. */
 export interface FitDatums {
   id: string;
   /** The `version` and `fitted` of the fit the datums come from. */
@@ -230,11 +230,19 @@ const timestamp = (value: unknown) =>
 const number = (value: unknown) => (value === null || value === undefined ? null : Number(value));
 const text = (value: unknown) => (value === null || value === undefined ? null : String(value));
 
-/** A MAP as DuckDB returns it, as an object; null stays null. */
-function mapOf(value: unknown): Record<string, number> | null {
+/**
+ * A MAP as DuckDB returns it, as an object; null stays null. An entry whose
+ * value is null or not a finite number is left out, so a height nobody
+ * reduced never reads as 0 (`Number(null)`).
+ */
+export function mapOf(value: unknown): Record<string, number> | null {
   if (value === null || value === undefined) return null;
   const { entries } = value as { entries: { key: unknown; value: unknown }[] };
-  return Object.fromEntries(entries.map((e) => [String(e.key), Number(e.value)]));
+  return Object.fromEntries(
+    entries
+      .filter((e) => e.value !== null && e.value !== undefined && Number.isFinite(Number(e.value)))
+      .map((e) => [String(e.key), Number(e.value)]),
+  );
 }
 
 /** A source's datum rows by station; none before its first run. */

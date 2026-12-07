@@ -391,7 +391,7 @@ describe("checkCopy", () => {
     return { root, years };
   }
 
-  it("passes a copy whose years file describes each file, in every epoch", async () => {
+  it("passes a copy whose inventory describes each file, in every epoch", async () => {
     const { root, years } = await copy();
     await checkCopy(root, station, years);
     // A row for a year the copy doesn't hold is the reader's to refuse.

@@ -5,7 +5,7 @@ import { Container } from "@cloudflare/containers";
 // The containers package starts a container through it.
 export { ContainerProxy } from "@cloudflare/containers";
 import { alert } from "./alert.ts";
-import { handleStore, prune, type StoreEnv } from "./store.ts";
+import { DAILY_FILE_DAYS, expireDailyFiles, handleStore, prune, type StoreEnv } from "./store.ts";
 
 export interface Env extends StoreEnv {
   POLLER: DurableObjectNamespace<Poller>;
@@ -80,6 +80,14 @@ export default {
                   new Date(now - 8 * DAY_MS).toISOString().slice(0, 10),
                   now - 30 * DAY_MS,
                 ),
+            ] as [string, () => Promise<void>],
+            [
+              "expire daily files",
+              async () => {
+                const before = new Date(now - DAILY_FILE_DAYS * DAY_MS).toISOString().slice(0, 10);
+                const deleted = await expireDailyFiles(env.STORE, before);
+                console.log(`deleted ${deleted.length} daily files from before ${before}`);
+              },
             ] as [string, () => Promise<void>],
           ]
         : []),

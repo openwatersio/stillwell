@@ -60,7 +60,7 @@ export { comparable, FIT_OPTIONS, MIN_FIT_DAYS, NODE_CORRECTIONS, SEASONAL_SIGNI
 /** The package that fitted and its version, as the fit's provenance. */
 export const engineVersion = () => packageVersion("@slackwater/engine");
 
-/** A row of `fits/<source>.parquet`. */
+/** A row of `<source>/fits.parquet`. */
 export interface Fit {
   id: string;
   /** When the fit ran. */
@@ -114,7 +114,7 @@ export interface Fit {
   inputs: string;
 }
 
-/** A row of `constituents/<source>.parquet`: one candidate of one fit. */
+/** A row of `<source>/constituents.parquet`: one candidate of one fit. */
 export interface FittedCandidate {
   id: string;
   /** The `version` of the fit the row belongs to. */

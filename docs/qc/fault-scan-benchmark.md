@@ -196,7 +196,7 @@ An episode is the runs of any review rule at one station within three days of ea
 
 ### Runtime and Monthly cost
 
-Measured with one worker, per series, every variant above (about 60) and QC run twice: median 0.6 s for hourly data, 0.8 to 2.6 s at 5 to 15 minutes, 6.0 s (at most 14.2 s) at 1 minute. A one-time fit is most of it at tidal stations; rivers and still water need no fit. The store holds 460,327 year files, 17,180 of them for 2026, 254 of those with 1-minute data. A Monthly scan of the current year's files would take about 254 × 6 s + 16,926 × 0.6 to 1.5 s, about 3 to 7 CPU hours, before the saving of running six rules instead of sixty; reading those files is 685 million values. A first pass over all year files would take about 100 to 190 CPU hours, so it would run sharded, once. History limits (R9), monthly medians (R14) and daily medians (R7a, R13) all come from the station's other years; kept per station-year in the years file or analysis file when a file is written, they let the scan read only the files that changed.
+Measured with one worker, per series, every variant above (about 60) and QC run twice: median 0.6 s for hourly data, 0.8 to 2.6 s at 5 to 15 minutes, 6.0 s (at most 14.2 s) at 1 minute. A one-time fit is most of it at tidal stations; rivers and still water need no fit. The store holds 460,327 year files, 17,180 of them for 2026, 254 of those with 1-minute data. A Monthly scan of the current year's files would take about 254 × 6 s + 16,926 × 0.6 to 1.5 s, about 3 to 7 CPU hours, before the saving of running six rules instead of sixty; reading those files is 685 million values. A first pass over all year files would take about 100 to 190 CPU hours, so it would run sharded, once. History limits (R9), monthly medians (R14) and daily medians (R7a, R13) all come from the station's other years; kept per station-year in the inventory or analysis file when a file is written, they let the scan read only the files that changed.
 
 ## Recommendation
 
@@ -258,7 +258,7 @@ python -I docs/qc/scripts/fault-scan-plan.py <dir>/errata.json <dir>/stations.pa
 python -I docs/qc/scripts/fault-scan-plan.py <dir>/errata.json <dir>/stations.parquet <dir>/plan-yield.json "marine-institute:2022-2026,refmar:2024,uhslc:2023"
 ```
 
-Copy every file in each plan's `fetch` list to `<dir>/obs/<source>/<id>[/<epoch>]/<year>.parquet` with a project User-Agent and list the station-years to judge as `<station> <year>` lines: the plan's `truth`, `extra` and `controls` in `jobs.txt`, the yield plan's in `yield-jobs.txt`. Judge both plans:
+Copy every file in each plan's `fetch` list to `<dir>/<source>/<id>/levels/<epoch>/<year>.parquet` with a project User-Agent and list the station-years to judge as `<station> <year>` lines: the plan's `truth`, `extra` and `controls` in `jobs.txt`, the yield plan's in `yield-jobs.txt`. Judge both plans:
 
 ```bash
 node docs/qc/scripts/fault-scan.ts <dir> <dir>/plan.json <dir>/errata.json <dir>/jobs.txt <dir>/results.jsonl
@@ -294,7 +294,7 @@ python -I docs/qc/scripts/fault-scan-report.py <dir>/plan.json <dir>/results10.j
 python -I docs/qc/scripts/fault-scan-union.py <dir>/plan.json <dir>/results10.jsonl <dir>/yield10.jsonl
 ```
 
-Copy steps: the linked pairs, the files the sample needs (copied to `<dir>/obs` like the plans'), the scan, and the known-step pairs:
+Copy steps: the linked pairs, the files the sample needs (copied to `<dir>` like the plans'), the scan, and the known-step pairs:
 
 ```bash
 python -I docs/qc/scripts/copy-pairs.py <dir>
@@ -312,9 +312,9 @@ python -I docs/qc/scripts/copy-scan.py <dir> <dir>/errata.json run > <dir>/copy-
 node docs/qc/scripts/copy-steps.ts <dir> dwr/B95060 gesla/three_mile_slough_at_san_joaquin_river-b95060-usa-cdwr 2005 dwr/B95580 gesla/san_joaquin_river_at_venice_island-b95580-usa-cdwr 2005 cco/95 cmems/WestBayHarbourTG 2024,2025 uhslc/018 bom/018 2023 uhslc/009 bom/009 2023 bodc/cro ea/E71239 2026 bodc/har ea/E71439 2026 bodc/low ea/E70039 2026 bodc/whi ea/E71039 2026 bodc/new ea/E72239 2026
 ```
 
-`copy-steps.ts` reads the pairs' year files from `<dir>/obs`, copied like the plans', and reports a pair with no file as 0 days.
+`copy-steps.ts` reads the pairs' year files from `<dir>`, copied like the plans', and reports a pair with no file as 0 days.
 
-Near-zero placeholders, with `coops/8638979`'s 2003 file copied to `<dir>/obs` too:
+Near-zero placeholders, with `coops/8638979`'s 2003 file copied to `<dir>` too:
 
 ```bash
 python -I docs/qc/scripts/near-zero.py <dir> plan.json plan-yield.json > <dir>/near-zero.jsonl

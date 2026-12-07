@@ -15,7 +15,7 @@
       "database_id": "5a6967f3-67b7-4522-b393-a08282aac76a",
     },
   ],
-  "r2_buckets": [{ "binding": "STORE", "bucket_name": "water-levels" }],
+  "r2_buckets": [{ "binding": "STORE", "bucket_name": "stillwell" }],
   "containers": [
     {
       "class_name": "Poller",

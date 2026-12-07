@@ -3,7 +3,7 @@ hold, for copy-scan.py; prints the coverage figures in docs/qc/fault-scan-benchm
 
     python -I docs/qc/scripts/copy-pairs.py <dir>
 
-Reads <dir>/stations.parquet and each source's years file from the public store;
+Reads <dir>/stations.parquet and each source's inventory from the public store;
 writes <dir>/pairs.parquet (a, b, ea, eb, year, na, nb: the two records, their datum
 epochs, the year and each one's values that year).
 """
@@ -23,12 +23,12 @@ sources = [r[0] for r in c.execute(f"select distinct source from '{stations}'").
 files = []
 for s in sources:
     try:
-        c.execute(f"select 1 from '{STORE}/stations/years/{s}.parquet' limit 1")
-        files.append(f"{STORE}/stations/years/{s}.parquet")
+        c.execute(f"select 1 from '{STORE}/{s}/inventory.parquet' limit 1")
+        files.append(f"{STORE}/{s}/inventory.parquet")
     except duckdb.Error as e:
         if "404" not in str(e):
             raise  # a partial source list would change the pairs and copy-scan's seeded sample
-        print(f"note: no years file for {s}", file=sys.stderr)
+        print(f"note: no inventory for {s}", file=sys.stderr)
 c.execute(
     "create table y as select id, epoch, year, good + interpolated + preliminary + suspect + bad n "
     "from read_parquet(?, union_by_name = true) where year is not null",

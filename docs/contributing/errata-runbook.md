@@ -42,13 +42,23 @@ An agent follows this runbook on a schedule, after each full Monthly run and the
    gh pr list --state open --search "errata" --json number,title,headRefName
    ```
 
+5. List the errata pull requests merged since the last run, and read what became of each: `<source>/.state/applied.json` for a `flagged` span the Apply errata workflow applies, and `node scripts/migrations.ts list` for a migration.
+
+   ```bash
+   gh pr list --state merged --search "errata" --json number,title,mergedAt
+   ```
+
+   - A change is waiting while no Apply errata run or migration step has tried it since it merged, and so is an item whose change took effect after the Errata check behind this report ran. Leave those items alone.
+   - Anything else still listed is a finding of this run: a change that was tried and isn't verified, is held or failed, or one that took effect before that Errata check and left its item in the report.
+   - A change with neither record, such as a fix to a check, takes effect at the first Errata check after its merge.
+
 ## A failing erratum check
 
 The report quotes each failing check's message. Find out what changed in the store, then which of these it is:
 
 1. **The source fixed its data**, and ingest stored the fix: the values the erratum describes are gone. Remove the workaround and retire the entry (its ID moves to `retired`). For a `flagged` entry with a span, the Apply errata workflow requalifies the span, so flags it set clear; any other entry, such as one `corrected`, `dropped` or `refused`, or a `flagged` one with no span, carries a migration that undoes its handling.
 2. **The source changed the data another way**, such as a span that moved, grew or shrank. Read the store over the old span and a few weeks either side, compare with the record's neighbors and other records of the gauge, and rewrite the entry's span, `error`, `evidence` and check to match what the store holds. For a `flagged` entry with a span, the Apply errata workflow requalifies the old and new spans together; any other carries a migration.
-3. **The store doesn't hold what the erratum says it did**, such as a span never requalified after the erratum changed. The erratum is right and the store is behind: check `applied/<source>.json` and the "Errata are held" issue for a hold on the source ([Errata](operations.md#errata)), and otherwise add a migration that requalifies the span.
+3. **The store doesn't hold what the erratum says it did**, such as a span never requalified after the erratum changed. The erratum is right and the store is behind: check `<source>/.state/applied.json` and the "Errata are held" issue for a hold on the source ([Errata](operations.md#errata)), and otherwise add a migration that requalifies the span.
 4. **The check is wrong**, such as one that samples a day the record has no values on. Fix the check, and say in the pull request why the store is right and the check wasn't, with the read that shows it.
 
 A check listed under "couldn't read the store" says nothing about its erratum. Run it again with `npm run errata:check -- <erratum ID>`, and report it as a Stillwell issue (below) when it still can't read.
@@ -85,8 +95,8 @@ Run `npm run errata` and put the drafts for errata not yet reported and question
 ## Pull requests
 
 - Group the work by source, so each pull request is one agency's errata and the copies they list, with any migration they need.
-- Follow the repository's rules for pull requests: a plain title, a description of the change as it stands, `## After merge` with the Apply errata run or the migration's checks to confirm, and `## Review`.
-- After the merge, confirm the Apply errata run applied each source, or the migration ran, and the items it addresses left the next errata report.
+- Follow the repository's rules for pull requests: a plain title, a description of the change as it stands, `## After merge` for the drafts a maintainer sends to an agency, and `## Review`.
+- The run ends with its pull requests open, and nothing is watched after a merge ([Pull requests](../../CONTRIBUTING.md#pull-requests)). The next run reads what became of those that merged, as step 5 of [Before starting](#before-starting).
 
 ## Decisions for a maintainer
 

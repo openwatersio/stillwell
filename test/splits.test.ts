@@ -112,6 +112,43 @@ describe("unwrittenSplits", () => {
     assert.match((await waiting(SOME_DAYS))!, /holds nothing in 2026-09/);
   });
 
+  it("asks nothing of the new file for days the source has withdrawn", async () => {
+    await writeObservations(file(1), hourly("2026-01-01", "2026-11-01"), "NAP");
+    await writeObservations(
+      file(3),
+      [...hourly("2026-06-01", "2026-08-30"), ...hourly("2026-10-02", "2026-11-01")],
+      "NAP",
+    );
+    const waiting = async (withdrawn?: Record<string, [string, string][]>) =>
+      (
+        await unwrittenSplits(
+          store,
+          "rws",
+          [station],
+          new Map([["rws/a", published]]),
+          Date.parse("2026-12-01T00:00:00Z"),
+          withdrawn,
+        )
+      ).get("rws/a") ?? null;
+    assert.match((await waiting())!, /holds nothing in 2026-09/);
+    assert.match(
+      (await waiting({ "rws/b": [["2026-08-30", "2026-10-02"]] }))!,
+      /holds nothing in 2026-09/,
+    );
+    assert.equal(await waiting({ "rws/a": [["2026-08-30", "2026-10-02"]] }), null);
+    // A value the new file holds inside a withdrawn span fills no month for readings outside it.
+    await writeObservations(
+      file(3),
+      [
+        ...hourly("2026-06-01", "2026-08-30"),
+        ...hourly("2026-09-20", "2026-09-21"),
+        ...hourly("2026-10-02", "2026-11-01"),
+      ],
+      "NAP",
+    );
+    assert.match((await waiting({ "rws/a": [["2026-09-10", "2026-10-02"]] }))!, /in 2026-09/);
+  });
+
   it("keeps a source's changed stations as published when a file it reads can't be read", async () => {
     await mkdir(dirname(yearsPath(store, "rws")), { recursive: true });
     await writeFile(yearsPath(store, "rws"), "not parquet");

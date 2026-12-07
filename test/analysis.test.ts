@@ -25,7 +25,7 @@ import {
   writeRows,
   writeStationBounds,
 } from "../src/store/parquet.ts";
-import { analysisHistoryPath, seriesPath } from "../src/store/paths.ts";
+import { analysisHistoryPath, analysisPath, boundsPath, seriesPath } from "../src/store/paths.ts";
 import { FLATLINE_M, qcFor } from "../src/store/recent.ts";
 import {
   Flag,
@@ -254,7 +254,7 @@ describe("analyze", () => {
         series(90, tide(0.5)),
         "NAVD88",
       );
-    await writeStationBounds(`${store}/stations/bounds/test.parquet`, [
+    await writeStationBounds(boundsPath(store, "test"), [
       { id: "test/1", first: "2026-01-01T00:00:00Z", last },
       { id: "test/2", first: "2026-01-01T00:00:00Z", last },
     ]);
@@ -295,7 +295,7 @@ describe("analyze", () => {
     );
     // Station 3 has no values, so no bounds, and isn't judged.
     const last = new Date(Date.UTC(2026, 2, 31)).toISOString();
-    await writeStationBounds(`${store}/stations/bounds/test.parquet`, [
+    await writeStationBounds(boundsPath(store, "test"), [
       { id: "test/1", first: "2026-01-01T00:00:00Z", last },
       { id: "test/2", first: "2026-01-01T00:00:00Z", last },
     ]);
@@ -399,13 +399,13 @@ describe("analyze", () => {
       series(90, tide(0.5)),
       "NAVD88",
     );
-    await writeStationBounds(`${store}/stations/bounds/test.parquet`, [
+    await writeStationBounds(boundsPath(store, "test"), [
       { id: "test/1", first: "2026-01-01T00:00:00Z", last: "2026-03-31T00:00:00Z" },
     ]);
     const now = new Date(Date.UTC(2026, 3, 1));
     // As the first build wrote it: no `judge` column.
     await writeRows(
-      `${store}/stations/analysis/test.parquet`,
+      analysisPath(store, "test"),
       [
         {
           id: "test/1",
@@ -446,7 +446,7 @@ describe("analyze", () => {
       series(90, tide(0.5)),
       "NAVD88",
     );
-    await writeStationBounds(`${store}/stations/bounds/test.parquet`, [
+    await writeStationBounds(boundsPath(store, "test"), [
       { id: "test/1", first: "2026-01-01T00:00:00Z", last: "2026-03-31T00:00:00Z" },
     ]);
     const refusing = {
@@ -482,7 +482,7 @@ describe("analyze", () => {
     const rows = series(90, tide(0.5));
     rows[100] = { time: rows[100]!.time, level: 9, flag: Flag.suspect };
     await writeObservations(path, rows, "NAVD88");
-    await writeStationBounds(`${store}/stations/bounds/test.parquet`, [
+    await writeStationBounds(boundsPath(store, "test"), [
       { id: "test/1", first: "2026-01-01T00:00:00Z", last: "2026-03-31T00:00:00Z" },
     ]);
     const now = new Date(Date.UTC(2026, 3, 1));

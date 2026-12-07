@@ -38,7 +38,7 @@ if (!files.length) throw new Error("usage: ticon-corrections.ts <GESLA file>..."
 const { loadStations } = await import("@slackwater/database");
 const db = await loadStations();
 const years = await readYears(STORE, "gesla");
-if (!years) throw new Error(`${STORE} has no years file for gesla`);
+if (!years) throw new Error(`${STORE} has no inventory for gesla`);
 
 for (const file of files) {
   const record = db.byId(`ticon/${file}`);

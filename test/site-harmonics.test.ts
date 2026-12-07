@@ -33,7 +33,7 @@ const row = {
 const read =
   (f = fit, rows = [row]) =>
   async (path: string) =>
-    path.startsWith("fits/") ? [f] : rows;
+    path.endsWith("/fits.parquet") ? [f] : rows;
 
 describe("station harmonic fit", () => {
   it("uses only kept, version-matched constants and includes inferred rows without requiring new diagnostics", async () => {
@@ -53,7 +53,9 @@ describe("station harmonic fit", () => {
     let calls = 0;
     const r = await readHarmonicFit(station, async (path) => {
       calls++;
-      return path.startsWith("fits/") ? [fit] : [{ ...row, version: calls < 3 ? "old" : "one" }];
+      return path.endsWith("/fits.parquet")
+        ? [fit]
+        : [{ ...row, version: calls < 3 ? "old" : "one" }];
     });
     assert.ok(r.model);
     assert.equal(calls, 4);

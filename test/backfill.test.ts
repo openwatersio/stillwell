@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, it } from "node:test";
+import { readCampaigns, writeCampaign } from "../src/jobs/backfill-left.ts";
 import {
   backfillYear,
   earliestPreliminary,
@@ -36,6 +37,7 @@ import {
 } from "../src/store/parquet.ts";
 import {
   boundsPath,
+  emptyYearsPath,
   requalifyLeftPath,
   seriesDir,
   seriesPath,
@@ -233,11 +235,11 @@ describe("readYearFiles", () => {
   });
 
   it("reads the current epoch's directory, not epoch 1's", () => {
-    assert.equal(seriesDir("store", "levels", "usgs", "x"), "store/obs/usgs/x");
-    assert.equal(seriesDir("store", "levels", "usgs", "x", 2), "store/obs/usgs/x/2");
+    assert.equal(seriesDir("store", "levels", "usgs", "x"), "store/usgs/x/levels/1");
+    assert.equal(seriesDir("store", "levels", "usgs", "x", 2), "store/usgs/x/levels/2");
     assert.equal(
       seriesPath("store", "levels", "usgs", "x", 2024, 2),
-      "store/obs/usgs/x/2/2024.parquet",
+      "store/usgs/x/levels/2/2024.parquet",
     );
   });
 
@@ -800,7 +802,7 @@ describe("backfill script", () => {
     assert.match(first.stdout, /coops: recorded 1 years with no file that came back empty/);
 
     // A record it can't read is neither used nor written over.
-    const broken = join(store, "stations", "empty", "coops.json");
+    const broken = emptyYearsPath(store, "coops");
     const saved = readFileSync(broken, "utf8");
     writeFileSync(broken, "not json");
     const unreadable = backfillCoops(store, [...args, "--skip-written"], { EMPTY_YEARS: "2021" });
@@ -1221,6 +1223,148 @@ describe("backfill script", () => {
     const after = await readStationBounds(boundsPath(store, "coops"));
     assert.equal(after.get("coops/4")?.preliminary, late);
     assert.equal(after.has("coops/5"), false);
+  });
+});
+
+describe("a budgeted backfill", () => {
+  const coops = (id: string) =>
+    ({
+      id: `coops/${id}`,
+      source: "coops",
+      source_id: id,
+      datum: "STND",
+      products: ["levels"],
+      status: "active",
+      live: false,
+      interval_s: 360,
+      kind: "coastal",
+      commercial_use: true,
+      epochs: [
+        {
+          id: 1,
+          datum: "STND",
+          since: null,
+          until: null,
+          seen: null,
+          reference: null,
+          reference_since: null,
+          datums: {},
+          to_current: 0,
+          state: "open",
+        },
+      ],
+    }) as StoredStation;
+
+  it("records the stations it walked, and with --resume walks only the rest", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+    const store = join(root, "store");
+    await writeStationList(stationListPath(store, "coops"), ["1", "2", "3"].map(coops));
+    const backfill = (extra: string[], env: Record<string, string> = {}) => {
+      const outputs = join(root, `outputs-${Math.random()}`);
+      writeFileSync(outputs, "");
+      const run = spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "./test/fixtures/coops-verified.ts",
+          "scripts/ingest.ts",
+          "backfill",
+          "coops",
+          "all",
+          "2024",
+          "2025",
+          "--concurrency",
+          "1",
+          ...extra,
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            STILLWELL_STORE: store,
+            STILLWELL_CACHE: join(root, "cache"),
+            GITHUB_OUTPUT: outputs,
+            ...env,
+          },
+        },
+      );
+      return { ...run, outputs: readFileSync(outputs, "utf8") };
+    };
+    const key = "2024-01-01T00:00:00.000Z 2025-01-01T00:00:00.000Z  complete active";
+
+    // 0 walks none, and starts the record.
+    const none = backfill(["--budget", "0"]);
+    assert.equal(none.status, 0, none.stderr);
+    assert.doesNotMatch(none.stderr, /^fetch /m);
+    assert.match(none.outputs, /^left=3\ndone=0\nwaiting=0$/m);
+    assert.deepEqual(await readCampaigns(store, "coops"), [{ key, done: [] }]);
+
+    // A station that fails stays due, so its chain doesn't end without it.
+    const failing = backfill(["--budget", "60"], { FAIL_YEARS: "2024" });
+    assert.equal(failing.status, 1);
+    assert.match(failing.outputs, /^left=3\ndone=0\nwaiting=0$/m);
+    assert.deepEqual(await readCampaigns(store, "coops"), [{ key, done: [] }]);
+
+    // --resume leaves out the stations walked, and takes one listed since.
+    await writeCampaign(store, "coops", [], key, ["coops/1"]);
+    await writeStationList(stationListPath(store, "coops"), ["1", "2", "3", "4"].map(coops));
+    const rest = backfill(["--budget", "60", "--resume"]);
+    assert.equal(rest.status, 0, rest.stderr);
+    assert.match(rest.stdout, /^coops: resuming, 1 stations already walked$/m);
+    assert.match(rest.stdout, /^coops: backfilling 3 stations$/m);
+    assert.match(rest.outputs, /^left=0\ndone=3\nwaiting=0$/m);
+    // Done, so the record goes.
+    assert.deepEqual(await readCampaigns(store, "coops"), []);
+
+    // Without --resume, a run starts over, whatever an earlier one with these arguments walked;
+    // another range's record stays.
+    await writeCampaign(store, "coops", [], key, ["coops/1", "coops/2"]);
+    await writeCampaign(store, "coops", await readCampaigns(store, "coops"), "another", [
+      "coops/1",
+    ]);
+    const again = backfill(["--budget", "60"]);
+    assert.match(again.stdout, /^coops: backfilling 4 stations$/m);
+    assert.match(again.outputs, /^left=0\ndone=4\nwaiting=0$/m);
+    assert.deepEqual(await readCampaigns(store, "coops"), [{ key: "another", done: ["coops/1"] }]);
+
+    // Without a budget nothing is recorded or counted.
+    const plain = backfill([]);
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.equal(plain.outputs, "");
+  });
+
+  it("budgets only `all`, and resumes only with a budget", () => {
+    const run = spawnSync(
+      process.execPath,
+      ["scripts/ingest.ts", "backfill", "coops", "8454000", "2024", "2025", "--budget", "60"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: mkdtempSync(join(tmpdir(), "s-")) },
+      },
+    );
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /--budget resumes `all`/);
+    const resume = spawnSync(
+      process.execPath,
+      ["scripts/ingest.ts", "backfill", "coops", "all", "2024", "2025", "--resume"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: mkdtempSync(join(tmpdir(), "s-")) },
+      },
+    );
+    assert.equal(resume.status, 1);
+    assert.match(resume.stderr, /--resume goes with --budget/);
+    const run2 = (...args: string[]) =>
+      spawnSync(process.execPath, ["scripts/ingest.ts", ...args], {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: mkdtempSync(join(tmpdir(), "s-")) },
+      });
+    const refetch = run2("backfill", "coops", "all", "2024", "2025", "--budget", "60", "--refetch");
+    assert.equal(refetch.status, 1);
+    assert.match(refetch.stderr, /--refetch and --budget contradict each other/);
+    const fit = run2("fit", "coops", "--resume");
+    assert.equal(fit.status, 1);
+    assert.match(fit.stderr, /--resume goes with backfill/);
   });
 });
 
@@ -1778,7 +1922,7 @@ describe("requalify script", () => {
     assert.deepEqual(await readJsonArray(left), []);
   });
 
-  it("keeps a saved station the years file has no row in range for", async () => {
+  it("keeps a saved station the inventory has no row in range for", async () => {
     const { store, left } = await seed();
     await writeJsonArray(left, [{ id: "coops/2002", start: 2024, end: 2025 }]);
     const { status, stderr } = run(store, ["all", "2026", "2027", "--budget", "0"]);

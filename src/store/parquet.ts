@@ -15,6 +15,7 @@ import {
 } from "../schema.ts";
 import type { EventIndex } from "../types.ts";
 import type { OffsetRow } from "../datums.ts";
+import type { CheckRow } from "../checks.ts";
 import { FILES, IN_LIST_EXTRA, columnTypes, type Column, type ParquetFile } from "./files.ts";
 import { USER_AGENT } from "../http.ts";
 import { rereading } from "./rewrite.ts";
@@ -36,7 +37,7 @@ const current = new AsyncLocalStorage<Promise<DuckDBConnection>>();
 
 /**
  * How many DuckDB connections run store work at once, 1 by default. Backfill,
- * compaction and `years` raise it to their concurrency, and requalify's
+ * compaction and `inventory` raise it to their concurrency, and requalify's
  * workers each to 4, since each year file on R2 is mostly waiting on the network. Each running call holds
  * one of libuv's pool threads; scripts/threadpool.ts gives the pool 64 unless
  * the environment sets its size, so more lanes than that wait for a thread.
@@ -292,7 +293,7 @@ async function writeObservationTable(
   table: string,
   datum: string,
 ): Promise<YearStats> {
-  await copyOut(path, table, FILES.obs.columns, datum, "time_ms");
+  await copyOut(path, table, FILES.levels.columns, datum, "time_ms");
   // The rows as copyOut wrote them, so the hash matches a read of the file.
   const reader = await (
     await connection()
@@ -753,15 +754,37 @@ export function writeStations(path: string, stations: StoredStation[]): Promise<
   return writeTable(path, stations, FILES.stations);
 }
 
-/** `stations/offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
+/** `offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
 export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
   return writeTable(path, rows, FILES.offsets);
+}
+
+/** `checks.parquet`: what publish found wrong with links and datums, one row per finding. */
+export function writeChecks(path: string, rows: CheckRow[]): Promise<void> {
+  return writeTable(path, rows, FILES.checks);
+}
+
+/** `checks.parquet`'s rows, as `checkRows` gives them; throws where there's no file, so a missing one never reads as no findings. */
+export async function readChecks(path: string): Promise<CheckRow[]> {
+  return (await readJsonRows(path, "finding, station, other, record, datum, detail")) as CheckRow[];
+}
+
+/** A published `stations.parquet`'s stations, as its rows give them; throws where there's no file. */
+export async function readPublishedStations(path: string): Promise<StoredStation[]> {
+  return (await readJsonRows(path, "id")) as StoredStation[];
+}
+
+/** Every row of a file as JSON gives it, so lists and maps read as arrays and objects. */
+async function readJsonRows(path: string, order: string): Promise<object[]> {
+  if (!(await exists(path))) throw new Error(`no ${path}`);
+  const rows = await read(path, "SELECT to_json(t)::VARCHAR AS row", order, "t");
+  return rows.map((r) => JSON.parse(String(r.row)) as object);
 }
 
 const STATION_FIELDS = new Set(FILES.stations.columns.map((c) => c.name));
 
 /**
- * A source's list, `stations/<source>.parquet`: the shared columns except
+ * A source's list, `<source>/stations.parquet`: the shared columns except
  * `first` and `last`, its epochs, and the source's own fields as JSON in `extra`.
  */
 export async function writeStationList(path: string, stations: StoredStation[]): Promise<void> {
@@ -813,6 +836,53 @@ export function writtenAt(path: string, value: unknown): number {
   return at;
 }
 
+/** When a file was last written, in milliseconds; throws where there's no file or no time. */
+export function lastWritten(path: string): Promise<number> {
+  return serial(async () => {
+    const db = await connection();
+    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
+    // Only the metadata: read_blob doesn't fetch the content unless it's selected.
+    const reader = await db.runAndReadAll(
+      `SELECT epoch_ms(last_modified) AS t FROM read_blob(${quote(path)})`,
+    );
+    return writtenAt(path, reader.getRowObjects()[0]?.t);
+  });
+}
+
+/**
+ * The rows of files one run writes in the order given, as one run wrote them:
+ * none was rewritten while they were read, and none was written before the
+ * one ahead of it, as when a run has written the first and not yet the next.
+ * Reads again, `wait` ms later, up to `tries` times, then throws.
+ */
+export async function readTogether(
+  paths: string[],
+  {
+    tries = 6,
+    wait = 30_000,
+    read = readRows,
+  }: {
+    tries?: number;
+    wait?: number;
+    read?: (path: string) => Promise<Record<string, unknown>[]>;
+  } = {},
+): Promise<Record<string, unknown>[][]> {
+  for (let attempt = 1; ; attempt++) {
+    const before = await Promise.all(paths.map(lastWritten));
+    const rows = [];
+    for (const path of paths) rows.push(await read(path));
+    const after = await Promise.all(paths.map(lastWritten));
+    const same = before.every((t, i) => t === after[i]);
+    const ordered = after.every((t, i) => i === 0 || t >= after[i - 1]!);
+    if (same && ordered) return rows;
+    if (attempt >= tries)
+      throw new Error(
+        `${paths.join(" and ")} kept changing, or weren't written in that order, over ${tries} reads ${wait / 1000} s apart`,
+      );
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+}
+
 /**
  * Each station's epochs as a published `stations.parquet` gives them, and when
  * that file was last written; null when there's no file.
@@ -822,15 +892,7 @@ export async function readPublishedEpochs(
 ): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
   if (!(await exists(path))) return null;
   const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
-  const written = await serial(async () => {
-    const db = await connection();
-    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
-    // Only the metadata: read_blob doesn't fetch the content unless it's selected.
-    const reader = await db.runAndReadAll(
-      `SELECT epoch_ms(last_modified) AS t FROM read_blob(${quote(path)})`,
-    );
-    return writtenAt(path, reader.getRowObjects()[0]?.t);
-  });
+  const written = await lastWritten(path);
   return {
     epochs: new Map(
       rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
@@ -887,7 +949,7 @@ export async function publishedSources(path: string): Promise<string[]> {
 
 /**
  * The highest epoch directory each station has among the files `patterns`
- * match, by the station's directory (`epochDirs` without its last two parts).
+ * match, by the station's directory (`stationFiles` without its last two parts).
  */
 export async function highestEpochs(patterns: string[]): Promise<Map<string, number>> {
   return serial(async () => {
@@ -951,7 +1013,7 @@ export type StationBounds = Pick<Station, "first" | "last"> & {
 };
 
 /**
- * A source's bounds, `stations/bounds/<source>.parquet`: `id`, `first`, `last`
+ * A source's bounds, `<source>/.state/bounds.parquet`: `id`, `first`, `last`
  * `screened` and, unless `preliminary` is false, `preliminary`, sorted by ID.
  */
 export async function writeStationBounds(

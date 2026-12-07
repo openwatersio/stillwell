@@ -1,5 +1,5 @@
 ---
-// One page per station, rendered per request in the Worker from stations.parquet, the years lists and errata.json.
+// One page per station, rendered per request in the Worker from stations.parquet, the inventories and errata.json.
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import { Code } from "@astrojs/starlight/components";
 import LevelChart from "../../../components/LevelChart.astro";
@@ -66,7 +66,7 @@ const latest = yearRows.at(-1);
 const example = latest
   ? `SET TimeZone = 'UTC';
 SELECT time, level_m, flag
-FROM '${seriesUrl("obs", s.id, latest.year, latest.epoch)}'
+FROM '${seriesUrl("levels", s.id, latest.year, latest.epoch)}'
 WHERE flag <= 2
 ORDER BY time DESC LIMIT 10`
   : `SELECT * FROM 'https://stillwell.openwaters.io/stations.parquet' WHERE id = '${s.id}'`;

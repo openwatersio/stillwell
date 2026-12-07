@@ -16,6 +16,6 @@
     },
   ],
   // The store.
-  "r2_buckets": [{ "binding": "STORE", "bucket_name": "water-levels" }],
+  "r2_buckets": [{ "binding": "STORE", "bucket_name": "stillwell" }],
   "observability": { "enabled": true },
 }

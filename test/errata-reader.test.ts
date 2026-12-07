@@ -7,13 +7,20 @@ import {
   flaggedSpan,
   impossibleDropped,
   medianGap,
+  published,
   utcDay,
+  type Erratum,
   type StoreReader,
 } from "../src/errata.ts";
 import { Flag, type Observation, type StoredStation } from "../src/schema.ts";
-import { errataReader, StoreReadError } from "../src/store/errata-reader.ts";
-import { writeObservations, writeStationList } from "../src/store/parquet.ts";
-import { seriesPath, stationListPath } from "../src/store/paths.ts";
+import { checkPublishedErrata, errataReader, StoreReadError } from "../src/store/errata-reader.ts";
+import {
+  writeJsonArray,
+  writeObservations,
+  writeStationList,
+  writeStations,
+} from "../src/store/parquet.ts";
+import { errataPath, seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 
 const at = (iso: string) => Date.parse(`${iso}Z`);
 const epoch = (id: number, since: string | null, until: string | null) => ({
@@ -79,6 +86,54 @@ describe("errataReader", () => {
     await assert.rejects(reader.levels("coops/2", "2021-01-01", "2021-01-02"), /doesn't list/);
     await assert.rejects(reader.levels("coops/1", "2021-01-02", "2021-01-01"), /span/);
     await assert.rejects(reader.station("coops"), /station ID/);
+
+    const entry: Erratum = {
+      id: "coops-test",
+      source: "coops",
+      stations: ["coops/1"],
+      since: null,
+      until: null,
+      handling: "kept",
+      error: "A test erratum",
+      response: "Keep the first epoch",
+      evidence: null,
+      reported: null,
+      report: null,
+      async check(publicReader) {
+        const observations = await publicReader.levels("coops/1", "2021-01-01", "2021-01-02");
+        assert.deepEqual(
+          observations.map((o) => o.level),
+          [9],
+        );
+      },
+    };
+    const [row] = published([entry]);
+    const station = (await reader.station("coops/1"))!;
+    const publishedStation = {
+      ...station,
+      errata: [entry.id],
+      epochs: [epoch(1, null, null)],
+    } as StoredStation;
+    await writeStations(stationsPath(store), [publishedStation]);
+    await writeJsonArray(errataPath(store), [{ ...row, evidence: "old" }, row!]);
+    await assert.rejects(checkPublishedErrata(store, [entry]), /one current coops-test/);
+    await writeJsonArray(errataPath(store), [{ ...row, evidence: "old" }]);
+    await assert.rejects(checkPublishedErrata(store, [entry]), /one current coops-test/);
+    await writeJsonArray(errataPath(store), [row!, { ...row, id: "coops-unrelated" }]);
+    await writeStations(stationsPath(store), [{ ...publishedStation, id: "coops/2", errata: [] }]);
+    await assert.rejects(checkPublishedErrata(store, [entry]), /must list coops\/1/);
+    await writeStations(stationsPath(store), [publishedStation]);
+    await checkPublishedErrata(store, [entry]);
+    await writeStations(stationsPath(store), [
+      publishedStation,
+      { ...publishedStation, id: "coops/2" },
+    ]);
+    await assert.rejects(checkPublishedErrata(store, [entry]), /unexpected station/);
+    const sourceWide = { ...entry, stations: null };
+    await writeJsonArray(errataPath(store), published([sourceWide]));
+    await assert.rejects(checkPublishedErrata(store, [sourceWide]), /unexpected station/);
+    await writeStations(stationsPath(store), [publishedStation]);
+    await checkPublishedErrata(store, [sourceWide]);
   });
 
   it("reads a rejected epoch's files as the epoch before's, which wins a time they share", async () => {
@@ -130,7 +185,7 @@ describe("errataReader", () => {
 
   it("marks a store it can't read, and reads a missing file as empty", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
-    mkdirSync(join(store, "stations"), { recursive: true });
+    mkdirSync(join(store, "coops"), { recursive: true });
     writeFileSync(stationListPath(store, "coops"), "not parquet");
     const reader = errataReader(() => store, store);
     await assert.rejects(reader.station("coops/1"), StoreReadError);

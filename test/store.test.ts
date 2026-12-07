@@ -27,7 +27,7 @@ import {
   writeOffsets,
   writeStations,
 } from "../src/store/parquet.ts";
-import { seriesPath, yearsPath } from "../src/store/paths.ts";
+import { seriesPath, stationListPath, yearsPath } from "../src/store/paths.ts";
 import { writeYears } from "../src/store/years.ts";
 import { qc, withSourceFlag } from "../src/qc.ts";
 import { Flag, type StoredStation, type Observation, type Station } from "../src/schema.ts";
@@ -82,7 +82,7 @@ describe("store files", () => {
       { time: T, level: -0.5, flag: Flag.suspect, source_flag: Flag.good },
     ];
     const path = seriesPath(root, "levels", "test", "a/b", 2026);
-    assert.match(path, /obs\/test\/a%2Fb\/2026\.parquet$/);
+    assert.match(path, /test\/a%2Fb\/levels\/1\/2026\.parquet$/);
     await writeObservations(path, rows, "NAP");
     assert.deepEqual(await readObservations(path), [rows[1], rows[0]]);
     assert.deepEqual(await readDatums(path), ["NAP"]);
@@ -251,7 +251,7 @@ describe("store files", () => {
   });
 
   it("round-trips a source's list, with its own fields and epochs", async () => {
-    const path = join(root, "stations/test.parquet");
+    const path = stationListPath(root, "test");
     assert.equal(await readStationList(path), null);
     const station = {
       ...listed,
@@ -275,7 +275,7 @@ describe("store files", () => {
   });
 
   it("keeps a source's QC start in a list, absent where the adapter hasn't asked", async () => {
-    const path = join(root, "stations/test.parquet");
+    const path = stationListPath(root, "test");
     const asked = {
       ...listed,
       epochs: [epoch],
@@ -362,7 +362,7 @@ describe("files read by station", () => {
     assertSorted(await groups(path), 5000);
   });
 
-  it("writes stations/offsets.parquet sorted by station in row groups of 2,048", async () => {
+  it("writes offsets.parquet sorted by station in row groups of 2,048", async () => {
     const path = join(root, "sorted/offsets.parquet");
     await writeOffsets(
       path,

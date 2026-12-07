@@ -14,7 +14,7 @@ export default {
     { ingest: "matches --concurrency 16", timeout: 300 },
     { ingest: "publish" },
     {
-      check: "stations/matches.parquet has each WSV record and PEGELONLINE's of its gauge agreeing",
+      check: "matches.parquet has each WSV record and PEGELONLINE's of its gauge agreeing",
       async verify(store) {
         const rows = await readMatches(store);
         // The erratum that moves WSV's times lists every WSV record.

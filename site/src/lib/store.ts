@@ -130,14 +130,14 @@ export function stationsById(): Promise<Map<string, Row>> {
 
 const yearsCache = new Map<string, Promise<Map<string, Row[]>>>();
 
-/** A source's years list, by station id; empty for a source with no levels written yet, which has no file. */
+/** A source's inventory, by station id; empty for a source with no levels written yet, which has no file. */
 export function years(source: string): Promise<Map<string, Row[]>> {
   if (!yearsCache.has(source))
     yearsCache.set(
       source,
       rows(`
         SELECT id, epoch, year, hours, good, interpolated, preliminary, suspect, bad
-        FROM '${url(`stations/years/${source}.parquet`)}' WHERE year IS NOT NULL ORDER BY id, epoch, year`).then(
+        FROM '${url(`${source}/inventory.parquet`)}' WHERE year IS NOT NULL ORDER BY id, epoch, year`).then(
         (all) => {
           const byId = new Map<string, Row[]>();
           for (const r of all) byId.set(r.id, [...(byId.get(r.id) ?? []), r]);

@@ -81,7 +81,9 @@ export interface Station {
   /**
    * The years of levels not accounted for, from its source's earliest year
    * on, as far as `backfillStatus` in `src/backfilled.ts` judges the station.
-   * Empty when every year judged is accounted for, null where it isn't known.
+   * Empty when every year judged is accounted for, or the source serves the
+   * station only its last days (`pollOnly`) and some of it is stored; null
+   * where it isn't known.
    * Set as `stations.parquet` is built, never by an adapter.
    */
   missing_years?: number[] | null;
@@ -119,7 +121,7 @@ export interface Station {
   source_qc_start_inferred?: boolean | null;
   /**
    * Whether the station's levels carry a tide, measured from its last year in
-   * the store (`stations/analysis/<source>.parquet`, `src/store/analysis.ts`):
+   * the store (`<source>/analysis.parquet`, `src/store/analysis.ts`):
    * null where they can't say, or before its first analysis. QC's flatline
    * and outlier rules follow it (`qcFor`). Set as `stations.parquet` is built
    * and as ingest reads a list, never by an adapter.
@@ -156,7 +158,7 @@ export type ListedStation = Omit<Station, "datum"> & {
  * datum, or is null when they can't be. See docs/stations.md.
  */
 export interface Epoch {
-  /** Counts up from 1 and is never reused. Epoch 1's files are at the station's plain paths. */
+  /** Counts up from 1 and is never reused. Each epoch's files are in a directory of its number. */
   id: number;
   datum: string;
   /** UTC instants; `since` is null for a first epoch with no known start, `until` for the current one. */
@@ -252,6 +254,12 @@ export interface Overrides {
   restarts?: Record<string, EpochRestart>;
   /** By station: where to split its epochs, each split opening an epoch from that day or instant. */
   splits?: Record<string, EpochSplit[]>;
+  /**
+   * By station: spans of UTC days, from the first to before the second, whose readings the source no
+   * longer serves, found by asking it. The store keeps them, and no backfill can write them into a
+   * new epoch's files, so publish doesn't wait for them (`src/store/splits.ts`).
+   */
+  withdrawn?: Record<string, [string, string][]>;
 }
 
 export interface SourceMetadata {
@@ -392,6 +400,15 @@ export interface Source {
    */
   seriesChanged?(committed: Station, listed: ListedStation): string | null;
   /**
+   * Whether the source's own record of `station`, as its list holds it, names
+   * `id`, an ID in the station's `same_as`, rather than the adapter deriving
+   * it from a table in the adapter, a match by name, number or file name, or
+   * an ID it builds from the record's.
+   * Only such an ID is the source's word that the two are one gauge, which a
+   * report to it can quote (src/checks.ts). Without it, none is.
+   */
+  linkInRecord?(station: Station, id: string): boolean;
+  /**
    * The span of a station's record as the source states it, for one that has
    * no values outside it and will add none, such as a static release: the UTC
    * instants it starts and ends, null for an end it doesn't state. It may hold
@@ -400,6 +417,13 @@ export interface Source {
    * through the last one's.
    */
   recordSpan?(station: Station): { first: string | null; last: string | null };
+  /**
+   * Whether the source serves a station's levels only for its last days, so
+   * a backfill can fill only those days and the poller's files are the rest of
+   * its record. Publish judges none of the station's years missing once it
+   * has any file stored.
+   */
+  pollOnly?(station: Station): boolean;
   /**
    * Whether a station's observed levels are means over a UTC hour, each stamped
    * at its middle, half past. Level matching (src/matches.ts) compares them with

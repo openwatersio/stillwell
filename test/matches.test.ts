@@ -139,13 +139,33 @@ describe("pairsToCompare", () => {
       // Records that never overlap.
       station("d/1", { lat: 59, last: "2000-01-01T00:00:00Z" }),
       station("e/1", { lat: 59 }),
+      // Two of one source at one spot, which may be one record listed twice; not its neighbors.
+      station("f/1", { lat: 60 }),
+      station("f/2", { lat: 60 + km(0.05) }),
+      station("f/3", { lat: 60 + km(0.5) }),
     ]);
     assert.deepEqual(pairs.map(([a, b]) => `${a.id} ${b.id}`).sort(), [
       "a/1 b/1",
       "a/1 c/1",
       "coops/2 usgs/2",
+      "f/1 f/2",
       "gesla/x gesla/y",
     ]);
+  });
+
+  it("takes a pair an ID names, however far apart", () => {
+    const list = [station("a/1"), station("b/1", { lat: 10 }), station("b/2", { lat: 20 })];
+    const ids = (declared: [string, string][]) =>
+      pairsToCompare(list, 10, declared).map(([a, b]) => `${a.id} ${b.id}`);
+    assert.deepEqual(ids([]), []);
+    // A station no list has is left out.
+    assert.deepEqual(
+      ids([
+        ["b/1", "a/1"],
+        ["a/1", "gone/1"],
+      ]),
+      ["a/1 b/1"],
+    );
   });
 });
 
@@ -180,6 +200,16 @@ describe("linkGauges with levels", () => {
       ],
     );
     assert.deepEqual(stations[0]!.same_as, ["pegelonline/ap"]);
+  });
+
+  it("links the same values on water that measures non-tidal, since no two gauges read them", () => {
+    const { stations } = linkGauges(
+      [near("cmems/copy", { tidal: false }), near("rws/lock", { tidal: false, lat: 54.04 })],
+      new Date(),
+      new Map(),
+      [match("cmems/copy", "rws/lock", { rms_m: 0, lag_rms_m: 0 })],
+    );
+    assert.deepEqual(stations[0]!.same_as, ["rws/lock"]);
   });
 
   it("never links two gauges on water that measures non-tidal", () => {
@@ -418,16 +448,16 @@ describe("compareStations", () => {
     }
   });
 
-  it("keeps last month's row when a file or years file is gone", async () => {
+  it("keeps last month's row when a file or inventory is gone", async () => {
     const dir = await mkdtemp(join(tmpdir(), "matches-"));
     try {
       const [a, b] = pair();
       const previous = [match("a/1", "b/1")];
-      // b's years file lists a file the store doesn't hold.
+      // b's inventory lists a file the store doesn't hold.
       await store(dir, [[a, 0]]);
       await writeYears(dir, "b", [{ id: "b/1", epoch: 1, year: 2025, hours: 8760, version: "v" }]);
       assert.deepEqual((await compareStations(dir, [a, b], 2, previous)).rows, previous);
-      // c has no years file at all.
+      // c has no inventory at all.
       const c = station("c/1", { lat: 54.03 });
       const kept = [match("a/1", "c/1")];
       assert.deepEqual((await compareStations(dir, [a, c], 2, kept)).rows, kept);
@@ -438,7 +468,7 @@ describe("compareStations", () => {
     }
   });
 
-  it("keeps last month's row, as a failed read, when a years file can't be read", async () => {
+  it("keeps last month's row, as a failed read, when an inventory can't be read", async () => {
     const dir = await mkdtemp(join(tmpdir(), "matches-"));
     try {
       const [a, b] = pair();
@@ -456,7 +486,7 @@ describe("compareStations", () => {
     }
   });
 
-  it("keeps last month's row when the years file shares no year with the record", async () => {
+  it("keeps last month's row when the inventory shares no year with the record", async () => {
     const dir = await mkdtemp(join(tmpdir(), "matches-"));
     try {
       const [a, b] = pair();
@@ -464,7 +494,7 @@ describe("compareStations", () => {
         [a, 0],
         [b, 0],
       ]);
-      // A short listing left b's years file with 2024 only.
+      // A short listing left b's inventory with 2024 only.
       await writeYears(dir, "b", [{ id: "b/1", epoch: 1, year: 2024, hours: 8760, version: "v" }]);
       const previous = [match("a/1", "b/1")];
       assert.deepEqual((await compareStations(dir, [a, b], 2, previous)).rows, previous);
@@ -473,7 +503,7 @@ describe("compareStations", () => {
     }
   });
 
-  it("keeps last month's row when a year it compared has gone from the years file", async () => {
+  it("keeps last month's row when a year it compared has gone from the inventory", async () => {
     const dir = await mkdtemp(join(tmpdir(), "matches-"));
     try {
       const [a, b] = pair();
@@ -481,7 +511,7 @@ describe("compareStations", () => {
         [a, 0],
         [b, 0],
       ]);
-      // Last month compared 2025 and 2026; the years files now hold 2025 only.
+      // Last month compared 2025 and 2026; the inventories now hold 2025 only.
       const previous = [
         match("a/1", "b/1", {
           since: "2025-01-01T00:00:00.000Z",
@@ -536,7 +566,7 @@ describe("compareStations", () => {
     }
   });
 
-  /** A year of hourly tide for each station, all flagged `suspect`, and the years files' rows for them. */
+  /** A year of hourly tide for each station, all flagged `suspect`, and the inventories' rows for them. */
   const suspect = async (dir: string, stations: StoredStation[], years: number[]) => {
     for (const s of stations) {
       for (const year of years) {
@@ -572,7 +602,7 @@ describe("compareStations", () => {
         first: "2020-01-01T00:00:00Z",
         last: "2028-12-31T00:00:00Z",
       }));
-      // The years file lost 2022, which last month compared; the three it holds since are all flagged.
+      // The inventory lost 2022, which last month compared; the three it holds since are all flagged.
       await suspect(dir, [a!, b!], [2026, 2027, 2028]);
       const previous = [
         match("a/1", "b/1", {
@@ -609,7 +639,7 @@ describe("compareStations", () => {
         [a!, 0],
         [b!, 0],
       ]);
-      // Last month compared 2022, which the years files no longer hold; 2025 compares now.
+      // Last month compared 2022, which the inventories no longer hold; 2025 compares now.
       const previous = match("a/1", "b/1", {
         since: "2022-01-01T00:00:00.000Z",
         until: "2023-01-01T00:00:00.000Z",

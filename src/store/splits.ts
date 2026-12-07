@@ -7,7 +7,8 @@
  * Publish keeps a station's published epochs until each such year is written
  * (docs/stations.md#when-an-epoch-opens).
  */
-import type { Epoch, StoredStation } from "../schema.ts";
+import { utcDay } from "../errata.ts";
+import type { Epoch, Overrides, StoredStation } from "../schema.ts";
 import { listYears, readTimes } from "./parquet.ts";
 import { seriesDir, seriesPath } from "./paths.ts";
 import { epochWindow } from "./recent.ts";
@@ -78,15 +79,18 @@ export function sameSpans(a: Epoch[], b: Epoch[]): boolean {
  * Nor may E's file be empty in a month in which O's holds values on
  * `SOME_DAYS` days or more. It lets through other values E lacks between
  * its first and last, which a whole backfill also leaves where the source no
- * longer serves them.
+ * longer serves them. Times in a `withdrawn` span, which the source serves no
+ * longer, count on neither side.
  */
 export async function unwritten(
   store: string,
   station: Pick<StoredStation, "id" | "source" | "source_id" | "epochs">,
   published: Epoch[],
-  context: { years: Map<string, YearRow> | null; now: number },
+  context: { years: Map<string, YearRow> | null; now: number; withdrawn?: [string, string][] },
 ): Promise<string | null> {
   const { years, now } = context;
+  const withdrawn = (context.withdrawn ?? []).map(([a, b]) => [utcDay(a), utcDay(b)]);
+  const served = (t: number) => !withdrawn.some(([a, b]) => t >= a! && t < b!);
   const listed = station.epochs;
   const file = (epoch: number, year: number) =>
     seriesPath(store, "levels", station.source, station.source_id, year, epoch);
@@ -115,7 +119,7 @@ export async function unwritten(
         if (!span) continue;
         const part: Span = [Math.max(piece[0], span[0]), Math.min(piece[1], span[1])];
         if (part[0] >= part[1]) continue;
-        // Every year of a part with a start, so a years file or listing that came back short can't
+        // Every year of a part with a start, so an inventory or listing that came back short can't
         // pass one; a part with none reaches back only as far as the earlier epoch's files are known.
         const from = Number.isFinite(part[0]) ? new Date(part[0]).getUTCFullYear() : Infinity;
         const last = new Date(part[1] - 1).getUTCFullYear();
@@ -128,10 +132,10 @@ export async function unwritten(
             Math.min(part[1], startOf(year + 1)),
           ];
           if (inYear[0] >= inYear[1]) continue;
-          const earlier = await readTimes(file(old.id, year));
+          const earlier = (await readTimes(file(old.id, year))).filter(served);
           const theirs = extent(earlier, inYear);
           if (!theirs.count) continue;
-          const later = await readTimes(file(next.id, year));
+          const later = (await readTimes(file(next.id, year))).filter(served);
           const ours = extent(later, inYear);
           if (
             ours.count &&
@@ -167,6 +171,7 @@ export async function unwrittenSplits(
   stations: StoredStation[],
   published: Map<string, Epoch[]>,
   now: number = Date.now(),
+  withdrawn: Overrides["withdrawn"] = {},
 ): Promise<Map<string, string>> {
   const changed = stations.filter((s) => {
     const was = published.get(s.id);
@@ -177,7 +182,10 @@ export async function unwrittenSplits(
   try {
     const context = { years: await readYears(store, source), now };
     for (const s of changed) {
-      const why = await unwritten(store, s, published.get(s.id)!, context);
+      const why = await unwritten(store, s, published.get(s.id)!, {
+        ...context,
+        withdrawn: withdrawn[s.id],
+      });
       if (why) out.set(s.id, why);
     }
   } catch (error) {

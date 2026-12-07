@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { CATALOG_MAX_AGE_MS } from "../src/api/catalog.ts";
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { Flag, type Epoch, type StoredStation } from "../src/schema.ts";
 import {
@@ -16,13 +16,15 @@ import {
 } from "../src/store/misplaced.ts";
 import {
   readObservations,
+  writeJson,
   writeObservations,
   writeStationList,
   writeStations,
 } from "../src/store/parquet.ts";
-import { seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
+import { migrationsPath, seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 import { readYears, writeYears } from "../src/store/years.ts";
 import { removePrefixes } from "../src/withhold.ts";
+import { begin, loadMigrations } from "../src/jobs/migrations.ts";
 
 const epoch = (id: number, since: string | null, until: string | null): Epoch =>
   ({
@@ -94,18 +96,18 @@ describe("lacking", () => {
 
 describe("misplaced", () => {
   it("reads a series file's product, station, epoch and year", () => {
-    assert.deepEqual(seriesFileKey("rws", `${store}/obs/rws/kampen.ijssel/2026.parquet`), {
+    assert.deepEqual(seriesFileKey("rws", `${store}/rws/kampen.ijssel/levels/1/2026.parquet`), {
       product: "levels",
       sourceId: "kampen.ijssel",
       epoch: 1,
       year: 2026,
     });
     assert.deepEqual(
-      seriesFileKey("rws", `${store}/predicted-extremes/rws/kampen.ijssel/2/2026.parquet`),
+      seriesFileKey("rws", `${store}/rws/kampen.ijssel/predicted-extremes/2/2026.parquet`),
       { product: "predicted_extremes", sourceId: "kampen.ijssel", epoch: 2, year: 2026 },
     );
     // A station named like its source is still read by its own directory.
-    assert.deepEqual(seriesFileKey("rws", `${store}/obs/rws/rws/2/2026.parquet`), {
+    assert.deepEqual(seriesFileKey("rws", `${store}/rws/rws/levels/2/2026.parquet`), {
       product: "levels",
       sourceId: "rws",
       epoch: 2,
@@ -156,7 +158,7 @@ describe("misplaced", () => {
       [-0.1, 1.05],
     );
     assert.equal((await readObservations(file(2004, 1))).length, 1);
-    // The years file follows the files.
+    // The inventory follows the files.
     const years = [...(await readYears(store, "rws"))!.values()].map((r) => [r.epoch, r.year]);
     assert.ok(!years.some(([e, y]) => e === 1 && y! >= 2005), JSON.stringify(years));
   });
@@ -263,7 +265,8 @@ describe("misplaced", () => {
     assert.ok(PUBLISHED_FOR_MS > (Number(rule[1]) + Number(rule[2])) * 1000 + BROWSER_CACHE_MS);
   });
 
-  it("fails a run that leaves rows waiting, so a step that did nothing doesn't pass", async () => {
+  /** A store whose first epoch's file holds a row the second's has, published just now. */
+  const splitStore = async () => {
     await writeStationList(stationListPath(store, "rws"), [kampen]);
     const rows = [at("2026-11-05T07:50:00Z", -0.1)];
     for (const e of [1, 2])
@@ -274,7 +277,11 @@ describe("misplaced", () => {
       );
     await writeYears(store, "rws", []);
     await writeStations(stationsPath(store), [kampen]);
-    const run = spawnSync(process.execPath, ["scripts/ingest.ts", "misplaced", "rws"], {
+    return seriesPath(store, "levels", "rws", "kampen.ijssel", 2026, 1);
+  };
+  const ingest = (...args: string[]) => ingestWith({}, ...args);
+  const ingestWith = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+    spawnSync(process.execPath, ["scripts/ingest.ts", "misplaced", "rws", ...args], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -282,10 +289,95 @@ describe("misplaced", () => {
         GITHUB_STEP_SUMMARY: "",
         STILLWELL_STORE: store,
         STILLWELL_CACHE: join(store, "cache"),
+        ...env,
       },
     });
+  /** Every migration done, and any `rows` besides. */
+  const record = async (...rows: object[]) => {
+    const migrations = await loadMigrations();
+    const done = begin(migrations, migrations.at(-1)![0]);
+    await writeJson(migrationsPath(store), { ...done, migrations: [...done.migrations, ...rows] });
+  };
+  const settle = () => {
+    const then = new Date(Date.now() - PUBLISHED_FOR_MS - 60_000);
+    return utimes(stationsPath(store), then, then);
+  };
+
+  it("fails a run that leaves rows waiting, so a step that did nothing doesn't pass", async () => {
+    await splitStore();
+    const run = ingest();
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(run.stdout, /1 rows wait until stations\.parquet has stood six hours/);
+  });
+
+  it("passes an unattended run that leaves rows waiting, and drops them on a later one", async () => {
+    const earlier = await splitStore();
+    await record();
+    const waiting = ingest("--unattended");
+    assert.equal(waiting.status, 0, waiting.stdout + waiting.stderr);
+    assert.match(waiting.stdout, /1 rows wait until/);
+    assert.ok(existsSync(earlier));
+    await settle();
+    const run = ingest("--unattended");
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /1 rows dropped, 1 files deleted/);
+    assert.doesNotMatch(run.stdout, /--rebuild-bounds/);
+    assert.ok(!existsSync(earlier));
+  });
+
+  it("leaves a source alone on an unattended run while a migration touching it is unfinished", async () => {
+    const earlier = await splitStore();
+    await settle();
+    await record({
+      id: "20991231-split",
+      step: 1,
+      state: "failed",
+      error: "its check failed",
+      updated: "2026-11-06T00:00:00Z",
+      touches: ["rws"],
+    });
+    const run = ingest("--unattended");
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /stay until 20991231-split is done/);
+    assert.ok(existsSync(earlier));
+  });
+
+  it("holds a source some migration names on an unattended run of a store with no record", async () => {
+    const earlier = await splitStore();
+    await settle();
+    const run = ingest("--unattended");
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /stay until .* is done/);
+    assert.ok(existsSync(earlier));
+  });
+
+  it("warns of waiting rows, and keeps unlisted files on the run's page without each file's line", async () => {
+    const earlier = await splitStore();
+    await record();
+    const stray = seriesPath(store, "levels", "rws", "unlisted", 2026, 1);
+    await mkdir(dirname(stray), { recursive: true });
+    await copyFile(earlier, stray);
+    const page = join(store, "summary.md");
+    const run = ingestWith({ GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: page }, "--unattended");
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /::warning title=Moved rows wait::rws: 1 rows left/);
+    const shown = readFileSync(page, "utf8");
+    assert.match(shown, /unlisted\/levels\/1\/2026\.parquet/);
+    assert.doesNotMatch(shown, /kampen\.ijssel\/levels/);
+  });
+
+  it("drops nothing on an unattended run of a store with no published list", async () => {
+    const earlier = await splitStore();
+    await record();
+    await rm(stationsPath(store));
+    const run = ingest("--unattended");
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /no published .*stations\.parquet/);
+    assert.ok(existsSync(earlier));
+  });
+
+  it("takes no dry run that is also unattended", async () => {
+    assert.equal(ingest("--unattended", "--dry-run").status, 1);
   });
 
   it("drops a year of minutes from a file and keeps the rest", async () => {

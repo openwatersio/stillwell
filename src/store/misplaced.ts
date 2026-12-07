@@ -17,14 +17,7 @@
  */
 import type { Epoch, StoredStation } from "../schema.ts";
 import { dropTimes, listFiles, readPublishedEpochs, readTimes } from "./parquet.ts";
-import {
-  DATASET,
-  PRODUCTS,
-  seriesPath,
-  sourceEpochDirs,
-  sourceFirstEpochFiles,
-  stationsPath,
-} from "./paths.ts";
+import { PRODUCTS, seriesFileOf, seriesPath, sourceSeriesFiles, stationsPath } from "./paths.ts";
 import { epochWindow } from "./recent.ts";
 import { markYears, reconcileYears } from "./years.ts";
 import type { Product } from "../schema.ts";
@@ -82,23 +75,20 @@ export async function lacking(
   return out;
 }
 
-/** The product, station, epoch and year of a series file under `<dataset>/<source>/`; null for any other path. */
+/** The product, station, epoch and year of one of `source`'s series files; null for any other path. */
 export function seriesFileKey(
   source: string,
   file: string,
 ): { product: Product; sourceId: string; epoch: number; year: number } | null {
-  const parts = file.split("/");
-  const year = Number(parts.at(-1)!.replace(/\.parquet$/, ""));
-  // Epoch 1's files sit in the station's directory; a later epoch's one level down, so a station named like its source still parses.
-  const first = parts.at(-3) === source && PRODUCTS.some((p) => DATASET[p] === parts.at(-4));
-  const at = first ? -4 : -5;
-  const product = PRODUCTS.find((p) => DATASET[p] === parts.at(at));
-  const epoch = first ? 1 : Number(parts.at(-2));
-  const dir = parts.at(first ? -2 : -3);
-  if (!product || parts.at(at + 1) !== source || !Number.isInteger(year) || !dir) return null;
-  if (!Number.isInteger(epoch)) return null;
+  const key = seriesFileOf(file);
+  if (!key || key.source !== source) return null;
   try {
-    return { product, sourceId: decodeURIComponent(dir), epoch, year };
+    return {
+      product: key.product,
+      sourceId: decodeURIComponent(key.dir),
+      epoch: key.epoch,
+      year: key.year,
+    };
   } catch {
     return null;
   }
@@ -127,7 +117,7 @@ const span = (from: number, to: number, year: number) =>
 /**
  * Find a source's rows outside their epoch's span, in every product, and
  * drop those whose own epoch holds their time, deleting a file left empty,
- * then bring the years file in line. With `dryRun`, changes nothing and
+ * then bring the inventory in line. With `dryRun`, changes nothing and
  * reports what it would do. `remove` deletes files (`removePrefixes`).
  */
 export async function misplaced(
@@ -139,7 +129,14 @@ export async function misplaced(
     dryRun = false,
     keep = () => true,
     now = Date.now(),
-  }: { dryRun?: boolean; keep?: (id: string) => boolean; now?: number } = {},
+    requirePublished = false,
+  }: {
+    dryRun?: boolean;
+    keep?: (id: string) => boolean;
+    now?: number;
+    /** Throw where the store has no published list, rather than take it that nothing reads one, as a run by hand does. */
+    requirePublished?: boolean;
+  } = {},
 ): Promise<{
   files: MisplacedFile[];
   unlisted: string[];
@@ -148,6 +145,9 @@ export async function misplaced(
   settles: number | null;
 }> {
   const published = await readPublishedEpochs(stationsPath(store));
+  // With no published list, what readers hold can't be told, such as while one is restored.
+  if (!published && requirePublished)
+    throw new Error(`no published ${stationsPath(store)}, so no rows are dropped`);
   const settles =
     published && now - published.written < PUBLISHED_FOR_MS
       ? published.written + PUBLISHED_FOR_MS
@@ -168,10 +168,7 @@ export async function misplaced(
     year: number;
   }[] = [];
   for (const product of PRODUCTS)
-    for (const file of [
-      ...(await listFiles(sourceFirstEpochFiles(store, product, source))),
-      ...(await listFiles(sourceEpochDirs(store, product, source))),
-    ]) {
+    for (const file of await listFiles(sourceSeriesFiles(store, product, source))) {
       const key = seriesFileKey(source, file);
       const station = key && bySourceId.get(key.sourceId);
       if (!key || !station) {

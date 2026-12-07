@@ -25,7 +25,7 @@ export interface Copy {
   store: string;
   source: Source;
   list: StoredStation[];
-  /** The copy's years file as it is, markers included, for `checkCopy`. */
+  /** The copy's inventory as it is, markers included, for `checkCopy`. */
   all: Map<string, YearRow>;
   /** Its rows without the markers, as a worker's context takes them. */
   years: [string, YearRow][];
@@ -62,7 +62,7 @@ export async function openCopy(sourceId: string): Promise<Copy> {
   const source = sourceOf(sourceId);
   const list = await listOf(STORE, source);
   const all = await readYears(STORE, sourceId);
-  if (!all) throw new Error(`${STORE} has no years file for ${sourceId}`);
+  if (!all) throw new Error(`${STORE} has no inventory for ${sourceId}`);
   const marked = new Set(
     [...all.values()].filter((r) => r.epoch === null || r.year === null).map((r) => r.id),
   );
@@ -76,7 +76,7 @@ export async function openCopy(sourceId: string): Promise<Copy> {
   const unmarked = new Map([...all].filter(([, r]) => r.epoch !== null && r.year !== null));
   if (finalYear(source.metadata, unmarked, now, qcStarts) !== final)
     throw new Error(
-      `${sourceId}'s last year of final values depends on the stations the copy marks as being written; copy the years file again once they are done`,
+      `${sourceId}'s last year of final values depends on the stations the copy marks as being written; copy the inventory again once they are done`,
     );
   return {
     store: STORE,
@@ -92,7 +92,7 @@ export async function openCopy(sourceId: string): Promise<Copy> {
   };
 }
 
-/** The copy's station of this ID, with its files checked against the copy's years file. */
+/** The copy's station of this ID, with its files checked against the copy's inventory. */
 export async function stationOf(copy: Copy, id: string): Promise<StoredStation> {
   const station = copy.list.find((s) => s.id === id);
   if (!station) throw new Error(`${copy.store} lists no ${id}`);

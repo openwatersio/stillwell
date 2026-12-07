@@ -1,8 +1,9 @@
+import { SOURCE_ID } from "./sources/ids.ts";
 import { deletesFiles } from "./sources/gesla/dropped.ts";
 /**
  * Stations withheld from the store, because their owner refused republication
  * or their values aren't water levels (`Source.withheld`). A refresh drops them from the source's list and their
- * rows from its bounds, years, daily files, empty-years record, backfilled years, requalify list and analysis, and publishing
+ * rows from its bounds, years, daily files, empty-years record, backfilled years, budgeted backfills' records, requalify list and analysis, and publishing
  * leaves them out of stations.parquet. `ingest withhold <source>` deletes
  * their series files, and their rows, from a store that still holds them.
  */
@@ -27,18 +28,21 @@ import {
   boundsPath,
   DATASET,
   emptyYearsPath,
+  isStationDir,
   historyPath,
   PRODUCTS,
   recentDayPath,
   recentDayPaths,
   RECENT_DAYS,
   requalifyLeftPath,
-  sourceEpochDirs,
-  sourceFirstEpochFiles,
+  backfillLeftPath,
+  seriesFileOf,
+  sourceSeriesFiles,
   stationDir,
   stationListPath,
 } from "./store/paths.ts";
 import type { Source } from "./schema.ts";
+import { readCampaigns } from "./jobs/backfill-left.ts";
 import { dropYears } from "./store/years.ts";
 import { dropFits } from "./fit/store.ts";
 
@@ -51,7 +55,7 @@ export function withheldReason(source: Source, id: string): string | null {
 
 /**
  * Drop withheld stations' rows from the source's bounds, years, daily files,
- * empty-years record, backfilled years, requalify list, analysis, with its history, and fits, in `store`, rewriting only a file that holds one. Returns
+ * empty-years record, backfilled years, budgeted backfills' records, requalify list, analysis, with its history, and fits, in `store`, rewriting only a file that holds one. Returns
  * the station IDs it dropped rows for.
  */
 export async function dropWithheldRows(store: string, source: Source): Promise<string[]> {
@@ -92,6 +96,15 @@ export async function dropWithheldRows(store: string, source: Source): Promise<s
     await writeJsonArray(
       emptyPath,
       empty.filter((r) => !held(stationOf(r.key))),
+    );
+  }
+  // Each budgeted backfill's walked stations.
+  const campaigns = await readCampaigns(store, id);
+  if (campaigns.some((c) => c.done.some(held))) {
+    for (const c of campaigns) for (const s of c.done.filter(held)) dropped.add(s);
+    await writeJsonArray(
+      backfillLeftPath(store, id),
+      campaigns.map((c) => ({ ...c, done: c.done.filter((s) => !held(s)) })),
     );
   }
   for (const path of [requalifyLeftPath(store, id), backfilledPath(store, id)]) {
@@ -142,12 +155,10 @@ export async function withheldStations(
   const dirs: string[] = [];
   if (files)
     for (const product of PRODUCTS)
-      for (const [pattern, depth] of [
-        [sourceFirstEpochFiles(store, product, id), 2],
-        [sourceEpochDirs(store, product, id), 3],
-      ] as const)
-        for (const file of await listFiles(pattern))
-          dirs.push(`${id}/${decodeURIComponent(file.split("/").at(-depth)!)}`);
+      for (const file of await listFiles(sourceSeriesFiles(store, product, id))) {
+        const dir = seriesFileOf(file)?.dir;
+        if (dir) dirs.push(`${id}/${decodeURIComponent(dir)}`);
+      }
   const known = new Set([
     ...dirs,
     ...(await listedIds(lists)),
@@ -167,15 +178,15 @@ export async function withheldStations(
  * would name another directory, such as an empty one or `..`.
  */
 export function seriesPrefixes(store: string, source: string, sourceIds: string[]): string[] {
-  if (!/^[a-z][a-z0-9-]*$/.test(source)) throw new Error(`Not a source ID: "${source}"`);
+  if (!SOURCE_ID.test(source)) throw new Error(`Not a source ID: "${source}"`);
   return sourceIds.flatMap((sourceId) => {
     const dir = encodeURIComponent(sourceId);
     // `encodeURIComponent` leaves `.` and `*` alone.
-    if (!sourceId.trim() || /^\.*$/.test(dir) || /[*?[\]]/.test(dir))
+    if (!sourceId.trim() || /^\.*$/.test(dir) || /[*?[\]]/.test(dir) || !isStationDir(dir))
       throw new Error(`Refusing to delete the files of ${source} station "${sourceId}"`);
     return PRODUCTS.map((product) => {
       const prefix = `${stationDir(store, product, source, sourceId)}/`;
-      if (prefix !== `${store}/${DATASET[product]}/${source}/${dir}/`)
+      if (prefix !== `${store}/${source}/${dir}/${DATASET[product]}/`)
         throw new Error(`${prefix} isn't one station's directory`);
       return prefix;
     });
@@ -190,10 +201,7 @@ export async function withFiles(store: string, source: string, ids: string[]): P
     for (const product of PRODUCTS) {
       const dir = `${stationDir(store, product, source, sourceId)}/`;
       // A glob reads `*`, `?` and `[` in an ID as wildcards, so only files under this exact directory count.
-      const files = [
-        ...(await listFiles(`${dir}*.parquet`)),
-        ...(await listFiles(`${dir}*/*.parquet`)),
-      ];
+      const files = await listFiles(`${dir}*/*.parquet`);
       if (files.some((f) => f.startsWith(dir))) {
         out.push(id);
         break;
@@ -268,7 +276,7 @@ export async function removePrefixes(store: string, prefixes: string[]): Promise
 /**
  * Delete the series files of the stations in `source`'s list whose source ID
  * `drop` names, such as GESLA's records that hold another gauge's values, and
- * their rows in the years file and the analysis, and the backfilled years of
+ * their rows in the inventory and the analysis, and the backfilled years of
  * every station `drop` names, files or not, so a run after an earlier one
  * clears what that left; `cleared` lists those, or with `dryRun` would. The
  * rows of every station `drop` names go from the fit files too, files or not. Deletes only the directories that have files, and with `dryRun`
@@ -333,7 +341,7 @@ export function tooManyWithheld(source: string, count: number, known: number): s
 
 /**
  * Remove a source's withheld stations from `store`: delete their series files,
- * then drop their rows from the bounds, years, daily files, empty-years record, backfilled years and requalify list.
+ * then drop their rows from the bounds, years, daily files, empty-years record, backfilled years, budgeted backfills' records and requalify list.
  * Their list rows go at the source's next refresh. Refuses more stations than
  * `withholdLimit` allows unless `accept`, and a store it can't delete from.
  */
