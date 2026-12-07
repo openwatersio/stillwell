@@ -4,7 +4,7 @@
  * hold a good or preliminary value, and how many of those have one on the
  * hour, within 1, 5, 10 or 15 minutes of it, or only further off.
  *
- * It reads the `time` and `flag` columns of every year file the years files
+ * It reads the `time` and `flag` columns of every year file the inventories
  * list, over HTTPS, and never writes to the store.
  *
  *   node scripts/stamp-count.ts --out dir [--sources a,b] [--concurrency 6]   scan into dir/<source>.csv
@@ -13,12 +13,13 @@
  * A scan is resumable: a file already in a source's CSV isn't read again,
  * unless its read failed. The counts are of each file as it stood when read: a
  * year file rewritten since keeps its row. The report refuses CSVs that lack a
- * year file the years files list, or hold one that couldn't be read.
+ * year file the inventories list, or hold one that couldn't be read.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
 import { USER_AGENT } from "../src/http.ts";
+import { seriesPath, yearsPath } from "../src/store/paths.ts";
 
 const STORE = "https://stillwell.openwaters.io";
 /** Year files in one query. */
@@ -66,16 +67,15 @@ interface YearFile {
 async function yearFiles(db: DuckDBConnection, source: string): Promise<YearFile[]> {
   const found = await rows(
     db,
-    `SELECT id, epoch, year FROM read_parquet(${quote(`${STORE}/stations/years/${source}.parquet`)}) WHERE year IS NOT NULL AND epoch IS NOT NULL ORDER BY id, epoch, year`,
+    `SELECT id, epoch, year FROM read_parquet(${quote(yearsPath(STORE, source))}) WHERE year IS NOT NULL AND epoch IS NOT NULL ORDER BY id, epoch, year`,
   );
   return found.map(([id, epoch, year]) => {
     const sourceId = String(id).slice(source.length + 1);
-    const dir = `${STORE}/obs/${source}/${sourceId}${Number(epoch) === 1 ? "" : `/${epoch}`}`;
     return {
       id: String(id),
       epoch: Number(epoch),
       year: Number(year),
-      url: `${dir}/${year}.parquet`,
+      url: seriesPath(STORE, "levels", source, sourceId, Number(year), Number(epoch)),
     };
   });
 }
@@ -197,7 +197,7 @@ if (args.report) {
   const lines: string[] = [
     "# Where values sit against the hour",
     "",
-    `What a fit can read of each source's year files under each rule for the values it takes, counted by [\`scripts/stamp-count.ts\`](../../scripts/stamp-count.ts) from the \`time\` and \`flag\` columns of every year file of levels the store's years files list. A value counts where its flag is good or preliminary, which is more than a fit reads of a source that finalizes its values. Each value belongs to the UTC hour nearest it, and an hour counts as on the hour where its closest value is stamped on it. [The test of which values a fit reads](../fit-sampling-test.md) says what the counts are for.`,
+    `What a fit can read of each source's year files under each rule for the values it takes, counted by [\`scripts/stamp-count.ts\`](../../scripts/stamp-count.ts) from the \`time\` and \`flag\` columns of every year file of levels the store's inventories list. A value counts where its flag is good or preliminary, which is more than a fit reads of a source that finalizes its values. Each value belongs to the UTC hour nearest it, and an hour counts as on the hour where its closest value is stamped on it. [The test of which values a fit reads](../fit-sampling-test.md) says what the counts are for.`,
     "",
     `A year file loses hours where under ${LOSS * 100}% of its hours with a value have one on the hour.`,
     "",
@@ -216,7 +216,7 @@ if (args.report) {
     far: 0,
   };
   const worst: string[] = [];
-  // Every source the store lists, each with every year file its years file lists.
+  // Every source the store lists, each with every year file its inventory lists.
   const instance = await DuckDBInstance.create(":memory:", { custom_user_agent: USER_AGENT });
   const db = await instance.connect();
   await db.run("INSTALL httpfs; LOAD httpfs;");

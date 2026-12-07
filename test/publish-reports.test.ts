@@ -24,7 +24,7 @@ test("publishes each report with both files as the JSON the site reads, and skip
     const before = Date.now();
     run(reports, join(dir, "store"));
 
-    const out = join(dir, "store", "site", "reports");
+    const out = join(dir, "store", ".state", "reports");
     // site/src/lib/reports.ts reads these three fields.
     const published = JSON.parse(readFileSync(join(out, "gesla-coverage.json"), "utf8"));
     assert.deepEqual(Object.keys(published).toSorted(), ["csv", "md", "written"]);

@@ -8,22 +8,22 @@ sidebar:
 import Schema from "../../../../components/Schema.astro";
 import QueryResult from "../../../../components/QueryResult.astro";
 
-Observed levels are in one Parquet file per station per UTC year under `obs/`, and the source's observed extremes under `extremes/`. `recent/<source>/<YYYY-MM-DD>.parquet` holds one UTC day of a source's live stations, and `stations/years/<source>.parquet` lists which year files exist. Today's file under `recent/` is rewritten every hour, and each day is folded into the year files at about 00:40 UTC.
+Observed levels are in one Parquet file per station per UTC year at `<source>/<station>/levels/`, and the source's observed extremes at `<source>/<station>/extremes/`. `<source>/recent/<YYYY-MM-DD>.parquet` holds one UTC day of a source's live stations, and `<source>/inventory.parquet` lists which year files exist. Today's file under `<source>/recent/` is rewritten every hour, and each day is folded into the year files at about 00:40 UTC.
 
-A series path is the product, the station's `id` and the year, as in `obs/rws/hoekvanholland/2024.parquet`, with the epoch's number before the year for a later datum epoch; see [File paths](/docs/getting-started/#building-paths-in-code). To read several files at once, see [Reading many files](/docs/getting-started/#read-water-levels).
+A series path is the source, the station, the product, the datum epoch and the year, as in `rws/hoekvanholland/levels/1/2024.parquet`, where each epoch has a folder numbered from 1; see [File paths](/docs/getting-started/#building-paths-in-code). To read several files at once, see [Reading many files](/docs/getting-started/#read-water-levels).
 
 ## Observed levels
 
 One file per station per UTC year, for stations whose `products` include `levels`:
 
-<Schema resource="obs" />
+<Schema resource="levels" />
 
 The first values of a year:
 
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT time, level_m, flag, datum
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet'
 ORDER BY time LIMIT 5`}
 />
 
@@ -35,7 +35,7 @@ Calculate an hourly mean first, then average those hourly means for each month. 
   sql={`SET TimeZone = 'UTC';
 WITH hourly AS (
   SELECT date_trunc('hour', time) AS hour, avg(level_m) AS mean_m
-  FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
+  FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet'
   WHERE flag <= 2
   GROUP BY hour
 ), months AS (
@@ -66,7 +66,7 @@ How many values each flag has:
 
 <QueryResult
   sql={`SELECT flag, count(*) AS n
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet'
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet'
 GROUP BY flag ORDER BY flag`}
 />
 
@@ -81,13 +81,13 @@ The year's highest high waters:
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT time, level_m
-FROM 'https://stillwell.openwaters.io/extremes/rws/hoekvanholland/2024.parquet'
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/extremes/1/2024.parquet'
 WHERE type = 'high' ORDER BY level_m DESC LIMIT 3`}
 />
 
 ## The latest values
 
-`recent/<source>/<YYYY-MM-DD>.parquet` holds one UTC day of observed levels from the source's live stations, by `time`. Today's file is rewritten every hour, so read it fresh rather than caching it. The 6 days before it are rewritten each night, so values a source revises late reach them, and a day's file is final once it's 6 days old. Each file is deleted after 30 days, by which time its values are in the year files. A day with no values has no file.
+`<source>/recent/<YYYY-MM-DD>.parquet` holds one UTC day of observed levels from the source's live stations, by `time`. Today's file is rewritten every hour, so read it fresh rather than caching it. The 6 days before it are rewritten each night, so values a source revises late reach them, and a day's file is final once it's 6 days old. Each file is deleted after 30 days, by which time its values are in the year files. A day with no values has no file.
 
 HTTPS has no directory listing, so build each day's path from its date, as these queries do for yesterday's file.
 
@@ -98,7 +98,7 @@ Each station's last value yesterday, leaving out values flagged suspect or bad:
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT station, max(time) AS time, max_by(level_m, time) AS level_m, max_by(epoch, time) AS epoch
-FROM read_parquet('https://stillwell.openwaters.io/recent/rws/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet')
+FROM read_parquet('https://stillwell.openwaters.io/rws/recent/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet')
 WHERE flag <= 2
 GROUP BY station ORDER BY station LIMIT 5`}
 />
@@ -108,7 +108,7 @@ One station's last value yesterday, with the datum it's measured from:
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT r.time, r.level_m, e.datum, r.flag
-FROM read_parquet('https://stillwell.openwaters.io/recent/rws/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet') r
+FROM read_parquet('https://stillwell.openwaters.io/rws/recent/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet') r
 JOIN (SELECT unnest(epochs, recursive := true)
   FROM 'https://stillwell.openwaters.io/stations.parquet' WHERE id = 'rws/hoekvanholland') e
   ON e.id = r.epoch
@@ -118,35 +118,34 @@ ORDER BY r.time DESC LIMIT 1`}
 
 ## Which years exist
 
-HTTPS has no directory listing, and a year with no values has no file. `stations/years/<source>.parquet` has one row per year file of observed levels the source has, in every epoch. It covers `obs/` only, not extremes or predictions. Every run that writes a year file updates it, and compaction checks each night that every file has a row and every row a file. Use `version` to keep a local copy current; see [Keeping a local copy](#keeping-a-local-copy). A year between a station's first and last rows with no row of its own has no values as far as the list knows, unless the station is marked as described below; to be sure, request the file, which returns 404 where it doesn't exist. `first` and `last` in `stations.parquet` can differ from it: they count only the rows inside each epoch's span, and they're rebuilt each night, while the years list counts whole files and changes with every run that writes one.
+HTTPS has no directory listing, and a year with no values has no file. `<source>/inventory.parquet` has one row per year file of observed levels the source has, in every epoch. It covers `levels/` only, not extremes or predictions. Every run that writes a year file updates it, and compaction checks each night that every file has a row and every row a file. Use `version` to keep a local copy current; see [Keeping a local copy](#keeping-a-local-copy). A year between a station's first and last rows with no row of its own has no values as far as the list knows, unless the station is marked as described below; to be sure, request the file, which returns 404 where it doesn't exist. `first` and `last` in `stations.parquet` can differ from it: they count only the rows inside each epoch's span, and they're rebuilt each night, while the inventory counts whole files and changes with every run that writes one.
 
-Which of a station's years aren't accounted for is in `stations.parquet`: its `missing_years` lists those years. It runs from its source's first year to the last year it judges for the station. That's this year for a station polled hourly; for any other it's the year after its last value, the last year a backfill asked for, or the last year of a record the source states, whichever is latest, and never this year. Where the source states the span of a station's record and has nothing outside it, only that span's years are listed. From that first year to the last one judged, a year with no file that isn't listed is one the source has nothing for, as far as a backfill or its stated record can tell, or one it doesn't serve in the station's current datum. The list says nothing of years before or after those, and a null list, as while a run is writing the station's files, says nothing of any year. See [How complete a source's history is](/docs/reference/sources/#how-complete-a-sources-history-is).
+Which of a station's years aren't accounted for is in `stations.parquet`: its `missing_years` lists those years. It runs from its source's first year to the last year it judges for the station. That's this year for a station polled hourly; for any other it's the year after its last value, the last year a backfill asked for, or the last year of a record the source states, whichever is latest, and never this year. Where the source states the span of a station's record and has nothing outside it, only that span's years are listed. From that first year to the last one judged, a year with no file that isn't listed is one the source has nothing for, as far as a backfill or its stated record can tell, or one it doesn't serve in the station's current datum. Where a source serves a station only its last few days, no year is listed once any of its values is stored, since nothing more can be fetched. The list says nothing of years before or after those, and a null list, as while a run is writing the station's files, says nothing of any year. See [How complete a source's history is](/docs/reference/sources/#how-complete-a-sources-history-is).
 
-<Schema resource="years" />
+<Schema resource="inventory" />
 
-A row with a null `epoch` and `year` marks a station whose rows may be out of date: a run is writing its files, or one stopped partway. It can have a year with a file but no row. Read the list again later, and don't cache the station's files while it's marked. A mark usually clears the next night, but a station with many files can stay marked a few nights. The row's `epoch`, `year`, `hours`, flag counts and `version` are null, so a filter on `epoch` or `year`, as in the queries here and on the Tools pages, leaves it out, and sums skip it. A query that counts rows or lists every row of the years list needs `WHERE year IS NOT NULL`.
+A row with a null `epoch` and `year` marks a station whose rows may be out of date: a run is writing its files, or one stopped partway. It can have a year with a file but no row. Read the list again later, and don't cache the station's files while it's marked. A mark usually clears the next night, but a station with many files can stay marked a few nights. The row's `epoch`, `year`, `path`, `hours`, flag counts and `version` are null, so a filter on `epoch` or `year`, as in the queries here and on the Tools pages, leaves it out, and sums skip it. A query that counts rows or lists every row of the inventory needs `WHERE year IS NOT NULL`.
 
 The years of one station since 2020, with how many of each year's values its source hasn't checked:
 
 <QueryResult
   sql={`SELECT epoch, year, hours, good + interpolated AS checked, preliminary, suspect + bad AS flagged, version
-FROM 'https://stillwell.openwaters.io/stations/years/rws.parquet'
+FROM 'https://stillwell.openwaters.io/rws/inventory.parquet'
 WHERE id = 'rws/hoekvanholland' AND year >= 2020
 ORDER BY epoch, year`}
 />
 
-The paths of those years, to pass to `read_parquet`. This builds paths from the `id` directly:
+The paths of those years, to pass to `read_parquet`. Each row's `path` is its file's path in the store:
 
 <QueryResult
-  sql={`SELECT list('https://stillwell.openwaters.io/obs/' || id ||
-  CASE WHEN epoch = 1 THEN '' ELSE '/' || epoch END || '/' || year || '.parquet' ORDER BY epoch, year) AS files
-FROM 'https://stillwell.openwaters.io/stations/years/rws.parquet'
+  sql={`SELECT list('https://stillwell.openwaters.io/' || path ORDER BY epoch, year) AS files
+FROM 'https://stillwell.openwaters.io/rws/inventory.parquet'
 WHERE id = 'rws/hoekvanholland' AND year >= 2020`}
 />
 
 ### Keeping a local copy
 
-To keep a local copy of a year, read its row in the years list first, then download the file and store the row's `version` beside it. Download it again only when the years list shows a different `version`. Read in that order, a download that lands just after the store rewrote the file holds newer rows than the version stored with it, which costs one more download next time but never leaves a stale copy. A file's HTTP `ETag` works as well for a conditional request with `If-None-Match`, but treat it as a tag to compare, not a checksum.
+To keep a local copy of a year, read its row in the inventory first, then download the file and store the row's `version` beside it. Download it again only when the inventory shows a different `version`. Read in that order, a download that lands just after the store rewrote the file holds newer rows than the version stored with it, which costs one more download next time but never leaves a stale copy. A file's HTTP `ETag` works as well for a conditional request with `If-None-Match`, but treat it as a tag to compare, not a checksum.
 
 Every file is served with `Cache-Control: no-cache`, since any of them can be rewritten, past years included, so a browser checks the `ETag` before it reuses a copy and gets a short `304` when nothing has changed. A file uploaded in several parts has an `ETag` that isn't its MD5.
 

@@ -64,6 +64,53 @@ async function dropouts(store: StoreReader, id: string, day: string) {
     );
 }
 
+/**
+ * The shift in minutes, in tens within four hours, at which `id`'s levels less
+ * `ref`'s spread least from `since` to before `until`: how far `id` runs behind.
+ */
+async function behind(store: StoreReader, id: string, ref: string, since: string, until: string) {
+  const other = new Map((await levels(store, ref, since, until)).map((o) => [o.time, o.level]));
+  const values = await levels(store, id, since, until);
+  let best = { lag: 0, spread: Infinity };
+  for (let lag = -240; lag <= 240; lag += 10) {
+    const d = values.flatMap((o) => {
+      const v = other.get(o.time - lag * 60_000);
+      return v === undefined ? [] : [o.level - v];
+    });
+    if (d.length < 100) continue;
+    const mean = d.reduce((a, b) => a + b, 0) / d.length;
+    const spread = d.reduce((a, b) => a + (b - mean) ** 2, 0) / d.length;
+    if (spread < best.spread) best = { lag, spread };
+  }
+  if (best.spread === Infinity)
+    throw new Error(`${id} and ${ref} share too few times from ${since} to ${until}`);
+  return best.lag;
+}
+
+/**
+ * Throws unless `id` runs at least 90 minutes further behind Brest in July 2005
+ * than in July 2008, and 40 in January 2006 than in January 2008, as a clock on
+ * French legal time does against one on UTC.
+ */
+async function legalTime(store: StoreReader, id: string) {
+  for (const [month, least] of [
+    ["07-01", 90],
+    ["01-01", 40],
+  ] as const) {
+    const lag = (year: number) => {
+      const since = `${year}-${month}`;
+      return behind(store, id, "refmar/3", since, dayAfter(since, 31));
+    };
+    // The same month with the gauge on legal time, and on UTC two or three years later.
+    const [before, after] = month === "07-01" ? [2005, 2008] : [2006, 2008];
+    const moved = (await lag(before)) - (await lag(after));
+    if (moved < least)
+      throw new Error(
+        `${id} runs ${moved} minutes further behind Brest from ${before}-${month} than from ${after}-${month}, not ${least}`,
+      );
+  }
+}
+
 /** Throws unless `id` reads over 1.3 m under PORT2000 HAROPA LH at `least` times or more on `day`. */
 async function drops(store: StoreReader, id: string, day: string, least: number) {
   const off = (await paired(store, "refmar/6367", id, day)).filter((d) => d > 1.3).length;
@@ -877,6 +924,91 @@ export default {
         for (const station of e.stations!) await drops(store, station, e.since!, 9);
       },
     },
+    {
+      id: "refmar-urt-legal-time",
+      stations: ["refmar/6275", "cmems/UrtTG"],
+      days: [["1995-06-13", "2007-03-28"]],
+      handling: "flagged",
+      error:
+        "SHOM's Urt levels from the start of the record to 27 March 2007 are labeled in French legal time, an hour ahead of UTC in winter and two in summer.",
+      response:
+        "13 June 1995 to 27 March 2007 is flagged `suspect`, keeping the source's own flag as `source_flag`. The values stay on SHOM's times.",
+      evidence:
+        "Hour by hour against Brest (`refmar/3`), at 10-minute lags, Urt runs 110 minutes behind from November to February and 170 from May to September in each year from 1995 to 2006, and 50 minutes in both from 2008. The change comes on 27 March 2007, where the record also goes from 30-minute to 10-minute steps with no values on 28 and 29 March. CMEMS's record (`cmems/UrtTG`) holds 116 values in the span, on 7 days of 2005, and the 96 at times REFMAR holds equal REFMAR's.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        await legalTime(store, e.stations![0]!);
+      },
+    },
+    {
+      id: "refmar-bayonne-lesseps-legal-time",
+      stations: ["refmar/6272"],
+      days: [["2004-01-01", "2007-04-24"]],
+      handling: "flagged",
+      error:
+        "SHOM's levels at Bayonne's Quai de Lesseps from January 2004 to 23 April 2007 are labeled in French legal time, an hour ahead of UTC in winter and two in summer.",
+      response:
+        "1 January 2004 to 23 April 2007 is flagged `suspect`, keeping the source's own flag as `source_flag`. The values stay on SHOM's times.",
+      evidence:
+        "Hour by hour against Brest (`refmar/3`), at 10-minute lags, the gauge runs 40 minutes behind in winter and 100 to 110 in summer from 2004 to March 2007, and 20 minutes ahead in both from 2008. It is still two hours off on 22 and 23 April 2007, and on UTC from the evening of the 23rd.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        await legalTime(store, e.stations![0]!);
+      },
+    },
+    {
+      id: "refmar-seine-1985-summer-clock",
+      stations: ["refmar/385", "refmar/386", "gesla/balisearouentg_05minute-bal-fra-cmems"],
+      days: [["1985-03-31", "1985-10-04"]],
+      handling: "flagged",
+      error:
+        "SHOM's Honfleur and Balise A levels from 31 March 1985 to the start of October run an hour late.",
+      response:
+        "31 March to 3 October 1985 is flagged `suspect`, keeping the source's own flag as `source_flag`. The values stay on SHOM's times.",
+      evidence:
+        "Hour by hour against Le Havre (`refmar/4`), at 10-minute lags, Balise A runs 60 minutes behind from 31 March to 30 September 1985 and not at all from 4 October, and Honfleur 70 and 0 to 10; from 1986 on neither changes with the season. The days of 1 to 3 October can't be told apart, since Le Havre holds no values there. GESLA's copy of Balise A (`gesla/balisearouentg_05minute-bal-fra-cmems`) holds 2,265 values in the span, on 98 days, every one equal to REFMAR's at the same time.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        for (const id of e.stations!.slice(0, 2)) {
+          const moved =
+            (await behind(store, id, "refmar/4", "1985-07-01", "1985-08-01")) -
+            (await behind(store, id, "refmar/4", "1985-11-01", "1985-12-01"));
+          if (moved < 40)
+            throw new Error(`${id} runs ${moved} minutes further behind Le Havre in July 1985`);
+        }
+      },
+    },
+    {
+      id: "refmar-crozet-1997-2004-clock-and-zero",
+      stations: [
+        "refmar/173",
+        "cmems/IlePossessionCrozetTG",
+        "gesla/ilepossessioncrozettg_60minute-ile-fra-cmems",
+      ],
+      days: [["1997-02-17", "2005-01-01"]],
+      handling: "flagged",
+      error:
+        "SHOM's raw Crozet levels from 17 February 1997 to 2004 read 0.45 to 1.1 m above its validated values of 1995 to February 1997, and those from December 1998 to July 2001 run an hour late.",
+      response:
+        "17 February 1997 to 31 December 2004 is flagged `suspect`, keeping the source's own flag as `source_flag`. UHSLC's records of the gauge (`uhslc/178a` and `uhslc/178`) hold 1998 to July 2001 on time, on UHSLC's own zero, and aren't flagged.",
+      evidence:
+        "REFMAR's 1-minute series reads 0.77 m above its validated values at the 384 ten-minute marks they share in February 1997. Yearly medians are 0.36 to 0.40 m in the validated values of 1995 to 1997, 1.13 to 1.15 m in 1998 and 1999, 1.43 m in 2000 and 2001, 0.81 to 0.83 m in 2003 and 2004 and 0.63 to 0.86 m from 2006 to 2011, which the entry leaves as served. M2's phase, fitted to the hourly values on one reference, is 348 to 354° in the validated values, in REFMAR's raw ones of 2003 to 2013 and in UHSLC's of 1997 to 2001, and 20 to 24° in REFMAR's from December 1998 to July 2001, an hour of M2 later. UHSLC's values equal REFMAR's an hour earlier within 2 mm (standard deviation) over that span. Against REFMAR's validated values, UHSLC's read 0.763 to 0.767 m higher at the median in every month from November 1995 to February 1997, and their yearly medians hold at 1.11 to 1.16 m from 1995 to 1999, so that gap is UHSLC's zero. CMEMS's record (`cmems/IlePossessionCrozetTG`) and GESLA's copy of it each hold 12,878 values in the span, on 552 days from December 1998 to July 2001, every one equal to REFMAR's at the same time.",
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        const id = e.stations![0]!;
+        // 1 March of 1999 and of 2004 against 1 March 1996's validated values.
+        await offset(store, id, "1999-03-01", "1996-03-01", 0.5);
+        await offset(store, id, "2004-03-01", "1996-03-01", 0.25);
+        for (const [other, since, until] of [
+          ["uhslc/178a", "1999-01-01", "1999-06-01"],
+          ["uhslc/178", "2000-04-01", "2000-05-01"],
+        ] as const) {
+          const lag = await behind(store, id, other, since, until);
+          if (lag !== 60)
+            throw new Error(`${id} runs ${lag} minutes behind ${other} from ${since}`);
+        }
+      },
+    },
   ],
   questions: [
     {
@@ -926,6 +1058,37 @@ export default {
         "Against Ua Pou and Papeete, Hiva Oa's levels drift low from December 2023 to January 2025, by about 0.7 m at the end, and return on 1 February 2025. Is a sensor fault or a change of zero recorded for the gauge then, and can corrected values be released?",
       why: "Corrected values would replace the flagged ones and retire erratum `uhslc-hiva-oa-2024-zero-drift`.",
       meanwhile: "1 December 2023 to 31 January 2025 is flagged `suspect`.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "refmar-adour-legal-time",
+      stations: ["refmar/6275", "refmar/6272"],
+      question:
+        "Are the Urt values up to 27 March 2007 and the Quai de Lesseps values up to 23 April 2007 in French legal time rather than UTC?",
+      why: "A confirmed clock would let the store move both spans to UTC and clear their flags.",
+      meanwhile: "Both spans are flagged suspect on SHOM's times.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "refmar-seine-1985-clock",
+      stations: ["refmar/385", "refmar/386"],
+      question:
+        "Do the Honfleur and Balise A values from 31 March to early October 1985 run an hour ahead of UTC, and on which day does that end?",
+      why: "A confirmed clock would let the store move the span to UTC and clear its flags.",
+      meanwhile: "31 March to 3 October 1985 is flagged suspect on SHOM's times.",
+      asked: null,
+      answer: null,
+    },
+    {
+      id: "refmar-crozet-1997-2004-zero",
+      stations: ["refmar/173"],
+      question:
+        "What zeros are Crozet's raw values from 1997 on, and do those of December 1998 to July 2001 run an hour ahead of UHSLC's copy because of REFMAR's clock?",
+      why: "Known zeros and a confirmed clock would let the store convert the values and clear their flags.",
+      meanwhile:
+        "17 February 1997 to 31 December 2004 is flagged suspect, and the values from 2006 on are as served.",
       asked: null,
       answer: null,
     },

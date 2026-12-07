@@ -170,7 +170,7 @@ describe("backfillStatus", () => {
   const source = (empty_means_none = false) =>
     ({ metadata: { id: "test", empty_means_none, hourly: true } }) as unknown as Pick<
       Source,
-      "metadata" | "overrides" | "recordSpan"
+      "metadata" | "overrides" | "recordSpan" | "pollOnly"
     >;
   const epoch = (id: number, datum: string, since: string | null, until: string | null) =>
     ({ id, datum, since, until, state: until ? "closed" : "open" }) as Epoch;
@@ -380,7 +380,28 @@ describe("backfillStatus", () => {
     assert.equal(status?.missing.has("test/n"), false);
   });
 
-  it("is null for a source with no years file", async () => {
+  it("judges no year missing at a station its source serves only its last days of", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    // Both first polled in 2025, with nothing asked of a backfill; one more with nothing stored.
+    await writeYears(store, "test", [
+      row("test/window", 2025),
+      row("test/window", 2026),
+      row("test/archive", 2025),
+      row("test/archive", 2026),
+    ]);
+    const status = await backfillStatus(
+      store,
+      { ...source(), pollOnly: (s) => s.id !== "test/archive" },
+      [station("test/window", true), station("test/archive", true), station("test/new", true)],
+      NOW,
+    );
+    assert.deepEqual(status?.missing.get("test/window"), []);
+    assert.deepEqual(status?.missing.get("test/archive"), [2026]);
+    // Nothing polled yet, so nothing says its record is whole.
+    assert.deepEqual(status?.missing.get("test/new"), [2025, 2026]);
+  });
+
+  it("is null for a source with no inventory", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
     assert.equal(await backfillStatus(store, source(), [], NOW), null);
   });

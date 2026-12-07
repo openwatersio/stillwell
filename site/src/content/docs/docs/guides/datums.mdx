@@ -34,7 +34,7 @@ ORDER BY id`}
 - **`slackwater-database`**: the station's own record in slackwater-database, the tide prediction database, where that record is measured from the same zero as the station's levels: NOAA's STND, Kartverket's chart datum, or a GESLA file's gauge zero. It replaces the source's MSL, LAT and chart datum. Where several records match a station, one record gives all its offsets, so values are never mixed from two. A record kept in the constituent frame (MSL = 0), rejected for anything but being another record's copy, or whose reduction period overlaps an epoch that doesn't convert to the current one or converts by more than 5 cm, gives nothing.
 - **`computed`**: carried from another station of the same gauge (see [Stations](/docs/guides/stations/)). It is carried through a reference both stations give an offset to, such as a national height system or Admiralty Chart Datum, or else through the offset measured between their levels. That's how a PEGELONLINE gauge gets SKN from BSH through NHN.
 
-Tidal datums such as MSL and LAT are carried only between stations within 1 km, since they change along an estuary. SKN and `CD`, the chart datum of Admiralty charts and of Kartverket, hold for a whole stretch of coast, so they carry along any link. Other chart datums, such as MLLW, ZH and LAT, carry only within 1 km. Nothing is carried from a station whose terms bar commercial use to one whose terms allow it. RWS's 2005 revision of NAP moved most Dutch gauges by up to 3 cm, so a datum reduced across 2005 can be off by up to that much. Offsets from slackwater-database or another station owe credits of their own, in [`datums_attribution`](/docs/reference/stations/#column-datums_attribution). [Terms](/docs/guides/terms/) explains how to show them.
+Tidal datums such as MSL and LAT are carried only between stations within 1 km, since they change along an estuary. SKN and `CD`, the chart datum of Admiralty charts and of Kartverket, hold for a whole stretch of coast, so they carry along any link: SKN always, and `CD` where it is the station's [chart datum](#chart-datum), or where it was a candidate for that name and stands too far above the station's LAT to be named. Other chart datums, such as MLLW, ZH and LAT, carry only within 1 km. Nothing is carried from a station whose terms bar commercial use to one whose terms allow it. RWS's 2005 revision of NAP moved most Dutch gauges by up to 3 cm, so a datum reduced across 2005 can be off by up to that much. Offsets from slackwater-database or another station owe credits of their own, in [`datums_attribution`](/docs/reference/stations/#column-datums_attribution). [Terms](/docs/guides/terms/) explains how to show them.
 
 <QueryResult
   sql={`SELECT key AS datum, datums[key] AS offset_m, datums_source[key] AS source,
@@ -51,7 +51,7 @@ A tidal datum such as MSL is an average over a period, and it moves as sea level
 
 ## Chart datum
 
-[`chart_datum`](/docs/reference/stations/#column-chart_datum) names the datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`. It is slackwater-database's choice where it has a record, and otherwise the source's own or one carried from a linked station. It is null when the station has no offset to one. To show levels as a chart does, add `datums[chart_datum]`. Where `chart_datum` is null, fall back to `datum`.
+[`chart_datum`](/docs/reference/stations/#column-chart_datum) names the datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`. It is slackwater-database's choice where it has a record, and otherwise the source's own or one carried from a linked station. `SKN` or `CD`, which are fixed for a stretch of coast, is named only where it stands no more than 0.46 m above the LAT of the station's own fit, the lowest level of a 19-year prediction from its harmonic constants ([tidal datums](/docs/reference/harmonics/#tidal-datums)), since charts reduce depths to a level close to the lowest tide; that holds for a surface slackwater-database names as well. Only a current fit of a station whose levels carry a tide tests, and only one whose held-out RMS is no more than 0.46 m; its LAT keeps testing while its datums wait to be reduced again after an update of the package, and after a refit until a reduction of the new fit succeeds, but not once the station's epochs change. Where one surface stands higher, its offset stays in `datums`, and `chart_datum` names the source's own chart datum if that passes, else the chart datum of a linked station whose offset to it is carried in with it, or is null, and [`checks.parquet`](/docs/reference/files/) has a `chart_datum_above_lat` row giving how far above the fit's LAT it stands. A station without such a fit keeps the name its own source gives, and takes a linked station's with the offset, but none a linked station refused; where publish couldn't read a source's fits, `checks.parquet` has a `fits_unread` row for it. `chart_datum` is also null when the station has no offset to a chart datum. To show levels as a chart does, add `datums[chart_datum]`. Where `chart_datum` is null, fall back to `datum`.
 
 [`frame`](/docs/reference/stations/#column-frame) says whether levels line up with the predictions of the station's `tide_station`:
 
@@ -76,13 +76,13 @@ The first levels of a year at Hoek van Holland, measured from NAP and referred t
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT l.time, l.level_m AS level_nap_m, round(l.level_m + s.datums['LAT'], 3) AS level_lat_m
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet' l,
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet' l,
   'https://stillwell.openwaters.io/stations.parquet' s
 WHERE s.id = 'rws/hoekvanholland'
 ORDER BY l.time LIMIT 5`}
 />
 
-`datums` describes the current epoch only. A level from an earlier epoch needs that epoch's `to_current` first, or an offset from `stations/offsets.parquet`, which has applied it already. The next section explains epochs.
+`datums` describes the current epoch only. A level from an earlier epoch needs that epoch's `to_current` first, or an offset from `offsets.parquet`, which has applied it already. The next section explains epochs.
 
 ## Datum epochs
 
@@ -92,7 +92,7 @@ A station's reference can change: its gauge zero is reset, or its source moves t
 
 ### Epoch files
 
-Each epoch has series files of its own, and no file is ever rewritten into another epoch, so every file holds one `datum` on every row, the datum of its own epoch. Epoch 1 uses the plain path, and later epochs add their number after the station: `obs/<source>/<station>/2/<year>.parquet`. The same goes for `extremes/`, `predictions/` and `predicted-extremes/`. [File paths](/docs/getting-started/#building-paths-in-code) has the details. The daily files under `recent/` give each row's epoch in their `epoch` column.
+Each epoch has series files of its own, and no file is ever rewritten into another epoch, so every file holds one `datum` on every row, the datum of its own epoch. Each epoch has a folder numbered from 1: `<source>/<station>/levels/2/<year>.parquet` holds the second epoch's files. The same goes for `extremes/`, `predictions/` and `predicted-extremes/`. [File paths](/docs/getting-started/#building-paths-in-code) has the details. The daily files under `<source>/recent/` give each row's epoch in their `epoch` column.
 
 `since` and `until` bound the epoch, in UTC, with `until` exclusive. `since` is null for a first epoch with no known start, and `until` is null for the current one. An epoch's files can hold rows outside its span. Those rows are the uncertain stretch around a change, or values written before the next epoch opened, which that epoch's files may hold too. They aren't part of the series, so filter on `since` and `until` when you read an epoch's files.
 
@@ -127,7 +127,7 @@ Each epoch converts straight to the current one, so conversions never chain, and
 - `open`: the current epoch.
 - `closed`: an earlier epoch.
 - `held`: a change within 180 days of the current epoch's start, or a return to one of the station's earlier datums. Its `to_current` is null, and the station isn't fetched until a decision confirms or rejects the change.
-- `rejected`: a change a decision found never happened, such as a datum name an adapter misread. Its files are read as the epoch before it, with that epoch's `to_current` plus any offset the decision gives, and the epoch before runs on to the next epoch that isn't rejected. In `stations/offsets.parquet` a rejected epoch's rows carry the offsets of the epoch before it.
+- `rejected`: a change a decision found never happened, such as a datum name an adapter misread. Its files are read as the epoch before it, with that epoch's `to_current` plus any offset the decision gives, and the epoch before runs on to the next epoch that isn't rejected. In `offsets.parquet` a rejected epoch's rows carry the offsets of the epoch before it.
 
 ### More than one change
 
@@ -153,10 +153,10 @@ WITH e AS (
 ),
 o AS (
   SELECT 1 AS epoch, time, level_m, flag
-  FROM 'https://stillwell.openwaters.io/obs/refmar/495/2017.parquet'
+  FROM 'https://stillwell.openwaters.io/refmar/495/levels/1/2017.parquet'
   UNION ALL
   SELECT 2 AS epoch, time, level_m, flag
-  FROM 'https://stillwell.openwaters.io/obs/refmar/495/2/2021.parquet'
+  FROM 'https://stillwell.openwaters.io/refmar/495/levels/2/2021.parquet'
 ),
 r AS (
   SELECT o.time, o.epoch, o.level_m AS stored_m, o.level_m + e.to_current AS level_m, o.flag
@@ -172,17 +172,17 @@ FROM r WHERE flag <= 2
 GROUP BY year ORDER BY year`}
 />
 
-For more years, list each epoch's files from `stations/years/<source>.parquet`, which has an `epoch` column. [Reading many files](/docs/getting-started/#read-water-levels) shows how. Rows from an epoch whose `to_current` is null drop out of this query. Read them from their own files in their own datum.
+For more years, list each epoch's files from `<source>/inventory.parquet`, which has an `epoch` column. [Reading many files](/docs/getting-started/#read-water-levels) shows how. Rows from an epoch whose `to_current` is null drop out of this query. Read them from their own files in their own datum.
 
 ## Which offsets to use
 
 Three places in the store hold offsets. Each answers a different question.
 
 - **The `datums` map** in `stations.parquet`: offsets for the current epoch's levels. Use it for recent data and for any station with one epoch.
-- **[`stations/offsets.parquet`](/docs/reference/offsets/)**: one row per station, epoch and datum, with each epoch's `to_current` already applied. Use it to convert a level from any epoch with a single join on `station`, `epoch` and `datum`. An epoch that doesn't convert has rows only for its own frozen offsets.
-- **[`stations/links.parquet`](/docs/reference/links/)**: the offset measured between the levels of two linked stations within 1 km that share no reference datum, with how widely it varies from month to month. Its `until` is exclusive. Use it to check how two series of one gauge line up, or to see where a `computed` offset came from. You don't need it to convert levels, since `datums` already includes the offsets carried along it.
+- **[`offsets.parquet`](/docs/reference/offsets/)**: one row per station, epoch and datum, with each epoch's `to_current` already applied. Use it to convert a level from any epoch with a single join on `station`, `epoch` and `datum`. An epoch that doesn't convert has rows only for its own frozen offsets.
+- **[`links.parquet`](/docs/reference/links/)**: the offset measured between the levels of two linked stations within 1 km that share no reference datum, with how widely it varies from month to month. Its `until` is exclusive. Use it to check how two series of one gauge line up, or to see where a `computed` offset came from. You don't need it to convert levels, since `datums` already includes the offsets carried along it.
 
-REFMAR's Cancale (`refmar/6438`) has three epochs. Epochs 1 and 3 convert to its chart datum `ZH`, and epoch 2 doesn't, so `stations/offsets.parquet` has no row for it:
+REFMAR's Cancale (`refmar/6438`) has three epochs. Epochs 1 and 3 convert to its chart datum `ZH`, and epoch 2 doesn't, so `offsets.parquet` has no row for it:
 
 <QueryResult
   sql={`SET TimeZone = 'UTC';
@@ -192,7 +192,7 @@ WITH e AS (
 )
 SELECT e.id AS epoch, e.since::DATE AS since, e.until::DATE AS until, e.to_current, e.state,
   o.datum, o.offset_m
-FROM e LEFT JOIN 'https://stillwell.openwaters.io/stations/offsets.parquet' o
+FROM e LEFT JOIN 'https://stillwell.openwaters.io/offsets.parquet' o
   ON o.station = 'refmar/6438' AND o.epoch = e.id
 ORDER BY e.id`}
 />

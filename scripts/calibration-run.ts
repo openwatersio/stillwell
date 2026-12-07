@@ -7,7 +7,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parentPort, Worker } from "node:worker_threads";
-import type { Erratum } from "../src/errata.ts";
+import { sendable, type SentErratum } from "../src/errata.ts";
 import { checkCopy } from "../src/fit/calibration.ts";
 import { engineVersion } from "../src/fit/fit.ts";
 import { finalYear } from "../src/fit/series.ts";
@@ -15,7 +15,8 @@ import { DUCKDB_MB, HEAP_MB, workerCount } from "../src/fit/workers.ts";
 import { listOf } from "../src/refresh.ts";
 import type { Source, StoredStation } from "../src/schema.ts";
 import { errata, sourceOf } from "../src/sources/index.ts";
-import { connected, limitDuckDb, settled } from "../src/store/parquet.ts";
+import { connected, limitDuckDb, resolvedWith, settled } from "../src/store/parquet.ts";
+import { stationsPath } from "../src/store/paths.ts";
 import { pool } from "../src/store/recent.ts";
 import { STORE } from "../src/store/stores.ts";
 import { readYears, type YearRow } from "../src/store/years.ts";
@@ -25,7 +26,7 @@ export interface Copy {
   store: string;
   source: Source;
   list: StoredStation[];
-  /** The copy's years file as it is, markers included, for `checkCopy`. */
+  /** The copy's inventory as it is, markers included, for `checkCopy`. */
   all: Map<string, YearRow>;
   /** Its rows without the markers, as a worker's context takes them. */
   years: [string, YearRow][];
@@ -35,7 +36,8 @@ export interface Copy {
   final: number;
   now: Date;
   engine: string;
-  errata: Omit<Erratum, "check">[];
+  /** Every erratum, a rule's at the stations of this list it takes, as a fit reads them, without what a worker can't be sent. */
+  errata: SentErratum[];
 }
 
 /**
@@ -62,7 +64,7 @@ export async function openCopy(sourceId: string): Promise<Copy> {
   const source = sourceOf(sourceId);
   const list = await listOf(STORE, source);
   const all = await readYears(STORE, sourceId);
-  if (!all) throw new Error(`${STORE} has no years file for ${sourceId}`);
+  if (!all) throw new Error(`${STORE} has no inventory for ${sourceId}`);
   const marked = new Set(
     [...all.values()].filter((r) => r.epoch === null || r.year === null).map((r) => r.id),
   );
@@ -76,7 +78,7 @@ export async function openCopy(sourceId: string): Promise<Copy> {
   const unmarked = new Map([...all].filter(([, r]) => r.epoch !== null && r.year !== null));
   if (finalYear(source.metadata, unmarked, now, qcStarts) !== final)
     throw new Error(
-      `${sourceId}'s last year of final values depends on the stations the copy marks as being written; copy the years file again once they are done`,
+      `${sourceId}'s last year of final values depends on the stations the copy marks as being written; copy the inventory again once they are done`,
     );
   return {
     store: STORE,
@@ -88,11 +90,11 @@ export async function openCopy(sourceId: string): Promise<Copy> {
     final,
     now,
     engine: engineVersion(),
-    errata: errata.map(({ check: _, ...erratum }) => erratum),
+    errata: sendable(await resolvedWith(stationsPath(STORE), errata, list)),
   };
 }
 
-/** The copy's station of this ID, with its files checked against the copy's years file. */
+/** The copy's station of this ID, with its files checked against the copy's inventory. */
 export async function stationOf(copy: Copy, id: string): Promise<StoredStation> {
   const station = copy.list.find((s) => s.id === id);
   if (!station) throw new Error(`${copy.store} lists no ${id}`);

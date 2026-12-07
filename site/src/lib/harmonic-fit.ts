@@ -112,7 +112,7 @@ export async function readHarmonicFit(
   let fit: FitSummary | undefined;
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const fits = await read(`fits/${station.source}.parquet`, FIT_COLUMNS);
+      const fits = await read(`${station.source}/fits.parquet`, FIT_COLUMNS);
       if (!fits.length) return { message: "No harmonic fit has been published for this station." };
       if (fits.length !== 1 || fits[0].id !== station.id)
         throw new Error("The fit record is ambiguous.");
@@ -122,7 +122,7 @@ export async function readHarmonicFit(
         throw new Error("The fit is missing its version or mean level.");
       if (fit.node_corrections !== "schureman" && fit.node_corrections !== "iho")
         throw new Error("The fit uses nodal corrections this chart does not support.");
-      const rows = await read(`constituents/${station.source}.parquet`, CONSTANT_COLUMNS);
+      const rows = await read(`${station.source}/constituents.parquet`, CONSTANT_COLUMNS);
       if (!rows.length || rows.some((r) => r.id !== station.id || r.version !== fit!.version)) {
         if (attempt === 0) continue;
         throw new Error(

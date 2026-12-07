@@ -143,7 +143,7 @@ jobs:
           SOURCE: ${{ matrix.source }}
           ACCEPT_EPOCHS: ${{ inputs.accept_epochs && 'yes' || '' }}
           ACCEPT_WITHHELD: ${{ inputs.accept_withheld && 'yes' || '' }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -155,7 +155,7 @@ jobs:
         run: scripts/monthly.sh analyze "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -163,7 +163,7 @@ jobs:
         run: scripts/monthly.sh requalify-recent "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -171,7 +171,7 @@ jobs:
         run: scripts/monthly.sh list-backfills "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -184,14 +184,15 @@ jobs:
         run: scripts/monthly.sh fit "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
-      # A source whose fit left stations says so in an artifact, which the `chains` job reads: this
-      # job runs the dependencies' code, so it holds no right to start a workflow itself.
+      # A source whose fit left stations, or set aside ones whose year files are being written,
+      # says so in an artifact, which the `chains` job reads: this job runs the dependencies'
+      # code, so it holds no right to start a workflow itself.
       - id: left
-        if: ${{ !cancelled() && steps.fit.outputs.left != '' && steps.fit.outputs.left != '0' }}
+        if: ${{ !cancelled() && ((steps.fit.outputs.left != '' && steps.fit.outputs.left != '0') || (steps.fit.outputs.waiting != '' && steps.fit.outputs.waiting != '0')) }}
         run: mkdir fit-left && echo "$LEFT" > "fit-left/$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
@@ -204,8 +205,8 @@ jobs:
           # A re-run of the job writes its own.
           overwrite: true
 
-  # The stations a source's fit left are fitted by Ingest runs, each starting the next until none
-  # is left (ingest.yml's `next` job), in the source's group. This job starts the first for each
+  # The stations a source's fit left or set aside are fitted by Ingest runs, each starting the next
+  # until none is left (ingest.yml's `next` job), in the source's group. This job starts the first for each
   # source whose list job left an artifact, and runs none of the repository's code, since its
   # token can start workflows. A re-run of a list job runs it again, and it then starts a second
   # chain for every source with an artifact, as a re-run of this job does for the sources it
@@ -237,17 +238,22 @@ jobs:
               status=1
               continue
             fi
-            gh workflow run ingest.yml --ref main -f args="fit $source --only-fitted" -f chain=true || status=1
+            # A fit that left none set stations aside, their year files marked as being written,
+            # so the chain's first run reads those files again.
+            reread=()
+            if [ "$(cat "$file")" = 0 ]; then reread=(-f reread=true); fi
+            gh workflow run ingest.yml --ref main -f args="fit $source --only-fitted" -f chain=true "${reread[@]}" || status=1
           done
           exit "$status"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
-  # Pairs of stations within 10 km, and every linked pair, compared by their
+  # Pairs of stations within 10 km, two of one source within 100 m, each pair an
+  # ID names farther apart, and every linked pair, compared by their
   # hourly levels (src/matches.ts), for publish to link those that agree within
   # 1 cm and report links whose levels disagree. It reads levels and writes
-  # only stations/matches.parquet, which publish reads, so it needs no source's
+  # only matches.parquet, which publish reads, so it needs no source's
   # group; a pair whose read fails keeps last month's row, and the job fails
   # once the file is written. It runs before links, which measures offsets
   # along the links publish makes. Only a full refresh runs it; a cancelled run
@@ -278,7 +284,7 @@ jobs:
           { echo '## Level matches'; echo '```'; cat matches.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         shell: bash -o pipefail {0}
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -286,7 +292,7 @@ jobs:
   # Offsets between linked series of one gauge that share no reference datum,
   # measured from a year of their levels in the store (src/links.ts),
   # for publish to carry MSL, LAT and chart datum along. It reads levels and
-  # writes only stations/links.parquet, which publish reads, so it needs no
+  # writes only links.parquet, which publish reads, so it needs no
   # source's group; a row the run doesn't replace is kept unless its pair was
   # read and didn't measure, is no longer linked, or names a withheld station
   # or a dropped GESLA record, and a failed read fails the job once the file is
@@ -317,7 +323,7 @@ jobs:
       # Each of 8 holds a year of two series at most, minute values for PEGELONLINE.
       - run: node scripts/ingest.ts links --concurrency 8
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -334,7 +340,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     environment: lake
     permissions:
       contents: read
@@ -352,11 +358,45 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/ingest.ts publish
+        # Leaves the drafts step its own time within the job's.
+        timeout-minutes: 25
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # A draft to each agency of what this publish found wrong with its own
+      # records (scripts/checks-drafts.ts), from the checks.parquet and
+      # stations.parquet just written, in the same group, so no other publish
+      # comes between. It sends nothing and opens no issue. The job summary
+      # holds only the counts; the drafts are in the `agency drafts` artifact.
+      # A failure here, or the step running out of its own time, leaves the
+      # publish standing and the cross-check running, and the next step says so
+      # in the summary. Only a full refresh drafts.
+      - id: drafts
+        if: ${{ !inputs.sources }}
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          node scripts/checks-drafts.ts drafts > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "The drafts are in this run's \`agency drafts\` artifact." >> "$GITHUB_STEP_SUMMARY"
+        env:
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      - if: ${{ steps.drafts.outcome == 'failure' }}
+        run: |
+          echo "::warning::The agency drafts weren't written: see the drafts step's log."
+          echo "The agency drafts weren't written this month: see the drafts step's log." >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ steps.drafts.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: agency drafts
+          path: |
+            summary.md
+            drafts/
 
   # Backfill takes every station whose bounds hold a preliminary value, active
   # or not (unless the source's `schedule` gives its own runs), and fetches again from that value's month on, skipping ended years
@@ -395,7 +435,7 @@ jobs:
       - run: scripts/monthly.sh refetch "$SOURCE"
         env:
           SOURCE: ${{ matrix.source }}
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
@@ -472,7 +512,7 @@ jobs:
       - run: |
           # Monthly first, since it enables the rest; one failure doesn't stop the others.
           failed=0
-          for workflow in monthly.yml compact-daily.yml migrations.yml bucket-check.yml canary.yml site.yml; do
+          for workflow in monthly.yml compact-daily.yml migrations.yml apply-errata.yml bucket-check.yml canary.yml site.yml; do
             if ! state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow" --jq .state); then
               failed=1
             elif [ "$state" = disabled_manually ]; then

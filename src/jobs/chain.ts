@@ -1,19 +1,20 @@
 /**
- * What a budgeted run left for the next and what it finished, which the Ingest workflow's `chain`
- * goes by (docs/contributing/ingest.md): it starts the next run while a run leaves some and
- * finishes some. Counts of work, not of distinct stations, since a fit and its datums are each
- * counted.
+ * What a budgeted run left for the next, what it finished and what it set aside, which the Ingest
+ * workflow's `chain` goes by (docs/contributing/ingest.md): it starts the next run while a run
+ * leaves some and finishes some, and has the next read the year files again when a run leaves
+ * none and sets some aside. Left and done count work, not distinct stations, since a fit and its datums are each
+ * counted; waiting counts stations.
  */
 import type { DatumsReport } from "../fit/datums-store.ts";
 import type { FitReport } from "../fit/store.ts";
 
-export type Counts = { left: number; done: number };
+export type Counts = { left: number; done: number; waiting: number };
 
 /**
  * A fit run's counts. Left is the due work its time ended before. Not a failed station, which a
  * next run would only fail again, nor one whose year files are being written, which is set aside
- * before the run can tell whether its fit is due: a chain doesn't go on for either, and the next
- * Monthly run takes them up.
+ * before the run can tell whether its fit is due and counted as waiting: a next run would
+ * only set it aside again unless it first reads those files.
  */
 export function fitCounts(
   fit: Pick<FitReport, "fitted" | "none" | "rescored" | "waiting" | "failed" | "left">,
@@ -22,18 +23,19 @@ export function fitCounts(
   return {
     left: fit.left + datums.left,
     done: fit.fitted.length + fit.none.length + fit.rescored.length + datums.reduced.length,
+    waiting: new Set([...fit.waiting, ...datums.waiting]).size,
   };
 }
 
 /**
  * The counts of an `analyze --requalify`. A station requalified and left unmarked is requalified
- * again, so it is left, with those not started, and not done.
+ * again, so it is left, with those not started, and not done. It sets none aside.
  */
 export function requalifyCounts(notStarted: number, requalified: number, unmarked: number): Counts {
-  return { left: notStarted + unmarked, done: Math.max(0, requalified - unmarked) };
+  return { left: notStarted + unmarked, done: Math.max(0, requalified - unmarked), waiting: 0 };
 }
 
-/** The counts as the lines of a step's `left` and `done` outputs. */
-export function chainOutputs({ left, done }: Counts): string {
-  return `left=${left}\ndone=${done}\n`;
+/** The counts as the lines of a step's `left`, `done` and `waiting` outputs. */
+export function chainOutputs({ left, done, waiting }: Counts): string {
+  return `left=${left}\ndone=${done}\nwaiting=${waiting}\n`;
 }

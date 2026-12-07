@@ -114,8 +114,14 @@ const UNDATED_DEFAULT = 2010;
 const EARLIER_FROM: Record<string, string> = {
   804: "2009-11-01", 832: "2011-10-01", 833: "2010-01-01", 6270: "2009-03-01", 6271: "2007-05-01",
 };
-/** Raw 1-minute values start in the 2000s; a month before this isn't asked for them. */
-const RAW_1MIN_FROM = Date.UTC(2005, 0, 1);
+/**
+ * Raw 1-minute values start with the last day of 1984; a month before December
+ * 1984 isn't asked for them. Only those on a ten-minute mark are read: values
+ * stamped between the marks are the only ones many unvalidated gauges have, and
+ * some sit meters off their gauge's zero with nothing to check them against
+ * (README.md, Known limitations).
+ */
+const RAW_1MIN_FROM = Date.UTC(1984, 11, 1);
 
 /** Gauge states SHOM publishes: working, irregular, stopped, broken, in maintenance. */
 const PUBLISHED = new Set(["OK", "ASYNC", "OLD", "KO", "PB"]);

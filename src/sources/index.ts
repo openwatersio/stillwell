@@ -12,7 +12,10 @@ import { source as crms } from "./crms/index.ts";
 import { source as dmi } from "./dmi/index.ts";
 import { source as dwr } from "./dwr/index.ts";
 import { source as ea } from "./ea/index.ts";
+import { source as wateroffice } from "./eccc-wateroffice/index.ts";
+import { source as eccc } from "./eccc/index.ts";
 import { source as gesla } from "./gesla/index.ts";
+import { source as imasTasmania } from "./imas-tasmania/index.ts";
 import { source as ispra } from "./ispra/index.ts";
 import { source as jma } from "./jma/index.ts";
 import { source as jodc } from "./jodc/index.ts";
@@ -39,6 +42,7 @@ import dmiErrata from "./dmi/errata.ts";
 import dwrErrata from "./dwr/errata.ts";
 import eaErrata from "./ea/errata.ts";
 import geslaErrata from "./gesla/errata.ts";
+import imasTasmaniaErrata from "./imas-tasmania/errata.ts";
 import ispraErrata from "./ispra/errata.ts";
 import jmaErrata from "./jma/errata.ts";
 import jodcErrata from "./jodc/errata.ts";
@@ -53,6 +57,7 @@ import smhiErrata from "./smhi/errata.ts";
 import uhslcErrata from "./uhslc/errata.ts";
 import usaceErrata from "./usace/errata.ts";
 import usgsErrata from "./usgs/errata.ts";
+import { sourceIdProblem } from "./ids.ts";
 
 const adapters: Record<string, Source> = {
   bodc,
@@ -66,7 +71,10 @@ const adapters: Record<string, Source> = {
   dmi,
   dwr,
   ea,
+  eccc,
+  "eccc-wateroffice": wateroffice,
   gesla,
+  "imas-tasmania": imasTasmania,
   ispra,
   jma,
   jodc,
@@ -83,6 +91,13 @@ const adapters: Record<string, Source> = {
   usace,
   usgs,
 };
+
+for (const [id, source] of Object.entries(adapters)) {
+  const problem = sourceIdProblem(id);
+  if (problem) throw new Error(`Not a source ID: ${problem}`);
+  if (source.metadata.id !== id)
+    throw new Error(`${id}'s adapter says its ID is ${source.metadata.id}`);
+}
 
 /**
  * Each source's `errata.ts`, imported rather than read so the registry needs
@@ -101,6 +116,7 @@ export const errataFiles: Record<string, ErrataFile> = {
   dwr: dwrErrata,
   ea: eaErrata,
   gesla: geslaErrata,
+  "imas-tasmania": imasTasmaniaErrata,
   ispra: ispraErrata,
   jma: jmaErrata,
   jodc: jodcErrata,

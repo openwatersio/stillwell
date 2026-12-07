@@ -65,8 +65,8 @@ const metric = (value: number | null | undefined, digits = 3) =>
       residual that can also contain weather, river flow and changes in mean water level.
     </p>
     <p>
-      <a href={url(`fits/${station.source}.parquet`)}>Fit records</a> ·{" "}
-      <a href={url(`constituents/${station.source}.parquet`)}>Constituents</a>
+      <a href={url(`${station.source}/fits.parquet`)}>Fit records</a> ·{" "}
+      <a href={url(`${station.source}/constituents.parquet`)}>Constituents</a>
     </p>
   </>
 )}

@@ -83,7 +83,7 @@ export default {
       response:
         "A backfill asks for every month of a station's dates from 2001 on, and before then from the start of the station's first period of a level product, with a month's hourly heights beside its 6-minute values before 1997. The inventory's omissions cost nothing there.",
       evidence:
-        "2026-11-21: the inventories of all 2,931 CO-OPS stations against the store's years file, which holds the years CO-OPS answered with values; and 300 months outside every period the inventory lists at 20 stations, checked against the data API, of which one had values (this one).",
+        "2026-11-21: the inventories of all 2,931 CO-OPS stations against the store's inventory, which holds the years CO-OPS answered with values; and 300 months outside every period the inventory lists at 20 stations, checked against the data API, of which one had values (this one).",
       check: async (store, e) => {
         const id = e.stations![0]!;
         const rows = await store.levels(id, "1994-11-01", "1994-12-01");

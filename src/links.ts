@@ -1,4 +1,4 @@
-import { CARRIED, sharedReference, TIDAL_KM } from "./datums.ts";
+import { CARRIED, sharedReference, TIDAL_KM, type BuiltStation } from "./datums.ts";
 import { Flag, type Epoch, type Observation, type StoredStation } from "./schema.ts";
 import { FILES } from "./store/files.ts";
 import { isMissing, readObservationFile, readRows, writeTable } from "./store/parquet.ts";
@@ -9,7 +9,7 @@ import { distanceKm as km } from "./stats.ts";
 /**
  * Offsets measured between linked series of one gauge from their levels, for pairs that share no reference datum to carry offsets through
  * (`sharedReference`), such as PEGELONLINE's gauges and WSV's GESLA files.
- * `measureLinks` writes them to `stations/links.parquet` once a month, and
+ * `measureLinks` writes them to `links.parquet` once a month, and
  * publish carries MSL, LAT and chart datum along a pair that agrees
  * (`linkShifts`).
  */
@@ -61,15 +61,22 @@ const own = (s: StoredStation, key: string) =>
  * carried (`computed`) don't count, so a pair stays measured once they're carried.
  */
 export function pairsToMeasure(
-  stations: StoredStation[],
-): { a: StoredStation; b: StoredStation; start: number; end: number }[] {
+  stations: BuiltStation[],
+): { a: BuiltStation; b: BuiltStation; start: number; end: number }[] {
   const byId = new Map(stations.map((s) => [s.id, s]));
   const pairs = [];
   for (const a of stations)
     for (const id of a.same_as ?? []) {
       const b = byId.get(id);
       if (!b || a.id >= b.id || km(a, b) > TIDAL_KM || sharedReference(a, b)) continue;
-      const keys = [...CARRIED, a.chart_datum, b.chart_datum].filter((k): k is string => !!k);
+      // What publish carries: these keys, each series' chart datum, and the surfaces it was refused.
+      const keys = [
+        ...CARRIED,
+        a.chart_datum,
+        b.chart_datum,
+        ...(a.chart_refused ?? []),
+        ...(b.chart_refused ?? []),
+      ].filter((k): k is string => !!k);
       if (!keys.some((k) => own(a, k) !== own(b, k))) continue;
       const [ea, eb] = [openEpoch(a), openEpoch(b)];
       if (!ea || !eb || !a.products.includes("levels") || !b.products.includes("levels")) continue;
@@ -133,7 +140,7 @@ export function measure(
 /**
  * The years of a pair's overlap in which both files have `MIN_HOURS`, one file
  * each, latest first, by `hours` (`<id> <epoch> <year>` to the hours counted
- * in its file, from the sources' years files). Whether enough of them are
+ * in its file, from the sources' inventories). Whether enough of them are
  * shared and usable shows only once they're read.
  */
 export function yearsToMeasure(
@@ -165,7 +172,7 @@ async function levels(
     // A local store reads a missing file as no rows; a written file always has some.
     return rows.length ? byMinute(rows, start, end) : null;
   } catch (error) {
-    // The years file can lag a rewrite that removed the file.
+    // The inventory can lag a rewrite that removed the file.
     if (isMissing(error)) return null;
     throw error;
   }
@@ -182,13 +189,13 @@ const hoursOf = (values: Map<number, number>) =>
  * `MAX_TRIES` years read that don't. Every `previous` row
  * the run doesn't replace is kept, unless its pair's values were read and
  * didn't measure, a station it names has opened another epoch since, or its
- * listed stations are no longer linked: a missing list, years file or level
- * file, a rewrite in progress (marked in the years file) or a failed read
+ * listed stations are no longer linked: a missing list, inventory or level
+ * file, a rewrite in progress (marked in the inventory) or a failed read
  * (`failed`) takes no offsets away.
  */
 export async function measureLinks(
   store: string,
-  stations: StoredStation[],
+  stations: BuiltStation[],
   concurrency: number,
   previous: LinkOffset[] = [],
 ): Promise<{ rows: LinkOffset[]; failed: number }> {
@@ -224,7 +231,7 @@ export async function measureLinks(
             await levels(store, a, year, start, end),
             await levels(store, b, year, start, end),
           ];
-          // A file gone since the years file was written: try again next month.
+          // A file gone since the inventory was written: try again next month.
           if (!x || !y) {
             read = false;
             break;

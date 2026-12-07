@@ -8,12 +8,13 @@ import {
   type YearStats,
 } from "./parquet.ts";
 import { FILES, FLAG_COUNTS } from "./files.ts";
-import { sourceEpochDirs, sourceFirstEpochFiles, yearsPath } from "./paths.ts";
+import { seriesFileOf, seriesPath, sourceSeriesFiles, yearsPath } from "./paths.ts";
 import type { Timer } from "./recent.ts";
+import { reaches, type SpanFile } from "../span.ts";
 
 /**
- * A source's year files of levels, `stations/years/<source>.parquet`: a row
- * per file with `id`, `epoch`, `year`, `hours`, a count of values for each
+ * A source's year files of levels, `<source>/inventory.parquet`: a row
+ * per file with `id`, `epoch`, `year`, its `path`, `hours`, a count of values for each
  * flag and `version`, sorted by `id`, `epoch` and `year`, so a reader can
  * tell a year with no file from one it failed to read, and see which years
  * changed. A row with no `epoch` or `year` marks a station whose files a run
@@ -28,41 +29,89 @@ import type { Timer } from "./recent.ts";
  * with no row. `delete-years` marks its station, deletes the files, then drops their rows and its mark. `withhold` and each refresh drop withheld stations' rows, and
  * reconcile leaves them out. A source without one gets none until `ingest
  * years <source>` reads every file. A writer that doesn't keep it, such as an
- * older build after a rollback, leaves rows out of date until `ingest years
- * <source> --rebuild-years`.
+ * older build after a rollback, leaves rows out of date until `ingest inventory
+ * <source> --rebuild-inventory`.
  */
 export type YearRow = {
   id: string;
   epoch: number | null;
   year: number | null;
-} & Partial<YearStats>;
+} & Partial<YearStats> &
+  Partial<SpanCounts>;
 
-/** A year file's station, epoch and year, from its path. */
+/**
+ * The levels outside `SPAN_M` (src/span.ts) the source sent for each month of
+ * a year file, January first, below the span and above it, as the last fetch
+ * that got a level in the month counted them (`monthCounts` in
+ * src/backfill.ts). A fetch counts a month it reaches whole, and from the
+ * epoch's start the month an epoch starts in, whose earlier part is another
+ * file's; it blanks one it reaches only part of, and the months outside the
+ * file's epoch. A month it got nothing in keeps its count. A month no fetch
+ * has counted is null, and a file no fetch has counted has neither list. Only
+ * a fetch sees them, since every write leaves them out, so a rewrite from
+ * stored rows (compaction, requalify, `misplaced`, a reconcile's read) keeps
+ * the counts the file had. A level that isn't a number is on neither side,
+ * and isn't counted.
+ *
+ * Some counts can be missing or stale until the year is fetched again: a
+ * backfill stopped after writing a file and before setting its row leaves the
+ * counts of the fetch before; a reconcile
+ * that can't read a file drops its row and with it the counts; and a build
+ * from before the columns that rewrites the inventory leaves them out, which
+ * reads as not counted, never as a wrong count.
+ */
+export interface SpanCounts {
+  below_span: (number | null)[] | null;
+  above_span: (number | null)[] | null;
+}
+
+/**
+ * What a fetch found for each month it got a level in, by month (0 for
+ * January): the levels below and above the span, or null for a month it
+ * reached only part of or that lies outside the file's epoch.
+ */
+export type MonthCounts = Map<number, [number, number] | null>;
+
+/** A file's counts with a fetch's `months` laid over them. */
+export function withMonths(had: Partial<SpanCounts> | undefined, months: MonthCounts): SpanCounts {
+  const below = had?.below_span ? [...had.below_span] : Array<number | null>(12).fill(null);
+  const above = had?.above_span ? [...had.above_span] : Array<number | null>(12).fill(null);
+  for (const [month, count] of months) {
+    below[month] = count?.[0] ?? null;
+    above[month] = count?.[1] ?? null;
+  }
+  return { below_span: below, above_span: above };
+}
+
+/** A row's counts, to carry onto a row for the same file read or written again. */
+const countsOf = (row: YearRow | undefined): Partial<SpanCounts> =>
+  row?.below_span ? { below_span: row.below_span, above_span: row.above_span ?? null } : {};
+
+/** A list column as DuckDB returns it, or null. */
+function counts(value: unknown): (number | null)[] | null {
+  if (value === null || value === undefined) return null;
+  const items = (value as { items?: unknown[] }).items ?? (value as unknown[]);
+  return items.map((n) => (n === null ? null : Number(n)));
+}
+
+/** A year file of levels' station, epoch and year, from its path; null for any other file. */
 export function fileKey(
   source: string,
   file: string,
 ): { id: string; epoch: number; year: number } | null {
-  const parts = file.split("/");
-  const year = Number(parts.at(-1)!.replace(/\.parquet$/, ""));
-  // Epoch 1 is the station's directory, under `obs/<source>/`; a later one is a numbered directory in it.
-  const first = parts.at(-3) === source && parts.at(-4) === "obs";
-  const epoch = first ? 1 : Number(parts.at(-2));
-  const dir = parts.at(first ? -2 : -3);
-  if (!Number.isInteger(year) || !Number.isInteger(epoch) || !dir) return null;
+  const key = seriesFileOf(file);
+  if (!key || key.source !== source || key.product !== "levels") return null;
   try {
-    return { id: `${source}/${decodeURIComponent(dir)}`, epoch, year };
+    return { id: `${source}/${decodeURIComponent(key.dir)}`, epoch: key.epoch, year: key.year };
   } catch {
     // Not a directory ingest wrote, such as a stray `100%`.
     return null;
   }
 }
 
-/** Every year file of levels a source has in `store`, epoch 1's and later epochs'. */
+/** Every year file of levels a source has in `store`, in every epoch. */
 export async function listLevelFiles(store: string, source: string): Promise<string[]> {
-  return [
-    ...(await listFiles(sourceFirstEpochFiles(store, "levels", source))),
-    ...(await listFiles(sourceEpochDirs(store, "levels", source))),
-  ];
+  return listFiles(sourceSeriesFiles(store, "levels", source));
 }
 
 const key = (r: Pick<YearRow, "id" | "epoch" | "year">) => `${r.id} ${r.epoch} ${r.year}`;
@@ -100,6 +149,9 @@ export async function readYears(
           flags: FLAGS.map((f) => Number(r[f])),
           version: String(r.version),
         });
+      // An inventory written before the counts were kept has no such columns.
+      const below = counts(r.below_span);
+      if (below) Object.assign(row, { below_span: below, above_span: counts(r.above_span) });
       return [key(row), row];
     }),
   );
@@ -109,11 +161,10 @@ const FLAGS = FLAG_COUNTS;
 
 /**
  * Each station's share of its levels not flagged suspect or bad, over every
- * year file the source's years file counts; none for a source without one,
- * or for a station marked as being written.
+ * year file of a source's inventory `rows`; none for a station marked as being
+ * written.
  */
-export async function usableShares(store: string, source: string): Promise<Map<string, number>> {
-  const rows = [...((await readYears(store, source))?.values() ?? [])];
+export function usableShares(rows: YearRow[]): Map<string, number> {
   // A marked station's rows may be out of date mid-rewrite, so its share is unknown.
   const marked = new Set(rows.filter((r) => r.year === null).map((r) => r.id));
   const totals = new Map<string, [number, number]>();
@@ -128,14 +179,97 @@ export async function usableShares(store: string, source: string): Promise<Map<s
   return new Map([...totals].map(([id, [usable, all]]) => [id, all ? usable / all : 1]));
 }
 
+/** A station's levels outside the span, over every month counted, and the years that hold them. */
+export interface OutOfSpan {
+  below: number;
+  above: number;
+  years: number[];
+}
+
+/**
+ * Each station of a source's inventory `rows` whose counted months hold a
+ * level outside the span, with the totals over every epoch. Given each file's
+ * `window`, the times its epoch's files count in (`epochWindow` in
+ * src/store/recent.ts), only the months that reach into it count, so a
+ * split dated into a file's past stops counting the months the next epoch
+ * took, and a file whose epoch has no window, such as a held one, counts
+ * none. Publish gives a rejected epoch its own span, as the fill-value rule
+ * judges its file (`spanWindow` in src/store/recent.ts), since readers still
+ * serve it: a time its file and the file of the epoch that took it back both
+ * counted counts in each. The month a split falls in counts in both files,
+ * each for what it counted: a file counted before the split keeps that
+ * month's count whole until its year is fetched again.
+ */
+export function outOfSpan(
+  rows: YearRow[],
+  window: (id: string, epoch: number) => [number, number] | null = () => [-Infinity, Infinity],
+): Map<string, OutOfSpan> {
+  const found = new Map<string, OutOfSpan>();
+  for (const r of rows) {
+    if (r.year === null || r.epoch === null) continue;
+    const span = window(r.id, r.epoch);
+    if (!span) continue;
+    const year = r.year;
+    const sum = (months: (number | null)[] | null | undefined) =>
+      (months ?? []).reduce<number>((a, n, m) => a + (reaches(year, m, span) ? (n ?? 0) : 0), 0);
+    const [below, above] = [sum(r.below_span), sum(r.above_span)];
+    if (!below && !above) continue;
+    const station = found.get(r.id) ?? { below: 0, above: 0, years: [] };
+    station.below += below;
+    station.above += above;
+    if (!station.years.includes(year)) station.years.push(year);
+    found.set(r.id, station);
+  }
+  for (const station of found.values()) station.years.sort((a, b) => a - b);
+  return found;
+}
+
+/**
+ * Each of `stations`' year files in `rows`, with its epoch's `window` and
+ * whether the epoch is `rejected` (`spanWindow` in src/store/recent.ts), the
+ * window null where the epoch counts nowhere (a held one, or one the station
+ * doesn't list), and its counts, for a rule over them (`sentOutsideSpan` in
+ * src/span.ts); a station with no row has none. A
+ * station marked as being written is left out, so the rule leaves it
+ * undecided, since its rows may be out of date.
+ */
+export function spanFiles(
+  rows: YearRow[],
+  stations: string[],
+  window: (id: string, epoch: number) => Pick<SpanFile, "window" | "rejected">,
+): Map<string, SpanFile[]> {
+  const files = new Map(stations.map((id) => [id, [] as SpanFile[]]));
+  const marked = new Set<string>();
+  for (const r of rows) {
+    if (r.year === null || r.epoch === null) {
+      marked.add(r.id);
+      continue;
+    }
+    files.get(r.id)?.push({
+      year: r.year,
+      ...window(r.id, r.epoch),
+      below_span: r.below_span ?? null,
+      above_span: r.above_span ?? null,
+    });
+  }
+  for (const id of marked) files.delete(id);
+  return files;
+}
+
 export async function writeYears(store: string, source: string, rows: YearRow[]): Promise<void> {
   await writeTable(
     yearsPath(store, source),
-    rows.map(({ flags, ...r }) => ({
+    rows.map(({ flags, below_span = null, above_span = null, ...r }) => ({
       ...r,
+      below_span,
+      above_span,
+      path:
+        r.epoch === null || r.year === null
+          ? null
+          : seriesPath("", "levels", source, r.id.slice(source.length + 1), r.year, r.epoch),
       ...Object.fromEntries(FLAGS.map((f, i) => [f, flags?.[i] ?? null])),
     })),
-    FILES.years,
+    FILES.inventory,
   );
 }
 
@@ -143,7 +277,7 @@ export async function writeYears(store: string, source: string, rows: YearRow[])
  * Mark stations as being written, before a run writes their files. Returns
  * the stations it marked, which the run's `commitYears` clears: not one a
  * stopped run left marked, whose files the next reconcile reads. Does nothing
- * for a source without the file, which `ingest years` starts.
+ * for a source without the file, which `ingest inventory` starts.
  */
 export async function markYears(store: string, source: string, ids: string[]): Promise<string[]> {
   if (!ids.length) return [];
@@ -160,21 +294,30 @@ const markKey = (id: string) => key({ id, epoch: null, year: null });
 
 /**
  * Set the rows of the files a run wrote, by path, and clear the marks it
- * set, `marked`. A file it didn't write keeps its row.
+ * set, `marked`. A file it didn't write keeps its row. A written file keeps
+ * its counts of levels outside the span, unless the run fetched its months
+ * (`counted`), which a file with a row takes whether or not it was written.
  */
 export async function commitYears(
   store: string,
   source: string,
   marked: string[],
   written: Map<string, YearStats>,
+  counted: Map<string, MonthCounts> = new Map(),
 ): Promise<void> {
-  if (!marked.length && !written.size) return;
+  if (!marked.length && !written.size && !counted.size) return;
   const rows = await readYears(store, source);
   if (!rows) return;
   for (const id of marked) rows.delete(markKey(id));
   for (const [file, stats] of written) {
     const at = fileKey(source, file);
-    if (at) rows.set(key(at), { ...at, ...stats });
+    if (at) rows.set(key(at), { ...countsOf(rows.get(key(at))), ...at, ...stats });
+  }
+  for (const [file, months] of counted) {
+    const at = fileKey(source, file);
+    const row = at && rows.get(key(at));
+    // No row, no file: a fetch that wrote nothing into a year without one.
+    if (row?.version !== undefined) Object.assign(row, withMonths(row, months));
   }
   await writeYears(store, source, [...rows.values()]);
 }
@@ -184,7 +327,7 @@ export async function commitYears(
  * file is gone or whose station `keep` refuses, such as a withheld one, and
  * read the files with no row, or whose station is marked or in `reread`,
  * then clear every mark. A source without the file gets none unless `start`;
- * `rebuild` reads every file, and replaces a years file it can't read. It
+ * `rebuild` reads every file, and replaces an inventory it can't read. It
  * reads at most `limit` files and every 5,000 writes what it has, with the
  * stations it hasn't finished marked, so the next run resumes where it was.
  * A file that can't be read gets no row and keeps its station marked, so it's
@@ -281,7 +424,12 @@ export async function reconcileYears(
             const at = fileKey(source, file)!;
             // A station's file that failed to read keeps it marked, so it's read again.
             if (failed.has(file)) continue;
-            rows.set(key(at), { ...at, ...(stats.get(file) ?? EMPTY_YEAR) });
+            // A read of the stored rows can't see what a fetch left out, so the file keeps its counts.
+            rows.set(key(at), {
+              ...countsOf(had?.get(key(at))),
+              ...at,
+              ...(stats.get(file) ?? EMPTY_YEAR),
+            });
             const left = pending.get(at.id)! - 1;
             if (left) pending.set(at.id, left);
             else pending.delete(at.id);

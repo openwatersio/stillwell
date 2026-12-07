@@ -205,7 +205,7 @@ export function finalYear(
  * `source_qc_start` is held back by any preliminary value, one from before that date too. A fit can hold out one of these, and no other year after the source's. A
  * source's gauges aren't all checked to the same year, so one's values can be final years after
  * most are. None for a source that never finalizes, which has one year for all its gauges. `rows`
- * are the station's rows of the years file, where the caller holds them.
+ * are the station's rows of the inventory, where the caller holds them.
  */
 export function ownFinalYears(
   station: Pick<StoredStation, "id" | "source_qc_start"> & Partial<Pick<StoredStation, "epochs">>,
@@ -272,7 +272,7 @@ export async function holds(path: string): Promise<boolean> {
 export interface ReadContext {
   store: string;
   metadata: SourceMetadata;
-  /** The source's years file, by `<id> <epoch> <year>` (`readYears`). */
+  /** The source's inventory, by `<id> <epoch> <year>` (`readYears`). */
   years: ReadonlyMap<string, YearRow>;
   errata: Erratum[];
   now: Date;
@@ -302,7 +302,7 @@ const HOUR_MS = 3_600_000;
  * at the same time. Throws `Unfit` where the station's year files are being
  * written (`Busy`) and, for `final` values of a source that never finalizes, where the period
  * ends after its values have settled. Throws an ordinary error where a year
- * file the years file counts is missing, so no fit records a file it didn't read.
+ * file the inventory counts is missing, so no fit records a file it didn't read.
  */
 export async function readSeries(
   station: StoredStation,
@@ -359,7 +359,7 @@ export async function readSeries(
     const rejected = epoch.state === "rejected";
     const last = new Date(end - 1).getUTCFullYear();
     for (let year = new Date(start).getUTCFullYear(); year <= last; year++) {
-      // A year the years file doesn't count has no values.
+      // A year the inventory doesn't count has no values.
       const version = years.get(`${station.id} ${epoch.id} ${year}`)?.version;
       if (version === undefined) continue;
       inputs.versions[`${epoch.id} ${year}`] = version;
@@ -394,7 +394,7 @@ export async function readSeries(
       });
       // A missing file reads as no rows, as an empty one does.
       if (!count && !(await holds(path)))
-        throw new Error(`${station.id}: ${path} is in the years file and missing from the store`);
+        throw new Error(`${station.id}: ${path} is in the inventory and missing from the store`);
     }
   }
 

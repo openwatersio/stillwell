@@ -4,6 +4,8 @@ import {
   type Check,
   type ErrataFile,
   medianGap,
+  OUT_OF_SPAN,
+  listedOutsideSpan,
 } from "../../errata.ts";
 import { POSITIONS } from "../../positions.ts";
 import { Flag } from "../../schema.ts";
@@ -1449,10 +1451,10 @@ export default {
       error:
         "GESLA 4.1 gives Boat Cove and Fishing Rock (Raoul Island) longitudes of 177.9°E, and Owenga (Chatham Islands) 176.37°E, where LINZ's READMEs give 177.89°W, 177.90°W and 176.37°W. Each record sits about 410 to 580 km from its gauge, on the wrong side of the antimeridian.",
       response:
-        "The three records keep GESLA's positions. Each is linked to LINZ's gauge by decision in `LINKS` (`src/same-as.ts`), so the copy rule's distance limit doesn't leave it unlinked.",
+        "The three records keep GESLA's positions. Each is linked to LINZ's gauge by the gauge code in its file name (`geslaLinz` in `src/same-as.ts`), and the link holds across the distance because the two records' levels agree.",
       evidence:
         "LINZ's READMEs for RBCT, RFRT and CHIT, November 2026; the three GESLA TTW records' positions in the store's list.",
-      // Kept east of the antimeridian, and linked to LINZ's gauge by decision.
+      // Kept east of the antimeridian, and linked to LINZ's gauge by the code in its file name.
       check: async (store, e) => {
         const rows = await store.rows("stations.parquet");
         for (const id of e.stations!) {
@@ -1468,49 +1470,17 @@ export default {
     },
     {
       id: "gesla-fill-values",
-      stations: [
-        "gesla/arun_platform-arn-gbr-cco",
-        "gesla/arunplatformtg-aru-gbr-cmems",
-        "gesla/awgtg-awg-nld-cmems",
-        "gesla/bayonnepontblanctg_05minute-bay-fra-cmems",
-        "gesla/brighton-btn-gbr-cco",
-        "gesla/brightontg-bri-gbr-cmems",
-        "gesla/cape_roberts-robt-nzl-ttw",
-        "gesla/deal_pier-dlp-gbr-cco",
-        "gesla/dealpiertg-dea-gbr-cmems",
-        "gesla/exmouth-exm-gbr-cco",
-        "gesla/exmouthtg-exm-gbr-cmems",
-        "gesla/hastings_pier-hgp-gbr-cco",
-        "gesla/hastingspiertg-has-gbr-cmems",
-        "gesla/idsl_ceuta-ids-esp-cmems",
-        "gesla/k141tg-k14-nld-cmems",
-        "gesla/l91tg-l91-nld-cmems",
-        "gesla/marienleuchtetg-mar-deu-cmems",
-        "gesla/pontseudretg_05minute-pon-fra-cmems",
-        "gesla/saint_pierre_et_miquelon-115-fra-refmar",
-        "gesla/saintpierreetmiquelontg_60minute-sai-fra-cmems",
-        "gesla/sandown_pier-sdp-gbr-cco",
-        "gesla/sandownpiertg-san-gbr-cmems",
-        "gesla/scarborough-sca-gbr-cco",
-        "gesla/scarboroughtg-sca-gbr-cmems",
-        "gesla/secondseverncrossingtg-sec-gbr-cmems",
-        "gesla/severn_bridge-ssc-gbr-cco",
-        "gesla/swanage_pier-swp-gbr-cco",
-        "gesla/swanagepiertg-swa-gbr-cmems",
-        "gesla/teignbridgepiertg-tei-gbr-cmems",
-        "gesla/teignmouth_pier-tnp-gbr-cco",
-        "gesla/villefranquetg_05minute-vil-fra-cmems",
-      ],
+      stations: OUT_OF_SPAN,
       since: "2008-01-01",
       handling: "dropped",
       error:
-        "These 31 GESLA records hold levels no gauge can read, outside the store's span of −500 to 9,000 m, as values rather than as GESLA's null of −99.9999: 42,040 values in 142 record-years from 2008 to 2026. Most are fill values: 999,999.06 m in CMEMS's AWG, K14 and L9 records, 99,999.01 m at Ceuta, −9,999.99 m at Pont Seudre, −10,000 m at Bayonne and Villefranque, and −6,999 m in Toitū Te Whenua's Cape Roberts. The CCO and CMEMS records of England's regional coastal monitoring gauges (Arun Platform, Brighton, Deal Pier, Exmouth, Hastings Pier, Sandown Pier, Scarborough, Second Severn Crossing, Swanage Pier and Teignmouth) hold hundreds of different values from about −1.05 × 10¹¹ m to 214,000 m, and Marienleuchte's and Saint-Pierre-et-Miquelon's records similar ones.",
+        "GESLA records hold levels no gauge can read, outside the store's span of −500 to 9,000 m, as values rather than as GESLA's null of −99.9999. In November 2026 the store held 42,040 of them in 31 records, in 142 record-years from 2008 to 2026. Most are fill values: 999,999.06 m in CMEMS's AWG, K14 and L9 records, 99,999.01 m at Ceuta, −9,999.99 m at Pont Seudre, −10,000 m at Bayonne and Villefranque, and −6,999 m in Toitū Te Whenua's Cape Roberts. The CCO and CMEMS records of England's regional coastal monitoring gauges (Arun Platform, Brighton, Deal Pier, Exmouth, Hastings Pier, Sandown Pier, Scarborough, Second Severn Crossing, Swanage Pier and Teignmouth) hold hundreds of different values from about −1.05 × 10¹¹ m to 214,000 m, and Marienleuchte's and Saint-Pierre-et-Miquelon's records similar ones.",
       response:
         "The adapter leaves out a value outside the store's span (`SPAN_M` in src/span.ts) as missing, as it does GESLA's null, counts them, and requalify drops any the store holds. Backfill writes a year of nothing else as its rows flagged `bad`, and requalify and compaction keep such a file, with a warning.",
       evidence:
         "November 2026. A scan of the range of levels in every one of the store's GESLA and CMEMS year files (145,149 files) found 205 holding a level outside the span, which were then read in full; each of them also has a `bad` value, as QC flags every level outside the span.",
       // Cape Roberts' −6,999 m, most of its 2010, are left out, or kept flagged bad where nothing else is left.
-      check: (store) => impossibleDropped(store, "gesla/cape_roberts-robt-nzl-ttw", 2010),
+      check: (store, e) => listedOutsideSpan(store, e, [["gesla/cape_roberts-robt-nzl-ttw", 2010]]),
     },
     {
       id: "gesla-kornwerderzand-2025-10-05-ramp",

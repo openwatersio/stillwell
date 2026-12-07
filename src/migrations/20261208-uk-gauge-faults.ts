@@ -1,5 +1,6 @@
 import { errata } from "../sources/index.ts";
 import { errataReader } from "../store/errata-reader.ts";
+import { lacking } from "../store/misplaced.ts";
 import { readObservationsBetween } from "../store/parquet.ts";
 import { seriesPath } from "../store/paths.ts";
 import { Flag } from "../schema.ts";
@@ -68,23 +69,21 @@ const MOVED: Record<string, number> = {
 };
 
 // CMEMS's history copy trails its latest dataset by about two months, so values from 15 October 2026 on,
-// `preliminary` or worse by their source flag, may not be fetchable into a new epoch. They stay in the
-// earlier epoch's files, outside the combined series, until a refetch finds them in the history copy
-// and writes them into the new one. Any the history copy leaves out stay there.
+// `preliminary` or worse by their source flag, may not be fetchable into a new epoch. Until a refetch
+// finds them in the history copy, they are only in the earlier epoch's files, outside the combined series.
 const UNSERVED_FROM = Date.parse("2026-10-15T00:00:00Z");
 
 export default {
   description: "Split Ullapool's records where its zero moved, and flag faulty spans at UK gauges",
+  touches: ["bodc", "cmems", "gesla", "links", "matches"],
   steps: [
-    // The new epochs: the lists first, then their values into the epochs' files, published before
-    // anything leaves the old files, so readers following the new list find them.
+    // The new epochs: the lists first, then their values into the epochs' files. The earlier epochs' files
+    // keep their copies for readers still on the earlier list, and Compact daily drops them.
     { ingest: "stations bodc --no-publish" },
     { ingest: "stations cmems --no-publish", timeout: 120 },
     { ingest: "backfill bodc ull 2022 2027" },
     { ingest: "backfill cmems Ullapool 2017 2027", timeout: 240 },
     { ingest: "publish" },
-    { ingest: "misplaced bodc" },
-    { ingest: "misplaced cmems" },
     // The flagged errata's spans in the values already stored.
     { ingest: "requalify cmems Aberdeen,Leith,Millport,Ullapool 2005 2026", timeout: 120 },
     {
@@ -106,45 +105,46 @@ export default {
         for (const id of ["bodc/ull", "cmems/Ullapool"]) {
           const station = await reader.station(id);
           if (!station) throw new Error(`the store doesn't list ${id}`);
-          const inside = (e: (typeof station.epochs)[number], t: number) =>
-            (e.since === null || t >= Date.parse(e.since)) &&
-            (e.until === null || t < Date.parse(e.until));
           const split = station.epochs[1]?.since;
           if (!split) throw new Error(`${id}'s record isn't split`);
-          const read = (epoch: number, year: number) =>
-            readObservationsBetween(
-              seriesPath(store, "levels", station.source, station.source_id, year, epoch),
-              Date.UTC(year, 0, 1),
-              Date.UTC(year + 1, 0, 1),
-            );
           for (
             let year = new Date(split).getUTCFullYear();
             year <= new Date().getUTCFullYear();
             year++
           )
             for (const epoch of station.epochs) {
-              const rows = await read(epoch.id, year);
+              const rows = await readObservationsBetween(
+                seriesPath(store, "levels", station.source, station.source_id, year, epoch.id),
+                Date.UTC(year, 0, 1),
+                Date.UTC(year + 1, 0, 1),
+              );
               const floor = MOVED[`${id} ${epoch.id} ${year}`];
-              const held = rows.filter((o) => inside(epoch, o.time)).length;
+              const held = rows.filter(
+                (o) =>
+                  (epoch.since === null || o.time >= Date.parse(epoch.since)) &&
+                  (epoch.until === null || o.time < Date.parse(epoch.until)),
+              ).length;
               if (floor && held < floor)
                 throw new Error(
                   `${id}'s epoch ${epoch.id} holds ${held} values in ${year}, not ${floor}`,
                 );
-              // A row left in an earlier epoch's file at a time a later epoch spans is missing from the
-              // series unless the later epoch's file holds that time, which `misplaced` has seen to.
-              const left = rows.filter(
-                (o) => !inside(epoch, o.time) && station.epochs.some((e) => inside(e, o.time)),
-              );
-              if (!left.length) continue;
+              // A value in an earlier epoch's file that the file of the epoch spanning its time lacks is
+              // missing from the series: the backfill came back short.
+              const missing = new Set(await lacking(store, station, epoch.id, year));
+              if (!missing.size) continue;
               if (
                 station.source !== "cmems" ||
-                left.some((o) => o.time < UNSERVED_FROM || !(o.source_flag! >= Flag.preliminary))
+                rows.some(
+                  (o) =>
+                    missing.has(o.time) &&
+                    (o.time < UNSERVED_FROM || !(o.source_flag! >= Flag.preliminary)),
+                )
               )
                 throw new Error(
-                  `${left.length} of ${id}'s rows are left in epoch ${epoch.id}, ${year}`,
+                  `${missing.size} of ${id}'s values in epoch ${epoch.id}'s ${year} file are missing from the series`,
                 );
               console.warn(
-                `${left.length} ${id} rows the refetch didn't return stay in epoch ${epoch.id}, ${year}`,
+                `${missing.size} ${id} values the refetch didn't return stay only in epoch ${epoch.id}, ${year}`,
               );
             }
         }

@@ -230,18 +230,18 @@ describe("the Worker", () => {
       station("coops/1", { products: [] }),
       station("smhi/2130", { commercial_use: false }),
     ]);
-    await writeOffsets(join(store, "stations/offsets.parquet"), [
+    await writeOffsets(join(store, "offsets.parquet"), [
       { station: "coops/9447130", epoch: 2, datum: "MLLW", offset_m: 2 },
     ]);
-    const obs = join(store, "obs/coops/9447130");
+    const obs = join(store, "coops/9447130/levels");
     await writeObservations(
-      join(obs, "2025.parquet"),
+      join(obs, "1/2025.parquet"),
       hourly("2025-06-01", "2025-06-03", 1),
       "STND",
     );
     // Epoch 1 until November, at 0.25 m, then epoch 2 to now at 1 m.
     await writeObservations(
-      join(obs, "2026.parquet"),
+      join(obs, "1/2026.parquet"),
       hourly("2026-10-25", "2026-10-31T23:00:00Z", 0.25),
       "STND",
     );
@@ -314,8 +314,8 @@ describe("the Worker", () => {
     );
     // Only the year file of the epoch and year it needs.
     assert.deepEqual(
-      asked.filter((k) => k.startsWith("obs/")),
-      ["obs/coops/9447130/2/2026.parquet"],
+      asked.filter((k) => k.startsWith("coops/9447130/levels/")),
+      ["coops/9447130/levels/2/2026.parquet"],
     );
     // The newest value that isn't bad, and the last clean pass for the station's group.
     assert.equal(body.as_of, "2026-11-13T11:00:00Z");
@@ -364,10 +364,10 @@ describe("the Worker", () => {
       (await levels(range)).levels.map((l) => l.level),
       [3, 3],
     );
-    assert.deepEqual([...new Set(asked.filter((k) => k.startsWith("obs/")))].sort(), [
-      "obs/coops/9447130/2/2026.parquet",
-      "obs/coops/9447130/2026.parquet",
-    ]);
+    assert.deepEqual(
+      [...new Set(asked.filter((k) => k.startsWith("coops/9447130/levels/")))].sort(),
+      ["coops/9447130/levels/1/2026.parquet", "coops/9447130/levels/2/2026.parquet"],
+    );
   });
 
   it("serves any range from the year files, reading nothing of D1", async () => {
@@ -378,8 +378,8 @@ describe("the Worker", () => {
     assert.equal(body.levels.length, 25);
     // The station's list has epoch 1 through 2025, so only its file for 2025 is read.
     assert.deepEqual(
-      asked.filter((k) => k.startsWith("obs/")),
-      ["obs/coops/9447130/2025.parquet"],
+      asked.filter((k) => k.startsWith("coops/9447130/levels/")),
+      ["coops/9447130/levels/1/2025.parquet"],
     );
     // Only as_of and updated ask D1.
     assert.equal(queries.mock.callCount(), 2);
@@ -491,14 +491,157 @@ describe("the Worker", () => {
     assert.equal((await levels(range)).status, "stale");
   });
 
-  it("passes the handler's 4xx through and serves nothing but levels", async () => {
+  it("stops answering from a station list whose reads have failed for 30 minutes", async () => {
+    const range = "start=2026-11-12T00:00:00Z&end=2026-11-13T12:00:00Z"; // all in D1
+    await levels(range);
+    r2Down.yes = true;
+    mock.timers.setTime(NOW + 29 * 60_000);
+    assert.equal((await levels(range)).status, "reporting");
+    // Past that copy's 5 minutes. `misplaced` may have dropped rows that only a list from before a publish reads,
+    // so the last good copy serves.
+    mock.timers.setTime(NOW + 35 * 60_000);
+    assert.equal((await levels(range)).status, "stale");
+    // A list read again answers again.
+    r2Down.yes = false;
+    mock.timers.setTime(NOW + 41 * 60_000);
+    assert.equal((await levels(range)).status, "reporting");
+  });
+
+  it("passes the handler's 4xx through and serves nothing but levels and the station list", async () => {
     assert.equal((await get(`${PATH}?step=5m`)).status, 400);
     assert.equal(cache.size, 0);
     assert.equal((await get(PATH.replace("coops/9447130", "coops/1"))).status, 404);
     assert.equal((await get(PATH.replace("coops/9447130", "smhi/2130"))).status, 451);
-    assert.equal((await get("https://api.openwaters.io/water-levels/stations")).status, 404);
+    assert.equal((await get("https://api.openwaters.io/water-levels/sources")).status, 404);
+    assert.equal((await get("https://api.openwaters.io/water-levels/stations/")).status, 404);
     const post = await worker.fetch(new Request(PATH, { method: "POST" }), env, ctx);
     assert.equal(post.status, 405);
+  });
+
+  describe("the stations route", () => {
+    const STATIONS = "https://api.openwaters.io/water-levels/stations";
+    const listed = async (search: string) => {
+      const response = await get(`${STATIONS}?${search}`);
+      assert.equal(response.status, 200, await response.clone().text());
+      return ((await response.json()) as { stations: { id: string }[] }).stations.map((s) => s.id);
+    };
+    const reads = () => asked.filter((key) => key === "stations.parquet").length;
+
+    it("lists the stations levels serves, from the station list", async () => {
+      const response = await get(`${STATIONS}?source=coops`);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("Cache-Control"), "public, max-age=300");
+      assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+      const body = (await response.json()) as {
+        stations: Record<string, unknown>[];
+        attribution: string[];
+        notice: string;
+      };
+      assert.deepEqual(body.attribution, ["NOAA"]);
+      assert.equal(body.notice, "Preliminary observations. Not for navigation.");
+      assert.deepEqual(body.stations, [
+        {
+          id: "coops/9447130",
+          source: "coops",
+          name: "coops/9447130",
+          latitude: 47.6,
+          longitude: -122.3,
+          country_code: "US",
+          kind: "coastal",
+          status: "active",
+          live: true,
+          interval_s: 360,
+          first: "2020-01-01T00:00:00Z",
+          last: "2026-11-13T12:00:00Z",
+          tide_station: null,
+        },
+      ]);
+      assert.deepEqual(await listed("status=all&maxResults=100"), ["coops/9447130"]);
+    });
+
+    it("answers requests that differ only in order, or in spelling out a default, from one copy", async () => {
+      assert.deepEqual(await listed("source=coops&kind=coastal"), ["coops/9447130"]);
+      // The station list is gone, so only the cache can answer.
+      r2Down.yes = true;
+      resetCatalog();
+      const again = await get(
+        `${STATIONS}?kind=coastal&status=active&source=coops&maxResults=10&live=false&query=`,
+      );
+      assert.equal(again.status, 200);
+      assert.equal(again.headers.get("Cache-Control"), "public, max-age=300");
+      assert.equal(reads(), 1);
+    });
+
+    it("gives a cached copy only the time it has left, and reads again past its expiry", async () => {
+      await listed("source=coops");
+      mock.timers.setTime(NOW + 100_000);
+      const hit = await get(`${STATIONS}?source=coops`);
+      assert.equal(hit.headers.get("Cache-Control"), "public, max-age=200");
+      mock.timers.setTime(NOW + 301_000);
+      await writeList([station("coops/9447130"), station("coops/2")]);
+      resetCatalog();
+      try {
+        assert.deepEqual(await listed("source=coops"), ["coops/2", "coops/9447130"]);
+      } finally {
+        await writeList([
+          station("coops/9447130"),
+          station("coops/1", { products: [] }),
+          station("smhi/2130", { commercial_use: false }),
+        ]);
+      }
+    });
+
+    it("answers a 400 itself, uncached, and never from another request's copy", async () => {
+      await listed("");
+      await listed("source=coops");
+      const size = cache.size;
+      // The station list is gone, so a 400 owes nothing to it.
+      r2Down.yes = true;
+      resetCatalog();
+      for (const search of [
+        "query=seattle",
+        "bbox=1,2,3,4",
+        "kind=ocean",
+        "maxResults=0",
+        "tideStation=noaa/9447130",
+        "foo=",
+        "source=coops&source=",
+        "source=&source=coops",
+        "source=&source=",
+      ]) {
+        const response = await get(`${STATIONS}?${search}`);
+        assert.equal(response.status, 400, search);
+        assert.equal(response.headers.get("Cache-Control"), "no-store");
+        const body = (await response.json()) as { message: string; errors: { path: string }[] };
+        assert.equal(body.message.length > 0, true);
+        assert.equal(body.errors.length, 1, search);
+      }
+      assert.equal(cache.size, size);
+      assert.equal(reads(), 1);
+    });
+
+    it("is a 503 when the station list can't be read, never an older copy that may name a station since withheld", async () => {
+      await listed("source=coops");
+      const kept = [...cache.keys()];
+      assert.deepEqual(kept, [`${STATIONS}?source=coops`]);
+      r2Down.yes = true;
+      resetCatalog();
+      // Within the copy's 5 minutes it still answers; past them, nothing does.
+      assert.equal((await get(`${STATIONS}?source=coops`)).status, 200);
+      mock.timers.setTime(NOW + 301_000);
+      const none = await get(`${STATIONS}?source=coops`);
+      assert.equal(none.status, 503);
+      assert.equal(none.headers.get("Cache-Control"), "no-store");
+      assert.match(((await none.json()) as { message: string }).message, /station list/);
+      assert.deepEqual([...cache.keys()], kept);
+    });
+
+    it("refuses anything but GET and HEAD", async () => {
+      const head = await worker.fetch(new Request(STATIONS, { method: "HEAD" }), env, ctx);
+      assert.equal(head.status, 200);
+      const post = await worker.fetch(new Request(STATIONS, { method: "POST" }), env, ctx);
+      assert.equal(post.status, 405);
+    });
   });
 });
 
@@ -507,9 +650,13 @@ describe("the station list", () => {
     const store = await mkdtemp(join(tmpdir(), "worker-catalog-"));
     try {
       await writeStations(join(store, "stations.parquet"), [
-        station("coops/9447130", { min_interval_s: null, datums_attribution: ["Slackwater"] }),
+        station("coops/9447130", {
+          min_interval_s: null,
+          datums_attribution: ["Slackwater"],
+          same_as: ["uhslc/057"],
+        }),
       ]);
-      await writeOffsets(join(store, "stations/offsets.parquet"), [
+      await writeOffsets(join(store, "offsets.parquet"), [
         { station: "coops/9447130", epoch: 1, datum: "MLLW", offset_m: 2.5 },
         { station: "coops/9447130", epoch: 2, datum: "MLLW", offset_m: 2 },
       ]);
@@ -520,6 +667,16 @@ describe("the station list", () => {
       assert.equal(seattle.min_interval_s, null);
       assert.deepEqual(seattle.datums_attribution, ["Slackwater"]);
       assert.equal(seattle.epoch, 2);
+      assert.deepEqual(
+        [seattle.latitude, seattle.longitude, seattle.country_code, seattle.kind],
+        [47.6, -122.3, "US", "coastal"],
+      );
+      assert.deepEqual([seattle.status, seattle.live], ["active", true]);
+      assert.deepEqual(seattle.same_as, ["uhslc/057"]);
+      assert.deepEqual(
+        [seattle.first, seattle.last, seattle.preferred],
+        ["2020-01-01T00:00:00Z", "2026-11-13T12:00:00Z", "coops/9447130"],
+      );
       assert.deepEqual(
         [...seattle.epochs],
         [
@@ -534,7 +691,7 @@ describe("the station list", () => {
           [2, [["MLLW", 2]]],
         ],
       );
-      await rm(join(store, "stations/offsets.parquet"));
+      await rm(join(store, "offsets.parquet"));
       await assert.rejects(loadCatalog(bucket(store, [], { yes: false })), /offsets/);
     } finally {
       await rm(store, { recursive: true });
@@ -562,7 +719,7 @@ describe("year files on R2", () => {
         };
       },
     };
-    const file = (await r2File(fake, "obs/x/1/2025.parquet"))!;
+    const file = (await r2File(fake, "x/1/levels/1/2025.parquet"))!;
     assert.deepEqual(new Uint8Array(await file.slice(0, 3)), new Uint8Array([0, 1, 2]));
     etag = "v2";
     await assert.rejects(Promise.resolve(file.slice(0, 3)), /changed while it was read/);

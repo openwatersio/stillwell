@@ -14,40 +14,77 @@ import {
   publishedSources,
   recentEpochs,
   readStationBounds,
+  readPublishedEpochs,
+  resolvedWith,
   readStationList,
   writeJson,
   writeJsonArray,
   writeStationList,
   writeOffsets,
   writeStations,
+  writeChecks,
 } from "./store/parquet.ts";
 import {
   boundsPath,
-  epochDirs,
-  sourceEpochDirs,
-  sourceFirstEpochFiles,
+  sourceSeriesFiles,
   stationDir,
+  stationFiles,
   recentDayPath,
   recentDayPaths,
   RECENT_DAYS,
+  historyDir,
   historyPath,
   stationListPath,
   stationsPath,
   offsetsPath,
+  checksPath,
   sourcesPath,
   errataPath,
   PRODUCTS,
 } from "./store/paths.ts";
-import type { StoredStation, ListedStation, Source, SourceMetadata, Station } from "./schema.ts";
+import type {
+  Epoch,
+  StoredStation,
+  ListedStation,
+  Source,
+  SourceMetadata,
+  Station,
+} from "./schema.ts";
 import { covers, errataOf, published, type Erratum, type Question } from "./errata.ts";
 import { linkGauges, type LinkReport } from "./same-as.ts";
 import { linkShifts, readLinks } from "./links.ts";
 import { readMatches } from "./matches.ts";
 import { JSON_FILES, dataPackage } from "./store/files.ts";
-import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums.ts";
+import {
+  offsetRows,
+  tideStations,
+  withDatums,
+  type BuiltStation,
+  type DatumReport,
+} from "./datums.ts";
+import { checkRows, type CheckRow } from "./checks.ts";
+import {
+  fitDatumGaps,
+  fitLats,
+  readTidalFits,
+  unread,
+  type FitDatumGap,
+  type SourceComparison,
+  type SourceFits,
+} from "./fit/datum-checks.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
-import { usableShares, writeYears } from "./store/years.ts";
+import {
+  outOfSpan,
+  readYears,
+  spanFiles,
+  usableShares,
+  writeYears,
+  type OutOfSpan,
+} from "./store/years.ts";
+import type { SpanFile } from "./span.ts";
+import { unwrittenSplits } from "./store/splits.ts";
+import { spanWindow } from "./store/recent.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
@@ -113,12 +150,14 @@ export async function refreshSource(
   const stored = await readStationList(listPath);
   // A list that went missing would read as an empty store, and rebuild every station.
   if (!stored && (await hasHistory(store, id))) throw new Refused(lostList(store, id));
+  if (!stored && (await publishedWithoutList(store, id)))
+    throw new Refused(unlistedPublished(store, id));
   // Nor is a store with the source's series a new source: a list started from
   // the fetch would forget what the old one carried forward, such as USACE's
   // series picks, and write another series into the same files.
   if (!stored && (await hasSeries(store, id)))
     throw new Refused(
-      `the store has ${id} series but no list or history for it; copy stations/${id}.parquet in from a snapshot or another store, such as the public one at https://stillwell.openwaters.io, rather than start one from the fetch`,
+      `the store has ${id} series but no list or history for it; copy ${stationListPath("", id)} in from a snapshot or another store, such as the public one at https://stillwell.openwaters.io, rather than start one from the fetch`,
     );
   const held = (s: Pick<Station, "id">) => withheldReason(source, s.id) !== null;
   // A withheld station leaves the list, rather than stay inactive like one the source stopped listing.
@@ -225,8 +264,8 @@ async function renumberAboveFiles(
   // stations are cheaper one by one.
   const patterns =
     changed.length > 50
-      ? PRODUCTS.map((p) => sourceEpochDirs(store, p, changed[0]!.source))
-      : changed.flatMap((s) => PRODUCTS.map((p) => epochDirs(store, p, s.source, s.source_id)));
+      ? PRODUCTS.map((p) => sourceSeriesFiles(store, p, changed[0]!.source))
+      : changed.flatMap((s) => PRODUCTS.map((p) => stationFiles(store, p, s.source, s.source_id)));
   const onDiskOf = await highestEpochs(patterns);
   const inRecent = await recentEpochs(
     recentDayPaths(store, changed[0]!.source, Date.now(), RECENT_DAYS),
@@ -248,9 +287,9 @@ async function renumberAboveFiles(
 }
 
 /**
- * Rebuild `stations.parquet`, `stations/offsets.parquet`, `sources.json` and `errata.json` in `store`, with
+ * Rebuild `stations.parquet`, `offsets.parquet`, `checks.parquet`, `sources.json` and `errata.json` in `store`, with
  * `datapackage.json` and the JSON Schemas that define them (`src/store/files.ts`), from the lists of
- * `all`, the sources it holds, their bounds, and their years files' flag counts for `rank`. A source in `expected` that
+ * `all`, the sources it holds, their bounds, and their inventories' flag counts for `rank`. A source in `expected` that
  * has no list, because it went missing, stops the rebuild, which would
  * otherwise drop its stations from what the store publishes; it returns the
  * missing ones. A source in neither is new, and
@@ -269,16 +308,49 @@ export async function publishStations(
   errata: Erratum[],
   questions: Pick<Question, "id" | "stations">[] = [],
 ): Promise<
-  | { count: number; links: LinkReport; datums: DatumReport; unknownErrata: string[] }
+  | {
+      count: number;
+      links: LinkReport;
+      datums: DatumReport;
+      /** The rows written to `checks.parquet`, and how many were left out for naming another source's or a withheld station. */
+      checks: { rows: CheckRow[]; otherSource: number; withheld: number };
+      /** For each source with a tidal station, what the comparison of datums with fits covered, or why its fits couldn't be read. */
+      fitComparisons: SourceComparison[];
+      unknownErrata: string[];
+      /** Each erratum given by a rule, its stations and how many of them are carried from the last publish because nothing the rule reads decides them. */
+      carried: Map<string, { stations: number; carried: number }>;
+      /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
+      waiting: Map<string, string>;
+    }
   | { missing: string[] }
 > {
-  const built = await linkedStations(store, all, expected);
+  // The epochs readers have now, which a station keeps until its new ones are written.
+  const earlier = await readPublishedEpochs(stationsPath(store));
+  const built = await linkedStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since } = built;
+  const {
+    gauges,
+    listed,
+    report,
+    steps,
+    since,
+    waiting,
+    spans,
+    unread: inventoriesUnread,
+    files,
+  } = built;
+  // Each source's fits, read once: they test the fixed chart surfaces and are compared with the
+  // datums below. One that can't be read costs only its own stations, and checks.parquet names it.
+  const sourceFits = await readTidalFits(
+    store,
+    listed.map((s) => s.metadata.id),
+    gauges,
+  );
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
     linkShifts(await readLinks(store), gauges),
+    fitLats(gauges, readable(sourceFits), waiting),
   );
   // A store's errata are its own sources' and those listing their copies; a restricted source's stay out of the public store, even where a public copy is listed.
   const held = new Set(listed.map((s) => s.metadata.id));
@@ -286,7 +358,24 @@ export async function publishStations(
   const open = new Set(
     all.filter((s) => s.metadata.license.redistribution).map((s) => s.metadata.id),
   );
-  const shown = errata
+  // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts,
+  // and from each station's year files' counts of levels outside the span, which only publish gives a rule.
+  const facts = gauges.map((s) => (files.has(s.id) ? { ...s, span_files: files.get(s.id) } : s));
+  // Read after the epochs above, from the same file: one that can't be read stops publish there, before anything is written.
+  const ruled = await resolvedWith(stationsPath(store), errata, facts);
+  // A rule's stations that nothing it reads decides, which keep what was last published, for the sources this store holds.
+  const carried = new Map(
+    ruled.flatMap((e) => {
+      const rule = e.rule;
+      if (!rule || !held.has(e.source)) return [];
+      const at = new Set(e.stations);
+      const kept = facts.filter(
+        (s) => at.has(s.id) && rule.test(s as unknown as Record<string, unknown>, e) === null,
+      );
+      return [[e.id, { stations: at.size, carried: kept.length }] as const];
+    }),
+  );
+  const shown = ruled
     .filter(
       (e) =>
         held.has(e.source) || (open.has(e.source) && [...held].some((source) => covers(e, source))),
@@ -297,9 +386,36 @@ export async function publishStations(
       stations: e.stations && e.stations.filter((id) => held.has(id.slice(0, id.indexOf("/")))),
     }));
   for (const station of linked) station.errata = errataOf(station, shown);
-  // Two files written one after the other: if the second write fails, they're from
+  // Files written one after the other: if a later write fails, they're from
   // different publishes until the next one.
   await writeOffsets(offsetsPath(store), linked.flatMap(offsetRows));
+  // What linking and datums found, naming only this store's stations, as `shown` does, and none withheld.
+  const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
+  const fits: { gaps: FitDatumGap[]; unread: { source: string; stations: string[] }[] } = {
+    gaps: [],
+    unread: [],
+  };
+  const fitComparisons: SourceComparison[] = [];
+  for (const source of listed) {
+    const id = source.metadata.id;
+    // Only a station whose levels carry a tide is compared, so a source with none has nothing to read.
+    const tidal = linked.filter((s) => s.source === id && s.tidal === true);
+    const read = sourceFits.get(id);
+    if (!tidal.length || !read) continue;
+    if ("error" in read) {
+      fitComparisons.push(unread(id, read.error));
+      fits.unread.push({ source: id, stations: tidal.map((s) => s.id).sort() });
+      continue;
+    }
+    const { gaps, comparison } = fitDatumGaps(id, tidal, read, waiting);
+    fits.gaps.push(...gaps);
+    fitComparisons.push(comparison);
+  }
+  const checks = checkRows(report, datums, held, withheld, fits, {
+    spans,
+    unread: inventoriesUnread,
+  });
+  await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does.
   await writeStations(
@@ -325,25 +441,36 @@ export async function publishStations(
     await writeJson(`${store}/${path.replace(/\.json$/, ".schema.json")}`, schema);
   const ids = new Set(linked.map((s) => s.id));
   // A withheld station is gone on purpose, though an erratum may still name it.
-  const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
   const unknownErrata = [...errata, ...questions].flatMap((e) =>
     (e.stations ?? [])
       .filter((id) => held.has(id.slice(0, id.indexOf("/"))) && !ids.has(id) && !withheld(id))
       .map((id) => `${e.id} ${id}`),
   );
-  return { count: linked.length, links: report, datums, unknownErrata };
+  return {
+    count: linked.length,
+    links: report,
+    datums,
+    checks,
+    fitComparisons,
+    unknownErrata,
+    carried,
+    waiting,
+  };
 }
 
 /**
  * The stations in `store`'s lists, with their bounds and analysis, linked
  * (`linkGauges`), as `stations.parquet` is built from them, with the step
  * analysis measured for each station whose source gives no interval; or the
- * sources in `expected` that have no list.
+ * sources in `expected` that have no list. Given the `published` epochs, a
+ * station whose listed epochs move times to files not yet written
+ * (`unwrittenSplits`) keeps its published ones, and is named in `waiting`.
  */
 async function linkedStations(
   store: string,
   all: Source[],
   expected: string[],
+  published?: Map<string, Epoch[]>,
 ): Promise<
   | {
       gauges: StoredStation[];
@@ -353,15 +480,26 @@ async function linkedStations(
       steps: Map<string, number>;
       /** Each source's `backfillStatus` `since`, absent where it isn't known. */
       since: Map<string, number | null>;
+      waiting: Map<string, string>;
+      /** The listed stations whose sources sent levels outside the span. */
+      spans: Map<string, OutOfSpan>;
+      /** Each source whose inventory couldn't be read, with its listed stations, sorted. */
+      unread: Map<string, string[]>;
+      /** The year files of each listed station of a source whose inventory was read, for a rule over their counts (`spanFiles`). */
+      files: Map<string, SpanFile[]>;
     }
   | { missing: string[] }
 > {
   const stations: StoredStation[] = [];
+  const spans = new Map<string, OutOfSpan>();
+  const unread = new Map<string, string[]>();
+  const files = new Map<string, SpanFile[]>();
   const listed: Source[] = [];
   const missing: string[] = [];
   const usable = new Map<string, number>();
   const steps = new Map<string, number>();
   const since = new Map<string, number | null>();
+  const waiting = new Map<string, string>();
   const now = Date.now();
   for (const source of all) {
     const list = await readStationList(stationListPath(store, source.metadata.id));
@@ -372,12 +510,24 @@ async function linkedStations(
     listed.push(source);
     const bounds = await readStationBounds(boundsPath(store, source.metadata.id));
     const analysis = await readAnalysis(store, source.metadata.id);
-    const kept = withoutWithheld(source, list).map((s) => ({
+    let kept = withoutWithheld(source, list).map((s) => ({
       ...s,
       ...bounds.get(s.id),
       tidal: analysis.get(s.id)?.tidal ?? null,
       tide_m: analysis.get(s.id)?.tide_m ?? null,
     }));
+    if (published) {
+      const unwritten = await unwrittenSplits(
+        store,
+        source.metadata.id,
+        kept,
+        published,
+        now,
+        source.overrides?.withdrawn,
+      );
+      for (const [id, why] of unwritten) waiting.set(id, why);
+      kept = kept.map((s) => (unwritten.has(s.id) ? asPublished(s, published.get(s.id)!) : s));
+    }
     // Readers' business, not publishing's, so a file that can't be read leaves it unknown.
     const status = await backfillStatus(store, source, kept, now).catch((error: unknown) => {
       console.warn(`${source.metadata.id}: no backfill status: ${String(error)}`);
@@ -389,13 +539,49 @@ async function linkedStations(
       const step = analysis.get(s.id)?.step_s;
       if (s.interval_s === null && step != null) steps.set(s.id, step);
     }
-    // A years file that can't be read doesn't stop publishing. Its stations count as having a
-    // record, whole, so `rank` never demotes one for a read that failed.
-    const shares = await usableShares(store, source.metadata.id).catch((error: unknown) => {
-      console.warn(`${source.metadata.id}: ranking without the years file: ${String(error)}`);
-      return new Map(kept.map((s) => [s.id, 1] as const));
-    });
+    // An inventory that can't be read doesn't stop publishing. Its stations count as having a
+    // record, whole, so `rank` never demotes one for a read that failed, and have no levels
+    // counted outside the span, which `unread` names for checks.parquet. A missing one is a loss,
+    // since a refresh writes one for every source: it ranks as an empty inventory does, and
+    // `unread` names it too. One that exists with no rows is read, with nothing counted.
+    let lost = false;
+    const years = await readYears(store, source.metadata.id).then(
+      (rows) => {
+        if (!rows) {
+          lost = true;
+          console.warn(
+            `${source.metadata.id}: the inventory file is missing, so no levels outside the span are counted`,
+          );
+        }
+        return [...(rows?.values() ?? [])];
+      },
+      (error: unknown) => {
+        console.warn(
+          `${source.metadata.id}: ranking without the inventory, and counting no levels outside the span: ${String(error)}`,
+        );
+        return null;
+      },
+    );
+    const shares = years ? usableShares(years) : new Map(kept.map((s) => [s.id, 1] as const));
     for (const [id, share] of shares) usable.set(id, share);
+    // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere, each
+    // file counted within its epoch as published, a rejected epoch's in its own span, as readers still
+    // serve it: the `out_of_span` rows and the fill-value rule read the same windows (`spanWindow`).
+    const epochs = new Map(kept.map((s) => [s.id, s.epochs]));
+    const window = (id: string, epoch: number) => {
+      const list = epochs.get(id);
+      return list ? spanWindow(list, epoch).window : null;
+    };
+    const counts = outOfSpan(years ?? [], window);
+    for (const [id, found] of counts) spans.set(id, found);
+    // An inventory that is missing or couldn't be read decides no rule: its stations keep what was last published.
+    if (years && !lost)
+      for (const [id, found] of spanFiles(years, [...epochs.keys()], (id, epoch) =>
+        spanWindow(epochs.get(id)!, epoch),
+      ))
+        files.set(id, found);
+    if ((!years || lost) && kept.length)
+      unread.set(source.metadata.id, kept.map((s) => s.id).sort());
   }
   if (missing.length || !listed.length) return { missing };
   const { stations: gauges, report } = linkGauges(
@@ -404,18 +590,64 @@ async function linkedStations(
     usable,
     await readMatches(store),
   );
-  return { gauges, listed, report, steps, since };
+  return { gauges, listed, report, steps, since, waiting, spans, unread, files };
 }
+
+/**
+ * A station with its published epochs, and the datum and offsets of the
+ * current one, which the list's current epoch replaces: a change can move the
+ * offsets under the same label, as a split with `new_offsets` does.
+ */
+function asPublished<T extends StoredStation>(station: T, epochs: Epoch[]): T {
+  const current = currentEpoch(epochs);
+  return { ...station, epochs, datum: current.datum, datums: current.datums };
+}
+
+/** The sources whose fits `readTidalFits` read. */
+const readable = (read: ReadonlyMap<string, SourceFits | { error: string }>) =>
+  new Map([...read].filter((e): e is [string, SourceFits] => !("error" in e[1])));
 
 /**
  * The stations `links` measures pairs from: as publish builds them, with the
  * offsets carried through shared references but none through measured
  * shifts, so a pair is chosen by the offsets its stations have without it.
  */
-export async function stationsToMeasure(store: string, all: Source[]): Promise<StoredStation[]> {
-  const built = await linkedStations(store, all, []);
-  if ("missing" in built) return [];
-  return withDatums(built.gauges, await tideStations()).stations;
+export async function stationsToMeasure(store: string, all: Source[]): Promise<BuiltStation[]> {
+  return (await toMeasure(store, all)).stations;
+}
+
+/**
+ * `stationsToMeasure`, with the pairs an ID names more than `ID_KM` apart
+ * (`declared`), which `matches` compares so their levels can vouch for the ID.
+ * A station keeps its published epochs until its new ones are written, as at
+ * publish. `matches` compares levels alone, so with `fits: false` no fit is
+ * read and no fixed chart surface is tested.
+ */
+export async function toMeasure(
+  store: string,
+  all: Source[],
+  { fits = true }: { fits?: boolean } = {},
+): Promise<{ stations: BuiltStation[]; declared: [string, string][] }> {
+  const earlier = await readPublishedEpochs(stationsPath(store));
+  const built = await linkedStations(store, all, [], earlier?.epochs);
+  if ("missing" in built) return { stations: [], declared: [] };
+  // The fits test the fixed chart surfaces as publish does, so the same surfaces are refused and carried.
+  const sourceFits = fits
+    ? await readTidalFits(
+        store,
+        built.listed.map((s) => s.metadata.id),
+        built.gauges,
+      )
+    : new Map();
+  return {
+    stations: withDatums(
+      built.gauges,
+      await tideStations(),
+      new Map(),
+      fitLats(built.gauges, readable(sourceFits), built.waiting),
+    ).stations,
+    declared: built.report.far,
+  };
 }
 
 /**
@@ -506,6 +738,8 @@ export async function startedListOf(
     return null;
   }
   if (await hasHistory(store, sourceId)) throw new Error(lostList(store, sourceId));
+  if (await publishedWithoutList(store, sourceId))
+    throw new Error(unlistedPublished(store, sourceId));
   // The refresh refuses such a store too, so waiting for it would wait for good.
   if (await hasSeries(store, sourceId))
     throw new Error(`the store has ${sourceId} series but no list or history for it`);
@@ -516,10 +750,7 @@ export async function startedListOf(
 async function hasSeries(store: string, sourceId: string): Promise<boolean> {
   return anyFile([
     recentDayPath(store, sourceId, "*"),
-    ...PRODUCTS.flatMap((p) => [
-      sourceFirstEpochFiles(store, p, sourceId),
-      sourceEpochDirs(store, p, sourceId),
-    ]),
+    ...PRODUCTS.map((p) => sourceSeriesFiles(store, p, sourceId)),
   ]);
 }
 
@@ -528,8 +759,24 @@ export async function hasHistory(store: string, sourceId: string): Promise<boole
   return exists(historyPath(store, sourceId, "*", "parquet"));
 }
 
+/**
+ * Whether a source with no list here has one elsewhere: in the published
+ * `stations.parquet`, or at `stations/<source>.parquet`, where a store laid
+ * out by type keeps it, published or not.
+ */
+async function publishedWithoutList(store: string, sourceId: string): Promise<boolean> {
+  return (
+    (await publishedSources(stationsPath(store))).includes(sourceId) ||
+    (await exists(`${store}/stations/${sourceId}.parquet`))
+  );
+}
+
+function unlistedPublished(store: string, sourceId: string): string {
+  return `${stationsPath(store)} or a list laid out by type names ${sourceId} but there's no list at ${stationListPath(store, sourceId)}; move a store laid out by type with scripts/relayout.ts, or copy the list in from a snapshot, rather than start over`;
+}
+
 function lostList(store: string, sourceId: string): string {
-  return `the store has history for ${sourceId} but no list at ${stationListPath(store, sourceId)}; copy its latest snapshot in history/ back rather than start over`;
+  return `the store has history for ${sourceId} but no list at ${stationListPath(store, sourceId)}; copy its latest snapshot in ${historyDir(store, sourceId)}/ back rather than start over`;
 }
 
 /** The epoch new values for a station go to. */

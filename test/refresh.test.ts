@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { epochKey } from "../src/epochs.ts";
@@ -20,20 +20,24 @@ import {
 } from "../src/store/parquet.ts";
 import {
   boundsPath,
+  errataPath,
+  historyDir,
+  offsetsPath,
+  checksPath,
+  fitsPath,
   recentDayPath,
   recentDays,
   seriesPath,
   sourcesPath,
-  errataPath,
   stationListPath,
   stationsPath,
   yearsPath,
 } from "../src/store/paths.ts";
-import type { Erratum } from "../src/errata.ts";
+import { OUT_OF_SPAN, type Erratum } from "../src/errata.ts";
 import { KINDS } from "../src/kinds.ts";
 import { POSITIONS } from "../src/positions.ts";
 import { LINKS, PREFER, UNLINKS } from "../src/same-as.ts";
-import { writeYears } from "../src/store/years.ts";
+import { commitYears, writeYears } from "../src/store/years.ts";
 import { JUDGE, RULES, writeAnalysis } from "../src/store/analysis.ts";
 import { ERRATA_SCHEMA, FILES, dataPackage } from "../src/store/files.ts";
 import {
@@ -44,8 +48,16 @@ import {
   Refused,
   refreshSource,
   startedListOf,
+  stationsToMeasure,
+  toMeasure,
 } from "../src/refresh.ts";
+import { sources as registry } from "../src/sources/index.ts";
 import * as pegelonline from "../src/sources/pegelonline/index.ts";
+import { datumsDigest, datumsVersion, writeFitDatums } from "../src/fit/datums.ts";
+import { engineVersion, type Fit } from "../src/fit/fit.ts";
+import { emptyInputs } from "../src/fit/series.ts";
+import { writeFits } from "../src/fit/store.ts";
+import type { SourceComparison } from "../src/fit/datum-checks.ts";
 import {
   Flag,
   type Kind,
@@ -190,7 +202,7 @@ describe("refreshSource", () => {
       { id: "test/a", fields: ["name"] },
       { id: "test/b", fields: ["live", "status"] },
     ]);
-    const history = (await readdir(join(store, "history/stations/test"))).sort();
+    const history = (await readdir(historyDir(store, "test"))).sort();
     assert.deepEqual(history, [
       "2026-11-05T000000Z.json",
       "2026-11-05T000000Z.parquet",
@@ -198,8 +210,8 @@ describe("refreshSource", () => {
       "2026-12-05T000000Z.parquet",
     ]);
     // Each snapshot is the list as its refresh started: none, then the first.
-    assert.deepEqual(await readStationList(join(store, "history/stations/test", history[1]!)), []);
-    const snapshot = await readStationList(join(store, "history/stations/test", history[3]!));
+    assert.deepEqual(await readStationList(join(historyDir(store, "test"), history[1]!)), []);
+    const snapshot = await readStationList(join(historyDir(store, "test"), history[3]!));
     assert.deepEqual(
       snapshot!.map((s) => [s.id, s.name, s.status]),
       [
@@ -249,6 +261,28 @@ describe("refreshSource", () => {
       refreshSource(store, sourceOf([listed("a")]), { now: NOW }),
       (e) => e instanceof Refused && /has test series but no list or history/.test(e.message),
     );
+  });
+
+  it("refuses to start a list for a source the published stations name, as in a store laid out by type", async () => {
+    // The published list has one key in every layout; the source's own list sits where an older layout put it.
+    const { stations } = await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await writeStations(stationsPath(store), stations);
+    await rm(dirname(stationListPath(store, "test")), { recursive: true });
+    await assert.rejects(
+      refreshSource(store, sourceOf([listed("a")]), { now: LATER }),
+      (e) => e instanceof Refused && /names test but there's no list/.test(e.message),
+    );
+  });
+
+  it("refuses to start a list for a source whose list sits where a store laid out by type keeps it", async () => {
+    // A store never published has no stations.parquet, only the source's list at its type-first key.
+    await mkdir(join(store, "stations"), { recursive: true });
+    await writeFile(join(store, "stations", "test.parquet"), "");
+    await assert.rejects(
+      refreshSource(store, sourceOf([listed("a")]), { now: NOW }),
+      (e) => e instanceof Refused && /laid out by type names test/.test(e.message),
+    );
+    await assert.rejects(startedListOf(store, sourceOf([])), /laid out by type names test/);
   });
 
   it("refuses a list that shrank sharply or came back empty", async () => {
@@ -503,6 +537,92 @@ describe("publishStations", () => {
   });
   afterEach(() => rm(store, { recursive: true }));
 
+  it("doesn't wait for days an override lists as withdrawn", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    const path = seriesPath(store, "levels", "test", "a", 2025, 1);
+    const rows = [Date.parse("2025-03-01"), Date.parse("2025-08-01")].map((time) => ({
+      time,
+      level: 1,
+      flag: Flag.good,
+    }));
+    await commitYears(
+      store,
+      "test",
+      [],
+      new Map([[path, await writeObservations(path, rows, "NAP")]]),
+    );
+    await publishStations(store, [sourceOf([])], ["test"], []);
+    const splits = { "test/a": [{ since: "2025-06-01", note: "moved" }] };
+    await refreshSource(store, sourceOf([listed("a")], { splits }), { now: NOW });
+    const waiting = async (withdrawn?: Record<string, [string, string][]>) => {
+      const source = sourceOf([], { splits, withdrawn });
+      const result = await publishStations(store, [source], ["test"], []);
+      assert.ok("waiting" in result);
+      return result.waiting.has("test/a");
+    };
+    assert.equal(await waiting(), true);
+    assert.equal(await waiting({ "test/a": [["2025-08-01", "2025-08-02"]] }), false);
+  });
+
+  it("keeps a station's published epochs until a backfill writes its new ones", async () => {
+    await refreshSource(store, sourceOf([listed("a", { datums: { NHN: 1.2 } })]), { now: NOW });
+    const file = (year: number, epoch: number) =>
+      seriesPath(store, "levels", "test", "a", year, epoch);
+    // Hourly values, kept in the inventory as backfill and compaction keep it.
+    const write = async (year: number, epoch: number, from: string, to: string) => {
+      const rows = [];
+      for (let t = Date.parse(from); t < Date.parse(to); t += 3_600_000)
+        rows.push({ time: t, level: 1, flag: Flag.good });
+      const stats = await writeObservations(file(year, epoch), rows, "NAP");
+      await commitYears(store, "test", [], new Map([[file(year, epoch), stats]]));
+    };
+    await write(2025, 1, "2025-01-01", "2026-01-01");
+    await write(2026, 1, "2026-01-01", "2026-11-04");
+    await publishStations(store, [sourceOf([])], ["test"], []);
+    const published = async () => {
+      const row = (await readStationList(stationsPath(store)))!.find((s) => s.id === "test/a")!;
+      return {
+        epochs: row.epochs.map((e) => [e.id, e.since, e.until, e.state]),
+        datums: row.datums,
+      };
+    };
+    const before = { epochs: [[1, null, null, "open"]], datums: { NHN: 1.2 } };
+    assert.deepEqual(await published(), before);
+
+    // A split from June 2025 with offsets measured on the new zero, which a refresh writes to the
+    // list before any backfill.
+    const split = sourceOf([listed("a", { datums: { NHN: 1.5 } })], {
+      splits: { "test/a": [{ since: "2025-06-01", note: "moved", new_offsets: true }] },
+    });
+    await refreshSource(store, split, { now: NOW });
+    const waiting = async () => {
+      const result = await publishStations(store, [split], ["test"], []);
+      assert.ok("waiting" in result);
+      return result.waiting.get("test/a") ?? null;
+    };
+    // The published epoch keeps its own offsets, not the new zero's.
+    assert.match((await waiting())!, /epoch 2 has no 2025 file/);
+    assert.deepEqual(await published(), before);
+    // Compaction's recent values in the new epoch, and a backfill that stopped after 2025.
+    await write(2026, 2, "2026-10-29", "2026-11-04");
+    await write(2025, 2, "2025-06-03", "2026-01-01");
+    assert.match((await waiting())!, /epoch 2's 2025 file doesn't reach from 2025-06-01/);
+    // Within a day of the split, as where a source leaves out the hours after a step.
+    await write(2025, 2, "2025-06-01T06:00:00Z", "2026-01-01");
+    assert.match((await waiting())!, /epoch 2's 2026 file doesn't reach from 2026-01-01/);
+    assert.deepEqual(await published(), before);
+    // The rest of 2026, as a backfill to the present writes it.
+    await write(2026, 2, "2026-01-01", "2026-11-04");
+    assert.equal(await waiting(), null);
+    assert.deepEqual(await published(), {
+      epochs: [
+        [1, null, "2025-06-01T00:00:00Z", "closed"],
+        [2, "2025-06-01T00:00:00Z", null, "open"],
+      ],
+      datums: { NHN: 1.5 },
+    });
+  });
+
   it("gives commercial_use in sources.json as true only where every station allows it", async () => {
     const published = async (stations: ListedStation[]) => {
       await refreshSource(store, sourceOf(stations), { now: NOW });
@@ -590,9 +710,15 @@ describe("publishStations", () => {
         wide: [],
         disagree: [],
         shifted: [],
+        far: [],
       },
-      datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
+      datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [], above: [] },
+      checks: { rows: [], otherSource: 0, withheld: 0 },
+      // No station is tidal, so no fit is read.
+      fitComparisons: [],
       unknownErrata: [],
+      carried: new Map(),
+      waiting: new Map(),
     });
     assert.deepEqual(await publishedSources(stationsPath(store)), ["test"]);
     // sources.json carries a source's terms, not which jobs ingest runs for it.
@@ -646,7 +772,674 @@ describe("publishStations", () => {
       ERRATA_SCHEMA,
     );
     assert.deepEqual(await checkFile(stationsPath(store), FILES.stations), []);
-    assert.deepEqual(await checkFile(join(store, "stations/offsets.parquet"), FILES.offsets), []);
+    assert.deepEqual(await checkFile(offsetsPath(store), FILES.offsets), []);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
+  it("writes what linking found to checks.parquet, naming only the store's stations", async () => {
+    await refreshSource(
+      store,
+      sourceOf([
+        // An ID link to a station no list has, one to a station too far away for the same gauge, and one to a
+        // station withheld at its owner's request.
+        listed("a", { same_as: ["test/gone", "other/far", "test/held"] }),
+        listed("b", { same_as: ["secret/x"] }),
+      ]),
+      { now: NOW },
+    );
+    const test: Source = { ...sourceOf([]), withheld: (id) => (id === "held" ? "asked" : null) };
+    const other: Source = {
+      ...sourceOf([listed("far", { id: "other/far", source: "other", lat: 2 })]),
+      metadata: { ...metadata, id: "other" },
+    };
+    await refreshSource(store, other, { now: NOW });
+    const result = await publishStations(store, [test, other], ["test", "other"], []);
+    assert.ok("count" in result);
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    const rows = (
+      await db.runAndReadAll(
+        `SELECT finding, station, other, round(km) AS km, detail FROM '${checksPath(store)}'`,
+      )
+    ).getRowObjectsJson();
+    // The links to a restricted source's station, which this store doesn't hold, and to a withheld one are left out.
+    assert.deepEqual(rows, [
+      {
+        finding: "link_dropped",
+        station: "test/a",
+        other: "other/far",
+        km: 111,
+        detail: "Dropped test/a to other/far: 111 km apart.",
+      },
+      {
+        finding: "link_dropped",
+        station: "test/a",
+        other: "test/gone",
+        km: null,
+        detail: "Dropped test/a to test/gone: no such station.",
+      },
+    ]);
+    assert.deepEqual(
+      [result.checks.rows.length, result.checks.otherSource, result.checks.withheld],
+      [2, 1, 1],
+    );
+    assert.deepEqual(result.links.dropped.length, 4);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
+  it("writes the listed stations whose sources sent levels outside the span to checks.parquet", async () => {
+    await refreshSource(store, sourceOf([listed("a"), listed("b"), listed("c")]), { now: NOW });
+    const months = (n: number | null) => Array.from({ length: 12 }, (_, m) => (m === 3 ? n : null));
+    const row = (id: string, year: number, below: number | null, above: number | null) => ({
+      id,
+      epoch: 1,
+      year,
+      hours: 1,
+      flags: [1, 0, 0, 0, 0],
+      version: "x",
+      below_span: months(below),
+      above_span: months(above),
+    });
+    await writeYears(store, "test", [
+      row("test/a", 2008, 5, 0),
+      row("test/a", 2009, 2, 1),
+      // Counted, with none.
+      row("test/b", 2009, 0, 0),
+      // Not counted.
+      { id: "test/c", epoch: 1, year: 2009, hours: 1, flags: [1, 0, 0, 0, 0], version: "x" },
+      // A station no list has, and a withheld one.
+      row("test/gone", 2009, 7, 0),
+      row("test/held", 2009, 7, 0),
+    ]);
+    const test: Source = { ...sourceOf([]), withheld: (id) => (id === "held" ? "asked" : null) };
+    const result = await publishStations(store, [test], ["test"], []);
+    assert.ok("count" in result);
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    const rows = (
+      await db.runAndReadAll(
+        `SELECT finding, station, count, below, above, years FROM '${checksPath(store)}' WHERE finding = 'out_of_span'`,
+      )
+    ).getRowObjectsJson();
+    assert.deepEqual(rows, [
+      {
+        finding: "out_of_span",
+        station: "test/a",
+        count: 8,
+        below: 7,
+        above: 1,
+        years: [2008, 2009],
+      },
+    ]);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
+  it("lists a fill-value erratum at the stations the counts decide, and keeps the published ones they don't", async () => {
+    await refreshSource(store, sourceOf(["a", "b", "c", "d"].map((c) => listed(c))), {
+      now: NOW,
+    });
+    const erratum = (stations: string[], rule?: Erratum["rule"]): Erratum => ({
+      id: "test-fill-values",
+      source: "test",
+      stations,
+      since: "2009-01-01",
+      until: null,
+      error: "",
+      handling: "dropped",
+      response: "",
+      evidence: null,
+      reported: null,
+      report: null,
+      ...(rule ? { rule } : {}),
+    });
+    // April's count below the span; every other month counted with none, or, with `april`, left uncounted.
+    const row = (id: string, year: number, below?: number, april = false) => ({
+      id: `test/${id}`,
+      epoch: 1,
+      year,
+      hours: 1,
+      flags: [1, 0, 0, 0, 0],
+      version: "x",
+      ...(below === undefined
+        ? {}
+        : {
+            below_span: Array.from({ length: 12 }, (_, m) => (m === 3 ? below : april ? null : 0)),
+            above_span: Array.from({ length: 12 }, (_, m) => (m !== 3 && april ? null : 0)),
+          }),
+    });
+    const members = async () => {
+      const db = await (await DuckDBInstance.create(":memory:")).connect();
+      const ids = (
+        await db.runAndReadAll(
+          `SELECT id FROM '${stationsPath(store)}' WHERE list_contains(errata, 'test-fill-values') ORDER BY id`,
+        )
+      ).getRowObjectsJson();
+      const file = JSON.parse(await readFile(errataPath(store), "utf8")) as Erratum[];
+      return { column: ids.map((r) => r.id), file: file[0]!.stations };
+    };
+    const publish = async () => {
+      const result = await publishStations(
+        store,
+        [sourceOf([])],
+        ["test"],
+        [erratum([], OUT_OF_SPAN)],
+      );
+      assert.ok("carried" in result);
+      return result.carried.get("test-fill-values");
+    };
+    // Published with a list kept by hand, from an inventory with no counts.
+    await writeYears(store, "test", [
+      row("a", 2009),
+      row("b", 2009),
+      row("c", 2009),
+      row("d", 2009),
+    ]);
+    await publishStations(store, [sourceOf([])], ["test"], [erratum(["test/c", "test/d"])]);
+    // No file is counted, so the rule keeps exactly the stations the list gave.
+    assert.deepEqual(await publish(), { stations: 2, carried: 2 });
+    assert.deepEqual(await members(), {
+      column: ["test/c", "test/d"],
+      file: ["test/c", "test/d"],
+    });
+    await writeYears(store, "test", [
+      // Fill before the erratum's span counts nothing in it, so a's 2009 of none decides.
+      row("a", 2008, 5),
+      row("a", 2009, 0),
+      row("b", 2009, 2),
+      // One file counted in April alone, as by a refetch of part of the year, leaves c as published, though
+      // another counts none in every month.
+      row("c", 2009, 0, true),
+      row("c", 2010, 0),
+      // Every month of every file counted, none outside the span: d leaves.
+      row("d", 2009, 0),
+    ]);
+    assert.deepEqual(await publish(), { stations: 2, carried: 1 });
+    assert.deepEqual(await members(), {
+      column: ["test/b", "test/c"],
+      file: ["test/b", "test/c"],
+    });
+    // An inventory that can't be read decides nothing: every station keeps what was published.
+    await writeFile(yearsPath(store, "test"), "not parquet");
+    assert.deepEqual(await publish(), { stations: 2, carried: 2 });
+    assert.deepEqual(await members(), {
+      column: ["test/b", "test/c"],
+      file: ["test/b", "test/c"],
+    });
+  });
+
+  it("counts each file's levels outside the span only within its epoch, as a split in the past moves them", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    const file = (year: number, epoch: number) =>
+      seriesPath(store, "levels", "test", "a", year, epoch);
+    // Hourly values, with the counts a backfill's fetch of each month keeps.
+    const write = async (
+      year: number,
+      epoch: number,
+      from: string,
+      to: string,
+      below: Record<number, number> = {},
+    ) => {
+      const rows = [];
+      for (let t = Date.parse(from); t < Date.parse(to); t += 3_600_000)
+        rows.push({ time: t, level: 1, flag: Flag.good });
+      const stats = await writeObservations(file(year, epoch), rows, "NAP");
+      const months = new Map<number, [number, number]>(
+        Array.from({ length: 12 }, (_, m) => [m, [below[m] ?? 0, 0]]),
+      );
+      await commitYears(
+        store,
+        "test",
+        [],
+        new Map([[file(year, epoch), stats]]),
+        new Map([[file(year, epoch), months]]),
+      );
+    };
+    // Fill in March and September 2025, both counted in epoch 1's file.
+    await write(2025, 1, "2025-01-01", "2026-01-01", { 2: 4, 8: 3 });
+    await write(2026, 1, "2026-01-01", "2026-11-04");
+    const counted = async (source: Source) => {
+      const result = await publishStations(store, [source], ["test"], []);
+      assert.ok("checks" in result);
+      return result.checks.rows
+        .filter((r) => r.finding === "out_of_span")
+        .map((r) => [r.station, r.count, r.years]);
+    };
+    assert.deepEqual(await counted(sourceOf([])), [["test/a", 7, [2025]]]);
+
+    // A split from June 2025, and a backfill of epoch 2 whose fetch of September found one.
+    const split = sourceOf([listed("a")], {
+      splits: { "test/a": [{ since: "2025-06-01", note: "moved" }] },
+    });
+    await refreshSource(store, split, { now: NOW });
+    // Until epoch 2 is written, the published epochs stand, and so do their counts.
+    assert.deepEqual(await counted(split), [["test/a", 7, [2025]]]);
+    await write(2025, 2, "2025-06-01", "2026-01-01", { 8: 1 });
+    await write(2026, 2, "2026-01-01", "2026-11-04");
+    // March from epoch 1's file and September from epoch 2's; epoch 1's September is the next epoch's.
+    assert.deepEqual(await counted(split), [["test/a", 5, [2025]]]);
+  });
+
+  it("counts a rejected epoch's file in its own span, where the fill-value rule takes its station from", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await refreshSource(store, sourceOf([listed("a", { datum: "MSL" })]), { now: LATER });
+    const overrides = {
+      epochs: { [epochKey("test/a", LATER)]: { reject: true, note: "the adapter misread it" } },
+    };
+    await refreshSource(store, sourceOf([listed("a", { datum: "MSL" })], overrides), {
+      now: "2027-01-05T00:00:00Z",
+    });
+    // December 2026's fill, counted only in the rejected epoch's file, which readers still serve.
+    const december = (n: number) => Array.from({ length: 12 }, (_, m) => (m === 11 ? n : 0));
+    await writeYears(
+      store,
+      "test",
+      [1, 2].map((epoch) => ({
+        id: "test/a",
+        epoch,
+        year: 2026,
+        hours: 1,
+        flags: [1, 0, 0, 0, 0],
+        version: "x",
+        below_span: december(epoch === 2 ? 3 : 0),
+        above_span: december(0),
+      })),
+    );
+    const erratum: Erratum = {
+      id: "test-fill-values",
+      source: "test",
+      stations: [],
+      since: "2026-01-01",
+      until: null,
+      error: "",
+      handling: "dropped",
+      response: "",
+      evidence: null,
+      reported: null,
+      report: null,
+      rule: OUT_OF_SPAN,
+    };
+    const result = await publishStations(store, [sourceOf([], overrides)], ["test"], [erratum]);
+    assert.ok("checks" in result);
+    // The finding and the rule agree: the station is named, and in the erratum.
+    assert.deepEqual(
+      result.checks.rows
+        .filter((r) => r.finding === "out_of_span")
+        .map((r) => [r.station, r.count, r.years]),
+      [["test/a", 3, [2026]]],
+    );
+    assert.deepEqual(result.carried.get("test-fill-values"), { stations: 1, carried: 0 });
+  });
+
+  it("publishes a rule erratum at no station when its source's every station is withheld", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    const withheld: Source = { ...sourceOf([]), withheld: () => "asked" };
+    // As a source's errata file gives it: a rule, and an empty list for publish to fill.
+    const erratum: Erratum = {
+      id: "test-fill-values",
+      source: "test",
+      stations: [],
+      since: "2009-01-01",
+      until: null,
+      error: "",
+      handling: "dropped",
+      response: "",
+      evidence: null,
+      reported: null,
+      report: null,
+      rule: OUT_OF_SPAN,
+    };
+    const result = await publishStations(store, [withheld], ["test"], [erratum]);
+    assert.ok("carried" in result);
+    assert.deepEqual(result.carried.get("test-fill-values"), { stations: 0, carried: 0 });
+    const file = JSON.parse(await readFile(errataPath(store), "utf8")) as Erratum[];
+    assert.deepEqual(file[0]!.stations, []);
+  });
+
+  it("names a source's stations when its inventory can't be read, and publishes the rest", async () => {
+    await refreshSource(store, sourceOf([listed("b"), listed("a")]), { now: NOW });
+    await mkdir(dirname(yearsPath(store, "test")), { recursive: true });
+    await writeFile(yearsPath(store, "test"), "not parquet");
+    const result = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("count" in result);
+    assert.equal(result.count, 2);
+    assert.deepEqual(
+      result.checks.rows.map((r) => [r.finding, r.station, r.stations]),
+      [["inventory_unread", "test/a", ["test/a", "test/b"]]],
+    );
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
+  it("names a source's stations when its inventory file is missing, and none when it's empty", async () => {
+    await refreshSource(store, sourceOf([listed("b"), listed("a")]), { now: NOW });
+    const rows = async () => {
+      const result = await publishStations(store, [sourceOf([])], ["test"], []);
+      assert.ok("count" in result);
+      return result.checks.rows.map((r) => [r.finding, r.station, r.stations]);
+    };
+    // The refresh wrote an empty one, which is read, with nothing counted.
+    assert.deepEqual(await rows(), []);
+    await rm(yearsPath(store, "test"));
+    assert.deepEqual(await rows(), [["inventory_unread", "test/a", ["test/a", "test/b"]]]);
+  });
+
+  it("writes a tidal station's datums that differ from its own fit's, and goes on without a source's fits it can't read", async () => {
+    await refreshSource(
+      store,
+      sourceOf([listed("a", { datums: { LAT: -1.5, MSL: -2.01 } }), listed("b", { lat: 40 })]),
+      { now: NOW },
+    );
+    const analysis = (id: string) => ({
+      id,
+      analyzed: NOW,
+      rules: RULES,
+      judge: JUDGE,
+      tidal: true,
+      tide_m: 1,
+      days: 366,
+      drains: 0,
+      step_s: 600,
+      sea_level: null,
+      requalified: NOW,
+    });
+    await writeAnalysis(store, "test", [analysis("test/a"), analysis("test/b")]);
+    const first = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("count" in first);
+    // A source that has never been fitted has no fit files: its stations count as not fitted.
+    const counts = (c: SourceComparison) => [
+      c.source,
+      c.compared,
+      c.skipped["not fitted"],
+      c.error,
+    ];
+    assert.deepEqual(first.fitComparisons.map(counts), [["test", 0, 2, null]]);
+    const [a] = (await readStationList(stationsPath(store)))!;
+    const epochs = a!.epochs.map(({ id, since, until, to_current, state }) => ({
+      ...{ id, since, until, to_current, state },
+    }));
+    const fit = {
+      id: "test/a",
+      fitted: NOW,
+      reason: null,
+      version: "v1",
+      held_out_rms_m: 0.05,
+      engine: engineVersion(),
+      inputs: JSON.stringify({ ...emptyInputs(), epochs, digest: "d" }),
+    } as Fit;
+    await writeFits(store, "test", [fit], []);
+    await writeFitDatums(store, "test", [
+      {
+        id: "test/a",
+        version: "v1",
+        fitted: NOW,
+        reduced: NOW,
+        reason: null,
+        datum: "NAP",
+        epoch: 1,
+        since: null,
+        until: null,
+        months: null,
+        observed_hours: null,
+        inferred_hours: null,
+        observed: { MSL: 2 },
+        predicted_since: null,
+        predicted_until: null,
+        predicted: { LAT: 1.2 },
+        ignored: [],
+        package: datumsVersion(),
+        digest: datumsDigest(datumsVersion()),
+      },
+    ]);
+    const fitRows = async () => {
+      const db = await (await DuckDBInstance.create(":memory:")).connect();
+      return (
+        await db.runAndReadAll(
+          `SELECT finding, station, datum, offset_m, fit_offset_m, offset_source, rms_m, stations FROM '${checksPath(store)}' WHERE finding IN ('datum_differs_from_fit', 'fits_unread')`,
+        )
+      ).getRowObjectsJson();
+    };
+    const second = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("count" in second);
+    assert.deepEqual(second.fitComparisons.map(counts), [["test", 1, 1, null]]);
+    // MSL is within the limit; test/b has no fit.
+    assert.deepEqual(await fitRows(), [
+      {
+        finding: "datum_differs_from_fit",
+        station: "test/a",
+        datum: "LAT",
+        offset_m: -1.5,
+        fit_offset_m: -1.2,
+        offset_source: "source",
+        rms_m: 0.05,
+        stations: null,
+      },
+    ]);
+    const stations = await readStationList(stationsPath(store));
+    // A fits file that can't be read costs only its source's rows, which checks.parquet says, and
+    // the stations are published as before.
+    await writeFile(fitsPath(store, "test"), "not parquet");
+    const third = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("count" in third);
+    assert.equal(third.fitComparisons.length, 1);
+    assert.deepEqual(third.fitComparisons.map(counts).slice(0, 1)[0]!.slice(0, 3), ["test", 0, 0]);
+    assert.match(third.fitComparisons[0]!.error!, /./);
+    assert.deepEqual(await fitRows(), [
+      {
+        finding: "fits_unread",
+        station: "test/a",
+        datum: null,
+        offset_m: null,
+        fit_offset_m: null,
+        offset_source: null,
+        rms_m: null,
+        stations: ["test/a", "test/b"],
+      },
+    ]);
+    assert.deepEqual(await readStationList(stationsPath(store)), stations);
+  });
+
+  it("tests a fixed chart surface against the station's own fit, and names it untested where the fits can't be read", async () => {
+    // A source that charts to SKN, so publish names it where it may.
+    const source = sourceOf([listed("a", { datums: { SKN: -2, LAT: -1.9 } })]);
+    const charted = { ...source, metadata: { ...metadata, chart_datum: "SKN" } };
+    registry.test = charted;
+    try {
+      await refreshSource(store, charted, { now: NOW });
+      await writeAnalysis(store, "test", [
+        {
+          id: "test/a",
+          analyzed: NOW,
+          rules: RULES,
+          judge: JUDGE,
+          tidal: true,
+          tide_m: 1,
+          days: 366,
+          drains: 0,
+          step_s: 600,
+          sea_level: null,
+          requalified: NOW,
+        },
+      ]);
+      // With no fit, the LAT in datums, 0.1 m below SKN, doesn't test it, and the source's name stands.
+      assert.ok("count" in (await publishStations(store, [charted], ["test"], [])));
+      const chart = async () => (await readStationList(stationsPath(store)))![0]!.chart_datum;
+      assert.equal(await chart(), "SKN");
+      const [a] = (await readStationList(stationsPath(store)))!;
+      const epochs = a!.epochs.map(({ id, since, until, to_current, state }) => ({
+        ...{ id, since, until, to_current, state },
+      }));
+      await writeFits(
+        store,
+        "test",
+        [
+          {
+            id: "test/a",
+            fitted: NOW,
+            reason: null,
+            version: "v1",
+            held_out_rms_m: 0.05,
+            engine: engineVersion(),
+            inputs: JSON.stringify({ ...emptyInputs(), epochs, digest: "d" }),
+          } as Fit,
+        ],
+        [],
+      );
+      // The fit's LAT stands 1.2 m above the zero, 0.8 m below SKN.
+      await writeFitDatums(store, "test", [
+        {
+          id: "test/a",
+          version: "v1",
+          fitted: NOW,
+          reduced: NOW,
+          reason: null,
+          datum: "NAP",
+          epoch: 1,
+          since: null,
+          until: null,
+          months: null,
+          observed_hours: null,
+          inferred_hours: null,
+          observed: { MSL: 2 },
+          predicted_since: null,
+          predicted_until: null,
+          predicted: { LAT: 1.2 },
+          ignored: [],
+          package: datumsVersion(),
+          digest: datumsDigest(datumsVersion()),
+        },
+      ]);
+      const rows = async () => {
+        const db = await (await DuckDBInstance.create(":memory:")).connect();
+        return (
+          await db.runAndReadAll(
+            `SELECT finding, station, datum, offset_m, offset_source, fit_offset_m, rms_m, above_m FROM '${checksPath(store)}' WHERE finding IN ('chart_datum_above_lat', 'fits_unread')`,
+          )
+        ).getRowObjectsJson();
+      };
+      const tested = await publishStations(store, [charted], ["test"], []);
+      assert.ok("count" in tested);
+      assert.equal(await chart(), null);
+      assert.deepEqual(await rows(), [
+        {
+          finding: "chart_datum_above_lat",
+          station: "test/a",
+          datum: "SKN",
+          offset_m: -2,
+          offset_source: "source",
+          fit_offset_m: -1.2,
+          rms_m: 0.05,
+          above_m: 0.8,
+        },
+      ]);
+      // links measures from the stations as publish builds them, with the surface refused.
+      const [measured] = await stationsToMeasure(store, [charted]);
+      assert.deepEqual(measured!.chart_refused, ["SKN"]);
+      // matches compares levels alone, and reads no fit.
+      const { stations: compared } = await toMeasure(store, [charted], { fits: false });
+      assert.equal(compared[0]!.chart_refused, undefined);
+      // Fits that can't be read test nothing, and checks.parquet says so.
+      await writeFile(fitsPath(store, "test"), "not parquet");
+      assert.ok("count" in (await publishStations(store, [charted], ["test"], [])));
+      assert.equal(await chart(), "SKN");
+      assert.deepEqual(
+        (await rows()).map((r) => r.finding),
+        ["fits_unread"],
+      );
+    } finally {
+      delete registry.test;
+    }
+  });
+
+  it("leaves a fixed chart surface untested at a station waiting for its new epochs, in links as at publish", async () => {
+    const charted = (overrides?: Overrides) => ({
+      ...sourceOf([listed("a", { datums: { SKN: -2 } })], overrides),
+      metadata: { ...metadata, chart_datum: "SKN" },
+    });
+    registry.test = charted();
+    try {
+      await refreshSource(store, charted(), { now: NOW });
+      await writeAnalysis(store, "test", [
+        {
+          id: "test/a",
+          analyzed: NOW,
+          rules: RULES,
+          judge: JUDGE,
+          tidal: true,
+          tide_m: 1,
+          days: 366,
+          drains: 0,
+          step_s: 600,
+          sea_level: null,
+          requalified: NOW,
+        },
+      ]);
+      const path = seriesPath(store, "levels", "test", "a", 2025, 1);
+      const levels = [Date.parse("2025-03-01"), Date.parse("2025-08-01")].map((time) => ({
+        time,
+        level: 1,
+        flag: Flag.good,
+      }));
+      await commitYears(
+        store,
+        "test",
+        [],
+        new Map([[path, await writeObservations(path, levels, "NAP")]]),
+      );
+      assert.ok("count" in (await publishStations(store, [charted()], ["test"], [])));
+      // A split a refresh lists before any backfill, and a fit that read the list's new epochs,
+      // whose LAT stands 0.8 m below SKN.
+      const split = charted({ splits: { "test/a": [{ since: "2025-06-01", note: "moved" }] } });
+      registry.test = split;
+      await refreshSource(store, split, { now: NOW });
+      const [a] = (await readStationList(stationListPath(store, "test")))!;
+      const epochs = a!.epochs.map(({ id, since, until, to_current, state }) => ({
+        ...{ id, since, until, to_current, state },
+      }));
+      assert.equal(epochs.length, 2);
+      await writeFits(
+        store,
+        "test",
+        [
+          {
+            id: "test/a",
+            fitted: NOW,
+            reason: null,
+            version: "v1",
+            held_out_rms_m: 0.05,
+            engine: engineVersion(),
+            inputs: JSON.stringify({ ...emptyInputs(), epochs, digest: "d" }),
+          } as Fit,
+        ],
+        [],
+      );
+      await writeFitDatums(store, "test", [
+        {
+          id: "test/a",
+          version: "v1",
+          fitted: NOW,
+          reduced: NOW,
+          reason: null,
+          datum: "NAP",
+          epoch: 2,
+          since: null,
+          until: null,
+          months: null,
+          observed_hours: null,
+          inferred_hours: null,
+          observed: { MSL: 2 },
+          predicted_since: null,
+          predicted_until: null,
+          predicted: { LAT: 1.2 },
+          ignored: [],
+          package: datumsVersion(),
+          digest: datumsDigest(datumsVersion()),
+        },
+      ]);
+      const result = await publishStations(store, [split], ["test"], []);
+      assert.ok("waiting" in result && result.waiting.has("test/a"));
+      assert.equal((await readStationList(stationsPath(store)))![0]!.chart_datum, "SKN");
+      const [measured] = await stationsToMeasure(store, [split]);
+      assert.deepEqual([measured!.chart_datum, measured!.chart_refused], ["SKN", undefined]);
+    } finally {
+      delete registry.test;
+    }
   });
 
   it("prefers a shorter record over a longer one whose values are all flagged", async () => {
@@ -679,7 +1472,7 @@ describe("publishStations", () => {
     assert.deepEqual(rows, [{ preferred: "test/b" }]);
   });
 
-  it("publishes without the flag counts when the years file can't be read", async () => {
+  it("publishes without the flag counts when the inventory can't be read", async () => {
     await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
     await writeFile(yearsPath(store, "test"), "not parquet");
     assert.equal(
@@ -743,6 +1536,75 @@ describe("publishStations", () => {
     );
   });
 
+  it("lists an erratum given by a rule at the stations the list marks, and keeps the published ones a list doesn't mark yet", async () => {
+    const erratum = (stations: string[], rule?: Erratum["rule"]): Erratum => ({
+      id: "test-ruled",
+      source: "test",
+      stations,
+      since: null,
+      until: null,
+      error: "",
+      handling: "avoided",
+      response: "",
+      evidence: null,
+      reported: null,
+      report: null,
+      ...(rule ? { rule } : {}),
+    });
+    const rule = {
+      where: "every marked station",
+      test: (s: Record<string, unknown>) => (s.marked === undefined ? null : s.marked === true),
+    };
+    const published = async () => {
+      const db = await (await DuckDBInstance.create(":memory:")).connect();
+      const column = (
+        await db.runAndReadAll(`SELECT id, errata FROM '${stationsPath(store)}' ORDER BY id`)
+      ).getRowObjectsJson();
+      const file = JSON.parse(await readFile(errataPath(store), "utf8")) as Erratum[];
+      return { column, file: file.map((e) => [e.id, e.stations, "rule" in e]) };
+    };
+    const mark = (code: string, marked?: boolean) =>
+      ({ ...listed(code), ...(marked === undefined ? {} : { marked }) }) as ListedStation;
+    // A list written before the adapter marked its stations, published with a list kept by hand.
+    await refreshSource(store, sourceOf([mark("a"), mark("b"), mark("c")]), { now: NOW });
+    await publishStations(store, [sourceOf([])], ["test"], [erratum(["test/a", "test/c"])]);
+    // The rule over that list decides nothing, so the published stations stay, and the report says so.
+    const carrying = await publishStations(store, [sourceOf([])], ["test"], [erratum([], rule)]);
+    assert.deepEqual("carried" in carrying && [...carrying.carried], [
+      ["test-ruled", { stations: 2, carried: 2 }],
+    ]);
+    assert.deepEqual(await published(), {
+      column: [
+        { id: "test/a", errata: ["test-ruled"] },
+        { id: "test/b", errata: [] },
+        { id: "test/c", errata: ["test-ruled"] },
+      ],
+      file: [["test-ruled", ["test/a", "test/c"], false]],
+    });
+    // Once the list marks them, the rule decides, both ways.
+    await refreshSource(store, sourceOf([mark("a", false), mark("b", true), mark("c", true)]), {
+      now: NOW,
+    });
+    // A rule of a source the store doesn't hold isn't in the report.
+    const decided = await publishStations(
+      store,
+      [sourceOf([])],
+      ["test"],
+      [erratum([], rule), { ...erratum([], rule), id: "other-ruled", source: "other" }],
+    );
+    assert.deepEqual("carried" in decided && [...decided.carried], [
+      ["test-ruled", { stations: 2, carried: 0 }],
+    ]);
+    assert.deepEqual(await published(), {
+      column: [
+        { id: "test/a", errata: [] },
+        { id: "test/b", errata: ["test-ruled"] },
+        { id: "test/c", errata: ["test-ruled"] },
+      ],
+      file: [["test-ruled", ["test/b", "test/c"], false]],
+    });
+  });
+
   it("publishes nothing while a source it should hold has no list", async () => {
     const other: Source = { ...sourceOf([]), metadata: { ...metadata, id: "other" } };
     assert.deepEqual(await publishStations(store, [sourceOf([])], ["test"], []), {
@@ -759,9 +1621,14 @@ describe("publishStations", () => {
     // A new source with no list yet doesn't hold up the others.
     assert.deepEqual(await publishStations(store, [sourceOf([]), other], ["test"], []), {
       count: 0,
-      links: { pairs: {}, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] },
-      datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] },
+      links: { pairs: {}, dropped: [], skipped: [], wide: [], disagree: [], shifted: [], far: [] },
+      datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [], above: [] },
+      checks: { rows: [], otherSource: 0, withheld: 0 },
+      // No station is tidal, so no fit is read.
+      fitComparisons: [],
       unknownErrata: [],
+      carried: new Map(),
+      waiting: new Map(),
     });
   });
 });
@@ -779,6 +1646,13 @@ describe("startedListOf", () => {
     assert.equal((await startedListOf(store, sourceOf([])))!.length, 1);
     await rm(stationListPath(store, "test"));
     await assert.rejects(startedListOf(store, sourceOf([])), /history for test but no list/);
+  });
+
+  it("fails for a source the published stations name with no list where this build reads it", async () => {
+    const { stations } = await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await writeStations(stationsPath(store), stations);
+    await rm(dirname(stationListPath(store, "test")), { recursive: true });
+    await assert.rejects(startedListOf(store, sourceOf([])), /names test but there's no list/);
   });
 
   it("fails for a store with the source's series but no list or history", async () => {

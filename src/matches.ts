@@ -1,7 +1,17 @@
 import { monthlyAgreement, SAME_GAUGE, type Hourly } from "./cross-check.ts";
+import {
+  measured,
+  MIN_READINGS,
+  readingLag,
+  type MonthLag,
+  type MonthSlot,
+  type ReadingLag,
+  type Readings,
+  type SlotLag,
+} from "./reading-lag.ts";
 import { distanceKm as km, median } from "./stats.ts";
 import { Flag, type StoredStation } from "./schema.ts";
-import { comparable, joinsNoGroup } from "./same-as.ts";
+import { comparable, joinsNoGroup, NEAR_KM } from "./same-as.ts";
 import { FILES } from "./store/files.ts";
 import {
   isMissing,
@@ -18,7 +28,7 @@ import { readYears, usableHours } from "./store/years.ts";
  * Pairs of stations compared by their hourly levels, for `linkGauges` to link
  * those that record one gauge (`sameByData`) whatever their names, and to
  * report links whose levels disagree. `compareStations` writes them to
- * `stations/matches.parquet` once a month, and publish reads them.
+ * `matches.parquet` once a month, and publish reads them.
  */
 
 /** One compared pair, `a` < `b`. */
@@ -37,6 +47,29 @@ export interface DataMatch {
   lag_h: number;
   /** `rms_m` at `lag_h`. */
   lag_rms_m: number;
+  /**
+   * For a pair `shiftedByData` finds, its readings compared as they're stamped,
+   * month by month (`readingLag` in `src/reading-lag.ts`): the months measured,
+   * 0 where it was compared and none could be (`reading_unmeasured` says why).
+   * Null or absent where the readings haven't been compared.
+   */
+  reading_months?: number | null;
+  /** Why a compared pair has no month measured (`UNMEASURED`), and null otherwise. */
+  reading_unmeasured?: Unmeasured | null;
+  /** Of the months measured, those `confirmsMonth` finds a clock offset in. */
+  reading_confirmed?: number | null;
+  /**
+   * Each slot of the coarser record's hour, by the minute it stamps there,
+   * and its lag in minutes to add to `b`'s times: the lag most of the months
+   * that confirm one agree on, and null where none does.
+   */
+  reading_lags?: SlotLag[] | null;
+  /** The station whose minutes `reading_lags` gives, the coarser record, and null with it. */
+  reading_slots_of?: string | null;
+  /** The median, over the confirming months, of the share of their compared readings equal at their slots' lags. */
+  reading_share?: number | null;
+  /** The median, over the same months, of the share of the same readings equal at the same times. */
+  reading_share_zero?: number | null;
 }
 
 /** Farthest apart two stations are compared, unless they're already linked. */
@@ -70,6 +103,12 @@ const MEAN_GAP_MS = 15 * MINUTE_MS;
 const enough = (m: DataMatch) => m.months >= MIN_MONTHS;
 /** One gauge recorded twice. */
 export const sameByData = (m: DataMatch) => enough(m) && m.rms_m < SAME_GAUGE;
+/**
+ * One record held twice: the same values hour for hour. `rms_m` is rounded to
+ * 0.1 mm, and two instruments' readings don't round to zero, even on still
+ * water.
+ */
+export const identicalByData = (m: DataMatch) => enough(m) && m.rms_m === 0;
 /** One gauge recorded twice with one clock off by whole hours: a likely erratum, not a link. */
 export const shiftedByData = (m: DataMatch) =>
   enough(m) && !sameByData(m) && m.lag_h !== 0 && m.lag_rms_m < SAME_GAUGE;
@@ -77,11 +116,150 @@ export const shiftedByData = (m: DataMatch) =>
 export const differsByData = (m: DataMatch) =>
   enough(m) && m.rms_m >= DIFFER_M && !shiftedByData(m);
 
+/** The share of a month's readings equal at a lag that confirms a clock offset: at least half. */
+export const CONFIRM_SHARE = 0.5;
+/** How much higher that share must be than the share equal at the same times, which still water raises at any lag. */
+export const CONFIRM_MARGIN = 0.2;
+/** A share in hundredths of a percent, as `matches.parquet` stores it, so a comparison isn't off by a float's last bit. */
+const bp = (share: number) => Math.round(share * 1e4);
+/**
+ * A month of a pair `shiftedByData` finds whose readings confirm the offset:
+ * it was measured, every slot the coarser record stamps readings in that month
+ * has a lag other than zero and the same way as `lag_h`, at which at least
+ * `CONFIRM_SHARE` of the slot's own readings with a counterpart there are
+ * equal, at least `CONFIRM_SHARE` of the compared readings of all slots are
+ * equal at their slot's lag, and the share of the same readings equal at the
+ * same times is at least `CONFIRM_MARGIN` lower. The margin is over the
+ * slots together, as a slot can have no reading at the same time as the
+ * other's, such as a 15-minute relay's :15 against a 6-minute gauge. One
+ * record relays the other's readings at other times than it gives them. A lag
+ * between two gauges' levels, such as a river's travel time, holds few equal
+ * readings.
+ */
+export const confirmsMonth = (m: MonthLag, lag_h: number) =>
+  m.share !== null &&
+  m.share_zero !== null &&
+  m.lags.every(
+    ({ lag_min, share }) =>
+      lag_min !== null &&
+      lag_min !== 0 &&
+      Math.sign(lag_min) === Math.sign(lag_h) &&
+      share !== null &&
+      bp(share) >= bp(CONFIRM_SHARE),
+  ) &&
+  bp(m.share) >= bp(CONFIRM_SHARE) &&
+  bp(m.share) - bp(m.share_zero) >= bp(CONFIRM_MARGIN);
+/** A shift whose readings confirm it in at least `MIN_MONTHS` months, as many as the levels need to decide anything. */
+export const confirmedShift = (m: DataMatch) =>
+  shiftedByData(m) && (m.reading_confirmed ?? 0) >= MIN_MONTHS;
+
+/** Why a pair whose readings were compared has no month measured, by `reading_unmeasured`. */
+export const UNMEASURED = {
+  hourly_means: "one record holds hourly means, which equal no reading",
+  too_few_readings: `no month has ${MIN_READINGS} readings shared at a lag in every slot of the hour and at the same times`,
+} as const;
+export type Unmeasured = keyof typeof UNMEASURED;
+
+/**
+ * Each slot in `months`, which confirm an offset, and the lag most of them
+ * give it, by slot. A tie goes to the lag nearer zero, and between a lag and
+ * its opposite to the negative one, as within a month. A slot is named by the
+ * minute the most of its readings are stamped at in the months that give it
+ * that lag, so a lag is never given at a minute it wasn't measured at.
+ */
+function slotLags(months: MonthLag[]): SlotLag[] {
+  const bins = new Map<number, MonthSlot[]>();
+  for (const { lags } of months)
+    for (const l of lags) bins.set(l.bin, [...(bins.get(l.bin) ?? []), l]);
+  return [...bins]
+    .map(([, slots]) => {
+      const lag_min = mostOf(
+        slots.map((l) => [l.lag_min!, 1]),
+        (x, y) => Math.abs(x) - Math.abs(y) || x - y,
+      );
+      const at = slots.filter((l) => l.lag_min === lag_min);
+      return {
+        slot_min: mostOf(
+          at.map((l) => [l.slot_min, l.count]),
+          (x, y) => x - y,
+        ),
+        lag_min,
+      };
+    })
+    .sort((x, y) => x.slot_min - y.slot_min);
+}
+
+/** The key with the most weight among `pairs` of a key and a weight, `tie` ordering keys of equal weight. */
+function mostOf(pairs: [number, number][], tie: (x: number, y: number) => number): number {
+  const sums = new Map<number, number>();
+  for (const [k, w] of pairs) sums.set(k, (sums.get(k) ?? 0) + w);
+  return [...sums].sort((x, y) => y[1] - x[1] || tie(x[0], y[0]))[0]![0];
+}
+
+/**
+ * The `reading_*` columns of the pair `a`, `b` at `lag_h` from its readings
+ * compared: the months measured, and over those that confirm an offset each
+ * slot's lag most of them agree on, by the coarser record's minutes, and the
+ * median shares.
+ */
+export function readingColumns(result: ReadingLag, lag_h: number, pair: { a: string; b: string }) {
+  const months = result.months.filter(measured);
+  if (!months.length) return unmeasuredColumns("too_few_readings");
+  const confirming = months.filter((m) => confirmsMonth(m, lag_h));
+  const share = (xs: number[]) => (xs.length ? round(median(xs)) : null);
+  return {
+    reading_months: months.length,
+    reading_unmeasured: null,
+    reading_confirmed: confirming.length,
+    reading_lags: confirming.length ? slotLags(confirming) : null,
+    reading_slots_of: confirming.length ? pair[result.by] : null,
+    reading_share: share(confirming.map((m) => m.share!)),
+    reading_share_zero: share(confirming.map((m) => m.share_zero!)),
+  };
+}
+
+/** The `reading_*` columns of a pair whose readings were compared and couldn't be measured, for `why`. */
+export const unmeasuredColumns = (why: Unmeasured) => ({
+  reading_months: 0,
+  reading_unmeasured: why,
+  reading_confirmed: null,
+  reading_lags: null,
+  reading_slots_of: null,
+  reading_share: null,
+  reading_share_zero: null,
+});
+
+/** A row's `reading_*` columns, null where it has none. */
+export const readingsOf = (m: DataMatch) => ({
+  reading_months: m.reading_months ?? null,
+  reading_unmeasured: m.reading_unmeasured ?? null,
+  reading_confirmed: m.reading_confirmed ?? null,
+  reading_lags: m.reading_lags ?? null,
+  reading_slots_of: m.reading_slots_of ?? null,
+  reading_share: m.reading_share ?? null,
+  reading_share_zero: m.reading_share_zero ?? null,
+});
+
+/**
+ * `reading_lags` in words, as minutes to add to `b`'s times: one lag where
+ * every slot shares it, such as "-60 min", or each slot's by the minute `of`,
+ * the coarser record, stamps it at, such as "-105 min for x/a's readings at
+ * :00 and -120 min for those at :30".
+ */
+export function lagsText(lags: SlotLag[], of: string): string {
+  if (new Set(lags.map((l) => l.lag_min)).size === 1) return `${lags[0]!.lag_min} min`;
+  const each = lags.map(
+    ({ slot_min, lag_min }, i) =>
+      `${lag_min} min for ${i ? "those" : `${of}'s readings`} at :${String(slot_min).padStart(2, "0")}`,
+  );
+  return `${each.slice(0, -1).join(", ")} and ${each.at(-1)}`;
+}
+
 const hasLevels = (s: StoredStation) =>
   s.products.includes("levels") && s.first !== null && s.last !== null;
 
 /**
- * Last month's rows of `stations/links.parquet` or `stations/matches.parquet`,
+ * Last month's rows of `links.parquet` or `matches.parquet`,
  * less those naming a station left out by decision: one withheld (`shown` is
  * false), or one in `stations` that joins no group (`joinsNoGroup`), such as a
  * GESLA record `isDropped` finds. Neither run reads such a station again, so
@@ -101,12 +279,17 @@ export function withoutGone<T extends { a: string; b: string }>(
 
 /**
  * The pairs to compare, `a` < `b`, nearest first: every pair within `MATCH_KM` that
- * `linkGauges` could join by data (`comparable`), and every linked pair, at any
- * distance, so links whose levels disagree are found; each with records that overlap.
+ * `linkGauges` could join by data (`comparable`); every pair of one source within
+ * `NEAR_KM`, which it joins only where the source holds one record twice
+ * (`identicalByData`); every linked pair, at any distance, so links whose levels
+ * disagree are found; and every `declared` pair, each an ID names more than
+ * `ID_KM` apart, which only their levels can vouch for. Each with records
+ * that overlap.
  */
 export function pairsToCompare(
   stations: StoredStation[],
   radius = MATCH_KM,
+  declared: [string, string][] = [],
 ): [StoredStation, StoredStation][] {
   const located = stations
     .filter((s) => hasLevels(s) && Number.isFinite(s.lat) && Number.isFinite(s.lon))
@@ -123,7 +306,8 @@ export function pairsToCompare(
     const a = located[i]!;
     for (let j = i + 1; j < located.length && located[j]!.lat - a.lat <= window; j++) {
       const b = located[j]!;
-      if (comparable(a, b) && km(a, b) <= radius) add(a, b);
+      const d = km(a, b);
+      if (d <= radius && (comparable(a, b) || (a.source === b.source && d <= NEAR_KM))) add(a, b);
     }
   }
   const byId = new Map(stations.filter(hasLevels).map((s) => [s.id, s]));
@@ -132,6 +316,10 @@ export function pairsToCompare(
       const b = byId.get(id);
       if (b) add(a, b);
     }
+  for (const [x, y] of declared) {
+    const [a, b] = [byId.get(x), byId.get(y)];
+    if (a && b) add(a, b);
+  }
   // Neighbors in turn, so the station-years they share are still cached.
   return [...pairs.values()].sort(([a], [b]) => a.lat - b.lat || a.lon - b.lon);
 }
@@ -266,8 +454,8 @@ export function tooManyStopped(stopped: number, agreed: number): boolean {
  * other's mean over each hour (`hourMeans`). A `previous` row the run doesn't replace
  * is kept unless its pair's levels were read and no longer compare (under
  * `MIN_MONTHS` usable months), or its stations are listed but no longer a
- * pair: a missing list, bounds, years file or level file, a years file with
- * no year in common or short of the last year the row compared, a rewrite in progress (marked in the years file) or a
+ * pair: a missing list, bounds, inventory or level file, an inventory with
+ * no year in common or short of the last year the row compared, a rewrite in progress (marked in the inventory) or a
  * failed read (`failed`) takes no row away.
  */
 export async function compareStations(
@@ -276,23 +464,25 @@ export async function compareStations(
   concurrency: number,
   previous: DataMatch[] = [],
   meansOf: (station: StoredStation) => boolean = () => false,
+  declared: [string, string][] = [],
+  readings: typeof readReadings = readReadings,
 ): Promise<{ rows: DataMatch[]; failed: number; pairs: number }> {
-  const pairs = pairsToCompare(stations);
+  const pairs = pairsToCompare(stations, MATCH_KM, declared);
   // Hours of any flag, and the most of them that can be good or preliminary (`usableHours`).
   const [hours, usable] = [new Map<string, number>(), new Map<string, number>()];
   const epochs = new Map<string, number[]>();
   const marked = new Set<string>();
   const epochsOf = new Map(stations.map((s) => [s.id, s.epochs]));
-  /** Sources with a years file. */
+  /** Sources with an inventory. */
   const listed = new Set<string>();
-  /** Sources whose years file couldn't be read: their pairs keep last month's rows, as failed reads. */
+  /** Sources whose inventory couldn't be read: their pairs keep last month's rows, as failed reads. */
   const unread = new Set<string>();
   for (const source of new Set(pairs.flatMap(([a, b]) => [a.source, b.source]))) {
     let rows: Awaited<ReturnType<typeof readYears>>;
     try {
       rows = await readYears(store, source);
     } catch (e) {
-      console.error(`${store}: ${source}'s years file: ${(e as Error).message}`);
+      console.error(`${store}: ${source}'s inventory: ${(e as Error).message}`);
       unread.add(source);
       continue;
     }
@@ -312,7 +502,7 @@ export async function compareStations(
   /**
    * A station-year's hourly levels from its first hour, NaN where missing,
    * every listed epoch's file together within the epoch's span; null when a
-   * file the years file lists is gone.
+   * file the inventory lists is gone.
    */
   const year = (s: StoredStation, y: number, means: boolean) => {
     const how = !means ? "hour" : meansOf(s) ? "mid" : "mean";
@@ -332,7 +522,7 @@ export async function compareStations(
                 ? await readHourly(path)
                 : await readByHour(path, y, window, how === "mid" ? midHour : hourMeans);
           } catch (error) {
-            // The years file can lag a rewrite that removed the file.
+            // The inventory can lag a rewrite that removed the file.
             if (isMissing(error)) return null;
             throw error;
           }
@@ -370,7 +560,7 @@ export async function compareStations(
 
   /**
    * The latest `MAX_YEARS` of `years` in which both have `YEAR_HOURS` of values to compare,
-   * latest first, or null when a file is gone. The years file counts values, so only these
+   * latest first, or null when a file is gone. The inventory counts values, so only these
    * show how many hours are usable. It gives up after `MAX_YEARS` years without enough, so
    * a series the counts overstate, such as one stamped off the hour, isn't read whole.
    */
@@ -418,14 +608,14 @@ export async function compareStations(
         keep.add(key);
         continue;
       }
-      // By hours of any flag, so a year since flagged is not one the years file lost.
+      // By hours of any flag, so a year since flagged is not one the inventory lost.
       const held = yearsToCompare(a, b, hours);
       // Records that overlap with no year in common, or a year last month's window had gone
-      // from within this one's: a years file short of rows.
+      // from within this one's: an inventory short of rows.
       const last = before.get(key);
       const from = Math.min(...held.slice(0, MAX_YEARS));
       const lost = last && yearsOf(last).some((y) => y >= from && !held.includes(y));
-      // The window's last year was compared, so one gone from the years files keeps the row even
+      // The window's last year was compared, so one gone from the inventories keeps the row even
       // when it's older than `from`, unless a later year compares.
       const newest = last && yearsOf(last).at(-1)!;
       const gone = newest !== undefined && !held.includes(newest);
@@ -461,13 +651,41 @@ export async function compareStations(
           Date.UTC(Math.min(...years), 0, 1),
           Date.UTC(Math.max(...years) + 1, 0, 1),
         ];
-        fresh.set(key, {
+        const row: DataMatch = {
           a: a.id,
           b: b.id,
           since: new Date(since).toISOString(),
           until: new Date(until).toISOString(),
           ...m,
-        });
+        };
+        // A shift by whole hours is tested on the readings as they're stamped, over the same years.
+        if (!shiftedByData(row)) fresh.set(key, row);
+        // Hourly means aren't readings: they equal no reading within the tolerance at any lag.
+        else if (means) fresh.set(key, { ...row, ...unmeasuredColumns("hourly_means") });
+        else {
+          const files = (s: StoredStation) =>
+            years.flatMap((year) =>
+              (epochs.get(`${s.id} ${year}`) ?? []).map((epoch) => ({ year, epoch })),
+            );
+          // Where a year or epoch begins or ends, as an hour's value comes from one file only.
+          const bounds = (s: StoredStation) =>
+            files(s).flatMap(({ year, epoch }) => [
+              Date.UTC(year, 0, 1),
+              Date.UTC(year + 1, 0, 1),
+              ...(epochWindow(s.epochs, epoch) ?? []),
+            ]);
+          const [ra, rb] = [await readings(store, a, files(a)), await readings(store, b, files(b))];
+          if (ra && rb && sameAsHourly(ra, x, bounds(a)) && sameAsHourly(rb, y, bounds(b)))
+            fresh.set(key, { ...row, ...readingColumns(readingLag(ra, rb), row.lag_h, row) });
+          else {
+            // A file gone or rewritten since the hourly read: last month's readings stand where they
+            // judged the same shift, and otherwise the shift's readings wait for the next run.
+            console.error(
+              `${key}: a level file changed after the hourly read, so the readings weren't compared`,
+            );
+            fresh.set(key, last?.lag_h === row.lag_h ? { ...row, ...readingsOf(last) } : row);
+          }
+        }
       } catch (error) {
         console.error(`${key}: ${String(error)}`);
         keep.add(key);
@@ -490,6 +708,86 @@ export async function compareStations(
   };
 }
 
+/**
+ * A station's good and preliminary readings in its year files, as stamped,
+ * each within its epoch's span; null when a file holds no value at all, as a
+ * missing one reads (`scanObservationsBetween`): the inventory lists only
+ * files with values, so it's gone since.
+ */
+export async function readReadings(
+  store: string,
+  s: StoredStation,
+  files: { year: number; epoch: number }[],
+): Promise<Readings | null> {
+  const [times, levels]: number[][] = [[], []];
+  for (const { year, epoch } of files) {
+    const window = epochWindow(s.epochs, epoch);
+    if (!window) continue;
+    // The whole year is read, so a file with values outside the span isn't taken for a missing one.
+    const read = await scanObservationsBetween(
+      seriesPath(store, "levels", s.source, s.source_id, year, epoch),
+      Date.UTC(year, 0, 1),
+      Date.UTC(year + 1, 0, 1),
+      (time, level, flag) => {
+        if (
+          time >= window[0] &&
+          time < window[1] &&
+          (flag === Flag.good || flag === Flag.preliminary) &&
+          Number.isFinite(level)
+        ) {
+          times.push(time);
+          levels.push(level);
+        }
+      },
+    );
+    if (!read) return null;
+  }
+  // Each file is in time order, and epochs don't overlap, but the files can come in any order.
+  if (!times.some((t, i) => i && t < times[i - 1]!))
+    return { times: Float64Array.from(times), levels: Float64Array.from(levels) };
+  const order = times.map((_, i) => i).sort((i, j) => times[i]! - times[j]!);
+  return {
+    times: Float64Array.from(order, (i) => times[i]!),
+    levels: Float64Array.from(order, (i) => levels[i]!),
+  };
+}
+
+/**
+ * Whether `r`, a station's readings, give the levels `hourly` read from the
+ * same files earlier at every hour both hold, each hour's the reading nearest
+ * it within a minute, as `readHourly` takes it. A file rewritten between the
+ * two reads, such as by a backfill, doesn't, while one that only gained or
+ * lost readings at hours the other lacks still does. An hour within a minute
+ * of one of `bounds`, where a year or an epoch's span begins or ends, isn't
+ * compared: the hourly read takes its value from the file of the hour's year
+ * and epoch, which can hold a reading the readings take from the other file.
+ */
+export function sameAsHourly(r: Readings, hourly: Hourly, bounds: number[] = []): boolean {
+  const across = new Set(
+    bounds.flatMap((t) => {
+      const h = Math.round(t / HOUR_MS);
+      return Math.abs(t - h * HOUR_MS) <= MINUTE_MS ? [h] : [];
+    }),
+  );
+  const nearest = new Map<number, [number, number]>();
+  for (let i = 0; i < r.times.length; i++) {
+    const t = r.times[i]!;
+    const h = Math.floor((t + HOUR_MS / 2) / HOUR_MS);
+    const off = Math.abs(t - h * HOUR_MS);
+    // In time order, so the first of two as near is the earlier, as `readHourly` takes it.
+    if (off <= MINUTE_MS && !(off >= (nearest.get(h)?.[0] ?? Infinity)))
+      nearest.set(h, [off, r.levels[i]!]);
+  }
+  for (const [h, [, level]] of nearest) {
+    if (across.has(h)) continue;
+    const v = hourly.levels[h - hourly.start];
+    // Readings come rounded to 0.1 mm, hourly levels as stored.
+    if (v !== undefined && !Number.isNaN(v) && Math.round(v * 10_000) / 10_000 !== level)
+      return false;
+  }
+  return true;
+}
+
 export function writeMatches(store: string, rows: DataMatch[]): Promise<void> {
   return writeTable(matchesPath(store), rows, FILES.matches);
 }
@@ -506,8 +804,29 @@ export async function readMatches(store: string): Promise<DataMatch[]> {
     rms_m: Number(r.rms_m),
     lag_h: Number(r.lag_h),
     lag_rms_m: Number(r.lag_rms_m),
+    // Absent from a file written before the readings were compared.
+    reading_months: orNull(r.reading_months),
+    reading_unmeasured:
+      r.reading_unmeasured == null ? null : (String(r.reading_unmeasured) as Unmeasured),
+    reading_confirmed: orNull(r.reading_confirmed),
+    reading_lags: slotLagsOf(r.reading_lags),
+    reading_slots_of: r.reading_slots_of == null ? null : String(r.reading_slots_of),
+    reading_share: orNull(r.reading_share),
+    reading_share_zero: orNull(r.reading_share_zero),
   }));
 }
+
+const orNull = (value: unknown) => (value === null || value === undefined ? null : Number(value));
+
+/** A `STRUCT(slot_min, lag_min)[]` as DuckDB returns it, a list with `items` of structs with `entries`. */
+const slotLagsOf = (value: unknown): SlotLag[] | null => {
+  if (value === null || value === undefined) return null;
+  const items = Array.isArray(value) ? value : (value as { items: unknown[] }).items;
+  return items.map((item) => {
+    const s = ((item as { entries?: object }).entries ?? item) as Record<string, unknown>;
+    return { slot_min: Number(s.slot_min), lag_min: Number(s.lag_min) };
+  });
+};
 
 /** A TIMESTAMPTZ as DuckDB returns it, in ISO form. */
 const iso = (value: unknown) =>

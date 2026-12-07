@@ -23,15 +23,15 @@ Every pass that ends writes a row to `polls`, clean when it ran to the end, wasn
 
 D1's `stillwell-live` database ([schema.sql](schema.sql)) holds the last 8 days, one row per station per UTC day, the day's values as a JSON array, and a row per pass in `polls`. A pass reads the station-days it covers, merges and QCs them as `refreshStation` does, and writes back only those that changed. A day leaves as one delete per station. The window is about 15 million values, a few hundred MB against D1's 10 GB limit: the live stations send about 1.92 million values a day, most from USGS's gages every 15 minutes.
 
-Containers have no bindings of their own, so the poller reaches D1 and R2 through this Worker, which answers [store.ts](store.ts) under `/store/` on its workers.dev address to requests bearing `STORE_TOKEN`, so no D1 token or R2 key sits in the container. The store puts only daily files on R2.
+Containers have no bindings of their own, so the poller reaches D1 and R2 through this Worker, which answers [store.ts](store.ts) under `/store/` on its workers.dev address to requests bearing `STORE_TOKEN`, so no D1 token or R2 key sits in the container. The store puts only daily files on R2, and the Worker deletes them once they're 30 days old.
 
 ## The daily files
 
-`recent/<source>/<YYYY-MM-DD>.parquet` holds a source's live stations' values for one UTC day, with the year files' columns plus `station` and `epoch`, written from D1 by [server/export.ts](../../server/export.ts):
+`<source>/recent/<YYYY-MM-DD>.parquet` holds a source's live stations' values for one UTC day, with the year files' columns plus `station` and `epoch`, written from D1 by [server/export.ts](../../server/export.ts):
 
 - **Today's file** is rewritten at 5 past each hour, so it's up to an hour behind the API.
 - **The 7 days up to today** are rewritten on the first run after midnight UTC, and when the poller starts, so values a source revises late reach them. A day is final once it's 6 days old. A day with no values writes an empty file.
-- **Files older than 30 days** are deleted by an R2 lifecycle rule. The year files are the archive.
+- **Files of days more than 30 days old** are deleted by the cron at 03:45 UTC, which lists the store's folders and each one's `recent/`, so a source added needs nothing here. The year files are the archive.
 
 Compaction folds them into the year files, and the site's level chart and source page, the station refresh's epoch discovery, withholding and `scripts/check-files.ts` read them. The whole export of 7 days for every source takes about 12 minutes.
 
@@ -39,7 +39,7 @@ Compaction folds them into the year files, and the site's level chart and source
 
 - **Every minute** it asks the container's `/health`, which starts it if it isn't running. Cloudflare doesn't promise a container a run time, so one that stopped is back within a minute, and its first passes catch up 12 hours. A source that sets `fillsLate` catches up a longer stop on each station's next turn.
 - **At 30 past each hour** it opens an issue titled "Live polling is failing for <source>" for each source with live values or a pass in the last week but no clean pass in 2 hours, and "The live poller has stopped" when no pass has finished in 2 hours, and closes each once that's no longer so, carrying on past a GitHub call that fails or stalls for one of them.
-- **At 03:45 UTC** it deletes station-days older than 8 days and passes older than 30.
+- **At 03:45 UTC** it deletes station-days older than 8 days, passes older than 30, and the daily files of days more than 30 days old.
 
 ## Limits
 
@@ -58,8 +58,7 @@ Run these from this directory after `npx wrangler@4 login`. The build needs Dock
 
 1. **The database.** `npx wrangler@4 d1 create stillwell-live`, put its ID in [wrangler.jsonc](wrangler.jsonc), then `npx wrangler@4 d1 execute stillwell-live --remote --file schema.sql`.
 2. **The secrets.** `npx wrangler@4 secret put <name>` for `CCO_API_KEY`, `CCO_REFERER` and `USGS_API_KEY`, the sources' keys, and `GITHUB_TOKEN`, a token that may start the Monthly workflow and write issues in openwatersio/stillwell, and `STORE_TOKEN`, any long random string, such as `openssl rand -hex 32`. A new hourly source with a key adds it here and to the list in [index.ts](index.ts).
-3. **The lifecycle rule.** `npx wrangler@4 r2 bucket lifecycle add water-levels recent-days recent/ --expire-days 30`, so the daily files go after 30 days.
-4. **The address.** Set `ORIGIN` in [wrangler.jsonc](wrangler.jsonc)'s `vars` to this Worker's workers.dev URL on the account it deploys to, where the container reaches `/store/`.
-5. **Deploy.** `npx wrangler@4 deploy`. The cron starts the container within a minute.
+3. **The address.** Set `ORIGIN` in [wrangler.jsonc](wrangler.jsonc)'s `vars` to this Worker's workers.dev URL on the account it deploys to, where the container reaches `/store/`.
+4. **Deploy.** `npx wrangler@4 deploy`. The cron starts the container within a minute.
 
 The container's output is in the Worker's logs, which `npx wrangler@4 tail` streams.

@@ -6,14 +6,17 @@ import { after, before, describe, it } from "node:test";
 import { HANDLING, published } from "../src/errata.ts";
 import { writeLinks } from "../src/links.ts";
 import { writeMatches } from "../src/matches.ts";
+import { checkRows } from "../src/checks.ts";
 import { sourceEntry } from "../src/refresh.ts";
 import { Flag, type StoredStation } from "../src/schema.ts";
+import { meters, SPAN_M, SPAN_TEXT } from "../src/span.ts";
 import { errata, sources } from "../src/sources/index.ts";
 import { JUDGE, readAnalysis, writeAnalysis } from "../src/store/analysis.ts";
 import {
   ERRATA_SCHEMA,
   FILES,
   SOURCES_SCHEMA,
+  SPAN_WORDS,
   columnTypes,
   dataPackage,
   jsonProblems,
@@ -26,6 +29,7 @@ import {
   writeJson,
   writeJsonArray,
   writeObservations,
+  writeChecks,
   writeOffsets,
   writeRecent,
   writeStationList,
@@ -209,7 +213,28 @@ const DATUMS: FitDatums = {
   digest: "780821be9bbecc96",
 };
 
+const MATCH = {
+  a: "test/b",
+  b: "test/c",
+  since: "2023-01-01T00:00:00Z",
+  until: "2026-01-01T00:00:00Z",
+  months: 36,
+  hours: 26000,
+  rms_m: 0.05,
+  lag_h: 0,
+  lag_rms_m: 0.05,
+};
+
 describe("published file definitions", () => {
+  // files.ts imports nothing, so its text of the span is checked against the constant here.
+  it("give the span as SPAN_M has it", () => {
+    assert.deepEqual(SPAN_WORDS, {
+      below: `${meters(SPAN_M[0])} m`,
+      above: `${meters(SPAN_M[1])} m`,
+      span: SPAN_TEXT,
+    });
+  });
+
   let store: string;
   before(async () => {
     store = await mkdtemp(join(tmpdir(), "files-"));
@@ -253,7 +278,71 @@ describe("published file definitions", () => {
           lag_rms_m: 0.002,
         },
       ]),
-    years: () =>
+    // Every finding, given out of order, with nulls in the sort's columns.
+    checks: (path) =>
+      writeChecks(
+        path,
+        checkRows(
+          {
+            pairs: {},
+            dropped: [
+              { from: "test/b", to: "test/c", reason: "12 km apart", km: 12.3 },
+              { from: "test/a", to: "test/a", reason: "PREFER names no such station" },
+            ],
+            skipped: [
+              { a: "test/a", b: "test/b", how: "near", reason: "would join two test stations" },
+            ],
+            wide: [["test/a", "test/d"]],
+            disagree: [{ ...MATCH, how: "group" }],
+            shifted: [{ ...MATCH, lag_h: 1, lag_rms_m: 0.004, how: null }],
+            far: [],
+          },
+          {
+            joined: 0,
+            fromTide: 0,
+            computed: 0,
+            far: [{ station: "test/a", record: "ticon/a", km: NaN }],
+            disagree: [
+              { station: "test/a", datum: "MSL", source_m: -1, record: "noaa/a", record_m: -1.2 },
+            ],
+            above: [
+              {
+                station: "test/b",
+                datum: "SKN",
+                above_m: 0.97,
+                offset_m: -3,
+                lat_m: -2.03,
+                rms_m: 0.1,
+                source: "computed",
+              },
+            ],
+          },
+          new Set(["test"]),
+          () => false,
+          {
+            gaps: [
+              {
+                station: "test/a",
+                datum: "LAT",
+                offset_m: -1.5,
+                fit_offset_m: -1.2,
+                offset_source: "computed",
+                held_out_rms_m: 0.05,
+              },
+              {
+                station: "test/a",
+                datum: "MSL",
+                offset_m: -1,
+                fit_offset_m: -1.3,
+                offset_source: "source",
+                held_out_rms_m: null,
+              },
+            ],
+            unread: [{ source: "test", stations: ["test/a", "test/b"] }],
+          },
+        ).rows,
+      ),
+    inventory: () =>
       writeYears(store, "test", [
         { id: "test/a", epoch: 1, year: 2025, hours: 10, flags: [1, 2, 3, 4, 5], version: "x" },
         { id: "test/b", epoch: null, year: null },
@@ -302,7 +391,7 @@ describe("published file definitions", () => {
           { station: "test/a", epoch: 2, time: T, level: 1, flag: Flag.good, source_flag: 0 },
         ],
       ]),
-    obs: (path) =>
+    levels: (path) =>
       writeObservations(
         path,
         [
@@ -330,7 +419,7 @@ describe("published file definitions", () => {
       ),
   };
 
-  for (const [name, write] of Object.entries(writers) as [FileName, typeof writers.obs][]) {
+  for (const [name, write] of Object.entries(writers) as [FileName, typeof writers.levels][]) {
     it(`writes ${FILES[name].path} as its definition says`, async () => {
       const path = join(
         store,
@@ -351,7 +440,7 @@ describe("published file definitions", () => {
   it("finds a file that differs", async () => {
     const path = join(store, "differs.parquet");
     await writeObservations(path, [{ time: T, level: 1, flag: Flag.good }], "NAP");
-    const { obs, extremes } = FILES;
+    const { levels: obs, extremes } = FILES;
     assert.deepEqual(await checkFile(path, extremes), [
       "no column type",
       "unexpected columns source_flag, received",
@@ -490,6 +579,17 @@ describe("published file definitions", () => {
     assert.deepEqual(await checkFile(path, FILES.analysis), []);
   });
 
+  it("passes a matches.parquet or checks.parquet written before the readings were compared", async () => {
+    for (const name of ["matches", "checks"] as const) {
+      const path = join(store, `old-${name}.parquet`);
+      const columns = Object.fromEntries(
+        Object.entries(columnTypes(FILES[name])).filter(([c]) => !c.startsWith("reading_")),
+      );
+      await writeRows(path, [], columns, FILES[name].sort.join(", "));
+      assert.deepEqual(await checkFile(path, FILES[name]), [], name);
+    }
+  });
+
   it("reads an analysis file an older build rewrote without `step_s` as judged under no `JUDGE`", async () => {
     const { step_s: _, sea_level: __, ...columns } = columnTypes(FILES.analysis);
     await writeRows(
@@ -503,7 +603,10 @@ describe("published file definitions", () => {
   });
 
   it("refuses to check a local path that would glob other files", async () => {
-    await assert.rejects(checkFile(join(store, "obs/test/a*/2026.parquet"), FILES.obs), /glob/);
+    await assert.rejects(
+      checkFile(join(store, "test/a*/levels/1/2026.parquet"), FILES.levels),
+      /glob/,
+    );
   });
 
   it("writes datapackage.json as it is", async () => {

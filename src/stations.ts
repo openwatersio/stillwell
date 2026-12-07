@@ -1,4 +1,4 @@
-import { isUrlSafe } from "./store/paths.ts";
+import { isStationDir, isUrlSafe } from "./store/paths.ts";
 import {
   currentEpoch,
   epochKey,
@@ -66,6 +66,10 @@ export function mergeStationList(
     if (!isUrlSafe(s.source_id))
       throw new Error(
         `Station ${s.id}'s source_id has a character a URL would have to encode; the adapter must give it a URL-safe one`,
+      );
+    if (!isStationDir(s.source_id))
+      throw new Error(
+        `Station ${s.id}'s source_id names one of its source's own files or folders; the adapter must give it another`,
       );
     const old = byId.get(s.id);
     if (s.datum === null && !old) continue;

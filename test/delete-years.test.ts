@@ -47,7 +47,7 @@ describe("deleteYears", () => {
     assert.deepEqual(left, ["usace/a 1 2024", "usace/b 1 2025"]);
   });
 
-  it("leaves the years file as reconcile would find it", async () => {
+  it("leaves the inventory as reconcile would find it", async () => {
     await seed();
     await deleteYears(store, "usace", "a", 1, [2025], removePrefixes);
     const had = [...(await readYears(store, "usace"))!.values()];
@@ -138,7 +138,7 @@ describe("deleteYears", () => {
     await assert.rejects(deleteYears(store, "usace", "a", 1, [], removePrefixes), /years/);
   });
 
-  it("works for a source with no years file", async () => {
+  it("works for a source with no inventory", async () => {
     await writeObservations(file("a", 2025), rows(2025, Flag.bad, 30479.695), "NGVD29");
     await deleteYears(store, "usace", "a", 1, [2025], removePrefixes);
     assert.equal(existsSync(file("a", 2025)), false);

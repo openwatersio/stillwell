@@ -3,7 +3,7 @@
  * src/store/files.ts: `sources.json` and `errata.json` with their JSON
  * Schemas; `stations.parquet`, the offsets and links; each source's list,
  * years, analysis and yesterday's daily file where it has them; one year file of
- * observed levels per source, the latest its years file lists; and the
+ * observed levels per source, the latest its inventory lists; and the
  * examples of the other series. Prints what differs and exits 1 if anything
  * does. The weekly bucket check runs it against the public store.
  *
@@ -12,7 +12,18 @@
 import { USER_AGENT } from "../src/http.ts";
 import { FILES, JSON_FILES, jsonProblems, type ParquetFile } from "../src/store/files.ts";
 import { checkFile, isMissing, readRows } from "../src/store/parquet.ts";
-import { recentDayPath, recentDays, seriesPath } from "../src/store/paths.ts";
+import {
+  analysisPath,
+  constituentsPath,
+  fitDatumsPath,
+  fitsPath,
+  recentDayPath,
+  recentDays,
+  referencesPath,
+  seriesPath,
+  stationListPath,
+  yearsPath,
+} from "../src/store/paths.ts";
 
 const base = process.argv[2] ?? "https://stillwell.openwaters.io";
 // The JSON files are fetched, so only an HTTP(S) store can be checked.
@@ -45,26 +56,22 @@ async function check(path: string, file: ParquetFile, optional = false): Promise
   }
 }
 
-for (const f of [FILES.stations, FILES.offsets, FILES.links]) await check(f.path, f);
+for (const f of [FILES.stations, FILES.offsets, FILES.links, FILES.checks]) await check(f.path, f);
 await check(FILES.matches.path, FILES.matches, true);
 for (const f of [FILES.extremes, FILES.predictions, FILES["predicted-extremes"]])
   await check(f.example, f);
 for (const source of sources) {
-  await check(`stations/${source}.parquet`, FILES.lists);
-  await check(`stations/analysis/${source}.parquet`, FILES.analysis, true);
-  await check(`fits/${source}.parquet`, FILES.fits, true);
-  await check(`constituents/${source}.parquet`, FILES.constituents, true);
-  await check(`fits/references/${source}.parquet`, FILES.references, true);
-  await check(`fits/datums/${source}.parquet`, FILES["fit-datums"], true);
+  await check(stationListPath("", source), FILES.lists);
+  await check(analysisPath("", source), FILES.analysis, true);
+  await check(fitsPath("", source), FILES.fits, true);
+  await check(constituentsPath("", source), FILES.constituents, true);
+  await check(referencesPath("", source), FILES.references, true);
+  await check(fitDatumsPath("", source), FILES["fit-datums"], true);
   // Yesterday's, which the poller has written whole.
-  await check(
-    recentDayPath("", source, recentDays(Date.now(), 2)[0]!).slice(1),
-    FILES.recent,
-    true,
-  );
-  const years = `stations/years/${source}.parquet`;
-  await check(years, FILES.years, true);
-  // A missing years file has no rows; one that can't be read fails the check.
+  await check(recentDayPath("", source, recentDays(Date.now(), 2)[0]!), FILES.recent, true);
+  const years = yearsPath("", source);
+  await check(years, FILES.inventory, true);
+  // A missing inventory has no rows; one that can't be read fails the check.
   const rows = await readRows(`${base}/${years}`).catch((error: unknown) => {
     report(years, [String(error)]);
     return [];
@@ -81,8 +88,8 @@ for (const source of sources) {
       id.slice(source.length + 1),
       Number(latest.year),
       Number(latest.epoch),
-    ).slice(1);
-    await check(path, FILES.obs);
+    );
+    await check(path, FILES.levels);
   }
 }
 

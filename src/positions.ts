@@ -246,6 +246,19 @@ export const POSITIONS: Record<string, { served: Position; at: Position }> = {
 /** Farthest a source's position can move before its correction is out of date. */
 const SERVED_KM = 0.5;
 
+/** Within which a published position is the corrected one, allowing for its rounding. */
+const MOVED_KM = 0.05;
+
+/**
+ * Whether `station`, as published, stands where `POSITIONS` puts it, so its
+ * coordinates are the store's. An entry for a station its source has since
+ * moved isn't applied, and that station's coordinates are the source's.
+ */
+export function moved(station: Position & { id: string }): boolean {
+  const entry = POSITIONS[station.id];
+  return entry !== undefined && km(station, entry.at) < MOVED_KM;
+}
+
 /** Whether `position` is where `POSITIONS` says `id`'s source serves it, so its entry still applies. */
 export function servedAt(id: string, position: Position): boolean {
   const fix = POSITIONS[id];

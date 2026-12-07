@@ -4,11 +4,14 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, it } from "node:test";
+import { DuckDBInstance } from "@duckdb/node-api";
+import { readCampaigns, writeCampaign } from "../src/jobs/backfill-left.ts";
 import {
   backfillYear,
   earliestPreliminary,
   type YearReport,
   epochSpans,
+  monthCounts,
   orderStations,
   parseShard,
   parseStationList,
@@ -36,12 +39,13 @@ import {
 } from "../src/store/parquet.ts";
 import {
   boundsPath,
+  emptyYearsPath,
   requalifyLeftPath,
   seriesDir,
   seriesPath,
   stationListPath,
 } from "../src/store/paths.ts";
-import { writeYears } from "../src/store/years.ts";
+import { readYears, withMonths, writeYears } from "../src/store/years.ts";
 import { keepsEmptyYears, readEmptyYears, writeEmptyYears } from "../src/empty-years.ts";
 import { readBackfilled } from "../src/backfilled.ts";
 import { Dropped } from "../src/span.ts";
@@ -233,11 +237,11 @@ describe("readYearFiles", () => {
   });
 
   it("reads the current epoch's directory, not epoch 1's", () => {
-    assert.equal(seriesDir("store", "levels", "usgs", "x"), "store/obs/usgs/x");
-    assert.equal(seriesDir("store", "levels", "usgs", "x", 2), "store/obs/usgs/x/2");
+    assert.equal(seriesDir("store", "levels", "usgs", "x"), "store/usgs/x/levels/1");
+    assert.equal(seriesDir("store", "levels", "usgs", "x", 2), "store/usgs/x/levels/2");
     assert.equal(
       seriesPath("store", "levels", "usgs", "x", 2024, 2),
-      "store/obs/usgs/x/2/2024.parquet",
+      "store/usgs/x/levels/2/2024.parquet",
     );
   });
 
@@ -800,7 +804,7 @@ describe("backfill script", () => {
     assert.match(first.stdout, /coops: recorded 1 years with no file that came back empty/);
 
     // A record it can't read is neither used nor written over.
-    const broken = join(store, "stations", "empty", "coops.json");
+    const broken = emptyYearsPath(store, "coops");
     const saved = readFileSync(broken, "utf8");
     writeFileSync(broken, "not json");
     const unreadable = backfillCoops(store, [...args, "--skip-written"], { EMPTY_YEARS: "2021" });
@@ -1146,6 +1150,127 @@ describe("backfill script", () => {
     assert.equal(after.filter((p) => p === null).length, 100);
   });
 
+  it("keeps the levels outside the span each fetch sent, by month, on the year's row, and a refetch replaces them", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+    const store = join(root, "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
+    // With an inventory, which backfill keeps only where the source has one.
+    await writeYears(store, "coops", []);
+    const backfill = (...flags: string[]) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "./test/fixtures/coops-verified.ts",
+          "scripts/ingest.ts",
+          "backfill",
+          "coops",
+          "1",
+          "2024",
+          "2025",
+          "--concurrency",
+          "1",
+          ...flags,
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            STILLWELL_STORE: store,
+            STILLWELL_CACHE: join(root, "cache"),
+            FILL_YEARS: "2024",
+          },
+        },
+      );
+    const counts = async () =>
+      [...((await readYears(store, "coops"))?.values() ?? [])].map((r) => [
+        r.year,
+        r.below_span,
+        r.above_span,
+      ]);
+    const run = backfill();
+    assert.equal(run.status, 0, run.stderr);
+    // One fill value in each month's request, none of them in the file.
+    const monthly = Array.from({ length: 12 }, () => 1);
+    const none = Array.from({ length: 12 }, () => 0);
+    assert.deepEqual(await counts(), [[2024, monthly, none]]);
+    assert.ok(
+      (await readObservations(seriesPath(store, "levels", "coops", "1", 2024))).every(
+        (r) => r.level > -500,
+      ),
+    );
+    // The same answer fetched again is the same count, not twice it, though the file is unchanged.
+    assert.equal(backfill("--refetch").status, 0);
+    assert.deepEqual(await counts(), [[2024, monthly, none]]);
+  });
+
+  it("backfills the stations stations.parquet lists an erratum at, and refuses another source's erratum", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+    const store = join(root, "store");
+    await writeStationList(stationListPath(store, "coops"), [
+      coopsStation("1", "active"),
+      coopsStation("2", "inactive"),
+      coopsStation("3", "active"),
+    ]);
+    await writeYears(store, "coops", []);
+    const id = "coops-gps-buoy-9414796";
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    await db.run(
+      `COPY (SELECT * FROM (VALUES ('coops/1', ['other']), ('coops/2', ['${id}']), ('coops/3', [])) t(id, errata)) TO '${join(store, "stations.parquet")}' (FORMAT parquet)`,
+    );
+    const backfill = (stations: string) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "./test/fixtures/coops-verified.ts",
+          "scripts/ingest.ts",
+          "backfill",
+          "coops",
+          stations,
+          "2024",
+          "2025",
+          "--concurrency",
+          "1",
+        ],
+        {
+          encoding: "utf8",
+          env: { ...process.env, STILLWELL_STORE: store, STILLWELL_CACHE: join(root, "cache") },
+        },
+      );
+    const run = backfill(`erratum:${id}`);
+    assert.equal(run.status, 0, run.stderr);
+    // The inactive station the erratum is published at, and no other.
+    assert.match(run.stdout, /backfilling 1 stations/);
+    assert.deepEqual(
+      [...((await readYears(store, "coops"))?.values() ?? [])].map((r) => r.id),
+      ["coops/2"],
+    );
+    // An erratum listed at none of them, as one is once the agency has fixed it, has nothing to fetch.
+    const none = backfill("erratum:coops-inventory-omits-preliminary-before-1997");
+    assert.equal(none.status, 0, none.stderr);
+    assert.match(none.stdout, /backfilling 0 stations/);
+    const other = backfill("erratum:usace-fill-values");
+    assert.equal(other.status, 1);
+    assert.match(other.stderr, /usace-fill-values isn't an erratum of coops's/);
+    // A store that publishes no errata, never published or from before the column, fetches nothing and says so.
+    await db.run(
+      `COPY (SELECT * FROM (VALUES ('coops/1'), ('coops/2')) t(id)) TO '${join(store, "stations.parquet")}' (FORMAT parquet)`,
+    );
+    const columnless = backfill(`erratum:${id}`);
+    assert.equal(columnless.status, 0, columnless.stderr);
+    assert.match(columnless.stdout, /lists no station's errata, so nothing is fetched/);
+    assert.match(columnless.stdout, /backfilling 0 stations/);
+    rmSync(join(store, "stations.parquet"));
+    const unpublished = backfill(`erratum:${id}`);
+    assert.equal(unpublished.status, 0, unpublished.stderr);
+    assert.match(
+      unpublished.stdout,
+      /is missing or lists no station's errata, so nothing is fetched/,
+    );
+    assert.match(unpublished.stdout, /backfilling 0 stations/);
+  });
+
   it("stops, and fails the run, once CO-OPS blocks it", async () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
     const store = join(root, "store");
@@ -1221,6 +1346,148 @@ describe("backfill script", () => {
     const after = await readStationBounds(boundsPath(store, "coops"));
     assert.equal(after.get("coops/4")?.preliminary, late);
     assert.equal(after.has("coops/5"), false);
+  });
+});
+
+describe("a budgeted backfill", () => {
+  const coops = (id: string) =>
+    ({
+      id: `coops/${id}`,
+      source: "coops",
+      source_id: id,
+      datum: "STND",
+      products: ["levels"],
+      status: "active",
+      live: false,
+      interval_s: 360,
+      kind: "coastal",
+      commercial_use: true,
+      epochs: [
+        {
+          id: 1,
+          datum: "STND",
+          since: null,
+          until: null,
+          seen: null,
+          reference: null,
+          reference_since: null,
+          datums: {},
+          to_current: 0,
+          state: "open",
+        },
+      ],
+    }) as StoredStation;
+
+  it("records the stations it walked, and with --resume walks only the rest", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+    const store = join(root, "store");
+    await writeStationList(stationListPath(store, "coops"), ["1", "2", "3"].map(coops));
+    const backfill = (extra: string[], env: Record<string, string> = {}) => {
+      const outputs = join(root, `outputs-${Math.random()}`);
+      writeFileSync(outputs, "");
+      const run = spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "./test/fixtures/coops-verified.ts",
+          "scripts/ingest.ts",
+          "backfill",
+          "coops",
+          "all",
+          "2024",
+          "2025",
+          "--concurrency",
+          "1",
+          ...extra,
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            STILLWELL_STORE: store,
+            STILLWELL_CACHE: join(root, "cache"),
+            GITHUB_OUTPUT: outputs,
+            ...env,
+          },
+        },
+      );
+      return { ...run, outputs: readFileSync(outputs, "utf8") };
+    };
+    const key = "2024-01-01T00:00:00.000Z 2025-01-01T00:00:00.000Z  complete active";
+
+    // 0 walks none, and starts the record.
+    const none = backfill(["--budget", "0"]);
+    assert.equal(none.status, 0, none.stderr);
+    assert.doesNotMatch(none.stderr, /^fetch /m);
+    assert.match(none.outputs, /^left=3\ndone=0\nwaiting=0$/m);
+    assert.deepEqual(await readCampaigns(store, "coops"), [{ key, done: [] }]);
+
+    // A station that fails stays due, so its chain doesn't end without it.
+    const failing = backfill(["--budget", "60"], { FAIL_YEARS: "2024" });
+    assert.equal(failing.status, 1);
+    assert.match(failing.outputs, /^left=3\ndone=0\nwaiting=0$/m);
+    assert.deepEqual(await readCampaigns(store, "coops"), [{ key, done: [] }]);
+
+    // --resume leaves out the stations walked, and takes one listed since.
+    await writeCampaign(store, "coops", [], key, ["coops/1"]);
+    await writeStationList(stationListPath(store, "coops"), ["1", "2", "3", "4"].map(coops));
+    const rest = backfill(["--budget", "60", "--resume"]);
+    assert.equal(rest.status, 0, rest.stderr);
+    assert.match(rest.stdout, /^coops: resuming, 1 stations already walked$/m);
+    assert.match(rest.stdout, /^coops: backfilling 3 stations$/m);
+    assert.match(rest.outputs, /^left=0\ndone=3\nwaiting=0$/m);
+    // Done, so the record goes.
+    assert.deepEqual(await readCampaigns(store, "coops"), []);
+
+    // Without --resume, a run starts over, whatever an earlier one with these arguments walked;
+    // another range's record stays.
+    await writeCampaign(store, "coops", [], key, ["coops/1", "coops/2"]);
+    await writeCampaign(store, "coops", await readCampaigns(store, "coops"), "another", [
+      "coops/1",
+    ]);
+    const again = backfill(["--budget", "60"]);
+    assert.match(again.stdout, /^coops: backfilling 4 stations$/m);
+    assert.match(again.outputs, /^left=0\ndone=4\nwaiting=0$/m);
+    assert.deepEqual(await readCampaigns(store, "coops"), [{ key: "another", done: ["coops/1"] }]);
+
+    // Without a budget nothing is recorded or counted.
+    const plain = backfill([]);
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.equal(plain.outputs, "");
+  });
+
+  it("budgets only `all`, and resumes only with a budget", () => {
+    const run = spawnSync(
+      process.execPath,
+      ["scripts/ingest.ts", "backfill", "coops", "8454000", "2024", "2025", "--budget", "60"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: mkdtempSync(join(tmpdir(), "s-")) },
+      },
+    );
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /--budget resumes `all`/);
+    const resume = spawnSync(
+      process.execPath,
+      ["scripts/ingest.ts", "backfill", "coops", "all", "2024", "2025", "--resume"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: mkdtempSync(join(tmpdir(), "s-")) },
+      },
+    );
+    assert.equal(resume.status, 1);
+    assert.match(resume.stderr, /--resume goes with --budget/);
+    const run2 = (...args: string[]) =>
+      spawnSync(process.execPath, ["scripts/ingest.ts", ...args], {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: mkdtempSync(join(tmpdir(), "s-")) },
+      });
+    const refetch = run2("backfill", "coops", "all", "2024", "2025", "--budget", "60", "--refetch");
+    assert.equal(refetch.status, 1);
+    assert.match(refetch.stderr, /--refetch and --budget contradict each other/);
+    const fit = run2("fit", "coops", "--resume");
+    assert.equal(fit.status, 1);
+    assert.match(fit.stderr, /--resume goes with backfill/);
   });
 });
 
@@ -1668,6 +1935,49 @@ describe("backfillYear", () => {
       assert.equal((await readYearFiles(dirOf(store), [2000])).get(2000)!.usable, 0);
     });
 
+    it("counts the fetch's levels outside the span by month, on either side, and none of a fetch of nothing", async () => {
+      const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+      const report = fresh();
+      const sent = hours.map((r, i) =>
+        i % 100 === 7
+          ? { ...r, level: -9999 }
+          : i === 50
+            ? { ...r, level: 1e40 }
+            : i === 51
+              ? { ...r, level: Number.NaN }
+              : r,
+      );
+      await run(store, sent, report);
+      // July, the month fetched; not a number is on neither side.
+      assert.deepEqual(
+        report.months,
+        new Map([[6, [sent.filter((r) => r.level === -9999).length, 1]]]),
+      );
+      // A year of fill is counted as it's written.
+      const fill = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+      const all = fresh();
+      await run(
+        fill,
+        hours.map((r) => ({ ...r, level: -9999 })),
+        all,
+      );
+      assert.deepEqual(all.months, new Map([[6, [hours.length, 0]]]));
+      // As is a fetch of fill into a file whose levels stay.
+      const kept = fresh();
+      assert.equal(
+        await run(
+          store,
+          hours.map((r) => ({ ...r, level: 99999 })),
+          kept,
+        ),
+        "empty",
+      );
+      assert.deepEqual(kept.months, new Map([[6, [0, hours.length]]]));
+      const empty = fresh();
+      await run(store, [], empty);
+      assert.equal(empty.months, undefined);
+    });
+
     it("still calls a fetch of nothing empty", async () => {
       const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
       const report = fresh();
@@ -1734,6 +2044,138 @@ describe("backfillYear", () => {
   });
 });
 
+describe("monthCounts", () => {
+  const year = 2026;
+  const at = (month: number, day = 1) => Date.UTC(year, month, day);
+  const everything: [number, number] = [-Infinity, Infinity];
+  const rows = [
+    { time: at(0, 5), level: -9999 },
+    { time: at(0, 6), level: 1e6 },
+    { time: at(2, 20), level: -9999 },
+    { time: at(5, 2), level: -9999 },
+    // Outside the fetch's range, as a source that answers more than it's asked for may send.
+    { time: Date.UTC(2025, 11, 31), level: -9999 },
+  ];
+  // A level kept on the 10th of every month.
+  const kept = Array.from({ length: 12 }, (_, m) => at(m, 10));
+  const whole = Date.UTC(year + 1, 0, 1);
+  const later = Date.UTC(2027, 5, 1);
+
+  it("counts each month a whole year's fetch reaches, on each side", () => {
+    const months = monthCounts(rows, kept, year, at(0), whole, later, everything);
+    assert.equal(months.size, 12);
+    assert.deepEqual(months.get(0), [1, 1]);
+    assert.deepEqual(months.get(2), [1, 0]);
+    assert.deepEqual(months.get(5), [1, 0]);
+    assert.deepEqual(months.get(11), [0, 0]);
+  });
+
+  it("leaves alone a month the fetch got no level in", () => {
+    // Kept levels in January and March only; June's comes from the fill alone.
+    const months = monthCounts(rows, [at(0, 10), at(2, 10)], year, at(0), whole, later, everything);
+    assert.deepEqual([...months.keys()], [0, 2, 5]);
+    assert.deepEqual(monthCounts([], [], year, at(0), whole, later, everything), new Map());
+  });
+
+  it("counts a time sent twice once", () => {
+    const twice = [...rows, { time: at(0, 5), level: -9999 }, { time: at(0, 5), level: -9999 }];
+    assert.deepEqual(
+      monthCounts(twice, kept, year, at(0), whole, later, everything).get(0),
+      [1, 1],
+    );
+  });
+
+  it("leaves alone the months a fetch from a month's start doesn't reach", () => {
+    // The monthly refetch from the earliest preliminary value's month, March.
+    const months = monthCounts(rows, kept, year, at(2), whole, Date.UTC(2027, 0, 5), everything);
+    assert.deepEqual([...months.keys()], [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    assert.deepEqual(months.get(2), [1, 0]);
+  });
+
+  it("blanks a month it reaches only part of", () => {
+    const months = monthCounts(
+      rows,
+      kept,
+      year,
+      at(2, 5),
+      at(5, 15),
+      Date.UTC(2027, 0, 5),
+      everything,
+    );
+    assert.deepEqual(
+      [...months],
+      [
+        [2, null],
+        [3, [0, 0]],
+        [4, [0, 0]],
+        [5, null],
+      ],
+    );
+  });
+
+  it("counts the present month whole so far, and leaves the months after it", () => {
+    const months = monthCounts(rows, kept, year, at(0), whole, at(5, 15), everything);
+    assert.deepEqual([...months.keys()], [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual(months.get(5), [1, 0]);
+  });
+
+  it("leaves the present month uncounted where it has found none so far", () => {
+    // May is over and counts none; June has run to the 15th with nothing outside the span.
+    const months = monthCounts(rows, kept, year, at(4), whole, at(6, 15), everything);
+    assert.deepEqual(months.get(4), [0, 0]);
+    assert.deepEqual(months.get(5), [1, 0]);
+    assert.equal(months.get(6), null);
+    // A whole-month fetch after it ends counts it, over the null.
+    const after = monthCounts(rows, kept, year, at(6), at(7), at(7, 2), everything);
+    assert.deepEqual(after.get(6), [0, 0]);
+    assert.deepEqual(withMonths(withMonths(undefined, months), after).below_span?.[6], 0);
+    // An epoch that ended earlier in the present month has its part of it whole.
+    const ended = monthCounts(rows, kept, year, at(6), whole, at(6, 15), [-Infinity, at(6, 12)]);
+    assert.deepEqual(ended.get(6), [0, 0]);
+  });
+
+  it("counts nothing after the present, though the fetch's range runs on", () => {
+    // A level stamped in the future, such as a forecast a source sends with its record.
+    const ahead = [...rows, { time: at(5, 20), level: -9999 }, { time: at(6, 2), level: -9999 }];
+    const months = monthCounts(
+      ahead,
+      [...kept, at(6, 3)],
+      year,
+      at(0),
+      whole,
+      at(5, 15),
+      everything,
+    );
+    assert.deepEqual(months.get(5), [1, 0]);
+    assert.equal(months.has(6), false);
+  });
+
+  it("counts a month an epoch starts in whole from the epoch's start", () => {
+    const months = monthCounts(rows, kept, year, at(2, 15), whole, Date.UTC(2027, 0, 5), [
+      at(2, 15),
+      Infinity,
+    ]);
+    assert.deepEqual(months.get(2), [1, 0]);
+    // The months before the epoch hold none of its levels.
+    assert.deepEqual(months.get(0), null);
+    assert.deepEqual(months.get(1), null);
+    // The epoch before, cut off at the same instant.
+    const before = monthCounts(rows, kept, year, at(0), at(2, 15), Date.UTC(2027, 0, 5), [
+      -Infinity,
+      at(2, 15),
+    ]);
+    assert.deepEqual(
+      [...before],
+      [
+        [0, [1, 1]],
+        [1, [0, 0]],
+        [2, [0, 0]],
+        ...Array.from({ length: 9 }, (_, i) => [i + 3, null]),
+      ],
+    );
+  });
+});
+
 describe("requalify script", () => {
   const run = (store: string, args: string[]) =>
     spawnSync(process.execPath, ["scripts/ingest.ts", "requalify", "coops", ...args], {
@@ -1778,7 +2220,7 @@ describe("requalify script", () => {
     assert.deepEqual(await readJsonArray(left), []);
   });
 
-  it("keeps a saved station the years file has no row in range for", async () => {
+  it("keeps a saved station the inventory has no row in range for", async () => {
     const { store, left } = await seed();
     await writeJsonArray(left, [{ id: "coops/2002", start: 2024, end: 2025 }]);
     const { status, stderr } = run(store, ["all", "2026", "2027", "--budget", "0"]);

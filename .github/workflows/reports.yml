@@ -1,7 +1,7 @@
 name: Reports
 
 # After each night's Compact daily, write the site's work-planning reports and publish them to the store as
-# site/reports/<name>.json: the TICON inventory, from slackwater-database's TICON records at the version the repository
+# .state/reports/<name>.json: the TICON inventory, from slackwater-database's TICON records at the version the repository
 # installs, and the GESLA coverage, from the store. The Site workflow runs when this one finishes, whatever its result,
 # and deploys the site, so the built pages pick up the reports and the store's other changes. A report that fails isn't
 # published, so the store keeps the last good one, and the run fails after publishing the other. Following Compact
@@ -122,7 +122,7 @@ jobs:
       - name: Publish the reports to the store
         run: node scripts/publish-reports.ts
         env:
-          STILLWELL_STORE: s3://water-levels
+          STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
           S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}

@@ -10,7 +10,7 @@ sidebar:
 import Schema from "../../../../components/Schema.astro";
 import QueryResult from "../../../../components/QueryResult.astro";
 
-`stations/offsets.parquet` gives, for each station and datum epoch, the meters to add to a level in that epoch's files to refer it to each named datum. It's `datums` from [`stations.parquet`](/docs/reference/stations/) with each epoch's `to_current` already applied, one row per offset, so a level from any epoch converts with one join. See the [Datums guide](/docs/guides/datums/) for when to use it and how epochs convert.
+`offsets.parquet` gives, for each station and datum epoch, the meters to add to a level in that epoch's files to refer it to each named datum. It's `datums` from [`stations.parquet`](/docs/reference/stations/) with each epoch's `to_current` already applied, one row per offset, so a level from any epoch converts with one join. See the [Datums guide](/docs/guides/datums/) for when to use it and how epochs convert.
 
 ## Schema
 
@@ -20,7 +20,7 @@ import QueryResult from "../../../../components/QueryResult.astro";
 
 - An epoch that converts to the current one has a row for every datum in the station's current `datums`: its offset there plus the epoch's `to_current`.
 - An epoch that doesn't convert (`to_current` null) has rows only for its own frozen offsets, from its `datums` in `epochs`. One with none has no rows.
-- A station's own label, such as NAP, STND or the `MSL` RWS measures its offshore platforms from, isn't the datum of that name. It has a row only where it's the station's `chart_datum`, as Kartverket's `CD` is, and only in an epoch that converts. Its offset is the epoch's `to_current`, which is 0 in the current epoch.
+- A station's own label, such as NAP, STND or the `MSL` RWS measures its offshore platforms from, isn't the datum of that name. It has a row only where it's the station's `chart_datum` or is `SKN` or `CD`, as Kartverket's `CD` is, and only in an epoch that converts. Its offset is the epoch's `to_current`, which is 0 in the current epoch.
 - A `rejected` epoch has rows carrying the offsets of the epoch before it, since its values read as that epoch's.
 
 A join on a datum the epoch has no row for finds nothing.
@@ -35,7 +35,7 @@ A station's offsets, with where each came from and the terms they come under:
 
 <QueryResult
   sql={`SELECT o.epoch, o.datum, o.offset_m, s.datums_source[o.datum] AS source, s.commercial_use
-FROM 'https://stillwell.openwaters.io/stations/offsets.parquet' o
+FROM 'https://stillwell.openwaters.io/offsets.parquet' o
 JOIN 'https://stillwell.openwaters.io/stations.parquet' s ON s.id = o.station
 WHERE o.station = 'pegelonline/5990020'
 ORDER BY o.epoch, o.datum`}
@@ -46,8 +46,8 @@ The first levels of a year referred to LAT:
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT l.time, l.level_m AS level_nap_m, round(l.level_m + o.offset_m, 3) AS level_lat_m
-FROM 'https://stillwell.openwaters.io/obs/rws/hoekvanholland/2024.parquet' l
-JOIN 'https://stillwell.openwaters.io/stations/offsets.parquet' o
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet' l
+JOIN 'https://stillwell.openwaters.io/offsets.parquet' o
   ON o.station = 'rws/hoekvanholland' AND o.epoch = 1 AND o.datum = 'LAT'
 ORDER BY l.time LIMIT 5`}
 />
@@ -56,7 +56,7 @@ A station whose earlier epochs don't convert, so they have only their frozen off
 
 <QueryResult
   sql={`SELECT epoch, datum, offset_m
-FROM 'https://stillwell.openwaters.io/stations/offsets.parquet'
+FROM 'https://stillwell.openwaters.io/offsets.parquet'
 WHERE station = 'refmar/108'
 ORDER BY epoch, datum`}
 />
@@ -65,6 +65,6 @@ The datums most stations can be referred to:
 
 <QueryResult
   sql={`SELECT datum, count(DISTINCT station) AS stations
-FROM 'https://stillwell.openwaters.io/stations/offsets.parquet'
+FROM 'https://stillwell.openwaters.io/offsets.parquet'
 GROUP BY datum ORDER BY stations DESC LIMIT 10`}
 />

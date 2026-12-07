@@ -4,8 +4,8 @@ requalify reads them: one datum epoch at a time, the current one by default.
 
     python -I docs/qc/scripts/export.py bodc/jer 2025 jer2025.json [epoch]
 
-A neighboring year with no file in the years file is exported empty, with a
-note; a year the years file lists that can't be read, or reads empty, fails.
+A neighboring year with no file in the inventory is exported empty, with a
+note; a year the inventory lists that can't be read, or reads empty, fails.
 Needs duckdb (pip install duckdb).
 """
 
@@ -41,15 +41,15 @@ if epoch != current:
 listed = {
     y
     for (y,) in con.execute(
-        f"select year from '{STORE}/stations/years/{source}.parquet' where id = ? and epoch = ?",
+        f"select year from '{STORE}/{source}/inventory.parquet' where id = ? and epoch = ?",
         [sid, epoch],
     ).fetchall()
 }
 if year not in listed:
     sys.exit(f"{sid} has no {year} file in epoch {epoch}; it has {sorted(listed)}")
 
-# A source_id needs no URL-encoding (src/store/paths.ts); later epochs have a directory of their own.
-base = f"{STORE}/obs/{source}/{source_id}" + ("" if epoch == 1 else f"/{epoch}")
+# A source_id needs no URL-encoding (src/store/paths.ts); each epoch has a directory of its own.
+base = f"{STORE}/{source}/{source_id}/levels/{epoch}"
 years = {}
 for y in (year - 1, year, year + 1):
     if y not in listed:

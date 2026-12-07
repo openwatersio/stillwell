@@ -1,5 +1,7 @@
 import type { Erratum } from "../errata.ts";
 import type { Source, StoredStation } from "../schema.ts";
+import { resolvedWith } from "../store/parquet.ts";
+import { stationsPath } from "../store/paths.ts";
 import { pool } from "../store/recent.ts";
 import { readYears } from "../store/years.ts";
 import {
@@ -17,9 +19,13 @@ import { readConstituents, readFits } from "./store.ts";
 import { datumsInWorker, workerCount } from "./workers.ts";
 
 /**
- * A source's tidal datums in the store: `fits/datums/<source>.parquet`, a row
+ * A source's tidal datums in the store: `<source>/datums.parquet`, a row
  * per station with constants. `datumsSource` reduces the stations whose
- * datums are due, after `fitSource` has written the fits they come from.
+ * datums are due, after `fitSource` has written the fits they come from. A
+ * row reduced from an earlier fit stays until a reduction of the current one
+ * succeeds, so a station keeps the LAT that tests its fixed chart surfaces
+ * (`fitLats` in `src/fit/datum-checks.ts`); its `version` and `fitted` say
+ * which fit it is from.
  */
 
 /** A fit's constants from its candidate rows, in their order. */
@@ -62,12 +68,13 @@ const BATCH = 25;
 /**
  * Reduce the datums of `source`'s stations that are due (`datumsDue`), or of
  * every station with constants with `all`, from the fits in the store, and
- * write the file after each batch. A row whose fit is gone or has another
- * `version` or `fitted` leaves the file, so no row describes a fit that isn't
- * the station's. A reduction that throws leaves the station without a row and
- * is reported. A station whose year files are being written, or whose epochs
- * changed after its fit, keeps any row it has for that fit. With `until`, it
- * starts no batch after that time and reports how many stations are left.
+ * write the file after each batch. A row leaves the file with its station's
+ * constants: where the station left the list, or has no fit with constants.
+ * A station keeps any row it has, from its current fit or an earlier one,
+ * until a reduction replaces it: where the reduction throws, which is
+ * reported, where its year files are being written, where its epochs changed
+ * after its fit, and where the run doesn't reach it. With `until`, it starts
+ * no batch after that time and reports how many stations are left.
  */
 export async function datumsSource(
   store: string,
@@ -84,8 +91,8 @@ export async function datumsSource(
     until?: number;
     /**
      * Stations the run has just fitted, by `id`, which are reduced first and whatever `until`
-     * says. Their fit put their rows out of date, and a save drops such a row, so a run that left
-     * them for the next would publish them without datums until then. Datums are seconds a station.
+     * says. Their fit put their rows out of date, so a run that left them for the next would
+     * publish them with an earlier fit's datums until then. Datums are seconds a station.
      */
     fitted?: string[];
     /** The clock `until` is read against. */
@@ -98,7 +105,9 @@ export async function datumsSource(
   const { metadata } = source;
   const years = await readYears(store, metadata.id);
   if (!years)
-    throw new Error(`${metadata.id} has no years file; run \`ingest years ${metadata.id}\` first`);
+    throw new Error(
+      `${metadata.id} has no inventory; run \`ingest inventory ${metadata.id}\` first`,
+    );
   const pkg = datumsVersion();
   // A list that comes back empty would take every station's rows with it.
   if (!stations.length) throw new Error(`${metadata.id} lists no stations to reduce datums for`);
@@ -114,11 +123,12 @@ export async function datumsSource(
   const listed = new Set(stations.map((s) => s.id));
   const fits = await readFits(store, metadata.id);
   const before = await readFitDatums(store, metadata.id);
-  const current = (id: string, row: FitDatums) => {
-    const fit = fits.get(id);
-    return listed.has(id) && fit?.version === row.version && fit.fitted === row.fitted;
+  const rows = new Map([...before].filter(([id]) => listed.has(id) && !!fits.get(id)?.version));
+  /** Whether a station's row is from its current fit. */
+  const ofFit = (id: string) => {
+    const [fit, row] = [fits.get(id), rows.get(id)];
+    return !!row && fit?.version === row.version && fit.fitted === row.fitted;
   };
-  const rows = new Map([...before].filter(([id, row]) => current(id, row)));
   const changed = rows.size !== before.size;
 
   const writing = new Set(
@@ -147,7 +157,7 @@ export async function datumsSource(
   // The run's own fits first, then the others without a row, so a run short of time reduces what
   // the file lacks before it reduces again what the file has.
   const owed = new Set(options.fitted ?? []);
-  const rank = (id: string) => (owed.has(id) ? 0 : rows.has(id) ? 2 : 1);
+  const rank = (id: string) => (owed.has(id) ? 0 : ofFit(id) ? 2 : 1);
   todo.sort((a, b) => rank(a.station.id) - rank(b.station.id));
   const save = () =>
     writeFitDatums(
@@ -167,7 +177,9 @@ export async function datumsSource(
   }
   const reduce = options.reduce ?? datumsInWorker;
   const workers = workerCount(options.concurrency ?? 1);
-  const context = { store, metadata, years, errata: options.errata, now: options.now };
+  // An erratum given by a rule is at the stations of this list it takes, as publish lists them.
+  const errata = await resolvedWith(stationsPath(store), options.errata, stations);
+  const context = { store, metadata, years, errata, now: options.now };
   const until = options.until ?? Infinity;
   const clock = options.clock ?? Date.now;
   let saved = false;
@@ -194,7 +206,6 @@ export async function datumsSource(
         );
       } catch (error) {
         if (error instanceof Busy) return void report.waiting.push(station.id);
-        rows.delete(station.id);
         report.failed.push(
           `${station.id}: ${error instanceof Error ? error.message : String(error)}`,
         );

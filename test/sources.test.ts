@@ -980,12 +980,24 @@ describe("pegelonline", () => {
     assert.deepEqual(await pegelonline.stations(), []);
   });
 
+  it("is poll-only at a gauge with no raw-data download, outside kuestendaten.de", () => {
+    const gauge = (source_id: string, history_since?: string | null) =>
+      ({ source_id, history_since }) as unknown as Station;
+    const pollOnly = pegelonline.source.pollOnly!;
+    assert.equal(pollOnly(gauge("10046105", null)), true);
+    assert.equal(pollOnly(gauge("5990020", "2000-01-01")), false);
+    // Not asked yet, so a backfill still needs a refresh first.
+    assert.equal(pollOnly(gauge("5990020")), false);
+    assert.equal(pollOnly(gauge(Object.keys(kuestendaten.GAUGES)[0]!, null)), false);
+  });
+
   /** Serve the raw-data download from the recorded zip, keeping each request's body. */
-  function serveDownload(bodies: string[]): void {
+  function serveDownload(bodies: string[], station = "5990020"): void {
     const zip = readFileSync(new URL("fixtures/pegelonline-download.zip", import.meta.url));
     setTransport(async (url, options) => {
-      if (/stations\/5990020\.json/.test(url))
+      if (url.endsWith(`/stations/${station}.json`))
         return JSON.stringify({ uuid: "aad49293-242a-43ad-a8b1-e91d7792c4b2" });
+      if (url.endsWith(`/stations/${station}/W.json`)) return JSON.stringify({ unit: "cm" });
       if (/download\/prepare/.test(url)) {
         bodies.push(String(options.body));
         return JSON.stringify({ downloadUrl: "/gast/download?filename=x.zip-abc" });
@@ -1244,6 +1256,53 @@ describe("pegelonline", () => {
       pegelonline.source.observations!(station, new Date(now - 3_600_000), new Date(now)),
       /measurements\.json.*returned 404/,
     );
+  });
+
+  it("requires the archive for a corrected date even while it is in the REST window", async (t) => {
+    t.mock.method(Date, "now", () => Date.parse("2026-12-05T00:00Z"));
+    const requested: string[] = [];
+    serveDownload(requested, "47900118");
+    const station = { source_id: "47900118", datum: "PNP" } as Station;
+    await assert.rejects(
+      pegelonline.source.observations!(
+        station,
+        new Date("2026-11-06T18:00Z"),
+        new Date("2026-11-07T08:30Z"),
+      ),
+      /differs from the checked WSV archive readings/,
+    );
+    assert.equal(requested.length, 1);
+  });
+
+  it("joins the corrected archive readings with REST readings on each side", async (t) => {
+    t.mock.method(Date, "now", () => Date.parse("2026-12-05T00:00Z"));
+    const zip = readFileSync(new URL("fixtures/pegelonline-nienburg-archive.zip", import.meta.url));
+    serve([
+      [/stations\/47900118\.json/, JSON.stringify({ uuid: "nienburg" })],
+      [/stations\/47900118\/W\.json/, JSON.stringify({ unit: "cm" })],
+      [
+        /download\/prepare/,
+        JSON.stringify({ downloadUrl: "/gast/download?filename=nienburg.zip" }),
+      ],
+      [/gast\/download\?/, zip.toString("base64")],
+      [
+        /measurements\.json/,
+        JSON.stringify([
+          { timestamp: "2026-11-06T17:45:00Z", value: 366 },
+          { timestamp: "2026-11-06T18:45:00Z", value: 554 },
+          { timestamp: "2026-11-07T08:45:00Z", value: 368 },
+        ]),
+      ],
+    ]);
+    const rows = await pegelonline.source.observations!(
+      { source_id: "47900118", datum: "PNP" } as Station,
+      new Date("2026-11-06T17:45:00Z"),
+      new Date("2026-11-07T09:00:00Z"),
+    );
+    assert.equal(rows.length, 61);
+    assert.equal(rows[0]!.time, Date.parse("2026-11-06T17:45Z"));
+    assert.equal(rows.at(-1)!.time, Date.parse("2026-11-07T08:45Z"));
+    assert.equal(rows.find((row) => row.time === Date.parse("2026-11-06T18:45Z"))?.level, 3.65);
   });
 
   it("reads each station's first downloadable day from the download dialog", async () => {
@@ -3906,6 +3965,7 @@ describe("usgs", () => {
           series("09469000", "00065"),
           series("08000001", "00065"),
           series("08000002", "00065"),
+          series("08000003", "00065"),
         ]),
       ],
       [
@@ -3995,6 +4055,13 @@ describe("usgs", () => {
           }),
           // A survey method with the altitude missing is a gap, and clears nothing.
           location("08000002", -97.1, 30.1, { altitude_method_code: "L" }),
+          // A GPS survey to 5 ft is too coarse for a gage datum.
+          location("08000003", -97.2, 30.2, {
+            altitude: 60,
+            altitude_method_code: "G",
+            altitude_accuracy: 5,
+            vertical_datum: "NAVD88",
+          }),
           // An altitude with no method is no evidence of a survey.
           location("02035000", -77.5, 37.6, { altitude: 120, vertical_datum: "NAVD88" }),
           // Charles River below the dam, Boston: a decision gives its gage datum in place of a DEM's -5 ft.
@@ -4032,6 +4099,7 @@ describe("usgs", () => {
         ["usgs/07022000", "river", "GAGE", {}, "current", true, "US"],
         ["usgs/08000001", "river", "GAGE", {}, "08000001-00065", true, "US"],
         ["usgs/08000002", "river", "GAGE", {}, "08000002-00065", true, "US"],
+        ["usgs/08000003", "river", "GAGE", {}, "08000003-00065", true, "US"],
         ["usgs/09469000", "river", "GAGE", {}, "09469000-00065", true, "US"],
         ["usgs/381142122015801", "estuary", "GAGE", {}, "381142122015801-00065", true, "US"],
         [
@@ -4081,10 +4149,42 @@ describe("usgs", () => {
         ["usgs/02035000", 36.576],
         // A reply with no altitude keeps the ground the store held.
         ["usgs/02037500", 75.6],
+        ["usgs/08000003", 18.288],
         ["usgs/381142122015801", 1.829],
         ["usgs/422340071043201", -1.219],
       ],
     );
+    // Why each gage-height station's altitude gives no offsets, which the altitude errata take their stations from.
+    assert.deepEqual(
+      list.filter((s) => s.altitude_unused).map((s) => [s.id, s.altitude_unused]),
+      [
+        ["usgs/02035000", "unsurveyed"],
+        ["usgs/02037500", "unsurveyed"],
+        ["usgs/08000003", "imprecise"],
+        ["usgs/381142122015801", "unsurveyed"],
+      ],
+    );
+    // An answer with no altitude that keeps the stored offsets keeps the stored reason, for either
+    // reason, and gives none where the list held none, so the erratum keeps its published stations.
+    const unused = (s: usgs.UsgsStation) =>
+      "altitude_unused" in s ? s.altitude_unused : "not given";
+    assert.deepEqual(
+      ["usgs/02130800", "usgs/08000002"].map((id) => unused(list.find((s) => s.id === id)!)),
+      ["not given", "not given"],
+    );
+    for (const why of ["unsurveyed", "imprecise"] as const) {
+      const again = await usgs.stations([
+        { id: "usgs/02130800", altitude_unused: why },
+        { id: "usgs/08000002", altitude_unused: why },
+        { id: "usgs/381142122015801", altitude_unused: "imprecise" },
+      ] as never);
+      assert.deepEqual(
+        ["usgs/02130800", "usgs/08000002", "usgs/381142122015801"].map((id) =>
+          unused(again.find((s) => s.id === id)!),
+        ),
+        [why, why, "unsurveyed"],
+      );
+    }
     assert.equal(
       list[0]!.source_url,
       "https://waterdata.usgs.gov/monitoring-location/USGS-0158540095/",
@@ -5780,6 +5880,34 @@ describe("refmar", () => {
     );
     assert.deepEqual(asked, ["2,3,4", "1", "3,4"]);
     assert.equal(values.length, 3);
+  });
+
+  it("asks for raw 1-minute values from December 1984, and reads only those on a ten-minute mark", async () => {
+    const asked = serveLevels(
+      () => JSON.stringify({ data: [] }),
+      () =>
+        JSON.stringify({
+          data: [
+            row(1, "1984/12/31 23:00:00"),
+            row(1, "1984/12/31 23:01:00"),
+            row(1, "1984/12/31 23:10:04"),
+            row(1, "1984/12/31 23:20:00"),
+          ],
+        }),
+    );
+    const gauge = { source_id: "196", first_observation: "1975-02-05" };
+    await refmar.levels(gauge, new Date("1984-11-01Z"), new Date("1984-12-01Z"));
+    assert.deepEqual(asked, ["2,3,4"]);
+    asked.length = 0;
+    const values = await refmar.levels(gauge, new Date("1984-12-01Z"), new Date("1985-01-01Z"));
+    assert.deepEqual(asked.slice(0, 2), ["2,3,4", "1"]);
+    assert.deepEqual(
+      values.map((v) => [new Date(v.time).toISOString(), v.flag]),
+      [
+        ["1984-12-31T23:00:00.000Z", Flag.preliminary],
+        ["1984-12-31T23:20:00.000Z", Flag.preliminary],
+      ],
+    );
   });
 
   it("asks nothing more after an hourly validated value an hour before the end", async () => {

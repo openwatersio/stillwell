@@ -9,6 +9,7 @@ import { sources } from "../src/sources/index.ts";
 import { sourcesFor } from "../src/sources/jobs.ts";
 import type { Source } from "../src/schema.ts";
 import { writeStationList } from "../src/store/parquet.ts";
+import type { StoredStation } from "../src/schema.ts";
 import { stationListPath } from "../src/store/paths.ts";
 
 describe("sourcesFor", () => {
@@ -24,7 +25,10 @@ describe("sourcesFor", () => {
       "dmi",
       "dwr",
       "ea",
+      "eccc",
+      "eccc-wateroffice",
       "gesla",
+      "imas-tasmania",
       "ispra",
       "jma",
       "jodc",
@@ -50,6 +54,7 @@ describe("sourcesFor", () => {
       "coops",
       "crms",
       "dwr",
+      "eccc-wateroffice",
       "jma",
       "linz",
       "marine-institute",
@@ -152,6 +157,30 @@ describe("scripts/sources.ts imports", () => {
 });
 
 describe("scheduled jobs for a source with no list yet", () => {
+  it("skips daily export before opening the live store", () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-export-"));
+    const out = spawnSync(process.execPath, ["server/export.ts", "eccc", "2026-12-07"], {
+      encoding: "utf8",
+      env: { ...process.env, STILLWELL_STORE: root, STILLWELL_LIVE: "" },
+    });
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stderr, /eccc: daily export waits for the station list/);
+  });
+
+  it("rejects backfill for a live-only source before touching its store", () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-poll-only-"));
+    const out = spawnSync(
+      process.execPath,
+      ["scripts/ingest.ts", "backfill", "eccc", "all", "2025", "2026"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: root },
+      },
+    );
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /eccc has no backfill feed/);
+  });
+
   it("skip it, saying the Monthly workflow starts its list", () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-jobs-"));
     for (const args of [["compact", "coops"]]) {
@@ -268,6 +297,46 @@ describe("backfill over an empty station list", () => {
     );
     assert.notEqual(run.status, 0);
     assert.match(run.stderr, /crms: no station to backfill/);
+  });
+});
+
+describe("a migration's step", () => {
+  it("goes on past a store with no live station reporting, which fails the same command on its own", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-jobs-"));
+    const store = join(root, "store");
+    mkdirSync(dirname(stationListPath(store, "ea")), { recursive: true });
+    const live = {
+      id: "ea/E1",
+      source: "ea",
+      source_id: "E1",
+      datum: "ODN",
+      products: ["levels"],
+      status: "active",
+      live: true,
+      interval_s: 900,
+      kind: "coastal",
+      commercial_use: true,
+      epochs: [{ id: 1, since: null, until: null, datum: "ODN" }],
+    } as unknown as StoredStation;
+    await writeStationList(stationListPath(store, "ea"), [live]);
+    const compact = (env: Record<string, string>) =>
+      spawnSync(process.execPath, ["scripts/ingest.ts", "compact", "ea"], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_ACTIONS: "",
+          GITHUB_STEP_SUMMARY: "",
+          STILLWELL_MIGRATION: "",
+          STILLWELL_STORE: store,
+          STILLWELL_CACHE: join(root, "cache"),
+          ...env,
+        },
+      });
+    const scheduled = compact({});
+    assert.equal(scheduled.status, 1, scheduled.stdout + scheduled.stderr);
+    const step = compact({ STILLWELL_MIGRATION: "20261205-a" });
+    assert.equal(step.status, 0, step.stderr);
+    assert.match(step.stdout, /no live station has values in the days folded; 20261205-a goes on/);
   });
 });
 

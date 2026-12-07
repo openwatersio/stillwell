@@ -1,7 +1,7 @@
 /**
  * The years each station's levels came back for, by datum epoch:
- * `stations/backfilled/<source>.json`, a row per station and epoch with its
- * ranges of UTC years, `[from, to)`. Publish turns this and the years file
+ * `<source>/.state/backfilled.json`, a row per station and epoch with its
+ * ranges of UTC years, `[from, to)`. Publish turns this and the inventory
  * into each station's `missing_years` and its source's `backfill` in
  * `sources.json`.
  *
@@ -216,14 +216,15 @@ export function missingYears(
  * refetch brings. Where the source states a station's record (`recordSpan`),
  * only its years are judged, and a station that isn't live is judged through
  * its last. One with nothing stored whose stated record ends before `since`
- * has no year to judge, so it gets none. A station a run marked in the years file may have files
+ * has no year to judge, so it gets none. One its source serves only its last days of (`pollOnly`)
+ * misses none once anything is stored, since no backfill can add to its past years. A station a run marked in the inventory may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
- * has any. Null where the source has no years file, so which years it holds
+ * has any. Null where the source has no inventory, so which years it holds
  * isn't known.
  */
 export async function backfillStatus(
   store: string,
-  source: Pick<Source, "metadata" | "overrides" | "recordSpan">,
+  source: Pick<Source, "metadata" | "overrides" | "recordSpan" | "pollOnly">,
   stations: Pick<StoredStation, "id" | "products" | "epochs" | "live" | "status">[],
   now: number,
 ): Promise<{ since: number | null; missing: Map<string, number[]> } | null> {
@@ -286,6 +287,11 @@ export async function backfillStatus(
       // A file outside the span a walk of its epoch reaches, as after a split, isn't in the station's series.
       if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year)))
         files.add(year);
+    }
+    // The poller's files are all the record a backfill can't add to, so with any of them in its series it's whole.
+    if (files.size && source.pollOnly?.(s as StoredStation)) {
+      missing.set(s.id, []);
+      continue;
     }
     const asked = (y: number) =>
       spans.some(

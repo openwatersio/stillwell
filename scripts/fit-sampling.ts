@@ -16,7 +16,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { createTidePredictor, type HarmonicConstituent } from "@slackwater/engine";
-import type { Erratum } from "../src/errata.ts";
 import { lowPass } from "../src/fit/butterworth.ts";
 import { noaaConstants } from "../src/fit/calibration.ts";
 import { engineVersion } from "../src/fit/fit.ts";
@@ -36,6 +35,8 @@ import { fitSamples } from "../src/fit/window.ts";
 import { listOf } from "../src/refresh.ts";
 import { harmonicConstants } from "../src/sources/coops/index.ts";
 import { errata, sourceOf } from "../src/sources/index.ts";
+import { resolvedWith } from "../src/store/parquet.ts";
+import { stationsPath } from "../src/store/paths.ts";
 import { STORE } from "../src/store/stores.ts";
 import { readYears } from "../src/store/years.ts";
 import type { Sample } from "../src/types.ts";
@@ -182,8 +183,10 @@ if (args.extract) {
   for (const sourceId of [...new Set(Object.keys(GAUGES).map((id) => id.split("/")[0]!))]) {
     const source = sourceOf(sourceId);
     const list = await listOf(STORE, source);
+    // An erratum given by a rule is at the stations of this list it takes, as a fit reads them.
+    const ruled = await resolvedWith(stationsPath(STORE), errata, list);
     const years = await readYears(STORE, sourceId);
-    if (!years) throw new Error(`${STORE} has no years file for ${sourceId}`);
+    if (!years) throw new Error(`${STORE} has no inventory for ${sourceId}`);
     const now = new Date();
     for (const id of Object.keys(GAUGES).filter((g) => g.startsWith(`${sourceId}/`))) {
       const station = list.find((s) => s.id === id);
@@ -203,7 +206,7 @@ if (args.extract) {
               store: STORE,
               metadata: source.metadata,
               years,
-              errata: errata as Erratum[],
+              errata: ruled,
               now,
               inputs: emptyInputs(),
             },

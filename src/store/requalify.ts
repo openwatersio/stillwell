@@ -21,7 +21,9 @@ import { qcFor } from "./recent.ts";
  * (`fromSource`), then QC runs with the current rules, judged with the years
  * either side, and the file is written only when a row changed, its stats
  * going in `written` by path. Returns the files written and the rows whose
- * flag changed.
+ * flag changed. With `spans`, it also counts each year's changed flags inside
+ * them and, raised or cleared, outside them (`years`). `dryRun` works every
+ * year out the same way and writes nothing, so its counts are the write's.
  */
 export async function requalify(
   source: Source,
@@ -30,7 +32,19 @@ export async function requalify(
   start: number,
   end: number,
   written = new Map<string, YearStats>(),
-): Promise<{ files: number; changed: number; dropped: Dropped; warnings: string[] }> {
+  { dryRun = false, spans }: RequalifyOptions = {},
+): Promise<{
+  files: number;
+  changed: number;
+  dropped: Dropped;
+  warnings: string[];
+  /** With `spans`, each year with a changed flag. */
+  years?: YearChanges[];
+  /** With `spans`, the spans the source flags in the record, its errata's included. */
+  suspect?: [number, number][];
+  /** With `spans`, whether the source couldn't judge an epoch, whose flags only get worse. */
+  unjudged?: boolean;
+}> {
   // Every epoch's datums and errata spans first, so a file to resolve by hand,
   // or a source's error, stops the station before any is written.
   const plans = [];
@@ -68,6 +82,7 @@ export async function requalify(
   let files = 0;
   let changed = 0;
   const dropped = new Dropped();
+  const counts = new Map<number, YearChanges>();
   for (const { years, wanted, path, suspect, unjudged } of plans) {
     // Each year once, and only the three a step needs.
     const cache = new Map<number, Promise<{ rows: Observation[]; datums: string[] }>>();
@@ -106,13 +121,50 @@ export async function requalify(
       cache.set(year, Promise.resolve({ rows: nearContext(after.rows, opts, had), datums }));
       if (sameRows(stored, next)) continue;
       const flags = new Map(had.map((r) => [r.time, r.flag]));
-      changed += next.filter((r) => flags.get(r.time) !== r.flag).length;
+      const moved = next.filter((r) => flags.get(r.time) !== r.flag);
+      changed += moved.length;
+      if (spans) {
+        const count = counts.get(year) ?? { year, inside: 0, raised: 0, cleared: 0 };
+        counts.set(year, count);
+        for (const r of moved)
+          if (spans.some(([from, to]) => r.time >= from && r.time < to)) count.inside++;
+          else if (r.flag > (flags.get(r.time) ?? r.flag)) count.raised++;
+          else count.cleared++;
+      }
       dropped.merge(out);
-      written.set(path(year), await writeObservations(path(year), next, datums[0]!));
+      if (!dryRun) written.set(path(year), await writeObservations(path(year), next, datums[0]!));
       files++;
     }
   }
-  return { files, changed, dropped, warnings };
+  const years = [...counts.values()].filter((c) => c.inside + c.raised + c.cleared > 0);
+  return {
+    files,
+    changed,
+    dropped,
+    warnings,
+    ...(spans
+      ? {
+          years,
+          suspect: plans.flatMap((p) => p.suspect),
+          unjudged: plans.some((p) => p.unjudged),
+        }
+      : {}),
+  };
+}
+
+export interface RequalifyOptions {
+  /** Work every file out and write none. */
+  dryRun?: boolean;
+  /** `[from, to)` times in ms whose flag changes count as `inside`; the rest are outside. */
+  spans?: [number, number][];
+}
+
+/** A year's changed flags: inside the spans asked about, and outside them, raised or cleared. */
+export interface YearChanges {
+  year: number;
+  inside: number;
+  raised: number;
+  cleared: number;
 }
 
 /** A worker thread and the stations it's requalifying, by task ID. */
@@ -139,7 +191,7 @@ let tasks = 0;
  * The worker gets the source by its ID, and has its own copy of each module,
  * such as its own DuckDB. Each file's stats reach `written` as it's written.
  * A worker that dies fails the stations it holds with `WorkerDied`, which the
- * caller keeps marked in the years file, since it may have written a file it
+ * caller keeps marked in the inventory, since it may have written a file it
  * couldn't report. With @duckdb/node-api 2.0.0-r.1, terminating a worker
  * whose DuckDB has started aborts the whole process, as running out of memory
  * did on one thread, and so does the process ending while a worker's DuckDB
@@ -154,6 +206,7 @@ export function requalifyInWorker(
   start: number,
   end: number,
   written = new Map<string, YearStats>(),
+  options: RequalifyOptions = {},
 ): Promise<Awaited<ReturnType<typeof requalify>>> {
   let pooled = pool.reduce<Pooled | undefined>(
     (a, b) => (a && a.tasks.size <= b.tasks.size ? a : b),
@@ -166,7 +219,7 @@ export function requalifyInWorker(
     pooled.tasks.set(id, { written, resolve, reject });
     // Only a busy worker keeps the process alive.
     worker.ref();
-    worker.postMessage({ id, source, station, root, start, end });
+    worker.postMessage({ id, source, station, root, start, end, options });
   });
 }
 

@@ -1,8 +1,9 @@
 import { errata } from "../sources/index.ts";
 import { zeroSteps } from "../sources/dwr/datum.ts";
 import { errataReader } from "../store/errata-reader.ts";
-import { seriesPath, stationListPath } from "../store/paths.ts";
-import { readObservationsBetween, readStationList } from "../store/parquet.ts";
+import { stationListPath } from "../store/paths.ts";
+import { lacking } from "../store/misplaced.ts";
+import { readStationList } from "../store/parquet.ts";
 import type { Migration } from "../jobs/migrations.ts";
 
 const GAUGES = Object.keys(zeroSteps()).sort();
@@ -15,8 +16,11 @@ const backfill = (gauges: string[]) => ({
 });
 const TOM_PAINE = "gesla/tom_paine_slough_above_intake_structure-b95421-usa-cdwr";
 
-// DWR's stage files change gauge zero without a note. The refresh opens an epoch at each change, the backfill
-// writes each epoch's values into its own files, and `misplaced` takes them out of the earlier epoch's.
+// DWR's stage files change gauge zero without a note. The refresh opens an epoch at each change, and the backfill
+// writes each epoch's values into its own files. No `misplaced` here: a reader still on the earlier list reads the
+// moved values from the earlier epochs' files, and level readers on the new list pass over them. A maintainer takes
+// them out later with `misplaced dwr`, `compact dwr --rebuild-bounds` and `publish`, from the Ingest workflow, more
+// than a day after the split is published.
 export default {
   description: "Split California DWR stage records where the gauge zero changes",
   steps: [
@@ -25,10 +29,9 @@ export default {
     backfill(GAUGES.slice(half)),
     { ingest: "requalify gesla tom_paine_slough_above_intake_structure-b95421-usa-cdwr 1995 1998" },
     { ingest: "compact dwr --rebuild-bounds" },
-    // Published before `misplaced`, so a reader that has reloaded the list goes to the new epochs before the old
-    // rows leave; one still holding the old list misses the moved years until it reloads.
     { ingest: "publish" },
-    { ingest: "misplaced dwr" },
+    // A second publish and rebuild of the bounds, so the steps keep their numbers, which is all the record keeps.
+    { ingest: "publish" },
     { ingest: "compact dwr --rebuild-bounds" },
     { ingest: "links", timeout: 240 },
     { ingest: "publish" },
@@ -47,25 +50,24 @@ export default {
           if (!e?.check) throw new Error(`no erratum ${id} with a check`);
           await e.check(reader, e);
         }
-        // `misplaced` keeps a row past an epoch's end only where the new epoch lacks its time: a reading DWR has
-        // since withdrawn, which no reader takes. A year that keeps more than ten days of them is a backfill
-        // that didn't write the new epoch.
+        // A reading past an epoch's end that the epoch holding its time lacks is one DWR has since withdrawn,
+        // which no reader takes. A year with more than ten days of them is a backfill that didn't write that epoch.
         const stations = await readStationList(stationListPath(store, "dwr"));
         for (const number of GAUGES) {
           const station = stations?.find((s) => s.source_id === number);
           if (!station) throw new Error(`the store doesn't list dwr/${number}`);
           for (const epoch of station.epochs) {
             if (!epoch.until) continue;
-            const end = Date.parse(epoch.until);
-            for (let year = new Date(end).getUTCFullYear(); year <= 2026; year++) {
-              const path = seriesPath(store, "levels", "dwr", number, year, epoch.id);
-              const kept = await readObservationsBetween(path, end, Date.UTC(year + 1, 0, 1));
+            for (let year = new Date(epoch.until).getUTCFullYear(); year <= 2026; year++) {
+              const kept = await lacking(store, station, epoch.id, year);
               if (kept.length > MOST_WITHDRAWN)
                 throw new Error(
-                  `dwr/${number} epoch ${epoch.id} keeps ${kept.length} readings in ${year}`,
+                  `dwr/${number} epoch ${epoch.id} has ${kept.length} readings in ${year} that no later epoch holds`,
                 );
               if (kept.length)
-                console.warn(`dwr/${number} epoch ${epoch.id} keeps ${kept.length} in ${year}`);
+                console.warn(
+                  `dwr/${number} epoch ${epoch.id} keeps ${kept.length} in ${year} alone`,
+                );
             }
           }
         }

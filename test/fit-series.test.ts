@@ -578,7 +578,7 @@ describe("readSeries", () => {
     await assert.rejects(readSeries(open, y2024, "final", f.context()), Unfit);
   });
 
-  it("reads nothing from a year the years file doesn't count", async () => {
+  it("reads nothing from a year the inventory doesn't count", async () => {
     const f = fixture();
     await f.put([obs("2023-06-01T00:00", 1)], 2023, 1, false);
     await f.put([obs("2024-06-01T00:00", 2)], 2024);

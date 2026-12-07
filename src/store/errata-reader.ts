@@ -1,17 +1,33 @@
 /** The store as the erratum checks read it (`npm run errata:check`). */
-import { utcDay, type StoreReader } from "../errata.ts";
+import { isDeepStrictEqual } from "node:util";
+import {
+  idsOf,
+  published,
+  StoreReadError,
+  utcDay,
+  type Erratum,
+  type StoreReader,
+} from "../errata.ts";
 import type { StoredStation } from "../schema.ts";
 import { sourceOf } from "../sources/index.ts";
-import { readObservationsBetween, readRows, readStationList } from "./parquet.ts";
-import { seriesPath, stationListPath } from "./paths.ts";
+import { withheldReason } from "../withhold.ts";
+import {
+  exists,
+  lastWritten,
+  readJsonArray,
+  readObservationsBetween,
+  readRows,
+  readStationList,
+} from "./parquet.ts";
+import { errataPath, seriesPath, stationListPath, stationsPath, yearsPath } from "./paths.ts";
+import { spanWindow } from "./recent.ts";
 import { STORE, storeOfSource } from "./stores.ts";
+import { readYears, spanFiles } from "./years.ts";
 
-/** The store couldn't be read, as against holding something a check didn't expect. */
-export class StoreReadError extends Error {
-  constructor(cause: unknown) {
-    super(`couldn't read the store: ${(cause as Error)?.message ?? cause}`, { cause });
-  }
-}
+export { StoreReadError };
+
+/** When the file at `path` was last written; null when there's no file. */
+const writtenIfAny = async (path: string) => ((await exists(path)) ? lastWritten(path) : null);
 
 /** `read`, with any failure marked as the store's: a file that isn't there reads as empty, not as a failure. */
 async function unreadable<T>(read: () => Promise<T>): Promise<T> {
@@ -31,23 +47,61 @@ export function errataReader(
   root: string = STORE,
 ): StoreReader {
   const lists = new Map<string, Promise<StoredStation[] | null>>();
+  const listOf = (source: string) => {
+    if (!lists.has(source))
+      lists.set(
+        source,
+        // A failed read isn't kept, so the next check asks again.
+        unreadable(() => readStationList(stationListPath(rootOf(source), source))).catch(
+          (error) => {
+            lists.delete(source);
+            throw error;
+          },
+        ),
+      );
+    return lists.get(source)!;
+  };
   const reader: StoreReader = {
     async station(id) {
       const slash = id.indexOf("/");
       if (slash < 1) throw new Error(`${id} isn't a station ID, <source>/<id>`);
-      const source = id.slice(0, slash);
-      if (!lists.has(source))
-        lists.set(
-          source,
-          // A failed read isn't kept, so the next check asks again.
-          unreadable(() => readStationList(stationListPath(rootOf(source), source))).catch(
-            (error) => {
-              lists.delete(source);
-              throw error;
-            },
-          ),
-        );
-      return (await lists.get(source))?.find((s) => s.id === id) ?? null;
+      return (await listOf(id.slice(0, slash)))?.find((s) => s.id === id) ?? null;
+    },
+    async list(source) {
+      // Read afresh, its time on both sides, so the stations are the file of that time, not one cached by an earlier check.
+      const path = stationListPath(rootOf(source), source);
+      const before = await unreadable(() => writtenIfAny(path));
+      if (before === null) return null;
+      const stations = await unreadable(() => readStationList(path));
+      if (!stations || (await unreadable(() => writtenIfAny(path))) !== before)
+        throw new StoreReadError(`${path} was written while it was read`);
+      return { stations, written: before };
+    },
+    written: (path) => unreadable(() => writtenIfAny(`${root}/${path}`)),
+    async spanFiles(source) {
+      // Both files' times on both sides, so the rows are each file's of that time. The epochs are those
+      // `stations.parquet` publishes, which publish counted in: a station waiting on new epochs keeps its
+      // published ones there, where the list already has the new.
+      const inventory = yearsPath(rootOf(source), source);
+      const stations = `${root}/stations.parquet`;
+      const times = () =>
+        Promise.all([inventory, stations].map((path) => unreadable(() => writtenIfAny(path))));
+      const [written = null, published = null] = await times();
+      if (written === null || published === null) return null;
+      const listed = await unreadable(() => readStationList(stations));
+      const rows = await unreadable(() => readYears(rootOf(source), source));
+      const [after, publishedAfter] = await times();
+      if (!rows || !listed || after !== written || publishedAfter !== published)
+        throw new StoreReadError(`${inventory} or ${stations} was written while it was read`);
+      const own = listed.filter((s) => s.id.startsWith(`${source}/`));
+      const epochs = new Map(own.map((s) => [s.id, s.epochs]));
+      const files = spanFiles([...rows.values()], [...epochs.keys()], (id, epoch) =>
+        spanWindow(epochs.get(id)!, epoch),
+      );
+      const errata = new Map(
+        own.map((s) => [s.id, idsOf((s as unknown as Record<string, unknown>).errata)]),
+      );
+      return { files, errata, written, published };
     },
     rows: (path) => unreadable(() => readRows(`${root}/${path}`)),
     async levels(id, since, until) {
@@ -96,4 +150,41 @@ export function errataReader(
     },
   };
   return reader;
+}
+
+/** Checks errata and station epochs published for the entries' own sources. */
+export async function checkPublishedErrata(root: string, entries: Erratum[]): Promise<void> {
+  const [rows, stations] = await Promise.all([
+    readJsonArray(errataPath(root)),
+    readStationList(stationsPath(root)),
+  ]);
+  if (!rows || !stations) throw new Error("the public errata or station catalog is missing");
+  const publicById = Map.groupBy(stations, (s) => s.id);
+  const reader = errataReader(() => root, root);
+  reader.station = async (id) => publicById.get(id)?.[0] ?? null;
+  const fields = (row: object) =>
+    Object.fromEntries(Object.entries(row).filter(([, value]) => value != null));
+  for (const entry of entries) {
+    if (entry.stations?.some((id) => !id.startsWith(`${entry.source}/`)))
+      throw new Error(`${entry.id} needs a cross-source publication check`);
+    const found = (rows as { id: string }[]).filter((row) => row.id === entry.id);
+    if (found.length !== 1 || !isDeepStrictEqual(fields(found[0]!), fields(published([entry])[0]!)))
+      throw new Error(`errata.json must contain one current ${entry.id}`);
+    let ids = entry.stations;
+    if (!ids) {
+      const list = await readStationList(stationListPath(root, entry.source));
+      if (!list?.length) throw new Error(`no stations listed for ${entry.source}`);
+      const source = sourceOf(entry.source);
+      ids = list.filter((s) => !withheldReason(source, s.id)).map((s) => s.id);
+    }
+    const expected = new Set(ids);
+    for (const id of expected) {
+      if (publicById.get(id)?.length !== 1 || !publicById.get(id)?.[0]?.errata?.includes(entry.id))
+        throw new Error(`the public catalog must list ${id} with ${entry.id}`);
+    }
+    if (stations.some((s) => !expected.has(s.id) && s.errata?.includes(entry.id)))
+      throw new Error(`the public catalog attaches ${entry.id} to an unexpected station`);
+    if (!entry.check) throw new Error(`${entry.id} has no check`);
+    await entry.check(reader, entry);
+  }
 }

@@ -408,13 +408,21 @@ describe("mergeStationList", () => {
         /a URL would have to encode/,
       );
   });
+
+  it("refuses a source_id that names one of its source's own files or folders", () => {
+    for (const code of ["recent", ".state", "x.parquet"])
+      assert.throws(
+        () => mergeStationList([], [station(code, { id: `rws/${code}` })], options),
+        /own files or folders/,
+      );
+  });
 });
 
 describe("seriesPath", () => {
   it("puts each station's files under its source code", () => {
     assert.equal(
       seriesPath("data", "levels", "rws", "hoekvanholland", 2026),
-      "data/obs/rws/hoekvanholland/2026.parquet",
+      "data/rws/hoekvanholland/levels/1/2026.parquet",
     );
   });
 });

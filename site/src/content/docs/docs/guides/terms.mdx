@@ -32,7 +32,7 @@ The same rule holds for offsets. Nothing is carried from a station whose terms b
 
 [`attribution`](/docs/reference/stations/#column-attribution) is the credit a station's data requires. Show it wherever the data is shown: on a chart, in a table, in an app, in a paper. When you show many stations, show each distinct line once.
 
-[`datums_attribution`](/docs/reference/stations/#column-datums_attribution) lists the credits owed for offsets that don't come from the station's source: slackwater-database's for each record behind them, such as TICON-4's citation, and the `attribution` of each linked station an offset was carried from. Show it beside `attribution` wherever you show or use those offsets, including offsets read from [`stations/offsets.parquet`](/docs/reference/offsets/). It is empty where `datums` holds only the source's own offsets.
+[`datums_attribution`](/docs/reference/stations/#column-datums_attribution) lists the credits owed for offsets that don't come from the station's source: slackwater-database's for each record behind them, such as TICON-4's citation, and the `attribution` of each linked station an offset was carried from. Show it beside `attribution` wherever you show or use those offsets, including offsets read from [`offsets.parquet`](/docs/reference/offsets/). It is empty where `datums` holds only the source's own offsets.
 
 ## Contributor credit
 
@@ -66,7 +66,7 @@ Yesterday's REFMAR levels that allow commercial use, with each station's credit:
 <QueryResult
   sql={`SET TimeZone = 'UTC';
 SELECT r.time, r.station, r.level_m, s.attribution
-FROM read_parquet('https://stillwell.openwaters.io/recent/refmar/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet') r
+FROM read_parquet('https://stillwell.openwaters.io/refmar/recent/' || strftime(current_date - 1, '%Y-%m-%d') || '.parquet') r
 JOIN 'https://stillwell.openwaters.io/stations.parquet' s ON s.id = r.station
 WHERE s.commercial_use AND r.flag <= 2
 ORDER BY r.time DESC LIMIT 5`}
