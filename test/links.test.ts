@@ -190,6 +190,51 @@ describe("pairsToMeasure", () => {
     assert.deepEqual(pairsToMeasure([gesla(), pegel({ datums: { MSL: 5, LAT: 3 } })]), []);
   });
 
+  it("takes a pair where one holds a fixed chart surface publish doesn't name", () => {
+    // CCO's levels are in chart datum, 0.6 m above the LAT of the gauge's fit, so publish doesn't name it.
+    const { stations } = withDatums(
+      [
+        station("cco/a", { datum: "CD", datums: { LAT: 0.6 }, same_as: ["ea/a"] }),
+        station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] }),
+      ],
+      [],
+      new Map(),
+      new Map(),
+      new Map([["cco/a", { lat_m: 0.6, rms_m: 0.1 }]]),
+    );
+    assert.equal(stations[0]!.chart_datum, null);
+    assert.deepEqual(stations[0]!.chart_refused, ["CD"]);
+    assert.equal(pairsToMeasure(stations).length, 1);
+  });
+
+  it("takes a pair where one was refused its source's surface and names a linked series' datum", () => {
+    // Its source charts to CD, 0.7 m above LAT; the name it has, LAT, was carried in.
+    const cco = {
+      ...station("cco/a", {
+        datum: "CD",
+        datums: { LAT: 0.7 },
+        datums_source: { LAT: "computed" },
+        chart_datum: "LAT",
+        same_as: ["ea/a"],
+      }),
+      chart_refused: ["CD"],
+    };
+    const ea = station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] });
+    assert.equal(pairsToMeasure([cco, ea]).length, 1);
+  });
+
+  it("leaves out a pair whose only difference is a fixed surface publish doesn't carry", () => {
+    // CD stands 0.2 m above LAT, and the station names LAT: CD is neither named nor refused.
+    const cco = station("cco/a", {
+      datum: "CD",
+      datums: { LAT: 0.2 },
+      chart_datum: "LAT",
+      same_as: ["ea/a"],
+    });
+    const ea = station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] });
+    assert.deepEqual(pairsToMeasure([cco, ea]), []);
+  });
+
   it("starts at the open epoch", () => {
     const epochs = [
       open("PNP", { state: "closed", until: "2024-03-01T00:00:00Z" }),

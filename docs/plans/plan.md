@@ -285,7 +285,7 @@ DMI publishes predictions, not constants, and slackwater-database's RWS and WSV 
 
 **Chart datum.** `chart_datum` is the plain name of the datum the station's waters are charted to, and `datums[chart_datum]` is its offset, at every station that has one:
 
-1. the datum the source's agency charts to, where the station has an offset to it, its own or one carried from a linked series: a fixed surface such as CD, SKN or ZH, or a tidal datum such as CO-OPS's MLLW;
+1. the datum the source's agency charts to, where the station has an offset to it, its own or one carried from a linked series: a fixed surface such as CD, SKN or ZH, or a tidal datum such as CO-OPS's MLLW. SKN or CD is named only where it stands near the LAT of the station's own fit ([Chart datum](https://stillwell.openwaters.io/docs/guides/datums/#chart-datum)), which a migration publishes and reads back from `stations.parquet` and `checks.parquet`;
 2. otherwise the datum the station's country charts to ([`src/chart-datum`](../../src/chart-datum)), or its country's height system around the Baltic, where `datums` has it.
 
 A station with no offset to that datum has no chart datum. No other datum stands in for it. Where the chart datum is the zero of the station's levels, as Kartverket's CD and SMHI's RH2000 are, `datums` holds it with an offset of zero. Where it is a tidal datum and the station has a fit, its value is the fit's, as every tidal datum in `datums` is.

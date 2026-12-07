@@ -54,11 +54,18 @@ import { linkGauges, type LinkReport } from "./same-as.ts";
 import { linkShifts, readLinks } from "./links.ts";
 import { readMatches } from "./matches.ts";
 import { JSON_FILES, dataPackage } from "./store/files.ts";
-import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums.ts";
+import {
+  offsetRows,
+  tideStations,
+  withDatums,
+  type BuiltStation,
+  type DatumReport,
+} from "./datums.ts";
 import { checkRows, type CheckRow } from "./checks.ts";
 import {
   fitDatumGaps,
-  readSourceFits,
+  fitLats,
+  readTidalFits,
   unread,
   type FitDatumGap,
   type SourceComparison,
@@ -311,7 +318,7 @@ export async function publishStations(
   const earlier = await readPublishedEpochs(stationsPath(store));
   const built = await builtStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
-  const { linked, datums, listed, report, steps, since, waiting } = built;
+  const { linked, datums, sourceFits, listed, report, steps, since, waiting } = built;
   // A store's errata are its own sources' and those listing their copies; a restricted source's stay out of the public store, even where a public copy is listed.
   const held = new Set(listed.map((s) => s.metadata.id));
   // A source not passed in, such as a restricted one when publishing the public store, counts as restricted.
@@ -334,8 +341,6 @@ export async function publishStations(
   await writeOffsets(offsetsPath(store), linked.flatMap(offsetRows));
   // What linking and datums found, naming only this store's stations, as `shown` does, and none withheld.
   const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
-  // Each source's fits are read on their own, so one that can't be read costs only its own rows,
-  // and checks.parquet names it.
   const fits: { gaps: FitDatumGap[]; unread: { source: string; stations: string[] }[] } = {
     gaps: [],
     unread: [],
@@ -345,12 +350,10 @@ export async function publishStations(
     const id = source.metadata.id;
     // Only a station whose levels carry a tide is compared, so a source with none has nothing to read.
     const tidal = linked.filter((s) => s.source === id && s.tidal === true);
-    if (!tidal.length) continue;
-    let read: SourceFits;
-    try {
-      read = await readSourceFits(store, id);
-    } catch (error) {
-      fitComparisons.push(unread(id, error instanceof Error ? error.message : String(error)));
+    const read = sourceFits.get(id);
+    if (!tidal.length || !read) continue;
+    if ("error" in read) {
+      fitComparisons.push(unread(id, read.error));
       fits.unread.push({ source: id, stations: tidal.map((s) => s.id).sort() });
       continue;
     }
@@ -501,6 +504,10 @@ function asPublished<T extends StoredStation>(station: T, epochs: Epoch[]): T {
   return { ...station, epochs, datum: current.datum, datums: current.datums };
 }
 
+/** The sources whose fits `readTidalFits` read. */
+const readable = (read: ReadonlyMap<string, SourceFits | { error: string }>) =>
+  new Map([...read].filter((e): e is [string, SourceFits] => !("error" in e[1])));
+
 /**
  * The stations of `store`'s lists as `publishStations` publishes them, linked
  * and with their datums, before errata and the fields a publish adds to each
@@ -518,13 +525,21 @@ export async function builtStations(
   if ("missing" in built) return built;
   const { gauges, listed, report, steps, since, waiting } = built;
   const fits = await stationFits(store, listed, gauges);
+  // Each source's fits as the checks read them: they test the fixed chart surfaces here, and
+  // publish compares them with the datums.
+  const sourceFits = await readTidalFits(
+    store,
+    listed.map((s) => s.metadata.id),
+    gauges,
+  );
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
     linkShifts(await readLinks(store), gauges),
     fits,
+    fitLats(gauges, readable(sourceFits), waiting),
   );
-  return { linked, datums, fits, listed, report, steps, since, waiting };
+  return { linked, datums, fits, sourceFits, listed, report, steps, since, waiting };
 }
 
 /**
@@ -532,28 +547,49 @@ export async function builtStations(
  * offsets carried through shared references but none through measured
  * shifts, so a pair is chosen by the offsets its stations have without it.
  */
-export async function stationsToMeasure(store: string, all: Source[]): Promise<StoredStation[]> {
+export async function stationsToMeasure(store: string, all: Source[]): Promise<BuiltStation[]> {
   return (await toMeasure(store, all)).stations;
 }
 
 /**
  * `stationsToMeasure`, with the pairs an ID names more than `ID_KM` apart
  * (`declared`), which `matches` compares so their levels can vouch for the ID.
+ * A station keeps its published epochs until its new ones are written, as at
+ * publish. `matches` compares levels alone, so with `fits: false` no fit is
+ * read and no fixed chart surface is tested.
  */
 export async function toMeasure(
   store: string,
   all: Source[],
-): Promise<{ stations: StoredStation[]; declared: [string, string][] }> {
-  const built = await linkedStations(store, all, []);
+  { fits = true }: { fits?: boolean } = {},
+): Promise<{ stations: BuiltStation[]; declared: [string, string][] }> {
+  const earlier = await readPublishedEpochs(stationsPath(store));
+  const built = await linkedStations(store, all, [], earlier?.epochs);
   if ("missing" in built) return { stations: [], declared: [] };
   // A pair is chosen by what its stations have of their own. Without a source's fit files a
   // pair only its fits tell apart isn't chosen this month and keeps its last row; the monthly
   // files never wait on them.
-  const fits = await stationFits(store, built.listed, built.gauges, (source, error) =>
-    console.warn(`${source}: measuring without its fits' datums: ${String(error)}`),
-  );
+  const sets = fits
+    ? await stationFits(store, built.listed, built.gauges, (source, error) =>
+        console.warn(`${source}: measuring without its fits' datums: ${String(error)}`),
+      )
+    : new Map<string, StationFit>();
+  // The fits test the fixed chart surfaces as publish does, so the same surfaces are refused and carried.
+  const sourceFits = fits
+    ? await readTidalFits(
+        store,
+        built.listed.map((s) => s.metadata.id),
+        built.gauges,
+      )
+    : new Map<string, SourceFits | { error: string }>();
   return {
-    stations: withDatums(built.gauges, await tideStations(), undefined, fits).stations,
+    stations: withDatums(
+      built.gauges,
+      await tideStations(),
+      undefined,
+      sets,
+      fitLats(built.gauges, readable(sourceFits), built.waiting),
+    ).stations,
     declared: built.report.far,
   };
 }

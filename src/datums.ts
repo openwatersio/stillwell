@@ -35,7 +35,10 @@ import { sources } from "./sources/index.ts";
  *   `TIDAL_KM`, and otherwise the datum charts use in the station's country or
  *   sea (`src/chart-datum`), where the station has an offset to it. Where it
  *   is a tidal datum and the station's set is its fit's, the offset is the
- *   fit's, as every tidal datum's is.
+ *   fit's, as every tidal datum's is. A surface fixed for a stretch of coast
+ *   is named only where it stands no more than `CHART_ABOVE_M` above the LAT
+ *   of the station's own fit (`FitLat`); its offset stays in `datums` either
+ *   way.
  *
  * The store's own values are what `datums` gives. The chart datum as the
  * agency publishes it for the station is beside them, in
@@ -159,7 +162,52 @@ const periodOf = (s: StoredStation) => (s as { datums_period?: Period | null }).
 export const CARRIED = ["MSL", "LAT", "SKN"];
 
 /** Chart datums fixed for a whole stretch of coast or river, which carry between series of a gauge however far apart. */
-const FIXED_CHARTS = ["SKN", "CD"];
+export const FIXED_CHARTS = ["SKN", "CD"];
+
+/**
+ * The most a chart datum fixed for a stretch of coast (`FIXED_CHARTS`) may
+ * stand above the LAT of a station's own fit and still be named its
+ * `chart_datum`, in meters. The IHO resolves that LAT, "or a datum as closely
+ * equivalent to this level as is practical", be adopted as chart datum (M-3,
+ * Resolution 3/1919, para. 6). Where an agency states that its chart datum is
+ * LAT, the fits place it there: at the 20 Kartverket gauges whose CD Kartverket
+ * gives as LAT and the 17 PEGELONLINE gauges on the North Sea coast, where
+ * BSH's SKN is LAT (BSH, Neues Seekartennull), the surface stands a median
+ * 1 mm below the fit's LAT, 31 of the 37 within 4 cm and all within 16 cm. Up
+ * the estuaries the surfaces stand higher: up to 0.42 m above the fit's LAT at
+ * the Second Severn Crossing (CD), with the Hamburg harbor gauges at 0.40 and
+ * 0.42 m (SKN). The next above are on tributaries and behind storm surge
+ * barriers off the main estuaries, from 0.50 m at Niederblockland on the Wümme
+ * to nearly 2 m behind the Pinnau and Krückau barriers. The limit sits midway
+ * across that gap, since two fits of one gauge differ by up to 6 cm there (the
+ * Second Severn Crossing's three series read 0.36 to 0.42 m). One below LAT
+ * only understates depths, and is kept at any distance. The offset stays in
+ * `datums` either way, and is carried from the station to each series linked
+ * to it.
+ */
+export const CHART_ABOVE_M = 0.46;
+
+/**
+ * A station's LAT from its own current fit (`src/fit/datum-checks.ts`), as
+ * an offset in the sense of `datums`, and the fit's held-out RMS. A fit whose
+ * held-out RMS exceeds `CHART_ABOVE_M` can't place LAT within it, so it
+ * doesn't test a surface: the fits that fail are ones that explain little of
+ * the tide, such as a gauge whose fit reads its record wrongly. A station
+ * without a fit that tests can't be tested: it keeps the name its own source
+ * gives, and takes none from a linked series that may not hold it. The fit
+ * tests whether or not the station's set of tidal datums is its fit's
+ * (`stationFit`).
+ */
+export interface FitLat {
+  lat_m: number;
+  rms_m: number | null;
+}
+
+/** The LAT that tests a station's fixed chart surfaces, from `lats`; undefined where its fit can't test. */
+const testingLat = (lats: ReadonlyMap<string, FitLat>, id: string): number | undefined => {
+  const fit = lats.get(id);
+  return fit && fit.rms_m !== null && fit.rms_m <= CHART_ABOVE_M ? fit.lat_m : undefined;
+};
 
 /** Tidal datums such as MSL and LAT carry only between series of a gauge this close, in km. */
 export const TIDAL_KM = 1;
@@ -199,31 +247,92 @@ export interface DatumReport {
   unused: Record<string, number>;
   /** Stations refused a set, their fit's or a linked series', since it stands apart from their agency's chart datum. Each may hold another. */
   apart: string[];
+  /** Fixed chart surfaces not named a station's `chart_datum`, as more than `CHART_ABOVE_M` above its fit's LAT. */
+  above: Above[];
+}
+
+/** A station as `withDatums` builds it. */
+export type BuiltStation = StoredStation & {
+  /**
+   * The fixed chart surfaces it may not name, as more than `CHART_ABOVE_M`
+   * above its fit's LAT, which stay in its `datums` as offsets and are carried
+   * to its linked series. Not in `stations.parquet`.
+   */
+  chart_refused?: string[];
+};
+
+/** A fixed chart surface not named a station's `chart_datum`. */
+export interface Above {
+  station: string;
+  /** The surface, such as `SKN`. */
+  datum: string;
+  /** How far it stands above the LAT of the station's fit, in meters: `lat_m` less `offset_m`. */
+  above_m: number;
+  /** The surface's offset in `datums`, and the fit's LAT as one (`FitLat`). */
+  offset_m: number;
+  lat_m: number;
+  /** The fit's held-out RMS. */
+  rms_m: number;
+  /** Where the offset came from, as `datums_source` gives it; `source` for the station's own zero. */
+  source: DatumSource;
 }
 
 /**
  * Each station with its `tide_station`, its `datums`, `datums_source`,
  * `datums_epoch`, `datums_attribution`, `chart_datum` and `frame`. Stations
  * must already be linked (`linkGauges`). `shifts` are measured offsets between
- * linked series (`linkShifts`), and `fits` what each fitted station's fit
- * gives it (`stationFit`), by station ID.
+ * linked series (`linkShifts`), `fits` what each fitted station's fit
+ * gives it (`stationFit`), by station ID, and `lats` each station's LAT from
+ * its own fit, which tests a fixed chart surface (`CHART_ABOVE_M`).
  */
 export function withDatums(
   stations: StoredStation[],
   tide: TideStation[],
   shifts: Map<string, number> = new Map(),
   fits: ReadonlyMap<string, StationFit> = new Map(),
-): { stations: StoredStation[]; report: DatumReport } {
+  lats: ReadonlyMap<string, FitLat> = new Map(),
+): { stations: BuiltStation[]; report: DatumReport } {
   // A set can't be judged against an agency's chart datum until that has been carried to the
   // station, so the stations are built again without each set found to stand apart from one,
   // until none does. A station without its set gives none to another, so each pass can find more.
   const barred = new Set<string>();
+  // A fixed chart surface can be carried to a station after it is named, so the same passes drop
+  // each name found to stand too far above. A station gives a linked series no name it doesn't
+  // hold, so a pass can find more. A refusal is of one offset to one surface at one station:
+  // another fixed surface there can still be named, and so can the same surface where a later
+  // pass gives it another offset. Both only accumulate, so the passes end.
+  const above = new Map<string, Above>();
   for (;;) {
-    const built = build(stations, tide, shifts, fits, barred);
-    if (!built.apart.length) return { stations: built.stations, report: built.report };
+    const built = build(stations, tide, shifts, fits, barred, lats, above);
+    const found = built.stations.flatMap((s): Above[] => {
+      const [chart, lat] = [s.chart_datum, testingLat(lats, s.id)];
+      if (!chart || !FIXED_CHARTS.includes(chart) || lat === undefined) return [];
+      const offset = offsetsOf(s)[chart]!;
+      const m = round(lat - offset);
+      return m > CHART_ABOVE_M
+        ? [
+            {
+              station: s.id,
+              datum: chart,
+              above_m: m,
+              offset_m: offset,
+              lat_m: lat,
+              rms_m: lats.get(s.id)!.rms_m!,
+              source: s.datums_source?.[chart] ?? "source",
+            },
+          ]
+        : [];
+    });
+    if (!built.apart.length && !found.length)
+      return { stations: built.stations, report: built.report };
     for (const id of built.apart) barred.add(id);
+    for (const a of found) above.set(refusal(a.station, a.datum, a.offset_m), a);
   }
 }
+
+/** The key of a refusal in `withDatums`' `above`. */
+const refusal = (station: string, datum: string, offset: number | undefined) =>
+  `${station} ${datum} ${offset}`;
 
 /**
  * `withDatums` without the sets in `barred`, a station's ID for its own fit's
@@ -232,7 +341,8 @@ export function withDatums(
  * `barred` names them, that stand apart from their station's agency's chart
  * datum: a set whose datum of the chart datum's name is further than `MOVED_M`
  * from the offset the agency publishes, as a copy of a gauge's levels can have
- * where the gauge's own fit was refused for it (`stationFit`).
+ * where the gauge's own fit was refused for it (`stationFit`). No surface in
+ * `above` is named `chart_datum` at its station at that offset.
  */
 function build(
   stations: StoredStation[],
@@ -240,7 +350,9 @@ function build(
   shifts: Map<string, number>,
   fits: ReadonlyMap<string, StationFit>,
   barred: ReadonlySet<string>,
-): { stations: StoredStation[]; report: DatumReport; apart: string[] } {
+  lats: ReadonlyMap<string, FitLat>,
+  above: ReadonlyMap<string, Above>,
+): { stations: BuiltStation[]; report: DatumReport; apart: string[] } {
   const refused = [...new Set([...barred].map((key) => key.split(" ")[0]!))].sort();
   const report: DatumReport = {
     joined: 0,
@@ -250,7 +362,13 @@ function build(
     disagree: [],
     unused: refused.length ? { [CHART_APART]: refused.length } : {},
     apart: refused,
+    above: [],
   };
+  /** Whether `key` may be named the station's chart datum, at the offset the station has to it. */
+  const nameable = (s: StoredStation, key: string) =>
+    !above.has(refusal(s.id, key, offsetsOf(s)[key]));
+  /** The surfaces a station may not name, which it still carries to linked series as offsets. */
+  const refusedAt = (s: StoredStation) => FIXED_CHARTS.filter((key) => !nameable(s, key));
   const byId = new Map(stations.map((s) => [s.id, s]));
   const records = new Map<string, TideStation>();
   for (const t of tide) {
@@ -275,7 +393,7 @@ function build(
   }
   report.joined = records.size;
 
-  const out = new Map<string, StoredStation>();
+  const out = new Map<string, BuiltStation>();
   /** Where each station's set of tidal datums came from. A station with none isn't in it. */
   const sets = new Map<string, DatumSource>();
   /**
@@ -288,7 +406,7 @@ function build(
   const origins = new Map<string, StoredStation>();
   for (const s of stations) {
     const record = records.get(s.id);
-    const station: StoredStation = {
+    const station: BuiltStation = {
       ...s,
       datums: {},
       datums_source: {},
@@ -335,6 +453,9 @@ function build(
     const offset = declared === undefined || declared === s.datum ? 0 : s.datums[declared];
     if (declared !== undefined && offset !== undefined) {
       if (!isTidal(declared) && declared !== s.datum) put(declared, offset, "source");
+    }
+    // A surface refused at this offset keeps the offset and is not the station's chart datum.
+    if (declared !== undefined && offset !== undefined && nameable(station, declared)) {
       station.chart_datum = declared;
       official.set(s.id, {
         offset,
@@ -418,7 +539,7 @@ function build(
               ? round(shift + theirs.offset)
               : undefined
             : fixedSurface(chart, theirs.from);
-          if (offset !== undefined) {
+          if (offset !== undefined && nameable(s, chart)) {
             official.set(s.id, { offset, period: theirs.period, from: theirs.from });
             s.chart_datum ??= chart;
             credit(other);
@@ -445,17 +566,40 @@ function build(
     }
   }
 
+  // A fixed surface the source charts to that was carried in without a name is named where the
+  // station's own fit can test it, which the next pass does; a station whose fit can't takes none.
+  for (const s of ordered) {
+    const own = sources[s.source]?.metadata.chart_datum;
+    if (
+      !s.chart_datum &&
+      own &&
+      FIXED_CHARTS.includes(own) &&
+      s.datums[own] !== undefined &&
+      testingLat(lats, s.id) !== undefined &&
+      nameable(s, own)
+    ) {
+      s.chart_datum = own;
+      official.set(s.id, { offset: s.datums[own]!, from: s });
+    }
+  }
+
   for (const s of ordered) {
     if (!s.tide_station) s.tide_station = tideStationOf(s, out);
     // Where no agency's surface reached the station, the datum charts use in its country or
-    // sea, if the station has an offset to it.
+    // sea, if the station has an offset to it and may name it.
     const offsets = offsetsOf(s);
+    const refused = refusedAt(s);
     s.chart_datum ??= chartDatum(
       s.country_code ?? linkedCountry(s, byId),
-      new Set(Object.keys(offsets)),
+      new Set(Object.keys(offsets).filter((key) => !refused.includes(key))),
       s.lat,
       s.lon,
     );
+    // The refusals that hold are of the offsets the stations end with.
+    if (refused.length) {
+      s.chart_refused = refused;
+      for (const key of refused) report.above.push(above.get(refusal(s.id, key, offsets[key]))!);
+    }
     // `datums[chart_datum]` always has a value: zero where the chart datum is the zero of the
     // station's levels, a reference the source names only in a note, as a GESLA record says its
     // zero is RH 2000, and an agency's tidal chart datum at a station with no set to hold it.
@@ -483,6 +627,7 @@ function build(
     const origin = origins.get(s.id)!.id;
     return [`${s.id} ${origin} ${sets.get(origin)}`];
   });
+  report.above.sort((a, b) => a.station.localeCompare(b.station) || a.datum.localeCompare(b.datum));
   return { stations: stations.map((s) => out.get(s.id)!), report, apart };
 }
 
@@ -580,8 +725,9 @@ export interface OffsetRow {
  * epoch that converts to the current one reaches every current offset through
  * its `to_current`; one that doesn't has only its frozen offsets. A station's
  * own label (RWS's offshore `MSL`, `NAP`, `STND`) isn't the datum of that name,
- * so `datums` holds it, and it gets a row, only where it is the station's
- * chart datum, as Kartverket's `CD` is, and only in an epoch that converts. A
+ * so `datums` holds it only where it is the station's chart datum, as
+ * Kartverket's `CD` is, and it gets a row only there or where it is a fixed
+ * chart surface (`FIXED_CHARTS`), and only in an epoch that converts. A
  * reader takes a level in its own epoch's reference through `to_current`.
  * Every other row is a real conversion. Where the station's
  * set of tidal datums isn't its source's, an epoch that doesn't convert has no
@@ -589,7 +735,8 @@ export interface OffsetRow {
  * would sit beside the current epoch's from another reduction.
  */
 export function offsetRows(s: StoredStation): OffsetRow[] {
-  const current = s.datums;
+  // A zero named for a fixed chart surface is that surface, whether or not it is named the chart datum.
+  const current = FIXED_CHARTS.includes(s.datum) ? { ...s.datums, [s.datum]: 0 } : s.datums;
   const set = TIDAL_DATUMS.map((k) => s.datums_source?.[k]).find((from) => from !== undefined);
   // A rejected epoch's levels read as the epoch before it, so frozen offsets are that one's too.
   const frozen = (e: Epoch) => {

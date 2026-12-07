@@ -9,6 +9,7 @@ import {
   DIFFERS_FROM_FIT_M,
   describeComparison,
   fitDatumGaps,
+  fitLats,
   readSourceFits,
   unread,
   type FitDatumGap,
@@ -306,6 +307,7 @@ describe("checkRows with fit gaps", () => {
     disagree: [],
     unused: {},
     apart: [],
+    above: [],
   };
 
   it("carries a gap in typed columns, the held-out RMS in rms_m, and where the offset came from", () => {
@@ -348,9 +350,55 @@ describe("checkRows with fit gaps", () => {
         "fits_unread",
         "test/a",
         ["test/a", "test/b"],
-        "test's fits couldn't be read, so its 2 tidal stations weren't compared with them.",
+        "test's fits couldn't be read, so its 2 tidal stations weren't compared with them, and none of their fixed chart datums was tested against a fit's LAT.",
       ],
     );
+  });
+});
+
+describe("fitLats", () => {
+  const read = new Map([
+    ["test", fitsOf([fitOf("a"), fitOf("b", { held_out_rms_m: null })], [rowOf("a"), rowOf("b")])],
+  ]);
+
+  it("gives a tidal station's LAT from its current fit's prediction, as an offset, with the fit's RMS", () => {
+    assert.deepEqual(
+      [...fitLats([station("a"), station("b")], read)],
+      [
+        ["test/a", { lat_m: -1.2, rms_m: 0.05 }],
+        ["test/b", { lat_m: -1.2, rms_m: null }],
+      ],
+    );
+  });
+
+  it("gives none where the fit isn't current, the station isn't tidal, or its source's fits weren't read", () => {
+    assert.deepEqual(
+      fitLats([station("a", { epochs: MOVED } as Partial<StoredStation>)], read).size,
+      0,
+    );
+    assert.deepEqual(fitLats([station("a", { tidal: false })], read).size, 0);
+    assert.deepEqual(fitLats([station("a")], new Map()).size, 0);
+    assert.deepEqual(fitLats([station("a")], read, new Set(["test/a"])).size, 0);
+  });
+
+  it("gives a row awaiting reduction, after a package update or a refit, while it is in the station's epoch", () => {
+    const due = new Map([
+      [
+        "test",
+        fitsOf(
+          [fitOf("a"), fitOf("b", { fitted: "2026-12-01T00:00:00.000Z", held_out_rms_m: 0.08 })],
+          [rowOf("a", { digest: "another package" }), rowOf("b")],
+        ),
+      ],
+    ]);
+    assert.deepEqual(
+      [...fitLats([station("a"), station("b")], due)],
+      [
+        ["test/a", { lat_m: -1.2, rms_m: 0.05 }],
+        ["test/b", { lat_m: -1.2, rms_m: 0.08 }],
+      ],
+    );
+    assert.deepEqual(fitLats([station("a", { datum: "OTHER" })], due).size, 0);
   });
 });
 

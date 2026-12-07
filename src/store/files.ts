@@ -192,7 +192,7 @@ const STATION_COLUMNS: Column[] = [
     type: "VARCHAR",
     nullable: true,
     description:
-      "The datum the station's waters are charted to, by its plain name, with its offset under that name in `datums`: the datum the source's agency charts to, such as `CD`, `SKN` or CO-OPS's `MLLW`, or else the datum charts use in the station's country or sea, such as `LAT`, `MLLW` or `RH2000`. Where it is a tidal datum and the station's set is its fit's, the offset is the fit's. Null where the station has no offset to it or its country isn't known. The seas around the Baltic are the IHO's sea areas from Marine Regions, simplified (Flanders Marine Institute, 2018, https://doi.org/10.14284/323, CC BY 4.0).",
+      "The datum the station's waters are charted to, by its plain name, with its offset under that name in `datums`: the datum the source's agency charts to, such as `CD`, `SKN` or CO-OPS's `MLLW`, or else the datum charts use in the station's country or sea, such as `LAT`, `MLLW` or `RH2000`. Where it is a tidal datum and the station's set is its fit's, the offset is the fit's. `SKN` or `CD` is named only where it stands no more than 0.46 m above the LAT of the station's own fit; one that stands higher keeps its offset in `datums`. Null where the station has no offset to it or its country isn't known. The seas around the Baltic are the IHO's sea areas from Marine Regions, simplified (Flanders Marine Institute, 2018, https://doi.org/10.14284/323, CC BY 4.0).",
   },
   {
     name: "official_chart_datum_offset_m",
@@ -600,7 +600,7 @@ export const FILES = {
         name: "finding",
         type: "VARCHAR",
         description:
-          "What was found: `link_dropped`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; `link_skipped`, a link that would join stations the rules keep apart; `group_wide`, a group of linked stations more than 10 km across, or with a station without a position; `levels_differ`, linked stations whose levels in `matches.parquet` say two gauges; `levels_shifted`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; `datum_join_far`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so it isn't joined to the station; `datums_differ`, a datum slackwater-database gives that differs from the source's by more than 5 cm; `datum_differs_from_fit`, a station's offset to LAT, MSL or MLLW in `datums` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (`tidal`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; `fits_unread`, a source whose fit files couldn't be read, so none of its tidal stations, which `stations` lists, was compared with its fit.",
+          "What was found: `link_dropped`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; `link_skipped`, a link that would join stations the rules keep apart; `group_wide`, a group of linked stations more than 10 km across, or with a station without a position; `levels_differ`, linked stations whose levels in `matches.parquet` say two gauges; `levels_shifted`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; `datum_join_far`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so it isn't joined to the station; `datums_differ`, a datum slackwater-database gives that differs from the source's by more than 5 cm; `datum_differs_from_fit`, a station's offset to LAT, MSL or MLLW in `datums` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (`tidal`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; `fits_unread`, a source whose fit files couldn't be read, so none of its tidal stations, which `stations` lists, was compared with its fit, and none of their fixed chart datums was tested against its fit's LAT, so each keeps the name its source gives; `chart_datum_above_lat`, a chart datum fixed for a stretch of coast, `SKN` or `CD`, that stands more than 0.46 m above the LAT of the station's own current fit, at a tidal station whose fit's held-out RMS is no more than 0.46 m, so it isn't named its `chart_datum`.",
       },
       {
         name: "station",
@@ -646,7 +646,7 @@ export const FILES = {
         type: "DOUBLE",
         nullable: true,
         description:
-          "For a finding from `matches.parquet`, its `rms_m`; for `datum_differs_from_fit`, the fit's `held_out_rms_m` in `<source>/fits.parquet`, to 0.1 mm, which a LAT gap must exceed, or null where the fit has none.",
+          "For a finding from `matches.parquet`, its `rms_m`; for `datum_differs_from_fit`, the fit's `held_out_rms_m` in `<source>/fits.parquet`, to 0.1 mm, which a LAT gap must exceed, or null where the fit has none; for `chart_datum_above_lat`, the same, which is no more than 0.46 m.",
       },
       {
         name: "lag_h",
@@ -679,14 +679,14 @@ export const FILES = {
         type: "VARCHAR",
         nullable: true,
         description:
-          "For `datums_differ` and `datum_differs_from_fit`, the datum the two disagree on.",
+          "For `datums_differ` and `datum_differs_from_fit`, the datum the two disagree on; for `chart_datum_above_lat`, the fixed chart surface not named.",
       },
       {
         name: "offset_m",
         type: "DOUBLE",
         nullable: true,
         description:
-          "For `datums_differ`, the source's offset to `datum`, and for `datum_differs_from_fit`, the offset `datums` in `stations.parquet` holds, in meters to add to a level in the station's datum.",
+          "For `datums_differ`, the source's offset to `datum`, and for `datum_differs_from_fit` and `chart_datum_above_lat`, the offset `datums` in `stations.parquet` holds, in meters to add to a level in the station's datum.",
       },
       {
         name: "record_offset_m",
@@ -700,14 +700,21 @@ export const FILES = {
         type: "DOUBLE",
         nullable: true,
         description:
-          "For `datum_differs_from_fit`, the offset to `datum` from the station's own fit in `<source>/datums.parquet`, in the same sense as `offset_m`: LAT from its `predicted` datums, MSL and MLLW from its `observed` ones.",
+          "For `datum_differs_from_fit`, the offset to `datum` from the station's own fit in `<source>/datums.parquet`, in the same sense as `offset_m`: LAT from its `predicted` datums, MSL and MLLW from its `observed` ones; for `chart_datum_above_lat`, the offset to LAT from its `predicted` datums.",
       },
       {
         name: "offset_source",
         type: "VARCHAR",
         nullable: true,
         description:
-          "For `datum_differs_from_fit`, where `offset_m` came from, as the station's `datums_source` in `stations.parquet` gives it for `datum`: `source`, or `computed` from a linked series. The credit for a carried offset is in the station's `datums_attribution`.",
+          "For `datum_differs_from_fit` and `chart_datum_above_lat`, where `offset_m` came from, as the station's `datums_source` in `stations.parquet` gives it for `datum`: `source`, or `computed` from a linked series, and `source` where `datum` is the station's own zero. The credit for a carried offset is in the station's `datums_attribution`.",
+      },
+      {
+        name: "above_m",
+        type: "DOUBLE",
+        nullable: true,
+        description:
+          "For `chart_datum_above_lat`, how far `datum` stands above the LAT of the station's own fit, in meters: `fit_offset_m` less `offset_m`.",
       },
       {
         name: "detail",
@@ -1406,7 +1413,7 @@ export const FILES = {
         name: "fitted",
         type: "TIMESTAMPTZ",
         description:
-          "The `fitted` of that fit. A row whose `version` or `fitted` isn't its fit's is from an earlier fit.",
+          "The `fitted` of that fit. A row whose `version` or `fitted` isn't its fit's is from an earlier fit, kept until a reduction of the current one succeeds.",
       },
       { name: "reduced", type: "TIMESTAMPTZ", description: "When the datums were reduced." },
       {
