@@ -305,6 +305,8 @@ export const source: Source = {
     ],
   },
   stations,
+  // Each link is the PEGELONLINE gauge BSH's own record of the gauge names by its UUID.
+  linkInRecord: (s, id) => s.same_as.includes(id),
   predictions: (s, start, end) => byYear(start, end, (year) => curve(s.source_id, year, s.datum)),
   predictedExtremes: (s, start, end) =>
     byYear(start, end, (year) => extremes(s.source_id, year, s.datum)),

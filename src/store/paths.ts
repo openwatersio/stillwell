@@ -30,6 +30,7 @@ import type { Product } from "../schema.ts";
  *   <source>/.state/bounds.parquet                        first, last, earliest preliminary and screened, by compaction and backfill
  *   <source>/.state/empty.json                            years a `--skip-written` backfill found nothing in, for 30 days
  *   <source>/.state/backfilled.json                       each station's years, by epoch, that backfill got an answer for or compaction carried whole
+ *   <source>/.state/backfill.json                         stations each budgeted `backfill … all` walked, which `--resume` leaves out
  *   <source>/.state/requalify.json                        stations a `requalify --budget` run didn't finish, for the next
  *   <source>/.state/applied.json                          the errata spans the source's stored flags were last worked out against (src/jobs/errata.ts)
  *   <source>/.state/history/stations/<time>.parquet       the list as each refresh started, less withheld stations
@@ -239,6 +240,11 @@ export function yearsPath(root: string, source: string): string {
 /** The stations a `requalify --budget` run didn't finish, with their years, which the next starts with. */
 export function requalifyLeftPath(root: string, source: string): string {
   return sourceState(root, source, "requalify.json");
+}
+
+/** The stations each budgeted `backfill … all` has walked, by its arguments, which a run with `--resume` leaves out. */
+export function backfillLeftPath(root: string, source: string): string {
+  return sourceState(root, source, "backfill.json");
 }
 
 /** The errata spans a source's stored flags were last worked out against, by the Apply errata workflow. */

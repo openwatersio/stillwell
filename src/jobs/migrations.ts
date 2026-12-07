@@ -187,6 +187,12 @@ export function problems(migration: Migration): string[] {
       out.push(`${step.ingest}: a step can't pass ${flag}`);
     // A requalify that stops at its budget leaves stations for a later run and still succeeds.
     const [command] = words(args);
+    // So does a budgeted backfill, which nothing takes up after the step.
+    if (
+      command === "backfill" &&
+      (option(args, "budget") !== undefined || args.includes("--resume"))
+    )
+      out.push(`${step.ingest}: a step's backfill takes no --budget or --resume`);
     const budget = option(args, "budget");
     const requalifies =
       command === "requalify" || (command === "analyze" && args.includes("--requalify"));
