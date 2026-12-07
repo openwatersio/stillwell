@@ -63,21 +63,26 @@ export function written(migration: Migration): string[] {
 
 /**
  * Whether a migration's own steps answer for a station's new epochs: a
- * `backfill` step names it. A step that takes `all` or `preliminary`, or a
- * `stations` step, names no station, and may be unable to write what one waits
- * on.
+ * `backfill` step names it, or takes the stations of an erratum
+ * (`erratum:<id>`), which are those `stations.parquet` lists it at when the
+ * step runs, so it answers for every station of its source. A step that takes
+ * `all` or `preliminary`, or a `stations` step, names no station, and may be
+ * unable to write what one waits on.
  */
 export function answersFor(migration: Migration): (station: string) => boolean {
   const ids = new Set<string>();
+  const sources = new Set<string>();
   for (const step of migration.steps ?? []) {
     if (!("ingest" in step)) continue;
     const [command, source, which] = words(argsOf(step));
     if (command !== "backfill" || !source || !which) continue;
+    if (which.startsWith("erratum:")) sources.add(source);
     // As backfill takes them, with the source or without.
-    for (const id of which.split(","))
-      ids.add(id.startsWith(`${source}/`) ? id : `${source}/${id}`);
+    else
+      for (const id of which.split(","))
+        ids.add(id.startsWith(`${source}/`) ? id : `${source}/${id}`);
   }
-  return (station) => ids.has(station);
+  return (station) => ids.has(station) || sources.has(station.slice(0, station.indexOf("/")));
 }
 
 /**

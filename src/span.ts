@@ -43,32 +43,47 @@ export interface SpanFile {
 
 /**
  * Whether a station's source sent a level outside the span in `span`, as its
- * year files' counts say: true where a month of a file that reaches into both
- * the file's window and `span` counts one; false where every such file is
- * counted and none does; null, undecided, where any such file isn't counted,
- * where it has no such file, or where its files aren't given (`files`
+ * year files' counts say. True where a month that reaches into both a file's
+ * window and `span` counts one. False only where every such month of every
+ * such file is counted with none and its year has ended by `now`: a month no
+ * fetch counted, or counted only in part (null), may hold one, and the
+ * present year's months may still get one until it ends. Null, undecided,
+ * otherwise: where any such month is null or in a year not yet over, where
+ * the station has no such file, or where its files aren't given (`files`
  * undefined), as for a station whose files are being written or whose
- * inventory wasn't read. A month counted in part, or never got a level in,
- * counts none, as `outOfSpan` in src/store/years.ts sums them.
+ * inventory wasn't read.
  */
 export function sentOutsideSpan(
   files: SpanFile[] | undefined,
   span: readonly [number, number],
+  now = Date.now(),
 ): boolean | null {
   if (!files) return null;
   let some = false;
-  let uncounted = false;
+  let open = false;
   for (const f of files) {
-    const window = [Math.max(f.window[0], span[0]), Math.min(f.window[1], span[1])] as const;
-    const months = [...Array(12).keys()].filter((m) => reaches(f.year, m, window));
+    const months = monthsIn(f, span);
     if (!months.length) continue;
     some = true;
-    if (!f.below_span) uncounted = true;
-    else if (months.some((m) => (f.below_span![m] ?? 0) + (f.above_span?.[m] ?? 0) > 0))
-      return true;
+    const sides = (m: number) => [f.below_span?.[m], f.above_span?.[m]];
+    if (months.some((m) => sides(m).some((n) => (n ?? 0) > 0))) return true;
+    if (Date.UTC(f.year + 1, 0, 1) > now || months.some((m) => sides(m).some((n) => n == null)))
+      open = true;
   }
-  return some && !uncounted ? false : null;
+  return some && !open ? false : null;
 }
+
+/** The months (0 for January) of a file's year that reach into both its window and `span`. */
+export function monthsIn(f: SpanFile, span: readonly [number, number]): number[] {
+  const window = [Math.max(f.window[0], span[0]), Math.min(f.window[1], span[1])] as const;
+  // An epoch that ends before the span starts, both inside one month, shares no time with it.
+  if (window[0] >= window[1]) return [];
+  return [...Array(12).keys()].filter((m) => reaches(f.year, m, window));
+}
+
+/** Whether a fetch has counted any month of `files` that reaches into both its file's window and `span`. */
+export const countedIn = (files: SpanFile[], span: readonly [number, number]): boolean =>
+  files.some((f) => monthsIn(f, span).some((m) => f.below_span?.[m] != null));
 
 /** Whether a level is finite and within `SPAN_M`; NaN fails both comparisons. */
 export const possible = (level: number) => level >= SPAN_M[0] && level <= SPAN_M[1];

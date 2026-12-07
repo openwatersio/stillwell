@@ -195,7 +195,12 @@ export default {
         "The store leaves out a level outside its span (`SPAN_M` in src/span.ts) wherever it fetches levels, and requalify drops any it holds. Backfill writes a year of nothing else as its rows flagged `bad`, and requalify and compaction keep such a file, with a warning.",
       evidence:
         "November 2026. A scan of the range of levels in every year file of every source in the store (335,320 files) found 383 holding a level outside the span, which were then read in full; each of them also has a `bad` value, as QC flags every level outside the span.",
-      check: (store, e) => listedOutsideSpan(store, e, "usgs/08042515", 2026),
+      check: (store, e) =>
+        listedOutsideSpan(store, e, [
+          ["usgs/08042515", 2026],
+          ["usgs/09519800", 2026],
+          ["usgs/16620500", 2026],
+        ]),
     },
     {
       id: "usgs-discontinued-series-end",

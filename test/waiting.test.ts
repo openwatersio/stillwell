@@ -42,6 +42,24 @@ describe("a publish that keeps a station on its published epochs", () => {
     );
   });
 
+  it("answers for every station of the source a step takes an erratum's stations from", async () => {
+    const answers = answersFor({
+      description: "",
+      steps: [{ ingest: "backfill usace erratum:usace-fill-values 1982 2027 --refetch" }],
+    });
+    assert.deepEqual(
+      ["usace/MVK.Helena", "usace/LRH.HawksNest", "usace", "usgs/01029500"].map(answers),
+      [true, true, false, false],
+    );
+    // The fill-value migration's own steps, so a USACE split waiting on them fails its publish.
+    const env = {
+      STILLWELL_MIGRATION: "20261206-count-fill-values",
+      STILLWELL_FAIL_ON_WAITING: "1",
+    };
+    assert.equal(await waitingFails(["usace/MVK.Helena"], env), true);
+    assert.equal(await waitingFails(["coops/8721147"], env), false);
+  });
+
   it("keeps both queued split migrations failing while their own splits wait", async () => {
     const migrations = new Map(await loadMigrations());
     const usgs = answersFor(migrations.get("20261203-usgs-zero-moves")!);

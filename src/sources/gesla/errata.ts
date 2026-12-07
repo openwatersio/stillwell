@@ -1479,7 +1479,7 @@ export default {
       evidence:
         "November 2026. A scan of the range of levels in every one of the store's GESLA and CMEMS year files (145,149 files) found 205 holding a level outside the span, which were then read in full; each of them also has a `bad` value, as QC flags every level outside the span.",
       // Cape Roberts' −6,999 m, most of its 2010, are left out, or kept flagged bad where nothing else is left.
-      check: (store, e) => listedOutsideSpan(store, e, "gesla/cape_roberts-robt-nzl-ttw", 2010),
+      check: (store, e) => listedOutsideSpan(store, e, [["gesla/cape_roberts-robt-nzl-ttw", 2010]]),
     },
     {
       id: "gesla-kornwerderzand-2025-10-05-ramp",

@@ -1089,11 +1089,11 @@ async function reportLeftOut(
 
 /**
  * The stations of `list` that `stations.parquet` lists erratum `id` at, as
- * the last publish gave them. An erratum of another source, or a
- * `stations.parquet` that is missing or has no `errata`, fails the run, so a
- * typo doesn't pass as a refetch of nothing. An erratum listed at none of
- * the source's stations, as one is once the agency has fixed its data, has
- * nothing to refetch.
+ * the last publish gave them. An erratum of another source fails the run, so
+ * a typo doesn't pass as a refetch of nothing. An erratum listed at none of
+ * the source's stations, as one is once the agency has fixed its data, or a
+ * store that publishes no errata, such as one never published, has nothing
+ * to refetch, and says so.
  */
 async function listedAt(
   store: string,
@@ -1104,7 +1104,12 @@ async function listedAt(
   const erratum = errata.find((e) => e.id === id);
   if (erratum?.source !== sourceId) throw new Error(`${id} isn't an erratum of ${sourceId}'s`);
   const published = await readPublishedErrata(stationsPath(store));
-  if (!published.size) throw new Error(`${stationsPath(store)} lists no station's errata`);
+  if (!published.size) {
+    console.log(
+      `${id}: ${stationsPath(store)} is missing or lists no station's errata, so nothing is fetched`,
+    );
+    return [];
+  }
   const named = list.filter((s) => published.get(s.id)?.includes(id));
   console.log(`${id}: ${named.length} stations, as ${stationsPath(store)} lists it`);
   return named;

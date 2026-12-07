@@ -1252,11 +1252,22 @@ describe("backfill script", () => {
     const other = backfill("erratum:usace-fill-values");
     assert.equal(other.status, 1);
     assert.match(other.stderr, /usace-fill-values isn't an erratum of coops's/);
-    // Without stations.parquet's errata, a refetch of nothing would pass for one of every station.
+    // A store that publishes no errata, never published or from before the column, fetches nothing and says so.
+    await db.run(
+      `COPY (SELECT * FROM (VALUES ('coops/1'), ('coops/2')) t(id)) TO '${join(store, "stations.parquet")}' (FORMAT parquet)`,
+    );
+    const columnless = backfill(`erratum:${id}`);
+    assert.equal(columnless.status, 0, columnless.stderr);
+    assert.match(columnless.stdout, /lists no station's errata, so nothing is fetched/);
+    assert.match(columnless.stdout, /backfilling 0 stations/);
     rmSync(join(store, "stations.parquet"));
     const unpublished = backfill(`erratum:${id}`);
-    assert.equal(unpublished.status, 1);
-    assert.match(unpublished.stderr, /lists no station's errata/);
+    assert.equal(unpublished.status, 0, unpublished.stderr);
+    assert.match(
+      unpublished.stdout,
+      /is missing or lists no station's errata, so nothing is fetched/,
+    );
+    assert.match(unpublished.stdout, /backfilling 0 stations/);
   });
 
   it("stops, and fails the run, once CO-OPS blocks it", async () => {

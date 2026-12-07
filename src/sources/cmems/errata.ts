@@ -272,7 +272,7 @@ export default {
       evidence:
         "November 2026. A scan of the range of levels in every one of the store's GESLA and CMEMS year files (145,149 files) found 205 holding a level outside the span, which were then read in full; each of them also has a `bad` value, as QC flags every level outside the span. GESLA's copies of the same gauges hold the same values (erratum `gesla-fill-values`). GESLA's records of Bayonne, Villefranque, Pont Seudre and Teignmouth also hold fill values in years CMEMS's own series no longer serve, and CMEMS's Ceuta series (`IDSL-Ceuta`) has no value outside the span. REFMAR's own Saint-Pierre-et-Miquelon series (`refmar/115`) holds levels of 0.2 to 2.9 m in 2024, with no value outside the span.",
       // Marienleuchte's 2026 is the one station-year the entry names.
-      check: (store, e) => listedOutsideSpan(store, e, "cmems/MarienleuchteTG", 2026),
+      check: (store, e) => listedOutsideSpan(store, e, [["cmems/MarienleuchteTG", 2026]]),
     },
     {
       id: "cmems-kornwerderzand-2025-10-05-ramp",

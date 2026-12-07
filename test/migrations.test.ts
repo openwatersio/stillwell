@@ -28,7 +28,14 @@ import {
   skipped,
   written,
 } from "../src/jobs/migrations.ts";
-import { answeredNothing, refetchSteps } from "../src/migrations/20261206-count-fill-values.ts";
+import {
+  answeredNothing,
+  refetched,
+  refetchSteps,
+  untilJudged,
+} from "../src/migrations/20261206-count-fill-values.ts";
+import { StoreReadError } from "../src/errata.ts";
+import type { SpanFile } from "../src/span.ts";
 import { errata } from "../src/sources/index.ts";
 
 const NOW = new Date("2026-11-16T00:00:00Z");
@@ -164,6 +171,83 @@ describe("migration problems", () => {
     assert.equal(answeredNothing(3, 3), true);
     assert.equal(answeredNothing(3, 1), false);
     assert.equal(answeredNothing(0, 0), false);
+  });
+
+  it("finds the stations a rule erratum's step fetched, from what it lists and the counts", () => {
+    const e = errata.find((x) => x.id === "usace-fill-values")!;
+    // A 2025 file counting `n` below the span in March and none in other months, or with only April counted.
+    const file = (n: number | null, partial = false): SpanFile => {
+      const months = Array.from({ length: 12 }, (_, m) =>
+        m === 2 ? n : partial && m !== 3 ? null : 0,
+      );
+      return {
+        year: 2025,
+        window: [-Infinity, Infinity],
+        below_span: months,
+        above_span: months.map((c) => (c === null ? null : 0)),
+      };
+    };
+    const uncounted: SpanFile = {
+      year: 2025,
+      window: [-Infinity, Infinity],
+      below_span: null,
+      above_span: null,
+    };
+    const read = {
+      files: new Map<string, SpanFile[]>([
+        ["usace/sends", [file(5)]],
+        ["usace/carried", [uncounted]],
+        ["usace/left", [file(0)]],
+        // Counted in part and not listed: never listed, so not among those fetched.
+        ["usace/other", [file(null, true)]],
+        ["usace/empty", []],
+      ]),
+      errata: new Map([
+        ["usace/sends", [e.id]],
+        ["usace/carried", [e.id]],
+        ["usace/left", []],
+        ["usace/other", []],
+        ["usace/empty", []],
+      ]),
+      written: 1,
+      published: 2,
+    };
+    assert.deepEqual(refetched(read, e), {
+      stayed: ["usace/carried", "usace/sends"],
+      sending: ["usace/sends"],
+      carried: ["usace/carried"],
+      left: ["usace/left"],
+      uncounted: ["usace/carried"],
+      withFiles: 3,
+    });
+  });
+
+  it("judges a fill-value check again while it can't be judged, and fails on what it finds", async () => {
+    let calls = 0;
+    const later = () =>
+      untilJudged(
+        async () => {
+          if (++calls < 3)
+            throw new StoreReadError("the inventory was written after stations.parquet");
+          return "judged";
+        },
+        3,
+        0,
+      );
+    assert.equal(await later(), "judged");
+    assert.equal(calls, 3);
+    calls = -10;
+    await assert.rejects(later(), StoreReadError);
+    await assert.rejects(
+      untilJudged(
+        async () => {
+          throw new Error("missing at 1");
+        },
+        3,
+        0,
+      ),
+      /missing at 1/,
+    );
   });
 
   it("orders migrations by ID", async () => {

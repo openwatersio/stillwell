@@ -553,7 +553,11 @@ export default {
         "The store leaves out a level outside its span (`SPAN_M` in src/span.ts) wherever it fetches levels, and requalify drops any it holds. Backfill writes a year of nothing else as its rows flagged `bad`, and requalify and compaction keep such a file, with a warning.",
       evidence:
         "November 2026. A scan of the range of levels in every year file of every source in the store (335,320 files) found 383 holding a level outside the span, which were then read in full; each of them also has a `bad` value, as QC flags every level outside the span.",
-      check: (store, e) => listedOutsideSpan(store, e, "pegelonline/9520050", 2021),
+      check: (store, e) =>
+        listedOutsideSpan(store, e, [
+          ["pegelonline/9520050", 2021],
+          ["pegelonline/9520070", 2022],
+        ]),
     },
   ],
   questions: [

@@ -878,7 +878,8 @@ describe("publishStations", () => {
       report: null,
       ...(rule ? { rule } : {}),
     });
-    const row = (id: string, year: number, below?: number) => ({
+    // April's count below the span; every other month counted with none, or, with `april`, left uncounted.
+    const row = (id: string, year: number, below?: number, april = false) => ({
       id: `test/${id}`,
       epoch: 1,
       year,
@@ -888,8 +889,8 @@ describe("publishStations", () => {
       ...(below === undefined
         ? {}
         : {
-            below_span: Array.from({ length: 12 }, (_, m) => (m === 3 ? below : null)),
-            above_span: Array.from({ length: 12 }, (_, m) => (m === 3 ? 0 : null)),
+            below_span: Array.from({ length: 12 }, (_, m) => (m === 3 ? below : april ? null : 0)),
+            above_span: Array.from({ length: 12 }, (_, m) => (m !== 3 && april ? null : 0)),
           }),
     });
     const members = async () => {
@@ -931,10 +932,11 @@ describe("publishStations", () => {
       row("a", 2008, 5),
       row("a", 2009, 0),
       row("b", 2009, 2),
-      // One file not counted leaves c as published, though another counts none.
-      row("c", 2009),
+      // One file counted in April alone, as by a refetch of part of the year, leaves c as published, though
+      // another counts none in every month.
+      row("c", 2009, 0, true),
       row("c", 2010, 0),
-      // Every file counted, none outside the span: d leaves.
+      // Every month of every file counted, none outside the span: d leaves.
       row("d", 2009, 0),
     ]);
     assert.deepEqual(await publish(), { stations: 2, carried: 1 });

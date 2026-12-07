@@ -12,7 +12,7 @@ import {
 } from "../src/errata.ts";
 import { Flag, type Observation, type StoredStation } from "../src/schema.ts";
 import { errataReader, StoreReadError } from "../src/store/errata-reader.ts";
-import { writeObservations, writeStationList } from "../src/store/parquet.ts";
+import { writeObservations, writeStationList, writeStations } from "../src/store/parquet.ts";
 import { seriesPath, stationListPath } from "../src/store/paths.ts";
 import { writeYears } from "../src/store/years.ts";
 
@@ -129,14 +129,14 @@ describe("errataReader", () => {
     );
   });
 
-  it("gives a source's counted files by listed station, as publish does, none in a rejected epoch", async () => {
+  it("gives a source's counted files by station of stations.parquet, in its published epochs, none in a rejected one", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
     const reader = errataReader(() => store, store);
-    await writeStationList(stationListPath(store, "usgs"), [
-      {
-        id: "usgs/1",
-        source: "usgs",
-        source_id: "1",
+    const station = (id: string, epochs: object[], errata: string[] = []) =>
+      ({
+        id,
+        source: id.split("/")[0],
+        source_id: id.split("/")[1],
         datum: "GAGE",
         products: ["levels"],
         status: "active",
@@ -144,11 +144,26 @@ describe("errataReader", () => {
         interval_s: 900,
         kind: "river",
         commercial_use: true,
-        epochs: [
+        epochs,
+        errata,
+      }) as unknown as StoredStation;
+    // The list has a split at June that publish hasn't taken yet, the station waiting on its new files.
+    await writeStationList(stationListPath(store, "usgs"), [
+      station("usgs/1", [
+        epoch(1, null, "2021-06-01T00:00:00Z"),
+        epoch(3, "2021-06-01T00:00:00Z", null),
+      ]),
+    ]);
+    await writeStations(`${store}/stations.parquet`, [
+      station(
+        "usgs/1",
+        [
           { ...epoch(1, null, null), state: "open" },
           { ...epoch(2, "2021-01-01T00:00:00Z", null), state: "rejected" },
         ],
-      } as unknown as StoredStation,
+        ["usgs-fill-values"],
+      ),
+      station("coops/1", [epoch(1, null, null)]),
     ]);
     // No inventory, so nothing is counted.
     assert.equal(await reader.spanFiles("usgs"), null);
@@ -177,7 +192,8 @@ describe("errataReader", () => {
         ],
       ]),
     );
-    assert.ok(read!.written > 0);
+    assert.deepEqual(read?.errata, new Map([["usgs/1", ["usgs-fill-values"]]]));
+    assert.ok(read!.written > 0 && read!.published > 0);
   });
 
   it("marks a store it can't read, and reads a missing file as empty", async () => {

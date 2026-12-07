@@ -115,6 +115,13 @@ export interface StationRule {
    * publish, which gives no `span_files`.
    */
   test: (station: Record<string, unknown>, erratum: Erratum) => boolean | null;
+  /**
+   * Whether the draft to the agency lists the stations `stations.parquet`
+   * gives the entry after `where`: so where the agency can't apply the rule
+   * itself, as to what the store last fetched, and not where it can and the
+   * list would run to thousands, as for a field of its own metadata.
+   */
+  listed?: boolean;
 }
 
 /**
@@ -124,13 +131,14 @@ export interface StationRule {
  * erratum. Only publish, and a check comparing with what it published, gives
  * a station its `span_files`, from the source's inventory, so every other
  * reader, a fit among them, takes the stations `stations.parquet` lists the
- * entry at. A station leaves once a fetch of
- * every one of its files in the span has counted none, as the agency fixing
- * the data and the store refetching it would show.
+ * entry at. A station leaves once every month of its files in the span, in
+ * years that have ended, is counted with none, as the agency fixing the data
+ * and the store refetching whole years would show.
  */
 export const OUT_OF_SPAN: StationRule = {
   where: `every station whose levels, as we last fetched them, include one outside ${SPAN_TEXT} in these days`,
   test: (s, e) => sentOutsideSpan(s.span_files as SpanFile[] | undefined, span(e)),
+  listed: true,
 };
 
 /**
@@ -226,11 +234,23 @@ export interface StoreReader {
   written(path: string): Promise<number | null>;
   /**
    * A source's year files with their counts of levels outside the span, by
-   * listed station, as publish gives a rule them, and when its inventory or
-   * its list was last written, the later, in milliseconds; null when either
-   * file is missing.
+   * station of the source in `stations.parquet`, each counted within its epoch
+   * as that file publishes it, as publish gives a rule them (`spanFiles` in
+   * src/store/years.ts); each of those stations' errata (`errata`), from the
+   * same read; and when the inventory (`written`) and `stations.parquet`
+   * (`published`) were last written, in milliseconds. Null when either file
+   * is missing. Throws `StoreReadError` where either is written while it is
+   * read.
    */
-  spanFiles(source: string): Promise<{ files: Map<string, SpanFile[]>; written: number } | null>;
+  spanFiles(source: string): Promise<CountedFiles | null>;
+}
+
+/** What `StoreReader.spanFiles` reads. */
+export interface CountedFiles {
+  files: Map<string, SpanFile[]>;
+  errata: Map<string, string[]>;
+  written: number;
+  published: number;
 }
 
 const DAY_MS = 86_400_000;
@@ -426,57 +446,73 @@ export async function impossibleDropped(
 }
 
 /**
- * Throws unless `stations.parquet` lists an `OUT_OF_SPAN` erratum at
- * `example`, whose `year` holds levels outside the span only as rows flagged
- * `bad` (`impossibleDropped`), and at the stations the counts decide
- * (`listedAsCounted`). An example that leaves once the agency fixes its data
- * and the store has refetched it fails here, which is the sign the entry
- * needs looking at again.
+ * Throws unless the `year` of each of `examples`, the station-years whose
+ * levels outside the span the entry was written from, holds them only as rows
+ * flagged `bad` (`impossibleDropped`), at each example `stations.parquet`
+ * still lists the `OUT_OF_SPAN` erratum at, and unless it lists the erratum at
+ * the stations the counts decide (`listedAsCounted`). An example that has left
+ * isn't read: the counts that took it out are checked with the rest. Where
+ * the erratum is at no station, it passes and says so, since that is the
+ * agency's fix showing, after which the entry can be retired. The members,
+ * their epochs and the counts come from one read (`StoreReader.spanFiles`),
+ * which a publish meanwhile can't mix with another's.
  */
 export async function listedOutsideSpan(
   store: StoreReader,
   e: Erratum,
-  example: string,
-  year: number,
+  examples: [string, number][],
 ): Promise<void> {
-  if (!(e.stations ?? []).includes(example))
-    throw new Error(`stations.parquet doesn't list ${e.id} at ${example}`);
-  await impossibleDropped(store, example, year);
-  await listedAsCounted(store, e);
+  if (e.rule !== OUT_OF_SPAN) throw new Error(`${e.id} isn't given by the rule OUT_OF_SPAN`);
+  const read = await store.spanFiles(e.source);
+  if (!read) throw new Error(`the store has no ${e.source} inventory or no stations.parquet`);
+  const members = membersOf(read, e.id);
+  if (!members.size) {
+    console.log(
+      `${e.id}: stations.parquet lists it at no station, as when every station's counts in its days are none; the entry can be retired`,
+    );
+    return;
+  }
+  for (const [station, year] of examples)
+    if (members.has(station)) await impossibleDropped(store, station, year);
+  await listedAsCounted(store, e, read);
 }
+
+/** The stations a `StoreReader.spanFiles` read lists `erratum` at. */
+export const membersOf = (read: CountedFiles, erratum: string): Set<string> =>
+  new Set([...read.errata].filter(([, ids]) => ids.includes(erratum)).map(([id]) => id));
 
 /**
  * Throws unless `stations.parquet` lists an `OUT_OF_SPAN` erratum at each
  * station whose counts decide the rule exactly where the rule takes it, both
- * ways. A station the counts leave undecided keeps what was published before,
- * which this can't judge. An inventory or list written after
- * `stations.parquet`, or `stations.parquet` written while it was read, isn't
- * what that publish read, so then it can't judge the erratum this run
- * (`StoreReadError`).
+ * ways, from `read`, or one read of its own. A station the counts leave
+ * undecided keeps what was published before, which this can't judge. Where
+ * the two disagree and the inventory was written after `stations.parquet`,
+ * the counts may be newer than the publish, so it can't judge the erratum
+ * this run (`StoreReadError`); where they agree, they agree whatever the
+ * order.
  */
-export async function listedAsCounted(store: StoreReader, e: Erratum): Promise<void> {
+export async function listedAsCounted(
+  store: StoreReader,
+  e: Erratum,
+  read?: CountedFiles | null,
+): Promise<void> {
   if (e.rule !== OUT_OF_SPAN) throw new Error(`${e.id} isn't given by the rule OUT_OF_SPAN`);
-  const members = new Set(e.stations ?? []);
-  const before = await store.written("stations.parquet");
-  const published = new Set((await store.rows("stations.parquet")).map((r) => String(r.id)));
-  const written = await store.written("stations.parquet");
-  const counted = await store.spanFiles(e.source);
-  if (!counted) throw new Error(`the store has no ${e.source} inventory or list`);
-  if (before !== written || (written !== null && counted.written > written))
-    throw new StoreReadError(
-      `the ${e.source} inventory or list was written after stations.parquet, or stations.parquet while it was read, so the stations the counts decide weren't compared with those stations.parquet lists ${e.id} at; check again after the next publish`,
-    );
+  read ??= await store.spanFiles(e.source);
+  if (!read) throw new Error(`the store has no ${e.source} inventory or no stations.parquet`);
+  const members = membersOf(read, e.id);
   const [unlisted, extra]: string[][] = [[], []];
-  for (const [id, files] of counted.files) {
-    if (!published.has(id)) continue;
+  for (const [id, files] of read.files) {
     const taken = OUT_OF_SPAN.test({ span_files: files }, e);
     if (taken === true && !members.has(id)) unlisted.push(id);
     if (taken === false && members.has(id)) extra.push(id);
   }
-  if (unlisted.length || extra.length)
-    throw new Error(
-      `stations.parquet lists ${e.id} at stations other than the counts decide: missing at ${unlisted.length} (${unlisted.slice(0, 5).join(", ")}), at ${extra.length} whose files count none (${extra.slice(0, 5).join(", ")})`,
+  if (!unlisted.length && !extra.length) return;
+  const found = `stations.parquet lists ${e.id} at stations other than the counts decide: missing at ${unlisted.length} (${unlisted.slice(0, 5).join(", ")}), at ${extra.length} whose files count none (${extra.slice(0, 5).join(", ")})`;
+  if (read.written > read.published)
+    throw new StoreReadError(
+      `the ${e.source} inventory was written after stations.parquet, and ${found}; check again after the next publish`,
     );
+  throw new Error(found);
 }
 
 /**
@@ -573,7 +609,7 @@ function isTimeOn(time: string, day: string | null): boolean {
 }
 
 /** The times, `[from, to)` in ms, an entry's one span covers; infinite at an open end. */
-function span(e: Pick<Erratum, "since" | "until" | "from" | "to">): [number, number] {
+export function span(e: Pick<Erratum, "since" | "until" | "from" | "to">): [number, number] {
   return [
     e.from ? Date.parse(e.from) : e.since === null ? -Infinity : utcDay(e.since),
     e.to ? Date.parse(e.to) : e.until === null ? Infinity : utcDay(e.until),
@@ -963,12 +999,16 @@ export function draft(
   ];
   if (!due.length && !ask.length) return { text: null, held };
   const { email, url } = metadata.contact;
+  const named = (list: string[]) =>
+    list.filter((s) => s.startsWith(`${source}/`)).join(", ") || "none listed";
   const stations = (list: string[] | null, rule?: StationRule) =>
     rule
-      ? rule.where
+      ? rule.listed
+        ? `${rule.where}: ${named(list ?? [])}`
+        : rule.where
       : list === null
         ? "every station"
-        : list.filter((s) => s.startsWith(`${source}/`)).join(", ") || "none listed";
+        : named(list);
   const block = (lines: string[]) => lines.filter(Boolean).join("\n\n") + "\n";
   const text = [
     `## ${metadata.name}\n\nTo: ${[email, url].filter(Boolean).join(" or ")}\n`,

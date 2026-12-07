@@ -10,6 +10,7 @@ import {
   draft,
   errataOf,
   flaggedSpan,
+  OUT_OF_SPAN,
   parseErrata,
   parseQuestions,
   published,
@@ -620,10 +621,10 @@ describe("the USGS altitude errata's check", () => {
 describe("the fill-value errata", () => {
   const fill = errata.find((e) => e.id === "usace-fill-values")!;
   const ALL: [number, number] = [-Infinity, Infinity];
-  /** A station's 2026 file, counting `n` levels outside the span in March, or not counted. */
+  /** A station's 2025 file, counting `n` levels outside the span in March and none in other months, or not counted. */
   const files = (n: number | null): SpanFile[] => [
     {
-      year: 2026,
+      year: 2025,
       window: ALL,
       below_span: n === null ? null : Array.from({ length: 12 }, (_, m) => (m === 2 ? n : 0)),
       above_span: n === null ? null : Array.from({ length: 12 }, () => 0),
@@ -648,49 +649,95 @@ describe("the fill-value errata", () => {
   });
 
   const reader = (
-    fields: { counts?: Record<string, number | null>; written?: number } = {},
-  ): StoreReader => ({
-    levels: async (id) =>
-      id === example
-        ? [{ time: Date.UTC(2026, 2, 1), level: 30_479, flag: Flag.bad, epoch: 1 }]
-        : [],
-    station: async () => null,
-    rows: async () => [example, "usace/a", "usace/b"].map((id) => ({ id })),
-    list: async () => null,
-    written: async () => 2,
-    spanFiles: async () => ({
-      files: new Map(
-        Object.entries({ [example]: 3, "usace/a": 0, "usace/b": null, ...fields.counts }).map(
-          ([id, n]) => [id, files(n)],
-        ),
-      ),
-      written: fields.written ?? 1,
-    }),
-  });
-  const check = (store: StoreReader, stations = [example, "usace/b"]) =>
-    fill.check!(store, { ...fill, stations });
+    fields: {
+      counts?: Record<string, number | null>;
+      members?: string[];
+      written?: number;
+      read?: string[];
+    } = {},
+  ): StoreReader => {
+    const counts = { [example]: 3, "usace/a": 0, "usace/b": null, ...fields.counts };
+    const members = new Set(fields.members ?? [example, "usace/b"]);
+    return {
+      levels: async (id) => {
+        fields.read?.push(id);
+        return id === example
+          ? [{ time: Date.UTC(2025, 2, 1), level: 30_479, flag: Flag.bad, epoch: 1 }]
+          : [];
+      },
+      station: async () => null,
+      rows: async () => [],
+      list: async () => null,
+      written: async () => 2,
+      spanFiles: async () => ({
+        files: new Map(Object.entries(counts).map(([id, n]) => [id, files(n)])),
+        errata: new Map(Object.keys(counts).map((id) => [id, members.has(id) ? [fill.id] : []])),
+        written: fields.written ?? 1,
+        published: 2,
+      }),
+    };
+  };
+  // The entry as the registry has it, with no stations: the check takes them from the one read.
+  const check = (store: StoreReader) => fill.check!(store, fill);
 
   it("pass where stations.parquet lists them at the stations the counts decide, and those they don't", async () => {
     await check(reader());
-    // A station stations.parquet doesn't hold, such as a withheld one, isn't judged.
-    await check(reader({ counts: { "usace/withheld": 4 } }));
   });
 
   it("fail where the counts take a station stations.parquet doesn't list, or the other way", async () => {
     await assert.rejects(check(reader({ counts: { "usace/a": 1 } })), /missing at 1 \(usace\/a\)/);
     await assert.rejects(
-      check(reader(), [example, "usace/a", "usace/b"]),
+      check(reader({ members: [example, "usace/a", "usace/b"] })),
       /at 1 whose files count none \(usace\/a\)/,
     );
-    await assert.rejects(check(reader(), ["usace/b"]), /doesn't list usace-fill-values at/);
   });
 
-  it("can't judge counts written after stations.parquet", async () => {
-    await assert.rejects(check(reader({ written: 3 })), (error) => {
+  it("read the example only while it is a member, and pass with a line where there is none", async () => {
+    const read: string[] = [];
+    await check(reader({ read }));
+    assert.deepEqual(read, [example]);
+    // Helena left on counts of none: it isn't read, and the counts that took it out are compared.
+    const left: string[] = [];
+    await check(reader({ counts: { [example]: 0 }, members: ["usace/b"], read: left }));
+    assert.deepEqual(left, []);
+    // Every station left: the agency's fix, which the check passes.
+    const logged: string[] = [];
+    const log = console.log;
+    console.log = (line: string) => logged.push(line);
+    try {
+      await check(reader({ counts: { [example]: 0, "usace/b": 0 }, members: [] }));
+    } finally {
+      console.log = log;
+    }
+    assert.match(logged.join("\n"), /usace-fill-values: stations.parquet lists it at no station/);
+  });
+
+  it("judge counts written after stations.parquet where they agree, and can't where they don't", async () => {
+    await check(reader({ written: 3 }));
+    await assert.rejects(check(reader({ written: 3, counts: { "usace/a": 1 } })), (error) => {
       assert.ok(error instanceof StoreReadError);
       assert.match(error.message, /check again after the next publish/);
       return true;
     });
+  });
+
+  it("lists the stations stations.parquet gives in the draft to the agency, after the rule's words", () => {
+    const usace = { name: "USACE", contact: { email: "x@example.org" } };
+    const own = errata.filter((e) => e.source === "usace" && e.id === fill.id);
+    const text = draft(
+      "usace",
+      usace,
+      publishedMembers(own, [
+        { id: example, errata: { items: [fill.id] } },
+        { id: "usace/b", errata: [fill.id] },
+        { id: "usace/a", errata: [] },
+      ]),
+      [],
+    ).text!;
+    assert.match(
+      text,
+      new RegExp(`Stations: ${OUT_OF_SPAN.where}: ${example}, usace/b; values from 1982-01-01\\.`),
+    );
   });
 });
 

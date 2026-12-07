@@ -1,5 +1,5 @@
 /** The store as the erratum checks read it (`npm run errata:check`). */
-import { StoreReadError, utcDay, type StoreReader } from "../errata.ts";
+import { idsOf, StoreReadError, utcDay, type StoreReader } from "../errata.ts";
 import type { StoredStation } from "../schema.ts";
 import { sourceOf } from "../sources/index.ts";
 import { lastWritten, readObservationsBetween, readRows, readStationList } from "./parquet.ts";
@@ -60,19 +60,29 @@ export function errataReader(
     },
     written: (path) => unreadable(() => lastWritten(`${root}/${path}`)),
     async spanFiles(source) {
-      // The inventory's time on both sides too, so its rows are the file of that time.
-      const path = yearsPath(rootOf(source), source);
-      const before = await unreadable(() => lastWritten(path));
-      const list = await reader.list(source);
-      if (before === null || !list) return null;
+      // Both files' times on both sides, so the rows are each file's of that time. The epochs are those
+      // `stations.parquet` publishes, which publish counted in: a station waiting on new epochs keeps its
+      // published ones there, where the list already has the new.
+      const inventory = yearsPath(rootOf(source), source);
+      const stations = `${root}/stations.parquet`;
+      const times = () =>
+        Promise.all([inventory, stations].map((path) => unreadable(() => lastWritten(path))));
+      const [written = null, published = null] = await times();
+      if (written === null || published === null) return null;
+      const listed = await unreadable(() => readStationList(stations));
       const rows = await unreadable(() => readYears(rootOf(source), source));
-      if (!rows || (await unreadable(() => lastWritten(path))) !== before)
-        throw new StoreReadError(`${path} was written while it was read`);
-      const epochs = new Map(list.stations.map((s) => [s.id, s.epochs]));
+      const [after, publishedAfter] = await times();
+      if (!rows || !listed || after !== written || publishedAfter !== published)
+        throw new StoreReadError(`${inventory} or ${stations} was written while it was read`);
+      const own = listed.filter((s) => s.id.startsWith(`${source}/`));
+      const epochs = new Map(own.map((s) => [s.id, s.epochs]));
       const files = spanFiles([...rows.values()], [...epochs.keys()], (id, epoch) =>
         countWindow(epochs.get(id)!, epoch),
       );
-      return { files, written: Math.max(before, list.written) };
+      const errata = new Map(
+        own.map((s) => [s.id, idsOf((s as unknown as Record<string, unknown>).errata)]),
+      );
+      return { files, errata, written, published };
     },
     rows: (path) => unreadable(() => readRows(`${root}/${path}`)),
     async levels(id, since, until) {

@@ -44,7 +44,7 @@ export default {
       evidence:
         "A scan of the range of levels in every year file of every source in the store (335,320 files) found 383 holding a level outside the span, which were then read in full; each of them also has a `bad` value, as QC flags every level outside the span.",
       // DLC's 2005 file held fill values among real levels: they're left out, or kept flagged bad where nothing else is left.
-      check: (store, e) => listedOutsideSpan(store, e, "cdec/DLC", 2005),
+      check: (store, e) => listedOutsideSpan(store, e, [["cdec/DLC", 2005]]),
     },
     {
       id: "cdec-lib-early-zero-moves",

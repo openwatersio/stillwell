@@ -1,6 +1,15 @@
 import { currentEpoch, isHeld } from "../epochs.ts";
 import { errata } from "../sources/index.ts";
-import { listedAsCounted, publishedMembers, type Erratum } from "../errata.ts";
+import {
+  listedAsCounted,
+  membersOf,
+  OUT_OF_SPAN,
+  span,
+  StoreReadError,
+  type CountedFiles,
+  type Erratum,
+} from "../errata.ts";
+import { countedIn, monthsIn } from "../span.ts";
 import { errataReader } from "../store/errata-reader.ts";
 import { readRows, readStationList } from "../store/parquet.ts";
 import { checksPath, stationsPath } from "../store/paths.ts";
@@ -62,6 +71,69 @@ const yearsOf = (e: Erratum): [number, number] => [
   e.until ? Number(e.until.slice(0, 4)) + 1 : new Date().getUTCFullYear() + 1,
 ];
 
+/**
+ * What the refetch of a rule's erratum did, from one read of the inventory and `stations.parquet` after the
+ * publish (`StoreReader.spanFiles`). A migration keeps nothing between its steps, so the stations its step
+ * fetched, those `stations.parquet` listed the erratum at then, are found again from the data: a station
+ * leaves only on counts of none, so they are those it lists now (`stayed`), and those whose counts in the
+ * erratum's days are all none, which it doesn't (`left`). A station a backfill counted whole that was never
+ * listed reads as one that left; one counted in part that isn't listed was never listed, and isn't named.
+ * `carried` are the ones that stayed because nothing counted decides them, and `uncounted` those with a file
+ * in those days that no fetch has counted, of which the step fetched none where they are all of them.
+ */
+export function refetched(
+  read: CountedFiles,
+  e: Erratum,
+): {
+  stayed: string[];
+  sending: string[];
+  carried: string[];
+  left: string[];
+  uncounted: string[];
+  withFiles: number;
+} {
+  const days = span(e);
+  const members = membersOf(read, e.id);
+  const files = (id: string) => read.files.get(id) ?? [];
+  const test = (id: string) => e.rule!.test({ span_files: read.files.get(id) }, e);
+  const before = [...new Set([...members, ...read.files.keys()])]
+    .filter((id) => members.has(id) || test(id) === false)
+    .sort();
+  const stayed = before.filter((id) => members.has(id));
+  const reached = before.filter((id) => files(id).some((f) => monthsIn(f, days).length));
+  return {
+    stayed,
+    sending: stayed.filter((id) => test(id) === true),
+    carried: stayed.filter((id) => test(id) === null),
+    left: before.filter((id) => !members.has(id)),
+    uncounted: reached.filter((id) => !countedIn(files(id), days)),
+    withFiles: reached.length,
+  };
+}
+
+/**
+ * `judge`, again after `pause` where it can't judge the store yet (`StoreReadError`), up to `tries` times,
+ * the last failure thrown. The Migrations runner has no state for a check that can't be judged: one that
+ * throws fails the migration and holds those that touch the same sources. A check reads in a group of its
+ * own, so a compaction can rewrite an inventory after this migration's publish, which only the next
+ * publish, Compact daily's own soon after, makes comparable again.
+ */
+export async function untilJudged<T>(
+  judge: () => Promise<T>,
+  tries = 6,
+  pause = 10 * 60_000,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await judge();
+    } catch (error) {
+      if (!(error instanceof StoreReadError) || attempt >= tries) throw error;
+      console.log(`${error.message}: judging again in ${pause / 60_000} minutes`);
+      await new Promise((resolve) => setTimeout(resolve, pause));
+    }
+  }
+}
+
 /** A list column as DuckDB returns it. */
 const list = <T>(value: unknown): T[] =>
   (value as { items?: T[] } | null)?.items ?? (value as T[] | null) ?? [];
@@ -69,8 +141,9 @@ const list = <T>(value: unknown): T[] =>
 // Backfill counts the levels outside the span a fetch gets, by month, in each year file's inventory row, and
 // publish turns them into `out_of_span` rows and decides from them the stations of each fill-value erratum given
 // by a rule. A file last fetched before the counts were kept has none, so the stations and years each fill-value
-// erratum names are fetched again, and the check reads back each erratum's stations as the publish after gave
-// them, which the counts decide.
+// erratum names are fetched again, and the check reports, for each erratum, the stations its step fetched that
+// stayed, left and weren't counted (`refetched`), and compares those `stations.parquet` lists it at with the
+// stations the counts decide.
 export default {
   description: "Count the fill values the fill-value errata's stations send",
   touches: SOURCES,
@@ -79,15 +152,14 @@ export default {
     { ingest: "publish" },
     {
       check:
-        "each out_of_span row names a listed station once, with its count the sum of below and above, over sorted years; the control station-year is counted; each fill-value erratum given by a rule is at the stations the counts decide",
+        "each out_of_span row names a listed station once, with its count the sum of below and above, over sorted years; the control station-year is counted; each fill-value erratum given by a rule is at the stations the counts decide, its source having answered for some of the stations its step fetched",
+      // Time to judge again after a compaction rewrites an inventory (`untilJudged`).
+      timeout: 90,
       async verify(store) {
         const checks = await readRows(checksPath(store));
-        const rows = await readRows(stationsPath(store));
         const stations = new Map(
           ((await readStationList(stationsPath(store))) ?? []).map((s) => [s.id, s]),
         );
-        // An erratum given by a rule is at the stations this publish gave it.
-        const published = publishedMembers(errata, rows);
         const reader = errataReader(() => store, store);
         const wrong: string[] = [];
         const sending = new Set<string>();
@@ -120,7 +192,7 @@ export default {
             `no out_of_span row counts ${CONTROL.id} in ${CONTROL.year}, whose source sends levels below the span there`,
           );
         for (const source of SOURCES) {
-          const e = fillValues(published, source);
+          const e = fillValues(errata, source);
           if (!e) {
             console.log(
               `${source}-fill-values: no such erratum with stations, so nothing was fetched`,
@@ -128,6 +200,44 @@ export default {
             continue;
           }
           const [from, to] = yearsOf(e);
+          if (e.rule === OUT_OF_SPAN) {
+            // Its stations against the counts, both ways, from the same read. Not its own check, whose example
+            // leaves once the agency has fixed it: that is for the errata report, and a fix is no reason to stop
+            // the migrations.
+            // Its problems from the last read only, judged again whole where it can't be judged yet.
+            const found = await untilJudged(async () => {
+              const read = await reader.spanFiles(source);
+              if (!read)
+                throw new Error(`${source} has no inventory, or the store no stations.parquet`);
+              await listedAsCounted(reader, e, read);
+              return refetched(read, e);
+            }).catch((error: Error) => {
+              wrong.push(`${e.id}: ${error.message}`);
+              return null;
+            });
+            if (!found) continue;
+            const before = found.stayed.length + found.left.length;
+            console.log(
+              [
+                `${e.id}, ${from} to ${to - 1}: its step fetched ${before} stations, those stations.parquet lists it at and those whose counts there are all none`,
+                `  ${found.stayed.length} stay: ${found.stayed.join(", ") || "none"}`,
+                `    ${found.sending.length} counted sending levels outside the span: ${found.sending.join(", ") || "none"}`,
+                `    ${found.carried.length} carried, which nothing counted decides: ${found.carried.join(", ") || "none"}`,
+                `  ${found.left.length} left, every month of theirs counted with none: ${found.left.join(", ") || "none"}`,
+                `  ${found.uncounted.length} with files there no fetch has counted: ${found.uncounted.join(", ") || "none"}`,
+              ].join("\n"),
+            );
+            if (!before)
+              wrong.push(
+                `${e.id}: stations.parquet lists it at no station and no station's counts decide it, so its step fetched nothing`,
+              );
+            if (answeredNothing(found.withFiles, found.uncounted.length))
+              wrong.push(
+                `${source} answered nothing for any of its ${found.withFiles} stations with files from ${from} to ${to - 1}, as in an outage; retry its step`,
+              );
+            continue;
+          }
+          // An erratum with a list: its stations are those its step fetched.
           const years = await readYears(store, source);
           if (!years)
             throw new Error(`${source} has no inventory, so nothing it fetched is counted`);
@@ -171,12 +281,6 @@ export default {
           if (answeredNothing(withFiles, uncounted.length))
             wrong.push(
               `${source} answered nothing for any of its ${withFiles} stations with files from ${from} to ${to - 1}, as in an outage; retry its step`,
-            );
-          // Its stations against the counts, both ways. Not its own check, whose example leaves once the agency has
-          // fixed it: that is for the errata report, and a fix is no reason to stop the migrations.
-          if (e.rule)
-            await listedAsCounted(reader, e).catch((error: Error) =>
-              wrong.push(`${e.id}: ${error.message}`),
             );
         }
         if (wrong.length)
