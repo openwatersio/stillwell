@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { checkRows, type CheckRow } from "../src/checks.ts";
+import { checkRows, describeRefusals, type CheckRow } from "../src/checks.ts";
 import { CHART_ABOVE_M } from "../src/datums.ts";
 import { writeMatches, type DataMatch } from "../src/matches.ts";
 import type { FitDatumGap } from "../src/fit/datum-checks.ts";
@@ -171,6 +171,24 @@ describe("checkRows", () => {
       [differ!.datum, differ!.offset_m, differ!.record_offset_m, differ!.detail],
       ["MSL", -1, -1.2, "test/a's offset to MSL is -1 m from its source and -1.2 m from noaa/a."],
     );
+  });
+
+  it("describes the chart datums publish didn't name, for its log and step summary", () => {
+    const above = {
+      station: "test/b",
+      datum: "SKN",
+      above_m: 0.9732,
+      offset_m: -3.02,
+      lat_m: -2.0468,
+      rms_m: 0.15,
+      source: "computed" as const,
+    };
+    const { rows } = checkRows(NO_LINKS, { ...NO_DATUMS, above: [above] }, new Set(["test"]));
+    assert.deepEqual(describeRefusals(rows), [
+      "1 fixed chart datums stand more than 0.46 m above the LAT of their station's own fit, and aren't named its chart datum (`chart_datum_above_lat` in checks.parquet):",
+      "  test/b's SKN stands 0.9732 m above the LAT of its own fit, more than 0.46 m, so it isn't named its chart datum.",
+    ]);
+    assert.equal(describeRefusals([]).length, 1);
   });
 });
 

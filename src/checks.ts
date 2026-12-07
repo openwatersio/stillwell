@@ -96,6 +96,19 @@ const ORIGIN: Record<string, string> = {
 const sourceOf = (id: string) => id.slice(0, id.indexOf("/"));
 
 /**
+ * What publish prints, and puts in the step summary, of the fixed chart
+ * surfaces it didn't name (`chart_datum_above_lat`), since a station that
+ * loses a name it had shows nowhere else: a count, then each row's detail.
+ */
+export function describeRefusals(rows: readonly CheckRow[]): string[] {
+  const refused = rows.filter((r) => r.finding === "chart_datum_above_lat");
+  return [
+    `${refused.length} fixed chart datums stand more than ${CHART_ABOVE_M} m above the LAT of their station's own fit, and aren't named its chart datum (\`chart_datum_above_lat\` in checks.parquet)${refused.length ? ":" : "."}`,
+    ...refused.map((r) => `  ${r.detail}`),
+  ];
+}
+
+/**
  * The rows of `checks.parquet` for a store holding the sources in `held`. A
  * finding that names a station of any other source, such as a link from a
  * public station to a restricted one, is left out, so no store's file names

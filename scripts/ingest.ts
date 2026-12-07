@@ -225,7 +225,7 @@ import {
   type DataMatch,
 } from "../src/matches.ts";
 import { linkedByLevels } from "../src/same-as.ts";
-import { FINDINGS } from "../src/checks.ts";
+import { FINDINGS, describeRefusals } from "../src/checks.ts";
 import { describeComparison } from "../src/fit/datum-checks.ts";
 import { INGEST_OPTIONS } from "../src/ingest-options.ts";
 
@@ -619,6 +619,8 @@ async function publish(store: string): Promise<void> {
     const comparisons = result.fitComparisons.map((c) => `  ${describeComparison(c)}`);
     for (const [i, line] of comparisons.entries())
       (result.fitComparisons[i]!.error ? console.warn : console.log)(line);
+    const refusals = describeRefusals(rows);
+    for (const line of refusals) console.log(line);
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );
@@ -633,6 +635,9 @@ async function publish(store: string): Promise<void> {
           "```",
           ...comparisons,
           "```",
+          "",
+          refusals[0]!,
+          ...(refusals.length > 1 ? ["```", ...refusals.slice(1), "```"] : []),
           "",
         ].join("\n"),
       );
