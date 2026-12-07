@@ -226,8 +226,9 @@ export function outOfSpan(
 }
 
 /**
- * Each of `stations`' year files in `rows` whose epoch has a `window`, as
- * `outOfSpan` takes it, with its counts, for a rule over them
+ * Each of `stations`' year files in `rows`, with its epoch's `window`, as
+ * `outOfSpan` takes it, or null where the epoch has none (a rejected or held
+ * one, or one the station doesn't list), and its counts, for a rule over them
  * (`sentOutsideSpan` in src/span.ts); a station with no row has none. A
  * station marked as being written is left out, so the rule leaves it
  * undecided, since its rows may be out of date.
@@ -244,14 +245,12 @@ export function spanFiles(
       marked.add(r.id);
       continue;
     }
-    const span = files.has(r.id) ? window(r.id, r.epoch) : null;
-    if (span)
-      files.get(r.id)!.push({
-        year: r.year,
-        window: span,
-        below_span: r.below_span ?? null,
-        above_span: r.above_span ?? null,
-      });
+    files.get(r.id)?.push({
+      year: r.year,
+      window: window(r.id, r.epoch),
+      below_span: r.below_span ?? null,
+      above_span: r.above_span ?? null,
+    });
   }
   for (const id of marked) files.delete(id);
   return files;

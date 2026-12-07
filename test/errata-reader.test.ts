@@ -184,7 +184,7 @@ describe("errataReader", () => {
     );
   });
 
-  it("gives a source's counted files by station of stations.parquet, in its published epochs, none in a rejected one", async () => {
+  it("gives a source's counted files by station of stations.parquet, in its published epochs, a rejected one's with no window", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
     const reader = errataReader(() => store, store);
     const station = (id: string, epochs: object[], errata: string[] = []) =>
@@ -243,7 +243,10 @@ describe("errataReader", () => {
       new Map([
         [
           "usgs/1",
-          [{ year: 2021, window: [-Infinity, Infinity], below_span: counts, above_span: counts }],
+          [
+            { year: 2021, window: [-Infinity, Infinity], below_span: counts, above_span: counts },
+            { year: 2021, window: null, below_span: counts, above_span: counts },
+          ],
         ],
       ]),
     );

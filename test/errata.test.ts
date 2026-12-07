@@ -677,6 +677,8 @@ describe("the fill-value errata", () => {
     },
   ];
   const example = "usace/MVK.Helena";
+  // When the fake stations.parquet was written, after every file's year has ended.
+  const PUBLISHED = Date.UTC(2026, 11, 6);
 
   it("are at the stations whose counts hold one, and the published ones the counts don't decide", () => {
     const listed = [
@@ -699,6 +701,7 @@ describe("the fill-value errata", () => {
       counts?: Record<string, number | null>;
       members?: string[];
       written?: number;
+      published?: number;
       read?: string[];
     } = {},
   ): StoreReader => {
@@ -718,8 +721,8 @@ describe("the fill-value errata", () => {
       spanFiles: async () => ({
         files: new Map(Object.entries(counts).map(([id, n]) => [id, files(n)])),
         errata: new Map(Object.keys(counts).map((id) => [id, members.has(id) ? [fill.id] : []])),
-        written: fields.written ?? 1,
-        published: 2,
+        written: fields.written ?? PUBLISHED - 1,
+        published: fields.published ?? PUBLISHED,
       }),
     };
   };
@@ -756,15 +759,31 @@ describe("the fill-value errata", () => {
       console.log = log;
     }
     assert.match(logged.join("\n"), /usace-fill-values: stations.parquet lists it at no station/);
+    // Listed nowhere while a station's counts take it: missing there, not retired.
+    await assert.rejects(
+      check(reader({ counts: { "usace/b": 0 }, members: [] })),
+      /missing at 1 \(usace\/MVK.Helena\)/,
+    );
+  });
+
+  it("judge the present year as the publish did, in the year it ran", async () => {
+    // Published on New Year's Eve, 2025 not yet over: a's year of none decided nothing, so it was carried.
+    const eve = Date.UTC(2025, 11, 31);
+    const members = [example, "usace/a", "usace/b"];
+    await check(reader({ members, published: eve, written: eve - 1 }));
+    await assert.rejects(check(reader({ members })), /at 1 whose files count none \(usace\/a\)/);
   });
 
   it("judge counts written after stations.parquet where they agree, and can't where they don't", async () => {
-    await check(reader({ written: 3 }));
-    await assert.rejects(check(reader({ written: 3, counts: { "usace/a": 1 } })), (error) => {
-      assert.ok(error instanceof StoreReadError);
-      assert.match(error.message, /check again after the next publish/);
-      return true;
-    });
+    await check(reader({ written: PUBLISHED + 1 }));
+    await assert.rejects(
+      check(reader({ written: PUBLISHED + 1, counts: { "usace/a": 1 } })),
+      (error) => {
+        assert.ok(error instanceof StoreReadError);
+        assert.match(error.message, /check again after the next publish/);
+        return true;
+      },
+    );
   });
 
   it("lists the stations stations.parquet gives in the draft to the agency, after the rule's words", () => {

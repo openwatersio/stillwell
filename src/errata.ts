@@ -452,8 +452,9 @@ export async function impossibleDropped(
  * still lists the `OUT_OF_SPAN` erratum at, and unless it lists the erratum at
  * the stations the counts decide (`listedAsCounted`). An example that has left
  * isn't read: the counts that took it out are checked with the rest. Where
- * the erratum is at no station, it passes and says so, since that is the
- * agency's fix showing, after which the entry can be retired. The members,
+ * the erratum is at no station and no station's counts take it, it passes and
+ * says so, since that is the agency's fix showing, after which the entry can
+ * be retired. The members,
  * their epochs and the counts come from one read (`StoreReader.spanFiles`),
  * which a publish meanwhile can't mix with another's.
  */
@@ -466,7 +467,9 @@ export async function listedOutsideSpan(
   const read = await store.spanFiles(e.source);
   if (!read) throw new Error(`the store has no ${e.source} inventory or no stations.parquet`);
   const members = membersOf(read, e.id);
-  if (!members.size) {
+  // Only where no station's counts take it: one they do is missing, which the comparison reports.
+  const taken = [...read.files.values()].some((files) => takenAt(read, files, e));
+  if (!members.size && !taken) {
     console.log(
       `${e.id}: stations.parquet lists it at no station, as when every station's counts in its days are none; the entry can be retired`,
     );
@@ -476,6 +479,14 @@ export async function listedOutsideSpan(
     if (members.has(station)) await impossibleDropped(store, station, year);
   await listedAsCounted(store, e, read);
 }
+
+/**
+ * Whether `OUT_OF_SPAN` takes a station with `files` as the publish of `read`
+ * decided it, in the year `stations.parquet` was written, so a check after
+ * the year turns judges the publish by the year it ran in.
+ */
+export const takenAt = (read: CountedFiles, files: SpanFile[] | undefined, e: Erratum) =>
+  sentOutsideSpan(files, span(e), read.published);
 
 /** The stations a `StoreReader.spanFiles` read lists `erratum` at. */
 export const membersOf = (read: CountedFiles, erratum: string): Set<string> =>
@@ -502,7 +513,7 @@ export async function listedAsCounted(
   const members = membersOf(read, e.id);
   const [unlisted, extra]: string[][] = [[], []];
   for (const [id, files] of read.files) {
-    const taken = OUT_OF_SPAN.test({ span_files: files }, e);
+    const taken = takenAt(read, files, e);
     if (taken === true && !members.has(id)) unlisted.push(id);
     if (taken === false && members.has(id)) extra.push(id);
   }

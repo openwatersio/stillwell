@@ -31,12 +31,13 @@ export const reaches = (year: number, m: number, window: readonly [number, numbe
 /**
  * A year file's counts of levels outside the span by month, as its inventory
  * row keeps them (`SpanCounts` in src/store/years.ts), with `window`, the
- * times its epoch's files count in. Both lists are null where no fetch has
- * counted the file.
+ * times its epoch's files count in, or null for a file of an epoch whose
+ * files count nowhere for now, as a rejected or held one. Both lists are null
+ * where no fetch has counted the file.
  */
 export interface SpanFile {
   year: number;
-  window: [number, number];
+  window: [number, number] | null;
   below_span: (number | null)[] | null;
   above_span: (number | null)[] | null;
 }
@@ -44,14 +45,15 @@ export interface SpanFile {
 /**
  * Whether a station's source sent a level outside the span in `span`, as its
  * year files' counts say. True where a month that reaches into both a file's
- * window and `span` counts one. False only where every such month of every
- * such file is counted with none and its year has ended by `now`: a month no
- * fetch counted, or counted only in part (null), may hold one, and the
+ * window and `span` counts one. False where every such month of every such
+ * file is counted with none and its year has ended by `now`, or where the
+ * station has no file in `span`, as once its years there are deleted: a month
+ * no fetch counted, or counted only in part (null), may hold one, and the
  * present year's months may still get one until it ends. Null, undecided,
- * otherwise: where any such month is null or in a year not yet over, where
- * the station has no such file, or where its files aren't given (`files`
- * undefined), as for a station whose files are being written or whose
- * inventory wasn't read.
+ * otherwise: where any such month is null or in a year not yet over, where a
+ * file of a year in `span` has no window (a rejected or held epoch's), or
+ * where its files aren't given (`files` undefined), as for a station whose
+ * files are being written or whose inventory wasn't read.
  */
 export function sentOutsideSpan(
   files: SpanFile[] | undefined,
@@ -59,22 +61,25 @@ export function sentOutsideSpan(
   now = Date.now(),
 ): boolean | null {
   if (!files) return null;
-  let some = false;
   let open = false;
   for (const f of files) {
+    if (!f.window) {
+      if (Date.UTC(f.year, 0, 1) < span[1] && Date.UTC(f.year + 1, 0, 1) > span[0]) open = true;
+      continue;
+    }
     const months = monthsIn(f, span);
     if (!months.length) continue;
-    some = true;
     const sides = (m: number) => [f.below_span?.[m], f.above_span?.[m]];
     if (months.some((m) => sides(m).some((n) => (n ?? 0) > 0))) return true;
     if (Date.UTC(f.year + 1, 0, 1) > now || months.some((m) => sides(m).some((n) => n == null)))
       open = true;
   }
-  return some && !open ? false : null;
+  return open ? null : false;
 }
 
 /** The months (0 for January) of a file's year that reach into both its window and `span`. */
 export function monthsIn(f: SpanFile, span: readonly [number, number]): number[] {
+  if (!f.window) return [];
   const window = [Math.max(f.window[0], span[0]), Math.min(f.window[1], span[1])] as const;
   // An epoch that ends before the span starts, both inside one month, shares no time with it.
   if (window[0] >= window[1]) return [];

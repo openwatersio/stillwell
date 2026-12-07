@@ -44,7 +44,7 @@ import {
   seriesPath,
   stationListPath,
 } from "../src/store/paths.ts";
-import { readYears, writeYears } from "../src/store/years.ts";
+import { readYears, withMonths, writeYears } from "../src/store/years.ts";
 import { keepsEmptyYears, readEmptyYears, writeEmptyYears } from "../src/empty-years.ts";
 import { readBackfilled } from "../src/backfilled.ts";
 import { Dropped } from "../src/span.ts";
@@ -1974,6 +1974,21 @@ describe("monthCounts", () => {
     const months = monthCounts(rows, kept, year, at(0), whole, at(5, 15), everything);
     assert.deepEqual([...months.keys()], [0, 1, 2, 3, 4, 5]);
     assert.deepEqual(months.get(5), [1, 0]);
+  });
+
+  it("leaves the present month uncounted where it has found none so far", () => {
+    // May is over and counts none; June has run to the 15th with nothing outside the span.
+    const months = monthCounts(rows, kept, year, at(4), whole, at(6, 15), everything);
+    assert.deepEqual(months.get(4), [0, 0]);
+    assert.deepEqual(months.get(5), [1, 0]);
+    assert.equal(months.get(6), null);
+    // A whole-month fetch after it ends counts it, over the null.
+    const after = monthCounts(rows, kept, year, at(6), at(7), at(7, 2), everything);
+    assert.deepEqual(after.get(6), [0, 0]);
+    assert.deepEqual(withMonths(withMonths(undefined, months), after).below_span?.[6], 0);
+    // An epoch that ended earlier in the present month has its part of it whole.
+    const ended = monthCounts(rows, kept, year, at(6), whole, at(6, 15), [-Infinity, at(6, 12)]);
+    assert.deepEqual(ended.get(6), [0, 0]);
   });
 
   it("counts nothing after the present, though the fetch's range runs on", () => {

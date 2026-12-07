@@ -6,6 +6,7 @@ import {
   OUT_OF_SPAN,
   span,
   StoreReadError,
+  takenAt,
   type CountedFiles,
   type Erratum,
 } from "../errata.ts";
@@ -76,10 +77,13 @@ const yearsOf = (e: Erratum): [number, number] => [
  * publish (`StoreReader.spanFiles`). A migration keeps nothing between its steps, so the stations its step
  * fetched, those `stations.parquet` listed the erratum at then, are found again from the data: a station
  * leaves only on counts of none, so they are those it lists now (`stayed`), and those whose counts in the
- * erratum's days are all none, which it doesn't (`left`). A station a backfill counted whole that was never
+ * erratum's days are counted and all none, which it doesn't (`left`). A station a backfill counted whole that was never
  * listed reads as one that left; one counted in part that isn't listed was never listed, and isn't named.
- * `carried` are the ones that stayed because nothing counted decides them, and `uncounted` those with a file
- * in those days that no fetch has counted, of which the step fetched none where they are all of them.
+ * `carried` are the ones that stayed because nothing counted decides them. `uncounted` and `withFiles` judge
+ * the step by the stations that stayed only, those with a file in those days that no fetch has counted of
+ * those with any: one that left may never have been listed, and a backfill's counts of it say nothing of this
+ * step. Where they are all of them, the step fetched none. A station another backfill counted sending one
+ * since the step, and listed now, counts as answered.
  */
 export function refetched(
   read: CountedFiles,
@@ -95,12 +99,12 @@ export function refetched(
   const days = span(e);
   const members = membersOf(read, e.id);
   const files = (id: string) => read.files.get(id) ?? [];
-  const test = (id: string) => e.rule!.test({ span_files: read.files.get(id) }, e);
+  const test = (id: string) => takenAt(read, read.files.get(id), e);
   const before = [...new Set([...members, ...read.files.keys()])]
-    .filter((id) => members.has(id) || test(id) === false)
+    .filter((id) => members.has(id) || (test(id) === false && countedIn(files(id), days)))
     .sort();
   const stayed = before.filter((id) => members.has(id));
-  const reached = before.filter((id) => files(id).some((f) => monthsIn(f, days).length));
+  const reached = stayed.filter((id) => files(id).some((f) => monthsIn(f, days).length));
   return {
     stayed,
     sending: stayed.filter((id) => test(id) === true),
@@ -112,27 +116,33 @@ export function refetched(
 }
 
 /**
- * `judge`, again after `pause` where it can't judge the store yet (`StoreReadError`), up to `tries` times,
- * the last failure thrown. The Migrations runner has no state for a check that can't be judged: one that
- * throws fails the migration and holds those that touch the same sources. A check reads in a group of its
- * own, so a compaction can rewrite an inventory after this migration's publish, which only the next
- * publish, Compact daily's own soon after, makes comparable again.
+ * `judge`, again after `pause` where it can't judge the store yet (`StoreReadError`), while another try
+ * would start before `deadline` (milliseconds), the last failure thrown. Every source's check shares one
+ * deadline, inside the step's timeout, so a failure is reported rather than cut off. The Migrations runner
+ * has no state for a check that can't be judged: one that throws fails the migration and holds those that
+ * touch the same sources. A check reads in a group of its own, so a backfill can write counts to an
+ * inventory after this migration's publish, which the next publish makes comparable again; a compaction
+ * carries counts over as they were, so its rewrite agrees.
  */
 export async function untilJudged<T>(
   judge: () => Promise<T>,
-  tries = 6,
+  deadline: number,
   pause = 10 * 60_000,
 ): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
+  for (;;) {
     try {
       return await judge();
     } catch (error) {
-      if (!(error instanceof StoreReadError) || attempt >= tries) throw error;
+      if (!(error instanceof StoreReadError) || Date.now() + pause >= deadline) throw error;
       console.log(`${error.message}: judging again in ${pause / 60_000} minutes`);
       await new Promise((resolve) => setTimeout(resolve, pause));
     }
   }
 }
+
+/** The check's timeout in minutes, and how much of it the checks may spend waiting to be judged. */
+const TIMEOUT = 90;
+const JUDGING = 70 * 60_000;
 
 /** A list column as DuckDB returns it. */
 const list = <T>(value: unknown): T[] =>
@@ -153,9 +163,10 @@ export default {
     {
       check:
         "each out_of_span row names a listed station once, with its count the sum of below and above, over sorted years; the control station-year is counted; each fill-value erratum given by a rule is at the stations the counts decide, its source having answered for some of the stations its step fetched",
-      // Time to judge again after a compaction rewrites an inventory (`untilJudged`).
-      timeout: 90,
+      // Time to judge again after a backfill writes counts (`untilJudged`).
+      timeout: TIMEOUT,
       async verify(store) {
+        const deadline = Date.now() + JUDGING;
         const checks = await readRows(checksPath(store));
         const stations = new Map(
           ((await readStationList(stationsPath(store))) ?? []).map((s) => [s.id, s]),
@@ -211,7 +222,7 @@ export default {
                 throw new Error(`${source} has no inventory, or the store no stations.parquet`);
               await listedAsCounted(reader, e, read);
               return refetched(read, e);
-            }).catch((error: Error) => {
+            }, deadline).catch((error: Error) => {
               wrong.push(`${e.id}: ${error.message}`);
               return null;
             });

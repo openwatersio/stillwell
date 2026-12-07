@@ -210,7 +210,7 @@ describe("migration problems", () => {
         ["usace/empty", []],
       ]),
       written: 1,
-      published: 2,
+      published: Date.UTC(2026, 11, 6),
     };
     assert.deepEqual(refetched(read, e), {
       stayed: ["usace/carried", "usace/sends"],
@@ -218,32 +218,44 @@ describe("migration problems", () => {
       carried: ["usace/carried"],
       left: ["usace/left"],
       uncounted: ["usace/carried"],
-      withFiles: 3,
+      withFiles: 2,
     });
+    // The one member answered nothing; a never-listed station counted whole by another backfill doesn't hide it.
+    const outage = refetched(
+      {
+        ...read,
+        files: new Map([
+          ["usace/a", [uncounted]],
+          ["usace/b", [file(0)]],
+        ]),
+        errata: new Map([
+          ["usace/a", [e.id]],
+          ["usace/b", []],
+        ]),
+      },
+      e,
+    );
+    assert.equal(answeredNothing(outage.withFiles, outage.uncounted.length), true);
   });
 
-  it("judges a fill-value check again while it can't be judged, and fails on what it finds", async () => {
+  it("judges a fill-value check again while it can't be judged, by one deadline, and fails on what it finds", async () => {
     let calls = 0;
-    const later = () =>
-      untilJudged(
-        async () => {
-          if (++calls < 3)
-            throw new StoreReadError("the inventory was written after stations.parquet");
-          return "judged";
-        },
-        3,
-        0,
-      );
-    assert.equal(await later(), "judged");
+    const unreadable = async () => {
+      if (++calls < 3) throw new StoreReadError("the inventory was written after stations.parquet");
+      return "judged";
+    };
+    assert.equal(await untilJudged(unreadable, Date.now() + 60_000, 0), "judged");
     assert.equal(calls, 3);
-    calls = -10;
-    await assert.rejects(later(), StoreReadError);
+    // A deadline shared with checks before it: no time left for another try, so the first failure stands.
+    calls = 0;
+    await assert.rejects(untilJudged(unreadable, Date.now() + 5, 10), StoreReadError);
+    assert.equal(calls, 1);
     await assert.rejects(
       untilJudged(
         async () => {
           throw new Error("missing at 1");
         },
-        3,
+        Date.now() + 60_000,
         0,
       ),
       /missing at 1/,

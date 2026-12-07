@@ -606,6 +606,10 @@ async function publish(store: string): Promise<void> {
   for (const { metadata } of held)
     if (published.has(metadata.id) || (await hasHistory(store, metadata.id)))
       expected.push(metadata.id);
+  // Each station's errata before this publish rewrites them, which a migration's `erratum:<id>` backfill fetched by.
+  const listed = process.env.STILLWELL_MIGRATION
+    ? await readPublishedErrata(stationsPath(store))
+    : new Map<string, string[]>();
   const result = await publishStations(store, held, expected, errata, questions);
   if ("count" in result) {
     console.log(`${stationsPath(store)}: ${result.count} stations`);
@@ -654,7 +658,7 @@ async function publish(store: string): Promise<void> {
     if (
       result.unknownErrata.length ||
       errataProblems.length ||
-      (await waitingFails([...result.waiting.keys()]))
+      (await waitingFails([...result.waiting.keys()], process.env, undefined, listed))
     )
       process.exitCode = 1;
   } else {

@@ -634,7 +634,7 @@ describe("levels outside the span", () => {
     });
   });
 
-  it("are given with each station's files whose epoch has a window, and none for one being written", () => {
+  it("are given with each station's files and their epochs' windows, and none for one being written", () => {
     const row = (id: string, epoch: number | null, year: number | null, counted = true) => ({
       id,
       epoch,
@@ -644,7 +644,7 @@ describe("levels outside the span", () => {
     const files = spanFiles(
       [
         row("test/a", 1, 2009),
-        // An epoch with no window, such as a rejected one, isn't the station's.
+        // An epoch with no window, such as a rejected one, counts nowhere for now.
         row("test/a", 2, 2009),
         row("test/b", 1, 2010, false),
         // Marked as being written, so its rows may be out of date.
@@ -668,6 +668,7 @@ describe("levels outside the span", () => {
               below_span: blank({ 0: 0 }),
               above_span: blank({ 0: 0 }),
             },
+            { year: 2009, window: null, below_span: blank({ 0: 0 }), above_span: blank({ 0: 0 }) },
           ],
         ],
         [
