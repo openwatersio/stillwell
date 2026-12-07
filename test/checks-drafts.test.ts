@@ -160,6 +160,7 @@ const DATUMS: DatumReport = {
     { station: "coops/1", record: "noaa/1", km: NaN },
   ],
   disagree: [{ station: "coops/1", datum: "MSL", source_m: 1.2, record: "noaa/1", record_m: 1.31 }],
+  above: [],
 };
 const HELD = new Set(LISTED.map((s) => s.source));
 const ROWS = checkRows(LINKS, DATUMS, HELD).rows;
@@ -270,24 +271,43 @@ describe("recipient", () => {
     assert.deepEqual(checksDrafts(rows, STATIONS, agency, "December 2026").drafts, []);
   });
 
-  it("reports nothing the store's own fits say, or couldn't read", () => {
+  it("reports nothing the store's own fits say or refuse, or couldn't read", () => {
     const empty = { ...LINKS, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] };
-    const { rows } = checkRows(empty, { ...DATUMS, far: [], disagree: [] }, HELD, () => false, {
-      gaps: [
-        {
-          station: "coops/1",
-          datum: "MSL",
-          offset_m: 1.2,
-          fit_offset_m: 1.31,
-          offset_source: "source",
-          held_out_rms_m: 0.004,
-        },
-      ],
-      unread: [{ source: "usgs", stations: ["usgs/2", "usgs/3"] }],
-    });
+    const above = {
+      station: "coops/1",
+      datum: "CD",
+      above_m: 0.9,
+      offset_m: -2,
+      lat_m: -1.1,
+      rms_m: 0.05,
+      source: "computed" as const,
+    };
+    const { rows } = checkRows(
+      empty,
+      { ...DATUMS, far: [], disagree: [], above: [above] },
+      HELD,
+      () => false,
+      {
+        gaps: [
+          {
+            station: "coops/1",
+            datum: "MSL",
+            offset_m: 1.2,
+            fit_offset_m: 1.31,
+            offset_source: "source",
+            held_out_rms_m: 0.004,
+          },
+        ],
+        unread: [{ source: "usgs", stations: ["usgs/2", "usgs/3"] }],
+      },
+    );
     assert.deepEqual(
       rows.map((r) => [r.finding, reason(r)]),
       [
+        [
+          "chart_datum_above_lat",
+          "The LAT it stands above is the store's own fit, which may itself be what's wrong.",
+        ],
         [
           "datum_differs_from_fit",
           "The other offset is the store's own fit, which may itself be what's wrong.",
