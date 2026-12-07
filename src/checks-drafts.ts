@@ -7,10 +7,10 @@
  * same bytes, so two months' drafts differ only where the findings do, and in
  * the month each names.
  */
-import { FINDINGS, recipient, type CheckRow, type Finding, type Stations } from "./checks.ts";
+import { FINDINGS, pct, recipient, type CheckRow, type Finding, type Stations } from "./checks.ts";
 import { SAME_GAUGE } from "./cross-check.ts";
 import { addressed, block } from "./errata.ts";
-import { DIFFER_M } from "./matches.ts";
+import { CONFIRM_MARGIN, CONFIRM_SHARE, DIFFER_M, MIN_MONTHS } from "./matches.ts";
 import { moved } from "./positions.ts";
 import { ID_KM } from "./same-as.ts";
 
@@ -56,6 +56,39 @@ export function shift(row: CheckRow, about: string): string {
   return `${Math.abs(h)} h ${h > 0 ? "later" : "earlier"}`;
 }
 
+/**
+ * The minutes `about`'s readings need moving by to equal the other's, from
+ * `reading_lags`, which move `other`'s: one lag where every slot shares it,
+ * such as "60 min later", or each slot's, by the minute the coarser record
+ * (`reading_slots_of`) stamps its readings at, such as "105 min later for its
+ * readings at :00 and 120 min later for those at :30", or where that is the
+ * other station, "105 min later for the readings `x/a` stamps at :00 and 120
+ * min later for those it stamps at :30".
+ */
+export function readingShift(row: CheckRow, about: string): string {
+  const lags = row.reading_lags!;
+  const moved = (lag_min: number) => {
+    const m = (about === row.other ? 1 : -1) * lag_min;
+    return `${Math.abs(m)} min ${m > 0 ? "later" : "earlier"}`;
+  };
+  if (new Set(lags.map((l) => l.lag_min)).size === 1) return moved(lags[0]!.lag_min);
+  const own = about === row.reading_slots_of;
+  const each = lags.map(({ slot_min, lag_min }, i) => {
+    const at = `:${String(slot_min).padStart(2, "0")}`;
+    const whose = own
+      ? `${i ? "those" : "its readings"} at ${at}`
+      : i
+        ? `those it stamps at ${at}`
+        : `the readings \`${row.reading_slots_of}\` stamps at ${at}`;
+    return `${moved(lag_min)} for ${whose}`;
+  });
+  return `${each.slice(0, -1).join(", ")} and ${each.at(-1)}`;
+}
+
+/** Whether a `levels_shifted` row's readings confirm a clock offset (`confirmedShift` in src/matches.ts). */
+const confirmed = (row: CheckRow) =>
+  (row.reading_confirmed ?? 0) >= MIN_MONTHS && !!row.reading_lags && !!row.reading_slots_of;
+
 const compared = (row: CheckRow) =>
   `over the ${row.months} months both hold, ${count(row.hours!)} shared hours`;
 
@@ -85,12 +118,11 @@ const SECTIONS: Partial<Record<Finding, Section>> = {
   },
   levels_shifted: {
     heading: "Copies that agree with the original only at a shift of hours",
-    means:
-      "Each of these records agrees with the gauge it copies only once its times are moved by whole hours. A clock or time zone error in the copy would do that. Hourly levels can't tell one from a copy that lags its original for another reason.",
+    means: `Each of these records agrees with the gauge it copies only once its times are moved by whole hours. A clock or time zone error in the copy would do that. Hourly levels alone can't tell one from a copy that lags its original for another reason, so we also compare the two records' own readings as they're stamped, month by month: each reading of the record read less often against the other's at the same time and at the lag that makes the most of them equal, for each part of the hour it stamps readings in, counting only readings the other holds both ways. A month counts where at least ${pct(CONFIRM_SHARE)} of them are equal once moved, at least ${Math.round(CONFIRM_MARGIN * 100)} percentage points more than at the same times. Each part of the hour must also hold up on its own: at least ${pct(CONFIRM_SHARE)} of its readings that the gauge holds at that part's lag are equal there. Where at least ${MIN_MONTHS} months count, the copy holds the gauge's readings at other times than the gauge gives them, and we give the minutes they're equal at. A copy can move the readings of each part of its hour by a different amount.`,
     meanwhile:
       "What we do meanwhile: the store publishes the shift among its checks. Where an erratum already covers a record, it is named.",
     item: (row, about, says) =>
-      `${says(about)} differs from ${says(otherOf(row, about))} by ${cm(row.rms_m!)} RMS in the median month at the same hours, and by ${cm(row.lag_rms_m!)} once its times are moved ${shift(row, about)}, ${atSameHours(row)}.`,
+      `${says(about)} differs from ${says(otherOf(row, about))} by ${cm(row.rms_m!)} RMS in the median month at the same hours, and by ${cm(row.lag_rms_m!)} once its times are moved ${shift(row, about)}, ${atSameHours(row)}.${confirmed(row) ? ` Its readings equal the other's once moved ${readingShift(row, about)}: ${pct(row.reading_share!)} of those compared in the median month of the ${row.reading_confirmed} that show it, of ${row.reading_months} months measured, against ${pct(row.reading_share_zero!)} at the same times.` : ""}`,
   },
 };
 

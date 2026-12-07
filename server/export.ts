@@ -5,21 +5,27 @@
  *
  *   node server/export.ts <source> <YYYY-MM-DD,...>
  *
- * A day with no values writes an empty file, so values the live store no longer holds, as after a withholding,
+ * Once a source's list exists, a day with no values writes an empty file, so values the live store no longer holds, as after a withholding,
  * leave the day's file too.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveStore } from "../src/realtime/live.ts";
-import { writeRecent, type StationObservation } from "../src/store/parquet.ts";
-import { recentDayPath } from "../src/store/paths.ts";
+import { exists, writeRecent, type StationObservation } from "../src/store/parquet.ts";
+import { recentDayPath, stationListPath } from "../src/store/paths.ts";
+import { STORE } from "../src/store/stores.ts";
 
 /** Stations a page holds: a 1-minute station's day is 1,440 values, which the Worker parses within its 128 MB. */
 const PAGE = 50;
 
 const [source, days] = process.argv.slice(2);
 if (!source || !days) throw new Error("usage: export.ts <source> <YYYY-MM-DD,...>");
+// An empty daily file would prevent the first refresh from starting the list.
+if (!(await exists(stationListPath(STORE, source)))) {
+  console.error(`${source}: daily export waits for the station list`);
+  process.exit(0);
+}
 const store = liveStore(process.env.STILLWELL_LIVE ?? "");
 const dir = mkdtempSync(join(tmpdir(), "export-"));
 try {

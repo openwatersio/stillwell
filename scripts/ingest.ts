@@ -709,6 +709,8 @@ async function publish(store: string): Promise<void> {
 
 async function backfill(sourceId: string, ids: string, start: Date, end: Date): Promise<void> {
   const source = sourceOf(sourceId);
+  if (!source.observations && !source.predictions && !source.extremes && !source.predictedExtremes)
+    throw new Error(`${sourceId} has no backfill feed`);
   const store = storeOfSource(source.metadata);
   // Each worker writes its stations' years; on one connection they'd wait on each other's uploads.
   setConnections(positive("concurrency"));
