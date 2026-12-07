@@ -243,7 +243,7 @@ import {
   type DataMatch,
 } from "../src/matches.ts";
 import { linkedByLevels } from "../src/same-as.ts";
-import { FINDINGS } from "../src/checks.ts";
+import { FINDINGS, describeRefusals, refusalSummary } from "../src/checks.ts";
 import { describeComparison } from "../src/fit/datum-checks.ts";
 import { INGEST_OPTIONS } from "../src/ingest-options.ts";
 
@@ -350,7 +350,7 @@ switch (command) {
         await prune(matchesPath(store), stored.length, kept, (rows) => writeMatches(store, rows));
         continue;
       }
-      const { stations, declared } = await toMeasure(store, held);
+      const { stations, declared } = await toMeasure(store, held, { fits: false });
       // A missing list or inventory leaves no stations; last month's file stays.
       if (!stations.length) {
         console.error(`${store}: no stations to compare; matches unchanged`);
@@ -656,6 +656,8 @@ async function publish(store: string): Promise<void> {
     const comparisons = result.fitComparisons.map((c) => `  ${describeComparison(c)}`);
     for (const [i, line] of comparisons.entries())
       (result.fitComparisons[i]!.error ? console.warn : console.log)(line);
+    const refusals = describeRefusals(rows);
+    for (const line of refusals) console.log(line);
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );
@@ -673,6 +675,7 @@ async function publish(store: string): Promise<void> {
           "",
         ].join("\n"),
       );
+    if (summary) await appendFile(summary, refusalSummary(rows));
     if (summary && waiting.length)
       await appendFile(
         summary,
