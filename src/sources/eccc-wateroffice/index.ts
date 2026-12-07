@@ -124,6 +124,8 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
     throw new Error("Alliston Wateroffice backfill requires the verified GAGE datum");
   const from = Math.max(start.getTime(), waterofficeWindowStart());
   const until = Math.min(end.getTime(), HANDOFF);
+  if (from >= until) return [];
+  await stations();
   return waterofficeStages(new Date(from), new Date(until));
 }
 

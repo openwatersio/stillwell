@@ -11,7 +11,7 @@ This series holds instantaneous Wateroffice stages in metres and UTC for the Not
 
 ## Known limitations
 
-The Wateroffice service serves up to 18 months of instantaneous history. The bulk Unit Value Data archive is outside this ingest.
+The Wateroffice service serves up to 18 months of instantaneous history. Fetches pause if GeoMet stops listing Alliston in its assumed datum. A shift of the gauge zero under the same label can go undetected. The bulk Unit Value Data archive is outside this ingest.
 
 Wateroffice and Datamart agree at shared UTC timestamps near the handoff. Alliston’s November series also follows stages at the downstream Baxter gauge (`02ED003`). Both checks use ECCC measurements. The conservation authority’s public monitoring series describe water quality, and public Alliston stage mirrors credit ECCC. No independent stage series was found to verify Alliston’s gauge zero. [NVCA monitoring](https://www.nvca.on.ca/water-quality-monitoring/)
 
