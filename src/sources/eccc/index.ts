@@ -174,7 +174,7 @@ function* lines(text: string): IterableIterator<string> {
   }
 }
 
-function* csvRows(text: string, header: string): IterableIterator<string[]> {
+export function* csvRows(text: string, header: string): IterableIterator<string[]> {
   const rows = lines(text);
   for (let row = rows.next(); !row.done; row = rows.next()) {
     if (row.value.startsWith("#") || !row.value) continue;
@@ -198,13 +198,14 @@ function* csvRows(text: string, header: string): IterableIterator<string[]> {
   throw new Error(`ECCC CSV is missing its ${header} header`);
 }
 
-function add(
+export function add(
   rows: Map<number, Observation>,
   date: string | undefined,
   value: string | undefined,
   flag: Flag,
   from: number,
   until: number,
+  rejectConflicts = false,
 ): void {
   const time = date && /(?:Z|[+-]\d\d:\d\d)$/.test(date) ? parseInstant(date) : null;
   if (time === null) throw new Error(`Invalid ECCC stage timestamp ${date}`);
@@ -217,6 +218,14 @@ function add(
     throw new Error(`Invalid ECCC stage value ${value}`);
   if (time < from || time >= until) return;
   const previous = rows.get(time);
+  if (
+    rejectConflicts &&
+    previous &&
+    previous.level !== level &&
+    possible(previous.level) &&
+    possible(level)
+  )
+    throw new Error(`Conflicting ECCC stage values at ${date}`);
   if (
     !previous ||
     (possible(level) !== possible(previous.level) ? possible(level) : flag <= previous.flag)
