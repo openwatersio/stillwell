@@ -260,6 +260,37 @@ describe("recipient", () => {
     assert.equal(to(find("datum_join_far", "coops/1")), null);
     assert.equal(to(find("datums_differ", "coops/1")), "coops/1");
   });
+
+  it("reports nothing the store's own fits say, or couldn't read", () => {
+    const empty = { ...LINKS, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] };
+    const { rows } = checkRows(empty, { ...DATUMS, far: [], disagree: [] }, HELD, () => false, {
+      gaps: [
+        {
+          station: "coops/1",
+          datum: "MSL",
+          offset_m: 1.2,
+          fit_offset_m: 1.31,
+          offset_source: "source",
+          held_out_rms_m: 0.004,
+        },
+      ],
+      unread: [{ source: "usgs", stations: ["usgs/2", "usgs/3"] }],
+    });
+    assert.deepEqual(
+      rows.map((r) => [r.finding, reason(r)]),
+      [
+        [
+          "datum_differs_from_fit",
+          "The other offset is the store's own fit, which may itself be what's wrong.",
+        ],
+        [
+          "fits_unread",
+          "The store couldn't read its own fits; it says nothing of the agency's data.",
+        ],
+      ],
+    );
+    assert.deepEqual(checksDrafts(rows, STATIONS, agency, "December 2026").drafts, []);
+  });
 });
 
 describe("linkInRecord", () => {
