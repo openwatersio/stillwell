@@ -16,7 +16,7 @@ on:
         required: true
         default: "180"
       chain:
-        description: "Run again until a fit, or an analyze with --requalify, leaves no station for the next run"
+        description: "Run again until a fit, an analyze with --requalify, or a backfill of all stations leaves no station for the next run"
         type: boolean
         default: false
       reread:
@@ -40,19 +40,20 @@ jobs:
       prune: ${{ steps.group.outputs.prune }}
       budget: ${{ steps.group.outputs.budget }}
       reread: ${{ steps.group.outputs.reread }}
+      command: ${{ steps.group.outputs.command }}
     steps:
       - id: group
         run: |
           set -f
           # The command and sources are the words that aren't an option or
           # its value; every ingest option takes a value but --accept-epochs, --accept-withheld, --accept-matches, --prune, --no-publish,
-          # --refetch, --skip-written, --skip-unscreened, --with-inactive, --rebuild-bounds, --rebuild-inventory, --all, --requalify, --only-fitted, --dry-run and --unattended.
+          # --refetch, --skip-written, --skip-unscreened, --with-inactive, --rebuild-bounds, --rebuild-inventory, --all, --requalify, --resume, --only-fitted, --dry-run and --unattended.
           words=()
           skip=
           for arg in $ARGS; do
             if [ -n "$skip" ]; then skip=; continue; fi
             case "$arg" in
-              --accept-epochs | --accept-withheld | --accept-matches | --prune | --no-publish | --refetch | --skip-written | --skip-unscreened | --with-inactive | --rebuild-bounds | --rebuild-inventory | --all | --requalify | --only-fitted | --dry-run | --unattended | --*=* | --) ;;
+              --accept-epochs | --accept-withheld | --accept-matches | --prune | --no-publish | --refetch | --skip-written | --skip-unscreened | --with-inactive | --rebuild-bounds | --rebuild-inventory | --all | --requalify | --resume | --only-fitted | --dry-run | --unattended | --*=* | --) ;;
               --*) skip=1 ;;
               *) words+=("$arg") ;;
             esac
@@ -69,6 +70,7 @@ jobs:
             *) group=store ;;
           esac
           echo "name=$group" >> "$GITHUB_OUTPUT"
+          echo "command=${words[0]:-}" >> "$GITHUB_OUTPUT"
           # A fit holds its source's group while it works, and one that runs to the job's limit is
           # cancelled with its last stations unsaved and their datums not reduced. So a fit dispatched
           # without --budget gets one, which leaves the timeout's last 30 minutes for setup, the stations
@@ -77,9 +79,9 @@ jobs:
           # reached: a run that stopped early would leave the rest on their old fits and not due, so
           # that run keeps the whole timeout unless its arguments give a budget. A chained analyze
           # gets the same budget for its requalify: stopped at the job's limit it would write no
-          # count of what it left, and its chain would end there. A run with `reread` first reads
+          # count of what it left, and its chain would end there, and so does a chained backfill. A run with `reread` first reads
           # year files for up to 30 minutes (the ingest job), so its budget leaves those too.
-          if [ "${words[0]:-}" = fit ] || { [ "$CHAIN" = true ] && [ "${words[0]:-}" = analyze ]; }; then
+          if [ "${words[0]:-}" = fit ] || { [ "$CHAIN" = true ] && { [ "${words[0]:-}" = analyze ] || [ "${words[0]:-}" = backfill ]; }; }; then
             budget=default
             given=
             value=
@@ -106,6 +108,7 @@ jobs:
               if ! [[ "$TIMEOUT" =~ ^[1-9][0-9]{1,2}$ ]] || [ "$TIMEOUT" -le "$margin" ] || [ "$TIMEOUT" -gt 360 ]; then
                 what=fit
                 [ "${words[0]}" = analyze ] && what="chained analyze"
+                [ "${words[0]}" = backfill ] && what="chained backfill"
                 [ "$REREAD" = true ] && what="fit with reread"
                 echo "::error::A $what without --budget needs a timeout of whole minutes from $((margin + 1)) to 360, to end by saving its work"
                 exit 1
@@ -117,14 +120,16 @@ jobs:
             fi
           fi
           # A chained run starts another while it leaves stations for the next (the `next` job), so
-          # it takes a command that counts them and takes up only those: a fit, or an analyze with
-          # --requalify, though neither with --all, which starts over each time. Not a requalify, which
+          # it takes a command that counts them and takes up only those: a fit, an analyze with
+          # --requalify, though neither with --all, which starts over each time, or a backfill of
+          # `all`, whose next run, given --resume, walks only the stations its runs haven't. Not a requalify, which
           # with --budget takes every station in its years again, the ones left first. And none with
           # an --accept option, which accepts what a maintainer looked at before one run, not what
           # the later runs find.
           if [ "$CHAIN" = true ]; then
             resumes=
             [ "${words[0]:-}" = fit ] && resumes=yes
+            [ "${words[0]:-}" = backfill ] && [ "${words[2]:-}" = all ] && resumes=yes
             for arg in $ARGS; do
               case "$arg" in
                 --) break ;;
@@ -135,10 +140,12 @@ jobs:
               case "$arg" in
                 --) break ;;
                 --all | --accept-*) resumes= ;;
+                # A budgeted backfill refuses it, since it would fetch every year again each run.
+                --refetch) [ "${words[0]:-}" = backfill ] && resumes= ;;
               esac
             done
             if [ -z "$resumes" ]; then
-              echo "::error::chain takes a fit, or an analyze with --requalify, without --all or an --accept option"
+              echo "::error::chain takes a fit, an analyze with --requalify, or a backfill of all stations without --refetch, and none with --all or an --accept option"
               exit 1
             fi
           fi
@@ -307,7 +314,19 @@ jobs:
               exit 0
             fi
           done
-          gh workflow run ingest.yml --ref main -f args="$ARGS" -f timeout="$TIMEOUT" -f chain=true "${reread[@]}"
+          # A backfill's next run walks only the stations its runs haven't, by its record.
+          args=$ARGS
+          if [ "$COMMAND" = backfill ]; then
+            resume=--resume
+            for arg in $ARGS; do
+              case "$arg" in
+                --) break ;;
+                --resume) resume= ;;
+              esac
+            done
+            args="$ARGS${resume:+ $resume}"
+          fi
+          gh workflow run ingest.yml --ref main -f args="$args" -f timeout="$TIMEOUT" -f chain=true "${reread[@]}"
           if [ "$LEFT" -gt 0 ]; then
             echo "::notice::$DONE finished and $LEFT left; the next run is queued"
           else
@@ -318,6 +337,7 @@ jobs:
           DONE: ${{ needs.ingest.outputs.done }}
           WAITING: ${{ needs.ingest.outputs.waiting }}
           REREAD: ${{ inputs.reread }}
+          COMMAND: ${{ needs.group.outputs.command }}
           ATTEMPT: ${{ github.run_attempt }}
           RUN: ${{ github.run_id }}
           ARGS: ${{ inputs.args }}
