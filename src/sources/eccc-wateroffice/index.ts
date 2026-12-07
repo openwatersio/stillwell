@@ -8,7 +8,12 @@ import {
   type Station,
 } from "../../schema.ts";
 import { add, csvRows, source as datamart } from "../eccc/index.ts";
-import { BACKFILL_START, HANDOFF, verifyWaterofficeCoverage } from "./coverage.ts";
+import {
+  BACKFILL_START,
+  COVERAGE_MIGRATION,
+  HANDOFF,
+  verifyWaterofficeCoverage,
+} from "./coverage.ts";
 
 export { BACKFILL_START, HANDOFF } from "./coverage.ts";
 
@@ -156,7 +161,9 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
   if (from >= until) return [];
   verifiedStation(await datamart.stations(), station.source_id, datum);
   const rows = await waterofficeStages(station.source_id, new Date(from), new Date(until));
-  verifyWaterofficeCoverage(station.source_id, from, until, rows);
+  // Refetches merge later source revisions even when Wateroffice omits previously served rows.
+  if (process.env.STILLWELL_MIGRATION === COVERAGE_MIGRATION)
+    verifyWaterofficeCoverage(station.source_id, from, until, rows);
   return rows;
 }
 

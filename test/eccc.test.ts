@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { DatumChanged } from "../src/epochs.ts";
 import { fetchText, setTransport } from "../src/http.ts";
 import { Flag } from "../src/schema.ts";
+import { COVERAGE_MIGRATION } from "../src/sources/eccc-wateroffice/coverage.ts";
 import { sourceOf } from "../src/sources/index.ts";
 
 const LIVE_HEADER =
@@ -261,4 +262,19 @@ test("Alliston Wateroffice backfill preserves quality and stops at the Datamart 
   assert.deepEqual(await eccc.observations({ ...ratLake, datum: ratLake.datum! }, start, end), [
     { time: Date.parse("2026-12-07T03:35:00Z"), level: 258.149, flag: Flag.preliminary },
   ]);
+
+  const ratLakeStation = { ...ratLake, datum: ratLake.datum! };
+  const midnight = new Date("2026-12-07T00:00Z");
+  const previousMigration = process.env.STILLWELL_MIGRATION;
+  t.after(() => {
+    if (previousMigration === undefined) delete process.env.STILLWELL_MIGRATION;
+    else process.env.STILLWELL_MIGRATION = previousMigration;
+  });
+  delete process.env.STILLWELL_MIGRATION;
+  assert.equal((await eccc.observations(ratLakeStation, midnight, end)).length, 1);
+  process.env.STILLWELL_MIGRATION = COVERAGE_MIGRATION;
+  await assert.rejects(
+    eccc.observations(ratLakeStation, midnight, end),
+    /Too few Wateroffice readings for 05TF004/,
+  );
 });

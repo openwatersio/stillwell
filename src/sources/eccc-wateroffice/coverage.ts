@@ -1,5 +1,6 @@
 export const BACKFILL_START = "2025-06-08";
 export const HANDOFF = Date.parse("2026-12-07T03:40:00Z");
+export const COVERAGE_MIGRATION = "20261207-eccc-wateroffice-backfill";
 
 const FIVE_MINUTES = 300_000;
 // Distinct stage timestamps per UTC month in the December 7, 2026 Wateroffice capture, June 2025 first.

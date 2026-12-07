@@ -3,9 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import migration from "../src/migrations/20261207-eccc-wateroffice-backfill.ts";
+import { loadMigrations } from "../src/jobs/migrations.ts";
 import { Flag } from "../src/schema.ts";
-import { verifyWaterofficeCoverage } from "../src/sources/eccc-wateroffice/coverage.ts";
+import {
+  COVERAGE_MIGRATION,
+  verifyWaterofficeCoverage,
+} from "../src/sources/eccc-wateroffice/coverage.ts";
 import { HANDOFF, WATEROFFICE_DATUMS } from "../src/sources/eccc-wateroffice/index.ts";
 import {
   readObservationFile,
@@ -107,9 +110,13 @@ test("Wateroffice read-back accepts a revised stage and catches overlap in the p
       yield live;
     })(),
   );
-  const verify = migration.steps.at(-1)?.verify;
-  assert.ok(verify);
-  await verify(store);
+  const migration = (await loadMigrations()).find(([id]) => id === COVERAGE_MIGRATION)?.[1];
+  assert.ok(migration);
+  const preflight = migration.steps[1];
+  const readback = migration.steps.at(-1);
+  assert.ok(preflight && "check" in preflight && readback && "check" in readback);
+  await preflight.verify(store);
+  await readback.verify(store);
 
   await writeRecent(
     recentDayPath(store, "eccc", "2026-12-06"),
@@ -117,7 +124,9 @@ test("Wateroffice read-back accepts a revised stage and catches overlap in the p
       yield [{ ...live[0]!, time: Date.parse("2026-12-06T23:55:00Z") }];
     })(),
   );
-  await assert.rejects(verify(store), /Datamart handoff is missing or differs for 02ED003/);
+  const overlap = /Datamart handoff is missing or differs for 02ED003/;
+  await assert.rejects(preflight.verify(store), overlap);
+  await assert.rejects(readback.verify(store), overlap);
   await rm(recentDayPath(store, "eccc", "2026-12-06"));
 
   const baxter = seriesPath(store, "levels", "eccc-wateroffice", "02ED003", 2026);
@@ -125,7 +134,7 @@ test("Wateroffice read-back accepts a revised stage and catches overlap in the p
   rows[0]!.source_flag = undefined;
   await writeObservations(baxter, rows, datums[0]!);
   await assert.rejects(
-    verify(store),
+    readback.verify(store),
     /Wateroffice datum, handoff or source quality is incorrect for 02ED003/,
   );
 });
