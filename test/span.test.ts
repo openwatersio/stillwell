@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Dropped, inSpan, leaveOut, leaveOutInto, storable, tallying } from "../src/span.ts";
+import {
+  countedIn,
+  Dropped,
+  inSpan,
+  leaveOut,
+  leaveOutInto,
+  sentOutsideSpan,
+  storable,
+  tallying,
+  type SpanFile,
+} from "../src/span.ts";
 
 describe("Dropped", () => {
   it("counts each side of the span and names the values behind the count", () => {
@@ -120,5 +130,127 @@ describe("usableHours", () => {
     assert.equal(usableHours({ hours: 8760, flags: [100, 5000, 200, 3460, 0] }), 300);
     assert.equal(usableHours({ hours: 8760, flags: [87600, 0, 0, 100, 0] }), 8760);
     assert.equal(usableHours({ hours: 5 }), 5);
+  });
+});
+
+describe("sentOutsideSpan", () => {
+  const ALL: [number, number] = [-Infinity, Infinity];
+  const NOW = Date.UTC(2026, 11, 6);
+  // `months` gives a month's count below the span; one it leaves out is null, uncounted.
+  const file = (
+    year: number,
+    months: Record<number, number> | null,
+    window: SpanFile["window"] = ALL,
+  ): SpanFile => ({
+    year,
+    window,
+    below_span: months && Array.from({ length: 12 }, (_, m) => months[m] ?? null),
+    above_span: months && Array.from({ length: 12 }, (_, m) => (m in months ? 0 : null)),
+  });
+  // A file every month of which is counted, with `months`' counts and none elsewhere.
+  const whole = (
+    year: number,
+    months: Record<number, number> = {},
+    window: SpanFile["window"] = ALL,
+  ) =>
+    file(
+      year,
+      { ...Object.fromEntries([...Array(12).keys()].map((m) => [m, 0])), ...months },
+      window,
+    );
+  const from2009: [number, number] = [Date.UTC(2009, 0, 1), Infinity];
+  const sent = (files: SpanFile[] | undefined, span = from2009) =>
+    sentOutsideSpan(files, span, NOW);
+
+  it("takes a station whose counted months in the span hold one, and leaves one whose every month there counts none", () => {
+    assert.equal(sent([whole(2009), file(2010, { 5: 2 })]), true);
+    assert.equal(sent([whole(2009), whole(2010)]), false);
+    // A count above the span decides as one below does.
+    const above = { ...whole(2009), above_span: Array.from({ length: 12 }, () => 1) };
+    assert.equal(sent([above]), true);
+  });
+
+  it("decides nothing where a month in the span isn't counted", () => {
+    // A file counted in April alone, as after a refetch of part of the year, may hold one in another month.
+    assert.equal(sent([whole(2009), file(2010, { 3: 0 })]), null);
+    // A month a fetch reached in part is null, whatever it held before.
+    assert.equal(
+      sent([file(2009, { ...Object.fromEntries([...Array(11).keys()].map((m) => [m, 0])) })]),
+      null,
+    );
+    assert.equal(sent([file(2009, {})]), null);
+    assert.equal(sent([whole(2009), file(2010, null)]), null);
+    // One side counted and the other not is uncounted, unless the counted side holds one.
+    assert.equal(sent([{ ...whole(2009), above_span: null }]), null);
+    assert.equal(sent([{ ...whole(2009, { 4: 1 }), above_span: null }]), true);
+    // An uncounted month doesn't hide one that counts some.
+    assert.equal(sent([file(2009, null), file(2010, { 3: 1 })]), true);
+    assert.equal(sent(undefined), null);
+  });
+
+  it("leaves a station with no file in the span, and keeps one with a file of an epoch counted nowhere", () => {
+    // Its years there deleted, or never fetched: the inventory, read, holds nothing to keep it.
+    assert.equal(sent([]), false);
+    assert.equal(sent([file(2008, { 3: 5 })]), false);
+    // A held epoch's file in the span may hold one once its epoch is decided.
+    assert.equal(sent([whole(2009), whole(2010, {}, null)]), null);
+    assert.equal(sent([whole(2009), whole(2008, { 3: 5 }, null)]), false);
+  });
+
+  it("judges a rejected epoch's file by what it counts, and keeps a held one's undecided", () => {
+    const rejected = (f: SpanFile): SpanFile => ({ ...f, rejected: true });
+    // Its only uncounted file a rejected epoch's: no fetch counts it, so the served files decide.
+    assert.equal(sent([whole(2009), whole(2010), rejected(file(2010, null))]), false);
+    assert.equal(sent([whole(2009), rejected(file(2010, { 2: 0 }))]), false);
+    // In the present year too, since no fetch writes it again.
+    const y2026: [number, number] = [Date.UTC(2026, 0, 1), Date.UTC(2027, 0, 1)];
+    assert.equal(sentOutsideSpan([rejected(file(2026, null))], y2026, NOW), false);
+    // One it counted takes the station, as readers still serve its levels.
+    assert.equal(sent([whole(2009), rejected(file(2010, { 2: 4 }))]), true);
+    // A held epoch's file has no window, and keeps the station undecided.
+    assert.equal(sent([whole(2009), whole(2010), whole(2010, {}, null)]), null);
+    // A rejected file says nothing of what a backfill reached.
+    assert.equal(countedIn([rejected(whole(2010))], from2009), false);
+    assert.equal(countedIn([whole(2010)], from2009), true);
+  });
+
+  it("decides nothing from a year that hasn't ended", () => {
+    const y2026: [number, number] = [Date.UTC(2026, 0, 1), Date.UTC(2027, 0, 1)];
+    assert.equal(sent([whole(2026)], y2026), null);
+    assert.equal(sentOutsideSpan([whole(2026)], y2026, Date.UTC(2027, 0, 1)), false);
+    // A count found this year still decides.
+    assert.equal(sent([whole(2026, { 10: 3 })], y2026), true);
+  });
+
+  it("reads only the months in both the span and the file's epoch", () => {
+    // Before the span, counted or not, it says nothing.
+    assert.equal(sent([file(2008, { 3: 5 }), whole(2009)]), false);
+    assert.equal(sent([file(2008, null), whole(2009)]), false);
+    // A file whose epoch ends in March doesn't count May's, nor need it counted.
+    const march: [number, number] = [-Infinity, Date.UTC(2009, 3, 1)];
+    assert.equal(sent([file(2009, { 0: 0, 1: 0, 2: 0, 4: 5 }, march)]), false);
+    assert.equal(sent([file(2009, { 2: 5 }, march)]), true);
+    // A span that ends before a file's year leaves the file out.
+    assert.equal(sent([file(2009, null)], [-Infinity, Date.UTC(2009, 0, 1)]), false);
+  });
+
+  it("says whether a fetch counted any month in the span (countedIn)", () => {
+    assert.equal(countedIn([file(2009, { 3: 0 })], from2009), true);
+    assert.equal(countedIn([file(2009, {}), file(2010, null)], from2009), false);
+    // A month counted before the span doesn't count.
+    assert.equal(countedIn([file(2008, { 3: 0 })], from2009), false);
+  });
+
+  it("leaves out a file whose epoch ends before the span starts in the same month", () => {
+    const toJan10: [number, number] = [-Infinity, Date.UTC(2009, 0, 10)];
+    const fromJan20: [number, number] = [Date.UTC(2009, 0, 20), Infinity];
+    assert.equal(sent([whole(2009, { 0: 1 }, toJan10)], fromJan20), false);
+    assert.equal(
+      sent(
+        [whole(2009, { 0: 1 }, toJan10), whole(2009, {}, [Date.UTC(2009, 0, 10), Infinity])],
+        fromJan20,
+      ),
+      false,
+    );
   });
 });

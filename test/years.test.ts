@@ -22,6 +22,7 @@ import {
   outOfSpan,
   readYears,
   reconcileYears,
+  spanFiles,
   usableShares,
   withMonths,
   writeYears,
@@ -631,5 +632,78 @@ describe("levels outside the span", () => {
       below_span: blank({ 2: 1 }),
       above_span: blank({ 2: 0 }),
     });
+  });
+
+  it("are given with each station's files, their epochs' windows and rejections, and none for one being written", () => {
+    const row = (id: string, epoch: number | null, year: number | null, counted = true) => ({
+      id,
+      epoch,
+      year,
+      ...(counted ? { below_span: blank({ 0: 0 }), above_span: blank({ 0: 0 }) } : {}),
+    });
+    const files = spanFiles(
+      [
+        row("test/a", 1, 2009),
+        // An epoch with no window, such as a held one, counts nowhere for now.
+        row("test/a", 2, 2009),
+        // A rejected epoch's file keeps its own span.
+        row("test/a", 3, 2009),
+        row("test/b", 1, 2010, false),
+        // Marked as being written, so its rows may be out of date.
+        row("test/c", 1, 2010),
+        row("test/c", null, null),
+        // Not one of the stations asked for.
+        row("test/gone", 1, 2010),
+      ],
+      ["test/a", "test/b", "test/c", "test/d"],
+      (id, epoch) => ({
+        window: epoch === 2 ? null : id === "test/a" ? [0, 1] : [-Infinity, Infinity],
+        rejected: epoch === 3,
+      }),
+    );
+    assert.deepEqual(
+      files,
+      new Map([
+        [
+          "test/a",
+          [
+            {
+              year: 2009,
+              window: [0, 1],
+              rejected: false,
+              below_span: blank({ 0: 0 }),
+              above_span: blank({ 0: 0 }),
+            },
+            {
+              year: 2009,
+              window: null,
+              rejected: false,
+              below_span: blank({ 0: 0 }),
+              above_span: blank({ 0: 0 }),
+            },
+            {
+              year: 2009,
+              window: [0, 1],
+              rejected: true,
+              below_span: blank({ 0: 0 }),
+              above_span: blank({ 0: 0 }),
+            },
+          ],
+        ],
+        [
+          "test/b",
+          [
+            {
+              year: 2010,
+              window: [-Infinity, Infinity],
+              rejected: false,
+              below_span: null,
+              above_span: null,
+            },
+          ],
+        ],
+        ["test/d", []],
+      ]),
+    );
   });
 });

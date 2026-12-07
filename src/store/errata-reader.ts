@@ -21,8 +21,10 @@ import {
   readStationList,
   writtenIfAny,
 } from "./parquet.ts";
-import { errataPath, seriesPath, stationListPath, stationsPath } from "./paths.ts";
+import { errataPath, seriesPath, stationListPath, stationsPath, yearsPath } from "./paths.ts";
+import { spanWindow } from "./recent.ts";
 import { STORE, storeOfSource } from "./stores.ts";
+import { readYears, spanFiles } from "./years.ts";
 
 export { MatchesChangedError, StoreReadError };
 
@@ -79,6 +81,31 @@ export function errataReader(
       return { stations, written: before };
     },
     written: (path) => unreadable(() => writtenIfAny(`${root}/${path}`)),
+    async spanFiles(source) {
+      // Both files' times on both sides, so the rows are each file's of that time. The epochs are those
+      // `stations.parquet` publishes, which publish counted in: a station waiting on new epochs keeps its
+      // published ones there, where the list already has the new.
+      const inventory = yearsPath(rootOf(source), source);
+      const stations = `${root}/stations.parquet`;
+      const times = () =>
+        Promise.all([inventory, stations].map((path) => unreadable(() => writtenIfAny(path))));
+      const [written = null, published = null] = await times();
+      if (written === null || published === null) return null;
+      const listed = await unreadable(() => readStationList(stations));
+      const rows = await unreadable(() => readYears(rootOf(source), source));
+      const [after, publishedAfter] = await times();
+      if (!rows || !listed || after !== written || publishedAfter !== published)
+        throw new StoreReadError(`${inventory} or ${stations} was written while it was read`);
+      const own = listed.filter((s) => s.id.startsWith(`${source}/`));
+      const epochs = new Map(own.map((s) => [s.id, s.epochs]));
+      const files = spanFiles([...rows.values()], [...epochs.keys()], (id, epoch) =>
+        spanWindow(epochs.get(id)!, epoch),
+      );
+      const errata = new Map(
+        own.map((s) => [s.id, idsOf((s as unknown as Record<string, unknown>).errata)]),
+      );
+      return { files, errata, written, published };
+    },
     rows: (path) => unreadable(() => readRows(`${root}/${path}`)),
     async relaysOffset() {
       const path = `${root}/stations.parquet`;

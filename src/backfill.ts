@@ -495,8 +495,10 @@ export interface YearReport {
  * longer serves the month, says nothing about what it sent before. A month
  * wholly outside the window is null, since none of its levels belong to the
  * file, and one partly inside counts only that part. A fetch that reaches the present reaches its own month
- * whole so far, and a month after `now` isn't reached. Only `[from, min(to,
- * now))` counts, as only it decides which months were reached.
+ * whole so far: a level outside the span found there counts, and none found is
+ * null, since the rest of the month may bring one and no later fetch need
+ * reach it. A month after `now` isn't reached. Only `[from, min(to, now))`
+ * counts, as only it decides which months were reached.
  *
  * A source that answers for only part of a month it was asked for whole, such
  * as an archive of daily files missing a day, can't be told from one that
@@ -543,6 +545,9 @@ export function monthCounts(
     seen.add(r.time);
     count[r.level < SPAN_M[0] ? 0 : 1]++;
   }
+  // A month still running at `now` may yet get one: a count found so far stands, and none so far is null.
+  for (const [m, count] of months)
+    if (count && span(m)[1] > now && count[0] + count[1] === 0) months.set(m, null);
   return months;
 }
 

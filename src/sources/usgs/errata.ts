@@ -6,6 +6,8 @@ import {
   type StationRule,
   StoreReadError,
   type StoreReader,
+  OUT_OF_SPAN,
+  listedOutsideSpan,
 } from "../../errata.ts";
 import type { StoredStation } from "../../schema.ts";
 import { median } from "../../stats.ts";
@@ -113,7 +115,7 @@ async function listedWithoutOffsets(
   const [unlisted, extra]: string[][] = [[], []];
   for (const station of list.stations) {
     if (!published.has(station.id)) continue;
-    const taken = rule.test(station as unknown as Record<string, unknown>);
+    const taken = rule.test(station as unknown as Record<string, unknown>, e);
     if (taken === true && !members.has(station.id)) unlisted.push(station.id);
     if (taken === false && members.has(station.id)) extra.push(station.id);
   }
@@ -184,18 +186,21 @@ export default {
   errata: [
     {
       id: "usgs-fill-values",
-      stations: ["usgs/08042515", "usgs/09519800", "usgs/16620500"],
+      stations: OUT_OF_SPAN,
       since: "2026-01-01",
       handling: "dropped",
       error:
-        "These 3 USGS series hold levels no gauge can read, outside the store's span of −500 to 9,000 m: 10 values in 2026, −99,999 ft (−30,479.695 m) and values from −3,032 to −34,253 m.",
+        "USGS series send levels no gauge can read, outside the store's span of −500 to 9,000 m. In November 2026 the store held 10 of them in 3 series, all in 2026: −99,999 ft (−30,479.695 m) and values from −3,032 to −34,253 m.",
       response:
         "The store leaves out a level outside its span (`SPAN_M` in src/span.ts) wherever it fetches levels, and requalify drops any it holds. Backfill writes a year of nothing else as its rows flagged `bad`, and requalify and compaction keep such a file, with a warning.",
       evidence:
         "November 2026. A scan of the range of levels in every year file of every source in the store (335,320 files) found 383 holding a level outside the span, which were then read in full; each of them also has a `bad` value, as QC flags every level outside the span.",
-      check: async (store, e) => {
-        for (const id of e.stations!) await impossibleDropped(store, id, 2026);
-      },
+      check: (store, e) =>
+        listedOutsideSpan(store, e, [
+          ["usgs/08042515", 2026],
+          ["usgs/09519800", 2026],
+          ["usgs/16620500", 2026],
+        ]),
     },
     {
       id: "usgs-discontinued-series-end",

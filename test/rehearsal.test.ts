@@ -73,6 +73,9 @@ function storeOf(held: string[], flagged: string[] = []): StoreReader & { read: 
     async relaysOffset() {
       return { rows: [], offsets: new Map() };
     },
+    async spanFiles() {
+      return null;
+    },
     async rows(path) {
       return held
         .filter((h) => path === `${h.split("/")[0]}/inventory.parquet`)

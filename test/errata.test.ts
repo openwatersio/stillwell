@@ -11,6 +11,7 @@ import {
   errataOf,
   flaggedSpan,
   idsOf,
+  OUT_OF_SPAN,
   parseErrata,
   parseQuestions,
   published,
@@ -32,6 +33,7 @@ import { verifyArchive } from "../src/sources/pegelonline/archive-corrections.ts
 import { qcFlags } from "../src/sources/pegelonline/errata-checks.ts";
 import { readPublishedErrata, writeRows } from "../src/store/parquet.ts";
 import { matchOf, relaysOffset } from "../src/matches.ts";
+import type { SpanFile } from "../src/span.ts";
 
 const entry = (fields: Record<string, unknown> = {}) => ({
   id: "uhslc-hong-kong-hour-early",
@@ -605,6 +607,7 @@ describe("the USGS altitude errata's check", () => {
       }),
       written: async () => fields.times?.shift() ?? 2,
       relaysOffset: async () => ({ rows: [], offsets: new Map() }),
+      spanFiles: async () => null,
     };
   };
   // The entry as the registry has it, with no stations: the check takes them from the rows.
@@ -739,6 +742,7 @@ describe("the USACE relay erratum's check", () => {
       rows: async (path) => tables[path] ?? [],
       list: async () => null,
       written: async () => 1,
+      spanFiles: async () => null,
       // As the store's reader finds them, from these rows and `matches.parquet`.
       relaysOffset: async () => {
         if (fields.unread) throw fields.unread;
@@ -783,6 +787,149 @@ describe("the USACE relay erratum's check", () => {
       assert.ok(error instanceof StoreReadError);
       return true;
     });
+  });
+});
+
+describe("the fill-value errata", () => {
+  const fill = errata.find((e) => e.id === "usace-fill-values")!;
+  const ALL: [number, number] = [-Infinity, Infinity];
+  /** A station's 2025 file, counting `n` levels outside the span in March and none in other months, or not counted. */
+  const files = (n: number | null): SpanFile[] => [
+    {
+      year: 2025,
+      window: ALL,
+      below_span: n === null ? null : Array.from({ length: 12 }, (_, m) => (m === 2 ? n : 0)),
+      above_span: n === null ? null : Array.from({ length: 12 }, () => 0),
+    },
+  ];
+  const example = "usace/MVK.Helena";
+  // When the fake stations.parquet was written, after every file's year has ended.
+  const PUBLISHED = Date.UTC(2026, 11, 6);
+
+  it("are at the stations whose counts hold one, and the published ones the counts don't decide", () => {
+    const listed = [
+      { id: example, source: "usace", span_files: files(3) },
+      { id: "usace/none", source: "usace", span_files: files(0) },
+      { id: "usace/uncounted", source: "usace", span_files: files(null) },
+      // No files given, as every reader but publish gives none.
+      { id: "usace/unread", source: "usace" },
+      { id: "usace/new", source: "usace", span_files: files(1) },
+    ];
+    const earlier = new Map(
+      ["usace/none", "usace/uncounted", "usace/unread"].map((id) => [id, [fill.id]]),
+    );
+    const [e] = resolved([fill], listed, earlier);
+    assert.deepEqual(e!.stations, [example, "usace/new", "usace/uncounted", "usace/unread"]);
+  });
+
+  const reader = (
+    fields: {
+      counts?: Record<string, number | null>;
+      members?: string[];
+      written?: number;
+      published?: number;
+      read?: string[];
+    } = {},
+  ): StoreReader => {
+    const counts = { [example]: 3, "usace/a": 0, "usace/b": null, ...fields.counts };
+    const members = new Set(fields.members ?? [example, "usace/b"]);
+    return {
+      levels: async (id) => {
+        fields.read?.push(id);
+        return id === example
+          ? [{ time: Date.UTC(2025, 2, 1), level: 30_479, flag: Flag.bad, epoch: 1 }]
+          : [];
+      },
+      station: async () => null,
+      rows: async () => [],
+      list: async () => null,
+      written: async () => 2,
+      relaysOffset: async () => ({ rows: [], offsets: new Map() }),
+      spanFiles: async () => ({
+        files: new Map(Object.entries(counts).map(([id, n]) => [id, files(n)])),
+        errata: new Map(Object.keys(counts).map((id) => [id, members.has(id) ? [fill.id] : []])),
+        written: fields.written ?? PUBLISHED - 1,
+        published: fields.published ?? PUBLISHED,
+      }),
+    };
+  };
+  // The entry as the registry has it, with no stations: the check takes them from the one read.
+  const check = (store: StoreReader) => fill.check!(store, fill);
+
+  it("pass where stations.parquet lists them at the stations the counts decide, and those they don't", async () => {
+    await check(reader());
+  });
+
+  it("fail where the counts take a station stations.parquet doesn't list, or the other way", async () => {
+    await assert.rejects(check(reader({ counts: { "usace/a": 1 } })), /missing at 1 \(usace\/a\)/);
+    await assert.rejects(
+      check(reader({ members: [example, "usace/a", "usace/b"] })),
+      /at 1 whose files count none \(usace\/a\)/,
+    );
+  });
+
+  it("read the example only while it is a member, and pass with a line where there is none", async () => {
+    const read: string[] = [];
+    await check(reader({ read }));
+    assert.deepEqual(read, [example]);
+    // Helena left on counts of none: it isn't read, and the counts that took it out are compared.
+    const left: string[] = [];
+    await check(reader({ counts: { [example]: 0 }, members: ["usace/b"], read: left }));
+    assert.deepEqual(left, []);
+    // Every station left: the agency's fix, which the check passes.
+    const logged: string[] = [];
+    const log = console.log;
+    console.log = (line: string) => logged.push(line);
+    try {
+      await check(reader({ counts: { [example]: 0, "usace/b": 0 }, members: [] }));
+    } finally {
+      console.log = log;
+    }
+    assert.match(logged.join("\n"), /usace-fill-values: stations.parquet lists it at no station/);
+    // Listed nowhere while a station's counts take it: missing there, not retired.
+    await assert.rejects(
+      check(reader({ counts: { "usace/b": 0 }, members: [] })),
+      /missing at 1 \(usace\/MVK.Helena\)/,
+    );
+  });
+
+  it("judge the present year as the publish did, in the year it ran", async () => {
+    // Published on New Year's Eve, 2025 not yet over: a's year of none decided nothing, so it was carried.
+    const eve = Date.UTC(2025, 11, 31);
+    const members = [example, "usace/a", "usace/b"];
+    await check(reader({ members, published: eve, written: eve - 1 }));
+    await assert.rejects(check(reader({ members })), /at 1 whose files count none \(usace\/a\)/);
+  });
+
+  it("judge counts written after stations.parquet where they agree, and can't where they don't", async () => {
+    await check(reader({ written: PUBLISHED + 1 }));
+    await assert.rejects(
+      check(reader({ written: PUBLISHED + 1, counts: { "usace/a": 1 } })),
+      (error) => {
+        assert.ok(error instanceof StoreReadError);
+        assert.match(error.message, /check again after the next publish/);
+        return true;
+      },
+    );
+  });
+
+  it("lists the stations stations.parquet gives in the draft to the agency, after the rule's words", () => {
+    const usace = { name: "USACE", contact: { email: "x@example.org" } };
+    const own = errata.filter((e) => e.source === "usace" && e.id === fill.id);
+    const text = draft(
+      "usace",
+      usace,
+      publishedMembers(own, [
+        { id: example, errata: { items: [fill.id] } },
+        { id: "usace/b", errata: [fill.id] },
+        { id: "usace/a", errata: [] },
+      ]),
+      [],
+    ).text!;
+    assert.match(
+      text,
+      new RegExp(`Stations: ${OUT_OF_SPAN.where}: ${example}, usace/b; values from 1982-01-01\\.`),
+    );
   });
 });
 

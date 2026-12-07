@@ -42,6 +42,33 @@ describe("a publish that keeps a station on its published epochs", () => {
     );
   });
 
+  it("answers for the stations stations.parquet listed an erratum at, for a step that takes them", async () => {
+    const listed = new Map([
+      ["usace/MVK.Helena", ["usace-fill-values"]],
+      ["usace/LRH.HawksNest", ["other"]],
+      ["usgs/01029500", ["usace-fill-values"]],
+    ]);
+    const answers = answersFor(
+      {
+        description: "",
+        steps: [{ ingest: "backfill usace erratum:usace-fill-values 1982 2027 --refetch" }],
+      },
+      listed,
+    );
+    assert.deepEqual(
+      ["usace/MVK.Helena", "usace/LRH.HawksNest", "usace/new", "usgs/01029500"].map(answers),
+      [true, false, false, false],
+    );
+    // The fill-value migration's own steps: a listed USACE station waiting on them fails its publish, another doesn't.
+    const env = {
+      STILLWELL_MIGRATION: "20261206-count-fill-values",
+      STILLWELL_FAIL_ON_WAITING: "1",
+    };
+    assert.equal(await waitingFails(["usace/MVK.Helena"], env, undefined, listed), true);
+    assert.equal(await waitingFails(["usace/LRH.HawksNest"], env, undefined, listed), false);
+    assert.equal(await waitingFails(["coops/8721147"], env, undefined, listed), false);
+  });
+
   it("keeps both queued split migrations failing while their own splits wait", async () => {
     const migrations = new Map(await loadMigrations());
     const usgs = answersFor(migrations.get("20261203-usgs-zero-moves")!);
