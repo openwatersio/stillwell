@@ -1,8 +1,16 @@
-import { differsByData, MATCH_KM, sameByData, shiftedByData, type DataMatch } from "./matches.ts";
+import { zeroGap } from "./datums.ts";
+import {
+  differsByData,
+  identicalByData,
+  MATCH_KM,
+  sameByData,
+  shiftedByData,
+  type DataMatch,
+} from "./matches.ts";
 import type { Station } from "./schema.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { nameScore } from "./names.ts";
-import { distanceKm as km } from "./stats.ts";
+import { distanceKm as km, reportedKm } from "./stats.ts";
 
 /**
  * Which series in the store share a gauge, and which of them to use. A link
@@ -11,10 +19,12 @@ import { distanceKm as km } from "./stats.ts";
  * - **an adapter**, from an ID the source gives: BSH names each gauge's
  *   PEGELONLINE series, UHSLC's documentation files name the originator's
  *   station number, GESLA's CMEMS file names start with the platform code
- *   CMEMS's series goes by (`geslaCmems`), and a source links its own series of one gauge (UHSLC's
+ *   CMEMS's series goes by (`geslaCmems`) and its TTW file names hold LINZ's
+ *   gauge code (`geslaLinz`), and a source links its own series of one gauge (UHSLC's
  *   versions, RWS's twins, a CRMS site's series as its gauge
  *   moved). A link to a station another source lists more than
- *   `ID_KM` away is dropped and reported, as a wrong ID.
+ *   `ID_KM` away is dropped and reported, as a wrong ID, unless the two
+ *   stations' levels agree (`sameByData`), which shows the position is what's wrong.
  * - **nearness and name**: two stations of different sources within `NEAR_KM`
  *   whose names share an identifying word and name the same side of any dam or
  *   lock. Never name alone, never within one source, since a source's own
@@ -26,18 +36,26 @@ import { distanceKm as km } from "./stats.ts";
  *   of the same kind (where both say) that shares the most words with it, the
  *   nearest among equals, unless an equally named one more than 100 m away,
  *   which its source doesn't link to the first, leaves it in doubt.
- * - **levels**: two stations within `MATCH_KM` whose hourly levels agree within
- *   `SAME_GAUGE` over `MIN_MONTHS` months, whatever their names
- *   (`matches.parquet`, from `src/matches.ts`). Never across a
- *   `SEPARATE` pair, and within one source only for an `ASSEMBLED` one.
+ * - **levels**: two stations whose hourly levels are the same over
+ *   `MIN_MONTHS` months (`identicalByData`), whatever their names, sources,
+ *   water or positions, among the pairs `matches` compares, since only one
+ *   record held twice reads so; or two
+ *   within `MATCH_KM`, on water that carries a tide, whose levels agree within
+ *   `SAME_GAUGE` (`sameByData`), never across a `SEPARATE` pair, and within
+ *   one source only for an `ASSEMBLED` one (`matches.parquet`, from
+ *   `src/matches.ts`).
  * - **`LINKS`**, an explicit decision, for pairs whose records never overlap
  *   or that the rules above miss.
  *
  * Linked stations form a group, and each lists every other in `same_as`. A
  * link by levels, nearness or copy that would put two stations of one source in a
  * group is skipped, since one of them is likelier another gauge nearby
- * (except for an `ASSEMBLED` source), and
- * no link may join two stations listed in `UNLINKS`. Both are reported.
+ * (except for an `ASSEMBLED` source). The exception is a link by identical
+ * levels where each of the source's two stations is identical to one record
+ * among the groups, and every compared pair across them agrees: there the
+ * source lists one record under two IDs, as when a gauge is renumbered. No link but a decision joins two series that
+ * place the same gauge zero more than `ZERO_M` apart (`zeroGap`), and
+ * no link may join two stations listed in `UNLINKS`. All are reported.
  * `preferred` names the group's series to use for observed levels, by `rank`.
  */
 
@@ -61,129 +79,14 @@ export const LINKS: Decision[] = [
     note: "The National Tide Gauge Network's Portbury gauge, which the EA names Avonmouth Portbury and places 2 km east; its other listing of the gauge, E72623, is 70 m from BODC's position. Both are in chart datum with a mean level about 7.4 m. BODC flags its whole record improbable, so its record counts as zero length in `rank` and the EA's series is preferred, and so is the mAOD series E72639, which names E72624 as its twin and joins the group.",
   },
   {
-    a: "gesla/rostocktg-ros-deu-cmems",
-    b: "pegelonline/9640018",
-    note: "CMEMS's copy of WSV's Rostock Mühlendamm UW gauge: 316 of the 318 months both hold from December 1999 agree within 10 mm RMS, most to the millimeter, 4.981 m below PEGELONLINE's gauge zero, its NHN offset. The OW gauge 80 m away differs by 147 mm RMS in the median month. 'RostockTG' names no side of the weir, so nearness links neither.",
-  },
-  {
     a: "gesla/wangeroogetg-wan-deu-cmems",
     b: "pegelonline/9420040",
     note: "CMEMS's copy of WSV's Wangerooge West gauge, though CMEMS places it 40 m from Wangerooge Nord: 302 of the 316 months both hold from December 1999 agree within 10 mm RMS, most to the millimeter, 5.05 m below PEGELONLINE's gauge zero, its NHN offset; the rest hold CMEMS's stuck readings. Nord differs by 101 mm RMS in the median month, and in all but one month by more than 10 mm. West is 5.2 km away, beyond the copy rule's 2 km. Since November 2026 West reads tidal and their levels agree within 6 mm RMS, so the levels rule links them too, but only while West's verdict holds: a failed sensor's held values, as in October 2026 (erratum `pegelonline-wangerooge-west-2026-dropout`), can make it read not tidal again and drop that link. This decision keeps the pair linked then, and keeps the TICON inventory matching the record to West rather than to Nord at CMEMS's position.",
   },
   {
-    a: "gesla/kielholtenautg-kie-deu-cmems",
-    b: "pegelonline/9610066",
-    note: "CMEMS's copy of WSV's Kiel-Holtenau gauge: all 318 months both hold from December 1999 agree within 3 mm RMS, 4.997 m below PEGELONLINE's gauge zero, its NHN offset. CMEMS places it 3.3 km away, beyond the copy rule's 2 km.",
-  },
-  {
-    a: "gesla/luebecktg-lue-deu-cmems",
-    b: "pegelonline/9620090",
-    note: "CMEMS's copy of WSV's Lübeck-Bauhof gauge: 307 of the 318 months both hold from December 1999 agree within 10 mm RMS, most to the millimeter, 5.021 m below PEGELONLINE's gauge zero, its NHN offset. CMEMS places it 4.8 km away, beyond the copy rule's 2 km.",
-  },
-  {
-    a: "gesla/auckland-auct-nzl-ttw",
-    b: "linz/AUCT",
-    note: "GESLA's TTW record takes its file name from LINZ's gauge code, AUCT. LINZ calls the gauge Devonport Naval Base, so the rules above miss it.",
-  },
-  {
-    a: "gesla/owenga-chit-nzl-ttw",
-    b: "linz/CHIT",
-    note: "GESLA's TTW record takes its file name from LINZ's gauge code, CHIT. GESLA gives Owenga's longitude as 176.37°E, but the Chatham Islands are west of the antimeridian, about 580 km from LINZ's 176.37°W (erratum `gesla-ttw-longitudes`), so the rules above miss it.",
-  },
-  {
-    a: "gesla/castlepoint-cpit-nzl-ttw",
-    b: "linz/CPIT",
-    note: "GESLA's TTW record takes its file name from LINZ's gauge code, CPIT. GESLA places it 2.3 km from LINZ's position, beyond the copy rule's 2 km, so the rules above miss it.",
-  },
-  {
-    a: "gesla/manukau-mnkt-nzl-ttw",
-    b: "linz/MNKT",
-    note: "GESLA's TTW record takes its file name from LINZ's gauge code, MNKT. LINZ calls the gauge Paratutae and GESLA Manukau, so the rules above miss it.",
-  },
-  {
-    a: "gesla/puysegur_point-puyt-nzl-ttw",
-    b: "linz/PUYT",
-    note: "GESLA's TTW record takes its file name from LINZ's gauge code, PUYT. LINZ calls the gauge Welcombe Bay and GESLA Puysegur Point, so the rules above miss it.",
-  },
-  {
-    a: "gesla/boat_cove-rbct-nzl-ttw",
-    b: "linz/RBCT",
-    note: "GESLA's TTW record takes its file name from LINZ's gauge code, RBCT. GESLA gives Raoul Island's longitude as 177.90°E, but it is west of the antimeridian, about 410 km from LINZ's 177.89°W (erratum `gesla-ttw-longitudes`), so the rules above miss it.",
-  },
-  {
-    a: "gesla/fishing_rock-rfrt-nzl-ttw",
-    b: "linz/RFRT",
-    note: "GESLA's TTW record takes its file name from LINZ's gauge code, RFRT. GESLA gives Raoul Island's longitude as 177.90°E, but it is west of the antimeridian, about 410 km from LINZ's 177.90°W (erratum `gesla-ttw-longitudes`), so the rules above miss it.",
-  },
-  {
-    a: "cmems/DenOeverTG",
-    b: "cmems/DenOeverBuitenTG",
-    note: "CMEMS's two records of RWS's Den Oever Waddenzee voorhaven gauge: all 74 months both hold from August 2014 agree within 1 cm RMS, and all but 2 of their 53,464 shared hours within 5 mm. Linked here so both stay in RWS's group, which no inferred link does for two CMEMS stations.",
-  },
-  {
-    a: "cmems/HoutribsluizenNoordTG",
-    b: "rws/lelystad.houtribsluis.noord",
-    note: "CMEMS's copy of RWS's Houtribsluis noord gauge: all 136 months both hold from August 2014 agree within 1 cm RMS, and 99.7% of their 97,328 shared hours within 5 mm. The zuid gauge 0.4 km away differs by 6.5 cm RMS. CMEMS runs its name into one word, which shares no identifying word with RWS's, so the rules above miss it.",
-  },
-  {
-    a: "cmems/HoutribsluizenZuidTG",
-    b: "rws/lelystad.houtribsluis.zuid",
-    note: "CMEMS's copy of RWS's Houtribsluis zuid gauge: all 136 months both hold from August 2014 agree within 1 cm RMS, and 99.6% of their 95,659 shared hours within 5 mm. The noord gauge 0.4 km away differs by 6.6 cm RMS. CMEMS runs its name into one word, which shares no identifying word with RWS's, so the rules above miss it.",
-  },
-  {
     a: "cmems/IJgeulstroompaal1TG",
     b: "cmems/IJmondstroompaalTG",
-    note: "CMEMS's two records of RWS's IJgeul 1 gauge: all 50 months both hold, August 2014 to November 2018, agree within 1 cm RMS, and all but 7 of their 35,325 shared hours within 5 mm. Linked here so both stay in RWS's group, which no inferred link does for two CMEMS stations.",
-  },
-  {
-    a: "cmems/KampenTG",
-    b: "rws/kampen.ijssel",
-    note: "CMEMS's copy of RWS's Kampen IJssel gauge: all 125 months both hold from July 2015 agree within 1 cm RMS, and 99.8% of their 89,457 shared hours within 5 mm. On the same water, RWS's Keteldiep gauge 6 km away differs by 1.8 cm RMS in the median month and Scheeresluis beneden 2.9 km away by 3.3 cm. RWS's Kampen, equally named, ends in 1980, so the copy rule leaves it in doubt.",
-  },
-  {
-    a: "cmems/KaterveerTG",
-    b: "rws/zwolle.ijssel",
-    note: "CMEMS's copy of RWS's Zwolle IJssel gauge, at the Katerveer bridge: 121 of the 123 months both hold from July 2015 agree within 1 cm RMS, the rest within 1.5 cm, and 99.5% of their 85,254 shared hours within 5 mm. The Zwarte Water kanaal gauge 1.2 km away differs by 11 cm RMS. The names share no word, so the rules above miss it.",
-  },
-  {
-    a: "cmems/KornwerderzandBuitenTG",
-    b: "cmems/KornwerderzandTG",
-    note: "CMEMS's two records of RWS's Kornwerderzand Waddenzee buitenhaven gauge: all 63 months both hold from July 2015 agree within 1 cm RMS, and all but 6 of their 44,795 shared hours within 5 mm. Linked here so both stay in RWS's group, which no inferred link does for two CMEMS stations.",
-  },
-  {
-    a: "cmems/KrabbersgatsluizenZuidTG",
-    b: "rws/krabbersgat.markermeer",
-    note: "CMEMS's copy of RWS's Krabbersgat Markermeer gauge, on the lock's south side: all 136 months both hold from August 2014 agree within 1 cm RMS, and 99.6% of their 97,043 shared hours within 5 mm. The IJsselmeer gauge 0.3 km away differs by 7.7 cm RMS, but is named as alike, so the copy rule leaves it in doubt.",
-  },
-  {
-    a: "cmems/MondDerVechtTG",
-    b: "rws/hasselt.zwartewater",
-    note: "CMEMS's copy of RWS's Hasselt Zwarte Water gauge, at the Vecht's mouth: all 120 months both hold from July 2015 agree within 1 cm RMS, and 99.6% of their 85,200 shared hours within 5 mm. On the same water, RWS's Zwartsluis gauge 8 km downstream differs by 1.7 cm RMS in the median month, and its Zwolle kanaal gauge 7 km upstream agrees within 1 cm in 36 of 56 months but only 28.6% of hours within 5 mm. The names share no word, so the rules above miss it.",
-  },
-  {
-    a: "cmems/Rodby",
-    b: "dmi/31573",
-    note: "CMEMS's copy of DMI's Rødbyhavns Havn I gauge: 199 of the 201 months both hold from January 2010 agree within 1 cm RMS, the rest within 3.4 cm, and 74.1% of their 144,460 shared hours within 5 mm, with no offset between them. DMI's Rødbyhavns Havn, equally named, ends in 1990, so the copy rule leaves it in doubt.",
-  },
-  {
-    a: "cmems/RoggebotsluisZuidTG",
-    b: "rws/dronten.roggebotsluis.drontermeer",
-    note: "CMEMS's copy of RWS's Roggebotsluis Drontermeer gauge, on the lock's south side: all 103 months both hold from August 2014 to March 2023 agree within 1 cm RMS, and 99.4% of their 68,596 shared hours within 5 mm. The Vossemeer gauge 0.4 km away differs by 8.4 cm RMS, but is named as alike, so the copy rule leaves it in doubt.",
-  },
-  {
-    a: "cmems/SpooldersluisTG",
-    b: "rws/zwolle.zwartewater.kanaal",
-    note: "CMEMS's copy of RWS's Zwolle Zwarte Water kanaal gauge, at the Spoolde lock: all 60 months both hold from August 2014 agree within 1 cm RMS, and 99.6% of their 42,916 shared hours within 5 mm. The IJssel gauge 0.3 km away differs by 14 cm RMS. The names share no word, so the rules above miss it.",
-  },
-  {
-    a: "cmems/ZwartsluisTG",
-    b: "rws/zwartsluis.zwartewater",
-    note: "CMEMS's copy of RWS's Zwartsluis Zwarte Water gauge: all 128 months both hold from August 2014 agree within 1 cm RMS, and 98.9% of their 90,196 shared hours within 5 mm. The Meppelerdiep gauge 1.8 km away is named as alike, so the copy rule leaves it in doubt; it agrees within 1 cm in 86 of 136 months, but only 38% of hours within 5 mm. RWS's Zwartsluis binnen, 40 m away, ends in 1985.",
-  },
-  {
-    a: "linz/SCOT",
-    b: "uhslc/663a",
-    note: "LINZ's Scott Base gauge and UHSLC's, at the same position (under 5 m apart, by LINZ's README and UHSLC's list). UHSLC's record runs to June 2017 and LINZ's from February 2016, and from 29 March 2016, with LINZ's labels read as NZST, the two agree at the same hours to 2.5 mm (r 0.9999, UHSLC's hourly values against one-hour means of LINZ's) with no offset between their zeros. Before the gauge failed on 28 February 2016, LINZ's levels are 0.120 m higher (erratum `linz-scott-base-step-2016`). The name and position rules link them too; this keeps the link if either moves.",
+    note: "CMEMS's two records of RWS's IJgeul 1 gauge: all 50 months both hold, August 2014 to November 2018, agree within 1 cm RMS, and all but 7 of their 35,325 shared hours within 5 mm. They are 139 m apart, beyond `NEAR_KM`, so two stations of one source are compared only while this links them.",
   },
   {
     a: "usace/MVK.Tendal",
@@ -234,6 +137,20 @@ export function redistributed(s: Station): boolean {
  */
 const COPIES: Record<string, string> = { usace: "usgs", usgs: "crms" };
 
+/**
+ * Whether `a`'s series is a copy of `b`'s gauge, as `rank` reads a pair: a
+ * redistributor's record beside one that isn't, or a relay of `b`'s source
+ * (`COPIES`).
+ */
+export function isCopyOf(a: Station, b: Station): boolean {
+  return relays(a, b) || (redistributed(a) && !redistributed(b));
+}
+
+/** Whether `a`'s source relays the gauges of `b`'s (`COPIES`). */
+export function relays(a: Pick<Station, "source">, b: Pick<Station, "source">): boolean {
+  return COPIES[a.source] === b.source;
+}
+
 /** The stations in a group that copy another member's gauge, by `COPIES`. */
 function copiesIn(group: Station[]): Set<string> {
   const sources = new Set(group.map((s) => s.source));
@@ -255,12 +172,12 @@ const ASSEMBLED = new Set(["gesla"]);
  */
 const SEPARATE = new Set(["coops~usgs", "coops~usace", "jma~jodc"]);
 
-function separate(a: Station, b: Station): boolean {
+function separate(a: Pick<Station, "source">, b: Pick<Station, "source">): boolean {
   return a.source === b.source || SEPARATE.has([a.source, b.source].sort().join("~"));
 }
 
 /** Whether two stations' levels may link them: not `separate`, but for two of an `ASSEMBLED` source. */
-export function comparable(a: Station, b: Station): boolean {
+export function comparable(a: Pick<Station, "source">, b: Pick<Station, "source">): boolean {
   return !separate(a, b) || (a.source === b.source && ASSEMBLED.has(a.source));
 }
 
@@ -273,6 +190,9 @@ export const COPY_KM = 2;
 /** Farthest apart two stations an ID links across sources can be before the ID is taken as wrong. */
 export const ID_KM = 10;
 
+/** Farthest apart, in meters, two series of one gauge can place the zero both name. */
+export const ZERO_M = 0.05;
+
 /** A series still reporting has a value within this long. */
 const REPORTING_MS = 366 * 86_400_000;
 
@@ -281,8 +201,8 @@ export type How = "id" | "data" | "near" | "copy" | "manual";
 export interface LinkReport {
   /** Links made, by `<source>~<source>` (sorted) and how. */
   pairs: Record<string, Partial<Record<How, number>>>;
-  /** Links and decisions dropped: to a station no list has, or too far away. */
-  dropped: { from: string; to: string; reason: string }[];
+  /** Links and decisions dropped: to a station no list has, or too far away, with how far (NaN where either has no position). */
+  dropped: { from: string; to: string; reason: string; km?: number }[];
   /** Links found but not made, since they'd join what the rules keep apart. */
   skipped: { a: string; b: string; how: How; reason: string }[];
   /**
@@ -293,12 +213,43 @@ export interface LinkReport {
   wide: string[][];
   /** Pairs in one group whose levels say two gauges (`differsByData`), with how they're linked: directly, or through the group. */
   disagree: (DataMatch & { how: How | "group" })[];
-  /** Pairs whose levels agree only with one clock moved by whole hours (`shiftedByData`): a likely erratum. */
-  shifted: DataMatch[];
+  /**
+   * Pairs whose levels agree only with one clock moved by whole hours (`shiftedByData`): a likely erratum.
+   * `how` is the pair's own link, `group` where only other links join them, and null where they're in no group together.
+   */
+  shifted: (DataMatch & { how: How | "group" | null })[];
+  /** Each pair an ID names more than `ID_KM` apart, linked or not, which `matches` compares so levels can vouch for the ID. */
+  far: [string, string][];
+}
+
+/** Why an ID link was dropped as too far, with the distance, NaN where either station has no position. */
+function tooFar(a: Station, b: Station): { reason: string; km: number } {
+  const d = reportedKm(a, b);
+  return {
+    reason: Number.isFinite(d) ? `${Math.round(d)} km apart` : "one has no position",
+    km: d,
+  };
 }
 
 /** The order links join groups in: `LINKS` first, inferred ones last. */
 const ORDER: How[] = ["manual", "id", "data", "near", "copy"];
+
+/**
+ * Whether a pair's levels link it: the same values, or levels that agree where the two
+ * are `comparable` and within `MATCH_KM` now, as when compared, so a station that moved
+ * away isn't linked by levels that only agree, and neither measures non-tidal, since on a
+ * pool or a lake two gauges can agree within 1 cm.
+ */
+export function linkedByLevels(m: DataMatch, a: Station, b: Station): boolean {
+  return (
+    identicalByData(m) ||
+    (sameByData(m) &&
+      comparable(a, b) &&
+      km(a, b) <= MATCH_KM &&
+      a.tidal !== false &&
+      b.tidal !== false)
+  );
+}
 
 /** Whether a station joins no group: a GESLA record whose values are another gauge's (`isDropped`). */
 export const joinsNoGroup = (s: Pick<Station, "source" | "source_id">): boolean =>
@@ -335,6 +286,38 @@ export function linkGauges<T extends Station>(
       dropped.push({ from: a, to: b, reason: "UNLINKS names no such station" });
   for (const id of Object.keys(PREFER))
     if (!byId.has(id)) dropped.push({ from: id, to: id, reason: "PREFER names no such station" });
+  const matchOf = new Map(matches.map((m) => [pairKey(m.a, m.b), m]));
+  /**
+   * Whether a pair's levels vouch for an ID whatever the positions say: the same values, or
+   * agreement on water that carries a tide, since two gauges on one pool or lake agree too.
+   */
+  const vouched = (a: T, b: T) => {
+    const m = matchOf.get(pairKey(a.id, b.id));
+    return (
+      m !== undefined &&
+      (identicalByData(m) || (sameByData(m) && a.tidal !== false && b.tidal !== false))
+    );
+  };
+  const far: LinkReport["far"] = [];
+  /** Whether an ID names a station close enough, or one whose levels vouch for it; a far one is compared next. */
+  const near = (from: T, to: T) => {
+    const d = reportedKm(from, to);
+    if (d <= ID_KM) return true;
+    // Only a position that is a number, and too far: one that isn't can't be vouched for.
+    if (Number.isFinite(d)) {
+      far.push([from.id, to.id]);
+      if (vouched(from, to)) return true;
+    }
+    dropped.push({ from: from.id, to: to.id, ...tooFar(from, to) });
+    return false;
+  };
+  /** How far apart two sources' series place one gauge zero, where past `ZERO_M`: one gauge has one zero. */
+  const zeros = (a: T, b: T) => {
+    const gap = a.source === b.source ? undefined : zeroGap(a, b);
+    return gap !== undefined && gap > ZERO_M ? gap : undefined;
+  };
+  const refused = (a: T, b: T, gap: number) =>
+    `${a.id} and ${b.id} place the ${a.datum} zero ${gap} m apart`;
   /** The stations whose own `same_as` named another source's, by pair. */
   const namers = new Map<string, Set<string>>();
   for (const s of linkable)
@@ -344,8 +327,15 @@ export function linkGauges<T extends Station>(
       else if (alone.has(other))
         dropped.push({ from: s.id, to: other, reason: "a GESLA record that isDropped finds" });
       // A position that isn't a number can't vouch for an ID either.
-      else if (target.source !== s.source && !(km(s, target) <= ID_KM))
-        dropped.push({ from: s.id, to: other, reason: `${Math.round(km(s, target))} km apart` });
+      else if (target.source !== s.source && !near(s, target)) continue;
+      // An ID to another gauge's zero names no original, so the copy may still be matched.
+      else if (zeros(s, target) !== undefined)
+        skipped.push({
+          a: s.id,
+          b: other,
+          how: "id",
+          reason: refused(s, target, zeros(s, target)!),
+        });
       else {
         add(s.id, other, "id");
         if (target.source !== s.source)
@@ -355,27 +345,20 @@ export function linkGauges<T extends Station>(
           ).add(s.id);
       }
     }
-  for (const [s, target] of geslaCmems(linkable))
-    if (!(km(s, target) <= ID_KM))
-      dropped.push({ from: s.id, to: target.id, reason: `${Math.round(km(s, target))} km apart` });
-    else add(s.id, target.id, "id");
+  for (const [s, target] of [...geslaCmems(linkable), ...geslaLinz(linkable)])
+    if (near(s, target)) add(s.id, target.id, "id");
   /** Both of a match's stations are listed and may join a group. */
   const listed = (m: DataMatch) =>
     byId.has(m.a) && byId.has(m.b) && !alone.has(m.a) && !alone.has(m.b);
   /** By pair, the RMS of a link by levels, which orders them: the best agreement joins first. */
   const agreement = new Map<string, number>();
+  /** The pairs whose levels are one record's (`identicalByData`). */
+  const identical = new Set<string>();
   for (const m of matches) {
-    const [a, b] = [byId.get(m.a), byId.get(m.b)];
-    // Within MATCH_KM now, as when compared: a station that moved away isn't linked by its old levels.
-    // On water that measures non-tidal, a pool or a lake, two gauges can agree within 1 cm.
-    if (
-      sameByData(m) &&
-      listed(m) &&
-      comparable(a!, b!) &&
-      km(a!, b!) <= MATCH_KM &&
-      a!.tidal !== false &&
-      b!.tidal !== false
-    ) {
+    if (!listed(m)) continue;
+    const [a, b] = [byId.get(m.a)!, byId.get(m.b)!];
+    if (identicalByData(m)) identical.add(pairKey(m.a, m.b));
+    if (linkedByLevels(m, a, b)) {
       add(m.a, m.b, "data");
       // Only for a link by levels: an ID or a decision for the pair keeps its own order.
       if (edges.get(pairKey(m.a, m.b)) === "data") agreement.set(pairKey(m.a, m.b), m.rms_m);
@@ -436,11 +419,40 @@ export function linkGauges<T extends Station>(
       skipped.push({ a: a.id, b: b.id, how, reason: `UNLINKS ${unlinked.join(" ")}` });
       continue;
     }
+    // One gauge has one zero, whatever names or IDs say. Checked across the whole of both
+    // groups, as the clashes below are, so a station without offsets can't bridge two zeros.
+    const split =
+      how === "manual"
+        ? undefined
+        : ga.flatMap((x) => gb.filter((y) => zeros(x, y) !== undefined).map((y) => [x, y]))[0];
+    if (split) {
+      const [x, y] = split as [T, T];
+      skipped.push({ a: a.id, b: b.id, how, reason: refused(x, y, zeros(x, y)!) });
+      continue;
+    }
     // Checked across the whole of both groups, so a third station can't bridge them.
     if (how === "data" || how === "near" || how === "copy") {
-      const clash = ga.flatMap((x) =>
+      const clashes = ga.flatMap((x) =>
         gb.filter((y) => separate(x, y) && !ASSEMBLED.has(x.source)).map((y) => [x, y]),
-      )[0];
+      );
+      // One record under two of a source's IDs, as when a gauge is renumbered: identical levels
+      // join the groups, each of the source's two is identical to one record among them, and no
+      // pair across the groups says otherwise.
+      const same = (p: T, q: T) => p === q || identical.has(pairKey(p.id, q.id));
+      const twice =
+        how === "data" &&
+        identical.has(pairKey(a.id, b.id)) &&
+        clashes.every(
+          ([x, y]) =>
+            x!.source === y!.source && [...ga, ...gb].some((z) => same(x!, z) && same(y!, z)),
+        ) &&
+        ga.every((x) =>
+          gb.every((y) => {
+            const m = matchOf.get(pairKey(x.id, y.id));
+            return !m || sameByData(m);
+          }),
+        );
+      const clash = twice ? undefined : clashes[0];
       if (clash) {
         const [x, y] = clash as [T, T];
         const reason =
@@ -489,7 +501,13 @@ export function linkGauges<T extends Station>(
       disagree: matches
         .filter((m) => differsByData(m) && listed(m) && root(m.a) === root(m.b))
         .map((m) => ({ ...m, how: edges.get(pairKey(m.a, m.b)) ?? "group" })),
-      shifted: matches.filter((m) => shiftedByData(m) && listed(m)),
+      shifted: matches
+        .filter((m) => shiftedByData(m) && listed(m))
+        .map((m) => ({
+          ...m,
+          how: root(m.a) === root(m.b) ? (edges.get(pairKey(m.a, m.b)) ?? "group") : null,
+        })),
+      far,
     },
   };
 }
@@ -505,6 +523,21 @@ export function geslaCmems<T extends Station>(stations: T[]): [T, T][] {
   );
   return stations.flatMap((s): [T, T][] => {
     const code = /^gesla\/(.+)-[^-]+-[a-z]{3}-cmems$/.exec(s.id)?.[1]?.replace(/_\d+minute$/, "");
+    const target = code === undefined ? undefined : byCode.get(code);
+    return target ? [[s, target]] : [];
+  });
+}
+
+/**
+ * GESLA's TTW records paired with LINZ's gauge of the same code: GESLA names
+ * each record's file for the code LINZ's gauge goes by, in lower case.
+ */
+export function geslaLinz<T extends Station>(stations: T[]): [T, T][] {
+  const byCode = new Map(
+    stations.filter((s) => s.source === "linz").map((s) => [s.source_id.toLowerCase(), s]),
+  );
+  return stations.flatMap((s): [T, T][] => {
+    const code = /^gesla\/.+-([^-]+)-nzl-ttw$/.exec(s.id)?.[1];
     const target = code === undefined ? undefined : byCode.get(code);
     return target ? [[s, target]] : [];
   });

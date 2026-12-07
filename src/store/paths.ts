@@ -7,6 +7,7 @@ import type { Product } from "../schema.ts";
  *   offsets.parquet                                       each station's offsets by epoch, rebuilt with stations.parquet
  *   links.parquet                                         offsets measured between linked series' levels, once a month
  *   matches.parquet                                       nearby series compared by their levels, once a month, for linking
+ *   checks.parquet                                        what publish found wrong with links and datums, rebuilt with stations.parquet
  *   sources.json                                          license, attribution, contact, finalizes and active stations per source
  *   errata.json                                           errors in what sources publish, and what the store does about them
  *   datapackage.json                                      the definition of each file here for readers (files.ts)
@@ -29,6 +30,7 @@ import type { Product } from "../schema.ts";
  *   <source>/.state/bounds.parquet                        first, last, earliest preliminary and screened, by compaction and backfill
  *   <source>/.state/empty.json                            years a `--skip-written` backfill found nothing in, for 30 days
  *   <source>/.state/backfilled.json                       each station's years, by epoch, that backfill got an answer for or compaction carried whole
+ *   <source>/.state/backfill.json                         stations each budgeted `backfill … all` walked, which `--resume` leaves out
  *   <source>/.state/requalify.json                        stations a `requalify --budget` run didn't finish, for the next
  *   <source>/.state/applied.json                          the errata spans the source's stored flags were last worked out against (src/jobs/errata.ts)
  *   <source>/.state/history/stations/<time>.parquet       the list as each refresh started, less withheld stations
@@ -240,6 +242,11 @@ export function requalifyLeftPath(root: string, source: string): string {
   return sourceState(root, source, "requalify.json");
 }
 
+/** The stations each budgeted `backfill … all` has walked, by its arguments, which a run with `--resume` leaves out. */
+export function backfillLeftPath(root: string, source: string): string {
+  return sourceState(root, source, "backfill.json");
+}
+
 /** The errata spans a source's stored flags were last worked out against, by the Apply errata workflow. */
 export function appliedPath(root: string, source: string): string {
   return sourceState(root, source, "applied.json");
@@ -319,6 +326,11 @@ export function linksPath(root: string): string {
 /** Pairs of series compared by their levels, which publish links by (`src/matches.ts`). */
 export function matchesPath(root: string): string {
   return under(root, "matches.parquet");
+}
+
+/** What publish found wrong with links and datums, one row per finding (`src/checks.ts`). */
+export function checksPath(root: string): string {
+  return under(root, "checks.parquet");
 }
 
 export function sourcesPath(root: string): string {

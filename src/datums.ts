@@ -2,7 +2,7 @@ import { urlSafe } from "./store/paths.ts";
 import { ID_KM } from "./same-as.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import type { Epoch, StoredStation } from "./schema.ts";
-import { distanceKm as km } from "./stats.ts";
+import { distanceKm as km, reportedKm } from "./stats.ts";
 import { sources } from "./sources/index.ts";
 
 /**
@@ -131,10 +131,16 @@ export interface DatumReport {
   joined: number;
   fromTide: number;
   computed: number;
-  /** ID joins dropped as too far apart: station, record, km. */
-  far: string[];
-  /** Where slackwater-database and the source differ by more than `DISAGREE_M`. */
-  disagree: string[];
+  /** ID joins dropped as too far apart, or where the station or the record has no position (`km` NaN). */
+  far: { station: string; record: string; km: number }[];
+  /** Where slackwater-database and the source differ by more than `DISAGREE_M`: each one's offset to `datum`, in meters. */
+  disagree: {
+    station: string;
+    datum: string;
+    source_m: number;
+    record: string;
+    record_m: number;
+  }[];
 }
 
 /**
@@ -156,9 +162,10 @@ export function withDatums(
     const prefix = t.id.split("/")[0]!;
     const join = (station: StoredStation | undefined, zero: number | undefined) => {
       if (!station) return;
-      const distance = km(station, { lat: t.latitude, lon: t.longitude });
+      const distance = reportedKm(station, { lat: t.latitude, lon: t.longitude });
       // A position that isn't a number can't vouch for an ID.
-      if (!(distance <= ID_KM)) report.far.push(`${station.id} ${t.id} ${distance.toFixed(1)} km`);
+      if (!(distance <= ID_KM))
+        report.far.push({ station: station.id, record: t.id, km: distance });
       else {
         const joined = {
           record: t,
@@ -220,7 +227,13 @@ export function withDatums(
         const offset = round(zero - height);
         const had = s.datums[key];
         if (had !== undefined && Math.abs(had - offset) > DISAGREE_M)
-          report.disagree.push(`${s.id} ${key}: source ${had}, ${record.id} ${offset}`);
+          report.disagree.push({
+            station: s.id,
+            datum: key,
+            source_m: had,
+            record: record.id,
+            record_m: offset,
+          });
         station.datums[key] = offset;
         datums_source[key] = "slackwater-database";
         gave = true;
@@ -332,6 +345,22 @@ function offsetsOf(s: StoredStation): Record<string, number> {
   const zero = note && GESLA_ZEROS.find(([pattern]) => pattern.test(note))?.[1];
   if (s.source === "gesla" && zero) offsets[zero] = 0;
   return offsets;
+}
+
+/**
+ * How far apart two series place one gauge zero, in meters: where both name
+ * the same zero, which isn't itself a reference, and each source gives that
+ * zero's height in a reference they share. One gauge has one zero, so two
+ * series of it give the same height; undefined where the two can't be compared.
+ */
+export function zeroGap(
+  a: Pick<StoredStation, "datum" | "datums">,
+  b: Pick<StoredStation, "datum" | "datums">,
+): number | undefined {
+  const [x, y] = [a.datums ?? {}, b.datums ?? {}];
+  if (a.datum !== b.datum || isReference(a.datum)) return undefined;
+  const via = Object.keys(x).find((k) => isReference(k) && y[k] !== undefined);
+  return via === undefined ? undefined : round(Math.abs(x[via]! - y[via]!));
 }
 
 /** The first reference both stations give an offset to, in `REFERENCES` order. */

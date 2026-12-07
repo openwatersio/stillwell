@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
@@ -22,6 +22,7 @@ import {
 import { Flag, Unjudged, type Observation, type Source, type Station } from "../src/schema.ts";
 import { errata, errataFiles, errataProblems, sources, withinSpan } from "../src/sources/index.ts";
 import { released } from "../src/migrations/20261203-narrow-errata-times.ts";
+import { verifyArchive } from "../src/sources/pegelonline/archive-corrections.ts";
 import { qcFlags } from "../src/sources/pegelonline/errata-checks.ts";
 
 const entry = (fields: Record<string, unknown> = {}) => ({
@@ -38,6 +39,51 @@ const file = (entries: object[], retired: string[] = []) => ({ errata: entries, 
 const DAY = (d: string) => Date.parse(`${d}T00:00:00Z`);
 
 describe("errata files", () => {
+  it("verifies the Rechtenfleth WSV archive timestamps and levels", () => {
+    const fixture = new URL("fixtures/pegelonline-rechtenfleth-archive.csv", import.meta.url);
+    const rows = readFileSync(fixture, "utf8")
+      .trimEnd()
+      .split("\n")
+      .slice(1)
+      .map((line): Observation => {
+        const [time, cm] = line.split(",");
+        return { time: Date.parse(time!), level: Number(cm) / 100, flag: Flag.preliminary };
+      });
+    assert.equal(rows.length, 210);
+    verifyArchive("4970030", rows);
+    rows[0]!.level += 0.0001;
+    assert.throws(() => verifyArchive("4970030", rows), /differs from the checked WSV archive/);
+  });
+
+  it("keeps the Eichhorst archive levels and requires suspect flags only during the REST gap", async () => {
+    const erratum = errata.find((e) => e.id === "pegelonline-eichhorst-zero")!;
+    const station = (id: string) => ({ id, source_id: id.split("/")[1]! }) as Station;
+    const rows = (level: number): Observation[] =>
+      Array.from({ length: 11 }, (_, i) => ({
+        time: Date.parse("2026-11-10T03:00Z") + i * 900_000,
+        level,
+        flag: Flag.preliminary,
+        source_flag: Flag.preliminary,
+        epoch: 1,
+      }));
+    const store = (wrong?: [number, Flag]) =>
+      ({
+        levels: async (id: string) => {
+          const raw = rows(id === "pegelonline/693320" ? 3.89 : 1.07);
+          const source = withErrata(
+            { ...sources.pegelonline!, observations: async () => raw, suspect: undefined },
+            [erratum],
+          );
+          const observations = await source.observations!(station(id), new Date(0), new Date(0));
+          if (wrong) observations[wrong[0]]!.flag = wrong[1];
+          return observations;
+        },
+      }) as unknown as StoreReader;
+    await erratum.check!(store(), erratum);
+    await assert.rejects(erratum.check!(store([2, Flag.preliminary]), erratum), /expected flags/);
+    await assert.rejects(erratum.check!(store([9, Flag.suspect]), erratum), /expected flags/);
+  });
+
   it("are every source's that has one, each for a registered source", () => {
     const dir = fileURLToPath(new URL("../src/sources", import.meta.url));
     const onDisk = readdirSync(dir).filter((d) => existsSync(join(dir, d, "errata.ts")));

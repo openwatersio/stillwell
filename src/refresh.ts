@@ -21,6 +21,7 @@ import {
   writeStationList,
   writeOffsets,
   writeStations,
+  writeChecks,
 } from "./store/parquet.ts";
 import {
   boundsPath,
@@ -35,6 +36,7 @@ import {
   stationListPath,
   stationsPath,
   offsetsPath,
+  checksPath,
   sourcesPath,
   errataPath,
   PRODUCTS,
@@ -53,6 +55,15 @@ import { linkShifts, readLinks } from "./links.ts";
 import { readMatches } from "./matches.ts";
 import { JSON_FILES, dataPackage } from "./store/files.ts";
 import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums.ts";
+import { checkRows, type CheckRow } from "./checks.ts";
+import {
+  fitDatumGaps,
+  readSourceFits,
+  unread,
+  type FitDatumGap,
+  type SourceComparison,
+  type SourceFits,
+} from "./fit/datum-checks.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
 import { usableShares, writeYears } from "./store/years.ts";
@@ -259,7 +270,7 @@ async function renumberAboveFiles(
 }
 
 /**
- * Rebuild `stations.parquet`, `offsets.parquet`, `sources.json` and `errata.json` in `store`, with
+ * Rebuild `stations.parquet`, `offsets.parquet`, `checks.parquet`, `sources.json` and `errata.json` in `store`, with
  * `datapackage.json` and the JSON Schemas that define them (`src/store/files.ts`), from the lists of
  * `all`, the sources it holds, their bounds, and their inventories' flag counts for `rank`. A source in `expected` that
  * has no list, because it went missing, stops the rebuild, which would
@@ -284,6 +295,10 @@ export async function publishStations(
       count: number;
       links: LinkReport;
       datums: DatumReport;
+      /** The rows written to `checks.parquet`, and how many were left out for naming another source's or a withheld station. */
+      checks: { rows: CheckRow[]; otherSource: number; withheld: number };
+      /** For each source with a tidal station, what the comparison of datums with fits covered, or why its fits couldn't be read. */
+      fitComparisons: SourceComparison[];
       unknownErrata: string[];
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
       waiting: Map<string, string>;
@@ -317,9 +332,37 @@ export async function publishStations(
       stations: e.stations && e.stations.filter((id) => held.has(id.slice(0, id.indexOf("/")))),
     }));
   for (const station of linked) station.errata = errataOf(station, shown);
-  // Two files written one after the other: if the second write fails, they're from
+  // Files written one after the other: if a later write fails, they're from
   // different publishes until the next one.
   await writeOffsets(offsetsPath(store), linked.flatMap(offsetRows));
+  // What linking and datums found, naming only this store's stations, as `shown` does, and none withheld.
+  const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
+  // Each source's fits are read on their own, so one that can't be read costs only its own rows,
+  // and checks.parquet names it.
+  const fits: { gaps: FitDatumGap[]; unread: { source: string; stations: string[] }[] } = {
+    gaps: [],
+    unread: [],
+  };
+  const fitComparisons: SourceComparison[] = [];
+  for (const source of listed) {
+    const id = source.metadata.id;
+    // Only a station whose levels carry a tide is compared, so a source with none has nothing to read.
+    const tidal = linked.filter((s) => s.source === id && s.tidal === true);
+    if (!tidal.length) continue;
+    let read: SourceFits;
+    try {
+      read = await readSourceFits(store, id);
+    } catch (error) {
+      fitComparisons.push(unread(id, error instanceof Error ? error.message : String(error)));
+      fits.unread.push({ source: id, stations: tidal.map((s) => s.id).sort() });
+      continue;
+    }
+    const { gaps, comparison } = fitDatumGaps(id, tidal, read, waiting);
+    fits.gaps.push(...gaps);
+    fitComparisons.push(comparison);
+  }
+  const checks = checkRows(report, datums, held, withheld, fits);
+  await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does.
   await writeStations(
@@ -345,13 +388,20 @@ export async function publishStations(
     await writeJson(`${store}/${path.replace(/\.json$/, ".schema.json")}`, schema);
   const ids = new Set(linked.map((s) => s.id));
   // A withheld station is gone on purpose, though an erratum may still name it.
-  const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
   const unknownErrata = [...errata, ...questions].flatMap((e) =>
     (e.stations ?? [])
       .filter((id) => held.has(id.slice(0, id.indexOf("/"))) && !ids.has(id) && !withheld(id))
       .map((id) => `${e.id} ${id}`),
   );
-  return { count: linked.length, links: report, datums, unknownErrata, waiting };
+  return {
+    count: linked.length,
+    links: report,
+    datums,
+    checks,
+    fitComparisons,
+    unknownErrata,
+    waiting,
+  };
 }
 
 /**
@@ -460,9 +510,23 @@ function asPublished<T extends StoredStation>(station: T, epochs: Epoch[]): T {
  * shifts, so a pair is chosen by the offsets its stations have without it.
  */
 export async function stationsToMeasure(store: string, all: Source[]): Promise<StoredStation[]> {
+  return (await toMeasure(store, all)).stations;
+}
+
+/**
+ * `stationsToMeasure`, with the pairs an ID names more than `ID_KM` apart
+ * (`declared`), which `matches` compares so their levels can vouch for the ID.
+ */
+export async function toMeasure(
+  store: string,
+  all: Source[],
+): Promise<{ stations: StoredStation[]; declared: [string, string][] }> {
   const built = await linkedStations(store, all, []);
-  if ("missing" in built) return [];
-  return withDatums(built.gauges, await tideStations()).stations;
+  if ("missing" in built) return { stations: [], declared: [] };
+  return {
+    stations: withDatums(built.gauges, await tideStations()).stations,
+    declared: built.report.far,
+  };
 }
 
 /**
