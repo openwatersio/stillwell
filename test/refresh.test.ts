@@ -825,6 +825,166 @@ describe("publishStations", () => {
     assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
   });
 
+  it("writes the listed stations whose sources sent levels outside the span to checks.parquet", async () => {
+    await refreshSource(store, sourceOf([listed("a"), listed("b"), listed("c")]), { now: NOW });
+    const months = (n: number | null) => Array.from({ length: 12 }, (_, m) => (m === 3 ? n : null));
+    const row = (id: string, year: number, below: number | null, above: number | null) => ({
+      id,
+      epoch: 1,
+      year,
+      hours: 1,
+      flags: [1, 0, 0, 0, 0],
+      version: "x",
+      below_span: months(below),
+      above_span: months(above),
+    });
+    await writeYears(store, "test", [
+      row("test/a", 2008, 5, 0),
+      row("test/a", 2009, 2, 1),
+      // Counted, with none.
+      row("test/b", 2009, 0, 0),
+      // Not counted.
+      { id: "test/c", epoch: 1, year: 2009, hours: 1, flags: [1, 0, 0, 0, 0], version: "x" },
+      // A station no list has, and a withheld one.
+      row("test/gone", 2009, 7, 0),
+      row("test/held", 2009, 7, 0),
+    ]);
+    const test: Source = { ...sourceOf([]), withheld: (id) => (id === "held" ? "asked" : null) };
+    const result = await publishStations(store, [test], ["test"], []);
+    assert.ok("count" in result);
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    const rows = (
+      await db.runAndReadAll(
+        `SELECT finding, station, count, below, above, years FROM '${checksPath(store)}' WHERE finding = 'out_of_span'`,
+      )
+    ).getRowObjectsJson();
+    assert.deepEqual(rows, [
+      {
+        finding: "out_of_span",
+        station: "test/a",
+        count: 8,
+        below: 7,
+        above: 1,
+        years: [2008, 2009],
+      },
+    ]);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
+  it("counts each file's levels outside the span only within its epoch, as a split in the past moves them", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    const file = (year: number, epoch: number) =>
+      seriesPath(store, "levels", "test", "a", year, epoch);
+    // Hourly values, with the counts a backfill's fetch of each month keeps.
+    const write = async (
+      year: number,
+      epoch: number,
+      from: string,
+      to: string,
+      below: Record<number, number> = {},
+    ) => {
+      const rows = [];
+      for (let t = Date.parse(from); t < Date.parse(to); t += 3_600_000)
+        rows.push({ time: t, level: 1, flag: Flag.good });
+      const stats = await writeObservations(file(year, epoch), rows, "NAP");
+      const months = new Map<number, [number, number]>(
+        Array.from({ length: 12 }, (_, m) => [m, [below[m] ?? 0, 0]]),
+      );
+      await commitYears(
+        store,
+        "test",
+        [],
+        new Map([[file(year, epoch), stats]]),
+        new Map([[file(year, epoch), months]]),
+      );
+    };
+    // Fill in March and September 2025, both counted in epoch 1's file.
+    await write(2025, 1, "2025-01-01", "2026-01-01", { 2: 4, 8: 3 });
+    await write(2026, 1, "2026-01-01", "2026-11-04");
+    const counted = async (source: Source) => {
+      const result = await publishStations(store, [source], ["test"], []);
+      assert.ok("checks" in result);
+      return result.checks.rows
+        .filter((r) => r.finding === "out_of_span")
+        .map((r) => [r.station, r.count, r.years]);
+    };
+    assert.deepEqual(await counted(sourceOf([])), [["test/a", 7, [2025]]]);
+
+    // A split from June 2025, and a backfill of epoch 2 whose fetch of September found one.
+    const split = sourceOf([listed("a")], {
+      splits: { "test/a": [{ since: "2025-06-01", note: "moved" }] },
+    });
+    await refreshSource(store, split, { now: NOW });
+    // Until epoch 2 is written, the published epochs stand, and so do their counts.
+    assert.deepEqual(await counted(split), [["test/a", 7, [2025]]]);
+    await write(2025, 2, "2025-06-01", "2026-01-01", { 8: 1 });
+    await write(2026, 2, "2026-01-01", "2026-11-04");
+    // March from epoch 1's file and September from epoch 2's; epoch 1's September is the next epoch's.
+    assert.deepEqual(await counted(split), [["test/a", 5, [2025]]]);
+  });
+
+  it("counts nothing in a rejected epoch's file, whose span the epoch before took back", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await refreshSource(store, sourceOf([listed("a", { datum: "MSL" })]), { now: LATER });
+    const overrides = {
+      epochs: { [epochKey("test/a", LATER)]: { reject: true, note: "the adapter misread it" } },
+    };
+    await refreshSource(store, sourceOf([listed("a", { datum: "MSL" })], overrides), {
+      now: "2027-01-05T00:00:00Z",
+    });
+    // December 2026's fill, counted once in each epoch's file.
+    const december = Array.from({ length: 12 }, (_, m) => (m === 11 ? 3 : 0));
+    await writeYears(
+      store,
+      "test",
+      [1, 2].map((epoch) => ({
+        id: "test/a",
+        epoch,
+        year: 2026,
+        hours: 1,
+        flags: [1, 0, 0, 0, 0],
+        version: "x",
+        below_span: december,
+        above_span: december.map(() => 0),
+      })),
+    );
+    const result = await publishStations(store, [sourceOf([], overrides)], ["test"], []);
+    assert.ok("checks" in result);
+    assert.deepEqual(
+      result.checks.rows
+        .filter((r) => r.finding === "out_of_span")
+        .map((r) => [r.station, r.count, r.years]),
+      [["test/a", 3, [2026]]],
+    );
+  });
+
+  it("names a source's stations when its inventory can't be read, and publishes the rest", async () => {
+    await refreshSource(store, sourceOf([listed("b"), listed("a")]), { now: NOW });
+    await mkdir(dirname(yearsPath(store, "test")), { recursive: true });
+    await writeFile(yearsPath(store, "test"), "not parquet");
+    const result = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("count" in result);
+    assert.equal(result.count, 2);
+    assert.deepEqual(
+      result.checks.rows.map((r) => [r.finding, r.station, r.stations]),
+      [["inventory_unread", "test/a", ["test/a", "test/b"]]],
+    );
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
+  it("names a source's stations when its inventory file is missing, and none when it's empty", async () => {
+    await refreshSource(store, sourceOf([listed("b"), listed("a")]), { now: NOW });
+    const rows = async () => {
+      const result = await publishStations(store, [sourceOf([])], ["test"], []);
+      assert.ok("count" in result);
+      return result.checks.rows.map((r) => [r.finding, r.station, r.stations]);
+    };
+    // The refresh wrote an empty one, which is read, with nothing counted.
+    assert.deepEqual(await rows(), []);
+    await rm(yearsPath(store, "test"));
+    assert.deepEqual(await rows(), [["inventory_unread", "test/a", ["test/a", "test/b"]]]);
+  });
+
   it("writes a tidal station's datums that differ from its own fit's, and goes on without a source's fits it can't read", async () => {
     await refreshSource(
       store,

@@ -329,6 +329,37 @@ describe("recipient", () => {
   });
 });
 
+describe("levels outside the span", () => {
+  it("reports neither the levels a source sent outside the span nor an inventory the store couldn't read", () => {
+    const empty = { ...LINKS, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] };
+    const { rows } = checkRows(
+      empty,
+      { ...DATUMS, far: [], disagree: [] },
+      HELD,
+      () => false,
+      { gaps: [], unread: [] },
+      {
+        spans: new Map([["coops/1", { below: 3, above: 0, years: [2005] }]]),
+        unread: new Map([["usgs", ["usgs/2", "usgs/3"]]]),
+      },
+    );
+    assert.deepEqual(
+      rows.map((r) => [r.finding, reason(r)]),
+      [
+        [
+          "out_of_span",
+          "The levels are the agency's own placeholders, which the store leaves out; they contradict nothing it publishes.",
+        ],
+        [
+          "inventory_unread",
+          "The store couldn't read its own inventory; it says nothing of the agency's data.",
+        ],
+      ],
+    );
+    assert.deepEqual(checksDrafts(rows, STATIONS, agency, "December 2026").drafts, []);
+  });
+});
+
 describe("linkInRecord", () => {
   const holds = (s: Station, id: string) => sources[s.source]!.linkInRecord?.(s, id) ?? false;
 

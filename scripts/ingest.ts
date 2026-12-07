@@ -162,7 +162,13 @@ import {
   type YearStats,
   readJson,
 } from "../src/store/parquet.ts";
-import { commitYears, markYears, readYears, reconcileYears } from "../src/store/years.ts";
+import {
+  commitYears,
+  markYears,
+  readYears,
+  reconcileYears,
+  type MonthCounts,
+} from "../src/store/years.ts";
 import { loadReferences } from "../src/fit/reference-links.ts";
 import { datumsSource } from "../src/fit/datums-store.ts";
 import { fitSource, readFits } from "../src/fit/store.ts";
@@ -907,6 +913,8 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // ends. Before the bounds are lowered, so a batch skipped here leaves them alone.
     const ids = batch.filter((s) => s.products.includes("levels")).map((s) => s.id);
     const written = new Map<string, YearStats>();
+    // Each fetched year file's levels outside the span by month, which its row keeps.
+    const counted = new Map<string, MonthCounts>();
     let marked: string[];
     try {
       marked = await markYears(store, sourceId, ids);
@@ -1028,6 +1036,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
                 written,
                 report,
               );
+              if (report.months) counted.set(files!.path(from.getUTCFullYear()), report.months);
               // Counted whatever came of the year, so a source whose values all turned to fill shows as that.
               if (report.dropped.count) {
                 leftOut.merge(report.dropped);
@@ -1115,7 +1124,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         batchSaved = false;
       }
     try {
-      await commitYears(store, sourceId, marked, written);
+      await commitYears(store, sourceId, marked, written, counted);
     } catch (error) {
       fail("inventory", error);
       batchSaved = false;
