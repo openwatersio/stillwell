@@ -1,6 +1,4 @@
 station,change,datum,before_m,after_m,chart_datum_before,chart_datum_after
-bodc/lla,lost,MSL,-4.131,,CD,CD
-bodc/lla,lost,LAT,0.42,,CD,CD
 bom/001,chart datum,,,-0.382,,MLLW
 bom/025,chart datum,,,-0.851,,LAT
 bom/129,chart datum,,,0.044,,LAT
@@ -117,6 +115,7 @@ cmems/FuerteventuraTG,chart datum,,,0.005,,LAT
 cmems/GaletsTG,chart datum,,-0.088,,LAT,
 cmems/Gedser,chart datum,,-0.07,,MSL,
 cmems/GijonTG,chart datum,,,-0.381,,LAT
+cmems/GomeraTG,chart datum,,,-0.208,,LAT
 cmems/GoteborgAgnesberg,chart datum,,-0.265,,MSL,
 cmems/GoteborgHisingsbron,chart datum,,-0.164,,MSL,
 cmems/GoteborgKrossholmen,chart datum,,-0.102,,MSL,
@@ -149,8 +148,8 @@ cmems/HonningsvaagTG,chart datum,,1.691,1.673,LAT,CD
 cmems/Hornbaek,chart datum,,-0.098,,MSL,
 cmems/HuelvaTG,chart datum,,,-0.096,,LAT
 cmems/HusumTG,chart datum,,,2.411,,LAT
-cmems/IJgeulstroompaal1TG,chart datum,,,1.056,,LAT
-cmems/IJmondstroompaalTG,chart datum,,,1.056,,LAT
+cmems/IJgeulstroompaal1TG,chart datum,,,1.018,,LAT
+cmems/IJmondstroompaalTG,chart datum,,,1.018,,LAT
 cmems/IleDAixTG,chart datum,,-0.224,0,LAT,ZH
 cmems/IleRousseTG,chart datum,,-0.225,0,LAT,ZH
 cmems/IleRoyaleAnseLegoffTG,chart datum,,-0.593,0,LAT,ZH
@@ -258,7 +257,7 @@ cmems/NoumeaNumboTG,chart datum,,-0.115,0,LAT,ZH
 cmems/Ny-AlesundTG,chart datum,,1.018,0.952,LAT,CD
 cmems/NynasFiskehamn,chart datum,,-0.105,,MSL,
 cmems/Onsala,chart datum,,-0.045,,MSL,
-cmems/Oosterschelde11TG,chart datum,,,1.948,,LAT
+cmems/Oosterschelde11TG,chart datum,,,1.947,,LAT
 cmems/OscarsborgTG,chart datum,,0.407,0.705,LAT,CD
 cmems/Oskarshamn,lost,MSL,-0.15,,MSL,
 cmems/Oskarshamn,lost,LAT,0.002,,MSL,
@@ -317,7 +316,7 @@ cmems/RoscoffTG,chart datum,,-0.322,0,LAT,ZH
 cmems/RossaveelPier,chart datum,,,2.665,,LAT
 cmems/Rosslare,chart datum,,,1.04,,LAT
 cmems/SaintGildasTG,chart datum,,-0.072,0,LAT,ZH
-cmems/SaintMaloTG,chart datum,,-0.108,0,LAT,ZH
+cmems/SaintMaloTG,chart datum,,-0.108,-0.0001,LAT,ZH
 cmems/SaintMartinTG,lost,MSL,-0.512,,LAT,
 cmems/SaintMartinTG,lost,LAT,-0.229,,LAT,
 cmems/SaintMartinTG,chart datum,,-0.229,,LAT,
@@ -1301,22 +1300,22 @@ dwr/B91475,lost,MSL,-1.673,,MLLW,
 dwr/B91475,lost,LAT,-1.04,,MLLW,
 dwr/B91475,lost,MLLW,-1.404,,MLLW,
 dwr/B91475,chart datum,,-1.404,,MLLW,
-dwr/B91511,lost,MSL,-1.5934,,MLLW,
-dwr/B91511,lost,LAT,-0.9224,,MLLW,
-dwr/B91511,lost,MLLW,-1.4264,,MLLW,
-dwr/B91511,chart datum,,-1.4264,,MLLW,
-dwr/B94175,chart datum,,,-1.155,,MLLW
+dwr/B91750,lost,MSL,-2.256,,MLLW,
+dwr/B91750,lost,LAT,-1.431,,MLLW,
+dwr/B91750,lost,MLLW,-1.99,,MLLW,
+dwr/B91750,chart datum,,-1.99,,MLLW,
 dwr/B95410Q,chart datum,,,-1.043,,MLLW
+dwr/B95421,lost,MSL,-1.3459,,MLLW,
+dwr/B95421,lost,LAT,-1.0299,,MLLW,
+dwr/B95421,lost,MLLW,-1.2189,,MLLW,
+dwr/B95421,chart datum,,-1.2189,,MLLW,
 dwr/B95480,lost,MSL,-0.758,,MLLW,
 dwr/B95480,lost,LAT,-0.694,,MLLW,
 dwr/B95480,lost,MLLW,-0.73,,MLLW,
 dwr/B95480,chart datum,,-0.73,,MLLW,
 dwr/B95640Q,chart datum,,,-0.615,,MLLW
 dwr/B95760Q,chart datum,,,-1.228,,MLLW
-dwr/B95765,chart datum,,,-1.389,,MLLW
 dwr/E33670Q,chart datum,,,-0.438,,MLLW
-ea/E73339,lost,MSL,-0.281,,CD,CD
-ea/E73339,lost,LAT,4.27,,CD,CD
 gesla/a121tg-a12-nld-cmems,lost,MSL,-0.212,,LAT,
 gesla/a121tg-a12-nld-cmems,lost,LAT,0.356,,LAT,
 gesla/a121tg-a12-nld-cmems,chart datum,,0.356,,LAT,
@@ -1588,7 +1587,6 @@ gesla/brays_bayou-bra-usa-hct,chart datum,,,-0.127,,MLLW
 gesla/bregaillontg_10minute-bre-fra-cmems,lost,MSL,-0.413,,LAT,
 gesla/bregaillontg_10minute-bre-fra-cmems,lost,LAT,-0.187,,LAT,
 gesla/bregaillontg_10minute-bre-fra-cmems,chart datum,,-0.187,,LAT,
-gesla/breitenberg-5970038-deu-wsv,chart datum,,-4.49,-5.0092,LAT,SKN
 gesla/brementg-bre-deu-cmems,chart datum,,2.191,2.12,LAT,SKN
 gesla/bremerhaventg-bre-deu-cmems,chart datum,,2.598,2.64,LAT,SKN
 gesla/breskens_veerhaven-bre-nld-rws,chart datum,,,2.522,,LAT
@@ -1611,7 +1609,6 @@ gesla/brofjorden-bro-swe-cmems,chart datum,,-0.024,,MSL,
 gesla/brofjorden_sjov-35109-swe-smhi,chart datum,,0,0,MSL,RH2000
 gesla/brokdorf-5970050-deu-wsv,chart datum,,-3.197,-3.1128,LAT,SKN
 gesla/brouwersdam_brouwershavense_gat_2-bro-nld-rws,chart datum,,,1.583,,LAT
-gesla/brouwersdam_brouwershavense_gat_8-bro-nld-rws,chart datum,,,1.615,,LAT
 gesla/brouwersdam_buiten-bro-nld-rws,lost,MSL,0.079,,LAT,
 gesla/brouwersdam_buiten-bro-nld-rws,lost,LAT,1.715,,LAT,
 gesla/brouwersdam_buiten-bro-nld-rws,chart datum,,1.715,,LAT,
@@ -1646,7 +1643,6 @@ gesla/burlington_ontario-13150-can-meds,lost,LAT,-0.467,,LLWLT,
 gesla/burlington_ontario-13150-can-meds,lost,LLWLT,-0.469,,LLWLT,
 gesla/burlington_ontario-13150-can-meds,chart datum,,-0.469,,LLWLT,
 gesla/buttelerhrne-4960060-deu-wsv,chart datum,,-4.017,-3.9508,LAT,SKN
-gesla/buxtehude-5950080-deu-wsv,chart datum,,-4.36,-5.0373,LAT,SKN
 gesla/calais-55-fra-refmar,chart datum,,-0.137,0.001,LAT,ZH
 gesla/calaistg_60minute-cal-fra-cmems,chart datum,,-0.047,0.0005,LAT,ZH
 gesla/calcasieu_river_at_hwy_171_at_moss_bluff_la-8015910-usa-usgs,lost,MSL,-7.918,,MLLW,
@@ -1930,7 +1926,6 @@ gesla/elsfleth-4970010-deu-wsv,chart datum,,-2.786,-2.8383,LAT,SKN
 gesla/elsflethohrt-4960080-deu-wsv,chart datum,,-2.834,-2.849,LAT,SKN
 gesla/emdenneueseeschleuse-3970010-deu-wsv,chart datum,,-2.513,-2.6162,LAT,SKN
 gesla/emdentg-emd-deu-cmems,chart datum,,2.455,2.39,LAT,SKN
-gesla/empel_beneden-emp-nld-rws,chart datum,,,-0.371,,LAT
 gesla/emshrn-9340010-deu-wsv,chart datum,,-3.104,-3.0978,LAT,SKN
 gesla/enewetok-006b-mhl-uhslc_rq,lost,MSL,-0.858,,MLLW,
 gesla/enewetok-006b-mhl-uhslc_rq,lost,LAT,-0.119,,MLLW,
@@ -2040,6 +2035,7 @@ gesla/foster_creek_at_goose_creek_sc-21720612-usa-usgs,lost,MLLW,-1.244,,MLLW,
 gesla/foster_creek_at_goose_creek_sc-21720612-usa-usgs,chart datum,,-1.244,,MLLW,
 gesla/fredericia-fre-dnk-cmems,chart datum,,-0.065,,MSL,
 gesla/frederikshavn-fre-dnk-cmems,chart datum,,0.026,,MSL,
+gesla/fremantle_fishing_boat_harbour-fffbh01-aus-bom,chart datum,,,-0.156,,LAT
 gesla/furuogrund-2055-swe-smhi,chart datum,,,0,,RH2000
 gesla/fynshav-fyn-dnk-cmems,lost,MSL,-0.078,,MSL,
 gesla/fynshav-fyn-dnk-cmems,lost,LAT,0.101,,MSL,
@@ -2315,7 +2311,6 @@ gesla/islamujeres_flotador-7-mex-unam,chart datum,,,-2.321,,LAT
 gesla/ittoqqortoormiit-809-dnk-uhslc_fd,lost,MSL,-1.415,,LAT,
 gesla/ittoqqortoormiit-809-dnk-uhslc_fd,lost,LAT,-0.707,,LAT,
 gesla/ittoqqortoormiit-809-dnk-uhslc_fd,chart datum,,-0.707,,LAT,
-gesla/itzehoehafen-5970042-deu-wsv,chart datum,,-4.035,-5.0082,LAT,SKN
 gesla/izuhara-hd23-jpn-jodc_jcg,chart datum,,,-0.908,,NLLW
 gesla/jacksonville_beach-8720291-usa-noaa,lost,LAT,-1.448,,MLLW,MLLW
 gesla/jadeweserport-9430050-deu-wsv,chart datum,,-2.454,-2.5578,LAT,SKN
@@ -2355,8 +2350,6 @@ gesla/kalixkarlsborg-kal-swe-cmems,chart datum,,-0.145,,MSL,
 gesla/kalixstoron-kal-swe-cmems,lost,MSL,-0.167,,MSL,
 gesla/kalixstoron-kal-swe-cmems,lost,LAT,0.04,,MSL,
 gesla/kalixstoron-kal-swe-cmems,chart datum,,-0.167,,MSL,
-gesla/kalkgrundtg-kal-deu-cmems,lost,MSL,-0.12,,MSL,
-gesla/kalkgrundtg-kal-deu-cmems,lost,LAT,0.069,,MSL,
 gesla/kalkgrundtg-kal-deu-cmems,chart datum,,-0.12,,MSL,
 gesla/kallosluis_schelde-kal-nld-rws,chart datum,,,3.165,,LAT
 gesla/kalmar_sjov-35105-swe-smhi,lost,MSL,-0.183,,MSL,RH2000
@@ -2444,15 +2437,11 @@ gesla/koolewong_decom-212422-aus-bom,chart datum,,,0.293,,LAT
 gesla/koper_60minute-kop-svn-cmems,lost,MSL,-2.273,,LAT,
 gesla/koper_60minute-kop-svn-cmems,lost,LAT,-1.888,,LAT,
 gesla/koper_60minute-kop-svn-cmems,chart datum,,-1.888,,LAT,
-gesla/korotiti_bay-gbit-nzl-ttw,lost,MSL,-5.843,,LAT,
-gesla/korotiti_bay-gbit-nzl-ttw,lost,LAT,-3.46,,LAT,
-gesla/korotiti_bay-gbit-nzl-ttw,chart datum,,-3.46,,LAT,
 gesla/korsor-kor-dnk-cmems,chart datum,,-0.124,,MSL,
 gesla/koserow-9690093-deu-wsv,chart datum,,-5.125,,MSL,
 gesla/koserowtg-kos-deu-cmems,chart datum,,-0.1578,,MSL,
 gesla/kozushima-hd09-jpn-jodc_jcg,chart datum,,,-1.114,,NLLW
 gesla/krautsandreede-5970031-deu-wsv,chart datum,,-3.153,-3.1218,LAT,SKN
-gesla/krckausperrwerkbp-5970023-deu-wsv,chart datum,,-3.204,-5.0293,LAT,SKN
 gesla/kreekrak_noord-kreekrnd-nld-rws_hist,lost,MSL,-0.028,,LAT,
 gesla/kreekrak_noord-kreekrnd-nld-rws_hist,lost,LAT,0.731,,LAT,
 gesla/kreekrak_noord-kreekrnd-nld-rws_hist,chart datum,,0.731,,LAT,
@@ -2570,7 +2559,7 @@ gesla/lerwick-ler-gbr-cmems,chart datum,,-0.095,0,LAT,CD
 gesla/les_sables_d_olonne-62-fra-refmar,chart datum,,-0.163,0,LAT,ZH
 gesla/lessablesdolonnetg_60minute-les-fra-cmems,chart datum,,-0.163,0,LAT,ZH
 gesla/leuchtturmalteweser-9460040-deu-wsv,chart datum,,-2.792,-2.869,LAT,SKN
-gesla/lhort-5960010-deu-wsv,chart datum,,-3.128,-3.1095,LAT,SKN
+gesla/lhort-5960010-deu-wsv,chart datum,,-3.128,-3.1102,LAT,SKN
 gesla/liberty_cut_a_little_holland_tract_nr_courtland_ca-11455146-usa-usgs,lost,MSL,-1.306,,MLLW,
 gesla/liberty_cut_a_little_holland_tract_nr_courtland_ca-11455146-usa-usgs,lost,LAT,-0.463,,MLLW,
 gesla/liberty_cut_a_little_holland_tract_nr_courtland_ca-11455146-usa-usgs,lost,MLLW,-0.662,,MLLW,
@@ -2610,8 +2599,6 @@ gesla/ljusne_sjov-35127-swe-smhi,chart datum,,-0.115,0,MSL,RH2000
 gesla/ljusnelotsstation-lju-swe-cmems,lost,MSL,-0.115,,MSL,
 gesla/ljusnelotsstation-lju-swe-cmems,lost,LAT,0.064,,MSL,
 gesla/ljusnelotsstation-lju-swe-cmems,chart datum,,-0.115,,MSL,
-gesla/llandudno-lla-gbr-bodc,lost,MSL,-4.131,,LAT,CD
-gesla/llandudno-lla-gbr-bodc,lost,LAT,0.42,,LAT,CD
 gesla/llandudno-lla-gbr-bodc,chart datum,,0.42,0,LAT,CD
 gesla/llandudno-lla-gbr-cmems,chart datum,,0.413,0,LAT,CD
 gesla/lobos_de_afuera-084-per-uhslc_fd,lost,MSL,-1.374,,LAT,
@@ -2811,9 +2798,6 @@ gesla/morrisburg_ontario-14660-can-meds,lost,MSL,-0.614,,LLWLT,
 gesla/morrisburg_ontario-14660-can-meds,lost,LAT,-0.315,,LLWLT,
 gesla/morrisburg_ontario-14660-can-meds,lost,LLWLT,-0.32,,LLWLT,
 gesla/morrisburg_ontario-14660-can-meds,chart datum,,-0.32,,LLWLT,
-gesla/moulmein-906-mmr-uhslc_fd,lost,MSL,-2.775,,LAT,
-gesla/moulmein-906-mmr-uhslc_fd,lost,LAT,-0.349,,LAT,
-gesla/moulmein-906-mmr-uhslc_fd,chart datum,,-0.349,,LAT,
 gesla/mouth_of_the_black_river_mi-9014090-usa-noaa,lost,MSL,-176.288,,MLLW,
 gesla/mouth_of_the_black_river_mi-9014090-usa-noaa,lost,LAT,-176.159,,MLLW,
 gesla/mouth_of_the_black_river_mi-9014090-usa-noaa,lost,MLLW,-176.224,,MLLW,
@@ -2843,6 +2827,7 @@ gesla/mystic_river_at_route_1_bridge_at_mystic_ct-412117071580800-usa-usgs,lost,
 gesla/mystic_river_at_route_1_bridge_at_mystic_ct-412117071580800-usa-usgs,lost,LAT,0.718,,MLLW,
 gesla/mystic_river_at_route_1_bridge_at_mystic_ct-412117071580800-usa-usgs,lost,MLLW,0.421,,MLLW,
 gesla/mystic_river_at_route_1_bridge_at_mystic_ct-412117071580800-usa-usgs,chart datum,,0.421,,MLLW,
+gesla/nakatoshima-hd30-jpn-jodc_jcg,chart datum,,,-1.097,,NLLW
 gesla/nantes_salorges-6143-fra-refmar,chart datum,,-0.833,0,LAT,ZH
 gesla/nantes_usine_brulee-399-fra-refmar,chart datum,,-0.58,0,LAT,ZH
 gesla/nantessalorgestg_60minute-nan-fra-cmems,chart datum,,-0.833,0,LAT,ZH
@@ -2875,10 +2860,6 @@ gesla/new_canal_station-8761927-usa-noaa,lost,MSL,-1.558,,MLLW,
 gesla/new_canal_station-8761927-usa-noaa,lost,LAT,-1.331,,MLLW,
 gesla/new_canal_station-8761927-usa-noaa,lost,MLLW,-1.473,,MLLW,
 gesla/new_canal_station-8761927-usa-noaa,chart datum,,-1.473,,MLLW,
-gesla/new_river_burnt_bridge_road-10134-usa-nwfwmd,lost,MSL,-0.225,,MLLW,
-gesla/new_river_burnt_bridge_road-10134-usa-nwfwmd,lost,LAT,0.448,,MLLW,
-gesla/new_river_burnt_bridge_road-10134-usa-nwfwmd,lost,MLLW,0.124,,MLLW,
-gesla/new_river_burnt_bridge_road-10134-usa-nwfwmd,chart datum,,0.124,,MLLW,
 gesla/newcastle_creek-122-can-meds,lost,MSL,-1.531,,LLWLT,
 gesla/newcastle_creek-122-can-meds,lost,LAT,-0.657,,LLWLT,
 gesla/newcastle_creek-122-can-meds,lost,LLWLT,-0.701,,LLWLT,
@@ -2894,7 +2875,6 @@ gesla/newport-new-gbr-cmems,chart datum,,0.396,0,LAT,CD
 gesla/newport-npo-gbr-bodc,chart datum,,0.479,0,LAT,CD
 gesla/nice-339-fra-refmar,chart datum,,-0.261,0,LAT,ZH
 gesla/nicetg_60minute-nic-fra-cmems,chart datum,,-0.261,0,LAT,ZH
-gesla/niederblockland-4940020-deu-wsv,chart datum,,-4.582,-5.0212,LAT,SKN
 gesla/nokbrunsbttel-5970091-deu-wsv,lost,MSL,-4.906,,LAT,
 gesla/nokbrunsbttel-5970091-deu-wsv,lost,LAT,-4.8,,LAT,
 gesla/nokbrunsbttel-5970091-deu-wsv,chart datum,,-4.8,,LAT,
@@ -3034,7 +3014,7 @@ gesla/oulu_toppila-134248-fin-fmi,lost,LAT,0.186,,MSL,
 gesla/oulu_toppila-134248-fin-fmi,chart datum,,-0.027,,MSL,
 gesla/ouvea-380-fra-refmar,chart datum,,-0.106,0,LAT,ZH
 gesla/ouveatg_60minute-ouv-fra-cmems,chart datum,,-0.106,0,LAT,ZH
-gesla/over-5950010-deu-wsv,chart datum,,-3.843,-3.3701,LAT,SKN
+gesla/over-5950010-deu-wsv,chart datum,,-3.843,-3.3703,LAT,SKN
 gesla/oxelosund_vinterklasen_sjov-35118-swe-smhi,lost,MSL,-0.124,,MSL,RH2000
 gesla/oxelosund_vinterklasen_sjov-35118-swe-smhi,lost,LAT,0.017,,MSL,RH2000
 gesla/oxelosund_vinterklasen_sjov-35118-swe-smhi,chart datum,,-0.124,0,MSL,RH2000
@@ -3102,7 +3082,6 @@ gesla/pine_island_bayou_abv_bi_pump_plant_beaumont_tx-8041749-usa-usgs,lost,MSL,
 gesla/pine_island_bayou_abv_bi_pump_plant_beaumont_tx-8041749-usa-usgs,lost,LAT,-0.933,,MLLW,
 gesla/pine_island_bayou_abv_bi_pump_plant_beaumont_tx-8041749-usa-usgs,lost,MLLW,-1.05,,MLLW,
 gesla/pine_island_bayou_abv_bi_pump_plant_beaumont_tx-8041749-usa-usgs,chart datum,,-1.05,,MLLW,
-gesla/pinnausperrwerkbp-5970018-deu-wsv,chart datum,,-3.238,-5.0257,LAT,SKN
 gesla/plymouth-ply-gbr-cmems,chart datum,,-0.165,0,LAT,CD
 gesla/pogum-3950020-deu-wsv,chart datum,,-2.557,-2.6163,LAT,SKN
 gesla/point_edward_ontario-11940-can-meds,lost,MSL,-0.87,,LLWLT,
@@ -3140,10 +3119,6 @@ gesla/porpoise_bay_bc-7852-can-meds,lost,LAT,-0.018,,LLWLT,
 gesla/porpoise_bay_bc-7852-can-meds,lost,LLWLT,-0.104,,LLWLT,
 gesla/porpoise_bay_bc-7852-can-meds,chart datum,,-0.104,,LLWLT,
 gesla/port_audrey-9454673-usa-noaa,lost,LAT,1.82,,MLLW,MLLW
-gesla/port_aux_basques-273-can-uhslc_fd,lost,MSL,-1.226,,LLWLT,
-gesla/port_aux_basques-273-can-uhslc_fd,lost,LAT,-0.372,,LLWLT,
-gesla/port_aux_basques-273-can-uhslc_fd,lost,LLWLT,-0.402,,LLWLT,
-gesla/port_aux_basques-273-can-uhslc_fd,chart datum,,-0.402,,LLWLT,
 gesla/port_bloc-15-fra-refmar,chart datum,,-0.665,0,LAT,ZH
 gesla/port_bloc_gpm-297-fra-refmar,chart datum,,-0.549,0,LAT,ZH
 gesla/port_bonython-61837-aus-bom,chart datum,,,0.048,,LAT
@@ -3224,14 +3199,8 @@ gesla/progreso_yuc-721b-mex-uhslc_rq,lost,MSL,-0.068,,LAT,
 gesla/progreso_yuc-721b-mex-uhslc_rq,lost,LAT,0.603,,LAT,
 gesla/progreso_yuc-721b-mex-uhslc_rq,chart datum,,0.603,,LAT,
 gesla/prosperpolder-pro-nld-rws,chart datum,,,3.015,,LAT
-gesla/puerto_angel-672-mex-unam_hist,lost,MSL,-5.001,,LAT,
-gesla/puerto_angel-672-mex-unam_hist,lost,LAT,-4.265,,LAT,
-gesla/puerto_angel-672-mex-unam_hist,chart datum,,-4.265,,LAT,
 gesla/puerto_montt-684-chl-uhslc_fd,chart datum,,-2.096,,MLWS,
 gesla/puerto_montt-684a-chl-uhslc_rq,chart datum,,-2.191,,MLWS,
-gesla/puerto_vallarta-393-mex-unam_hist,lost,MSL,-4.029,,LAT,
-gesla/puerto_vallarta-393-mex-unam_hist,lost,LAT,-2.954,,LAT,
-gesla/puerto_vallarta-393-mex-unam_hist,chart datum,,-2.954,,LAT,
 gesla/puerto_williams-287a-chl-uhslc_rq,chart datum,,-1.061,,MLWS,
 gesla/puertochiapas_radar-18-mex-unam,chart datum,,,-5.566,,LAT
 gesla/puertovallarta_flotador-19-mex-unam,lost,MSL,-4.028,,LAT,
@@ -3285,7 +3254,6 @@ gesla/rincon_bayou_channel_nr_calallen_tx-8211503-usa-usgs,lost,MLLW,-0.339,,MLL
 gesla/rincon_bayou_channel_nr_calallen_tx-8211503-usa-usgs,chart datum,,-0.339,,MLLW,
 gesla/ringhals-2105-swe-smhi,chart datum,,-0.065,0,MSL,RH2000
 gesla/ringhals-rin-swe-cmems,chart datum,,-0.066,,MSL,
-gesla/ritterhude-4940030-deu-wsv,chart datum,,-3.948,-5.0228,LAT,SKN
 gesla/rmn_imperia-rmn-ita-cmems,chart datum,,,0.006,,MLWS
 gesla/robbensdsteert-9460010-deu-wsv,chart datum,,-2.365,-2.4872,LAT,SKN
 gesla/rochefort-118-fra-refmar,lost,MSL,-4.187,,LAT,
@@ -3355,6 +3323,10 @@ gesla/sacramento_river_at_hood-b91780-usa-cdwr,lost,MSL,-1.411,,MLLW,
 gesla/sacramento_river_at_hood-b91780-usa-cdwr,lost,LAT,-0.459,,MLLW,
 gesla/sacramento_river_at_hood-b91780-usa-cdwr,lost,MLLW,-1.088,,MLLW,
 gesla/sacramento_river_at_hood-b91780-usa-cdwr,chart datum,,-1.088,,MLLW,
+gesla/sacramento_river_at_snodgrass_slough-b91750-usa-cdwr,lost,MSL,-2.256,,MLLW,
+gesla/sacramento_river_at_snodgrass_slough-b91750-usa-cdwr,lost,LAT,-1.431,,MLLW,
+gesla/sacramento_river_at_snodgrass_slough-b91750-usa-cdwr,lost,MLLW,-1.99,,MLLW,
+gesla/sacramento_river_at_snodgrass_slough-b91750-usa-cdwr,chart datum,,-1.99,,MLLW,
 gesla/sacramento_ship_channel_at_ryer_island-rye-usa-cdwr,lost,MSL,-1.511,,MLLW,
 gesla/sacramento_ship_channel_at_ryer_island-rye-usa-cdwr,lost,LAT,-0.604,,MLLW,
 gesla/sacramento_ship_channel_at_ryer_island-rye-usa-cdwr,lost,MLLW,-0.925,,MLLW,
@@ -3456,9 +3428,6 @@ gesla/sheerness-she-gbr-cmems,chart datum,,0.001,0,LAT,CD
 gesla/shibaura-hd07-jpn-jodc_jcg,chart datum,,,-0.649,,NLLW
 gesla/shoal_bay-209474-aus-bom,chart datum,,,-0.067,,LAT
 gesla/sian_ka_an-418-mex-unam_hist,chart datum,,,-2.85,,LAT
-gesla/sibolga-122-idn-uhslc_fd,lost,MSL,-1.811,,LAT,
-gesla/sibolga-122-idn-uhslc_fd,lost,LAT,-1.224,,LAT,
-gesla/sibolga-122-idn-uhslc_fd,chart datum,,-1.224,,LAT,
 gesla/sillamae-sil-est-cmems,chart datum,,-0.041,,MSL,
 gesla/simpevarp-sim-swe-cmems,lost,MSL,-0.123,,MSL,
 gesla/simpevarp-sim-swe-cmems,lost,LAT,0.039,,MSL,
@@ -3468,10 +3437,6 @@ gesla/simpevarp_sjov-35200-swe-smhi,lost,LAT,0.04,,MSL,RH2000
 gesla/simpevarp_sjov-35200-swe-smhi,chart datum,,-0.123,0,MSL,RH2000
 gesla/simrishamn-2320-swe-smhi,chart datum,,-0.174,0,MSL,RH2000
 gesla/simrishamn-sim-swe-cmems,chart datum,,-0.157,,MSL,
-gesla/sims_bayou_at_houston_tx-8075500-usa-usgs,lost,MSL,-1.739,,MLLW,
-gesla/sims_bayou_at_houston_tx-8075500-usa-usgs,lost,LAT,-1.155,,MLLW,
-gesla/sims_bayou_at_houston_tx-8075500-usa-usgs,lost,MLLW,-1.468,,MLLW,
-gesla/sims_bayou_at_houston_tx-8075500-usa-usgs,chart datum,,-1.468,,MLLW,
 gesla/sint_annaland_haven_steiger-sin-nld-rws,chart datum,,,1.839,,LAT
 gesla/sirevagtg-sir-nor-cmems,chart datum,,0.171,0.432,LAT,CD
 gesla/sjaellandsodde-sja-dnk-cmems,chart datum,,-0.178,,MSL,
@@ -3500,10 +3465,6 @@ gesla/snow_hill-8571359-usa-noaa,chart datum,,-3.885,,MLLW,
 gesla/socoatg_60minute-soc-fra-cmems,chart datum,,-0.151,0,LAT,ZH
 gesla/solenzara-710-fra-refmar,chart datum,,0.344,0,LAT,ZH
 gesla/solenzaratg_60minute-sol-fra-cmems,chart datum,,-0.297,0,LAT,ZH
-gesla/soma-gs18-jpn-jodc_giaj,lost,MSL,-2.043,,NLLW,
-gesla/soma-gs18-jpn-jodc_giaj,lost,LAT,-0.887,,NLLW,
-gesla/soma-gs18-jpn-jodc_giaj,lost,NLLW,-1.119,,NLLW,
-gesla/soma-gs18-jpn-jodc_giaj,chart datum,,-1.119,,NLLW,
 gesla/sonderborg-son-dnk-cmems,lost,MSL,-0.094,,MSL,
 gesla/sonderborg-son-dnk-cmems,lost,LAT,0.085,,MSL,
 gesla/sonderborg-son-dnk-cmems,chart datum,,-0.094,,MSL,
@@ -3631,10 +3592,6 @@ gesla/sw_pier_st_marys_river_mi-9076070-usa-noaa,chart datum,,-183.129,,MLLW,
 gesla/swanage_pier-swp-gbr-cco,chart datum,,-0.221,0,LAT,CD
 gesla/swanagepiertg-swa-gbr-cmems,chart datum,,-0.219,0,LAT,CD
 gesla/syowa_station_antarctica-hd50-ata-jodc_jcg,chart datum,,,-1.356,,LAT
-gesla/tadotsu-7319-jpn-jodc_pahb,lost,MSL,-2.071,,NLLW,
-gesla/tadotsu-7319-jpn-jodc_pahb,lost,LAT,0.142,,NLLW,
-gesla/tadotsu-7319-jpn-jodc_pahb,lost,NLLW,-0.045,,NLLW,
-gesla/tadotsu-7319-jpn-jodc_pahb,chart datum,,-0.045,,NLLW,
 gesla/tallinn-tal-est-cmems,lost,MSL,0.006,,MSL,
 gesla/tallinn-tal-est-cmems,lost,LAT,0.196,,MSL,
 gesla/tallinn-tal-est-cmems,chart datum,,0.006,,MSL,
@@ -3693,6 +3650,10 @@ gesla/toledo_oh-9063085-usa-noaa,lost,MSL,-174.246,,MLLW,
 gesla/toledo_oh-9063085-usa-noaa,lost,LAT,-173.965,,MLLW,
 gesla/toledo_oh-9063085-usa-noaa,lost,MLLW,-174.084,,MLLW,
 gesla/toledo_oh-9063085-usa-noaa,chart datum,,-174.084,,MLLW,
+gesla/tom_paine_slough_above_intake_structure-b95421-usa-cdwr,lost,MSL,-1.346,,MLLW,
+gesla/tom_paine_slough_above_intake_structure-b95421-usa-cdwr,lost,LAT,-1.03,,MLLW,
+gesla/tom_paine_slough_above_intake_structure-b95421-usa-cdwr,lost,MLLW,-1.219,,MLLW,
+gesla/tom_paine_slough_above_intake_structure-b95421-usa-cdwr,chart datum,,-1.219,,MLLW,
 gesla/toronto_ontario-13320-can-meds,lost,MSL,-0.617,,LLWLT,
 gesla/toronto_ontario-13320-can-meds,lost,LAT,-0.348,,LLWLT,
 gesla/toronto_ontario-13320-can-meds,lost,LLWLT,-0.35,,LLWLT,
@@ -3741,7 +3702,6 @@ gesla/ueckermnde-9690088-deu-wsv,chart datum,,-5.175,,MSL,
 gesla/ueckermuendetg-uec-deu-cmems,lost,MSL,-0.193,,MSL,
 gesla/ueckermuendetg-uec-deu-cmems,lost,LAT,-0.106,,MSL,
 gesla/ueckermuendetg-uec-deu-cmems,chart datum,,-0.193,,MSL,
-gesla/uetersen-5970016-deu-wsv,chart datum,,-4.298,-5.0387,LAT,SKN
 gesla/ullapool-ull-gbr-bodc,chart datum,,-0.045,0,LAT,CD
 gesla/ullapool-ull-gbr-cmems,chart datum,,-0.082,0,LAT,CD
 gesla/urakawa-hd02-jpn-jodc_jcg,chart datum,,,-0.194,,NLLW
@@ -3810,8 +3770,8 @@ gesla/wangeroogewest-9420040-deu-wsv,chart datum,,-2.925,-2.969,LAT,SKN
 gesla/warnemnde-9640015-deu-wsv,chart datum,,-5.085,-4.979,MSL,SKN
 gesla/warnemuendetg-war-deu-cmems,chart datum,,-0.149,,MSL,
 gesla/warnemunde-war-deu-bfg,chart datum,,-5.085,-4.979,MSL,SKN
-gesla/wasserhorst-4930010-deu-wsv,chart datum,,-3.785,-5.0035,LAT,SKN
 gesla/weener-3790020-deu-wsv,chart datum,,-2.828,-2.7582,LAT,SKN
+gesla/wehrgeesthachtup-5930062-deu-wsv,chart datum,,-4.594,-4.2065,LAT,SKN
 gesla/welaka-8720832-usa-noaa,lost,MSL,-0.069,,MLLW,
 gesla/welaka-8720832-usa-noaa,lost,LAT,0.232,,MLLW,
 gesla/welaka-8720832-usa-noaa,lost,MLLW,-0.002,,MLLW,
@@ -4145,100 +4105,100 @@ refmar/224,lost,MSL,-0.551,,ZH,ZH
 refmar/224,lost,LAT,-0.061,,ZH,ZH
 refmar/495,chart datum,,,-1.363,,LAT
 rws/a12,chart datum,,,0.145,,LAT
-rws/ameland.nes,chart datum,,,1.639,,LAT
-rws/borsselealpha,chart datum,,,1.912,,LAT
-rws/botlek.geulhaven,chart datum,,,0.742,,LAT
+rws/ameland.nes,chart datum,,,1.636,,LAT
+rws/borsselealpha,chart datum,,,1.871,,LAT
+rws/botlek.geulhaven,chart datum,,,0.752,,LAT
 rws/botlek.hartelkering,chart datum,,,0.685,,LAT
 rws/breskens.veerhaven,chart datum,,,2.522,,LAT
-rws/brouwersdam.brouwershavensegat.2,chart datum,,,1.52,,LAT
-rws/brouwersdam.brouwershavensegat.8,chart datum,,,1.571,,LAT
+rws/brouwersdam.brouwershavensegat.2,chart datum,,,1.527,,LAT
+rws/brouwersdam.brouwershavensegat.8,chart datum,,,1.567,,LAT
+rws/brouwershavensche.gat.08,chart datum,,,1.567,,LAT
 rws/cadzand.2,chart datum,,,2.532,,LAT
 rws/d15,chart datum,,,0.757,,LAT
 rws/dalem,chart datum,,,-0.457,,LAT
-rws/delfzijl,chart datum,,,2.276,,LAT
+rws/delfzijl,chart datum,,,2.278,,LAT
 rws/denhelder.veersteiger,chart datum,,,1.202,,LAT
-rws/denoever.waddenzee.voorhaven,chart datum,,,1.081,,LAT
-rws/dordrecht.oudemaas.benedenmerwede,chart datum,,,0.022,,LAT
-rws/eemhaven,chart datum,,,0.819,,LAT
+rws/denoever.waddenzee.voorhaven,chart datum,,,1.125,,LAT
+rws/dordrecht.oudemaas.benedenmerwede,chart datum,,,0.012,,LAT
+rws/eemhaven,chart datum,,,0.696,,LAT
 rws/eemshaven.haven,chart datum,,,1.942,,LAT
-rws/eemshaven.waddenzee,chart datum,,,1.966,,LAT
-rws/europahaven,chart datum,,,1.098,,LAT
-rws/europoort.harmsenbrug,chart datum,,,0.792,,LAT
-rws/europoort.hartelbrug,chart datum,,,0.636,,LAT
+rws/eemshaven.waddenzee,chart datum,,,1.864,,LAT
+rws/europahaven,chart datum,,,1.106,,LAT
+rws/europoort.harmsenbrug,chart datum,,,0.795,,LAT
+rws/europoort.hartelbrug,chart datum,,,0.634,,LAT
 rws/f3,chart datum,,,0.212,,LAT
-rws/fortliefkenshoek,chart datum,,,3.1,,LAT
-rws/gatvanborssele,chart datum,,,2.66,,LAT
-rws/gouda.hollandscheijssel,chart datum,,,0.597,,LAT
-rws/hagestein.beneden,chart datum,,,0.255,,LAT
-rws/hank.bergschemaas,chart datum,,,-0.228,,LAT
-rws/hansweert,chart datum,,,2.789,,LAT
-rws/haringvliet.10,chart datum,,,1.259,,LAT
+rws/fortliefkenshoek,chart datum,,,3.114,,LAT
+rws/gatvanborssele,chart datum,,,2.607,,LAT
+rws/gouda.hollandscheijssel,chart datum,,,0.572,,LAT
+rws/hagestein.beneden,chart datum,,,0.154,,LAT
+rws/hank.bergschemaas,chart datum,,,-0.227,,LAT
+rws/hansweert,chart datum,,,2.809,,LAT
+rws/haringvliet.10,chart datum,,,1.253,,LAT
 rws/hartelkanaal.kuwaitpetroleum,chart datum,,,0.885,,LAT
-rws/heesbeen,chart datum,,,-0.326,,LAT
-rws/heinenoord.goidschalxoord,chart datum,,,0.27,,LAT
-rws/hellevoetsluis,chart datum,,,-0.22,,LAT
-rws/hoekvanholland.maeslantkering.beneden.noord,chart datum,,,0.939,,LAT
+rws/heesbeen,chart datum,,,-0.324,,LAT
+rws/heinenoord.goidschalxoord,chart datum,,,0.215,,LAT
+rws/hellevoetsluis,chart datum,,,-0.219,,LAT
+rws/hoekvanholland.maeslantkering.beneden.noord,chart datum,,,0.95,,LAT
 rws/hoekvanholland.splitsingsdam,chart datum,,,0.941,,LAT
-rws/huibertgat,chart datum,,,1.626,,LAT
-rws/ijgeul.1,chart datum,,,1.056,,LAT
+rws/huibertgat,chart datum,,,1.635,,LAT
+rws/ijgeul.1,chart datum,,,1.018,,LAT
 rws/ijmuiden.noordersluis.west,chart datum,,,0.939,,LAT
 rws/j6,chart datum,,,1.1,,LAT
-rws/k13a,chart datum,,,1.069,,LAT
+rws/k13a,chart datum,,,1.07,,LAT
 rws/k14,chart datum,,,1.035,,LAT
-rws/kallosluis.schelde,chart datum,,,3.135,,LAT
-rws/kats.zandkreeksluis,chart datum,,,1.859,,LAT
-rws/kloosterzande.baalhoek,chart datum,,,2.889,,LAT
-rws/kornwerderzand.waddenzee.buitenhaven,chart datum,,,1.242,,LAT
-rws/krammersluizen.west,chart datum,,,1.805,,LAT
-rws/krimpenaandeijssel.hollandscheijssel,chart datum,,,0.469,,LAT
-rws/krimpenaandelek.lek,chart datum,,,0.34,,LAT
-rws/lauwersoog.waddenzee,chart datum,,,1.783,,LAT
-rws/maasvlakte.amaliahaven,chart datum,,,1.22,,LAT
-rws/maasvlakte.hartelhaven,chart datum,,,1.078,,LAT
-rws/marollegat,chart datum,,,2.164,,LAT
-rws/moerdijk,chart datum,,,-0.229,,LAT
-rws/nieuwestatenzijl.dollard,chart datum,,,1.971,,LAT
-rws/oosterhout.marksluis.boven,chart datum,,,-0.186,,LAT
-rws/oosterschelde.11,chart datum,,,1.948,,LAT
-rws/oosterschelde.14,chart datum,,,1.563,,LAT
-rws/oosterschelde.4,chart datum,,,1.812,,LAT
-rws/oosterschelde.roompotsluis.binnen,chart datum,,,1.601,,LAT
-rws/ossenisse,chart datum,,,2.629,,LAT
-rws/parksluis,chart datum,,,0.85,,LAT
-rws/prosperpolder,chart datum,,,3.005,,LAT
+rws/kallosluis.schelde,chart datum,,,3.165,,LAT
+rws/kats.zandkreeksluis,chart datum,,,1.861,,LAT
+rws/kloosterzande.baalhoek,chart datum,,,2.903,,LAT
+rws/kornwerderzand.waddenzee.buitenhaven,chart datum,,,1.243,,LAT
+rws/krammersluizen.west,chart datum,,,1.717,,LAT
+rws/krimpenaandeijssel.hollandscheijssel,chart datum,,,0.471,,LAT
+rws/krimpenaandelek.lek,chart datum,,,0.343,,LAT
+rws/lauwersoog.waddenzee,chart datum,,,1.792,,LAT
+rws/maasvlakte.amaliahaven,chart datum,,,1.213,,LAT
+rws/maasvlakte.hartelhaven,chart datum,,,1.086,,LAT
+rws/marollegat,chart datum,,,2.169,,LAT
+rws/moerdijk,chart datum,,,-0.197,,LAT
+rws/nieuwestatenzijl.dollard,chart datum,,,1.987,,LAT
+rws/oosterhout.marksluis.boven,chart datum,,,-0.177,,LAT
+rws/oosterschelde.11,chart datum,,,1.947,,LAT
+rws/oosterschelde.14,chart datum,,,1.561,,LAT
+rws/oosterschelde.4,chart datum,,,1.821,,LAT
+rws/oosterschelde.roompotsluis.binnen,chart datum,,,1.54,,LAT
+rws/ossenisse,chart datum,,,2.696,,LAT
+rws/parksluis,chart datum,,,0.851,,LAT
+rws/prosperpolder,chart datum,,,3.015,,LAT
 rws/q1.1,chart datum,,,1.03,,LAT
-rws/rilland.bath,chart datum,,,2.881,,LAT
+rws/rilland.bath,chart datum,,,2.968,,LAT
 rws/rotterdam.kuip,chart datum,,,0.515,,LAT
-rws/rotterdam.nieuwemaas.boerengat,chart datum,,,0.724,,LAT
-rws/rozenburgsesluis.noordzijde,chart datum,,,1.136,,LAT
-rws/rozenburgsesluis.zuidzijde,chart datum,,,0.698,,LAT
+rws/rotterdam.nieuwemaas.boerengat,chart datum,,,0.723,,LAT
+rws/rozenburgsesluis.noordzijde,chart datum,,,1.142,,LAT
+rws/rozenburgsesluis.zuidzijde,chart datum,,,0.705,,LAT
 rws/schaarvandenoord,chart datum,,,2.848,,LAT
 rws/scheurhaven,chart datum,,,1.1,,LAT
-rws/scheveningen,chart datum,,,1.006,,LAT
-rws/schiermonnikoog.waddenzee,chart datum,,,1.73,,LAT
-rws/schoonhoven,chart datum,,,0.334,,LAT
-rws/shertogenbosch.empel.maas,chart datum,,,-0.371,,LAT
-rws/sintannaland.havensteiger,chart datum,,,1.878,,LAT
-rws/spijkenisse.oudemaas,chart datum,,,0.603,,LAT
-rws/stavenisse,chart datum,,,1.793,,LAT
-rws/stellendam.buitenhaven,chart datum,,,1.135,,LAT
-rws/suurhofbrug.noordzijde,chart datum,,,0.935,,LAT
-rws/tennesseehaven,chart datum,,,1.123,,LAT
-rws/terneuzen,chart datum,,,2.652,,LAT
-rws/terneuzen.westsluis.buiten,chart datum,,,2.621,,LAT
-rws/terschelling.noordzee,chart datum,,,1.602,,LAT
-rws/texel.oudeschild,chart datum,,,1.147,,LAT
-rws/tholen.bergsediepsluis.buiten,chart datum,,,2.015,,LAT
-rws/vlaardingen,chart datum,,,0.815,,LAT
-rws/vlaktevanderaan,chart datum,,,2.281,,LAT
+rws/scheveningen,chart datum,,,0.948,,LAT
+rws/schiermonnikoog.waddenzee,chart datum,,,1.733,,LAT
+rws/schoonhoven,chart datum,,,0.343,,LAT
+rws/sintannaland.havensteiger,chart datum,,,1.866,,LAT
+rws/spijkenisse.oudemaas,chart datum,,,0.57,,LAT
+rws/stavenisse,chart datum,,,1.805,,LAT
+rws/stellendam.buitenhaven,chart datum,,,1.117,,LAT
+rws/suurhofbrug.noordzijde,chart datum,,,0.918,,LAT
+rws/tennesseehaven,chart datum,,,0.967,,LAT
+rws/terneuzen,chart datum,,,2.667,,LAT
+rws/terneuzen.westsluis.buiten,chart datum,,,2.532,,LAT
+rws/terschelling.noordzee,chart datum,,,1.609,,LAT
+rws/texel.oudeschild,chart datum,,,1.162,,LAT
+rws/tholen.bergsediepsluis.buiten,chart datum,,,2.031,,LAT
+rws/vlaardingen,chart datum,,,0.701,,LAT
+rws/vlaktevanderaan,chart datum,,,2.152,,LAT
 rws/vlieland.haven,chart datum,,,1.517,,LAT
-rws/walsoorden,chart datum,,,2.693,,LAT
-rws/werkendam.nieuwemerwede,chart datum,,,-0.323,,LAT
-rws/westkapelle,chart datum,,,2.254,,LAT
-rws/wierumergronden,chart datum,,,1.629,,LAT
-rws/willemstad.hollandschdiep,chart datum,,,-0.227,,LAT
-rws/yerseke,chart datum,,,2.022,,LAT
-rws/zuidland.spui,chart datum,,,-0.098,,LAT
+rws/walsoorden,chart datum,,,2.756,,LAT
+rws/werkendam.nieuwemerwede,chart datum,,,-0.322,,LAT
+rws/westkapelle,chart datum,,,2.27,,LAT
+rws/wierumergronden,chart datum,,,1.639,,LAT
+rws/willemstad.hollandschdiep,chart datum,,,-0.219,,LAT
+rws/yerseke,chart datum,,,2.02,,LAT
+rws/zuidland.spui,chart datum,,,-0.095,,LAT
 sfwmd/G57_T,chart datum,,,0.5,,MLLW
 sfwmd/G58_H,chart datum,,,0.426,,MLLW
 sfwmd/G93_T,chart datum,,,0.346,,MLLW
@@ -4385,7 +4345,7 @@ uhslc/006b,lost,LAT,-0.119,,MLLW,
 uhslc/006b,lost,MLLW,-0.424,,MLLW,
 uhslc/006b,chart datum,,-0.424,,MLLW,
 uhslc/007,chart datum,,,-0.823,,MLLW
-uhslc/011,chart datum,,,-0.255,,LAT
+uhslc/011,chart datum,,,-0.254,,LAT
 uhslc/015,lost,ZH,-0.66,,MLLW,MLLW
 uhslc/015a,lost,MSL,-1.028,,LAT,
 uhslc/015a,lost,LAT,-0.851,,LAT,
@@ -4400,7 +4360,7 @@ uhslc/022b,lost,LAT,0.08,,MLWS,
 uhslc/022b,lost,MLWS,-0.095,,MLWS,
 uhslc/022b,chart datum,,-0.095,,MLWS,
 uhslc/029,chart datum,,,-0.67,,MLLW
-uhslc/031,chart datum,,,-0.943,,LAT
+uhslc/031,chart datum,,,-0.938,,LAT
 uhslc/035,chart datum,,-1.444,,MLWS,
 uhslc/039a,chart datum,,,-0.992,,MLLW
 uhslc/046a,lost,MSL,-0.736,,LAT,
@@ -4426,15 +4386,16 @@ uhslc/086b,lost,MSL,-3.837,,LAT,
 uhslc/086b,lost,LAT,-2.155,,LAT,
 uhslc/086b,chart datum,,-2.155,,LAT,
 uhslc/088,chart datum,,-0.669,,MLWS,
-uhslc/091,chart datum,,,-1.08,,LAT
+uhslc/091,chart datum,,,-1.07,,LAT
 uhslc/094b,lost,MSL,-1.993,,LAT,
 uhslc/094b,lost,LAT,-1.415,,LAT,
 uhslc/094b,chart datum,,-1.415,,LAT,
-uhslc/103,chart datum,,,-1.281,,LAT
+uhslc/103,chart datum,,,-1.28,,LAT
 uhslc/105,chart datum,,,-1.098,,LAT
 uhslc/108a,lost,MSL,-0.79,,LAT,
 uhslc/108a,lost,LAT,-0.104,,LAT,
 uhslc/108a,chart datum,,-0.104,,LAT,
+uhslc/115,chart datum,,,-0.785,,LAT
 uhslc/115a,chart datum,,,-0.296,,LAT
 uhslc/115b,lost,MSL,-0.943,,LAT,
 uhslc/115b,lost,LAT,-0.452,,LAT,
@@ -4456,7 +4417,7 @@ uhslc/157,chart datum,,0.086,,LAT,
 uhslc/161a,lost,MSL,-2.039,,LAT,
 uhslc/161a,lost,LAT,-1.418,,LAT,
 uhslc/161a,chart datum,,-1.418,,LAT,
-uhslc/162,chart datum,,,-2.345,,LAT
+uhslc/162,chart datum,,,-2.371,,LAT
 uhslc/162a,lost,MSL,-1.851,,LAT,
 uhslc/162a,lost,LAT,-0.796,,LAT,
 uhslc/162a,chart datum,,-0.796,,LAT,
@@ -4468,7 +4429,7 @@ uhslc/203c,lost,MSL,-7.939,,MLWS,
 uhslc/203c,lost,LAT,-6.538,,MLWS,
 uhslc/203c,lost,MLWS,-6.897,,MLWS,
 uhslc/203c,chart datum,,-6.897,,MLWS,
-uhslc/223,chart datum,,-0.533,-0.143,MLLW,LAT
+uhslc/223,chart datum,,-0.533,-0.146,MLLW,LAT
 uhslc/223b,lost,MSL,-8.347,,LAT,
 uhslc/223b,lost,LAT,-7.519,,LAT,
 uhslc/223b,chart datum,,-7.519,,LAT,
@@ -4493,10 +4454,6 @@ uhslc/270a,lost,LAT,-0.061,,LAT,ZH
 uhslc/270a,chart datum,,-0.061,0,LAT,ZH
 uhslc/271,chart datum,,-0.313,0,LAT,ZH
 uhslc/272a,chart datum,,-0.219,0,LAT,ZH
-uhslc/273,lost,MSL,-1.226,,LLWLT,
-uhslc/273,lost,LAT,-0.372,,LLWLT,
-uhslc/273,lost,LLWLT,-0.402,,LLWLT,
-uhslc/273,chart datum,,-0.402,,LLWLT,
 uhslc/276a,chart datum,,,-0.042,,LLWLT
 uhslc/287a,chart datum,,-1.061,,MLWS,
 uhslc/290a,chart datum,,,0.029,,LAT
@@ -4548,7 +4505,7 @@ uhslc/781a,chart datum,,-0.823,,LAT,
 uhslc/783a,lost,MSL,-1.684,,LAT,
 uhslc/783a,lost,LAT,-1.32,,LAT,
 uhslc/783a,chart datum,,-1.32,,LAT,
-uhslc/786,chart datum,,,-0.617,,LAT
+uhslc/786,chart datum,,,-0.605,,LAT
 uhslc/800,chart datum,,-0.618,,LAT,
 uhslc/801,chart datum,,0.018,0,LAT,CD
 uhslc/802,chart datum,,0.024,0,LAT,CD
@@ -4579,11 +4536,12 @@ usace/MVN.Baldwin,chart datum,,,-0.504,,MLLW
 usace/MVN.Bayou_Boeuf_Lock-West,chart datum,,,-1.099,,MLLW
 usace/MVN.Calcasieu_Lock-East,chart datum,,,-0.611,,MLLW
 usace/MVN.Calcasieu_Lock-West,chart datum,,,-0.535,,MLLW
-usace/MVN.Chef_Menteur,chart datum,,,-0.096,,MLLW
+usace/MVN.Cameron,chart datum,,,0.158,,MLLW
+usace/MVN.Chef_Menteur,chart datum,,,-0.127,,MLLW
 usace/MVN.Cocodrie,chart datum,,,-0.14,,MLLW
-usace/MVN.Grand_Chenieer,chart datum,,,-0.711,,MLLW
+usace/MVN.Grand_Chenieer,chart datum,,,-0.619,,MLLW
 usace/MVN.Head_of_Passes,chart datum,,,-0.481,,MLLW
-usace/MVN.Morgan_City,chart datum,,,-0.597,,MLLW
+usace/MVN.Lake_Charles,chart datum,,,0.065,,MLLW
 usace/MVN.SWPass_BHP,chart datum,,,-0.583,,MLLW
 usace/MVN.SWPass_EJetty,chart datum,,,-0.203,,MLLW
 usace/MVN.S_Pass_PortEads,chart datum,,,-0.005,,MLLW
@@ -4704,6 +4662,7 @@ usgs/021765795,lost,MSL,-0.147,,MLLW,
 usgs/021765795,lost,LAT,1.898,,MLLW,
 usgs/021765795,lost,MLLW,1.126,,MLLW,
 usgs/021765795,chart datum,,1.126,,MLLW,
+usgs/02176603,chart datum,,,1.174,,MLLW
 usgs/0217689150,chart datum,,,-3.881,,MLLW
 usgs/02198810,chart datum,,,0.53,,MLLW
 usgs/02198840,chart datum,,,0.688,,MLLW
@@ -4722,7 +4681,7 @@ usgs/02297460,chart datum,,,-0.004,,MLLW
 usgs/02299496,chart datum,,,0.398,,MLLW
 usgs/02304520,chart datum,,,0.196,,MLLW
 usgs/023060013,chart datum,,,0.121,,MLLW
-usgs/02307498,chart datum,,,-2.855,,MLLW
+usgs/02307498,chart datum,,,-2.87,,MLLW
 usgs/02308859,chart datum,,,-0.001,,MLLW
 usgs/02309110,lost,MSL,-0.378,,MLLW,
 usgs/02309110,lost,LAT,-0.205,,MLLW,
@@ -4806,6 +4765,7 @@ usgs/08041749,lost,LAT,-0.933,,MLLW,
 usgs/08041749,lost,MLLW,-1.05,,MLLW,
 usgs/08041749,chart datum,,-1.05,,MLLW,
 usgs/08074000,chart datum,,,-0.553,,MLLW
+usgs/08075500,chart datum,,,-0.124,,MLLW
 usgs/08075730,lost,MSL,-2.513,,MLLW,
 usgs/08075730,lost,LAT,-2.441,,MLLW,
 usgs/08075730,lost,MLLW,-2.486,,MLLW,
@@ -4844,6 +4804,7 @@ usgs/11455146,lost,LAT,-0.463,,MLLW,
 usgs/11455146,lost,MLLW,-0.662,,MLLW,
 usgs/11455146,chart datum,,-0.662,,MLLW,
 usgs/11455276,chart datum,,,-0.697,,MLLW
+usgs/11455315,chart datum,,,-0.883,,MLLW
 usgs/11459150,chart datum,,,0.776,,MLLW
 usgs/12113350,chart datum,,,-1.423,,MLLW
 usgs/12113415,chart datum,,,-0.279,,MLLW
@@ -4956,10 +4917,7 @@ dmi/9020302,no set: its datums are out of order,,,,,
 dmi/9030301,no set: its datums are out of order,,,,,
 dmi/9030302,no set: its datums are out of order,,,,,
 dmi/9030402,no set: its datums are out of order,,,,,
-dwr/A02100,no set: its mean level moved between the years its fit read and its observed datums,,,,,
-dwr/B95400,no set: its datums are out of order,,,,,
 dwr/B95480,no set: its datums are out of order,,,,,
-dwr/B95820,no set: its datums are out of order,,,,,
 gesla/alicantetg-ali-esp-cmems,no set: its datums are out of order,,,,,
 gesla/alligator_creek_near_garfield_bight_fl-251032080473400-usa-usgs,no set: its datums are out of order,,,,,
 gesla/altamaha_river_near_everett_city_ga-2226160-usa-usgs,no set: its datums are out of order,,,,,
@@ -5190,6 +5148,7 @@ pegelonline/9670050,no set: its datums are out of order,,,,,
 pegelonline/9670055,no set: its datums are out of order,,,,,
 pegelonline/9670065,no set: its datums are out of order,,,,,
 rws/lith.beneden,no set: its datums are out of order,,,,,
+rws/shertogenbosch.empel.maas,no set: its datums are out of order,,,,,
 rws/zaltbommel,no set: its datums are out of order,,,,,
 smhi/2055,no set: its datums are out of order,,,,,
 smhi/2056,no set: its datums are out of order,,,,,
@@ -5220,6 +5179,7 @@ uhslc/769a,no set: its datums are out of order,,,,,
 uhslc/826,no set: its datums are out of order,,,,,
 usace/MVN.Calumet,no set: its datums are out of order,,,,,
 usace/MVN.IHNC_Lock,no set: its mean level moved between the years its fit read and its observed datums,,,,,
+usace/MVN.Morgan_City,no set: its datums are out of order,,,,,
 usace/MVN.New_Orleans,no set: its mean level moved between the years its fit read and its observed datums,,,,,
 usace/MVN.Six_Mile_Lake,no set: its mean level moved between the years its fit read and its observed datums,,,,,
 usace/MVN.Venice,no set: its datums are out of order,,,,,
@@ -5248,26 +5208,32 @@ usgs/07386940,no set: its datums are out of order,,,,,
 usgs/08017028,no set: its datums are out of order,,,,,
 usgs/08067252,no set: its datums are out of order,,,,,
 usgs/08116850,no set: its mean level moved between the years its fit read and its observed datums,,,,,
+usgs/08117858,no set: its datums are out of order,,,,,
 usgs/11447650,no set: its datums are out of order,,,,,
-usgs/11455315,no set: its mean level moved between the years its fit read and its observed datums,,,,,
 usgs/12213145,no set: its datums are out of order,,,,,
 cdec/NMR,moved,MLLW,-4.67,-5.723,MLLW,MLLW
-dwr/B95100,moved,MLLW,-2.3733,-0.885,MLLW,MLLW
 gesla/beaufort_river_at_beaufort_sc-2176603-usa-usgs,moved,MLLW,1.146,-1.671,MLLW,MLLW
 gesla/boat_cove-rbct-nzl-ttw,moved,LAT,-4.399,-3.217,LAT,LAT
 gesla/calcasieu_river_at_cameron_la-8017118-usa-usgs,moved,MLLW,-0.961,-0.215,MLLW,MLLW
 gesla/cape_roberts-robt-nzl-ttw,moved,LAT,-5.85,-5.276,LAT,LAT
 gesla/half_tide_tug_harbour-h060010a-aus-bom,moved,LAT,-0.75,-0.218,LAT,LAT
 gesla/hirarako-0151-jpn-jodc_pahb,moved,NLLW,-0.193,-1.18,NLLW,NLLW
+gesla/korotiti_bay-gbit-nzl-ttw,moved,LAT,-3.46,-4.575,LAT,LAT
 gesla/lazarocardenas_flotador-15-mex-unam,moved,LAT,-4.479,-5.67,LAT,LAT
 gesla/liberty_island_at_approx_cntr_s_end-lib-usa-cdwr,moved,MLLW,-3.098,-0.768,MLLW,MLLW
 gesla/manila-370-phl-uhslc_fd,moved,MLLW,-1.706,-2.581,MLLW,MLLW
+gesla/matsumaeko-0121-jpn-jodc_pahb,moved,NLLW,-0.182,-1.015,NLLW,NLLW
 gesla/n_mokelumne_nr_walnut_grove_ca-11336685-usa-usgs,moved,MLLW,-4.67,-5.72,MLLW,MLLW
+gesla/puerto_angel-672-mex-unam_hist,moved,LAT,-4.265,-0.69,LAT,LAT
+gesla/puerto_vallarta-393-mex-unam_hist,moved,LAT,-2.954,-1.216,LAT,LAT
 gesla/rosslare-ros-irl-cmems,moved,LAT,1.62,1.04,LAT,LAT
 gesla/s_mokelumne_r_a_new_hope_br_nr_walnut_grove_ca-11336680-usa-usgs,moved,MLLW,-4.217,-1.027,MLLW,MLLW
-gesla/sendaiko-0112-jpn-jodc_pahb,moved,NLLW,-0.154,-0.806,NLLW,NLLW
+gesla/sims_bayou_at_houston_tx-8075500-usa-usgs,moved,MLLW,-1.468,-0.124,MLLW,MLLW
 gesla/socorro-090a-mex-uhslc_rq,moved,LAT,0.135,-0.866,LAT,LAT
+gesla/soma-gs18-jpn-jodc_giaj,moved,NLLW,-1.119,-1.808,NLLW,NLLW
 gesla/thursday_island-h057022b-aus-bom,moved,LAT,-0.487,0.033,LAT,LAT
+gesla/tomakomaihigashiko-0146-jpn-jodc_pahb,moved,NLLW,0,-2.182,NLLW,NLLW
+gesla/tomakomainishiko-0136-jpn-jodc_pahb,moved,NLLW,-0.033,-2.196,NLLW,NLLW
 jodc/0112,moved,NLLW,-0.154,-0.806,NLLW,NLLW
 jodc/0151,moved,NLLW,-0.193,-1.179,NLLW,NLLW
 uhslc/370,moved,MLLW,-1.706,-2.506,MLLW,MLLW
