@@ -194,6 +194,7 @@ import {
   startedListOf,
   publishStations,
   stationsToMeasure,
+  toMeasure,
   refreshSource,
   AfterWrite,
   needsPerson,
@@ -223,6 +224,7 @@ import {
   writeMatches,
   type DataMatch,
 } from "../src/matches.ts";
+import { linkedByLevels } from "../src/same-as.ts";
 import { FINDINGS } from "../src/checks.ts";
 import { INGEST_OPTIONS } from "../src/ingest-options.ts";
 
@@ -328,7 +330,7 @@ switch (command) {
         await prune(matchesPath(store), stored.length, kept, (rows) => writeMatches(store, rows));
         continue;
       }
-      const stations = await stationsToMeasure(store, held);
+      const { stations, declared } = await toMeasure(store, held);
       // A missing list or inventory leaves no stations; last month's file stays.
       if (!stations.length) {
         console.error(`${store}: no stations to compare; matches unchanged`);
@@ -343,6 +345,7 @@ switch (command) {
         positive("concurrency"),
         previous,
         (s) => sources[s.source]?.hourlyMeans?.(s) ?? false,
+        declared,
       );
       // A link by levels lasts while they agree; these won't be linked by them at the next publish.
       const agreeing = new Set(rows.filter(sameByData).map((m) => `${m.a} ${m.b}`));
@@ -363,7 +366,11 @@ switch (command) {
         (m.lag_h
           ? `, ${(m.lag_rms_m * 100).toFixed(1)} cm with b ${m.lag_h > 0 ? "+" : ""}${m.lag_h} h`
           : "");
-      const fresh = rows.filter((m) => sameByData(m) && !linked.has(`${m.a} ${m.b}`));
+      const byId = new Map(stations.map((s) => [s.id, s]));
+      // Only what the next publish links by levels: two of a source's stations that merely agree are two sensors.
+      const linkable = (m: DataMatch) =>
+        byId.has(m.a) && byId.has(m.b) && linkedByLevels(m, byId.get(m.a)!, byId.get(m.b)!);
+      const fresh = rows.filter((m) => linkable(m) && !linked.has(`${m.a} ${m.b}`));
       const differ = rows.filter((m) => differsByData(m) && linked.has(`${m.a} ${m.b}`));
       const shifted = rows.filter(shiftedByData);
       console.log(
