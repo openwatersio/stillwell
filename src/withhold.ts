@@ -3,7 +3,7 @@ import { deletesFiles } from "./sources/gesla/dropped.ts";
 /**
  * Stations withheld from the store, because their owner refused republication
  * or their values aren't water levels (`Source.withheld`). A refresh drops them from the source's list and their
- * rows from its bounds, years, daily files, empty-years record, backfilled years, requalify list and analysis, and publishing
+ * rows from its bounds, years, daily files, empty-years record, backfilled years, budgeted backfills' records, requalify list and analysis, and publishing
  * leaves them out of stations.parquet. `ingest withhold <source>` deletes
  * their series files, and their rows, from a store that still holds them.
  */
@@ -35,12 +35,14 @@ import {
   recentDayPaths,
   RECENT_DAYS,
   requalifyLeftPath,
+  backfillLeftPath,
   seriesFileOf,
   sourceSeriesFiles,
   stationDir,
   stationListPath,
 } from "./store/paths.ts";
 import type { Source } from "./schema.ts";
+import { readCampaigns } from "./jobs/backfill-left.ts";
 import { dropYears } from "./store/years.ts";
 import { dropFits } from "./fit/store.ts";
 
@@ -53,7 +55,7 @@ export function withheldReason(source: Source, id: string): string | null {
 
 /**
  * Drop withheld stations' rows from the source's bounds, years, daily files,
- * empty-years record, backfilled years, requalify list, analysis, with its history, and fits, in `store`, rewriting only a file that holds one. Returns
+ * empty-years record, backfilled years, budgeted backfills' records, requalify list, analysis, with its history, and fits, in `store`, rewriting only a file that holds one. Returns
  * the station IDs it dropped rows for.
  */
 export async function dropWithheldRows(store: string, source: Source): Promise<string[]> {
@@ -94,6 +96,15 @@ export async function dropWithheldRows(store: string, source: Source): Promise<s
     await writeJsonArray(
       emptyPath,
       empty.filter((r) => !held(stationOf(r.key))),
+    );
+  }
+  // Each budgeted backfill's walked stations.
+  const campaigns = await readCampaigns(store, id);
+  if (campaigns.some((c) => c.done.some(held))) {
+    for (const c of campaigns) for (const s of c.done.filter(held)) dropped.add(s);
+    await writeJsonArray(
+      backfillLeftPath(store, id),
+      campaigns.map((c) => ({ ...c, done: c.done.filter((s) => !held(s)) })),
     );
   }
   for (const path of [requalifyLeftPath(store, id), backfilledPath(store, id)]) {
@@ -330,7 +341,7 @@ export function tooManyWithheld(source: string, count: number, known: number): s
 
 /**
  * Remove a source's withheld stations from `store`: delete their series files,
- * then drop their rows from the bounds, years, daily files, empty-years record, backfilled years and requalify list.
+ * then drop their rows from the bounds, years, daily files, empty-years record, backfilled years, budgeted backfills' records and requalify list.
  * Their list rows go at the source's next refresh. Refuses more stations than
  * `withholdLimit` allows unless `accept`, and a store it can't delete from.
  */
