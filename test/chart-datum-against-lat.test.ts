@@ -3,7 +3,8 @@ import { mkdtemp, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { withDatums } from "../src/datums.ts";
+import { checkRows, type CheckRow } from "../src/checks.ts";
+import { offsetRows, withDatums } from "../src/datums.ts";
 import { fitLats } from "../src/fit/datum-checks.ts";
 import { datumsDigest, datumsVersion, writeFitDatums, type FitDatums } from "../src/fit/datums.ts";
 import { engineVersion, type Fit } from "../src/fit/fit.ts";
@@ -12,8 +13,19 @@ import { writeFits } from "../src/fit/store.ts";
 import { problems } from "../src/jobs/migrations.ts";
 import migration from "../src/migrations/20261206-chart-datum-against-lat.ts";
 import type { Epoch, StoredStation } from "../src/schema.ts";
-import { writeStations } from "../src/store/parquet.ts";
-import { fitsPath, stationsPath } from "../src/store/paths.ts";
+import {
+  writeChecks,
+  writeOffsets,
+  writeStationList,
+  writeStations,
+} from "../src/store/parquet.ts";
+import {
+  checksPath,
+  fitsPath,
+  offsetsPath,
+  stationListPath,
+  stationsPath,
+} from "../src/store/paths.ts";
 
 const NOW = "2026-11-25T00:00:00.000Z";
 
@@ -112,6 +124,8 @@ const WITHIN = series("2", { SKN: -5.03, LAT: -4.83 });
 const LATS = { "1": 3.2, "2": 4.9 } as Record<string, number>;
 
 const check = migration.steps.find((s) => "check" in s);
+/** The checks of a publish that named station 1 SKN without testing it, so it has no row. */
+const untested = (rows: CheckRow[]) => rows.filter((r) => r.finding !== "chart_datum_above_lat");
 
 describe("the chart datum migration", () => {
   let store: string;
@@ -120,25 +134,45 @@ describe("the chart datum migration", () => {
   });
   afterEach(() => rm(store, { recursive: true, force: true }));
 
-  /** Writes the fits, then `stations.parquet` as publish would, with `edit` applied to the published stations. */
+  /**
+   * Writes the source's list and fits, then `offsets.parquet`, `checks.parquet` and
+   * `stations.parquet` as publish would, with `edit` applied to the published stations and `rows`
+   * to the checks.
+   */
   const publish = async (
     list: StoredStation[],
     edit: (s: StoredStation) => StoredStation = (s) => s,
+    rows: (r: CheckRow[]) => CheckRow[] = (r) => r,
   ) => {
+    await writeStationList(stationListPath(store, "pegelonline"), list);
     const ids = list.map((s) => s.source_id).filter((id) => id in LATS);
     const fits = ids.map(fitOf);
-    const rows = ids.map((id) => rowOf(id, LATS[id]!));
+    const reduced = ids.map((id) => rowOf(id, LATS[id]!));
     await writeFits(store, "pegelonline", fits, []);
-    await writeFitDatums(store, "pegelonline", rows);
+    await writeFitDatums(store, "pegelonline", reduced);
     const read = {
       fits: new Map(fits.map((f) => [f.id, f])),
-      datums: new Map(rows.map((r) => [r.id, r])),
+      datums: new Map(reduced.map((r) => [r.id, r])),
     };
-    const { stations } = withDatums(
+    const { stations, report } = withDatums(
       list,
       [],
       new Map(),
       fitLats(list, new Map([["pegelonline", read]])),
+    );
+    const links = {
+      pairs: {},
+      dropped: [],
+      skipped: [],
+      wide: [],
+      disagree: [],
+      shifted: [],
+      far: [],
+    };
+    await writeOffsets(offsetsPath(store), stations.flatMap(offsetRows));
+    await writeChecks(
+      checksPath(store),
+      rows(checkRows(links, report, new Set(["pegelonline"])).rows),
     );
     await writeStations(stationsPath(store), stations.map(edit));
     return stations;
@@ -191,16 +225,87 @@ describe("the chart datum migration", () => {
     await assert.rejects(verify, /0 stations name SKN or CD within/);
   });
 
-  it("fails a store where no station holds its source's surface above the limit without the name", async () => {
+  it("fails a store where no row holds a refusal", async () => {
     await publish([WITHIN]);
-    await assert.rejects(verify, /and 0 hold the one/);
+    await assert.rejects(verify, /and 0 chart_datum_above_lat rows/);
   });
 
-  it("tests nothing against a source's fits rewritten after the publish", async () => {
-    await publish([ABOVE, WITHIN], (s) => (s.source_id === "1" ? { ...s, chart_datum: "SKN" } : s));
-    const later = new Date(Date.now() + 60_000);
+  it("fails a station that holds its source's surface above the limit unnamed with no row", async () => {
+    await publish([ABOVE, WITHIN], undefined, (rows) =>
+      rows.filter((r) => r.finding !== "chart_datum_above_lat"),
+    );
+    await assert.rejects(verify, /pegelonline\/1 holds SKN 1.83 m above its fit's LAT with no row/);
+  });
+
+  it("fails a row for a surface its station names, or with another offset or source", async () => {
+    await publish([ABOVE, WITHIN], undefined, (rows) => [
+      ...rows.map((r) =>
+        r.finding === "chart_datum_above_lat" ? { ...r, offset_m: -5, offset_source: null } : r,
+      ),
+      ...rows
+        .filter((r) => r.finding === "chart_datum_above_lat")
+        .map((r) => ({ ...r, station: "pegelonline/2" })),
+    ]);
+    await assert.rejects(verify, (error: Error) => {
+      assert.match(error.message, /pegelonline\/1 SKN: offset_m is -5, datums has -5.03/);
+      assert.match(
+        error.message,
+        /pegelonline\/1 SKN: offset_source is null, datums_source has source/,
+      );
+      assert.match(error.message, /pegelonline\/2 SKN: the station names it/);
+      return true;
+    });
+  });
+
+  it("fails where publish couldn't read a source's fits", async () => {
+    await publish([ABOVE, WITHIN], undefined, (rows) => [
+      ...rows,
+      { ...rows[0]!, finding: "fits_unread", datum: null, stations: ["pegelonline/1"] },
+    ]);
+    await assert.rejects(verify, /couldn't read the fits of pegelonline/);
+  });
+
+  it("tests nothing against a source's fits rewritten after the publish read them", async () => {
+    await publish(
+      [ABOVE, WITHIN],
+      (s) => (s.source_id === "1" ? { ...s, chart_datum: "SKN" } : s),
+      untested,
+    );
+    // Older than stations.parquet, newer than offsets.parquet, which publish writes after reading the fits.
+    const [offsets, later] = [new Date(Date.now() - 60_000), new Date(Date.now() - 30_000)];
+    await utimes(offsetsPath(store), offsets, offsets);
     await utimes(fitsPath(store, "pegelonline"), later, later);
     await assert.rejects(verify, /0 stations name .* left out pegelonline, refitted since/);
+  });
+
+  it("leaves out a station whose row gives another LAT than its fit, as one refitted while publish ran", async () => {
+    await publish([ABOVE, WITHIN], undefined, (rows) =>
+      rows.map((r) =>
+        r.finding === "chart_datum_above_lat" ? { ...r, fit_offset_m: -3.1, above_m: 1.93 } : r,
+      ),
+    );
+    await assert.rejects(
+      verify,
+      /0 chart_datum_above_lat rows hold a refusal; left out 1 stations whose fit changed/,
+    );
+  });
+
+  it("leaves out a station publish kept on its published epochs, which it didn't test", async () => {
+    // Its list has a split whose files aren't written; publish kept the earlier epoch and its SKN.
+    await publish(
+      [ABOVE, WITHIN],
+      (s) => (s.source_id === "1" ? { ...s, chart_datum: "SKN" } : s),
+      untested,
+    );
+    const split: Epoch[] = [
+      { ...EPOCH, until: "2025-06-01T00:00:00.000Z", state: "closed" },
+      { ...EPOCH, id: 2, since: "2025-06-01T00:00:00.000Z" },
+    ];
+    await writeStationList(stationListPath(store, "pegelonline"), [
+      { ...ABOVE, epochs: split },
+      WITHIN,
+    ]);
+    await assert.rejects(verify, /left out 1 stations waiting for their new epochs/);
   });
 
   it("fails a store it can't read", async () => {
