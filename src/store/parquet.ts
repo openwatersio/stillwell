@@ -829,12 +829,11 @@ export async function readPublishedEpochs(
 ): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
   if (!(await exists(path))) return null;
   const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
-  const written = (await lastWritten(path))!;
   return {
     epochs: new Map(
       rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
     ),
-    written,
+    written: await lastWritten(path),
   };
 }
 
@@ -884,9 +883,8 @@ export async function resolvedWith(
   return resolved(errata, stations, await readPublishedErrata(published));
 }
 
-/** When the file at `path` was last written, in milliseconds; null when there's no file. */
-export async function lastWritten(path: string): Promise<number | null> {
-  if (!(await exists(path))) return null;
+/** When a file was last written, in milliseconds. */
+export function lastWritten(path: string): Promise<number> {
   return serial(async () => {
     const db = await connection();
     if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
