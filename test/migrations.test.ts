@@ -177,7 +177,7 @@ describe("what a migration touches", () => {
   });
 
   it("is declared in full by a migration written since declarations began", () => {
-    const m = steps({ ingest: "compact ea" });
+    const m = steps({ ingest: "compact ea" }, { check: "c", verify: ok });
     assert.deepEqual(declarationProblems("20261207-before", m), []);
     assert.deepEqual(declarationProblems("20261208-a", m), ['declare touches: ["ea"]']);
     assert.deepEqual(
