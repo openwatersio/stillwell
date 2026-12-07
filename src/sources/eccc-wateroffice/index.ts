@@ -8,10 +8,11 @@ import {
   type Station,
 } from "../../schema.ts";
 import { add, csvRows, source as datamart } from "../eccc/index.ts";
+import { BACKFILL_START, HANDOFF, verifyWaterofficeCoverage } from "./coverage.ts";
+
+export { BACKFILL_START, HANDOFF } from "./coverage.ts";
 
 export const ALLISTON = "02ED101";
-export const BACKFILL_START = "2025-06-08";
-export const HANDOFF = Date.parse("2026-12-07T03:40:00Z");
 export const WATEROFFICE_DATUMS: ReadonlyMap<string, string> = new Map([
   [ALLISTON, "GAGE"],
   ["02ED003", "GAGE"],
@@ -50,6 +51,13 @@ function verifiedStation(catalog: ListedStation[], id: string, datum: string): L
 
 async function stations() {
   const catalog = await datamart.stations();
+  for (const [id, datum] of WATEROFFICE_DATUMS) {
+    const reported = catalog.find(({ source_id }) => source_id === id)?.datum;
+    if (reported !== datum)
+      console.warn(
+        `Wateroffice ${id}: expected ${datum}, GeoMet reported ${reported ?? "no datum for a live gauge"}`,
+      );
+  }
   return catalog
     .filter((station) => WATEROFFICE_DATUMS.get(station.source_id) === station.datum)
     .map((station) => ({
@@ -147,7 +155,9 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
   const until = Math.min(end.getTime(), HANDOFF);
   if (from >= until) return [];
   verifiedStation(await datamart.stations(), station.source_id, datum);
-  return waterofficeStages(station.source_id, new Date(from), new Date(until));
+  const rows = await waterofficeStages(station.source_id, new Date(from), new Date(until));
+  verifyWaterofficeCoverage(station.source_id, from, until, rows);
+  return rows;
 }
 
 export const source: Source = {

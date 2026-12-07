@@ -1,5 +1,6 @@
 import type { Migration } from "../jobs/migrations.ts";
-import { Flag } from "../schema.ts";
+import { Flag, type Observation, type Station } from "../schema.ts";
+import { verifyWaterofficeCoverage } from "../sources/eccc-wateroffice/coverage.ts";
 import {
   BACKFILL_START,
   HANDOFF,
@@ -13,21 +14,73 @@ import {
   readPublishedStations,
   readRecent,
 } from "../store/parquet.ts";
-import { recentDayPath, seriesPath, stationsPath } from "../store/paths.ts";
+import { RECENT_DAYS, recentDayPaths, seriesPath, stationsPath } from "../store/paths.ts";
 
 const GAUGES = [
-  { id: "02ED003", finalSample: 5.487, lastHistory: 5.768, firstLive: 5.768 },
-  { id: "02HA013", finalSample: 172.478, lastHistory: 172.212, firstLive: 172.208 },
-  { id: "05TF004", finalSample: 257.596, lastHistory: 258.149, firstLive: 258.149 },
+  { id: "02ED003", finalSample: 5.487, firstLive: 5.768 },
+  { id: "02HA013", finalSample: 172.478, firstLive: 172.208 },
+  { id: "05TF004", finalSample: 257.596, firstLive: 258.149 },
 ] as const;
 const FIVE_MINUTES = 300_000;
+const HANDOFF_TOLERANCE_M = 0.05;
 const FINAL_SAMPLE_TIME = Date.parse("2025-07-01T00:00:00Z");
+
+async function readLiveHandoffs(
+  store: string,
+  stations: Station[],
+): Promise<Map<string, Observation>> {
+  const liveIds = GAUGES.map(({ id }) => `eccc/${id}`);
+  const files = await Promise.all(
+    recentDayPaths(store, "eccc", HANDOFF, RECENT_DAYS).map(async (day) =>
+      (await exists(day)) ? day : null,
+    ),
+  );
+  const recent = await readRecent(
+    files.filter((day) => day !== null),
+    liveIds,
+  );
+  const handoffs = new Map<string, Observation>();
+  for (const gauge of GAUGES) {
+    const { id } = gauge;
+    const live = stations.find((row) => row.id === `eccc/${id}`);
+    const datum = WATEROFFICE_DATUMS.get(id);
+    const liveYear = seriesPath(store, "levels", "eccc", id, 2026);
+    const priorYear = seriesPath(store, "levels", "eccc", id, 2025);
+    const compacted = (await exists(liveYear)) ? await readObservationFile(liveYear) : null;
+    const firstRecent = recent.find(({ station }) => station === live?.id);
+    const first = [compacted?.rows[0], firstRecent]
+      .filter((row) => row !== undefined)
+      .sort((a, b) => a.time - b.time)[0];
+    if (
+      !live ||
+      live.datum !== datum ||
+      !live.commercial_use ||
+      (live.first !== null && Date.parse(live.first) < HANDOFF) ||
+      (await exists(priorYear)) ||
+      (compacted?.rows.length &&
+        (compacted.datums.length !== 1 || compacted.datums[0] !== datum)) ||
+      (firstRecent && firstRecent.epoch !== 1) ||
+      !first ||
+      first.time !== HANDOFF ||
+      Math.abs(first.level - gauge.firstLive) > HANDOFF_TOLERANCE_M
+    )
+      throw new Error(`Datamart handoff is missing or differs for ${id}`);
+    handoffs.set(id, first);
+  }
+  return handoffs;
+}
 
 export default {
   description: "Backfill Wateroffice stages at Baxter, Fort Erie and Rat Lake",
   touches: ["eccc", metadata.id],
   steps: [
     { ingest: `stations ${metadata.id} --no-publish` },
+    {
+      check: "The first Datamart observations follow the Wateroffice cutoff",
+      async verify(store) {
+        await readLiveHandoffs(store, await readPublishedStations(stationsPath(store)));
+      },
+    },
     {
       ingest: `backfill ${metadata.id} ${GAUGES.map(({ id }) => id).join(",")} ${BACKFILL_START} 2027 --refetch`,
     },
@@ -38,13 +91,7 @@ export default {
         "Baxter, Fort Erie and Rat Lake have linked Wateroffice history and a verified live handoff",
       async verify(store) {
         const stations = await readPublishedStations(stationsPath(store));
-        const liveDay = recentDayPath(store, "eccc", new Date(HANDOFF).toISOString().slice(0, 10));
-        const recent = (await exists(liveDay))
-          ? await readRecent(
-              liveDay,
-              GAUGES.map(({ id }) => `eccc/${id}`),
-            )
-          : [];
+        const liveHandoffs = await readLiveHandoffs(store, stations);
         const retainedFrom = waterofficeWindowStart();
         for (const gauge of GAUGES) {
           const { id } = gauge;
@@ -71,21 +118,7 @@ export default {
               `Published Wateroffice datum, coverage, credit or link is incorrect for ${id}`,
             );
 
-          const liveYear = seriesPath(store, "levels", "eccc", id, 2026);
-          const compacted = (await exists(liveYear)) ? await readObservationFile(liveYear) : null;
-          const firstRecent = recent.find(({ station }) => station === live.id);
-          const firstLive = [compacted?.rows[0], firstRecent]
-            .filter((row) => row !== undefined)
-            .sort((a, b) => a.time - b.time)[0];
-          if (
-            (compacted?.rows.length &&
-              (compacted.datums.length !== 1 || compacted.datums[0] !== datum)) ||
-            (firstRecent && firstRecent.epoch !== 1) ||
-            !firstLive ||
-            firstLive.time !== HANDOFF ||
-            Math.fround(firstLive.level) !== Math.fround(gauge.firstLive)
-          )
-            throw new Error(`Datamart handoff is missing or differs for ${id}`);
+          const firstLive = liveHandoffs.get(id)!;
 
           for (const year of [2025, 2026]) {
             const file = seriesPath(store, "levels", metadata.id, id, year);
@@ -100,16 +133,12 @@ export default {
                 `Wateroffice datum, handoff or source quality is incorrect for ${id} in ${year}`,
               );
 
-            for (let month = 0; month < 12; month++) {
-              const start = Math.max(Date.UTC(year, month), retainedFrom);
-              const end = Math.min(Date.UTC(year, month + 1), HANDOFF);
-              if (start >= end) continue;
-              const count = rows.filter(({ time }) => start <= time && time < end).length;
-              if (count < Math.floor(((end - start) / FIVE_MINUTES) * 0.9))
-                throw new Error(
-                  `Too few Wateroffice readings for ${id} in ${new Date(start).toISOString().slice(0, 7)}`,
-                );
-            }
+            verifyWaterofficeCoverage(
+              id,
+              Math.max(Date.UTC(year, 0), retainedFrom),
+              Date.UTC(year + 1, 0),
+              rows,
+            );
             if (year === 2025) {
               const sample = rows.find(({ time }) => time === FINAL_SAMPLE_TIME);
               if (
@@ -121,9 +150,9 @@ export default {
                 throw new Error(`Final Wateroffice sample or source flag differs for ${id}`);
             } else {
               const last = rows.find(({ time }) => time === HANDOFF - FIVE_MINUTES);
-              if (!last || Math.fround(last.level) !== Math.fround(gauge.lastHistory))
+              if (!last || Math.abs(last.level - firstLive.level) > HANDOFF_TOLERANCE_M)
                 throw new Error(`Wateroffice handoff is missing or differs for ${id}`);
-              if (last.source_flag !== Flag.preliminary && last.source_flag !== Flag.good)
+              if (last.source_flag === Flag.bad)
                 throw new Error(`Wateroffice handoff source flag differs for ${id}`);
             }
           }

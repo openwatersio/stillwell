@@ -247,11 +247,13 @@ test("Alliston Wateroffice backfill preserves quality and stops at the Datamart 
     return recorded.replaceAll("02ED101", "05TF004").replaceAll("6.841", "258.149");
   });
   fortErieDatum = "INTERNATIONAL GREAT LAKES DATUM (1985)";
+  const warnings = t.mock.method(console, "warn", () => {});
   assert.deepEqual((await eccc.stations()).map(({ source_id }) => source_id).sort(), [
     "02ED003",
     "02ED101",
     "05TF004",
   ]);
+  assert.match(String(warnings.mock.calls[0]?.arguments[0]), /02HA013.*1955.*reported IGLD/);
   await assert.rejects(
     eccc.observations({ ...fortErie, datum: fortErie.datum! }, start, end),
     /verified INTERNATIONAL GREAT LAKES DATUM \(1955\)/,
