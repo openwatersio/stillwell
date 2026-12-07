@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -197,6 +197,29 @@ describe("checks.parquet", () => {
     const finding = FILES.checks.columns.find((c) => c.name === "finding")!.description;
     assert.ok(finding.includes(`more than ${CHART_ABOVE_M} m above the LAT`));
     assert.ok(finding.includes(`held-out RMS is no more than ${CHART_ABOVE_M} m`));
+    const rms = FILES.checks.columns.find((c) => c.name === "rms_m")!.description;
+    assert.ok(rms.includes(`no more than ${CHART_ABOVE_M} m`));
+  });
+
+  it("restates no other limit than the rule's, in the files' definitions and the datums guide", async () => {
+    // Every limit stated beside a chart datum or the LAT it's tested against.
+    const guide = await readFile(
+      new URL("../site/src/content/docs/docs/guides/datums.mdx", import.meta.url),
+      "utf8",
+    );
+    const texts = [
+      ...Object.values(FILES).flatMap((f) => f.columns.map((c) => c.description)),
+      guide,
+    ];
+    const stated = texts.flatMap((t) =>
+      [
+        ...t.matchAll(
+          /(\d+(?:\.\d+)?) m (?:above the LAT|or less above)|no more than (\d+(?:\.\d+)?) m\b/g,
+        ),
+      ].map((m) => m[1] ?? m[2]),
+    );
+    assert.ok(stated.length >= 4, String(stated.length));
+    assert.deepEqual([...new Set(stated)], [String(CHART_ABOVE_M)]);
   });
 
   it("sorts rows that differ only in their detail by it", async () => {
