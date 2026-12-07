@@ -25,6 +25,7 @@ describe("sourcesFor", () => {
       "dmi",
       "dwr",
       "ea",
+      "eccc",
       "gesla",
       "imas-tasmania",
       "ispra",
@@ -154,6 +155,30 @@ describe("scripts/sources.ts imports", () => {
 });
 
 describe("scheduled jobs for a source with no list yet", () => {
+  it("skips daily export before opening the live store", () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-export-"));
+    const out = spawnSync(process.execPath, ["server/export.ts", "eccc", "2026-12-07"], {
+      encoding: "utf8",
+      env: { ...process.env, STILLWELL_STORE: root, STILLWELL_LIVE: "" },
+    });
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stderr, /eccc: daily export waits for the station list/);
+  });
+
+  it("rejects backfill for a live-only source before touching its store", () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-poll-only-"));
+    const out = spawnSync(
+      process.execPath,
+      ["scripts/ingest.ts", "backfill", "eccc", "all", "2025", "2026"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: root },
+      },
+    );
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /eccc has no backfill feed/);
+  });
+
   it("skip it, saying the Monthly workflow starts its list", () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-jobs-"));
     for (const args of [["compact", "coops"]]) {

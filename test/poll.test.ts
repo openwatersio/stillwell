@@ -96,6 +96,27 @@ const at = (time: number, level: number, flag: Flag = Flag.preliminary): Observa
 });
 
 describe("pollSource", () => {
+  it("keeps earlier readings that a partial recent snapshot omits", async () => {
+    const a = station("a");
+    const first = at(NOW - 2 * HOUR, 1);
+    const second = at(NOW - HOUR, 2);
+    let snapshot = [first];
+    const sweeping: Source = {
+      ...source({}),
+      recentKeepsStored: true,
+      recent: async () => new Map([[a.id, snapshot]]),
+    };
+    const store = memory();
+    const poll = () =>
+      pollSource({ source: sweeping, stations: [a], store, since: NOW - 6 * HOUR, now: NOW });
+    await poll();
+    snapshot = [second];
+    await poll();
+    assert.deepEqual(
+      [...store.rows.values()].map(({ time }) => time),
+      [first.time, second.time],
+    );
+  });
   it("writes new values with when they arrived, and nothing again when nothing changed", async () => {
     const a = station("a");
     const answers = { [a.id]: [at(NOW - 2 * HOUR, 1.234), at(NOW - HOUR, 1.301)] };

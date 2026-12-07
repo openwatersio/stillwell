@@ -109,9 +109,9 @@ The files ingest keeps for each source, beside the ones in [Files reference](htt
 offsets.parquet                               each station's offsets by epoch, rebuilt with stations.parquet
 links.parquet                                 offsets measured between linked series' levels, once a month
 matches.parquet                               nearby series compared by their levels, once a month, which publish links by
-checks.parquet                                what publish found wrong with links and datums, one row per finding, rebuilt with stations.parquet
+checks.parquet                                what publish found wrong with links, datums and the levels sources send, one row per finding, rebuilt with stations.parquet
 <source>/.state/bounds.parquet                first, last, earliest preliminary and screened per station, by compaction and backfill
-<source>/inventory.parquet                        each year file of levels: its path, hours, values by flag and version, by every run that writes them
+<source>/inventory.parquet                        each year file of levels: its path, hours, values by flag, version and levels outside the span by month, by every run that writes them
 <source>/.state/empty.json                    years with no file a --skip-written backfill found empty, kept 30 days
 <source>/.state/backfilled.json               each station's years, by epoch, that backfill got an answer for or compaction carried whole
 <source>/.state/backfill.json                 stations each budgeted backfill … all walked, by its arguments, which a run with --resume leaves out

@@ -80,8 +80,9 @@ import {
 } from "./fit/datum-checks.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
-import { usableShares, writeYears } from "./store/years.ts";
+import { outOfSpan, readYears, usableShares, writeYears, type OutOfSpan } from "./store/years.ts";
 import { unwrittenSplits } from "./store/splits.ts";
+import { epochWindow } from "./store/recent.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
@@ -325,7 +326,17 @@ export async function publishStations(
   const earlier = await readPublishedEpochs(stationsPath(store));
   const built = await linkedStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since, waiting, matches } = built;
+  const {
+    gauges,
+    listed,
+    report,
+    steps,
+    since,
+    waiting,
+    matches,
+    spans,
+    unread: inventoriesUnread,
+  } = built;
   // Each source's fits, read once: they test the fixed chart surfaces and are compared with the
   // datums below. One that can't be read costs only its own stations, and checks.parquet names it.
   const sourceFits = await readTidalFits(
@@ -399,7 +410,10 @@ export async function publishStations(
     fits.gaps.push(...gaps);
     fitComparisons.push(comparison);
   }
-  const checks = checkRows(report, datums, held, withheld, fits);
+  const checks = checkRows(report, datums, held, withheld, fits, {
+    spans,
+    unread: inventoriesUnread,
+  });
   await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does. The digest of
@@ -470,10 +484,16 @@ async function linkedStations(
       waiting: Map<string, string>;
       /** The pairs `matches` compared, which linked them. */
       matches: DataMatch[];
+      /** The listed stations whose sources sent levels outside the span. */
+      spans: Map<string, OutOfSpan>;
+      /** Each source whose inventory couldn't be read, with its listed stations, sorted. */
+      unread: Map<string, string[]>;
     }
   | { missing: string[] }
 > {
   const stations: StoredStation[] = [];
+  const spans = new Map<string, OutOfSpan>();
+  const unread = new Map<string, string[]>();
   const listed: Source[] = [];
   const missing: string[] = [];
   const usable = new Map<string, number>();
@@ -520,17 +540,48 @@ async function linkedStations(
       if (s.interval_s === null && step != null) steps.set(s.id, step);
     }
     // An inventory that can't be read doesn't stop publishing. Its stations count as having a
-    // record, whole, so `rank` never demotes one for a read that failed.
-    const shares = await usableShares(store, source.metadata.id).catch((error: unknown) => {
-      console.warn(`${source.metadata.id}: ranking without the inventory: ${String(error)}`);
-      return new Map(kept.map((s) => [s.id, 1] as const));
-    });
+    // record, whole, so `rank` never demotes one for a read that failed, and have no levels
+    // counted outside the span, which `unread` names for checks.parquet. A missing one is a loss,
+    // since a refresh writes one for every source: it ranks as an empty inventory does, and
+    // `unread` names it too. One that exists with no rows is read, with nothing counted.
+    let lost = false;
+    const years = await readYears(store, source.metadata.id).then(
+      (rows) => {
+        if (!rows) {
+          lost = true;
+          console.warn(
+            `${source.metadata.id}: the inventory file is missing, so no levels outside the span are counted`,
+          );
+        }
+        return [...(rows?.values() ?? [])];
+      },
+      (error: unknown) => {
+        console.warn(
+          `${source.metadata.id}: ranking without the inventory, and counting no levels outside the span: ${String(error)}`,
+        );
+        return null;
+      },
+    );
+    const shares = years ? usableShares(years) : new Map(kept.map((s) => [s.id, 1] as const));
     for (const [id, share] of shares) usable.set(id, share);
+    // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere,
+    // each file counted within its epoch as published. A rejected epoch's file counts nothing: its
+    // span overlaps the epoch that took it back, whose file readers prefer, so counting both
+    // would count a time twice.
+    const epochs = new Map(kept.map((s) => [s.id, s.epochs]));
+    const counts = outOfSpan(years ?? [], (id, epoch) => {
+      const list = epochs.get(id);
+      if (!list || list.find((e) => e.id === epoch)?.state === "rejected") return null;
+      return epochWindow(list, epoch);
+    });
+    for (const [id, found] of counts) spans.set(id, found);
+    if ((!years || lost) && kept.length)
+      unread.set(source.metadata.id, kept.map((s) => s.id).sort());
   }
   if (missing.length || !listed.length) return { missing };
   const matches = await readMatches(store);
   const { stations: gauges, report } = linkGauges(stations, new Date(), usable, matches);
-  return { gauges, listed, report, steps, since, waiting, matches };
+  return { gauges, listed, report, steps, since, waiting, matches, spans, unread };
 }
 
 /**
