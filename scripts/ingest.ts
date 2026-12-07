@@ -852,6 +852,8 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     );
     return saving;
   };
+  // Whether a bounds write failed since the batch's last save, so its stations aren't recorded.
+  let boundsUnsaved = false;
   const save = () => {
     const found = preliminary;
     preliminary = new Map();
@@ -864,6 +866,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
           );
       } catch (error) {
         fail("bounds", error);
+        boundsUnsaved = true;
       }
     });
     return saving;
@@ -1082,7 +1085,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
       await saveEmpty();
     });
     await saveEmpty(true);
-    // A batch whose record or inventory wasn't written isn't done, so a budgeted run walks it again,
+    // A batch whose record, inventory or bounds weren't written isn't done, so a budgeted run walks it again,
     // nor one whose record couldn't be read, so its years weren't recorded.
     let batchSaved = backfilled !== undefined;
     // Merged into the record as it is now, so a compaction's years since this run started stay.
@@ -1103,7 +1106,9 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     }
     for (const [id, time] of prior)
       if (!fetched.has(id) && !preliminary.has(id)) preliminary.set(id, { preliminary: time });
+    boundsUnsaved = false;
     await save();
+    if (boundsUnsaved) batchSaved = false;
     if (campaign && batchSaved && walked.length) {
       for (const id of walked) campaign.done.add(id);
       try {
