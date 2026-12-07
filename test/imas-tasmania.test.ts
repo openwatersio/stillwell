@@ -129,6 +129,9 @@ test("the Macquarie Heads erratum check requires the full disputed peak interval
     async written() {
       return null;
     },
+    async relaysOffset() {
+      return { rows: [], offsets: new Map<string, boolean>() };
+    },
     async spanFiles() {
       return null;
     },

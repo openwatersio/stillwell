@@ -14,6 +14,8 @@ import { CHART_ABOVE_M, type DatumReport } from "./datums.ts";
 import type { FitDatumGap } from "./fit/datum-checks.ts";
 import { DIFFERS_FROM_FIT_M, FIT_DATUMS, toTenthMm } from "./fit/datum-rule.ts";
 import {
+  AGAINST_HOURS,
+  againstHours,
   confirmedShift,
   lagsText,
   MIN_MONTHS,
@@ -71,6 +73,7 @@ export interface CheckRow {
   reading_months: number | null;
   reading_unmeasured: Unmeasured | null;
   reading_confirmed: number | null;
+  reading_on_time: number | null;
   reading_lags: SlotLag[] | null;
   reading_slots_of: string | null;
   reading_share: number | null;
@@ -102,6 +105,7 @@ const EMPTY = {
   reading_months: null,
   reading_unmeasured: null,
   reading_confirmed: null,
+  reading_on_time: null,
   reading_lags: null,
   reading_slots_of: null,
   reading_share: null,
@@ -467,6 +471,6 @@ function readingsSay(m: DataMatch): string {
     return `Their readings were compared and couldn't be measured: ${UNMEASURED[m.reading_unmeasured]}.`;
   const of = `${m.reading_confirmed ?? 0} of the ${m.reading_months} months measured`;
   if (confirmedShift(m))
-    return `Their readings confirm a clock offset: in ${of}, most of those compared are equal with ${m.b}'s times moved ${lagsText(m.reading_lags!, m.reading_slots_of!)}, ${pct(m.reading_share!)} equal against ${pct(m.reading_share_zero!)} at the same times.`;
+    return `Their readings confirm a clock offset: in ${of}, most of those compared are equal with ${m.b}'s times moved ${lagsText(m.reading_lags!, m.reading_slots_of!)}, ${pct(m.reading_share!)} equal against ${pct(m.reading_share_zero!)} at the same times.${againstHours(m) ? ` ${AGAINST_HOURS}` : ""}`;
   return `Their readings don't confirm a clock offset: ${of} do, under the ${MIN_MONTHS} needed.`;
 }

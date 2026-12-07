@@ -12,6 +12,7 @@ import {
   checkFile,
   exists,
   publishedSources,
+  readMetadata,
   readStationList,
   writeObservations,
   writeRecent,
@@ -37,6 +38,7 @@ import { OUT_OF_SPAN, type Erratum } from "../src/errata.ts";
 import { KINDS } from "../src/kinds.ts";
 import { POSITIONS } from "../src/positions.ts";
 import { LINKS, PREFER, UNLINKS } from "../src/same-as.ts";
+import { MATCHES_DIGEST, matchesDigest, readMatches, writeMatches } from "../src/matches.ts";
 import { commitYears, writeYears } from "../src/store/years.ts";
 import { JUDGE, RULES, writeAnalysis } from "../src/store/analysis.ts";
 import { ERRATA_SCHEMA, FILES, dataPackage } from "../src/store/files.ts";
@@ -1603,6 +1605,103 @@ describe("publishStations", () => {
       ],
       file: [["test-ruled", ["test/b", "test/c"], false]],
     });
+  });
+
+  it("lists an erratum given by a rule over a copy's clock at the relays matches.parquet finds, and keeps the undecided as published", async () => {
+    // A relay of each of three USGS gauges, linked by decision.
+    const of = (id: string): Source => ({
+      metadata: { ...metadata, id },
+      stations: async () =>
+        ["r", "s", "t"].map((c) => ({ ...listed(c), id: `${id}/${c}`, source: id })),
+    });
+    const [usace, usgs] = [of("usace"), of("usgs")];
+    for (const source of [usace, usgs]) await refreshSource(store, source, { now: NOW });
+    const pairs = ["r", "s", "t"].map((c) => ({ a: `usace/${c}`, b: `usgs/${c}`, note: "" }));
+    LINKS.push(...pairs);
+    try {
+      const erratum = (stations: string[], rule?: Erratum["rule"]): Erratum => ({
+        id: "usace-relays",
+        source: "usace",
+        stations,
+        since: null,
+        until: null,
+        error: "",
+        handling: "kept",
+        response: "",
+        evidence: null,
+        reported: null,
+        report: null,
+        ...(rule ? { rule } : {}),
+      });
+      const rule = {
+        where: "every relay on another clock",
+        test: (s: Record<string, unknown>) =>
+          typeof s.relays_offset === "boolean" ? s.relays_offset : null,
+      };
+      const read = (a: string, months: number, confirmed: number, onTime?: number) => ({
+        a,
+        b: a.replace("usace", "usgs"),
+        since: "2024-01-01T00:00:00.000Z",
+        until: "2027-01-01T00:00:00.000Z",
+        months: 30,
+        hours: 20000,
+        rms_m: 0.02,
+        lag_h: 0,
+        lag_rms_m: 0.02,
+        reading_months: months,
+        reading_confirmed: confirmed,
+        ...(onTime === undefined ? {} : { reading_on_time: onTime }),
+      });
+      // r confirms an offset, s is equal at the same times in every month measured, and t confirms in too few months.
+      await writeMatches(store, [
+        read("usace/r", 30, 20, 0),
+        read("usace/s", 30, 0, 30),
+        read("usace/t", 30, 2, 0),
+      ]);
+      // As listed by hand, at s and t.
+      await publishStations(
+        store,
+        [usace, usgs],
+        ["usace", "usgs"],
+        [erratum(["usace/s", "usace/t"])],
+      );
+      const ruled = await publishStations(
+        store,
+        [usace, usgs],
+        ["usace", "usgs"],
+        [erratum([], rule)],
+      );
+      assert.deepEqual("carried" in ruled && [...ruled.carried], [
+        ["usace-relays", { stations: 2, carried: 1 }],
+      ]);
+      const members = async () =>
+        (await readStationList(stationsPath(store)))!
+          .filter((s) => s.errata?.includes("usace-relays"))
+          .map((s) => s.id);
+      assert.deepEqual(await members(), ["usace/r", "usace/t"]);
+      // stations.parquet names the pairs its publish read, for a check to tell them from a later file's.
+      assert.deepEqual(await readMetadata(stationsPath(store)), {
+        [MATCHES_DIGEST]: matchesDigest(await readMatches(store)),
+      });
+      // Rows a build before `reading_on_time` wrote decide nothing, so every station keeps what was published.
+      await writeMatches(store, [
+        read("usace/r", 30, 0),
+        read("usace/s", 30, 20),
+        read("usace/t", 30, 20),
+      ]);
+      const before = await publishStations(
+        store,
+        [usace, usgs],
+        ["usace", "usgs"],
+        [erratum([], rule)],
+      );
+      assert.deepEqual("carried" in before && [...before.carried], [
+        ["usace-relays", { stations: 2, carried: 2 }],
+      ]);
+      assert.deepEqual(await members(), ["usace/r", "usace/t"]);
+    } finally {
+      LINKS.splice(LINKS.length - pairs.length);
+    }
   });
 
   it("publishes nothing while a source it should hold has no list", async () => {

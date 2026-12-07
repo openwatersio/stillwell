@@ -10,6 +10,7 @@ import {
   draft,
   errataOf,
   flaggedSpan,
+  idsOf,
   OUT_OF_SPAN,
   parseErrata,
   parseQuestions,
@@ -31,6 +32,7 @@ import { released } from "../src/migrations/20261203-narrow-errata-times.ts";
 import { verifyArchive } from "../src/sources/pegelonline/archive-corrections.ts";
 import { qcFlags } from "../src/sources/pegelonline/errata-checks.ts";
 import { readPublishedErrata, writeRows } from "../src/store/parquet.ts";
+import { matchOf, relaysOffset } from "../src/matches.ts";
 import type { SpanFile } from "../src/span.ts";
 
 const entry = (fields: Record<string, unknown> = {}) => ({
@@ -604,6 +606,7 @@ describe("the USGS altitude errata's check", () => {
         written: fields.listWritten ?? 1,
       }),
       written: async () => fields.times?.shift() ?? 2,
+      relaysOffset: async () => ({ rows: [], offsets: new Map() }),
       spanFiles: async () => null,
     };
   };
@@ -664,6 +667,129 @@ describe("the USGS altitude errata's check", () => {
   });
 });
 
+describe("the USACE relay erratum's check", () => {
+  const relays = errata.find((e) => e.id === "usace-relay-clock-offsets")!;
+  const HOUR = 3_600_000;
+  const tide = (t: number) => Math.round(Math.sin(t / HOUR / 2) * 1000) / 1000;
+  // Tendal and two more relays, each linked to its USGS gauge.
+  const codes = ["MVK.Tendal", "MVK.R", "MVK.S"];
+  const gauge = (code: string) => (code === "MVK.Tendal" ? "usgs/07369500" : `usgs/${code}`);
+  /** `stations.parquet` listing the erratum at `members`, and `matches.parquet` with each relay's readings. */
+  const reader = (
+    fields: {
+      members?: string[];
+      /** Each relay's months measured, confirmed and on time. */
+      read?: Record<string, [number, number, number]>;
+      /** The reader's answer where it can't judge. */
+      unread?: StoreReadError;
+    } = {},
+  ): StoreReader => {
+    const members = fields.members ?? ["usace/MVK.Tendal", "usace/MVK.R"];
+    const read = {
+      "MVK.Tendal": [30, 24, 0],
+      "MVK.R": [30, 12, 0],
+      "MVK.S": [30, 0, 30],
+      ...fields.read,
+    } as Record<string, [number, number, number]>;
+    const micros = (iso: string) => ({ micros: BigInt(Date.parse(iso)) * 1000n });
+    const tables: Record<string, Record<string, unknown>[]> = {
+      "stations.parquet": codes.flatMap((code) => [
+        {
+          id: `usace/${code}`,
+          source: "usace",
+          name: code,
+          errata: { items: members.includes(`usace/${code}`) ? [relays.id] : [] },
+          same_as: { items: [gauge(code)] },
+          preferred: gauge(code),
+        },
+        {
+          id: gauge(code),
+          source: "usgs",
+          name: code,
+          errata: { items: [] },
+          same_as: { items: [`usace/${code}`] },
+          preferred: gauge(code),
+        },
+      ]),
+      "matches.parquet": codes.map((code) => ({
+        a: `usace/${code}`,
+        b: gauge(code),
+        since: micros("2024-01-01T00:00:00Z"),
+        until: micros("2027-01-01T00:00:00Z"),
+        months: 30,
+        hours: 20000,
+        rms_m: 0.02,
+        lag_h: 0,
+        lag_rms_m: 0.02,
+        reading_months: read[code]![0],
+        reading_confirmed: read[code]![1],
+        reading_on_time: read[code]![2],
+      })),
+    };
+    return {
+      // Tendal's readings equal its gauge's an hour later.
+      levels: async (id) =>
+        Array.from({ length: 24 * 31 }, (_, h) => {
+          const time = Date.parse("2026-10-01T00:00:00Z") + h * HOUR;
+          return {
+            time,
+            level: tide(id === "usace/MVK.Tendal" ? time : time - HOUR),
+            flag: Flag.good,
+            epoch: 1,
+          };
+        }),
+      station: async () => null,
+      rows: async (path) => tables[path] ?? [],
+      list: async () => null,
+      written: async () => 1,
+      spanFiles: async () => null,
+      // As the store's reader finds them, from these rows and `matches.parquet`.
+      relaysOffset: async () => {
+        if (fields.unread) throw fields.unread;
+        const rows = tables["stations.parquet"]!;
+        const stations = rows.map(
+          (r) => ({ ...r, same_as: idsOf(r.same_as) }) as unknown as Station,
+        );
+        return { rows, offsets: relaysOffset(stations, tables["matches.parquet"]!.map(matchOf)) };
+      },
+    };
+  };
+  const check = (store: StoreReader) => relays.check!(store, relays);
+
+  it("passes where stations.parquet lists the erratum at the relays matches.parquet finds, and keeps the rest", async () => {
+    await check(reader());
+    // S, on time in every month measured, isn't one; a relay confirmed in too few months keeps what was published.
+    await check(reader({ read: { "MVK.R": [30, 3, 0] } }));
+    await check(reader({ members: ["usace/MVK.Tendal"], read: { "MVK.R": [30, 3, 0] } }));
+    // A relay measured without a confirming month stays unless every month is on time.
+    const all = ["usace/MVK.Tendal", "usace/MVK.R", "usace/MVK.S"];
+    await check(reader({ members: all, read: { "MVK.S": [30, 0, 29] } }));
+  });
+
+  it("fails on a relay matches.parquet finds that stations.parquet doesn't list, or the other way", async () => {
+    await assert.rejects(
+      check(reader({ members: ["usace/MVK.Tendal"] })),
+      /missing at 1 \(usace\/MVK.R\)/,
+    );
+    await assert.rejects(
+      check(reader({ members: ["usace/MVK.Tendal", "usace/MVK.R", "usace/MVK.S"] })),
+      /at 1 it doesn't give \(usace\/MVK.S\)/,
+    );
+    await assert.rejects(
+      check(reader({ members: ["usace/MVK.R"] })),
+      /doesn't list .* at usace\/MVK.Tendal/,
+    );
+  });
+
+  it("can't judge the erratum where the reader can't, as when matches.parquet isn't the one publish read", async () => {
+    const unread = new StoreReadError("matches.parquet isn't the file publish read");
+    await assert.rejects(check(reader({ members: ["usace/MVK.Tendal"], unread })), (error) => {
+      assert.ok(error instanceof StoreReadError);
+      return true;
+    });
+  });
+});
+
 describe("the fill-value errata", () => {
   const fill = errata.find((e) => e.id === "usace-fill-values")!;
   const ALL: [number, number] = [-Infinity, Infinity];
@@ -718,6 +844,7 @@ describe("the fill-value errata", () => {
       rows: async () => [],
       list: async () => null,
       written: async () => 2,
+      relaysOffset: async () => ({ rows: [], offsets: new Map() }),
       spanFiles: async () => ({
         files: new Map(Object.entries(counts).map(([id, n]) => [id, files(n)])),
         errata: new Map(Object.keys(counts).map((id) => [id, members.has(id) ? [fill.id] : []])),
