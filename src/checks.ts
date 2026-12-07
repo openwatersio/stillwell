@@ -108,6 +108,12 @@ export function describeRefusals(rows: readonly CheckRow[]): string[] {
   ];
 }
 
+/** `describeRefusals` as Markdown for the step summary, which publish writes whatever else it has. */
+export function refusalSummary(rows: readonly CheckRow[]): string {
+  const [count, ...lines] = describeRefusals(rows);
+  return [count!, ...(lines.length ? ["```", ...lines, "```"] : []), ""].join("\n");
+}
+
 /**
  * The rows of `checks.parquet` for a store holding the sources in `held`. A
  * finding that names a station of any other source, such as a link from a

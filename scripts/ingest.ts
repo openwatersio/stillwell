@@ -225,7 +225,7 @@ import {
   type DataMatch,
 } from "../src/matches.ts";
 import { linkedByLevels } from "../src/same-as.ts";
-import { FINDINGS, describeRefusals } from "../src/checks.ts";
+import { FINDINGS, describeRefusals, refusalSummary } from "../src/checks.ts";
 import { describeComparison } from "../src/fit/datum-checks.ts";
 import { INGEST_OPTIONS } from "../src/ingest-options.ts";
 
@@ -636,11 +636,9 @@ async function publish(store: string): Promise<void> {
           ...comparisons,
           "```",
           "",
-          refusals[0]!,
-          ...(refusals.length > 1 ? ["```", ...refusals.slice(1), "```"] : []),
-          "",
         ].join("\n"),
       );
+    if (summary) await appendFile(summary, refusalSummary(rows));
     if (summary && waiting.length)
       await appendFile(
         summary,

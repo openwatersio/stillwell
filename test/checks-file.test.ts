@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { checkRows, describeRefusals, type CheckRow } from "../src/checks.ts";
+import { checkRows, describeRefusals, refusalSummary, type CheckRow } from "../src/checks.ts";
 import { CHART_ABOVE_M } from "../src/datums.ts";
 import { writeMatches, type DataMatch } from "../src/matches.ts";
 import type { FitDatumGap } from "../src/fit/datum-checks.ts";
@@ -189,6 +189,17 @@ describe("checkRows", () => {
       "  test/b's SKN stands 0.9732 m above the LAT of its own fit, more than 0.46 m, so it isn't named its chart datum.",
     ]);
     assert.equal(describeRefusals([]).length, 1);
+    assert.equal(
+      refusalSummary(rows),
+      [
+        describeRefusals(rows)[0],
+        "```",
+        "  test/b's SKN stands 0.9732 m above the LAT of its own fit, more than 0.46 m, so it isn't named its chart datum.",
+        "```",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(refusalSummary([]), `${describeRefusals([])[0]}\n`);
   });
 });
 
