@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Dropped, inSpan, leaveOut, leaveOutInto, tallying } from "../src/span.ts";
+import { Dropped, inSpan, leaveOut, leaveOutInto, storable, tallying } from "../src/span.ts";
 
 describe("Dropped", () => {
   it("counts each side of the span and names the values behind the count", () => {
@@ -78,17 +78,26 @@ describe("tallying", () => {
     assert.deepEqual([b.dropped.count, b.rows.length], [2, 2]);
   });
 
-  it("keeps rows only for levels that are numbers, with the source's flag", async () => {
-    const { rows } = await tallying(async () => {
+  it("keeps rows for levels on either side of the span, with the source's flag, and says which a file can hold", async () => {
+    const { rows, dropped } = await tallying(async () => {
       inSpan(Number.NaN, 1, 0);
       inSpan(Number.POSITIVE_INFINITY, 2, 0);
       inSpan(-9999, 3, 2);
+      inSpan(1e300, 4, 0);
       return 0;
     }, true);
-    assert.deepEqual(rows, [{ time: 3, level: -9999, flag: 2 }]);
-    // Past what a FLOAT holds, so it's counted and not kept.
-    const huge = await tallying(async () => inSpan(1e300, 4, 0), true);
-    assert.deepEqual([huge.dropped.count, huge.rows], [1, []]);
+    // Not a number is on neither side, so it's counted and not kept.
+    assert.equal(dropped.count, 4);
+    assert.deepEqual(rows, [
+      { time: 2, level: Number.POSITIVE_INFINITY, flag: 0 },
+      { time: 3, level: -9999, flag: 2 },
+      { time: 4, level: 1e300, flag: 0 },
+    ]);
+    // Past what a FLOAT holds, so no file can.
+    assert.deepEqual(
+      rows.map((r) => storable(r.level)),
+      [false, true, false],
+    );
   });
 
   it("counts nothing outside a tally, and counts stored rows into the tally it's given", () => {

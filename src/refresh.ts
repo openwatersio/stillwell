@@ -75,8 +75,9 @@ import { readFitDatums, stationFit, type StationFit } from "./fit/datums.ts";
 import { readFits } from "./fit/store.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
-import { usableShares, writeYears } from "./store/years.ts";
+import { outOfSpan, readYears, usableShares, writeYears, type OutOfSpan } from "./store/years.ts";
 import { unwrittenSplits } from "./store/splits.ts";
+import { epochWindow } from "./store/recent.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
@@ -318,7 +319,8 @@ export async function publishStations(
   const earlier = await readPublishedEpochs(stationsPath(store));
   const built = await builtStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
-  const { linked, datums, sourceFits, listed, report, steps, since, waiting } = built;
+  const { linked, datums, sourceFits, listed, report, steps, since, waiting, spans } = built;
+  const inventoriesUnread = built.unread;
   // A store's errata are its own sources' and those listing their copies; a restricted source's stay out of the public store, even where a public copy is listed.
   const held = new Set(listed.map((s) => s.metadata.id));
   // A source not passed in, such as a restricted one when publishing the public store, counts as restricted.
@@ -361,7 +363,10 @@ export async function publishStations(
     fits.gaps.push(...gaps);
     fitComparisons.push(comparison);
   }
-  const checks = checkRows(report, datums, held, withheld, fits);
+  const checks = checkRows(report, datums, held, withheld, fits, {
+    spans,
+    unread: inventoriesUnread,
+  });
   await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does.
@@ -427,10 +432,16 @@ async function linkedStations(
       /** Each source's `backfillStatus` `since`, absent where it isn't known. */
       since: Map<string, number | null>;
       waiting: Map<string, string>;
+      /** The listed stations whose sources sent levels outside the span. */
+      spans: Map<string, OutOfSpan>;
+      /** Each source whose inventory couldn't be read, with its listed stations, sorted. */
+      unread: Map<string, string[]>;
     }
   | { missing: string[] }
 > {
   const stations: StoredStation[] = [];
+  const spans = new Map<string, OutOfSpan>();
+  const unread = new Map<string, string[]>();
   const listed: Source[] = [];
   const missing: string[] = [];
   const usable = new Map<string, number>();
@@ -477,12 +488,43 @@ async function linkedStations(
       if (s.interval_s === null && step != null) steps.set(s.id, step);
     }
     // An inventory that can't be read doesn't stop publishing. Its stations count as having a
-    // record, whole, so `rank` never demotes one for a read that failed.
-    const shares = await usableShares(store, source.metadata.id).catch((error: unknown) => {
-      console.warn(`${source.metadata.id}: ranking without the inventory: ${String(error)}`);
-      return new Map(kept.map((s) => [s.id, 1] as const));
-    });
+    // record, whole, so `rank` never demotes one for a read that failed, and have no levels
+    // counted outside the span, which `unread` names for checks.parquet. A missing one is a loss,
+    // since a refresh writes one for every source: it ranks as an empty inventory does, and
+    // `unread` names it too. One that exists with no rows is read, with nothing counted.
+    let lost = false;
+    const years = await readYears(store, source.metadata.id).then(
+      (rows) => {
+        if (!rows) {
+          lost = true;
+          console.warn(
+            `${source.metadata.id}: the inventory file is missing, so no levels outside the span are counted`,
+          );
+        }
+        return [...(rows?.values() ?? [])];
+      },
+      (error: unknown) => {
+        console.warn(
+          `${source.metadata.id}: ranking without the inventory, and counting no levels outside the span: ${String(error)}`,
+        );
+        return null;
+      },
+    );
+    const shares = years ? usableShares(years) : new Map(kept.map((s) => [s.id, 1] as const));
     for (const [id, share] of shares) usable.set(id, share);
+    // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere,
+    // each file counted within its epoch as published. A rejected epoch's file counts nothing: its
+    // span overlaps the epoch that took it back, whose file readers prefer, so counting both
+    // would count a time twice.
+    const epochs = new Map(kept.map((s) => [s.id, s.epochs]));
+    const counts = outOfSpan(years ?? [], (id, epoch) => {
+      const list = epochs.get(id);
+      if (!list || list.find((e) => e.id === epoch)?.state === "rejected") return null;
+      return epochWindow(list, epoch);
+    });
+    for (const [id, found] of counts) spans.set(id, found);
+    if ((!years || lost) && kept.length)
+      unread.set(source.metadata.id, kept.map((s) => s.id).sort());
   }
   if (missing.length || !listed.length) return { missing };
   const { stations: gauges, report } = linkGauges(
@@ -491,7 +533,7 @@ async function linkedStations(
     usable,
     await readMatches(store),
   );
-  return { gauges, listed, report, steps, since, waiting };
+  return { gauges, listed, report, steps, since, waiting, spans, unread };
 }
 
 /**
@@ -523,7 +565,7 @@ export async function builtStations(
 ) {
   const built = await linkedStations(store, all, expected, earlier);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since, waiting } = built;
+  const { gauges, listed, report, steps, since, waiting, spans, unread } = built;
   const fits = await stationFits(store, listed, gauges);
   // Each source's fits as the checks read them: they test the fixed chart surfaces here, and
   // publish compares them with the datums.
@@ -539,7 +581,7 @@ export async function builtStations(
     fits,
     fitLats(gauges, readable(sourceFits), waiting),
   );
-  return { linked, datums, fits, sourceFits, listed, report, steps, since, waiting };
+  return { linked, datums, fits, sourceFits, listed, report, steps, since, waiting, spans, unread };
 }
 
 /**
