@@ -335,13 +335,33 @@ describe("pairsToCompare", () => {
       // Records that never overlap.
       station("d/1", { lat: 59, last: "2000-01-01T00:00:00Z" }),
       station("e/1", { lat: 59 }),
+      // Two of one source at one spot, which may be one record listed twice; not its neighbors.
+      station("f/1", { lat: 60 }),
+      station("f/2", { lat: 60 + km(0.05) }),
+      station("f/3", { lat: 60 + km(0.5) }),
     ]);
     assert.deepEqual(pairs.map(([a, b]) => `${a.id} ${b.id}`).sort(), [
       "a/1 b/1",
       "a/1 c/1",
       "coops/2 usgs/2",
+      "f/1 f/2",
       "gesla/x gesla/y",
     ]);
+  });
+
+  it("takes a pair an ID names, however far apart", () => {
+    const list = [station("a/1"), station("b/1", { lat: 10 }), station("b/2", { lat: 20 })];
+    const ids = (declared: [string, string][]) =>
+      pairsToCompare(list, 10, declared).map(([a, b]) => `${a.id} ${b.id}`);
+    assert.deepEqual(ids([]), []);
+    // A station no list has is left out.
+    assert.deepEqual(
+      ids([
+        ["b/1", "a/1"],
+        ["a/1", "gone/1"],
+      ]),
+      ["a/1 b/1"],
+    );
   });
 });
 
@@ -376,6 +396,16 @@ describe("linkGauges with levels", () => {
       ],
     );
     assert.deepEqual(stations[0]!.same_as, ["pegelonline/ap"]);
+  });
+
+  it("links the same values on water that measures non-tidal, since no two gauges read them", () => {
+    const { stations } = linkGauges(
+      [near("cmems/copy", { tidal: false }), near("rws/lock", { tidal: false, lat: 54.04 })],
+      new Date(),
+      new Map(),
+      [match("cmems/copy", "rws/lock", { rms_m: 0, lag_rms_m: 0 })],
+    );
+    assert.deepEqual(stations[0]!.same_as, ["rws/lock"]);
   });
 
   it("never links two gauges on water that measures non-tidal", () => {
@@ -535,7 +565,7 @@ describe("compareStations", () => {
       assert.equal(fresh[0]!.reading_share, 1);
       assert.equal(confirmedShift(fresh[0]!), true);
       // A file gone between the hourly read and the readings' leaves the shift, not compared.
-      const lost = await compareStations(dir, [a, b], 2, fresh, undefined, async () => null);
+      const lost = await compareStations(dir, [a, b], 2, fresh, undefined, [], async () => null);
       assert.equal(lost.rows[0]!.lag_h, -1);
       assert.equal(lost.rows[0]!.reading_months ?? null, null);
       assert.equal(lost.failed, 0);
@@ -547,6 +577,7 @@ describe("compareStations", () => {
         2,
         [],
         () => true,
+        [],
         async () => (read++, null),
       );
       assert.equal(read, 0);
