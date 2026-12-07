@@ -142,22 +142,31 @@ test("Alliston Wateroffice backfill preserves quality and stops at the Datamart 
   const eccc = sourceOf("eccc-wateroffice");
   const calls: string[] = [];
   let datum = "ASSUMED DATUM";
+  let fortErieDatum = "INTERNATIONAL GREAT LAKES DATUM (1955)";
   const catalog = () =>
     JSON.stringify({
       features: [
-        {
-          geometry: { type: "Point", coordinates: [-79.89, 44.11] },
-          properties: {
-            STATION_NUMBER: "02ED101",
-            STATION_NAME: "NOTTAWASAGA RIVER NEAR ALLISTON",
-            PROV_TERR_STATE_LOC: "ON",
-            VERTICAL_DATUM: datum,
-            STATUS_EN: "Active",
-            REAL_TIME: 1,
-          },
+        ["02ED101", "NOTTAWASAGA RIVER NEAR ALLISTON", datum, "ON"],
+        ["02ED003", "NOTTAWASAGA RIVER NEAR BAXTER", "ASSUMED DATUM", "ON"],
+        ["02HA013", "NIAGARA RIVER AT FORT ERIE", fortErieDatum, "ON"],
+        [
+          "05TF004",
+          "RAT LAKE NEAR NOTIGI CONTROL STRUCTURE",
+          "CHURCHILL RIVER DATUM (MANITOBA HYDRO)",
+          "MB",
+        ],
+      ].map(([id, name, reference, province]) => ({
+        geometry: { type: "Point", coordinates: [-79.89, 44.11] },
+        properties: {
+          STATION_NUMBER: id,
+          STATION_NAME: name,
+          PROV_TERR_STATE_LOC: province,
+          VERTICAL_DATUM: reference,
+          STATUS_EN: "Active",
+          REAL_TIME: 1,
         },
-      ],
-      numberMatched: 1,
+      })),
+      numberMatched: 4,
     });
   setTransport(async (url) => {
     calls.push(url);
@@ -177,7 +186,14 @@ test("Alliston Wateroffice backfill preserves quality and stops at the Datamart 
     ].join("\n");
   });
   assert.ok(eccc.observations);
-  const [listed] = await eccc.stations();
+  const history = await eccc.stations();
+  assert.deepEqual(history.map(({ source_id, datum }) => [source_id, datum]).sort(), [
+    ["02ED003", "GAGE"],
+    ["02ED101", "GAGE"],
+    ["02HA013", "INTERNATIONAL GREAT LAKES DATUM (1955)"],
+    ["05TF004", "CHURCHILL RIVER DATUM (MANITOBA HYDRO)"],
+  ]);
+  const listed = history.find(({ source_id }) => source_id === "02ED101");
   assert.ok(listed?.datum);
   assert.equal(listed.id, "eccc-wateroffice/02ED101");
   assert.deepEqual(listed.same_as, ["eccc/02ED101"]);
@@ -200,7 +216,7 @@ test("Alliston Wateroffice backfill preserves quality and stops at the Datamart 
   );
   await assert.rejects(
     eccc.observations({ ...station, source_id: "02HM008" }, start, end),
-    /Alliston/,
+    /not configured/,
   );
   await assert.rejects(eccc.observations({ ...station, datum: "IGLD" }, start, end), /GAGE/);
   datum = "INTERNATIONAL GREAT LAKES DATUM (1985)";
@@ -222,4 +238,25 @@ test("Alliston Wateroffice backfill preserves quality and stops at the Datamart 
       : recorded + "02ED101,2026-12-07T03:35:00Z,46,6.842,,,Final/Finales,,\n",
   );
   await assert.rejects(eccc.observations(station, start, end), /Conflicting.*2026-12-07T03:35/);
+
+  const fortErie = history.find(({ source_id }) => source_id === "02HA013")!;
+  const ratLake = history.find(({ source_id }) => source_id === "05TF004")!;
+  setTransport(async (url) => {
+    if (url.includes("/hydrometric-stations/items")) return catalog();
+    assert.equal(new URL(url).searchParams.get("stations[]"), "05TF004");
+    return recorded.replaceAll("02ED101", "05TF004").replaceAll("6.841", "258.149");
+  });
+  fortErieDatum = "INTERNATIONAL GREAT LAKES DATUM (1985)";
+  assert.deepEqual((await eccc.stations()).map(({ source_id }) => source_id).sort(), [
+    "02ED003",
+    "02ED101",
+    "05TF004",
+  ]);
+  await assert.rejects(
+    eccc.observations({ ...fortErie, datum: fortErie.datum! }, start, end),
+    /verified INTERNATIONAL GREAT LAKES DATUM \(1955\)/,
+  );
+  assert.deepEqual(await eccc.observations({ ...ratLake, datum: ratLake.datum! }, start, end), [
+    { time: Date.parse("2026-12-07T03:35:00Z"), level: 258.149, flag: Flag.preliminary },
+  ]);
 });

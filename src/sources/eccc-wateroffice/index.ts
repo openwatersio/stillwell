@@ -2,6 +2,7 @@ import { getText } from "../../http.ts";
 import {
   Flag,
   stationDefaults,
+  type ListedStation,
   type Observation,
   type Source,
   type Station,
@@ -11,6 +12,12 @@ import { add, csvRows, source as datamart } from "../eccc/index.ts";
 export const ALLISTON = "02ED101";
 export const BACKFILL_START = "2025-06-08";
 export const HANDOFF = Date.parse("2026-12-07T03:40:00Z");
+export const WATEROFFICE_DATUMS: ReadonlyMap<string, string> = new Map([
+  [ALLISTON, "GAGE"],
+  ["02ED003", "GAGE"],
+  ["02HA013", "INTERNATIONAL GREAT LAKES DATUM (1955)"],
+  ["05TF004", "CHURCHILL RIVER DATUM (MANITOBA HYDRO)"],
+]);
 const OFFICE = "https://wateroffice.ec.gc.ca";
 const DAY_MS = 86_400_000;
 
@@ -34,22 +41,27 @@ export const metadata: Source["metadata"] = {
   finalizes: true,
 };
 
+function verifiedStation(catalog: ListedStation[], id: string, datum: string): ListedStation {
+  const station = catalog.find(({ source_id }) => source_id === id);
+  if (station?.datum !== datum)
+    throw new Error(`Wateroffice ${id} backfill requires the verified ${datum} datum`);
+  return station;
+}
+
 async function stations() {
-  const alliston = (await datamart.stations()).find(({ source_id }) => source_id === ALLISTON);
-  if (alliston?.datum !== "GAGE")
-    throw new Error("Alliston Wateroffice backfill requires the verified GAGE datum");
-  return [
-    {
-      ...alliston,
+  const catalog = await datamart.stations();
+  return catalog
+    .filter((station) => WATEROFFICE_DATUMS.get(station.source_id) === station.datum)
+    .map((station) => ({
+      ...station,
       ...stationDefaults(metadata),
-      id: `${metadata.id}/${ALLISTON}`,
-      attribution: `${metadata.attribution}; ${alliston.attribution}`,
+      id: `${metadata.id}/${station.source_id}`,
+      attribution: `${metadata.attribution}; ${station.attribution}`,
       live: false,
       min_interval_s: null,
       status: "inactive" as const,
-      same_as: [alliston.id],
-    },
-  ];
+      same_as: [station.id],
+    }));
 }
 
 const dateParam = (time: number) => new Date(time).toISOString().slice(0, 19).replace("T", " ");
@@ -61,14 +73,18 @@ function waterofficeFlag(approval: string, grade: string, qualified: boolean): F
   return /^(Final|Approved)(?:\/|$)/.test(approval) ? Flag.good : Flag.preliminary;
 }
 
-export async function waterofficeStages(start: Date, end: Date): Promise<Observation[]> {
+export async function waterofficeStages(
+  stationId: string,
+  start: Date,
+  end: Date,
+): Promise<Observation[]> {
   const from = start.getTime();
   const until = end.getTime();
   const rows = new Map<number, Observation>();
   for (let cursor = from; cursor < until;) {
     const next = Math.min(cursor + 31 * DAY_MS, until);
     const query = new URLSearchParams({
-      "stations[]": ALLISTON,
+      "stations[]": stationId,
       "parameters[]": "46",
       start_date: dateParam(cursor),
       end_date: dateParam(next),
@@ -92,7 +108,7 @@ export async function waterofficeStages(start: Date, end: Date): Promise<Observa
       csv,
       "ID,Date,Parameter/Paramètre,Value/Valeur,Qualifier/Qualificatif,Symbol/Symbole,Approval/Approbation,Grade/Classification,Qualifiers/Qualificatifs",
     )) {
-      if (id !== ALLISTON || parameter !== "46")
+      if (id !== stationId || parameter !== "46")
         throw new Error(`Unexpected ECCC Wateroffice series ${id}/${parameter}`);
       const flag = waterofficeFlag(
         approval!.trim(),
@@ -102,7 +118,7 @@ export async function waterofficeStages(start: Date, end: Date): Promise<Observa
       add(rows, time, value, flag, cursor, next, true);
     }
     if (next - cursor >= DAY_MS && rows.size === before)
-      throw new Error(`Wateroffice returned no Alliston stages from ${dateParam(cursor)}`);
+      throw new Error(`Wateroffice returned no ${stationId} stages from ${dateParam(cursor)}`);
     cursor = next;
   }
   return [...rows.values()].sort((a, b) => a.time - b.time);
@@ -120,13 +136,18 @@ export function waterofficeWindowStart() {
 }
 
 async function observations(station: Station, start: Date, end: Date): Promise<Observation[]> {
-  if (station.source_id !== ALLISTON || station.datum !== "GAGE")
-    throw new Error("Alliston Wateroffice backfill requires the verified GAGE datum");
+  const datum = WATEROFFICE_DATUMS.get(station.source_id);
+  if (datum === undefined)
+    throw new Error(`Wateroffice backfill is not configured for ${station.source_id}`);
+  if (station.datum !== datum)
+    throw new Error(
+      `Wateroffice ${station.source_id} backfill requires the verified ${datum} datum`,
+    );
   const from = Math.max(start.getTime(), waterofficeWindowStart());
   const until = Math.min(end.getTime(), HANDOFF);
   if (from >= until) return [];
-  await stations();
-  return waterofficeStages(new Date(from), new Date(until));
+  verifiedStation(await datamart.stations(), station.source_id, datum);
+  return waterofficeStages(station.source_id, new Date(from), new Date(until));
 }
 
 export const source: Source = {
