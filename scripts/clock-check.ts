@@ -66,6 +66,7 @@ for (const pair of pairs) {
   const [sourceId, id] = station?.split(/\/(.*)/) ?? [];
   if (!sourceId || !id || !record) throw new Error(`Not <source/id>=<record>: ${pair}`);
   const source = sourceOf(sourceId);
+  if (!source.observations) throw new Error(`${sourceId} has no archive feed for clock-check`);
   // The store's list (STILLWELL_STORE, default the public bucket) carries each
   // station's own fields; a source with no list there is listed by its adapter.
   if (!lists.has(sourceId))
@@ -75,7 +76,7 @@ for (const pair of pairs) {
     );
   const listed = lists.get(sourceId)!.find((s) => s.id === station);
   if (!listed) throw new Error(`${sourceId} lists no ${station}`);
-  const observed = (await source.observations!(listed as Station, start, end)).filter(
+  const observed = (await source.observations(listed as Station, start, end)).filter(
     (o) => o.flag <= Flag.preliminary,
   );
   const days = new Set(observed.map((o) => Math.floor(o.time / 86_400_000))).size;

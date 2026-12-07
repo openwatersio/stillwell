@@ -284,7 +284,14 @@ export async function refreshStation({
       // A fetch that reaches back for a gap only adds and replaces: an answer that lacks a value
       // the window holds, days back, says less than one of the last hours does.
       merged = qc(
-        mergeFetched(start, withSourceFlag(got), window.from, now, now, lookback < usual),
+        mergeFetched(
+          start,
+          withSourceFlag(got),
+          window.from,
+          now,
+          now,
+          lookback < usual || source.recentKeepsStored,
+        ),
         {
           ...opts,
           jumps: false,

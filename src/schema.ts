@@ -437,6 +437,8 @@ export interface Source {
    * in place of `observations` when it's there.
    */
   recent?(stations: Station[], start: Date, end: Date): Promise<Map<string, Observation[] | Error>>;
+  /** Whether a recent snapshot can omit readings that are still valid. */
+  recentKeepsStored?: boolean;
   /**
    * Observed levels over [start, end). Every product comes in `station.datum`,
    * and throws rather than return values in another, so a file never mixes two.
