@@ -93,7 +93,7 @@ export default {
         // Each row, against its station and the fit the check reads.
         const rows = new Set<string>();
         const wrong: string[] = [];
-        let [rowsChecked, changed] = [0, 0];
+        let [rowsChecked, changed, unjudged] = [0, 0, 0];
         for (const row of checks!.filter((r) => r.finding === "chart_datum_above_lat")) {
           const [id, datum] = [String(row.station), String(row.datum)];
           const at = `${id} ${datum}`;
@@ -120,7 +120,11 @@ export default {
           if (above !== round(lat - offset) || !(above > CHART_ABOVE_M) || rms > CHART_ABOVE_M)
             wrong.push(`${at}: above_m ${String(above)} with an RMS of ${rms} isn't a refusal`);
           const fit = lats.get(id);
-          if (!fit) continue;
+          // Left out above, or with no LAT from the fits the check reads: the row can't be judged.
+          if (!fit) {
+            unjudged++;
+            continue;
+          }
           // Publish read another fit than the check reads, as one rewritten while it ran.
           if (fit.lat_m !== lat || fit.rms_m !== rms) {
             changed++;
@@ -161,6 +165,8 @@ export default {
           newer.length && `left out ${newer.join(", ")}, refitted since`,
           waiting.length && `left out ${waiting.length} stations waiting for their new epochs`,
           changed && `left out ${changed} stations whose fit changed while publish ran`,
+          unjudged &&
+            `left out ${unjudged} chart_datum_above_lat rows whose station has no LAT from the fits read here`,
         ].filter(Boolean);
         const said = `${within} stations name SKN or CD within ${CHART_ABOVE_M} m of their fit's LAT, and ${rowsChecked} chart_datum_above_lat rows hold a refusal${notes.length ? `; ${notes.join("; ")}` : ""}`;
         // A read that came back short would pass the loops above with nothing in them.

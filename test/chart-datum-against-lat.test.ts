@@ -21,6 +21,7 @@ import {
 } from "../src/store/parquet.ts";
 import {
   checksPath,
+  fitDatumsPath,
   fitsPath,
   offsetsPath,
   stationListPath,
@@ -287,6 +288,20 @@ describe("the chart datum migration", () => {
     await assert.rejects(
       verify,
       /0 chart_datum_above_lat rows hold a refusal; left out 1 stations whose fit changed/,
+    );
+  });
+
+  it("counts a row whose station has no LAT from the fits it reads", async () => {
+    await publish([ABOVE, WITHIN]);
+    // Station 1's datums row gone, in a file no newer than the publish.
+    await writeFitDatums(store, "pegelonline", [rowOf("2", LATS["2"]!)]);
+    const earlier = new Date(Date.now() - 60_000);
+    await utimes(offsetsPath(store), earlier, earlier);
+    for (const path of [fitsPath(store, "pegelonline"), fitDatumsPath(store, "pegelonline")])
+      await utimes(path, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+    await assert.rejects(
+      verify,
+      /0 chart_datum_above_lat rows hold a refusal; left out 1 chart_datum_above_lat rows whose station has no LAT/,
     );
   });
 
