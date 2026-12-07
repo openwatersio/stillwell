@@ -468,6 +468,8 @@ export const source: Source = {
         note: "Ullapool against four neighbors reads 0.11 to 0.16 m high from April 2017 to April 2022.",
       },
     },
+    // Left the latest window before the history copy reached them (erratum `cmems-ullapool-2017-zero`).
+    withdrawn: { "cmems/Ullapool": [["2026-10-15", "2026-10-31"]] },
   },
   // A file's datum text names its gauge's zero; a new one is a new reference,
   // though every series is stored as ZERO.

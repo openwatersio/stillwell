@@ -68,10 +68,10 @@ const MOVED: Record<string, number> = {
   "bodc/ull 2 2024": 22600,
 };
 
-// CMEMS's history copy trails its latest dataset by about two months, so values from 15 October 2026 on,
-// `preliminary` or worse by their source flag, may not be fetchable into a new epoch. Until a refetch
-// finds them in the history copy, they are only in the earlier epoch's files, outside the combined series.
-const UNSERVED_FROM = Date.parse("2026-10-15T00:00:00Z");
+// CMEMS's history copy trails its latest dataset, so the readings the store took from the latest dataset,
+// `preliminary` or worse by their source flag, may no longer be fetchable into a new epoch. Until a refetch
+// finds them, they are only in the earlier epoch's files, outside the combined series.
+const UNSERVED = [Date.parse("2026-10-15T00:00:00Z"), Date.parse("2026-11-16T00:00:00Z")] as const;
 
 export default {
   description: "Split Ullapool's records where its zero moved, and flag faulty spans at UK gauges",
@@ -137,7 +137,9 @@ export default {
                 rows.some(
                   (o) =>
                     missing.has(o.time) &&
-                    (o.time < UNSERVED_FROM || !(o.source_flag! >= Flag.preliminary)),
+                    (o.time < UNSERVED[0] ||
+                      o.time >= UNSERVED[1] ||
+                      !(o.source_flag! >= Flag.preliminary)),
                 )
               )
                 throw new Error(

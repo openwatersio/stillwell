@@ -727,7 +727,7 @@ export default {
       error:
         "CMEMS's Ullapool levels from 7 April 2017 to 13 April 2022 are on a zero that reads about 14 cm higher than the one before and after, in one record with one datum. CMEMS flags them good.",
       response:
-        "The record splits into datum epochs on 7 April 2017 and 14 April 2022. The middle epoch converts to today's zero by subtracting 0.14 m, and the first, on today's zero within the neighbors' noise, by adding nothing. The values stay as served.",
+        "The record splits into datum epochs on 7 April 2017 and 14 April 2022. The middle epoch converts to today's zero by subtracting 0.14 m, and the first, on today's zero within the neighbors' noise, by adding nothing. The values stay as served. CMEMS serves nothing of 15 to 30 October 2026, as asked on 7 December 2026, so the store's readings of those days stay in the first epoch's files, outside the series, until a refetch finds them.",
       evidence:
         "Found in December 2026. Median differences of CMEMS's Ullapool from Tobermory, Kinlochbervie, Stornoway and Wick, good values only. April 2017 to April 2022 against November 2022 to November 2024 is 0.11 to 0.15 m higher, and against November 2022 to May 2026 0.12 to 0.16 m. April 2007 to April 2017 against the same two later spans differs by -0.03 to 0.03 m, and 6 to 31 October 2022 by -0.09 to 0.01 m. A harmonic tide fitted to each gauge shows the same step in low and high waters alike. From 14 April 2022 the sensor fails (erratum `cmems-ullapool-2022-low-readings`), and from November 2022 CMEMS's values equal BODC's radar channel.",
       reported: null,
