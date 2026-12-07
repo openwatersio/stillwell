@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { checkRows, type CheckRow } from "../src/checks.ts";
 import { writeMatches, type DataMatch } from "../src/matches.ts";
+import type { FitDatumGap } from "../src/fit/datum-checks.ts";
 import migration from "../src/migrations/20261206-checks-file.ts";
+import fitMigration from "../src/migrations/20261206-fit-datum-findings.ts";
 import type { LinkReport } from "../src/same-as.ts";
 import { checkFile, writeChecks, writeRows } from "../src/store/parquet.ts";
 import { FILES, columnTypes } from "../src/store/files.ts";
@@ -216,5 +218,95 @@ describe("20261206-checks-file", () => {
       rows({ ...REPORT, disagree: [{ ...match("test/a", "test/c"), how: "group" }] }),
     );
     await assert.rejects(verify, /levels_differ names test\/a and test\/c, which aren't linked/);
+  });
+});
+
+describe("20261206-fit-datum-findings", () => {
+  const verifyFits = async () => {
+    const check = fitMigration.steps.find((s) => "check" in s)!;
+    await ("verify" in check ? check.verify?.(store) : undefined);
+  };
+  const gap = (fields: Partial<FitDatumGap> = {}): FitDatumGap => ({
+    station: "test/a",
+    datum: "LAT",
+    offset_m: -1.5,
+    fit_offset_m: -1.2,
+    offset_source: "slackwater-database",
+    held_out_rms_m: 0.05,
+    ...fields,
+  });
+  // As publish writes them: checks.parquet, then stations.parquet.
+  const writeFitStore = async (
+    gaps: FitDatumGap[],
+    { tidal = true, unread = [] as { source: string; stations: string[] }[] } = {},
+  ) => {
+    await writeChecks(
+      checksPath(store),
+      checkRows(NO_LINKS, NO_DATUMS, new Set(["test"]), () => false, { gaps, unread }).rows,
+    );
+    await writeRows(
+      stationsPath(store),
+      [
+        {
+          id: "test/a",
+          source: "test",
+          tidal,
+          datums: { LAT: -1.5, MSL: -2.3 },
+          datums_source: { LAT: "slackwater-database", MSL: "computed" },
+        },
+      ],
+      {
+        id: "VARCHAR",
+        source: "VARCHAR",
+        tidal: "BOOLEAN",
+        datums: "MAP(VARCHAR, DOUBLE)",
+        datums_source: "MAP(VARCHAR, VARCHAR)",
+      },
+      "id",
+    );
+  };
+
+  it("passes rows that stand on the station's datums, and an empty file, as a source not fitted gives", async () => {
+    await writeFitStore([
+      gap(),
+      // A large tidal residual doesn't gate MSL.
+      gap({ datum: "MSL", offset_m: -2.3, offset_source: "computed", held_out_rms_m: 0.5 }),
+    ]);
+    await verifyFits();
+    await writeFitStore([]);
+    await verifyFits();
+  });
+
+  it("reads no fit files, so a newer fit can't fail it", async () => {
+    await writeFitStore([gap()]);
+    await mkdir(join(store, "test"), { recursive: true });
+    await writeFile(join(store, "test", "fits.parquet"), "not parquet");
+    await writeFile(join(store, "test", "datums.parquet"), "not parquet");
+    await verifyFits();
+  });
+
+  it("fails where publish couldn't read a source's fits", async () => {
+    await writeFitStore([], { unread: [{ source: "test", stations: ["test/a"] }] });
+    await assert.rejects(verifyFits, /publish couldn't read the fits of 1 sources: test's fits/);
+  });
+
+  it("fails on a row twice, another offset or origin than the station's, a gap the rule doesn't count, or a station that isn't tidal", async () => {
+    await writeFitStore([gap(), gap()]);
+    await assert.rejects(verifyFits, /test\/a LAT has two rows/);
+    await writeFitStore([gap({ offset_m: -1.6 })]);
+    await assert.rejects(verifyFits, /offset_m is -1.6, datums has -1.5/);
+    await writeFitStore([gap({ offset_source: "computed" })]);
+    await assert.rejects(verifyFits, /offset_source is computed/);
+    await writeFitStore([gap({ fit_offset_m: -1.4 })]);
+    await assert.rejects(verifyFits, /don't differ by the rule/);
+    await writeFitStore([gap({ held_out_rms_m: 0.4 })]);
+    await assert.rejects(verifyFits, /don't differ by the rule/);
+    // The gap equals the RMS at the precision both are stored at.
+    await writeFitStore([gap({ fit_offset_m: -1.25, held_out_rms_m: 0.25 })]);
+    await assert.rejects(verifyFits, /don't differ by the rule/);
+    await writeFitStore([gap({ station: "test/z" })]);
+    await assert.rejects(verifyFits, /test\/z LAT: stations.parquet lacks the station/);
+    await writeFitStore([gap()], { tidal: false });
+    await assert.rejects(verifyFits, /the station isn't tidal/);
   });
 });
