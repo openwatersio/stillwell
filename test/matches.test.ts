@@ -1849,6 +1849,9 @@ describe("relaysOffset", () => {
       {},
       { reading_months: 35, reading_confirmed: 20 },
       { reading_months: 35, reading_confirmed: 0 },
+      // A row not compared, whatever else it holds.
+      { reading_confirmed: 20, reading_on_time: 0 },
+      { reading_months: null, reading_confirmed: 0, reading_on_time: 35 },
     ])
       assert.deepEqual(of(match(relay.id, gauge.id, fields)), {}, JSON.stringify(fields));
     // Nor where the pair has no row.

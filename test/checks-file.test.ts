@@ -644,6 +644,31 @@ describe("20261207-reading-lags", () => {
     const cases: [DataMatch, Partial<DataMatch>, RegExp][] = [
       // A pair that isn't shifted, as a linked copy, is judged as any other.
       [DIFFER, { reading_months: 3 }, /test\/a test\/b confirms null of 3 months/],
+      // Not compared: every reading column null.
+      [
+        DIFFER,
+        { reading_confirmed: 8 },
+        /test\/a test\/b has reading columns with no months measured/,
+      ],
+      [DIFFER, { reading_on_time: 0 }, /has reading columns with no months measured/],
+      [
+        DIFFER,
+        { reading_unmeasured: "too_few_readings" },
+        /has reading columns with no months measured/,
+      ],
+      [
+        DIFFER,
+        { reading_lags: [{ slot_min: 0, lag_min: -60 }] },
+        /has reading columns with no months/,
+      ],
+      // Counts are whole numbers from 0, though they add up.
+      [
+        known,
+        { reading_on_time: -1 },
+        /counts 30 months, 24 confirming and -1 on time, not whole numbers/,
+      ],
+      [known, { reading_confirmed: -2 }, /-2 confirming .* not whole numbers/],
+      [known, { reading_months: 30.5 }, /counts 30.5 months/],
       [means, { reading_unmeasured: null }, /has 0 months measured and reason null/],
       [means, { reading_unmeasured: "bogus" as never }, /reason bogus/],
       [means, { reading_confirmed: 0 }, /confirms 0 of 0 months/],

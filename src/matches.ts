@@ -238,7 +238,7 @@ export function relaysOffset(stations: Station[], matches: DataMatch[]): Map<str
   const sibling = (copy: Station, o: Station) =>
     linked(o).some((x) => isCopyOf(o, x) && isCopyOf(copy, x));
   const decided = (m: DataMatch | undefined): m is DataMatch =>
-    m !== undefined && m.reading_on_time != null;
+    m !== undefined && m.reading_months != null && m.reading_on_time != null;
   const out = new Map<string, boolean>();
   for (const copy of stations) {
     const of = linked(copy)

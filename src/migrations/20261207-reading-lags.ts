@@ -31,14 +31,24 @@ export const uncompared = (matches: DataMatch[]) =>
  * one offset, and the known pair not confirmed at its lag. A shifted pair not
  * compared yet is one `uncompared` lists; a linked pair of which one copies
  * the other has them too, which this can't tell without the links. A row
- * kept from a build without `reading_on_time` has it null.
+ * kept from a build without `reading_on_time` has it null, and a row not
+ * compared has every column null.
  */
 export function readingProblems(matches: DataMatch[]): string[] {
   const wrong: string[] = [];
   for (const m of matches) {
     const pair = `${m.a} ${m.b}`;
     const r = readingsOf(m);
-    if (r.reading_months === null) continue;
+    if (r.reading_months === null) {
+      if (Object.values(r).some((v) => v !== null))
+        wrong.push(`${pair} has reading columns with no months measured`);
+      continue;
+    }
+    const count = (n: number | null) => n === null || (Number.isInteger(n) && n >= 0);
+    if (!count(r.reading_months) || !count(r.reading_confirmed) || !count(r.reading_on_time))
+      wrong.push(
+        `${pair} counts ${r.reading_months} months, ${r.reading_confirmed} confirming and ${r.reading_on_time} on time, not whole numbers from 0`,
+      );
     if (
       (r.reading_months === 0) !== (r.reading_unmeasured !== null) ||
       (r.reading_unmeasured !== null && !(r.reading_unmeasured in UNMEASURED))
@@ -80,7 +90,7 @@ export function readingProblems(matches: DataMatch[]): string[] {
     const onTime = r.reading_on_time;
     if (
       onTime !== null &&
-      (r.reading_months === 0 || !Number.isInteger(onTime) || onTime + confirmed > r.reading_months)
+      (r.reading_months === 0 || !count(onTime) || onTime + confirmed > r.reading_months)
     )
       wrong.push(
         `${pair} is on time in ${onTime} and confirms ${confirmed} of ${r.reading_months} months`,
