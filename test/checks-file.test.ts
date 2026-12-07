@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { checkRows, type CheckRow } from "../src/checks.ts";
+import { checkRows, describeRefusals, refusalSummary, type CheckRow } from "../src/checks.ts";
+import { CHART_ABOVE_M } from "../src/datums.ts";
 import {
   readingsOf,
   shiftedByData,
@@ -57,7 +58,7 @@ const NO_LINKS: LinkReport = {
   shifted: [],
   far: [],
 };
-const NO_DATUMS = { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [] };
+const NO_DATUMS = { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [], above: [] };
 const REPORT: LinkReport = {
   ...NO_LINKS,
   dropped: [{ from: "test/a", to: "test/gone", reason: "no such station" }],
@@ -129,7 +130,7 @@ describe("checkRows", () => {
 
   it("carries the reports' numbers in typed columns", () => {
     const {
-      rows: [far, differ],
+      rows: [far, differ, above],
     } = checkRows(
       NO_LINKS,
       {
@@ -138,8 +139,43 @@ describe("checkRows", () => {
         disagree: [
           { station: "test/a", datum: "MSL", source_m: -1, record: "noaa/a", record_m: -1.2 },
         ],
+        above: [
+          {
+            station: "test/b",
+            datum: "SKN",
+            above_m: 0.9732,
+            offset_m: -3.02,
+            lat_m: -2.0468,
+            rms_m: 0.15,
+            source: "computed",
+          },
+        ],
       },
       new Set(["test"]),
+    );
+    assert.deepEqual(
+      [
+        above!.finding,
+        above!.station,
+        above!.datum,
+        above!.offset_m,
+        above!.fit_offset_m,
+        above!.rms_m,
+        above!.above_m,
+        above!.offset_source,
+        above!.detail,
+      ],
+      [
+        "chart_datum_above_lat",
+        "test/b",
+        "SKN",
+        -3.02,
+        -2.0468,
+        0.15,
+        0.9732,
+        "computed",
+        "test/b's SKN stands 0.9732 m above the LAT of its own fit, more than 0.46 m, so it isn't named its chart datum.",
+      ],
     );
     assert.deepEqual([far!.finding, far!.record, far!.km], ["datum_join_far", "ticon/a", null]);
     assert.match(far!.detail, /has no position/);
@@ -147,6 +183,37 @@ describe("checkRows", () => {
       [differ!.datum, differ!.offset_m, differ!.record_offset_m, differ!.detail],
       ["MSL", -1, -1.2, "test/a's offset to MSL is -1 m from its source and -1.2 m from noaa/a."],
     );
+  });
+
+  it("describes the chart datums publish didn't name, for its log and step summary", () => {
+    const above = {
+      station: "test/b",
+      datum: "SKN",
+      above_m: 0.9732,
+      offset_m: -3.02,
+      lat_m: -2.0468,
+      rms_m: 0.15,
+      source: "computed" as const,
+    };
+    const { rows } = checkRows(NO_LINKS, { ...NO_DATUMS, above: [above] }, new Set(["test"]));
+    assert.deepEqual(describeRefusals(rows), [
+      "1 fixed chart datums stand more than 0.46 m above the LAT of their station's own fit, and aren't named its chart datum (`chart_datum_above_lat` in checks.parquet):",
+      "  test/b's SKN stands 0.9732 m above the LAT of its own fit, more than 0.46 m, so it isn't named its chart datum.",
+    ]);
+    assert.equal(describeRefusals([]).length, 1);
+    assert.equal(
+      refusalSummary(rows),
+      [
+        describeRefusals(rows)[0],
+        "```",
+        "  test/b's SKN stands 0.9732 m above the LAT of its own fit, more than 0.46 m, so it isn't named its chart datum.",
+        "```",
+        "",
+        "",
+      ].join("\n"),
+    );
+    // A blank line after it, so the next block of the summary starts a paragraph of its own.
+    assert.equal(refusalSummary([]), `${describeRefusals([])[0]}\n\n`);
   });
 });
 
@@ -225,6 +292,35 @@ describe("levels_shifted", () => {
 });
 
 describe("checks.parquet", () => {
+  it("states the chart datum limit the rule applies, for the surface and the fit's RMS", () => {
+    const finding = FILES.checks.columns.find((c) => c.name === "finding")!.description;
+    assert.ok(finding.includes(`more than ${CHART_ABOVE_M} m above the LAT`));
+    assert.ok(finding.includes(`held-out RMS is no more than ${CHART_ABOVE_M} m`));
+    const rms = FILES.checks.columns.find((c) => c.name === "rms_m")!.description;
+    assert.ok(rms.includes(`no more than ${CHART_ABOVE_M} m`));
+  });
+
+  it("restates no other limit than the rule's, in the files' definitions and the datums guide", async () => {
+    // Every limit stated beside a chart datum or the LAT it's tested against.
+    const guide = await readFile(
+      new URL("../site/src/content/docs/docs/guides/datums.mdx", import.meta.url),
+      "utf8",
+    );
+    const texts = [
+      ...Object.values(FILES).flatMap((f) => f.columns.map((c) => c.description)),
+      guide,
+    ];
+    const stated = texts.flatMap((t) =>
+      [
+        ...t.matchAll(
+          /(\d+(?:\.\d+)?) m (?:above the LAT|or less above)|no more than (\d+(?:\.\d+)?) m\b/g,
+        ),
+      ].map((m) => m[1] ?? m[2]),
+    );
+    assert.ok(stated.length >= 4, String(stated.length));
+    assert.deepEqual([...new Set(stated)], [String(CHART_ABOVE_M)]);
+  });
+
   it("sorts rows that differ only in their detail by it", async () => {
     // LINKS and UNLINKS both naming a missing station give two rows alike but for the reason.
     const tied = rows({
