@@ -1017,7 +1017,7 @@ describe("publishStations", () => {
     assert.deepEqual(await counted(split), [["test/a", 5, [2025]]]);
   });
 
-  it("counts nothing in a rejected epoch's file, whose span the epoch before took back", async () => {
+  it("counts a rejected epoch's file in its own span, where the fill-value rule takes its station from", async () => {
     await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
     await refreshSource(store, sourceOf([listed("a", { datum: "MSL" })]), { now: LATER });
     const overrides = {
@@ -1026,8 +1026,8 @@ describe("publishStations", () => {
     await refreshSource(store, sourceOf([listed("a", { datum: "MSL" })], overrides), {
       now: "2027-01-05T00:00:00Z",
     });
-    // December 2026's fill, counted once in each epoch's file.
-    const december = Array.from({ length: 12 }, (_, m) => (m === 11 ? 3 : 0));
+    // December 2026's fill, counted only in the rejected epoch's file, which readers still serve.
+    const december = (n: number) => Array.from({ length: 12 }, (_, m) => (m === 11 ? n : 0));
     await writeYears(
       store,
       "test",
@@ -1038,18 +1038,59 @@ describe("publishStations", () => {
         hours: 1,
         flags: [1, 0, 0, 0, 0],
         version: "x",
-        below_span: december,
-        above_span: december.map(() => 0),
+        below_span: december(epoch === 2 ? 3 : 0),
+        above_span: december(0),
       })),
     );
-    const result = await publishStations(store, [sourceOf([], overrides)], ["test"], []);
+    const erratum: Erratum = {
+      id: "test-fill-values",
+      source: "test",
+      stations: [],
+      since: "2026-01-01",
+      until: null,
+      error: "",
+      handling: "dropped",
+      response: "",
+      evidence: null,
+      reported: null,
+      report: null,
+      rule: OUT_OF_SPAN,
+    };
+    const result = await publishStations(store, [sourceOf([], overrides)], ["test"], [erratum]);
     assert.ok("checks" in result);
+    // The finding and the rule agree: the station is named, and in the erratum.
     assert.deepEqual(
       result.checks.rows
         .filter((r) => r.finding === "out_of_span")
         .map((r) => [r.station, r.count, r.years]),
       [["test/a", 3, [2026]]],
     );
+    assert.deepEqual(result.carried.get("test-fill-values"), { stations: 1, carried: 0 });
+  });
+
+  it("publishes a rule erratum at no station when its source's every station is withheld", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    const withheld: Source = { ...sourceOf([]), withheld: () => "asked" };
+    // As a source's errata file gives it: a rule, and an empty list for publish to fill.
+    const erratum: Erratum = {
+      id: "test-fill-values",
+      source: "test",
+      stations: [],
+      since: "2009-01-01",
+      until: null,
+      error: "",
+      handling: "dropped",
+      response: "",
+      evidence: null,
+      reported: null,
+      report: null,
+      rule: OUT_OF_SPAN,
+    };
+    const result = await publishStations(store, [withheld], ["test"], [erratum]);
+    assert.ok("carried" in result);
+    assert.deepEqual(result.carried.get("test-fill-values"), { stations: 0, carried: 0 });
+    const file = JSON.parse(await readFile(errataPath(store), "utf8")) as Erratum[];
+    assert.deepEqual(file[0]!.stations, []);
   });
 
   it("names a source's stations when its inventory can't be read, and publishes the rest", async () => {

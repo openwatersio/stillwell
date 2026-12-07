@@ -193,13 +193,12 @@ export interface OutOfSpan {
  * src/store/recent.ts), only the months that reach into it count, so a
  * split dated into a file's past stops counting the months the next epoch
  * took, and a file whose epoch has no window, such as a held one, counts
- * none. Publish gives a rejected epoch none either, since its span overlaps
- * the epoch that took it back, so rather than count a time twice its counts
- * are missing until a backfill fetches those years into that epoch; where
- * that epoch is closed on another datum, which no backfill fetches, they stay
- * missing. The month a split falls in counts in both files, each for what it
- * counted: a file counted before the split keeps that month's count whole
- * until its year is fetched again.
+ * none. Publish gives a rejected epoch its own span, as the fill-value rule
+ * judges its file (`spanWindow` in src/store/recent.ts), since readers still
+ * serve it: a time its file and the file of the epoch that took it back both
+ * counted counts in each. The month a split falls in counts in both files,
+ * each for what it counted: a file counted before the split keeps that
+ * month's count whole until its year is fetched again.
  */
 export function outOfSpan(
   rows: YearRow[],

@@ -606,7 +606,8 @@ export function epochWindow(epochs: Epoch[], id: number): Span | null {
 }
 
 /**
- * An epoch's file as the fill-value rule judges it (`SpanFile` in src/span.ts):
+ * An epoch's file as the fill-value rule judges it (`SpanFile` in src/span.ts)
+ * and publish sums its counts (`outOfSpan` in src/store/years.ts):
  * `epochWindow`, and whether the epoch is rejected, whose file readers still
  * serve where the epoch that took it back has nothing at that time.
  */
@@ -618,16 +619,6 @@ export function spanWindow(
     window: epochWindow(epochs, id),
     rejected: epochs.find((e) => e.id === id)?.state === "rejected",
   };
-}
-
-/**
- * The times an epoch's counts of levels outside the span count in, as publish
- * sums them (`outOfSpan` in src/store/years.ts): `epochWindow`, and none for a
- * rejected epoch, whose span overlaps the epoch that took it back, whose file
- * readers prefer, so counting both would count a time twice.
- */
-export function countWindow(epochs: Epoch[], id: number): Span | null {
-  return epochs.find((e) => e.id === id)?.state === "rejected" ? null : epochWindow(epochs, id);
 }
 
 /**

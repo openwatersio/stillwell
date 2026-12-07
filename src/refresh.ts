@@ -84,7 +84,7 @@ import {
 } from "./store/years.ts";
 import type { SpanFile } from "./span.ts";
 import { unwrittenSplits } from "./store/splits.ts";
-import { countWindow, spanWindow } from "./store/recent.ts";
+import { spanWindow } from "./store/recent.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
@@ -564,13 +564,13 @@ async function linkedStations(
     );
     const shares = years ? usableShares(years) : new Map(kept.map((s) => [s.id, 1] as const));
     for (const [id, share] of shares) usable.set(id, share);
-    // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere,
-    // each file counted within its epoch as published, and a rejected epoch's not at all (`countWindow`);
-    // a rule judges a rejected epoch's file in its own span, as readers still serve it (`spanWindow`).
+    // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere, each
+    // file counted within its epoch as published, a rejected epoch's in its own span, as readers still
+    // serve it: the `out_of_span` rows and the fill-value rule read the same windows (`spanWindow`).
     const epochs = new Map(kept.map((s) => [s.id, s.epochs]));
     const window = (id: string, epoch: number) => {
       const list = epochs.get(id);
-      return list ? countWindow(list, epoch) : null;
+      return list ? spanWindow(list, epoch).window : null;
     };
     const counts = outOfSpan(years ?? [], window);
     for (const [id, found] of counts) spans.set(id, found);
