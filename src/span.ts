@@ -24,6 +24,83 @@ export const meters = (level: number) => level.toLocaleString("en-US").replace("
 /** `SPAN_M` as text: −500 to 9,000 m. */
 export const SPAN_TEXT = `${meters(SPAN_M[0])} to ${meters(SPAN_M[1])} m`;
 
+/** Whether month `m` (0 for January) of `year` reaches into `window`, `[from, to)` in milliseconds. */
+export const reaches = (year: number, m: number, window: readonly [number, number]) =>
+  Date.UTC(year, m, 1) < window[1] && Date.UTC(year, m + 1, 1) > window[0];
+
+/**
+ * A year file's counts of levels outside the span by month, as its inventory
+ * row keeps them (`SpanCounts` in src/store/years.ts), with `window`, its
+ * epoch's own span, or null for a file of an epoch whose files count nowhere
+ * for now: a held one, or one the station doesn't list. `rejected` marks a
+ * rejected epoch's file: readers still serve its levels where the epoch that
+ * took it back has none at that time, and no fetch writes it again, since its
+ * times are fetched into that epoch. Both lists are null where no fetch has
+ * counted the file.
+ */
+export interface SpanFile {
+  year: number;
+  window: [number, number] | null;
+  rejected?: boolean;
+  below_span: (number | null)[] | null;
+  above_span: (number | null)[] | null;
+}
+
+/**
+ * Whether a station's source sent a level outside the span in `span`, as its
+ * year files' counts say. True where a month that reaches into both a file's
+ * window and `span` counts one. False where every such month of every such
+ * file is counted with none and its year has ended by `now`, or where the
+ * station has no file in `span`, as once its years there are deleted: a month
+ * no fetch counted, or counted only in part (null), may hold one, and the
+ * present year's months may still get one until it ends. Null, undecided,
+ * otherwise: where any such month is null or in a year not yet over, where a
+ * file of a year in `span` has no window (a held epoch's, or one the station
+ * doesn't list), or where its files aren't given (`files` undefined), as for
+ * a station whose files are being written or whose inventory wasn't read. A
+ * rejected epoch's file decides by what it counts: one counted takes the
+ * station, and a month it never counted leaves nothing open, since no fetch
+ * will count it; the epoch that took those times back has files of its own.
+ */
+export function sentOutsideSpan(
+  files: SpanFile[] | undefined,
+  span: readonly [number, number],
+  now = Date.now(),
+): boolean | null {
+  if (!files) return null;
+  let open = false;
+  for (const f of files) {
+    if (!f.window) {
+      if (Date.UTC(f.year, 0, 1) < span[1] && Date.UTC(f.year + 1, 0, 1) > span[0]) open = true;
+      continue;
+    }
+    const months = monthsIn(f, span);
+    if (!months.length) continue;
+    const sides = (m: number) => [f.below_span?.[m], f.above_span?.[m]];
+    if (months.some((m) => sides(m).some((n) => (n ?? 0) > 0))) return true;
+    if (f.rejected) continue;
+    if (Date.UTC(f.year + 1, 0, 1) > now || months.some((m) => sides(m).some((n) => n == null)))
+      open = true;
+  }
+  return open ? null : false;
+}
+
+/** The months (0 for January) of a file's year that reach into both its window and `span`. */
+export function monthsIn(f: SpanFile, span: readonly [number, number]): number[] {
+  if (!f.window) return [];
+  const window = [Math.max(f.window[0], span[0]), Math.min(f.window[1], span[1])] as const;
+  // An epoch that ends before the span starts, both inside one month, shares no time with it.
+  if (window[0] >= window[1]) return [];
+  return [...Array(12).keys()].filter((m) => reaches(f.year, m, window));
+}
+
+/**
+ * Whether a fetch has counted any month of `files` that reaches into both its file's window and `span`,
+ * leaving out a rejected epoch's, which no fetch writes again.
+ */
+export const countedIn = (files: SpanFile[], span: readonly [number, number]): boolean =>
+  files.some((f) => !f.rejected && monthsIn(f, span).some((m) => f.below_span?.[m] != null));
+
 /** Whether a level is finite and within `SPAN_M`; NaN fails both comparisons. */
 export const possible = (level: number) => level >= SPAN_M[0] && level <= SPAN_M[1];
 

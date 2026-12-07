@@ -30,7 +30,14 @@ import {
   skipped,
   written,
 } from "../src/jobs/migrations.ts";
-import { answeredNothing, refetchSteps } from "../src/migrations/20261206-count-fill-values.ts";
+import {
+  answeredNothing,
+  refetched,
+  refetchSteps,
+  untilJudged,
+} from "../src/migrations/20261206-count-fill-values.ts";
+import { StoreReadError } from "../src/errata.ts";
+import type { SpanFile } from "../src/span.ts";
 import { errata } from "../src/sources/index.ts";
 
 const NOW = new Date("2026-11-16T00:00:00Z");
@@ -153,14 +160,127 @@ describe("migration problems", () => {
     ]);
     const pruned = errata
       .filter((e) => e.id !== "usgs-fill-values")
-      .map((e) => (e.id === "cdec-fill-values" ? { ...e, stations: [] } : e));
+      .map((e) => (e.id === "cdec-fill-values" ? { ...e, stations: [], rule: undefined } : e));
     assert.deepEqual(sources(pruned), ["cco", "cmems", "gesla", "pegelonline", "usace"]);
+  });
+
+  // The stations of an erratum given by a rule are read from stations.parquet as the step runs, never listed here.
+  it("refetches a fill-value erratum given by a rule at the stations stations.parquet lists it at", () => {
+    const steps = refetchSteps(errata);
+    assert.equal(
+      steps.find((s) => s.ingest.startsWith("backfill usace "))?.ingest,
+      `backfill usace erratum:usace-fill-values 1982 ${new Date().getUTCFullYear() + 1} --refetch`,
+    );
+    // CCO's, whose fill values lie inside the span, keeps its list.
+    assert.equal(
+      steps.find((s) => s.ingest.startsWith("backfill cco "))?.ingest.split(" ")[2],
+      errata.find((e) => e.id === "cco-fill-values")!.stations!.join(","),
+    );
   });
 
   it("fails a fill-value source only where it answered nothing for every station with files", () => {
     assert.equal(answeredNothing(3, 3), true);
     assert.equal(answeredNothing(3, 1), false);
     assert.equal(answeredNothing(0, 0), false);
+  });
+
+  it("finds the stations a rule erratum's step fetched, from what it lists and the counts", () => {
+    const e = errata.find((x) => x.id === "usace-fill-values")!;
+    // A 2025 file counting `n` below the span in March and none in other months, or with only April counted.
+    const file = (n: number | null, partial = false): SpanFile => {
+      const months = Array.from({ length: 12 }, (_, m) =>
+        m === 2 ? n : partial && m !== 3 ? null : 0,
+      );
+      return {
+        year: 2025,
+        window: [-Infinity, Infinity],
+        below_span: months,
+        above_span: months.map((c) => (c === null ? null : 0)),
+      };
+    };
+    const uncounted: SpanFile = {
+      year: 2025,
+      window: [-Infinity, Infinity],
+      below_span: null,
+      above_span: null,
+    };
+    const read = {
+      files: new Map<string, SpanFile[]>([
+        ["usace/sends", [file(5)]],
+        ["usace/carried", [uncounted]],
+        ["usace/left", [file(0)]],
+        // Counted in part and not listed: never listed, so not among those fetched.
+        ["usace/other", [file(null, true)]],
+        ["usace/empty", []],
+      ]),
+      errata: new Map([
+        ["usace/sends", [e.id]],
+        ["usace/carried", [e.id]],
+        ["usace/left", []],
+        ["usace/other", []],
+        ["usace/empty", []],
+      ]),
+      written: 1,
+      published: Date.UTC(2026, 11, 6),
+    };
+    assert.deepEqual(refetched(read, e), {
+      stayed: ["usace/carried", "usace/sends"],
+      sending: ["usace/sends"],
+      carried: ["usace/carried"],
+      left: ["usace/left"],
+      uncounted: ["usace/carried"],
+      withFiles: 2,
+    });
+    // The one member answered nothing; a never-listed station counted whole by another backfill doesn't hide it.
+    const outage = refetched(
+      {
+        ...read,
+        files: new Map([
+          ["usace/a", [uncounted]],
+          ["usace/b", [file(0)]],
+        ]),
+        errata: new Map([
+          ["usace/a", [e.id]],
+          ["usace/b", []],
+        ]),
+      },
+      e,
+    );
+    assert.equal(answeredNothing(outage.withFiles, outage.uncounted.length), true);
+    // A member whose only file there is a rejected epoch's: no fetch writes it, so the step didn't reach it.
+    const rejected = refetched(
+      {
+        ...read,
+        files: new Map([["usace/r", [{ ...file(5), rejected: true }]]]),
+        errata: new Map([["usace/r", [e.id]]]),
+      },
+      e,
+    );
+    assert.deepEqual([rejected.sending, rejected.withFiles], [["usace/r"], 0]);
+  });
+
+  it("judges a fill-value check again while it can't be judged, by one deadline, and fails on what it finds", async () => {
+    let calls = 0;
+    const unreadable = async () => {
+      if (++calls < 3) throw new StoreReadError("the inventory was written after stations.parquet");
+      return "judged";
+    };
+    assert.equal(await untilJudged(unreadable, Date.now() + 60_000, 0), "judged");
+    assert.equal(calls, 3);
+    // A deadline shared with checks before it: no time left for another try, so the first failure stands.
+    calls = 0;
+    await assert.rejects(untilJudged(unreadable, Date.now() + 5, 10), StoreReadError);
+    assert.equal(calls, 1);
+    await assert.rejects(
+      untilJudged(
+        async () => {
+          throw new Error("missing at 1");
+        },
+        Date.now() + 60_000,
+        0,
+      ),
+      /missing at 1/,
+    );
   });
 
   it("orders migrations by ID", async () => {

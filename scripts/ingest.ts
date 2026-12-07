@@ -5,7 +5,7 @@
  *   node scripts/ingest.ts publish
  *   node scripts/ingest.ts links [--concurrency 4] [--prune]
  *   node scripts/ingest.ts matches [--concurrency 4] [--accept-matches] [--prune]
- *   node scripts/ingest.ts backfill <source> <station,...|all|preliminary> <start> <end>
+ *   node scripts/ingest.ts backfill <source> <station,...|all|preliminary|erratum:<id>> <start> <end>
  *       [--first <file>] [--shard <i>/<n>] [--refetch | --skip-written] [--skip-unscreened]
  *       [--with-inactive] [--budget <minutes> [--resume]]
  *   node scripts/ingest.ts compact <source> [--days 1] [--rebuild-bounds]
@@ -45,6 +45,9 @@
  * the cutoff, when it's earlier) to `end`, and lists the ones past the
  * cutoff. After fetching a station's levels, backfill reads its earliest
  * preliminary value again into <source>/.state/bounds.parquet.
+ * `erratum:<id>` takes the source's stations that `stations.parquet` lists
+ * the erratum at, as the last publish gave them, so a migration can refetch
+ * an erratum given by a rule without a list of its own.
  * Skipping looks only at the files of the epoch a year is written to, so a
  * new epoch starts its years over. `compact` folds the last `--days` whole UTC
  * days of the poller's daily files, <source>/recent/<YYYY-MM-DD>.parquet, into each station's year
@@ -157,6 +160,7 @@ import {
   setConnections,
   publishedSources,
   readJsonArray,
+  readPublishedErrata,
   readStationList,
   writeJsonArray,
   type YearStats,
@@ -622,6 +626,10 @@ async function publish(store: string): Promise<void> {
   for (const { metadata } of held)
     if (published.has(metadata.id) || (await hasHistory(store, metadata.id)))
       expected.push(metadata.id);
+  // Each station's errata before this publish rewrites them, which a migration's `erratum:<id>` backfill fetched by.
+  const listed = process.env.STILLWELL_MIGRATION
+    ? await readPublishedErrata(stationsPath(store))
+    : new Map<string, string[]>();
   const result = await publishStations(store, held, expected, errata, questions);
   if ("count" in result) {
     console.log(`${stationsPath(store)}: ${result.count} stations`);
@@ -640,16 +648,16 @@ async function publish(store: string): Promise<void> {
     console.log(
       `${checksPath(store)}: ${FINDINGS.map((f) => `${rows.filter((c) => c.finding === f).length} ${f}`).join(", ")}; left out ${otherSource} naming a source this store doesn't hold and ${withheld} naming a withheld station`,
     );
+    for (const [id, { stations, carried }] of result.carried)
+      console.log(
+        `  ${id}: ${stations} stations by its rule, ${carried} of them carried from the last publish because nothing the rule reads decides them`,
+      );
     // What the comparison of datums with fits covered, so a source with few or no rows isn't read as agreement.
     const comparisons = result.fitComparisons.map((c) => `  ${describeComparison(c)}`);
     for (const [i, line] of comparisons.entries())
       (result.fitComparisons[i]!.error ? console.warn : console.log)(line);
     const refusals = describeRefusals(rows);
     for (const line of refusals) console.log(line);
-    for (const [id, { stations, carried }] of result.carried)
-      console.log(
-        `  ${id}: ${stations} stations by its rule, ${carried} of them carried from the last publish because their list holds no fact for it`,
-      );
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );
@@ -688,7 +696,7 @@ async function publish(store: string): Promise<void> {
     if (
       result.unknownErrata.length ||
       errataProblems.length ||
-      (await waitingFails([...result.waiting.keys()]))
+      (await waitingFails([...result.waiting.keys()], process.env, undefined, listed))
     )
       process.exitCode = 1;
   } else {
@@ -745,7 +753,9 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     await reportPast(sourceId, start, past);
     // Their files end before the cutoff, which no read looks behind, so they're listed once.
     behind = past.map((p) => p.id).filter((id) => !ranges!.has(id));
-  } else
+  } else if (ids.startsWith("erratum:"))
+    named = await listedAt(store, sourceId, list, ids.slice(8));
+  else
     named =
       ids === "all"
         ? list.filter((s) => s.status === "active" || values["with-inactive"])
@@ -1210,6 +1220,34 @@ async function reportLeftOut(
   console.log(lines.join("\n"));
   const page = process.env.GITHUB_STEP_SUMMARY;
   if (page) await appendFile(page, ["```", ...lines, "```", ""].join("\n"));
+}
+
+/**
+ * The stations of `list` that `stations.parquet` lists erratum `id` at, as
+ * the last publish gave them. An erratum of another source fails the run, so
+ * a typo doesn't pass as a refetch of nothing. An erratum listed at none of
+ * the source's stations, as one is once the agency has fixed its data, or a
+ * store that publishes no errata, such as one never published, has nothing
+ * to refetch, and says so.
+ */
+async function listedAt(
+  store: string,
+  sourceId: string,
+  list: StoredStation[],
+  id: string,
+): Promise<StoredStation[]> {
+  const erratum = errata.find((e) => e.id === id);
+  if (erratum?.source !== sourceId) throw new Error(`${id} isn't an erratum of ${sourceId}'s`);
+  const published = await readPublishedErrata(stationsPath(store));
+  if (!published.size) {
+    console.log(
+      `${id}: ${stationsPath(store)} is missing or lists no station's errata, so nothing is fetched`,
+    );
+    return [];
+  }
+  const named = list.filter((s) => published.get(s.id)?.includes(id));
+  console.log(`${id}: ${named.length} stations, as ${stationsPath(store)} lists it`);
+  return named;
 }
 
 /**
@@ -1783,7 +1821,7 @@ function parseDate(value: string): Date {
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }

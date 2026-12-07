@@ -1,4 +1,11 @@
-import { dayAfter, flaggedSpan, impossibleDropped, type ErrataFile } from "../../errata.ts";
+import {
+  dayAfter,
+  flaggedSpan,
+  impossibleDropped,
+  type ErrataFile,
+  OUT_OF_SPAN,
+  listedOutsideSpan,
+} from "../../errata.ts";
 import { Flag } from "../../schema.ts";
 import { checkArchiveCorrection, eichhorstSuspect } from "./archive-corrections.ts";
 import {
@@ -504,19 +511,20 @@ export default {
     },
     {
       id: "pegelonline-fill-values",
-      stations: ["pegelonline/9520050", "pegelonline/9520070"],
+      stations: OUT_OF_SPAN,
       since: "2019-01-01",
       handling: "dropped",
       error:
-        "These 2 PEGELONLINE gauges hold levels no gauge can read, outside the store's span of −500 to 9,000 m: 14 values from 2019 to 2022, from 10,635 to 25,689 m.",
+        "PEGELONLINE gauges send levels no gauge can read, outside the store's span of −500 to 9,000 m. In November 2026 the store held 14 of them at 2 gauges, from 2019 to 2022, from 10,635 to 25,689 m.",
       response:
         "The store leaves out a level outside its span (`SPAN_M` in src/span.ts) wherever it fetches levels, and requalify drops any it holds. Backfill writes a year of nothing else as its rows flagged `bad`, and requalify and compaction keep such a file, with a warning.",
       evidence:
         "November 2026. A scan of the range of levels in every year file of every source in the store (335,320 files) found 383 holding a level outside the span, which were then read in full; each of them also has a `bad` value, as QC flags every level outside the span.",
-      check: async (store) => {
-        await impossibleDropped(store, "pegelonline/9520050", 2021);
-        await impossibleDropped(store, "pegelonline/9520070", 2022);
-      },
+      check: (store, e) =>
+        listedOutsideSpan(store, e, [
+          ["pegelonline/9520050", 2021],
+          ["pegelonline/9520070", 2022],
+        ]),
     },
   ],
   questions: [

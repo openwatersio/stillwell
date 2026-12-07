@@ -74,9 +74,17 @@ import {
 } from "./fit/datum-checks.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
 import { backfillStatus } from "./backfilled.ts";
-import { outOfSpan, readYears, usableShares, writeYears, type OutOfSpan } from "./store/years.ts";
+import {
+  outOfSpan,
+  readYears,
+  spanFiles,
+  usableShares,
+  writeYears,
+  type OutOfSpan,
+} from "./store/years.ts";
+import type { SpanFile } from "./span.ts";
 import { unwrittenSplits } from "./store/splits.ts";
-import { epochWindow } from "./store/recent.ts";
+import { spanWindow } from "./store/recent.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
@@ -309,7 +317,7 @@ export async function publishStations(
       /** For each source with a tidal station, what the comparison of datums with fits covered, or why its fits couldn't be read. */
       fitComparisons: SourceComparison[];
       unknownErrata: string[];
-      /** Each erratum given by a rule, its stations and how many of them are carried from the last publish because their list holds no fact for the rule. */
+      /** Each erratum given by a rule, its stations and how many of them are carried from the last publish because nothing the rule reads decides them. */
       carried: Map<string, { stations: number; carried: number }>;
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
       waiting: Map<string, string>;
@@ -320,7 +328,17 @@ export async function publishStations(
   const earlier = await readPublishedEpochs(stationsPath(store));
   const built = await linkedStations(store, all, expected, earlier?.epochs);
   if ("missing" in built) return built;
-  const { gauges, listed, report, steps, since, waiting, spans, unread: inventoriesUnread } = built;
+  const {
+    gauges,
+    listed,
+    report,
+    steps,
+    since,
+    waiting,
+    spans,
+    unread: inventoriesUnread,
+    files,
+  } = built;
   // Each source's fits, read once: they test the fixed chart surfaces and are compared with the
   // datums below. One that can't be read costs only its own stations, and checks.parquet names it.
   const sourceFits = await readTidalFits(
@@ -340,17 +358,19 @@ export async function publishStations(
   const open = new Set(
     all.filter((s) => s.metadata.license.redistribution).map((s) => s.metadata.id),
   );
-  // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts.
+  // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts,
+  // and from each station's year files' counts of levels outside the span, which only publish gives a rule.
+  const facts = gauges.map((s) => (files.has(s.id) ? { ...s, span_files: files.get(s.id) } : s));
   // Read after the epochs above, from the same file: one that can't be read stops publish there, before anything is written.
-  const ruled = await resolvedWith(stationsPath(store), errata, gauges);
-  // A rule's stations whose list doesn't hold what it reads, which keep what was last published, for the sources this store holds.
+  const ruled = await resolvedWith(stationsPath(store), errata, facts);
+  // A rule's stations that nothing it reads decides, which keep what was last published, for the sources this store holds.
   const carried = new Map(
     ruled.flatMap((e) => {
       const rule = e.rule;
       if (!rule || !held.has(e.source)) return [];
       const at = new Set(e.stations);
-      const kept = gauges.filter(
-        (s) => at.has(s.id) && rule.test(s as unknown as Record<string, unknown>) === null,
+      const kept = facts.filter(
+        (s) => at.has(s.id) && rule.test(s as unknown as Record<string, unknown>, e) === null,
       );
       return [[e.id, { stations: at.size, carried: kept.length }] as const];
     }),
@@ -465,12 +485,15 @@ async function linkedStations(
       spans: Map<string, OutOfSpan>;
       /** Each source whose inventory couldn't be read, with its listed stations, sorted. */
       unread: Map<string, string[]>;
+      /** The year files of each listed station of a source whose inventory was read, for a rule over their counts (`spanFiles`). */
+      files: Map<string, SpanFile[]>;
     }
   | { missing: string[] }
 > {
   const stations: StoredStation[] = [];
   const spans = new Map<string, OutOfSpan>();
   const unread = new Map<string, string[]>();
+  const files = new Map<string, SpanFile[]>();
   const listed: Source[] = [];
   const missing: string[] = [];
   const usable = new Map<string, number>();
@@ -541,17 +564,22 @@ async function linkedStations(
     );
     const shares = years ? usableShares(years) : new Map(kept.map((s) => [s.id, 1] as const));
     for (const [id, share] of shares) usable.set(id, share);
-    // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere,
-    // each file counted within its epoch as published. A rejected epoch's file counts nothing: its
-    // span overlaps the epoch that took it back, whose file readers prefer, so counting both
-    // would count a time twice.
+    // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere, each
+    // file counted within its epoch as published, a rejected epoch's in its own span, as readers still
+    // serve it: the `out_of_span` rows and the fill-value rule read the same windows (`spanWindow`).
     const epochs = new Map(kept.map((s) => [s.id, s.epochs]));
-    const counts = outOfSpan(years ?? [], (id, epoch) => {
+    const window = (id: string, epoch: number) => {
       const list = epochs.get(id);
-      if (!list || list.find((e) => e.id === epoch)?.state === "rejected") return null;
-      return epochWindow(list, epoch);
-    });
+      return list ? spanWindow(list, epoch).window : null;
+    };
+    const counts = outOfSpan(years ?? [], window);
     for (const [id, found] of counts) spans.set(id, found);
+    // An inventory that is missing or couldn't be read decides no rule: its stations keep what was last published.
+    if (years && !lost)
+      for (const [id, found] of spanFiles(years, [...epochs.keys()], (id, epoch) =>
+        spanWindow(epochs.get(id)!, epoch),
+      ))
+        files.set(id, found);
     if ((!years || lost) && kept.length)
       unread.set(source.metadata.id, kept.map((s) => s.id).sort());
   }
@@ -562,7 +590,7 @@ async function linkedStations(
     usable,
     await readMatches(store),
   );
-  return { gauges, listed, report, steps, since, waiting, spans, unread };
+  return { gauges, listed, report, steps, since, waiting, spans, unread, files };
 }
 
 /**
