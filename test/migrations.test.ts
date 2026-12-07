@@ -236,6 +236,16 @@ describe("migration problems", () => {
       e,
     );
     assert.equal(answeredNothing(outage.withFiles, outage.uncounted.length), true);
+    // A member whose only file there is a rejected epoch's: no fetch writes it, so the step didn't reach it.
+    const rejected = refetched(
+      {
+        ...read,
+        files: new Map([["usace/r", [{ ...file(5), rejected: true }]]]),
+        errata: new Map([["usace/r", [e.id]]]),
+      },
+      e,
+    );
+    assert.deepEqual([rejected.sending, rejected.withFiles], [["usace/r"], 0]);
   });
 
   it("judges a fill-value check again while it can't be judged, by one deadline, and fails on what it finds", async () => {

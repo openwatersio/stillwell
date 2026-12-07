@@ -104,7 +104,10 @@ export function refetched(
     .filter((id) => members.has(id) || (test(id) === false && countedIn(files(id), days)))
     .sort();
   const stayed = before.filter((id) => members.has(id));
-  const reached = stayed.filter((id) => files(id).some((f) => monthsIn(f, days).length));
+  // A rejected epoch's file is never fetched again, so it says nothing of what the step reached.
+  const reached = stayed.filter((id) =>
+    files(id).some((f) => !f.rejected && monthsIn(f, days).length),
+  );
   return {
     stayed,
     sending: stayed.filter((id) => test(id) === true),

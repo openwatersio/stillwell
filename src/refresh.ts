@@ -69,7 +69,7 @@ import {
 } from "./store/years.ts";
 import type { SpanFile } from "./span.ts";
 import { unwrittenSplits } from "./store/splits.ts";
-import { countWindow } from "./store/recent.ts";
+import { countWindow, spanWindow } from "./store/recent.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
@@ -498,7 +498,8 @@ async function linkedStations(
     const shares = years ? usableShares(years) : new Map(kept.map((s) => [s.id, 1] as const));
     for (const [id, share] of shares) usable.set(id, share);
     // Only listed stations, so a station a list dropped, whose rows may stay, is named nowhere,
-    // each file counted within its epoch as published, and a rejected epoch's not at all (`countWindow`).
+    // each file counted within its epoch as published, and a rejected epoch's not at all (`countWindow`);
+    // a rule judges a rejected epoch's file in its own span, as readers still serve it (`spanWindow`).
     const epochs = new Map(kept.map((s) => [s.id, s.epochs]));
     const window = (id: string, epoch: number) => {
       const list = epochs.get(id);
@@ -508,7 +509,10 @@ async function linkedStations(
     for (const [id, found] of counts) spans.set(id, found);
     // An inventory that is missing or couldn't be read decides no rule: its stations keep what was last published.
     if (years && !lost)
-      for (const [id, found] of spanFiles(years, [...epochs.keys()], window)) files.set(id, found);
+      for (const [id, found] of spanFiles(years, [...epochs.keys()], (id, epoch) =>
+        spanWindow(epochs.get(id)!, epoch),
+      ))
+        files.set(id, found);
     if ((!years || lost) && kept.length)
       unread.set(source.metadata.id, kept.map((s) => s.id).sort());
   }

@@ -20,7 +20,7 @@ import {
   readStationList,
 } from "./parquet.ts";
 import { errataPath, seriesPath, stationListPath, stationsPath, yearsPath } from "./paths.ts";
-import { countWindow } from "./recent.ts";
+import { spanWindow } from "./recent.ts";
 import { STORE, storeOfSource } from "./stores.ts";
 import { readYears, spanFiles } from "./years.ts";
 
@@ -96,7 +96,7 @@ export function errataReader(
       const own = listed.filter((s) => s.id.startsWith(`${source}/`));
       const epochs = new Map(own.map((s) => [s.id, s.epochs]));
       const files = spanFiles([...rows.values()], [...epochs.keys()], (id, epoch) =>
-        countWindow(epochs.get(id)!, epoch),
+        spanWindow(epochs.get(id)!, epoch),
       );
       const errata = new Map(
         own.map((s) => [s.id, idsOf((s as unknown as Record<string, unknown>).errata)]),

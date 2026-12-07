@@ -226,17 +226,18 @@ export function outOfSpan(
 }
 
 /**
- * Each of `stations`' year files in `rows`, with its epoch's `window`, as
- * `outOfSpan` takes it, or null where the epoch has none (a rejected or held
- * one, or one the station doesn't list), and its counts, for a rule over them
- * (`sentOutsideSpan` in src/span.ts); a station with no row has none. A
+ * Each of `stations`' year files in `rows`, with its epoch's `window` and
+ * whether the epoch is `rejected` (`spanWindow` in src/store/recent.ts), the
+ * window null where the epoch counts nowhere (a held one, or one the station
+ * doesn't list), and its counts, for a rule over them (`sentOutsideSpan` in
+ * src/span.ts); a station with no row has none. A
  * station marked as being written is left out, so the rule leaves it
  * undecided, since its rows may be out of date.
  */
 export function spanFiles(
   rows: YearRow[],
   stations: string[],
-  window: (id: string, epoch: number) => [number, number] | null,
+  window: (id: string, epoch: number) => Pick<SpanFile, "window" | "rejected">,
 ): Map<string, SpanFile[]> {
   const files = new Map(stations.map((id) => [id, [] as SpanFile[]]));
   const marked = new Set<string>();
@@ -247,7 +248,7 @@ export function spanFiles(
     }
     files.get(r.id)?.push({
       year: r.year,
-      window: window(r.id, r.epoch),
+      ...window(r.id, r.epoch),
       below_span: r.below_span ?? null,
       above_span: r.above_span ?? null,
     });

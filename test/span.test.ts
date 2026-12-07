@@ -192,9 +192,26 @@ describe("sentOutsideSpan", () => {
     // Its years there deleted, or never fetched: the inventory, read, holds nothing to keep it.
     assert.equal(sent([]), false);
     assert.equal(sent([file(2008, { 3: 5 })]), false);
-    // A rejected or held epoch's file in the span may hold one once its epoch counts again.
+    // A held epoch's file in the span may hold one once its epoch is decided.
     assert.equal(sent([whole(2009), whole(2010, {}, null)]), null);
     assert.equal(sent([whole(2009), whole(2008, { 3: 5 }, null)]), false);
+  });
+
+  it("judges a rejected epoch's file by what it counts, and keeps a held one's undecided", () => {
+    const rejected = (f: SpanFile): SpanFile => ({ ...f, rejected: true });
+    // Its only uncounted file a rejected epoch's: no fetch counts it, so the served files decide.
+    assert.equal(sent([whole(2009), whole(2010), rejected(file(2010, null))]), false);
+    assert.equal(sent([whole(2009), rejected(file(2010, { 2: 0 }))]), false);
+    // In the present year too, since no fetch writes it again.
+    const y2026: [number, number] = [Date.UTC(2026, 0, 1), Date.UTC(2027, 0, 1)];
+    assert.equal(sentOutsideSpan([rejected(file(2026, null))], y2026, NOW), false);
+    // One it counted takes the station, as readers still serve its levels.
+    assert.equal(sent([whole(2009), rejected(file(2010, { 2: 4 }))]), true);
+    // A held epoch's file has no window, and keeps the station undecided.
+    assert.equal(sent([whole(2009), whole(2010), whole(2010, {}, null)]), null);
+    // A rejected file says nothing of what a backfill reached.
+    assert.equal(countedIn([rejected(whole(2010))], from2009), false);
+    assert.equal(countedIn([whole(2010)], from2009), true);
   });
 
   it("decides nothing from a year that hasn't ended", () => {
