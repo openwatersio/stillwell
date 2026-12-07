@@ -216,6 +216,8 @@ export interface Above {
   lat_m: number;
   /** The fit's held-out RMS. */
   rms_m: number;
+  /** Where the offset came from, as `datums_source` gives it; `source` for the station's own zero. */
+  source: DatumSource;
 }
 
 /**
@@ -254,6 +256,7 @@ export function withDatums(
               offset_m: offset,
               lat_m: lat,
               rms_m: lats.get(s.id)!.rms_m!,
+              source: s.datums_source?.[chart] ?? "source",
             },
           ]
         : [];

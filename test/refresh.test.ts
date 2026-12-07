@@ -1014,7 +1014,7 @@ describe("publishStations", () => {
         const db = await (await DuckDBInstance.create(":memory:")).connect();
         return (
           await db.runAndReadAll(
-            `SELECT finding, station, datum, offset_m, fit_offset_m, rms_m, above_m FROM '${checksPath(store)}' WHERE finding IN ('chart_datum_above_lat', 'fits_unread')`,
+            `SELECT finding, station, datum, offset_m, offset_source, fit_offset_m, rms_m, above_m FROM '${checksPath(store)}' WHERE finding IN ('chart_datum_above_lat', 'fits_unread')`,
           )
         ).getRowObjectsJson();
       };
@@ -1027,6 +1027,7 @@ describe("publishStations", () => {
           station: "test/a",
           datum: "SKN",
           offset_m: -2,
+          offset_source: "source",
           fit_offset_m: -1.2,
           rms_m: 0.05,
           above_m: 0.8,

@@ -302,6 +302,7 @@ describe("published file definitions", () => {
                 offset_m: -3,
                 lat_m: -2.03,
                 rms_m: 0.1,
+                source: "computed",
               },
             ],
           },

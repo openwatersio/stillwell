@@ -135,6 +135,7 @@ describe("checkRows", () => {
             offset_m: -3.02,
             lat_m: -2.0468,
             rms_m: 0.15,
+            source: "computed",
           },
         ],
       },
@@ -149,6 +150,7 @@ describe("checkRows", () => {
         above!.fit_offset_m,
         above!.rms_m,
         above!.above_m,
+        above!.offset_source,
         above!.detail,
       ],
       [
@@ -159,6 +161,7 @@ describe("checkRows", () => {
         -2.0468,
         0.15,
         0.9732,
+        "computed",
         "test/b's SKN stands 0.9732 m above the LAT of its own fit, more than 0.46 m, so it isn't named its chart datum.",
       ],
     );

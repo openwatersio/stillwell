@@ -183,6 +183,7 @@ export function checkRows(
       fit_offset_m: a.lat_m,
       rms_m: a.rms_m,
       above_m: a.above_m,
+      offset_source: a.source,
       detail: `${a.station}'s ${a.datum} stands ${a.above_m} m above the LAT of its own fit, more than ${CHART_ABOVE_M} m, so it isn't named its chart datum.`,
     })),
     ...fits.gaps.map((g) => ({

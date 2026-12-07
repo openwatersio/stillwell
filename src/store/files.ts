@@ -698,7 +698,7 @@ export const FILES = {
         type: "VARCHAR",
         nullable: true,
         description:
-          "For `datum_differs_from_fit`, where `offset_m` came from, as the station's `datums_source` in `stations.parquet` gives it for `datum`: `source`, `slackwater-database` or `computed` from a linked series. The credit for a database or carried offset is in the station's `datums_attribution`.",
+          "For `datum_differs_from_fit` and `chart_datum_above_lat`, where `offset_m` came from, as the station's `datums_source` in `stations.parquet` gives it for `datum`: `source`, `slackwater-database` or `computed` from a linked series, and `source` where `datum` is the station's own zero. The credit for a database or carried offset is in the station's `datums_attribution`.",
       },
       {
         name: "above_m",

@@ -663,6 +663,7 @@ describe("withDatums with a fixed chart surface above low water", () => {
         offset_m: -5.03,
         lat_m: -3.2,
         rms_m: 0.15,
+        source: "computed",
       },
     ]);
     // The agency's series has no fit, so it keeps the name its source gives.
@@ -724,8 +725,13 @@ describe("withDatums with a fixed chart surface above low water", () => {
 
   it("measures a station whose zero is the surface itself, and keeps its row in the offsets", () => {
     const own = station("bsh/1", { datum: "SKN", datums: { MSL: 2 } });
-    const [unnamed] = withDatums([own], [], new Map(), new Map([["bsh/1", fit(-0.6)]])).stations;
+    const refused = withDatums([own], [], new Map(), new Map([["bsh/1", fit(-0.6)]]));
+    const [unnamed] = refused.stations;
     assert.equal(unnamed!.chart_datum, null);
+    assert.deepEqual(
+      refused.report.above.map((a) => [a.offset_m, a.source]),
+      [[0, "source"]],
+    );
     assert.deepEqual(
       offsetRows(unnamed!).map((r) => [r.datum, r.offset_m]),
       [
@@ -807,6 +813,7 @@ describe("withDatums with a fixed chart surface above low water", () => {
         offset_m: -5.03,
         lat_m: -3.2,
         rms_m: 0.05,
+        source: "slackwater-database",
       },
     ]);
   });
