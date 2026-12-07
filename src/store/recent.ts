@@ -606,6 +606,22 @@ export function epochWindow(epochs: Epoch[], id: number): Span | null {
 }
 
 /**
+ * An epoch's file as the fill-value rule judges it (`SpanFile` in src/span.ts)
+ * and publish sums its counts (`outOfSpan` in src/store/years.ts):
+ * `epochWindow`, and whether the epoch is rejected, whose file readers still
+ * serve where the epoch that took it back has nothing at that time.
+ */
+export function spanWindow(
+  epochs: Epoch[],
+  id: number,
+): { window: Span | null; rejected: boolean } {
+  return {
+    window: epochWindow(epochs, id),
+    rejected: epochs.find((e) => e.id === id)?.state === "rejected",
+  };
+}
+
+/**
  * The earliest and latest of `rows` inside `window`, and the earliest there
  * the source sent as preliminary, or null when none are inside.
  */

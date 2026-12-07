@@ -338,6 +338,9 @@ describe("the release check", () => {
         .map((o) => ({ ...o, epoch: 1 })),
     station: async () => null,
     rows: async () => [],
+    list: async () => null,
+    written: async () => null,
+    spanFiles: async () => null,
   });
 
   it("passes a station-day with one in ten still suspect, and fails one with more", async () => {
@@ -474,6 +477,29 @@ describe("reading back what was published", () => {
     assert.deepEqual(unpublished([], [{ ...stations[0]!, errata: [] }], "rws", errata), [
       "errata.json lacks rws-e",
       "stations.parquet: rws/a lists none, not rws-e",
+    ]);
+  });
+});
+
+describe("reading back an erratum given by a rule", () => {
+  const ruled = errataOf("rws", [
+    {
+      id: "rws-ruled",
+      handling: "kept",
+      stations: { where: "every marked gauge", test: () => true },
+    },
+  ]);
+
+  it("passes where errata.json lists it at the stations stations.parquet does, and names what differs", () => {
+    const stations = [
+      { id: "rws/a", source: "rws", errata: ["rws-ruled"] },
+      { id: "rws/b", source: "rws", errata: [] },
+    ];
+    const listed = (ids: string[]) =>
+      (published(ruled) as Erratum[]).map((e) => ({ ...e, stations: ids }));
+    assert.deepEqual(unpublished(listed(["rws/a"]), stations, "rws", ruled), []);
+    assert.deepEqual(unpublished(listed(["rws/a", "rws/b"]), stations, "rws", ruled), [
+      "errata.json differs on rws-ruled",
     ]);
   });
 });

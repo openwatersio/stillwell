@@ -21,6 +21,7 @@ import {
   writeStations,
 } from "../src/store/parquet.ts";
 import { errataPath, seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
+import { writeYears } from "../src/store/years.ts";
 
 const at = (iso: string) => Date.parse(`${iso}Z`);
 const epoch = (id: number, since: string | null, until: string | null) => ({
@@ -183,6 +184,88 @@ describe("errataReader", () => {
     );
   });
 
+  it("gives a source's counted files by station of stations.parquet, in its published epochs, a rejected one's in its own span", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
+    const reader = errataReader(() => store, store);
+    const station = (id: string, epochs: object[], errata: string[] = []) =>
+      ({
+        id,
+        source: id.split("/")[0],
+        source_id: id.split("/")[1],
+        datum: "GAGE",
+        products: ["levels"],
+        status: "active",
+        live: false,
+        interval_s: 900,
+        kind: "river",
+        commercial_use: true,
+        epochs,
+        errata,
+      }) as unknown as StoredStation;
+    // The list has a split at June that publish hasn't taken yet, the station waiting on its new files.
+    await writeStationList(stationListPath(store, "usgs"), [
+      station("usgs/1", [
+        epoch(1, null, "2021-06-01T00:00:00Z"),
+        epoch(3, "2021-06-01T00:00:00Z", null),
+      ]),
+    ]);
+    await writeStations(`${store}/stations.parquet`, [
+      station(
+        "usgs/1",
+        [
+          { ...epoch(1, null, null), state: "open" },
+          { ...epoch(2, "2021-01-01T00:00:00Z", null), state: "rejected" },
+        ],
+        ["usgs-fill-values"],
+      ),
+      station("coops/1", [epoch(1, null, null)]),
+    ]);
+    // No inventory, so nothing is counted.
+    assert.equal(await reader.spanFiles("usgs"), null);
+    const counts = Array.from({ length: 12 }, () => 1);
+    await writeYears(
+      store,
+      "usgs",
+      [1, 2].map((epoch) => ({
+        id: "usgs/1",
+        epoch,
+        year: 2021,
+        hours: 1,
+        flags: [1, 0, 0, 0, 0],
+        version: "x",
+        below_span: counts,
+        above_span: counts,
+      })),
+    );
+    const read = await reader.spanFiles("usgs");
+    assert.deepEqual(
+      read?.files,
+      new Map([
+        [
+          "usgs/1",
+          [
+            {
+              year: 2021,
+              window: [-Infinity, Infinity],
+              rejected: false,
+              below_span: counts,
+              above_span: counts,
+            },
+            {
+              year: 2021,
+              window: [Date.UTC(2021, 0, 1), Infinity],
+              rejected: true,
+              below_span: counts,
+              above_span: counts,
+            },
+          ],
+        ],
+      ]),
+    );
+    assert.deepEqual(read?.errata, new Map([["usgs/1", ["usgs-fill-values"]]]));
+    assert.ok(read!.written > 0 && read!.published > 0);
+  });
+
   it("marks a store it can't read, and reads a missing file as empty", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
     mkdirSync(join(store, "coops"), { recursive: true });
@@ -190,6 +273,22 @@ describe("errataReader", () => {
     const reader = errataReader(() => store, store);
     await assert.rejects(reader.station("coops/1"), StoreReadError);
     assert.deepEqual(await reader.rows("missing.parquet"), []);
+  });
+
+  it("reads a source's list afresh with its write time, not as an earlier check cached it", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-errata-"));
+    const write = (name: string) =>
+      writeStationList(stationListPath(store, "coops"), [
+        { id: "coops/1", source: "coops", source_id: "1", name, epochs: [] } as never,
+      ]);
+    await write("before");
+    const reader = errataReader(() => store, store);
+    assert.equal((await reader.station("coops/1"))!.name, "before");
+    await write("after");
+    const list = (await reader.list("coops"))!;
+    assert.equal(list.stations[0]!.name, "after");
+    assert.ok(list.written > 0);
+    assert.equal(await reader.list("other"), null);
   });
 });
 
@@ -212,6 +311,9 @@ describe("flaggedSpan", () => {
     },
     station: async () => null,
     rows: async () => [],
+    list: async () => null,
+    written: async () => null,
+    spanFiles: async () => null,
   });
   const entry = { id: "coops-x", stations: ["coops/1"], since: "2020-01-01", until: "2020-02-01" };
   const suspect = { flag: Flag.suspect };
@@ -288,6 +390,9 @@ describe("impossibleDropped", () => {
       })),
     station: async () => null,
     rows: async () => [],
+    list: async () => null,
+    written: async () => null,
+    spanFiles: async () => null,
   });
 
   it("passes a year without impossible levels, or one of nothing else flagged bad", async () => {
@@ -328,6 +433,9 @@ describe("medianGap", () => {
     },
     station: async () => null,
     rows: async () => [],
+    list: async () => null,
+    written: async () => null,
+    spanFiles: async () => null,
   });
 
   it("is the other station's level minus the first's", async () => {

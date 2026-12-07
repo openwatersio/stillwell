@@ -123,6 +123,15 @@ test("the Macquarie Heads erratum check requires the full disputed peak interval
     async rows() {
       return [];
     },
+    async list() {
+      return null;
+    },
+    async written() {
+      return null;
+    },
+    async spanFiles() {
+      return null;
+    },
   };
   await assert.rejects(erratum.check(store, erratum), /peak/i);
   levels.at(-1)!.level = 1.287;

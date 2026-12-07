@@ -1,5 +1,6 @@
 import { availableParallelism, totalmem } from "node:os";
 import { Worker } from "node:worker_threads";
+import { sendable } from "../errata.ts";
 import type { StoredStation } from "../schema.ts";
 import type { YearRow } from "../store/years.ts";
 import type { FitDatums } from "./datums.ts";
@@ -117,8 +118,7 @@ function run<T extends Result>(
   return new Promise((resolve, reject) => {
     pooled.task = { resolve: resolve as (result: Result) => void, reject };
     pooled.worker.ref();
-    // An erratum's check is a function, which a message can't carry and a fit doesn't use.
-    const errata = context.errata.map(({ check: _, ...erratum }) => erratum);
+    const errata = sendable(context.errata);
     const task: Task = {
       id,
       station,

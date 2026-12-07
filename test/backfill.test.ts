@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, it } from "node:test";
+import { DuckDBInstance } from "@duckdb/node-api";
 import { readCampaigns, writeCampaign } from "../src/jobs/backfill-left.ts";
 import {
   backfillYear,
@@ -44,7 +45,7 @@ import {
   seriesPath,
   stationListPath,
 } from "../src/store/paths.ts";
-import { readYears, writeYears } from "../src/store/years.ts";
+import { readYears, withMonths, writeYears } from "../src/store/years.ts";
 import { keepsEmptyYears, readEmptyYears, writeEmptyYears } from "../src/empty-years.ts";
 import { readBackfilled } from "../src/backfilled.ts";
 import { Dropped } from "../src/span.ts";
@@ -1203,6 +1204,73 @@ describe("backfill script", () => {
     assert.deepEqual(await counts(), [[2024, monthly, none]]);
   });
 
+  it("backfills the stations stations.parquet lists an erratum at, and refuses another source's erratum", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+    const store = join(root, "store");
+    await writeStationList(stationListPath(store, "coops"), [
+      coopsStation("1", "active"),
+      coopsStation("2", "inactive"),
+      coopsStation("3", "active"),
+    ]);
+    await writeYears(store, "coops", []);
+    const id = "coops-gps-buoy-9414796";
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    await db.run(
+      `COPY (SELECT * FROM (VALUES ('coops/1', ['other']), ('coops/2', ['${id}']), ('coops/3', [])) t(id, errata)) TO '${join(store, "stations.parquet")}' (FORMAT parquet)`,
+    );
+    const backfill = (stations: string) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "./test/fixtures/coops-verified.ts",
+          "scripts/ingest.ts",
+          "backfill",
+          "coops",
+          stations,
+          "2024",
+          "2025",
+          "--concurrency",
+          "1",
+        ],
+        {
+          encoding: "utf8",
+          env: { ...process.env, STILLWELL_STORE: store, STILLWELL_CACHE: join(root, "cache") },
+        },
+      );
+    const run = backfill(`erratum:${id}`);
+    assert.equal(run.status, 0, run.stderr);
+    // The inactive station the erratum is published at, and no other.
+    assert.match(run.stdout, /backfilling 1 stations/);
+    assert.deepEqual(
+      [...((await readYears(store, "coops"))?.values() ?? [])].map((r) => r.id),
+      ["coops/2"],
+    );
+    // An erratum listed at none of them, as one is once the agency has fixed it, has nothing to fetch.
+    const none = backfill("erratum:coops-inventory-omits-preliminary-before-1997");
+    assert.equal(none.status, 0, none.stderr);
+    assert.match(none.stdout, /backfilling 0 stations/);
+    const other = backfill("erratum:usace-fill-values");
+    assert.equal(other.status, 1);
+    assert.match(other.stderr, /usace-fill-values isn't an erratum of coops's/);
+    // A store that publishes no errata, never published or from before the column, fetches nothing and says so.
+    await db.run(
+      `COPY (SELECT * FROM (VALUES ('coops/1'), ('coops/2')) t(id)) TO '${join(store, "stations.parquet")}' (FORMAT parquet)`,
+    );
+    const columnless = backfill(`erratum:${id}`);
+    assert.equal(columnless.status, 0, columnless.stderr);
+    assert.match(columnless.stdout, /lists no station's errata, so nothing is fetched/);
+    assert.match(columnless.stdout, /backfilling 0 stations/);
+    rmSync(join(store, "stations.parquet"));
+    const unpublished = backfill(`erratum:${id}`);
+    assert.equal(unpublished.status, 0, unpublished.stderr);
+    assert.match(
+      unpublished.stdout,
+      /is missing or lists no station's errata, so nothing is fetched/,
+    );
+    assert.match(unpublished.stdout, /backfilling 0 stations/);
+  });
+
   it("stops, and fails the run, once CO-OPS blocks it", async () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
     const store = join(root, "store");
@@ -2049,6 +2117,21 @@ describe("monthCounts", () => {
     const months = monthCounts(rows, kept, year, at(0), whole, at(5, 15), everything);
     assert.deepEqual([...months.keys()], [0, 1, 2, 3, 4, 5]);
     assert.deepEqual(months.get(5), [1, 0]);
+  });
+
+  it("leaves the present month uncounted where it has found none so far", () => {
+    // May is over and counts none; June has run to the 15th with nothing outside the span.
+    const months = monthCounts(rows, kept, year, at(4), whole, at(6, 15), everything);
+    assert.deepEqual(months.get(4), [0, 0]);
+    assert.deepEqual(months.get(5), [1, 0]);
+    assert.equal(months.get(6), null);
+    // A whole-month fetch after it ends counts it, over the null.
+    const after = monthCounts(rows, kept, year, at(6), at(7), at(7, 2), everything);
+    assert.deepEqual(after.get(6), [0, 0]);
+    assert.deepEqual(withMonths(withMonths(undefined, months), after).below_span?.[6], 0);
+    // An epoch that ended earlier in the present month has its part of it whole.
+    const ended = monthCounts(rows, kept, year, at(6), whole, at(6, 15), [-Infinity, at(6, 12)]);
+    assert.deepEqual(ended.get(6), [0, 0]);
   });
 
   it("counts nothing after the present, though the fetch's range runs on", () => {

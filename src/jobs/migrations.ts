@@ -70,27 +70,41 @@ export function written(migration: Migration): string[] {
 
 /**
  * Whether a migration's own steps answer for a station's new epochs: a
- * `backfill` step names it. A step that takes `all` or `preliminary`, or a
- * `stations` step, names no station, and may be unable to write what one waits
- * on.
+ * `backfill` step names it, or takes the stations of an erratum
+ * (`erratum:<id>`) and `listed`, each station's errata as `stations.parquet`
+ * gave them before this publish rewrote it, lists the erratum at it, as the
+ * step read them. A step that takes `all` or `preliminary`, or a `stations`
+ * step, names no station, and may be unable to write what one waits on.
  */
-export function answersFor(migration: Migration): (station: string) => boolean {
+export function answersFor(
+  migration: Migration,
+  listed: Map<string, string[]> = new Map(),
+): (station: string) => boolean {
   const ids = new Set<string>();
+  const errata: [string, string][] = [];
   for (const step of migration.steps ?? []) {
     if (!("ingest" in step)) continue;
     const [command, source, which] = words(argsOf(step));
     if (command !== "backfill" || !source || !which) continue;
+    if (which.startsWith("erratum:")) errata.push([source, which.slice("erratum:".length)]);
     // As backfill takes them, with the source or without.
-    for (const id of which.split(","))
-      ids.add(id.startsWith(`${source}/`) ? id : `${source}/${id}`);
+    else
+      for (const id of which.split(","))
+        ids.add(id.startsWith(`${source}/`) ? id : `${source}/${id}`);
   }
-  return (station) => ids.has(station);
+  return (station) =>
+    ids.has(station) ||
+    errata.some(
+      ([source, id]) =>
+        station.startsWith(`${source}/`) && (listed.get(station) ?? []).includes(id),
+    );
 }
 
 /**
  * Whether stations a publish kept on their published epochs (`waiting`) fail
  * it: in a migration (`STILLWELL_MIGRATION`), one its own steps answer for
- * (`answersFor`); outside one, any, where the run asks
+ * (`answersFor`, with `listed`, the errata `stations.parquet` gave each
+ * station before the publish); outside one, any, where the run asks
  * (`STILLWELL_FAIL_ON_WAITING`, which Compact daily sets). So a station that
  * waits on a backfill nobody has run fails the nightly publish, and never an
  * unrelated migration.
@@ -99,13 +113,14 @@ export async function waitingFails(
   waiting: string[],
   env: NodeJS.ProcessEnv = process.env,
   migrations?: [string, Migration][],
+  listed?: Map<string, string[]>,
 ): Promise<boolean> {
   if (!waiting.length) return false;
   const id = env.STILLWELL_MIGRATION;
   if (!id) return Boolean(env.STILLWELL_FAIL_ON_WAITING);
   const migration = (migrations ?? (await loadMigrations())).find(([m]) => m === id)?.[1];
   if (!migration) return false;
-  const answers = answersFor(migration);
+  const answers = answersFor(migration, listed);
   return waiting.some(answers);
 }
 
