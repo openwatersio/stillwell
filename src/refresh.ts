@@ -91,6 +91,8 @@ import {
 import type { SpanFile } from "./span.ts";
 import { unwrittenSplits } from "./store/splits.ts";
 import { spanWindow } from "./store/recent.ts";
+import { readSteps, type StepRow } from "./store/days.ts";
+import { DAY_MS, settled } from "./zero-steps.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
@@ -424,10 +426,16 @@ export async function publishStations(
     fits.gaps.push(...gaps);
     fitComparisons.push(comparison);
   }
-  const checks = checkRows(report, datums, held, withheld, fits, {
-    spans,
-    unread: inventoriesUnread,
-  });
+  const zeroSteps = await settledSteps(store, listed, linked, shown, waiting);
+  const checks = checkRows(
+    report,
+    datums,
+    held,
+    withheld,
+    fits,
+    { spans, unread: inventoriesUnread },
+    zeroSteps,
+  );
   await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does. The digest of
@@ -604,6 +612,77 @@ async function linkedStations(
   const matches = await readMatches(store);
   const { stations: gauges, report } = linkGauges(stations, new Date(), usable, matches);
   return { gauges, listed, report, steps, since, waiting, matches, spans, unread, files };
+}
+
+/**
+ * The zero steps of each listed source's `steps.parquet` at its listed
+ * stations that no erratum in `errata` or epoch of the station settles
+ * (`settled` in src/zero-steps.ts), the listed stations of each source whose
+ * steps are missing or can't be read, which don't stop publishing, and those
+ * its last scan didn't reach. A step in an epoch the station no longer lists,
+ * or a held or rejected one, which the scan doesn't read, is left out. A
+ * station `waiting` for its new epochs' files is published on its old epochs,
+ * which the scan, reading the list, didn't read: it counts as not scanned.
+ * Prints how many each source's errata and epochs settled.
+ */
+async function settledSteps(
+  store: string,
+  listed: Source[],
+  stations: StoredStation[],
+  errata: Erratum[],
+  waiting: ReadonlyMap<string, string>,
+): Promise<{
+  found: StepRow[];
+  unread: Map<string, string[]>;
+  unscanned: Map<string, string[]>;
+}> {
+  const found: StepRow[] = [];
+  const unread = new Map<string, string[]>();
+  const unscanned = new Map<string, string[]>();
+  for (const source of listed) {
+    const id = source.metadata.id;
+    const own = new Map(stations.filter((s) => s.source === id).map((s) => [s.id, s]));
+    const steps = await readSteps(store, id).catch((error: unknown) => {
+      console.warn(`${id}: the zero steps couldn't be read: ${String(error)}`);
+      return null;
+    });
+    if (!steps) {
+      if (own.size) unread.set(id, [...own.keys()].sort());
+      continue;
+    }
+    let [counted, byErratum, byEpoch] = [0, 0, 0];
+    const notScanned = new Set<string>();
+    for (const step of steps) {
+      const station = own.get(step.station);
+      if (!station) continue;
+      if (step.rule === "unscanned" || waiting.has(step.station)) {
+        notScanned.add(step.station);
+        continue;
+      }
+      const epoch = station.epochs.find((e) => e.id === step.epoch);
+      if (!epoch || epoch.state === "held" || epoch.state === "rejected") continue;
+      counted++;
+      const by = settled(
+        {
+          rule: step.rule,
+          day: Date.parse(step.since) / DAY_MS,
+          before: Date.parse(step.before) / DAY_MS,
+        },
+        station,
+        errata,
+      );
+      if (!by) found.push(step);
+      else if ("erratum" in by) byErratum++;
+      else byEpoch++;
+    }
+    for (const station of own.keys()) if (waiting.has(station)) notScanned.add(station);
+    if (notScanned.size) unscanned.set(id, [...notScanned].sort());
+    if (counted || notScanned.size)
+      console.log(
+        `${id}: ${counted} zero steps at listed stations, ${notScanned.size} stations not scanned, ${byErratum} steps settled by an erratum and ${byEpoch} by an epoch`,
+      );
+  }
+  return { found, unread, unscanned };
 }
 
 /**

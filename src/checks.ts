@@ -4,9 +4,10 @@
  * (`src/datums.ts`), the gaps `fitDatumGaps` finds between a station's
  * datums and its own fit's (`src/fit/datum-checks.ts`), the stations whose
  * sources sent levels outside the span, from the inventories (`outOfSpan` in
- * `src/store/years.ts`), and the sources whose fits or inventory couldn't be
- * read for those comparisons, for testing fixed chart datums against a fit's
- * LAT, or for counting, one row per finding, so readers and later rules can
+ * `src/store/years.ts`), the zero steps the Monthly scan found that no
+ * erratum or epoch settles (`src/zero-steps.ts`), and the sources whose fits,
+ * inventory or steps couldn't be read for those comparisons, for testing fixed
+ * chart datums against a fit's LAT, or for counting, one row per finding, so readers and later rules can
  * query them. `FILES.checks` in
  * `src/store/files.ts` defines the columns.
  */
@@ -29,6 +30,7 @@ import { moved } from "./positions.ts";
 import { ID_KM, isCopyOf, relays, type How, type LinkReport } from "./same-as.ts";
 import type { Station } from "./schema.ts";
 import { SPAN_TEXT } from "./span.ts";
+import type { StepRow } from "./store/days.ts";
 import type { OutOfSpan } from "./store/years.ts";
 
 /**
@@ -54,6 +56,10 @@ export const FINDINGS = [
   "fits_unread",
   "out_of_span",
   "inventory_unread",
+  "level_across_gap",
+  "datum_jump",
+  "steps_unread",
+  "steps_unscanned",
 ] as const;
 
 export type Finding = (typeof FINDINGS)[number];
@@ -90,6 +96,11 @@ export interface CheckRow {
   below: number | null;
   above: number | null;
   years: number[] | null;
+  epoch: number | null;
+  since: string | null;
+  before: string | null;
+  step_m: number | null;
+  threshold_m: number | null;
   detail: string;
 }
 
@@ -122,6 +133,11 @@ const EMPTY = {
   below: null,
   above: null,
   years: null,
+  epoch: null,
+  since: null,
+  before: null,
+  step_m: null,
+  threshold_m: null,
 } as const;
 
 /** A distance, or null for NaN, which a station or record without a position gives. */
@@ -169,7 +185,10 @@ export function refusalSummary(rows: readonly CheckRow[]): string {
  * The rows of `checks.parquet` for a store holding the sources in `held`, with
  * what comparing datums with fits found (`fits`), and from the inventories
  * the stations whose sources sent levels outside the span (`spans`) and the
- * listed stations of each source whose inventory couldn't be read (`unread`). A
+ * listed stations of each source whose inventory couldn't be read (`unread`), and
+ * the zero steps no erratum or epoch settles (`steps.found`, src/zero-steps.ts)
+ * with the listed stations of each source whose steps couldn't be read
+ * (`steps.unread`) or that its last scan left unscanned (`steps.unscanned`). A
  * finding that names a station of any other source, such as a link from a
  * public station to a restricted one, is left out, so no store's file names
  * another store's stations; so is one that names a station `withheld` finds,
@@ -185,6 +204,15 @@ export function checkRows(
   inventories: { spans: Map<string, OutOfSpan>; unread: Map<string, string[]> } = {
     spans: new Map(),
     unread: new Map(),
+  },
+  steps: {
+    found: StepRow[];
+    unread: Map<string, string[]>;
+    unscanned: Map<string, string[]>;
+  } = {
+    found: [],
+    unread: new Map(),
+    unscanned: new Map(),
   },
 ): { rows: CheckRow[]; otherSource: number; withheld: number } {
   const rows: CheckRow[] = [
@@ -300,6 +328,31 @@ export function checkRows(
       stations,
       detail: `${source}'s inventory is missing or couldn't be read, so its ${counted(stations.length)} ${stations.length === 1 ? "station's" : "stations'"} levels outside ${SPAN_TEXT} weren't counted.`,
     })),
+    ...steps.found.map((s) => ({
+      ...EMPTY,
+      finding: s.rule,
+      station: s.station,
+      epoch: s.epoch,
+      since: s.since,
+      before: s.before,
+      step_m: s.step_m,
+      threshold_m: s.threshold_m,
+      detail: stepSays(s),
+    })),
+    ...[...steps.unread].map(([source, stations]) => ({
+      ...EMPTY,
+      finding: "steps_unread" as const,
+      station: stations[0]!,
+      stations,
+      detail: `${source}'s zero steps are missing or couldn't be read, so none of its ${counted(stations.length)} ${stations.length === 1 ? "station" : "stations"} has a \`level_across_gap\` or \`datum_jump\` row.`,
+    })),
+    ...[...steps.unscanned].map(([source, stations]) => ({
+      ...EMPTY,
+      finding: "steps_unscanned" as const,
+      station: stations[0]!,
+      stations,
+      detail: `${source}'s last zero-step scan didn't reach ${counted(stations.length)} of its stations, or they wait for their new epochs' files: the rows of the first, if any, are from the scan before, and the second have none until those files are written.`,
+    })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];
   const ours = rows.filter((r) => named(r).every((id) => held.has(sourceOf(id))));
@@ -309,6 +362,18 @@ export function checkRows(
     otherSource: rows.length - ours.length,
     withheld: ours.length - kept.length,
   };
+}
+
+const day = (iso: string) => iso.slice(0, 10);
+const meters = (m: number) => `${m > 0 ? "+" : "−"}${Math.abs(m).toFixed(2)} m`;
+
+/** A zero step in one sentence. */
+function stepSays(s: StepRow): string {
+  if (s.rule === "level_across_gap") {
+    const gap = Math.round((Date.parse(s.since) - Date.parse(s.before)) / 86_400_000) - 1;
+    return `${s.station}'s level moves ${meters(s.step_m)} in epoch ${s.epoch} across ${counted(gap)} days with no run of 5 days of values QC passes, from ${day(s.before)} to ${day(s.since)}: the median of up to 30 days after against up to 30 before, more than ${s.threshold_m} m.`;
+  }
+  return `${s.station}'s level moves ${meters(s.step_m)} in epoch ${s.epoch} from ${day(s.since)}: the median of 30 daily means after against the 30 before, more than ${s.threshold_m} m, onto or off a segment that far from the epoch's longest.`;
 }
 
 /** Who hears of a finding: the source to report it to, with its station it's about, or why no agency does. */
@@ -438,6 +503,20 @@ const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipie
   }),
   inventory_unread: () => ({
     none: "The store couldn't read its own inventory; it says nothing of the agency's data.",
+  }),
+  // A step is the store's own rule over the agency's levels, measured for review: a flood or a
+  // surge can move a level as far, so until someone reviews it, it isn't evidence of an error.
+  level_across_gap: () => ({
+    none: "The step is the store's own rule at work, for review; it may be real water.",
+  }),
+  datum_jump: () => ({
+    none: "The step is the store's own rule at work, for review; it may be real water.",
+  }),
+  steps_unread: () => ({
+    none: "The store couldn't read its own zero steps; it says nothing of the agency's data.",
+  }),
+  steps_unscanned: () => ({
+    none: "The store's own scan hasn't reached these stations yet; it says nothing of the agency's data.",
   }),
 };
 

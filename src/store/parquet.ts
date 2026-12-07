@@ -363,6 +363,178 @@ export async function readYearStats(files: string[]): Promise<Map<string, YearSt
   return stats;
 }
 
+/**
+ * A year file's days of values QC passes (flag under `suspect`): for each
+ * UTC day, as days since 1970-01-01 in order, the median of its levels and
+ * their mean, or null for a mean where the day's values span under 12 hours,
+ * with the file's `version` as `YEAR_STATS` gives it.
+ */
+export interface DayLevels {
+  version: string;
+  days: number[];
+  median: number[];
+  mean: (number | null)[];
+}
+
+/** Each year file's `DayLevels`, by its path as given; a file with no rows has none. */
+export async function readDayLevels(files: string[]): Promise<Map<string, DayLevels>> {
+  const glob = (f: string) => /[*?[]/.test(f);
+  const found = new Map<string, DayLevels>();
+  for (const batch of [files.filter((f) => !glob(f)), ...files.filter(glob).map((f) => [f])]) {
+    if (!batch.length) continue;
+    const rows = await serial(async () => {
+      const db = await connection();
+      // The empty row names every column, as in readYearStats, so the version hashes alike.
+      const all = `SELECT * FROM (SELECT NULL::VARCHAR AS filename, NULL::TIMESTAMPTZ AS time, NULL::FLOAT AS level_m, NULL::UTINYINT AS flag, NULL::UTINYINT AS source_flag, NULL::TIMESTAMPTZ AS received WHERE false UNION ALL BY NAME SELECT * FROM read_parquet([${batch.map(quote).join(", ")}], filename = true, union_by_name = true))`;
+      const reader = await db.runAndReadAll(
+        `WITH r AS (${all}),
+        v AS (SELECT filename, ${YEAR_STATS} FROM r GROUP BY filename),
+        d AS (
+          SELECT filename, floor(epoch_ms(time) / 86400000)::INTEGER AS day,
+            median(level_m::DOUBLE) AS median,
+            CASE WHEN max(time) - min(time) >= INTERVAL 12 HOUR THEN avg(level_m::DOUBLE) END AS mean
+          FROM r WHERE flag < ${Flag.suspect} AND isfinite(level_m) GROUP BY filename, day
+        )
+        SELECT v.filename, v.version, list(d.day ORDER BY d.day) FILTER (WHERE d.day IS NOT NULL) AS days,
+          list(d.median ORDER BY d.day) FILTER (WHERE d.day IS NOT NULL) AS median,
+          list(d.mean ORDER BY d.day) FILTER (WHERE d.day IS NOT NULL) AS mean
+        FROM v LEFT JOIN d USING (filename) GROUP BY v.filename, v.version`,
+      );
+      return reader.getRowObjects();
+    });
+    for (const r of rows) {
+      const file = String(r.filename);
+      if (batch.includes(file)) found.set(file, dayLevelsOf(r));
+      else if (batch.length > 1 || !glob(batch[0]!))
+        throw new Error(`read ${file}, which wasn't asked for`);
+    }
+  }
+  return found;
+}
+
+/**
+ * Write `out`, a local file, as `file` lays it out: the rows of `chunks`, local
+ * files of that layout, and those of `path`, where it exists, that no chunk
+ * replaces by `id`, `epoch` and `year` and whose year file the inventory at
+ * `inventory` still lists. DuckDB does the merge, so no row passes through
+ * memory here, however many the source has.
+ */
+export async function mergeYearRows(
+  out: string,
+  path: string,
+  chunks: string[],
+  inventory: string,
+  file: ParquetFile,
+): Promise<void> {
+  // Outside `serial`, which `exists` itself goes through.
+  const had = await exists(path);
+  return serial(async () => {
+    const db = await connection();
+    await prepare(out);
+    const columns = columnTypes(file);
+    const empty = `SELECT ${Object.entries(columns)
+      .map(([name, type]) => `NULL::${type} AS ${name}`)
+      .join(", ")} WHERE false`;
+    const added = chunks.length
+      ? `SELECT * FROM read_parquet([${chunks.map(quote).join(", ")}])`
+      : empty;
+    const old = had
+      ? `SELECT o.* FROM read_parquet(${quote(path)}, filename = true) o
+          SEMI JOIN (SELECT id, epoch, year FROM read_parquet(${quote(inventory)}) WHERE year IS NOT NULL) i USING (id, epoch, year)
+          ANTI JOIN (${added}) c USING (id, epoch, year)
+          WHERE o.filename = ${quote(path)}`
+      : empty;
+    const names = Object.keys(columns);
+    await db.run(
+      `COPY (SELECT ${names.map((n) => `CAST(${n} AS ${columns[n]}) AS ${n}`).join(", ")} FROM (${added} UNION ALL BY NAME SELECT ${names.join(", ")} FROM (${old})) ORDER BY ${file.sort.join(", ")}) TO ${quote(out)} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048)`,
+    );
+  });
+}
+
+/**
+ * Rewrite the file at `path`, laid out as `file`, without the rows whose `column`
+ * is one of `values`, through a local copy, so no row passes through memory.
+ * Does nothing where there's no file or no such row; returns how many rows it dropped.
+ */
+export async function dropRowsOf(
+  path: string,
+  column: string,
+  values: string[],
+  file: ParquetFile,
+): Promise<number> {
+  if (!values.length || !(await exists(path))) return 0;
+  const dir = await mkdtemp(join(tmpdir(), "stillwell-drop-"));
+  try {
+    const out = join(dir, "kept.parquet");
+    const dropped = await serial(async () => {
+      const db = await connection();
+      const among = `${column} IN (${values.map(quote).join(", ")})`;
+      const n = Number(
+        (
+          await db.runAndReadAll(
+            `SELECT count(*) AS n FROM read_parquet(${quote(path)}, filename = true) WHERE filename = ${quote(path)} AND ${among}`,
+          )
+        ).getRowObjects()[0]!.n,
+      );
+      if (n)
+        await db.run(
+          `COPY (SELECT * EXCLUDE (filename) FROM read_parquet(${quote(path)}, filename = true) WHERE filename = ${quote(path)} AND NOT ${among} ORDER BY ${file.sort.join(", ")}) TO ${quote(out)} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048)`,
+        );
+      return n;
+    });
+    if (dropped) await copyFile(out, path);
+    return dropped;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Copy a file from `from` to `to`, either local or remote. */
+export function copyFile(from: string, to: string): Promise<void> {
+  return serial(async () => {
+    await prepare(to);
+    await (
+      await connection()
+    ).run(
+      `COPY (SELECT * FROM read_parquet(${quote(from)})) TO ${quote(to)} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048)`,
+    );
+  });
+}
+
+/** Only `columns` of every row of the file at `path`, sorted by `order`; none when there's no file. */
+export function readColumns(
+  path: string,
+  columns: string[],
+  order: string,
+): Promise<Record<string, unknown>[]> {
+  return read(path, `SELECT ${columns.join(", ")}`, order);
+}
+
+/** The rows of the file at `path` whose `id` is one of `ids`, sorted by `order`. */
+export function readRowsOf(
+  path: string,
+  ids: string[],
+  order: string,
+): Promise<Record<string, unknown>[]> {
+  if (!ids.length) return Promise.resolve([]);
+  return read(path, "SELECT *", order, "", `WHERE id IN (${ids.map(quote).join(", ")})`);
+}
+
+/** A list column as DuckDB returns it; null reads as empty. */
+function listOf(value: unknown): unknown[] {
+  if (value === null || value === undefined) return [];
+  return (value as { items?: unknown[] }).items ?? (value as unknown[]);
+}
+
+export function dayLevelsOf(r: Record<string, unknown>): DayLevels {
+  return {
+    version: String(r.version),
+    days: listOf(r.days).map(Number),
+    median: listOf(r.median).map(Number),
+    mean: listOf(r.mean).map((n) => (n === null ? null : Number(n))),
+  };
+}
+
 export async function readObservations(path: string): Promise<Observation[]> {
   return (await readObservationFile(path)).rows;
 }

@@ -6,6 +6,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import { writeSteps } from "../src/store/days.ts";
+import type { StepRule } from "../src/zero-steps.ts";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { epochKey } from "../src/epochs.ts";
 import {
@@ -33,6 +35,7 @@ import {
   stationListPath,
   stationsPath,
   yearsPath,
+  stepsPath,
 } from "../src/store/paths.ts";
 import { OUT_OF_SPAN, type Erratum } from "../src/errata.ts";
 import { KINDS } from "../src/kinds.ts";
@@ -536,6 +539,8 @@ describe("publishStations", () => {
   let store: string;
   beforeEach(async () => {
     store = await mkdtemp(join(tmpdir(), "store-"));
+    // Scanned for zero steps, with none found, unless a test says otherwise.
+    for (const source of ["test", "other"]) await writeSteps(store, source, []);
   });
   afterEach(() => rm(store, { recursive: true }));
 
@@ -563,6 +568,13 @@ describe("publishStations", () => {
       return result.waiting.has("test/a");
     };
     assert.equal(await waiting(), true);
+    // Its zero steps, scanned on the list's epochs, aren't those of the epochs it's published on.
+    const unscanned = await publishStations(store, [sourceOf([], { splits })], ["test"], []);
+    assert.ok("checks" in unscanned);
+    assert.deepEqual(
+      unscanned.checks.rows.filter((r) => r.finding === "steps_unscanned").map((r) => r.stations),
+      [["test/a"]],
+    );
     assert.equal(await waiting({ "test/a": [["2025-08-01", "2025-08-02"]] }), false);
   });
 
@@ -1120,6 +1132,69 @@ describe("publishStations", () => {
     assert.deepEqual(await rows(), []);
     await rm(yearsPath(store, "test"));
     assert.deepEqual(await rows(), [["inventory_unread", "test/a", ["test/a", "test/b"]]]);
+  });
+
+  it("writes the zero steps no erratum or epoch settles to checks.parquet, and names a source whose steps it can't read or didn't all scan", async () => {
+    await refreshSource(store, sourceOf([listed("a"), listed("b")]), { now: NOW });
+    const step = (station: string, since: string, rule: StepRule = "level_across_gap") => ({
+      station,
+      epoch: 1,
+      rule,
+      since: `${since}T00:00:00.000Z`,
+      before: "2014-09-30T00:00:00.000Z",
+      step_m: -1.08,
+      threshold_m: 0.5,
+    });
+    const unscanned = {
+      station: "test/b",
+      epoch: null,
+      rule: "unscanned" as const,
+      since: null,
+      before: null,
+      step_m: null,
+      threshold_m: null,
+    };
+    await writeSteps(store, "test", [
+      step("test/a", "2023-10-05"),
+      // A gap that holds an end of an erratum for the station, so settled.
+      step("test/b", "2021-03-01"),
+      // More than 30 days from the erratum's end, so a datum jump isn't.
+      step("test/b", "2021-03-01", "datum_jump"),
+      // A station the list no longer has, and an epoch the station doesn't.
+      step("test/gone", "2020-01-01"),
+      { ...step("test/a", "2024-06-01"), epoch: 9 },
+      unscanned,
+    ]);
+    const errata = [
+      {
+        id: "test-fault",
+        source: "test",
+        stations: ["test/b"],
+        since: "2020-06-01",
+        until: "2021-01-15",
+        error: "",
+        handling: "flagged" as const,
+        response: "",
+        evidence: null,
+        reported: null,
+        report: null,
+      },
+    ];
+    const found = async () => {
+      const result = await publishStations(store, [sourceOf([])], ["test"], errata);
+      assert.ok("count" in result);
+      return result.checks.rows.map((r) => [r.finding, r.station, r.since, r.step_m, r.stations]);
+    };
+    assert.deepEqual(await found(), [
+      ["level_across_gap", "test/a", "2023-10-05T00:00:00.000Z", -1.08, null],
+      ["datum_jump", "test/b", "2021-03-01T00:00:00.000Z", -1.08, null],
+      ["steps_unscanned", "test/b", null, null, ["test/b"]],
+    ]);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+    await rm(stepsPath(store, "test"));
+    assert.deepEqual(await found(), [["steps_unread", "test/a", null, null, ["test/a", "test/b"]]]);
+    await writeFile(stepsPath(store, "test"), "not parquet");
+    assert.deepEqual(await found(), [["steps_unread", "test/a", null, null, ["test/a", "test/b"]]]);
   });
 
   it("writes a tidal station's datums that differ from its own fit's, and goes on without a source's fits it can't read", async () => {

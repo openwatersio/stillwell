@@ -16,6 +16,7 @@
  *   node scripts/ingest.ts misplaced <source> [--dry-run | --unattended]
  *   node scripts/ingest.ts delete-years <source> <station> <epoch> <year,...>
  *   node scripts/ingest.ts inventory <source> [--rebuild-inventory]
+ *   node scripts/ingest.ts steps <source> [--budget <minutes>]
  *   node scripts/ingest.ts analyze <source> [--all] [--requalify [--budget 120]]
  *   node scripts/ingest.ts fit <source> [<station,...>] [--all] [--shard 1/4] [--concurrency 4] [--budget 120]
  *       [--only-fitted] [--accept-matches]
@@ -74,6 +75,9 @@
  * `compact --rebuild-bounds` and `publish`.
  * `inventory` reads the source's year files of levels into <source>/inventory.parquet,
  * which backfill, compaction and requalify then keep (src/store/years.ts).
+ * `steps` reads the days of the source's year files whose inventory version changed
+ * into <source>/days.parquet, for at most `--budget` minutes, and writes the zero steps
+ * of every station whose days are all read to <source>/steps.parquet (src/store/days.ts).
  * `analyze` judges the source's stations that are due from their levels in the
  * store, such as whether they carry a tide, into <source>/analysis.parquet
  * (src/store/analysis.ts), `--all` every station, and lists the stations whose
@@ -201,6 +205,8 @@ import {
   stationsPath,
   checksPath,
   yearsPath,
+  daysPath,
+  stepsPath,
   RECENT_DAYS,
   migrationsPath,
 } from "../src/store/paths.ts";
@@ -228,6 +234,7 @@ import type {
 import { errata, errataProblems, questions, sourceOf, sources } from "../src/sources/index.ts";
 import { DROPS, dropFiles, removePrefixes, withhold, withheldReason } from "../src/withhold.ts";
 import { deleteYears } from "../src/delete-years.ts";
+import { scanSteps } from "../src/store/days.ts";
 import { misplaced } from "../src/store/misplaced.ts";
 import { storeFor, storeOfSource, STORE } from "../src/store/stores.ts";
 import { measureLinks, readLinks, writeLinks } from "../src/links.ts";
@@ -535,6 +542,44 @@ switch (command) {
     console.log(`${source}: read ${years!.read} year files into ${yearsPath(store, source)}`);
     for (const file of years!.failed) console.error(`  can't read ${file}`);
     if (years!.failed.length) process.exitCode = 1;
+    break;
+  }
+  case "steps": {
+    const [source] = args;
+    if (!source) usage();
+    const store = storeOfSource(sourceOf(source).metadata);
+    // 0 reads no file, and still scans the stations whose days are current and marks the rest.
+    const minutes = Number(values.budget);
+    if (values.budget !== undefined && !(Number.isInteger(minutes) && minutes >= 0))
+      throw new Error("--budget must be a whole number of minutes, 0 or more");
+    const budget = values.budget === undefined ? Infinity : minutes * 60_000;
+    const scan = await scanSteps(store, source, {
+      budget,
+      keep: (id) => withheldReason(sourceOf(source), id) === null,
+    });
+    const lines = [
+      `${source}: read the days of ${scan.read} year files into ${daysPath(store, source)}${scan.left ? `, and left ${scan.left} for the next run` : ""}`,
+      `  scanned ${scan.scanned} station epochs; ${scan.steps.filter((s) => s.rule !== "unscanned").length} zero steps in ${stepsPath(store, source)}`,
+      ...(scan.pending.length
+        ? [
+            `  ${scan.pending.length} stations not scanned, keeping their last steps, since a file of theirs isn't read, has no version in the inventory, or they're marked as being written: ${scan.pending.slice(0, 20).join(", ")}${scan.pending.length > 20 ? ", …" : ""}`,
+          ]
+        : []),
+      ...(scan.untidal.length
+        ? [
+            `  ${scan.untidal.length} stations scanned at the river threshold, not yet judged tidal or not: ${scan.untidal.slice(0, 20).join(", ")}${scan.untidal.length > 20 ? ", …" : ""}`,
+          ]
+        : []),
+      ...scan.mismatched.map(
+        (f) =>
+          `  ${f}'s levels hash to another version than its inventory row's; run \`inventory ${source} --rebuild-inventory\``,
+      ),
+      ...scan.failed.map((f) => `  can't read ${f}`),
+    ];
+    for (const line of lines) console.log(line);
+    const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary) await appendFile(summary, ["```", ...lines, "```", ""].join("\n"));
+    if (scan.failed.length) process.exitCode = 1;
     break;
   }
   case "analyze": {
@@ -1821,7 +1866,7 @@ function parseDate(value: string): Date {
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | steps <source> [--budget MINUTES] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }
