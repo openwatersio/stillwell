@@ -374,11 +374,20 @@ export type UsgsStation = ListedStation & {
   series_end: string | null;
   /** The site's altitude in meters where it gives no offsets, for the tidal judgment (`judge`). */
   ground_m?: number;
+  /**
+   * Why the site's altitude gives a gage-height station no offsets: `unsurveyed` for a method
+   * that isn't a survey (erratum `usgs-unsurveyed-altitudes`), `imprecise` for a survey too coarse
+   * (erratum `usgs-imprecise-altitudes`); null where the altitude isn't judged by its method, as
+   * for a station on another datum or one `GAGE_DATUMS` decides. An answer with no altitude that
+   * keeps the stored offsets keeps the stored reason, and none where the list held none. Those errata
+   * take their stations from it.
+   */
+  altitude_unused?: "unsurveyed" | "imprecise" | null;
 };
 
 /** Every USGS-run site with a water-level series, each with its preferred one. */
 export async function stations(previous: Station[] = []): Promise<UsgsStation[]> {
-  const grounds = new Map(previous.map((p) => [p.id, (p as Partial<UsgsStation>).ground_m]));
+  const stored = new Map(previous.map((p) => [p.id, p as Partial<UsgsStation>]));
   const series: ApiSeries[] = [];
   for (const [parameter] of PARAMETERS) {
     const params = new URLSearchParams({
@@ -475,9 +484,7 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
     }
     const kind = kindOf(location.properties, tidal.has(id));
     const ended = discontinued.has(s.id);
-    out.push(
-      toStation(location.properties, location.geometry.coordinates, s, kind, grounds, ended),
-    );
+    out.push(toStation(location.properties, location.geometry.coordinates, s, kind, stored, ended));
   }
   // A reply that lost its dates would retire stations that had them, live ones included.
   const active = (id: string) => known.get(id)?.status === "active";
@@ -683,7 +690,8 @@ function toStation(
   [lon, lat]: number[],
   series: ApiSeries,
   kind: Kind,
-  grounds: Map<string, number | undefined> = new Map(),
+  /** The store's list as it was, whose ground and `altitude_unused` an answer without an altitude keeps. */
+  stored: Map<string, Partial<UsgsStation>> = new Map(),
   /** USGS has ended the series, so it isn't live. */
   discontinued = false,
 ): UsgsStation {
@@ -719,13 +727,23 @@ function toStation(
       typeof location.altitude === "number"
         ? !surveyed
         : !SURVEYED.has(location.altitude_method_code ?? "");
+  // An answer with no altitude that clears no offsets keeps them, and with them why the list held none; a list
+  // that held no reason leaves it unknown, for the erratum to keep its published stations.
+  const unused =
+    datum === GAGE && !decided && typeof location.altitude !== "number" && !noDatums
+      ? stored.get(`usgs/${site}`)?.altitude_unused
+      : datum === GAGE && !decided && !gap && noDatums
+        ? SURVEYED.has(location.altitude_method_code ?? "")
+          ? "imprecise"
+          : "unsurveyed"
+        : null;
   // The ground's altitude still says how far above the sea the site is, for the tidal judgment.
   // An answer with no altitude keeps the ground the store held.
   const ground =
     noDatums && vertical && typeof location.altitude === "number"
       ? Math.round(location.altitude * FEET * 1000) / 1000 + 0
       : typeof location.altitude !== "number"
-        ? (grounds.get(`usgs/${site}`) ?? null)
+        ? (stored.get(`usgs/${site}`)?.ground_m ?? null)
         : null;
   const live = !discontinued && reporting(series);
   return {
@@ -742,6 +760,7 @@ function toStation(
     datums,
     ...(noDatums && { no_datums: true }),
     ...(ground !== null && { ground_m: ground }),
+    ...(unused !== undefined && { altitude_unused: unused }),
     products: ["levels"],
     first: null,
     last: null,
