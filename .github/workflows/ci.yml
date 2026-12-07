@@ -10,6 +10,21 @@ permissions:
 
 jobs:
   test:
+    needs: [suite, rehearse]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          test "$SUITE" = success
+          if [ "$EVENT" = pull_request ]; then
+            test "$REHEARSAL" = success
+          fi
+        env:
+          SUITE: ${{ needs.suite.result }}
+          REHEARSAL: ${{ needs.rehearse.result }}
+          EVENT: ${{ github.event_name }}
+
+  suite:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -45,6 +60,26 @@ jobs:
         env:
           TIDE_DATABASE: slackwater-database
       - run: npm run gesla:coverage
+
+  # Rehearses the migrations a pull request is about against the public store, which it can only read
+  # (src/migrations/README.md). It asks the store nothing where no file under src/ or scripts/ changed.
+  rehearse:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # The base's history too, for what the pull request changes.
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+          cache: npm
+      - run: npm ci
+      - run: node scripts/rehearse.ts --base "origin/$GITHUB_BASE_REF"
+        env:
+          STILLWELL_STORE: https://stillwell.openwaters.io
 
   # Deploys the Workers (workers/) on every push to main, the live Worker's poller image included, once the
   # `cloudflare` environment holds CLOUDFLARE_API_TOKEN and the repository variable CLOUDFLARE_ACCOUNT_ID is set;

@@ -3,11 +3,12 @@
  * reports of `linkGauges` (`src/same-as.ts`) and `withDatums`
  * (`src/datums.ts`), the gaps `fitDatumGaps` finds between a station's
  * datums and its own fit's (`src/fit/datum-checks.ts`) and the sources whose
- * fits couldn't be read for that comparison, one row per finding,
+ * fits couldn't be read for that comparison and for testing fixed chart
+ * datums against a fit's LAT, one row per finding,
  * so readers and later rules can query them. `FILES.checks` in
  * `src/store/files.ts` defines the columns.
  */
-import type { DatumReport } from "./datums.ts";
+import { CHART_ABOVE_M, type DatumReport } from "./datums.ts";
 import type { FitDatumGap } from "./fit/datum-checks.ts";
 import { DIFFERS_FROM_FIT_M, FIT_DATUMS, toTenthMm } from "./fit/datum-rule.ts";
 import {
@@ -44,6 +45,7 @@ export const FINDINGS = [
   "levels_shifted",
   "datum_join_far",
   "datums_differ",
+  "chart_datum_above_lat",
   "datum_differs_from_fit",
   "fits_unread",
 ] as const;
@@ -75,6 +77,7 @@ export interface CheckRow {
   datum: string | null;
   offset_m: number | null;
   record_offset_m: number | null;
+  above_m: number | null;
   fit_offset_m: number | null;
   offset_source: string | null;
   detail: string;
@@ -102,6 +105,7 @@ const EMPTY = {
   datum: null,
   offset_m: null,
   record_offset_m: null,
+  above_m: null,
   fit_offset_m: null,
   offset_source: null,
 } as const;
@@ -120,6 +124,25 @@ const ORIGIN: Record<string, string> = {
 };
 
 const sourceOf = (id: string) => id.slice(0, id.indexOf("/"));
+
+/**
+ * What publish prints, and puts in the step summary, of the fixed chart
+ * surfaces it didn't name (`chart_datum_above_lat`), since a station that
+ * loses a name it had shows nowhere else: a count, then each row's detail.
+ */
+export function describeRefusals(rows: readonly CheckRow[]): string[] {
+  const refused = rows.filter((r) => r.finding === "chart_datum_above_lat");
+  return [
+    `${refused.length} fixed chart datums stand more than ${CHART_ABOVE_M} m above the LAT of their station's own fit, and aren't named its chart datum (\`chart_datum_above_lat\` in checks.parquet)${refused.length ? ":" : "."}`,
+    ...refused.map((r) => `  ${r.detail}`),
+  ];
+}
+
+/** `describeRefusals` as Markdown for the step summary, which publish writes whatever else it has. */
+export function refusalSummary(rows: readonly CheckRow[]): string {
+  const [count, ...lines] = describeRefusals(rows);
+  return [count!, ...(lines.length ? ["```", ...lines, "```"] : []), "", ""].join("\n");
+}
 
 /**
  * The rows of `checks.parquet` for a store holding the sources in `held`. A
@@ -202,6 +225,18 @@ export function checkRows(
       record_offset_m: d.record_m,
       detail: `${d.station}'s offset to ${d.datum} is ${d.source_m} m from its source and ${d.record_m} m from ${d.record}.`,
     })),
+    ...datums.above.map((a) => ({
+      ...EMPTY,
+      finding: "chart_datum_above_lat" as const,
+      station: a.station,
+      datum: a.datum,
+      offset_m: a.offset_m,
+      fit_offset_m: a.lat_m,
+      rms_m: a.rms_m,
+      above_m: a.above_m,
+      offset_source: a.source,
+      detail: `${a.station}'s ${a.datum} stands ${a.above_m} m above the LAT of its own fit, more than ${CHART_ABOVE_M} m, so it isn't named its chart datum.`,
+    })),
     ...fits.gaps.map((g) => ({
       ...EMPTY,
       finding: "datum_differs_from_fit" as const,
@@ -218,7 +253,7 @@ export function checkRows(
       finding: "fits_unread" as const,
       station: u.stations[0]!,
       stations: u.stations,
-      detail: `${u.source}'s fits couldn't be read, so its ${u.stations.length} tidal stations weren't compared with them.`,
+      detail: `${u.source}'s fits couldn't be read, so its ${u.stations.length} tidal stations weren't compared with them, and none of their fixed chart datums was tested against a fit's LAT.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];
@@ -341,6 +376,11 @@ const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipie
   // publishes, and the offset it's set beside may not be the agency's either.
   datum_differs_from_fit: () => ({
     none: "The other offset is the store's own fit, which may itself be what's wrong.",
+  }),
+  // The surface may be the agency's, but it is refused against the LAT of the store's own fit of the
+  // agency's levels, which the agency doesn't publish.
+  chart_datum_above_lat: () => ({
+    none: "The LAT it stands above is the store's own fit, which may itself be what's wrong.",
   }),
   fits_unread: () => ({
     none: "The store couldn't read its own fits; it says nothing of the agency's data.",
