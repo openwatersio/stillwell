@@ -980,6 +980,17 @@ describe("pegelonline", () => {
     assert.deepEqual(await pegelonline.stations(), []);
   });
 
+  it("is poll-only at a gauge with no raw-data download, outside kuestendaten.de", () => {
+    const gauge = (source_id: string, history_since?: string | null) =>
+      ({ source_id, history_since }) as unknown as Station;
+    const pollOnly = pegelonline.source.pollOnly!;
+    assert.equal(pollOnly(gauge("10046105", null)), true);
+    assert.equal(pollOnly(gauge("5990020", "2000-01-01")), false);
+    // Not asked yet, so a backfill still needs a refresh first.
+    assert.equal(pollOnly(gauge("5990020")), false);
+    assert.equal(pollOnly(gauge(Object.keys(kuestendaten.GAUGES)[0]!, null)), false);
+  });
+
   /** Serve the raw-data download from the recorded zip, keeping each request's body. */
   function serveDownload(bodies: string[], station = "5990020"): void {
     const zip = readFileSync(new URL("fixtures/pegelonline-download.zip", import.meta.url));

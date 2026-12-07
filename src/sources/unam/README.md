@@ -31,7 +31,7 @@ One-minute sea levels from each sensor at 26 of the 27 tide gauges of Mexico's S
 
 ### Backfill
 
-There's no history to backfill: SMN serves 5 days. The adapter refuses a request that starts earlier, since backfill replaces every month it brings values for, and a year's backfill would replace a month the store holds with its last 5 days. To keep the days SMN serves, run one backfill over them through the Ingest workflow, from 4 days back to tomorrow, with the dates written out:
+There's no history to backfill: SMN serves 5 days, so once the store holds any of a station's values, none of its years is listed as missing. The adapter refuses a request that starts earlier, since backfill replaces every month it brings values for, and a year's backfill would replace a month the store holds with its last 5 days. To keep the days SMN serves, run one backfill over them through the Ingest workflow, from 4 days back to tomorrow, with the dates written out:
 
 ```bash
 node scripts/ingest.ts backfill unam all <4 days ago> <tomorrow>

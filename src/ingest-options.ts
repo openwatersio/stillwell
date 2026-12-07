@@ -20,6 +20,7 @@ export const INGEST_OPTIONS = {
   all: { type: "boolean", default: false },
   requalify: { type: "boolean", default: false },
   budget: { type: "string" },
+  resume: { type: "boolean", default: false },
   "only-fitted": { type: "boolean", default: false },
   "dry-run": { type: "boolean", default: false },
   unattended: { type: "boolean", default: false },
