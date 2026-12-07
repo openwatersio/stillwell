@@ -120,9 +120,12 @@ export default {
           if (above !== round(lat - offset) || !(above > CHART_ABOVE_M) || rms > CHART_ABOVE_M)
             wrong.push(`${at}: above_m ${String(above)} with an RMS of ${rms} isn't a refusal`);
           const fit = lats.get(id);
-          // Left out above, or with no LAT from the fits the check reads: the row can't be judged.
           if (!fit) {
-            unjudged++;
+            // Publish found a LAT in the same fits, so the two disagree.
+            if (fits.has(s.source) && !left.has(id))
+              wrong.push(`${at}: the fits publish read give the station no LAT here`);
+            // A newer source's or a left-out station's row can't be judged.
+            else unjudged++;
             continue;
           }
           // Publish read another fit than the check reads, as one rewritten while it ran.

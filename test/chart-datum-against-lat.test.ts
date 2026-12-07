@@ -291,17 +291,37 @@ describe("the chart datum migration", () => {
     );
   });
 
-  it("counts a row whose station has no LAT from the fits it reads", async () => {
+  it("fails a row whose station has no LAT from the fits publish read, beside a row it can judge", async () => {
+    const other = series("3", { SKN: -5.03 });
+    LATS["3"] = 3.2;
+    try {
+      await publish([ABOVE, WITHIN, other]);
+      // The datums row of station 1 gone, in a file no newer than the publish; that of station 3 still matches.
+      await writeFitDatums(
+        store,
+        "pegelonline",
+        ["2", "3"].map((id) => rowOf(id, LATS[id]!)),
+      );
+      const earlier = new Date(Date.now() - 60_000);
+      await utimes(offsetsPath(store), earlier, earlier);
+      for (const path of [fitsPath(store, "pegelonline"), fitDatumsPath(store, "pegelonline")])
+        await utimes(path, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+      await assert.rejects(
+        verify,
+        /^Error: 1 problems with chart datums, such as: pegelonline\/1 SKN: the fits publish read give the station no LAT here$/,
+      );
+    } finally {
+      delete LATS["3"];
+    }
+  });
+
+  it("counts the rows of a source refitted since the publish as unjudged", async () => {
     await publish([ABOVE, WITHIN]);
-    // Station 1's datums row gone, in a file no newer than the publish.
-    await writeFitDatums(store, "pegelonline", [rowOf("2", LATS["2"]!)]);
-    const earlier = new Date(Date.now() - 60_000);
-    await utimes(offsetsPath(store), earlier, earlier);
-    for (const path of [fitsPath(store, "pegelonline"), fitDatumsPath(store, "pegelonline")])
-      await utimes(path, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+    const later = new Date(Date.now() + 60_000);
+    await utimes(fitsPath(store, "pegelonline"), later, later);
     await assert.rejects(
       verify,
-      /0 chart_datum_above_lat rows hold a refusal; left out 1 chart_datum_above_lat rows whose station has no LAT/,
+      /left out pegelonline, refitted since; left out 1 chart_datum_above_lat rows whose station has no LAT/,
     );
   });
 

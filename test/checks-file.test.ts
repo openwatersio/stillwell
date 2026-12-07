@@ -197,9 +197,11 @@ describe("checkRows", () => {
         "  test/b's SKN stands 0.9732 m above the LAT of its own fit, more than 0.46 m, so it isn't named its chart datum.",
         "```",
         "",
+        "",
       ].join("\n"),
     );
-    assert.equal(refusalSummary([]), `${describeRefusals([])[0]}\n`);
+    // A blank line after it, so the next block of the summary starts a paragraph of its own.
+    assert.equal(refusalSummary([]), `${describeRefusals([])[0]}\n\n`);
   });
 });
 
