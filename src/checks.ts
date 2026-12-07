@@ -3,7 +3,8 @@
  * reports of `linkGauges` (`src/same-as.ts`) and `withDatums`
  * (`src/datums.ts`), the gaps `fitDatumGaps` finds between a station's
  * datums and its own fit's (`src/fit/datum-checks.ts`) and the sources whose
- * fits couldn't be read for that comparison, one row per finding,
+ * fits couldn't be read for that comparison and for testing fixed chart
+ * datums against a fit's LAT, one row per finding,
  * so readers and later rules can query them. `FILES.checks` in
  * `src/store/files.ts` defines the columns.
  */
@@ -178,8 +179,11 @@ export function checkRows(
       finding: "chart_datum_above_lat" as const,
       station: a.station,
       datum: a.datum,
+      offset_m: a.offset_m,
+      fit_offset_m: a.lat_m,
+      rms_m: a.rms_m,
       above_m: a.above_m,
-      detail: `${a.station}'s ${a.datum} stands ${a.above_m} m above its LAT, more than ${CHART_ABOVE_M} m, so it isn't named its chart datum.`,
+      detail: `${a.station}'s ${a.datum} stands ${a.above_m} m above the LAT of its own fit, more than ${CHART_ABOVE_M} m, so it isn't named its chart datum.`,
     })),
     ...fits.gaps.map((g) => ({
       ...EMPTY,
@@ -197,7 +201,7 @@ export function checkRows(
       finding: "fits_unread" as const,
       station: u.stations[0]!,
       stations: u.stations,
-      detail: `${u.source}'s fits couldn't be read, so its ${u.stations.length} tidal stations weren't compared with them.`,
+      detail: `${u.source}'s fits couldn't be read, so its ${u.stations.length} tidal stations weren't compared with them, and none of their fixed chart datums was tested against a fit's LAT.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];

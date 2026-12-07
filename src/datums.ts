@@ -24,7 +24,7 @@ import { sources } from "./sources/index.ts";
  * slackwater-database's choice for its record, else the one the source's
  * agency charts to, else a linked series'. A surface fixed for a stretch of
  * coast is named only where it stands no more than `CHART_ABOVE_M` above the
- * LAT in the station's `datums`.
+ * LAT of the station's own fit (`FitLat`).
  *
  * Offsets describe the current epoch, as `datums` always has; older epochs
  * reach them through `to_current` (`offsetRows`).
@@ -120,27 +120,46 @@ export const FIXED_CHARTS = ["SKN", "CD"];
 
 /**
  * The most a chart datum fixed for a stretch of coast (`FIXED_CHARTS`) may
- * stand above the LAT in a station's `datums` and still be named its
+ * stand above the LAT of a station's own fit and still be named its
  * `chart_datum`, in meters. The IHO resolves that LAT, "or a datum as closely
  * equivalent to this level as is practical", be adopted as chart datum (M-3,
- * Resolution 3/1919, para. 6), and charts reduce depths to the least depth
- * under normal weather (S-4, B-405). BSH's SKN on the North Sea coast is LAT
- * (BSH, Neues Seekartennull). The IHO's tides working group allows a
- * hydrographic zero near LAT to deviate from it by "less than 0.50 m"
- * (S-100WG6 paper 4.2B rev1), and this takes that figure. In the store, the
- * fixed surfaces within it run up to Admiralty Chart Datum at Newport, 0.48 m
- * above the LAT of its TICON record, and the next above it is SKN at
- * Breitenberg, 0.52 m, where BSH gives SKN at NHN: the line sits in a gap of
- * 4 cm, not between two classes, since SKN at NHN also stands 0.44 m above LAT
- * at Niederblockland. A surface further above than this isn't what the
- * station's waters are charted to, though its agency publishes an offset to it
- * under that name. One below LAT only understates depths, and is kept at any
- * distance. The offset stays in `datums` either way, and is carried from the
- * station to each series linked to it. A station with no LAT in `datums` can't
- * be tested: it keeps the name its own source gives, and takes none from a
- * linked series that may not hold it.
+ * Resolution 3/1919, para. 6). Where an agency states that its chart datum is
+ * LAT, the fits place it there: at the 20 Kartverket gauges whose CD Kartverket
+ * gives as LAT and the 17 PEGELONLINE gauges on the North Sea coast, where
+ * BSH's SKN is LAT (BSH, Neues Seekartennull), the surface stands a median
+ * 1 mm below the fit's LAT, 31 of the 37 within 4 cm and all within 16 cm. Up
+ * the estuaries the surfaces stand higher: up to 0.42 m above the fit's LAT at
+ * the Second Severn Crossing (CD), with the Hamburg harbor gauges at 0.40 and
+ * 0.42 m (SKN). The next above are on tributaries and behind storm surge
+ * barriers off the main estuaries, from 0.50 m at Niederblockland on the Wümme
+ * to nearly 2 m behind the Pinnau and Krückau barriers. The limit sits midway
+ * across that gap, since two fits of one gauge differ by up to 6 cm there (the
+ * Second Severn Crossing's three series read 0.36 to 0.42 m). One below LAT
+ * only understates depths, and is kept at any distance. The offset stays in
+ * `datums` either way, and is carried from the station to each series linked
+ * to it.
  */
-export const CHART_ABOVE_M = 0.5;
+export const CHART_ABOVE_M = 0.46;
+
+/**
+ * A station's LAT from its own current fit (`src/fit/datum-checks.ts`), as
+ * an offset in the sense of `datums`, and the fit's held-out RMS. A fit whose
+ * held-out RMS exceeds `CHART_ABOVE_M` can't place LAT within it, so it
+ * doesn't test a surface: the fits that fail are ones that explain little of
+ * the tide, such as a gauge whose fit reads its record wrongly. A station
+ * without a fit that tests can't be tested: it keeps the name its own source
+ * gives, and takes none from a linked series that may not hold it.
+ */
+export interface FitLat {
+  lat_m: number;
+  rms_m: number | null;
+}
+
+/** The LAT that tests a station's fixed chart surfaces, from `lats`; undefined where its fit can't test. */
+const testingLat = (lats: ReadonlyMap<string, FitLat>, id: string): number | undefined => {
+  const fit = lats.get(id);
+  return fit && fit.rms_m !== null && fit.rms_m <= CHART_ABOVE_M ? fit.lat_m : undefined;
+};
 
 /** Tidal datums such as MSL and LAT carry only between series of a gauge this close, in km. */
 export const TIDAL_KM = 1;
@@ -171,7 +190,7 @@ export interface DatumReport {
     record: string;
     record_m: number;
   }[];
-  /** Fixed chart surfaces not named a station's `chart_datum`, as more than `CHART_ABOVE_M` above its LAT. */
+  /** Fixed chart surfaces not named a station's `chart_datum`, as more than `CHART_ABOVE_M` above its fit's LAT. */
   above: Above[];
 }
 
@@ -179,7 +198,7 @@ export interface DatumReport {
 export type BuiltStation = StoredStation & {
   /**
    * The fixed chart surfaces it may not name, as more than `CHART_ABOVE_M`
-   * above its LAT, which publish still carries to its linked series as
+   * above its fit's LAT, which publish still carries to its linked series as
    * offsets. Not in `stations.parquet`.
    */
   chart_refused?: string[];
@@ -190,33 +209,53 @@ export interface Above {
   station: string;
   /** The surface, such as `SKN`. */
   datum: string;
-  /** How far it stands above the station's LAT, in meters. */
+  /** How far it stands above the LAT of the station's fit, in meters: `lat_m` less `offset_m`. */
   above_m: number;
+  /** The surface's offset in `datums`, and the fit's LAT as one (`FitLat`). */
+  offset_m: number;
+  lat_m: number;
+  /** The fit's held-out RMS. */
+  rms_m: number;
 }
 
 /**
  * Each station with its `tide_station`, its `datums` gaining MSL, LAT and
  * chart datum where they can be had, `datums_source`, `datums_epoch`,
  * `chart_datum` and `frame`. Stations must already be linked (`linkGauges`).
- * `shifts` are measured offsets between linked series (`linkShifts`).
+ * `shifts` are measured offsets between linked series (`linkShifts`), and
+ * `lats` each station's LAT from its own fit, which tests a fixed chart
+ * surface (`CHART_ABOVE_M`).
  */
 export function withDatums(
   stations: StoredStation[],
   tide: TideStation[],
   shifts: Map<string, number> = new Map(),
+  lats: ReadonlyMap<string, FitLat> = new Map(),
 ): { stations: BuiltStation[]; report: DatumReport } {
-  // A fixed chart surface can't be measured against a station's LAT until both have been carried
-  // to it, so the stations are built again without each name found to stand too far above, until
-  // none does. A station gives a linked series no name it doesn't hold, so a pass can find more.
-  // A refusal is of one surface at one station, so another fixed surface there can still be named.
+  // A fixed chart surface can be carried to a station after it is named, so the stations are
+  // built again without each name found to stand too far above, until none does. A station gives
+  // a linked series no name it doesn't hold, so a pass can find more. A refusal is of one surface
+  // at one station, so another fixed surface there can still be named.
   const above = new Map<string, Above>();
   for (;;) {
-    const built = build(stations, tide, shifts, above);
+    const built = build(stations, tide, shifts, lats, above);
     const found = built.stations.flatMap((s): Above[] => {
-      const [chart, offsets] = [s.chart_datum, offsetsOf(s)];
-      if (!chart || !FIXED_CHARTS.includes(chart) || offsets.LAT === undefined) return [];
-      const m = round(offsets.LAT - offsets[chart]!);
-      return m > CHART_ABOVE_M ? [{ station: s.id, datum: chart, above_m: m }] : [];
+      const [chart, lat] = [s.chart_datum, testingLat(lats, s.id)];
+      if (!chart || !FIXED_CHARTS.includes(chart) || lat === undefined) return [];
+      const offset = offsetsOf(s)[chart]!;
+      const m = round(lat - offset);
+      return m > CHART_ABOVE_M
+        ? [
+            {
+              station: s.id,
+              datum: chart,
+              above_m: m,
+              offset_m: offset,
+              lat_m: lat,
+              rms_m: lats.get(s.id)!.rms_m!,
+            },
+          ]
+        : [];
     });
     if (!found.length) return built;
     for (const a of found) above.set(`${a.station} ${a.datum}`, a);
@@ -228,6 +267,7 @@ function build(
   stations: StoredStation[],
   tide: TideStation[],
   shifts: Map<string, number>,
+  lats: ReadonlyMap<string, FitLat>,
   above: ReadonlyMap<string, Above>,
 ): { stations: BuiltStation[]; report: DatumReport } {
   const report: DatumReport = {
@@ -399,16 +439,15 @@ function build(
   }
 
   // A fixed surface the source charts to that was carried in without a name is named where the
-  // station's own LAT can test it, which the next pass does; a station with no LAT takes none.
+  // station's own fit can test it, which the next pass does; a station whose fit can't takes none.
   for (const s of ordered) {
     const own = sources[s.source]?.metadata.chart_datum;
-    const offsets = offsetsOf(s);
     if (
       !s.chart_datum &&
       own &&
       FIXED_CHARTS.includes(own) &&
-      own in offsets &&
-      offsets.LAT !== undefined &&
+      own in offsetsOf(s) &&
+      testingLat(lats, s.id) !== undefined &&
       nameable(s.id, own)
     )
       s.chart_datum = own;

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { checkRows, type CheckRow } from "../src/checks.ts";
+import { CHART_ABOVE_M } from "../src/datums.ts";
 import { writeMatches, type DataMatch } from "../src/matches.ts";
 import type { FitDatumGap } from "../src/fit/datum-checks.ts";
 import migration from "../src/migrations/20261206-checks-file.ts";
@@ -126,18 +127,39 @@ describe("checkRows", () => {
         disagree: [
           { station: "test/a", datum: "MSL", source_m: -1, record: "noaa/a", record_m: -1.2 },
         ],
-        above: [{ station: "test/b", datum: "SKN", above_m: 0.9732 }],
+        above: [
+          {
+            station: "test/b",
+            datum: "SKN",
+            above_m: 0.9732,
+            offset_m: -3.02,
+            lat_m: -2.0468,
+            rms_m: 0.15,
+          },
+        ],
       },
       new Set(["test"]),
     );
     assert.deepEqual(
-      [above!.finding, above!.station, above!.datum, above!.above_m, above!.detail],
+      [
+        above!.finding,
+        above!.station,
+        above!.datum,
+        above!.offset_m,
+        above!.fit_offset_m,
+        above!.rms_m,
+        above!.above_m,
+        above!.detail,
+      ],
       [
         "chart_datum_above_lat",
         "test/b",
         "SKN",
+        -3.02,
+        -2.0468,
+        0.15,
         0.9732,
-        "test/b's SKN stands 0.9732 m above its LAT, more than 0.5 m, so it isn't named its chart datum.",
+        "test/b's SKN stands 0.9732 m above the LAT of its own fit, more than 0.46 m, so it isn't named its chart datum.",
       ],
     );
     assert.deepEqual([far!.finding, far!.record, far!.km], ["datum_join_far", "ticon/a", null]);
@@ -150,6 +172,12 @@ describe("checkRows", () => {
 });
 
 describe("checks.parquet", () => {
+  it("states the chart datum limit the rule applies, for the surface and the fit's RMS", () => {
+    const finding = FILES.checks.columns.find((c) => c.name === "finding")!.description;
+    assert.ok(finding.includes(`more than ${CHART_ABOVE_M} m above the LAT`));
+    assert.ok(finding.includes(`held-out RMS is no more than ${CHART_ABOVE_M} m`));
+  });
+
   it("sorts rows that differ only in their detail by it", async () => {
     // LINKS and UNLINKS both naming a missing station give two rows alike but for the reason.
     const tied = rows({

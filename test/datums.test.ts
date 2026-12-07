@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { writeOffsets, writeStations } from "../src/store/parquet.ts";
-import { offsetRows, tideStations, withDatums, type TideStation } from "../src/datums.ts";
+import {
+  offsetRows,
+  tideStations,
+  withDatums,
+  type FitLat,
+  type TideStation,
+} from "../src/datums.ts";
 import type { Epoch, StoredStation } from "../src/schema.ts";
 
 /** One open epoch in `datum`. */
@@ -592,8 +598,15 @@ describe("withDatums across a distance", () => {
 });
 
 describe("withDatums with a fixed chart surface above low water", () => {
-  /** A gauge's three series: its agency's, which gives SKN `skn` m below the zero, another's, and GESLA's copy, whose TICON record gives LAT `lat` m above the zero. */
-  const group = (skn: number, lat: number) => {
+  /** A fit's LAT `lat` m above a station's zero, with a held-out RMS of `rms_m`. */
+  const fit = (lat: number, rms_m: number | null = 0.15): FitLat => ({ lat_m: -lat, rms_m });
+
+  /**
+   * A gauge's three series: its agency's, which gives SKN `skn` m above the zero and has no
+   * levels to fit, another's, whose fit puts LAT `lat` m above the zero, and GESLA's copy, whose
+   * TICON record gives LAT 3.2 m above it.
+   */
+  const group = (skn: number, lat: number | undefined, rms_m: number | null = 0.15) => {
     const at = { lat: 53.7, lon: 9.5 };
     const ids = ["bsh/1", "gesla/a-1-deu-wsv", "pegelonline/1"];
     const others = (id: string) => ids.filter((other) => other !== id);
@@ -620,7 +633,7 @@ describe("withDatums with a fixed chart surface above low water", () => {
       [
         tide("ticon/a-1-deu-wsv", {
           ...{ latitude: at.lat, longitude: at.lon },
-          datums: { MSL: 5.3, LAT: lat },
+          datums: { MSL: 5.3, LAT: 3.2 },
           datum_frame: "gauge",
           chart_datum: "LAT",
         }),
@@ -630,95 +643,124 @@ describe("withDatums with a fixed chart surface above low water", () => {
         ["bsh/1 gesla/a-1-deu-wsv", 0],
         ["pegelonline/1 gesla/a-1-deu-wsv", 0],
       ]),
+      new Map(lat === undefined ? [] : [["pegelonline/1", fit(lat, rms_m)]]),
     );
   };
 
-  it("doesn't name SKN the chart datum where it stands over 0.5 m above LAT, and keeps its offset", () => {
-    // SKN 5.03 m above the gauge zero, where the lowest tide is 3.2 m above it.
+  it("doesn't name SKN the chart datum where it stands over 0.46 m above its fit's LAT, and keeps its offset", () => {
+    // SKN 5.03 m above the gauge zero, where the fit's lowest tide is 3.2 m above it.
     const { stations, report } = group(5.03, 3.2);
-    for (const id of ["bsh/1", "pegelonline/1"]) {
-      const s = byId(stations, id);
-      assert.equal(s.chart_datum, "LAT", id);
-      assert.equal(s.datums.SKN, -5.03, id);
-      assert.equal(s.datums.LAT, -3.2, id);
-    }
-    assert.equal(byId(stations, "bsh/1").datums_source!.SKN, "source");
-    assert.equal(byId(stations, "pegelonline/1").datums_source!.SKN, "computed");
+    const s = byId(stations, "pegelonline/1");
+    assert.notEqual(s.chart_datum, "SKN");
+    assert.equal(s.datums.SKN, -5.03);
+    assert.equal(s.datums_source!.SKN, "computed");
     assert.deepEqual(report.above, [
-      { station: "bsh/1", datum: "SKN", above_m: 1.83 },
-      { station: "pegelonline/1", datum: "SKN", above_m: 1.83 },
+      {
+        station: "pegelonline/1",
+        datum: "SKN",
+        above_m: 1.83,
+        offset_m: -5.03,
+        lat_m: -3.2,
+        rms_m: 0.15,
+      },
     ]);
+    // The agency's series has no fit, so it keeps the name its source gives.
+    assert.equal(byId(stations, "bsh/1").chart_datum, "SKN");
   });
 
-  it("names SKN where it stands within 0.5 m above LAT, or any distance below it", () => {
-    // A few centimeters above a lowest tide that hardly moves; 0.5 m is still within.
-    for (const lat of [4.9, 4.53, 5.6]) {
+  it("names SKN where it stands within 0.46 m above its fit's LAT, or any distance below it", () => {
+    for (const lat of [4.9, 4.57, 5.6]) {
       const { stations, report } = group(5.03, lat);
-      for (const id of ["bsh/1", "pegelonline/1"])
-        assert.equal(byId(stations, id).chart_datum, "SKN", `${id} ${lat}`);
+      assert.equal(byId(stations, "pegelonline/1").chart_datum, "SKN", String(lat));
       assert.deepEqual(report.above, []);
     }
   });
 
-  it("names SKN at a station with no LAT to measure it against", () => {
-    const bsh = station("bsh/1", { datum: "PNP", datums: { NHN: -5.03, SKN: -5.03 } });
-    const { stations, report } = withDatums([bsh], []);
-    assert.equal(stations[0]!.chart_datum, "SKN");
-    assert.deepEqual(report.above, []);
+  it("tests against the fit's LAT, not the LAT in datums", () => {
+    // The LAT carried from the TICON record stands 1.83 m below SKN; the fit's, 0.13 m.
+    const { stations } = group(5.03, 4.9);
+    const s = byId(stations, "pegelonline/1");
+    assert.equal(s.datums.LAT, -3.2);
+    assert.equal(s.chart_datum, "SKN");
+  });
+
+  it("doesn't test with no fit, or a fit whose held-out RMS exceeds the limit", () => {
+    for (const [lat, rms] of [
+      [undefined, 0.15],
+      [3.2, 0.47],
+      [3.2, null],
+    ] as const) {
+      const { stations, report } = group(5.03, lat, rms);
+      assert.equal(byId(stations, "pegelonline/1").chart_datum, "SKN", `${lat} ${rms}`);
+      assert.deepEqual(report.above, []);
+    }
   });
 
   it("leaves the station without a chart datum where no linked series names another", () => {
-    const bsh = station("bsh/1", { datum: "PNP", datums: { NHN: -5.03, SKN: -5.03, LAT: -3.2 } });
-    const [s] = withDatums([bsh], []).stations;
+    const bsh = station("bsh/1", { datum: "PNP", datums: { NHN: -5.03, SKN: -5.03 } });
+    const [s] = withDatums([bsh], [], new Map(), new Map([["bsh/1", fit(3.2)]])).stations;
     assert.equal(s!.chart_datum, null);
     assert.equal(s!.frame, "unknown");
     assert.equal(s!.datums.SKN, -5.03);
   });
 
   it("carries a surface a linked series may not name, and no name with it", () => {
-    // BODC's levels are in chart datum, which stands 0.6 m above the gauge's LAT.
+    // BODC's levels are in chart datum, which stands 0.6 m above the LAT of the gauge's fit.
     const at = { lat: 57.144, lon: -2.08 };
     const bodc = station("bodc/abe", {
       ...at,
       datum: "CD",
-      datums: { AOD: -2.25, LAT: 0.6 },
+      datums: { AOD: -2.25 },
       same_as: ["ea/E70739"],
     });
     const ea = station("ea/E70739", { ...at, datum: "AOD", same_as: ["bodc/abe"] });
-    const { stations } = withDatums([bodc, ea], []);
+    const { stations } = withDatums([bodc, ea], [], new Map(), new Map([["bodc/abe", fit(-0.6)]]));
     const s = byId(stations, "ea/E70739");
     assert.equal(s.datums.CD, 2.25);
-    assert.equal(s.datums.LAT, 2.85);
     assert.equal(s.chart_datum, null);
     assert.equal(byId(stations, "bodc/abe").chart_datum, null);
   });
 
   it("measures a station whose zero is the surface itself, and keeps its row in the offsets", () => {
-    const own = station("bsh/1", { datum: "SKN", datums: { LAT: 0.6 } });
-    const [unnamed] = withDatums([own], []).stations;
+    const own = station("bsh/1", { datum: "SKN", datums: { MSL: 2 } });
+    const [unnamed] = withDatums([own], [], new Map(), new Map([["bsh/1", fit(-0.6)]])).stations;
     assert.equal(unnamed!.chart_datum, null);
     assert.deepEqual(
       offsetRows(unnamed!).map((r) => [r.datum, r.offset_m]),
       [
-        ["LAT", 0.6],
+        ["MSL", 2],
         ["SKN", 0],
       ],
     );
-    const under = station("bsh/1", { datum: "SKN", datums: { LAT: 0.5 } });
-    assert.equal(withDatums([under], []).stations[0]!.chart_datum, "SKN");
+    const under = withDatums([own], [], new Map(), new Map([["bsh/1", fit(-0.46)]]));
+    assert.equal(under.stations[0]!.chart_datum, "SKN");
   });
 
   it("refuses a surface slackwater-database names, and names another fixed surface within the limit", () => {
-    // The record names SKN, 1.83 m above its LAT; the source's own CD stands 0.3 m above it.
+    // The record names SKN, 1.83 m above the fit's LAT; the source's own CD stands 0.3 m above it.
     const s = station("kartverket/ABC", { datums: { CD: -3.5 } });
     const record = tide("kartverket/ABC", {
-      datums: { ZERO: 0, SKN: 5.03, LAT: 3.2 },
+      datums: { ZERO: 0, SKN: 5.03 },
       chart_datum: "SKN",
     });
-    const { stations, report } = withDatums([s], [record]);
+    const { stations, report } = withDatums(
+      [s],
+      [record],
+      new Map(),
+      new Map([["kartverket/ABC", fit(3.2, 0.05)]]),
+    );
     assert.equal(stations[0]!.chart_datum, "CD");
     assert.equal(stations[0]!.datums.SKN, -5.03);
-    assert.deepEqual(report.above, [{ station: "kartverket/ABC", datum: "SKN", above_m: 1.83 }]);
+    assert.deepEqual(report.above, [
+      {
+        station: "kartverket/ABC",
+        datum: "SKN",
+        above_m: 1.83,
+        offset_m: -5.03,
+        lat_m: -3.2,
+        rms_m: 0.05,
+      },
+    ]);
   });
 });
 

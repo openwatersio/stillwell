@@ -48,7 +48,9 @@ import {
   Refused,
   refreshSource,
   startedListOf,
+  stationsToMeasure,
 } from "../src/refresh.ts";
+import { sources as registry } from "../src/sources/index.ts";
 import * as pegelonline from "../src/sources/pegelonline/index.ts";
 import { datumsDigest, datumsVersion, writeFitDatums } from "../src/fit/datums.ts";
 import { engineVersion, type Fit } from "../src/fit/fit.ts";
@@ -935,6 +937,114 @@ describe("publishStations", () => {
       },
     ]);
     assert.deepEqual(await readStationList(stationsPath(store)), stations);
+  });
+
+  it("tests a fixed chart surface against the station's own fit, and names it untested where the fits can't be read", async () => {
+    // A source that charts to SKN, so publish names it where it may.
+    const source = sourceOf([listed("a", { datums: { SKN: -2, LAT: -1.9 } })]);
+    const charted = { ...source, metadata: { ...metadata, chart_datum: "SKN" } };
+    registry.test = charted;
+    try {
+      await refreshSource(store, charted, { now: NOW });
+      await writeAnalysis(store, "test", [
+        {
+          id: "test/a",
+          analyzed: NOW,
+          rules: RULES,
+          judge: JUDGE,
+          tidal: true,
+          tide_m: 1,
+          days: 366,
+          drains: 0,
+          step_s: 600,
+          sea_level: null,
+          requalified: NOW,
+        },
+      ]);
+      // With no fit, the LAT in datums, 0.1 m below SKN, doesn't test it, and the source's name stands.
+      assert.ok("count" in (await publishStations(store, [charted], ["test"], [])));
+      const chart = async () => (await readStationList(stationsPath(store)))![0]!.chart_datum;
+      assert.equal(await chart(), "SKN");
+      const [a] = (await readStationList(stationsPath(store)))!;
+      const epochs = a!.epochs.map(({ id, since, until, to_current, state }) => ({
+        ...{ id, since, until, to_current, state },
+      }));
+      await writeFits(
+        store,
+        "test",
+        [
+          {
+            id: "test/a",
+            fitted: NOW,
+            reason: null,
+            version: "v1",
+            held_out_rms_m: 0.05,
+            engine: engineVersion(),
+            inputs: JSON.stringify({ ...emptyInputs(), epochs, digest: "d" }),
+          } as Fit,
+        ],
+        [],
+      );
+      // The fit's LAT stands 1.2 m above the zero, 0.8 m below SKN.
+      await writeFitDatums(store, "test", [
+        {
+          id: "test/a",
+          version: "v1",
+          fitted: NOW,
+          reduced: NOW,
+          reason: null,
+          datum: "NAP",
+          epoch: 1,
+          since: null,
+          until: null,
+          months: null,
+          observed_hours: null,
+          inferred_hours: null,
+          observed: { MSL: 2 },
+          predicted_since: null,
+          predicted_until: null,
+          predicted: { LAT: 1.2 },
+          ignored: [],
+          package: datumsVersion(),
+          digest: datumsDigest(datumsVersion()),
+        },
+      ]);
+      const rows = async () => {
+        const db = await (await DuckDBInstance.create(":memory:")).connect();
+        return (
+          await db.runAndReadAll(
+            `SELECT finding, station, datum, offset_m, fit_offset_m, rms_m, above_m FROM '${checksPath(store)}' WHERE finding IN ('chart_datum_above_lat', 'fits_unread')`,
+          )
+        ).getRowObjectsJson();
+      };
+      const tested = await publishStations(store, [charted], ["test"], []);
+      assert.ok("count" in tested);
+      assert.equal(await chart(), null);
+      assert.deepEqual(await rows(), [
+        {
+          finding: "chart_datum_above_lat",
+          station: "test/a",
+          datum: "SKN",
+          offset_m: -2,
+          fit_offset_m: -1.2,
+          rms_m: 0.05,
+          above_m: 0.8,
+        },
+      ]);
+      // links measures from the stations as publish builds them, with the surface refused.
+      const [measured] = await stationsToMeasure(store, [charted]);
+      assert.deepEqual(measured!.chart_refused, ["SKN"]);
+      // Fits that can't be read test nothing, and checks.parquet says so.
+      await writeFile(fitsPath(store, "test"), "not parquet");
+      assert.ok("count" in (await publishStations(store, [charted], ["test"], [])));
+      assert.equal(await chart(), "SKN");
+      assert.deepEqual(
+        (await rows()).map((r) => r.finding),
+        ["fits_unread"],
+      );
+    } finally {
+      delete registry.test;
+    }
   });
 
   it("prefers a shorter record over a longer one whose values are all flagged", async () => {

@@ -191,13 +191,15 @@ describe("pairsToMeasure", () => {
   });
 
   it("takes a pair where one holds a fixed chart surface publish doesn't name", () => {
-    // CCO's levels are in chart datum, 0.6 m above the gauge's LAT, so publish doesn't name it.
+    // CCO's levels are in chart datum, 0.6 m above the LAT of the gauge's fit, so publish doesn't name it.
     const { stations } = withDatums(
       [
         station("cco/a", { datum: "CD", datums: { LAT: 0.6 }, same_as: ["ea/a"] }),
         station("ea/a", { datum: "STND", datums: { LAT: 2 }, same_as: ["cco/a"] }),
       ],
       [],
+      new Map(),
+      new Map([["cco/a", { lat_m: 0.6, rms_m: 0.1 }]]),
     );
     assert.equal(stations[0]!.chart_datum, null);
     assert.deepEqual(stations[0]!.chart_refused, ["CD"]);
@@ -225,6 +227,7 @@ describe("pairsToMeasure", () => {
     id: string,
     fields: Partial<StoredStation>,
     record: { id: string; datums: Record<string, number>; chart_datum: string },
+    lat_m: number,
   ) =>
     withDatums(
       [
@@ -241,10 +244,12 @@ describe("pairsToMeasure", () => {
           attribution: "credit",
         },
       ],
+      new Map(),
+      new Map([[id, { lat_m, rms_m: 0.1 }]]),
     ).stations;
 
   it("takes a pair where slackwater-database names a fixed surface too high and the source's own is named", () => {
-    // NOAA's record names CD, 0.7 m above LAT, so CO-OPS's own MLLW is named and CD is carried.
+    // NOAA's record names CD, 0.7 m above the fit's LAT, so CO-OPS's own MLLW is named and CD is carried.
     const stations = recorded(
       "coops/1",
       { datum: "STND", datums: { MSL: -2, MLLW: -1 } },
@@ -253,6 +258,7 @@ describe("pairsToMeasure", () => {
         datums: { STND: 0, MSL: 2, MLLW: 1, LAT: 0.8, CD: 1.5 },
         chart_datum: "CD",
       },
+      -0.8,
     );
     assert.equal(stations[0]!.chart_datum, "MLLW");
     assert.deepEqual(stations[0]!.chart_refused, ["CD"]);
@@ -261,11 +267,12 @@ describe("pairsToMeasure", () => {
   });
 
   it("leaves out a pair whose fixed surface stands too high where slackwater-database names another datum", () => {
-    // Kartverket's record names LAT, so publish never tries CD, 0.7 m above it, and never carries it.
+    // Kartverket's record names LAT, so publish never tries CD, 0.7 m above the fit's LAT, and never carries it.
     const stations = recorded(
       "kartverket/ABC",
       { datum: "CD", datums: { MSL: -1, MLLW: 0 } },
       { id: "kartverket/ABC", datums: { CD: 0, LAT: -0.7, MSL: 1 }, chart_datum: "LAT" },
+      0.7,
     );
     assert.equal(stations[0]!.chart_datum, "LAT");
     assert.equal(stations[0]!.chart_refused, undefined);

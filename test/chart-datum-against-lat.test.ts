@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { withDatums } from "../src/datums.ts";
+import { fitLats } from "../src/fit/datum-checks.ts";
+import { datumsDigest, datumsVersion, writeFitDatums, type FitDatums } from "../src/fit/datums.ts";
+import { engineVersion, type Fit } from "../src/fit/fit.ts";
+import { emptyInputs } from "../src/fit/series.ts";
+import { writeFits } from "../src/fit/store.ts";
 import { problems } from "../src/jobs/migrations.ts";
 import migration from "../src/migrations/20261206-chart-datum-against-lat.ts";
 import type { Epoch, StoredStation } from "../src/schema.ts";
 import { writeStations } from "../src/store/parquet.ts";
-import { stationsPath } from "../src/store/paths.ts";
+import { fitsPath, stationsPath } from "../src/store/paths.ts";
+
+const NOW = "2026-11-25T00:00:00.000Z";
 
 const EPOCH: Epoch = {
   id: 1,
@@ -23,45 +30,86 @@ const EPOCH: Epoch = {
   state: "open",
 };
 
-/** A series in PNP at `id`, with `datums` as offsets. */
+/** A tidal PEGELONLINE series in PNP at `id`, whose source charts to SKN, with `datums` as offsets. */
 const series = (
   id: string,
   datums: Record<string, number>,
   fields: Partial<StoredStation> = {},
-): StoredStation => {
-  const [source, source_id] = id.split("/") as [string, string];
-  return {
-    id,
-    source,
-    source_id,
-    name: "",
-    lat: 54,
-    lon: 8,
-    country_code: null,
-    kind: null,
-    interval_s: 60,
-    datum: "PNP",
-    datums,
-    products: ["levels"],
-    first: null,
-    last: null,
-    license: "CC0-1.0",
-    commercial_use: true,
-    attribution: "",
-    tide_station: null,
-    same_as: [],
-    status: "active",
-    live: true,
-    min_interval_s: null,
-    source_url: null,
-    epochs: [EPOCH],
-    ...fields,
-  };
-};
+): StoredStation => ({
+  id: `pegelonline/${id}`,
+  source: "pegelonline",
+  source_id: id,
+  name: "",
+  lat: 54,
+  lon: 8,
+  country_code: null,
+  kind: null,
+  interval_s: 60,
+  datum: "PNP",
+  datums,
+  products: ["levels"],
+  first: null,
+  last: null,
+  license: "CC0-1.0",
+  commercial_use: true,
+  attribution: "",
+  tide_station: null,
+  same_as: [],
+  status: "active",
+  live: true,
+  min_interval_s: null,
+  source_url: null,
+  epochs: [EPOCH],
+  tidal: true,
+  ...fields,
+});
 
-// SKN 1.83 m above LAT, which isn't named; 0.13 m above it, which is.
-const ABOVE = series("bsh/1", { SKN: -5.03, LAT: -3.2 });
-const WITHIN = series("bsh/2", { SKN: -5.03, LAT: -4.9 });
+/** A current fit of `pegelonline/<id>` whose LAT stands `lat` m above the zero. */
+const fitOf = (id: string): Fit =>
+  ({
+    id: `pegelonline/${id}`,
+    fitted: NOW,
+    reason: null,
+    version: "v1",
+    since: "2006-01-01T00:00:00.000Z",
+    until: "2025-01-01T00:00:00.000Z",
+    z0_m: 5,
+    engine: engineVersion(),
+    held_out: 2025,
+    held_out_rms_m: 0.15,
+    inputs: JSON.stringify({
+      ...emptyInputs(),
+      epochs: [{ id: 1, since: null, until: null, to_current: 0, state: "open" }],
+      digest: "d",
+    }),
+  }) as Fit;
+const rowOf = (id: string, lat: number): FitDatums => ({
+  id: `pegelonline/${id}`,
+  version: "v1",
+  fitted: NOW,
+  reduced: NOW,
+  reason: null,
+  datum: "PNP",
+  epoch: 1,
+  since: "2006-01-01T00:00:00.000Z",
+  until: "2025-01-01T00:00:00.000Z",
+  months: 228,
+  observed_hours: 166_000,
+  inferred_hours: 0,
+  observed: { MSL: 6 },
+  predicted_since: "2007-01-01T00:00:00.000Z",
+  predicted_until: "2026-01-01T00:00:00.000Z",
+  predicted: { LAT: lat },
+  ignored: [],
+  package: datumsVersion(),
+  digest: datumsDigest(datumsVersion()),
+});
+
+// SKN 5.03 m above the zero: 1.83 m above one fit's LAT, which isn't named; 0.13 m above another's, which is.
+// Each also holds the LAT of a record 0.2 m below SKN, which the rule doesn't read.
+const ABOVE = series("1", { SKN: -5.03, LAT: -4.83 });
+const WITHIN = series("2", { SKN: -5.03, LAT: -4.83 });
+const LATS = { "1": 3.2, "2": 4.9 } as Record<string, number>;
 
 const check = migration.steps.find((s) => "check" in s);
 
@@ -72,12 +120,26 @@ describe("the chart datum migration", () => {
   });
   afterEach(() => rm(store, { recursive: true, force: true }));
 
-  /** Writes `stations.parquet` as publish would, with `edit` applied to the published stations. */
+  /** Writes the fits, then `stations.parquet` as publish would, with `edit` applied to the published stations. */
   const publish = async (
     list: StoredStation[],
     edit: (s: StoredStation) => StoredStation = (s) => s,
   ) => {
-    const { stations } = withDatums(list, []);
+    const ids = list.map((s) => s.source_id).filter((id) => id in LATS);
+    const fits = ids.map(fitOf);
+    const rows = ids.map((id) => rowOf(id, LATS[id]!));
+    await writeFits(store, "pegelonline", fits, []);
+    await writeFitDatums(store, "pegelonline", rows);
+    const read = {
+      fits: new Map(fits.map((f) => [f.id, f])),
+      datums: new Map(rows.map((r) => [r.id, r])),
+    };
+    const { stations } = withDatums(
+      list,
+      [],
+      new Map(),
+      fitLats(list, new Map([["pegelonline", read]])),
+    );
     await writeStations(stationsPath(store), stations.map(edit));
     return stations;
   };
@@ -91,34 +153,37 @@ describe("the chart datum migration", () => {
   });
 
   it("passes a store published under the rule", async () => {
-    await publish([ABOVE, WITHIN]);
+    const stations = await publish([ABOVE, WITHIN]);
+    assert.deepEqual(
+      stations.map((s) => s.chart_datum),
+      [null, "SKN"],
+    );
     await verify();
   });
 
-  it("passes a series that received a surface from one that may not name it", async () => {
-    // Linked 3 km apart through NHN, so SKN is carried and LAT isn't; one has a LAT of its own within the limit.
-    const at = { same_as: ["pegelonline/1", "pegelonline/2"], lon: 8 };
-    const far = (id: string, datums: Record<string, number>) =>
-      series(id, { NHN: -5.03, ...datums }, { same_as: ["bsh/1"], lon: 8.05 });
-    const stations = await publish([
-      series("bsh/1", { NHN: -5.03, SKN: -5.03, LAT: -3.2 }, at),
-      far("pegelonline/1", {}),
-      far("pegelonline/2", { LAT: -4.9 }),
-      WITHIN,
-    ]);
-    const byId = (id: string) => stations.find((x) => x.id === id)!;
-    for (const id of ["pegelonline/1", "pegelonline/2"])
-      assert.equal(byId(id).datums.SKN, -5.03, id);
-    // Its own LAT puts SKN within the limit, and its source charts to SKN.
-    assert.equal(byId("pegelonline/2").chart_datum, "SKN");
-    // With no LAT of its own, it takes no name from a series that may not hold it.
-    assert.equal(byId("pegelonline/1").chart_datum, null);
-    await verify();
+  it("fails a station that names a surface too far above its fit's LAT", async () => {
+    await publish([ABOVE, WITHIN], (s) => (s.source_id === "1" ? { ...s, chart_datum: "SKN" } : s));
+    await assert.rejects(verify, /pegelonline\/1 names SKN, 1.83 m above its fit's LAT/);
   });
 
-  it("fails a station that names a surface too far above its LAT", async () => {
-    await publish([ABOVE, WITHIN], (s) => (s.id === "bsh/1" ? { ...s, chart_datum: "SKN" } : s));
-    await assert.rejects(verify, /bsh\/1 names SKN, 1.83 m above its LAT/);
+  it("fails a station that names nothing where its source's surface is within the limit", async () => {
+    await publish([ABOVE, WITHIN], (s) => (s.source_id === "2" ? { ...s, chart_datum: null } : s));
+    await assert.rejects(verify, /pegelonline\/2 doesn't name SKN, 0.13 m above its fit's LAT/);
+  });
+
+  it("passes a station that names another datum where its source's surface is within the limit", async () => {
+    await publish([ABOVE, WITHIN], (s) => (s.source_id === "2" ? { ...s, chart_datum: "LAT" } : s));
+    await assert.rejects(verify, /0 stations name SKN or CD within/);
+    const other = series("3", { SKN: -5.03 });
+    LATS["3"] = 4.9;
+    try {
+      await publish([ABOVE, WITHIN, other], (s) =>
+        s.source_id === "3" ? { ...s, chart_datum: "LAT" } : s,
+      );
+      await verify();
+    } finally {
+      delete LATS["3"];
+    }
   });
 
   it("fails a store where no station names a surface within the limit", async () => {
@@ -126,22 +191,16 @@ describe("the chart datum migration", () => {
     await assert.rejects(verify, /0 stations name SKN or CD within/);
   });
 
-  it("fails a station that names nothing where its source's surface is within the limit", async () => {
-    await publish([ABOVE, WITHIN], (s) => (s.id === "bsh/2" ? { ...s, chart_datum: null } : s));
-    await assert.rejects(verify, /bsh\/2 doesn't name SKN, 0.13 m above its LAT/);
-  });
-
-  it("passes a station that names another datum where its source's surface is within the limit", async () => {
-    const other = series("bsh/3", { SKN: -5.03, LAT: -4.9 });
-    await publish([ABOVE, WITHIN, other], (s) =>
-      s.id === "bsh/3" ? { ...s, chart_datum: "LAT" } : s,
-    );
-    await verify();
-  });
-
   it("fails a store where no station holds its source's surface above the limit without the name", async () => {
     await publish([WITHIN]);
-    await assert.rejects(verify, /and 0 hold one/);
+    await assert.rejects(verify, /and 0 hold the one/);
+  });
+
+  it("tests nothing against a source's fits rewritten after the publish", async () => {
+    await publish([ABOVE, WITHIN], (s) => (s.source_id === "1" ? { ...s, chart_datum: "SKN" } : s));
+    const later = new Date(Date.now() + 60_000);
+    await utimes(fitsPath(store, "pegelonline"), later, later);
+    await assert.rejects(verify, /0 stations name .* left out pegelonline, refitted since/);
   });
 
   it("fails a store it can't read", async () => {

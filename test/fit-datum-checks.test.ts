@@ -9,6 +9,7 @@ import {
   DIFFERS_FROM_FIT_M,
   describeComparison,
   fitDatumGaps,
+  fitLats,
   readSourceFits,
   unread,
   type FitDatumGap,
@@ -340,9 +341,35 @@ describe("checkRows with fit gaps", () => {
         "fits_unread",
         "test/a",
         ["test/a", "test/b"],
-        "test's fits couldn't be read, so its 2 tidal stations weren't compared with them.",
+        "test's fits couldn't be read, so its 2 tidal stations weren't compared with them, and none of their fixed chart datums was tested against a fit's LAT.",
       ],
     );
+  });
+});
+
+describe("fitLats", () => {
+  const read = new Map([
+    ["test", fitsOf([fitOf("a"), fitOf("b", { held_out_rms_m: null })], [rowOf("a"), rowOf("b")])],
+  ]);
+
+  it("gives a tidal station's LAT from its current fit's prediction, as an offset, with the fit's RMS", () => {
+    assert.deepEqual(
+      [...fitLats([station("a"), station("b")], read)],
+      [
+        ["test/a", { lat_m: -1.2, rms_m: 0.05 }],
+        ["test/b", { lat_m: -1.2, rms_m: null }],
+      ],
+    );
+  });
+
+  it("gives none where the fit isn't current, the station isn't tidal, or its source's fits weren't read", () => {
+    assert.deepEqual(
+      fitLats([station("a", { epochs: MOVED } as Partial<StoredStation>)], read).size,
+      0,
+    );
+    assert.deepEqual(fitLats([station("a", { tidal: false })], read).size, 0);
+    assert.deepEqual(fitLats([station("a")], new Map()).size, 0);
+    assert.deepEqual(fitLats([station("a")], read, new Set(["test/a"])).size, 0);
   });
 });
 
