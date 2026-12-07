@@ -1,4 +1,4 @@
-import { CARRIED, sharedReference, TIDAL_KM } from "./datums.ts";
+import { CARRIED, sharedReference, TIDAL_KM, type BuiltStation } from "./datums.ts";
 import { Flag, type Epoch, type Observation, type StoredStation } from "./schema.ts";
 import { FILES } from "./store/files.ts";
 import { isMissing, readObservationFile, readRows, writeTable } from "./store/parquet.ts";
@@ -61,15 +61,22 @@ const own = (s: StoredStation, key: string) =>
  * carried (`computed`) don't count, so a pair stays measured once they're carried.
  */
 export function pairsToMeasure(
-  stations: StoredStation[],
-): { a: StoredStation; b: StoredStation; start: number; end: number }[] {
+  stations: BuiltStation[],
+): { a: BuiltStation; b: BuiltStation; start: number; end: number }[] {
   const byId = new Map(stations.map((s) => [s.id, s]));
   const pairs = [];
   for (const a of stations)
     for (const id of a.same_as ?? []) {
       const b = byId.get(id);
       if (!b || a.id >= b.id || km(a, b) > TIDAL_KM || sharedReference(a, b)) continue;
-      const keys = [...CARRIED, a.chart_datum, b.chart_datum].filter((k): k is string => !!k);
+      // What publish carries: these keys, each series' chart datum, and the surfaces it was refused.
+      const keys = [
+        ...CARRIED,
+        a.chart_datum,
+        b.chart_datum,
+        ...(a.chart_refused ?? []),
+        ...(b.chart_refused ?? []),
+      ].filter((k): k is string => !!k);
       if (!keys.some((k) => own(a, k) !== own(b, k))) continue;
       const [ea, eb] = [openEpoch(a), openEpoch(b)];
       if (!ea || !eb || !a.products.includes("levels") || !b.products.includes("levels")) continue;
@@ -188,7 +195,7 @@ const hoursOf = (values: Map<number, number>) =>
  */
 export async function measureLinks(
   store: string,
-  stations: StoredStation[],
+  stations: BuiltStation[],
   concurrency: number,
   previous: LinkOffset[] = [],
 ): Promise<{ rows: LinkOffset[]; failed: number }> {
