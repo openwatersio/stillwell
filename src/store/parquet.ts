@@ -13,6 +13,7 @@ import {
   type PublishedExtreme,
   type Station,
 } from "../schema.ts";
+import { resolved, type Erratum } from "../errata.ts";
 import type { EventIndex } from "../types.ts";
 import type { OffsetRow } from "../datums.ts";
 import type { CheckRow } from "../checks.ts";
@@ -834,6 +835,52 @@ export function writtenAt(path: string, value: unknown): number {
   const at = value === null || value === undefined ? NaN : Number(value);
   if (!Number.isFinite(at) || at <= 0) throw new Error(`${path}: no last-modified time`);
   return at;
+}
+
+/**
+ * Each station's errata as a published `stations.parquet` lists them, for a
+ * rule over a list written before the field it reads (`resolved` in
+ * `src/errata.ts`); empty when there's no file, or no `errata` column.
+ */
+export async function readPublishedErrata(path: string): Promise<Map<string, string[]>> {
+  if (!(await exists(path))) return new Map();
+  const rows = await serial(async () => {
+    const db = await connection();
+    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
+    const file = `read_parquet(${quote(path)})`;
+    // Only the two columns, of a file whose every row holds epochs and datums too.
+    const columns = (await db.runAndReadAll(`DESCRIBE SELECT * FROM ${file}`))
+      .getRowObjects()
+      .map((r) => String(r.column_name));
+    if (!columns.includes("errata")) return [];
+    return (
+      await db.runAndReadAll(`SELECT id, to_json(errata)::VARCHAR AS errata FROM ${file}`)
+    ).getRowObjects();
+  });
+  return new Map(
+    rows.map((r) => [
+      String(r.id),
+      (JSON.parse(String(r.errata ?? "null")) as string[] | null) ?? [],
+    ]),
+  );
+}
+
+/**
+ * `errata` with each rule's stations taken from `listed`, the stations in the
+ * store's lists as publish or a fit reads them (`resolved` in
+ * `src/errata.ts`). The `stations.parquet` at `published` is read only when
+ * an erratum of a listed source is given by a rule, for the stations whose
+ * list doesn't hold what the rule reads.
+ */
+export async function resolvedWith(
+  published: string,
+  errata: Erratum[],
+  listed: Iterable<{ id: string; source: string }>,
+): Promise<Erratum[]> {
+  const stations = [...listed];
+  const sources = new Set(stations.map((s) => s.source));
+  if (!errata.some((e) => e.rule && sources.has(e.source))) return errata;
+  return resolved(errata, stations, await readPublishedErrata(published));
 }
 
 /** When a file was last written, in milliseconds; throws where there's no file or no time. */

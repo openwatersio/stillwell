@@ -15,6 +15,7 @@ import {
   recentEpochs,
   readStationBounds,
   readPublishedEpochs,
+  resolvedWith,
   readStationList,
   writeJson,
   writeJsonArray,
@@ -308,6 +309,8 @@ export async function publishStations(
       /** For each source with a tidal station, what the comparison of datums with fits covered, or why its fits couldn't be read. */
       fitComparisons: SourceComparison[];
       unknownErrata: string[];
+      /** Each erratum given by a rule, its stations and how many of them are carried from the last publish because their list holds no fact for the rule. */
+      carried: Map<string, { stations: number; carried: number }>;
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
       waiting: Map<string, string>;
     }
@@ -337,7 +340,22 @@ export async function publishStations(
   const open = new Set(
     all.filter((s) => s.metadata.license.redistribution).map((s) => s.metadata.id),
   );
-  const shown = errata
+  // An erratum given by a rule takes its stations from the lists, as the adapter recorded its facts.
+  // Read after the epochs above, from the same file: one that can't be read stops publish there, before anything is written.
+  const ruled = await resolvedWith(stationsPath(store), errata, gauges);
+  // A rule's stations whose list doesn't hold what it reads, which keep what was last published, for the sources this store holds.
+  const carried = new Map(
+    ruled.flatMap((e) => {
+      const rule = e.rule;
+      if (!rule || !held.has(e.source)) return [];
+      const at = new Set(e.stations);
+      const kept = gauges.filter(
+        (s) => at.has(s.id) && rule.test(s as unknown as Record<string, unknown>) === null,
+      );
+      return [[e.id, { stations: at.size, carried: kept.length }] as const];
+    }),
+  );
+  const shown = ruled
     .filter(
       (e) =>
         held.has(e.source) || (open.has(e.source) && [...held].some((source) => covers(e, source))),
@@ -415,6 +433,7 @@ export async function publishStations(
     checks,
     fitComparisons,
     unknownErrata,
+    carried,
     waiting,
   };
 }

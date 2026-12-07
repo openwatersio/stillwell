@@ -64,6 +64,12 @@ function storeOf(held: string[], flagged: string[] = []): StoreReader & { read: 
     async station() {
       return null;
     },
+    async list() {
+      return null;
+    },
+    async written() {
+      return null;
+    },
     async rows(path) {
       return held
         .filter((h) => path === `${h.split("/")[0]}/inventory.parquet`)

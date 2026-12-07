@@ -16,7 +16,7 @@
  * check passed and `unreadable` true where it failed reading the store.
  */
 import { existsSync, writeFileSync } from "node:fs";
-import { covers, type Erratum } from "../src/errata.ts";
+import { covers, publishedMembers, type Erratum } from "../src/errata.ts";
 import { errata, errataProblems } from "../src/sources/index.ts";
 import { errataReader, StoreReadError } from "../src/store/errata-reader.ts";
 import { STORE } from "../src/store/stores.ts";
@@ -37,7 +37,17 @@ for (const p of errataProblems) console.error(p);
 const picks = (e: Erratum, a: string) => e.id === a || covers(e, a);
 const unknown = args.filter((a) => !errata.some((e) => picks(e, a)));
 if (unknown.length) throw new Error(`no source or erratum ${unknown.join(", ")}`);
-const chosen = errata.filter((e) => !args.length || args.some((a) => picks(e, a)));
+const picked = errata.filter((e) => !args.length || args.some((a) => picks(e, a)));
+// An erratum given by a rule is checked at the stations the store's `stations.parquet` lists it at;
+// a file that can't be read fails those errata only.
+let chosen = picked;
+let unread: unknown = null;
+if (picked.some((e) => e.rule))
+  try {
+    chosen = publishedMembers(picked, await store.rows("stations.parquet"));
+  } catch (error) {
+    unread = error;
+  }
 
 let failed = 0;
 const results: { id: string; source: string; error: string | null; unreadable: boolean }[] = [];
@@ -46,6 +56,7 @@ await Promise.all(
     for (const e of list) {
       try {
         if (!e.check) throw new Error("no check");
+        if (e.rule && unread) throw unread;
         await e.check(store, e);
         console.log(`pass ${e.id}`);
         results.push({ id: e.id, source: e.source, error: null, unreadable: false });
