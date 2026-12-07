@@ -130,7 +130,7 @@ test("the Macquarie Heads erratum check requires the full disputed peak interval
       return null;
     },
     async relaysOffset() {
-      return new Map();
+      return { rows: [], offsets: new Map<string, boolean>() };
     },
   };
   await assert.rejects(erratum.check(store, erratum), /peak/i);

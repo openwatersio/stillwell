@@ -12,6 +12,7 @@ import {
   CONFIRM_MARGIN,
   CONFIRM_SHARE,
   MIN_MONTHS,
+  onTime,
   UNMEASURED,
   readingColumns,
   readingsOf,
@@ -29,6 +30,7 @@ import {
   type DataMatch,
 } from "../src/matches.ts";
 import { SAME_GAUGE } from "../src/cross-check.ts";
+import { oneWay } from "../src/matches.ts";
 import { FILES, type Column } from "../src/store/files.ts";
 import {
   EQUAL_M,
@@ -189,6 +191,7 @@ describe("readingColumns", () => {
       reading_months: 0,
       reading_unmeasured: "too_few_readings",
       reading_confirmed: null,
+      reading_on_time: null,
       reading_lags: null,
       reading_slots_of: null,
       reading_share: null,
@@ -204,7 +207,8 @@ describe("readingColumns", () => {
   });
 
   it("counts the months measured and those that confirm, and takes the medians over those alone", () => {
-    // A month at no lag, one that only matches the most at the same times, and one not measured, don't count.
+    // A month at no lag, one that only matches the most at the same times, and one not measured, don't count; two
+    // are equal at the same times.
     const months = [
       m(0, -60, 0.9, 0.8),
       m(1, -60, 0.49, 0.1),
@@ -218,6 +222,7 @@ describe("readingColumns", () => {
       reading_months: 6,
       reading_unmeasured: null,
       reading_confirmed: 2,
+      reading_on_time: 2,
       // -60 and -45 a month each: the one nearer 0.
       reading_lags: [{ slot_min: 0, lag_min: -45 }],
       reading_slots_of: "x/a",
@@ -230,6 +235,7 @@ describe("readingColumns", () => {
       reading_months: 1,
       reading_unmeasured: null,
       reading_confirmed: 0,
+      reading_on_time: 0,
       reading_lags: null,
       reading_slots_of: null,
       reading_share: null,
@@ -252,6 +258,59 @@ describe("readingColumns", () => {
       { slot_min: 0, lag_min: -105 },
       { slot_min: 30, lag_min: -120 },
     ]);
+  });
+
+  it("takes the lags of the months confirming the way most do, so a row's lags are one offset", () => {
+    const two = (month: number, at0: number, at30: number) => ({
+      month,
+      lags: [
+        { bin: 0, slot_min: 0, count: 1, lag_min: at0, share: 0.95 },
+        { bin: 30, slot_min: 30, count: 1, lag_min: at30, share: 0.95 },
+      ],
+      share: 0.95,
+      share_zero: 0.3,
+    });
+    // Three months early, three late: each slot's lag by itself would be -15 at :00 and +15 at :30.
+    const months = [
+      two(0, -15, -90),
+      two(1, -15, -90),
+      two(2, -15, -90),
+      two(3, 90, 15),
+      two(4, 90, 15),
+      two(5, 90, 15),
+    ];
+    const tied = readingColumns(of(months), pair);
+    assert.deepEqual(tied.reading_lags, [
+      { slot_min: 0, lag_min: -15 },
+      { slot_min: 30, lag_min: -90 },
+    ]);
+    assert.equal(tied.reading_confirmed, 3);
+    // A fourth month late turns it, and the early months count for neither.
+    const late = readingColumns(of([...months, two(6, 90, 15)]), pair);
+    assert.deepEqual(late.reading_lags, [
+      { slot_min: 0, lag_min: 90 },
+      { slot_min: 30, lag_min: 15 },
+    ]);
+    assert.equal(late.reading_confirmed, 4);
+    assert.ok(oneWay(late.reading_lags!.map((l) => l.lag_min)));
+  });
+
+  it("counts the months whose readings are equal at the same times", () => {
+    const months = [
+      m(0, 0, 0.9, 0.9),
+      m(1, -15, 0.9, 0.8),
+      m(2, -60, 0.9, 0.3),
+      m(3, -60, 0.6, 0.45),
+      m(4, 0, 0.4, 0.4),
+      m(5, -60, 0.95, 0.55),
+    ];
+    // On time: the first two, whose best lag finds under 0.2 more than the same times, not the last, though
+    // more than half its readings are equal at the same times.
+    assert.equal(readingColumns(of(months), pair).reading_on_time, 2);
+    assert.deepEqual(
+      months.map((x) => onTime(x)),
+      [true, true, false, false, false, false],
+    );
   });
 
   it("names each slot by the minute most of its readings are stamped at in the months that give its lag", () => {
@@ -961,6 +1020,7 @@ describe("compareStations", () => {
         reading_months: 12,
         reading_unmeasured: null,
         reading_confirmed: 12,
+        reading_on_time: 0,
         reading_lags: [{ slot_min: 0, lag_min: -60 }],
         // Both hourly, so the slots are a's.
         reading_slots_of: "a/1",
@@ -1690,16 +1750,17 @@ describe("relaysOffset", () => {
   const gauge = station("usgs/1", { same_as: ["usace/MVK.R"] });
   const other = station("usgs/2");
   const stations = [relay, gauge, other];
-  const read = (months: number, confirmed: number) => ({
+  const read = (months: number, confirmed: number, onTime = 0) => ({
     reading_months: months,
     reading_confirmed: confirmed,
+    reading_on_time: onTime,
   });
   const of = (...rows: DataMatch[]) => Object.fromEntries(relaysOffset(stations, rows));
 
   it("finds a relay on another clock where its readings confirm an offset in enough months", () => {
     // Clarksdale's readings are an hour off for most of its window, then equal at the same times: the window
     // still holds the offset months, whose values the store keeps, so it stays one.
-    assert.deepEqual(of(match(relay.id, gauge.id, read(35, 20))), { [relay.id]: true });
+    assert.deepEqual(of(match(relay.id, gauge.id, read(35, 20, 15))), { [relay.id]: true });
     assert.deepEqual(of(match(relay.id, gauge.id, read(35, MIN_MONTHS))), { [relay.id]: true });
     // Only the copy: the gauge it relays keeps its own clock.
     assert.equal(
@@ -1708,33 +1769,45 @@ describe("relaysOffset", () => {
     );
   });
 
-  it("finds one isn't only where enough months were measured and none confirms an offset", () => {
-    assert.deepEqual(of(match(relay.id, gauge.id, read(MIN_MONTHS, 0))), { [relay.id]: false });
-    // Undecided: a confirming month too few, too few measured, none measured, or not compared.
+  it("finds one isn't only where every month measured, at least enough, holds the readings equal at the same times", () => {
+    assert.deepEqual(of(match(relay.id, gauge.id, read(MIN_MONTHS, 0, MIN_MONTHS))), {
+      [relay.id]: false,
+    });
+    // Undecided: no month confirms but one isn't on time, as a relay partly offset, more than 3 hours off
+    // or equal on too few readings is; a confirming month too few; too few measured; none measured; not
+    // compared; or a row written before `reading_on_time`, whose months may be judged by another rule.
     for (const fields of [
-      read(35, 1),
+      read(35, 0, 34),
+      read(35, 0, 0),
+      read(35, 1, 34),
       read(35, MIN_MONTHS - 1),
-      read(MIN_MONTHS - 1, 0),
+      read(MIN_MONTHS - 1, 0, MIN_MONTHS - 1),
       { reading_months: 0, reading_unmeasured: "too_few_readings" as const },
       {},
+      { reading_months: 35, reading_confirmed: 20 },
+      { reading_months: 35, reading_confirmed: 0 },
     ])
       assert.deepEqual(of(match(relay.id, gauge.id, fields)), {}, JSON.stringify(fields));
-    // One pair that confirms is enough; one undecided pair leaves the others' "none" undecided.
-    const third = station("usgs/3", { same_as: [relay.id] });
-    const both = [relay, { ...gauge, same_as: [relay.id, third.id] }, third];
-    const pairs = (a: Partial<DataMatch>, b: Partial<DataMatch>) =>
-      Object.fromEntries(
-        relaysOffset(
-          both.map((s) => (s.id === relay.id ? { ...s, same_as: [gauge.id, third.id] } : s)),
-          [match(relay.id, gauge.id, a), match(relay.id, third.id, b)],
-        ),
-      );
-    assert.deepEqual(pairs(read(12, 0), read(12, 8)), { [relay.id]: true });
-    assert.deepEqual(pairs(read(12, 0), read(12, 2)), {});
-    assert.deepEqual(pairs(read(12, 0), read(12, 0)), { [relay.id]: false });
+    // Nor where the pair has no row.
+    assert.deepEqual(of(), {});
   });
 
-  it("judges only a copy's pairs with a gauge it's linked to", () => {
+  it("needs every linked gauge's pair on time to find one isn't, and one that confirms to find one is", () => {
+    const third = station("usgs/3", { same_as: [relay.id] });
+    const both = [{ ...relay, same_as: [gauge.id, third.id] }, gauge, third];
+    const pairs = (...rows: DataMatch[]) => Object.fromEntries(relaysOffset(both, rows));
+    const [a, b] = [
+      (f: Partial<DataMatch>) => match(relay.id, gauge.id, f),
+      (f: Partial<DataMatch>) => match(relay.id, third.id, f),
+    ];
+    assert.deepEqual(pairs(a(read(12, 0, 12)), b(read(12, 8))), { [relay.id]: true });
+    assert.deepEqual(pairs(a(read(12, 0, 12)), b(read(12, 2))), {});
+    assert.deepEqual(pairs(a(read(12, 0, 12)), b(read(12, 0, 12))), { [relay.id]: false });
+    // A pair with no row decides nothing, as one too short to compare.
+    assert.deepEqual(pairs(a(read(12, 0, 12))), {});
+  });
+
+  it("judges only a copy's pairs with an original it's linked to", () => {
     // Unlinked, as two USGS gauges near each other, or two originators linked.
     assert.deepEqual(of(match(relay.id, other.id, read(35, 20))), {});
     const twin = station("usgs/4", { same_as: ["usgs/2"] });
@@ -1746,6 +1819,23 @@ describe("relaysOffset", () => {
         ),
       ),
       {},
+    );
+    // GESLA's record of the gauge is a copy of it, and against the relay it shows the relay's clock, not its own.
+    const record = station("gesla/r", { same_as: [relay.id, gauge.id] });
+    const group = [
+      { ...relay, same_as: [gauge.id, record.id] },
+      { ...gauge, same_as: [relay.id, record.id] },
+      record,
+    ];
+    assert.deepEqual(
+      Object.fromEntries(
+        relaysOffset(group, [
+          match(record.id, relay.id, read(35, 20)),
+          match(record.id, gauge.id, read(35, 0, 35)),
+          match(relay.id, gauge.id, read(35, 20)),
+        ]),
+      ),
+      { [relay.id]: true, [record.id]: false },
     );
   });
 });

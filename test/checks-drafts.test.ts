@@ -14,7 +14,7 @@ import {
   type Agency,
 } from "../src/checks-drafts.ts";
 import type { DatumReport } from "../src/datums.ts";
-import type { DataMatch } from "../src/matches.ts";
+import { AGAINST_HOURS, againstHours, type DataMatch } from "../src/matches.ts";
 import type { LinkReport } from "../src/same-as.ts";
 import type { Station, StoredStation } from "../src/schema.ts";
 import { sources } from "../src/sources/index.ts";
@@ -395,6 +395,28 @@ describe("readingShift", () => {
     // Four slots that share one lag state it once.
     const quarters = [0, 15, 30, 45].map((slot_min) => ({ slot_min, lag_min: -60 }));
     assert.equal(readingShift({ ...row, reading_lags: quarters }, "usgs/2"), "60 min earlier");
+  });
+
+  it("says where the readings move a clock the other way from the hourly levels", () => {
+    const flipped = {
+      ...row,
+      reading_lags: row.reading_lags!.map((l) => ({ ...l, lag_min: -Math.sign(base.lag_h!) * 45 })),
+    };
+    const text = (r: CheckRow) =>
+      checksDrafts(
+        ROWS.map((x) => (x === base ? r : x)),
+        STATIONS,
+        agency,
+        "December 2026",
+      ).drafts.find((d) => d.source === "usace")!.text;
+    assert.ok(againstHours(flipped));
+    assert.ok(text(flipped).includes(AGAINST_HOURS));
+    const same = {
+      ...flipped,
+      reading_lags: [{ slot_min: 0, lag_min: Math.sign(base.lag_h!) * 45 }],
+    };
+    assert.ok(!againstHours(same));
+    assert.ok(!text(same).includes(AGAINST_HOURS));
   });
 
   it("gives the lags a pair's readings confirm in its draft, and none where they don't", () => {

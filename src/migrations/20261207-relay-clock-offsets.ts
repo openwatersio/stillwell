@@ -1,7 +1,7 @@
 import { idsOf, publishedMembers } from "../errata.ts";
 import { readMatches } from "../matches.ts";
 import { errata } from "../sources/index.ts";
-import { errataReader } from "../store/errata-reader.ts";
+import { errataReader, StoreReadError } from "../store/errata-reader.ts";
 import { readRows } from "../store/parquet.ts";
 import { stationsPath } from "../store/paths.ts";
 import type { Migration } from "../jobs/migrations.ts";
@@ -30,23 +30,28 @@ export const LISTED = [
   "usace/MVS.Union-Bourbeuse",
 ];
 
+/** The stations of `LISTED` that `offsets`, from `relaysOffset`, doesn't find on another clock. */
+export const unjudged = (offsets: Map<string, boolean>) =>
+  LISTED.filter((id) => offsets.get(id) !== true);
+
 /** The stations of `LISTED` that `stations.parquet` doesn't list the erratum at, from its rows. */
 export const lost = (rows: Record<string, unknown>[]) =>
   LISTED.filter((id) => !rows.some((r) => r.id === id && idsOf(r.errata).includes(ID)));
 
 // Every linked pair of which one copies the other has its readings compared by `matches`, which Monthly runs,
-// and publish gives the erratum its stations from them. This measures every pair again now and publishes, so
-// the check reads the files this build wrote.
+// and publish gives the erratum its stations from them. Rows a build without `reading_on_time` wrote decide
+// nothing, so until this runs every station keeps the erratum as published. This measures every pair again now
+// and publishes, so the check reads the files this build wrote. It reads USACE's and USGS's levels at Tendal.
 export default {
   description:
     "Compare the readings of every linked pair of which one copies the other, and list the USACE relays on another clock from them",
-  touches: ["matches"],
+  touches: ["matches", "usace", "usgs"],
   steps: [
     { ingest: "matches --concurrency 16", timeout: 300 },
     { ingest: "publish" },
     {
       check:
-        "every pair's reading columns are well formed, stations.parquet lists the erratum at each relay the hand list had, and the erratum's own check passes: at Tendal, and both ways at the stations matches.parquet decides",
+        "every pair's reading columns are well formed, stations.parquet lists the erratum at each relay the hand list had, matches.parquet decides each of them is one, and the erratum's own check passes: at Tendal, and both ways at the stations matches.parquet decides",
       async verify(store) {
         const wrong = readingProblems(await readMatches(store));
         if (wrong.length)
@@ -61,10 +66,19 @@ export default {
           errata.filter((e) => e.id === ID),
           rows,
         );
-        await erratum!.check!(
-          errataReader(() => store, store),
-          erratum!,
-        );
+        const reader = errataReader(() => store, store);
+        try {
+          const undecided = unjudged((await reader.relaysOffset()).offsets);
+          if (undecided.length)
+            throw new Error(
+              `matches.parquet doesn't find ${undecided.join(", ")} on another clock, so this run didn't measure them`,
+            );
+          await erratum!.check!(reader, erratum!);
+        } catch (error) {
+          // Monthly rewrites matches.parquet in its own lane, and stations.parquet follows it only from the next publish.
+          if (!(error instanceof StoreReadError)) throw error;
+          console.log(`The erratum can't be judged against this matches.parquet: ${error.message}`);
+        }
       },
     },
   ],

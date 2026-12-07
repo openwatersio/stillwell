@@ -30,7 +30,8 @@ export const uncompared = (matches: DataMatch[]) =>
  * without a reason none was measured, a malformed value, or lags that aren't
  * one offset, and the known pair not confirmed at its lag. A shifted pair not
  * compared yet is one `uncompared` lists; a linked pair of which one copies
- * the other has them too, which this can't tell without the links.
+ * the other has them too, which this can't tell without the links. A row
+ * kept from a build without `reading_on_time` has it null.
  */
 export function readingProblems(matches: DataMatch[]): string[] {
   const wrong: string[] = [];
@@ -76,6 +77,14 @@ export function readingProblems(matches: DataMatch[]): string[] {
       const lag = Number.isInteger(lag_min) && Math.abs(lag_min) <= MAX_LAG_MIN;
       if (!ordered || !lag) wrong.push(`${pair} has a slot :${slot_min} at ${lag_min} min`);
     });
+    const onTime = r.reading_on_time;
+    if (
+      onTime !== null &&
+      (r.reading_months === 0 || !Number.isInteger(onTime) || onTime + confirmed > r.reading_months)
+    )
+      wrong.push(
+        `${pair} is on time in ${onTime} and confirms ${confirmed} of ${r.reading_months} months`,
+      );
     if (lags && !oneWay(lags.map((l) => l.lag_min)))
       wrong.push(`${pair} has lags ${lags.map((l) => l.lag_min).join(", ")}, not one offset`);
   }
@@ -139,7 +148,7 @@ export default {
     { ingest: "publish" },
     {
       check:
-        "every shifted pair compared has its readings measured or a reason they couldn't be, and one whose readings weren't compared is listed, no other pair has them, each lag is well formed, Tendal confirms at -60 min, and checks.parquet carries the same values",
+        "every shifted pair compared has its readings measured or a reason they couldn't be, and one whose readings weren't compared is listed, each lag is well formed and the lags of a pair one offset, Tendal confirms at -60 min, and checks.parquet carries the same values",
       async verify(store) {
         const matches = await readMatches(store);
         fail("matches.parquet", readingProblems(matches));

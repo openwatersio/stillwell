@@ -751,8 +751,12 @@ export async function readRecent(
 }
 
 /** `stations.parquet`: one row per series, sorted by ID, with its datum epochs. */
-export function writeStations(path: string, stations: StoredStation[]): Promise<void> {
-  return writeTable(path, stations, FILES.stations);
+export function writeStations(
+  path: string,
+  stations: StoredStation[],
+  metadata?: Record<string, string>,
+): Promise<void> {
+  return writeTable(path, stations, FILES.stations, metadata);
 }
 
 /** `offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
@@ -1144,26 +1148,50 @@ export function readRows(path: string): Promise<Record<string, unknown>[]> {
  * Rows as Parquet with the given columns and types, sorted by `order`, in row
  * groups a filter on its first column can skip: a reader after one station
  * fetches the footer and one group. 2,048 rows is DuckDB's smallest group (its
- * vector size); a smaller ROW_GROUP_SIZE still writes 2,048.
+ * vector size); a smaller ROW_GROUP_SIZE still writes 2,048. `metadata` goes
+ * in the file's footer as key-value metadata (`readMetadata`).
  */
 export async function writeRows(
   path: string,
   rows: object[],
   columns: Record<string, string>,
   order: string,
+  metadata: Record<string, string> = {},
 ): Promise<void> {
+  const kv = Object.entries(metadata).map(([k, v]) => `${k}: ${quote(v)}`);
   await viaJson(
     path,
     rows,
     `SELECT ${Object.keys(columns).join(", ")} FROM read_json(?, format = 'newline_delimited', columns = ${struct(columns)}) ORDER BY ${order}`,
-    "FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048",
+    `FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048${kv.length ? `, KV_METADATA {${kv.join(", ")}}` : ""}`,
   );
 }
 
 /** Rows as one of the published files in `FILES`, with its columns, types and sort. */
-export function writeTable(path: string, rows: object[], file: ParquetFile): Promise<void> {
-  return writeRows(path, rows, columnTypes(file), file.sort.join(", "));
+export function writeTable(
+  path: string,
+  rows: object[],
+  file: ParquetFile,
+  metadata?: Record<string, string>,
+): Promise<void> {
+  return writeRows(path, rows, columnTypes(file), file.sort.join(", "), metadata);
 }
+
+/** A Parquet file's key-value metadata, as `writeRows` writes it. */
+export function readMetadata(path: string): Promise<Record<string, string>> {
+  return serial(async () => {
+    const db = await connection();
+    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
+    const reader = await db.runAndReadAll(
+      `SELECT decode(key) AS k, decode(value) AS v FROM parquet_kv_metadata(${quote(path)})`,
+    );
+    return Object.fromEntries(reader.getRowObjects().map((r) => [String(r.k), String(r.v)]));
+  });
+}
+
+/** When the file at `path` was last written; null when there's no file. */
+export const writtenIfAny = async (path: string) =>
+  (await exists(path)) ? lastWritten(path) : null;
 
 /** The files a glob matches, local or remote; none when its directory doesn't exist. */
 export function listFiles(pattern: string): Promise<string[]> {

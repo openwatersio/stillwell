@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { monthlyAgreement, SAME_GAUGE, type Hourly } from "./cross-check.ts";
 import {
   measured,
@@ -56,8 +57,16 @@ export interface DataMatch {
   reading_months?: number | null;
   /** Why a compared pair has no month measured (`UNMEASURED`), and null otherwise. */
   reading_unmeasured?: Unmeasured | null;
-  /** Of the months measured, those `confirmsMonth` finds a clock offset in. */
+  /**
+   * Of the months measured, those `confirmsMonth` finds a clock offset in, the way most of
+   * them find it (`oneDirection`), so `reading_lags` gives one offset.
+   */
   reading_confirmed?: number | null;
+  /**
+   * Of the months measured, those whose readings are equal at the same times (`onTime`). Null
+   * where the readings weren't compared, as in a row a build without the column wrote.
+   */
+  reading_on_time?: number | null;
   /**
    * Each slot of the coarser record's hour, by the minute it stamps there,
    * and its lag in minutes to add to `b`'s times: the lag most of the months
@@ -153,6 +162,19 @@ export const oneWay = (lags: (number | null)[]) =>
   lags.length > 0 &&
   lags.every((l) => l !== null && l !== 0) &&
   new Set(lags.map((l) => Math.sign(l!))).size === 1;
+/**
+ * Whether a pair's readings move its clock the other way from its hourly
+ * levels, as a relay a fraction of an hour off can agree best at a whole
+ * hour the other way, so the readings are the ones to go by.
+ */
+export const againstHours = (m: { lag_h: number | null; reading_lags?: SlotLag[] | null }) =>
+  !!m.lag_h &&
+  !!m.reading_lags?.length &&
+  Math.sign(m.reading_lags[0]!.lag_min) !== Math.sign(m.lag_h);
+/** What a draft or a check's detail says where `againstHours` holds. */
+export const AGAINST_HOURS =
+  "The hourly levels and the readings move it different ways, as a clock a fraction of an hour off can agree best at a whole hour the other way, so the readings say which way it's off.";
+
 /** A shift whose readings confirm it in at least `MIN_MONTHS` months, as many as the levels need to decide anything. */
 export const confirmedShift = (m: DataMatch) =>
   shiftedByData(m) && (m.reading_confirmed ?? 0) >= MIN_MONTHS;
@@ -166,33 +188,58 @@ export const linkedCopy = (a: StoredStation, b: StoredStation) =>
   a.same_as.includes(b.id) && (isCopyOf(a, b) || isCopyOf(b, a));
 
 /**
- * For each station that copies a gauge it's linked to (`isCopyOf`), whether it
- * relays the gauge's readings at other times than the gauge gives them, by
- * their pairs in `matches`: true where a pair's readings confirm an offset in
- * `MIN_MONTHS` months; false where every pair was measured in `MIN_MONTHS`
- * months and none confirms one in any month; absent otherwise, as for a
- * station with no such pair compared, measured too little or confirmed in too
- * few months. A pair's months are those of its whole window, so a relay that
- * stops being offset stays one while its window holds the months it was,
- * whose values the store keeps as served.
+ * A measured month whose readings are equal at the same times: at least
+ * `CONFIRM_SHARE` of those compared, and no lag finds `CONFIRM_MARGIN` more,
+ * so it confirms no offset.
+ */
+export const onTime = (m: MonthLag) =>
+  m.share !== null &&
+  m.share_zero !== null &&
+  bp(m.share_zero) >= bp(CONFIRM_SHARE) &&
+  bp(m.share) - bp(m.share_zero) < bp(CONFIRM_MARGIN);
+
+/**
+ * For each station that copies a gauge it's linked to (`isCopyOf`), an
+ * original that copies no station linked to it, whether it relays the
+ * gauge's readings at other times than the gauge gives them, by their pairs
+ * in `matches`. True where a pair's readings confirm an offset in
+ * `MIN_MONTHS` months. False only where every such pair has a row whose
+ * readings were measured in `MIN_MONTHS` months and are equal at the same
+ * times in each of them (`onTime`), so no confirmation alone takes a station
+ * out. Absent otherwise: a pair with no row, one whose readings weren't
+ * compared (`reading_on_time` null, as in a row a build without the column
+ * wrote), or one measured too little, confirmed in too few months or with
+ * months neither way. A pair's months are those of its whole window, so a
+ * relay that stops being offset stays one while its window holds a month it
+ * was. Against another copy, such as a redistributor's record of the gauge
+ * a relay copies, a copy shows the relay's clock, not its own, so it isn't
+ * judged there.
  */
 export function relaysOffset(stations: Station[], matches: DataMatch[]): Map<string, boolean> {
   const byId = new Map(stations.map((s) => [s.id, s]));
-  const pairs = new Map<string, DataMatch[]>();
-  for (const m of matches)
-    for (const [x, y] of [
-      [m.a, m.b],
-      [m.b, m.a],
-    ] as const) {
-      const [copy, other] = [byId.get(x), byId.get(y)];
-      if (copy && other && copy.same_as.includes(y) && isCopyOf(copy, other))
-        pairs.set(x, [...(pairs.get(x) ?? []), m]);
-    }
-  const none = (m: DataMatch) => (m.reading_months ?? 0) >= MIN_MONTHS && !m.reading_confirmed;
+  const rows = new Map(matches.map((m) => [`${m.a} ${m.b}`, m]));
+  const linked = (s: Station) => s.same_as.flatMap((id) => byId.get(id) ?? []);
+  const original = (s: Station) => !linked(s).some((o) => isCopyOf(s, o));
+  const decided = (m: DataMatch | undefined): m is DataMatch =>
+    m !== undefined && m.reading_on_time != null;
   const out = new Map<string, boolean>();
-  for (const [id, of] of pairs)
-    if (of.some((m) => (m.reading_confirmed ?? 0) >= MIN_MONTHS)) out.set(id, true);
-    else if (of.every(none)) out.set(id, false);
+  for (const copy of stations) {
+    const of = linked(copy)
+      .filter((o) => isCopyOf(copy, o) && original(o))
+      .map((o) => rows.get(`${copy.id} ${o.id}`) ?? rows.get(`${o.id} ${copy.id}`));
+    if (!of.length) continue;
+    if (of.some((m) => decided(m) && (m.reading_confirmed ?? 0) >= MIN_MONTHS))
+      out.set(copy.id, true);
+    else if (
+      of.every(
+        (m) =>
+          decided(m) &&
+          (m.reading_months ?? 0) >= MIN_MONTHS &&
+          m.reading_on_time === m.reading_months,
+      )
+    )
+      out.set(copy.id, false);
+  }
   return out;
 }
 
@@ -204,7 +251,22 @@ export const UNMEASURED = {
 export type Unmeasured = keyof typeof UNMEASURED;
 
 /**
- * Each slot in `months`, which confirm an offset, and the lag most of them
+ * The months of `confirming` whose offset is the way most of them are, a tie
+ * going to the negative way, as a tie between a lag and its opposite does
+ * within a month. Each month is one way (`oneWay`), but a relay's offset can
+ * turn from month to month, and a row's lags are one offset, so a month the
+ * other way counts for neither.
+ */
+export function oneDirection(confirming: MonthLag[]): MonthLag[] {
+  const way = (m: MonthLag) => Math.sign(m.lags[0]!.lag_min!);
+  const late = confirming.filter((m) => way(m) > 0);
+  return late.length > confirming.length - late.length
+    ? late
+    : confirming.filter((m) => way(m) < 0);
+}
+
+/**
+ * Each slot in `months`, which confirm an offset the same way, and the lag most of them
  * give it, by slot. A tie goes to the lag nearer zero, and between a lag and
  * its opposite to the negative one, as within a month. A slot is named by the
  * minute the most of its readings are stamped at in the months that give it
@@ -241,19 +303,21 @@ function mostOf(pairs: [number, number][], tie: (x: number, y: number) => number
 
 /**
  * The `reading_*` columns of the pair `a`, `b` from its readings
- * compared: the months measured, and over those that confirm an offset each
- * slot's lag most of them agree on, by the coarser record's minutes, and the
- * median shares.
+ * compared: the months measured, those equal at the same times, and over
+ * those that confirm an offset the way most do (`oneDirection`) each slot's
+ * lag most of them agree on, by the coarser record's minutes, and the median
+ * shares.
  */
 export function readingColumns(result: ReadingLag, pair: { a: string; b: string }) {
   const months = result.months.filter(measured);
   if (!months.length) return unmeasuredColumns("too_few_readings");
-  const confirming = months.filter(confirmsMonth);
+  const confirming = oneDirection(months.filter(confirmsMonth));
   const share = (xs: number[]) => (xs.length ? round(median(xs)) : null);
   return {
     reading_months: months.length,
     reading_unmeasured: null,
     reading_confirmed: confirming.length,
+    reading_on_time: months.filter(onTime).length,
     reading_lags: confirming.length ? slotLags(confirming) : null,
     reading_slots_of: confirming.length ? pair[result.by] : null,
     reading_share: share(confirming.map((m) => m.share!)),
@@ -266,6 +330,7 @@ export const unmeasuredColumns = (why: Unmeasured) => ({
   reading_months: 0,
   reading_unmeasured: why,
   reading_confirmed: null,
+  reading_on_time: null,
   reading_lags: null,
   reading_slots_of: null,
   reading_share: null,
@@ -277,6 +342,7 @@ export const readingsOf = (m: DataMatch) => ({
   reading_months: m.reading_months ?? null,
   reading_unmeasured: m.reading_unmeasured ?? null,
   reading_confirmed: m.reading_confirmed ?? null,
+  reading_on_time: m.reading_on_time ?? null,
   reading_lags: m.reading_lags ?? null,
   reading_slots_of: m.reading_slots_of ?? null,
   reading_share: m.reading_share ?? null,
@@ -835,6 +901,18 @@ export function writeMatches(store: string, rows: DataMatch[]): Promise<void> {
   return writeTable(matchesPath(store), rows, FILES.matches);
 }
 
+/**
+ * A digest of the pairs as `readMatches` gives them, which publish records in
+ * `stations.parquet` (`MATCHES_DIGEST`) so a check can tell whether the
+ * `matches.parquet` it reads is the one publish read: the `matches` job
+ * writes it in a lane of its own, so it can change between them.
+ */
+export const matchesDigest = (matches: DataMatch[]) =>
+  createHash("sha256").update(JSON.stringify(matches)).digest("hex");
+
+/** The key-value metadata of `stations.parquet` that holds `matchesDigest` of the pairs its publish read. */
+export const MATCHES_DIGEST = "matches_sha256";
+
 /** The compared pairs, none before the first comparison. */
 export async function readMatches(store: string): Promise<DataMatch[]> {
   return (await readRows(matchesPath(store))).map(matchOf);
@@ -857,6 +935,7 @@ export function matchOf(r: Record<string, unknown>): DataMatch {
     reading_unmeasured:
       r.reading_unmeasured == null ? null : (String(r.reading_unmeasured) as Unmeasured),
     reading_confirmed: orNull(r.reading_confirmed),
+    reading_on_time: orNull(r.reading_on_time),
     reading_lags: slotLagsOf(r.reading_lags),
     reading_slots_of: r.reading_slots_of == null ? null : String(r.reading_slots_of),
     reading_share: orNull(r.reading_share),

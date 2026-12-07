@@ -12,6 +12,7 @@ import {
   checkFile,
   exists,
   publishedSources,
+  readMetadata,
   readStationList,
   writeObservations,
   writeRecent,
@@ -37,7 +38,7 @@ import type { Erratum } from "../src/errata.ts";
 import { KINDS } from "../src/kinds.ts";
 import { POSITIONS } from "../src/positions.ts";
 import { LINKS, PREFER, UNLINKS } from "../src/same-as.ts";
-import { writeMatches } from "../src/matches.ts";
+import { MATCHES_DIGEST, matchesDigest, readMatches, writeMatches } from "../src/matches.ts";
 import { commitYears, writeYears } from "../src/store/years.ts";
 import { JUDGE, RULES, writeAnalysis } from "../src/store/analysis.ts";
 import { ERRATA_SCHEMA, FILES, dataPackage } from "../src/store/files.ts";
@@ -1133,7 +1134,7 @@ describe("publishStations", () => {
         test: (s: Record<string, unknown>) =>
           typeof s.relays_offset === "boolean" ? s.relays_offset : null,
       };
-      const read = (a: string, months: number, confirmed: number) => ({
+      const read = (a: string, months: number, confirmed: number, onTime?: number) => ({
         a,
         b: a.replace("usace", "usgs"),
         since: "2024-01-01T00:00:00.000Z",
@@ -1145,12 +1146,13 @@ describe("publishStations", () => {
         lag_rms_m: 0.02,
         reading_months: months,
         reading_confirmed: confirmed,
+        ...(onTime === undefined ? {} : { reading_on_time: onTime }),
       });
-      // r confirms an offset, s was measured without a month that does, and t confirms in too few months.
+      // r confirms an offset, s is equal at the same times in every month measured, and t confirms in too few months.
       await writeMatches(store, [
-        read("usace/r", 30, 20),
-        read("usace/s", 30, 0),
-        read("usace/t", 30, 2),
+        read("usace/r", 30, 20, 0),
+        read("usace/s", 30, 0, 30),
+        read("usace/t", 30, 2, 0),
       ]);
       // As listed by hand, at s and t.
       await publishStations(
@@ -1168,11 +1170,31 @@ describe("publishStations", () => {
       assert.deepEqual("carried" in ruled && [...ruled.carried], [
         ["usace-relays", { stations: 2, carried: 1 }],
       ]);
-      const rows = await readStationList(stationsPath(store));
-      assert.deepEqual(
-        rows!.filter((s) => s.errata?.includes("usace-relays")).map((s) => s.id),
-        ["usace/r", "usace/t"],
+      const members = async () =>
+        (await readStationList(stationsPath(store)))!
+          .filter((s) => s.errata?.includes("usace-relays"))
+          .map((s) => s.id);
+      assert.deepEqual(await members(), ["usace/r", "usace/t"]);
+      // stations.parquet names the pairs its publish read, for a check to tell them from a later file's.
+      assert.deepEqual(await readMetadata(stationsPath(store)), {
+        [MATCHES_DIGEST]: matchesDigest(await readMatches(store)),
+      });
+      // Rows a build before `reading_on_time` wrote decide nothing, so every station keeps what was published.
+      await writeMatches(store, [
+        read("usace/r", 30, 0),
+        read("usace/s", 30, 20),
+        read("usace/t", 30, 20),
+      ]);
+      const before = await publishStations(
+        store,
+        [usace, usgs],
+        ["usace", "usgs"],
+        [erratum([], rule)],
       );
+      assert.deepEqual("carried" in before && [...before.carried], [
+        ["usace-relays", { stations: 2, carried: 2 }],
+      ]);
+      assert.deepEqual(await members(), ["usace/r", "usace/t"]);
     } finally {
       LINKS.splice(LINKS.length - pairs.length);
     }

@@ -122,7 +122,10 @@ export interface StationRule {
  * keeps what was last published, the errata `earlier` gives it from
  * `stations.parquet`, until its list is next written with the field or
  * `matches` decides it; a fit reads the lists alone, so it keeps those of a
- * rule over `relays_offset` as published.
+ * rule over `relays_offset` as published. What was last published is all a
+ * station carries, so a rollback to a build without the rule publishes that
+ * build's stations, and after it a station nothing decides keeps those until
+ * its list is written with the field or the next `matches` run decides it.
  */
 export function resolved(
   errata: Erratum[],
@@ -209,12 +212,16 @@ export interface StoreReader {
   /** When a file in the public store, by its path under the root, was last written, in milliseconds; null when there's no file. */
   written(path: string): Promise<number | null>;
   /**
-   * Whether each copy relays the readings of a gauge it's linked to on another
-   * clock, as `relaysOffset` in src/matches.ts finds it from the pairs in
-   * `matches.parquet` and the links in `stations`, rows of `stations.parquet`;
-   * absent where it decides nothing.
+   * The rows of `stations.parquet`, and whether each copy relays the readings
+   * of a gauge it's linked to on another clock, as `relaysOffset` in
+   * src/matches.ts finds it from the pairs in `matches.parquet` and the links
+   * in those rows; absent where it decides nothing. Throws `StoreReadError`
+   * where `matches.parquet` isn't the file the publish that wrote those rows
+   * read, by the digest it recorded, as when `matches` wrote it since. The
+   * rows hold no source's own fields, such as UHSLC's contributor, so a copy
+   * only such a field shows (`redistributed` in src/same-as.ts) isn't found.
    */
-  relaysOffset(stations: Record<string, unknown>[]): Promise<Map<string, boolean>>;
+  relaysOffset(): Promise<{ rows: Record<string, unknown>[]; offsets: Map<string, boolean> }>;
 }
 
 const DAY_MS = 86_400_000;

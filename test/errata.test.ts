@@ -604,7 +604,7 @@ describe("the USGS altitude errata's check", () => {
         written: fields.listWritten ?? 1,
       }),
       written: async () => fields.times?.shift() ?? 2,
-      relaysOffset: async () => new Map(),
+      relaysOffset: async () => ({ rows: [], offsets: new Map() }),
     };
   };
   // The entry as the registry has it, with no stations: the check takes them from the rows.
@@ -675,18 +675,19 @@ describe("the USACE relay erratum's check", () => {
   const reader = (
     fields: {
       members?: string[];
-      read?: Record<string, [number, number]>;
-      /** Each file's write times, one for each read, then the last. */
-      times?: Record<string, number[]>;
+      /** Each relay's months measured, confirmed and on time. */
+      read?: Record<string, [number, number, number]>;
+      /** The reader's answer where it can't judge. */
+      unread?: StoreReadError;
     } = {},
   ): StoreReader => {
     const members = fields.members ?? ["usace/MVK.Tendal", "usace/MVK.R"];
     const read = {
-      "MVK.Tendal": [30, 24],
-      "MVK.R": [30, 12],
-      "MVK.S": [30, 0],
+      "MVK.Tendal": [30, 24, 0],
+      "MVK.R": [30, 12, 0],
+      "MVK.S": [30, 0, 30],
       ...fields.read,
-    } as Record<string, [number, number]>;
+    } as Record<string, [number, number, number]>;
     const micros = (iso: string) => ({ micros: BigInt(Date.parse(iso)) * 1000n });
     const tables: Record<string, Record<string, unknown>[]> = {
       "stations.parquet": codes.flatMap((code) => [
@@ -719,9 +720,9 @@ describe("the USACE relay erratum's check", () => {
         lag_rms_m: 0.02,
         reading_months: read[code]![0],
         reading_confirmed: read[code]![1],
+        reading_on_time: read[code]![2],
       })),
     };
-    const times = { ...fields.times };
     return {
       // Tendal's readings equal its gauge's an hour later.
       levels: async (id) =>
@@ -737,22 +738,28 @@ describe("the USACE relay erratum's check", () => {
       station: async () => null,
       rows: async (path) => tables[path] ?? [],
       list: async () => null,
-      written: async (path) => times[path]?.shift() ?? (path === "stations.parquet" ? 2 : 1),
+      written: async () => 1,
       // As the store's reader finds them, from these rows and `matches.parquet`.
-      relaysOffset: async (rows) =>
-        relaysOffset(
-          rows.map((r) => ({ ...r, same_as: idsOf(r.same_as) }) as unknown as Station),
-          tables["matches.parquet"]!.map(matchOf),
-        ),
+      relaysOffset: async () => {
+        if (fields.unread) throw fields.unread;
+        const rows = tables["stations.parquet"]!;
+        const stations = rows.map(
+          (r) => ({ ...r, same_as: idsOf(r.same_as) }) as unknown as Station,
+        );
+        return { rows, offsets: relaysOffset(stations, tables["matches.parquet"]!.map(matchOf)) };
+      },
     };
   };
   const check = (store: StoreReader) => relays.check!(store, relays);
 
   it("passes where stations.parquet lists the erratum at the relays matches.parquet finds, and keeps the rest", async () => {
     await check(reader());
-    // S, measured without a confirming month, isn't one; a relay confirmed in too few months keeps what was published.
-    await check(reader({ read: { "MVK.R": [30, 3] } }));
-    await check(reader({ members: ["usace/MVK.Tendal"], read: { "MVK.R": [30, 3] } }));
+    // S, on time in every month measured, isn't one; a relay confirmed in too few months keeps what was published.
+    await check(reader({ read: { "MVK.R": [30, 3, 0] } }));
+    await check(reader({ members: ["usace/MVK.Tendal"], read: { "MVK.R": [30, 3, 0] } }));
+    // A relay measured without a confirming month stays unless every month is on time.
+    const all = ["usace/MVK.Tendal", "usace/MVK.R", "usace/MVK.S"];
+    await check(reader({ members: all, read: { "MVK.S": [30, 0, 29] } }));
   });
 
   it("fails on a relay matches.parquet finds that stations.parquet doesn't list, or the other way", async () => {
@@ -770,17 +777,12 @@ describe("the USACE relay erratum's check", () => {
     );
   });
 
-  it("can't judge the erratum against a matches.parquet written after stations.parquet, or a file written while it's read", async () => {
-    const late: Record<string, number[]>[] = [
-      { "matches.parquet": [3, 3] },
-      { "stations.parquet": [2, 4] },
-    ];
-    for (const times of late)
-      await assert.rejects(check(reader({ members: ["usace/MVK.Tendal"], times })), (error) => {
-        assert.ok(error instanceof StoreReadError);
-        assert.match((error as Error).message, /check again after the next publish/);
-        return true;
-      });
+  it("can't judge the erratum where the reader can't, as when matches.parquet isn't the one publish read", async () => {
+    const unread = new StoreReadError("matches.parquet isn't the file publish read");
+    await assert.rejects(check(reader({ members: ["usace/MVK.Tendal"], unread })), (error) => {
+      assert.ok(error instanceof StoreReadError);
+      return true;
+    });
   });
 });
 

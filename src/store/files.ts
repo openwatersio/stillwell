@@ -404,14 +404,21 @@ const READING_COLUMNS: Column[] = [
     type: "INTEGER",
     nullable: true,
     description:
-      "Of the months measured, how many confirm a clock offset: every slot's lag is other than 0 and all are the same way, which needn't be `lag_h`'s, at least 0.5 of each slot's own readings with a counterpart at its lag are equal there, at least 0.5 of the readings compared are equal at their slot's lag, and the share of the same readings equal at the same times is at least 0.2 lower, over the slots together, as a slot can have no reading at the same time as the other record's. One record then relays the other's readings at other times than the other gives them. 6 such months, as many as `months` needs, confirm the pair.",
+      "Of the months measured, how many confirm a clock offset the way most of the confirming months do, late or early, a tie going to early, so `reading_lags` is one offset: every slot's lag is other than 0 and all are the same way, which needn't be `lag_h`'s, at least 0.5 of each slot's own readings with a counterpart at its lag are equal there, at least 0.5 of the readings compared are equal at their slot's lag, and the share of the same readings equal at the same times is at least 0.2 lower, over the slots together, as a slot can have no reading at the same time as the other record's. One record then relays the other's readings at other times than the other gives them. A month that confirms the other way counts for neither. 6 such months, as many as `months` needs, confirm the pair.",
+  },
+  {
+    name: "reading_on_time",
+    type: "INTEGER",
+    nullable: true,
+    description:
+      "Of the months measured, how many hold the two records' readings equal at the same times: at least 0.5 of the readings compared are, and no slot's lag finds 0.2 more. Null where no month was measured or the readings weren't compared, and in a row written before the column.",
   },
   {
     name: "reading_lags",
     type: structList(SLOT_FIELDS),
     nullable: true,
     description:
-      "Each slot of the coarser record's hour and its lag: the lag most confirming months give the slot, the one nearer 0 on a tie. Sorted by slot, and null where no month confirms. A relay that stamps two of the other's readings in each hour 105 and 120 minutes early has two slots with those lags.",
+      "Each slot of the coarser record's hour and its lag: the lag most of the months `reading_confirmed` counts give the slot, the one nearer 0 on a tie. Sorted by slot, and null where no month confirms. A relay that stamps two of the other's readings in each hour 105 and 120 minutes early has two slots with those lags.",
     fields: SLOT_FIELDS,
   },
   {
@@ -426,14 +433,14 @@ const READING_COLUMNS: Column[] = [
     type: "DOUBLE",
     nullable: true,
     description:
-      "The median of the confirming months' shares of their readings compared that are equal at their slot's lag, and null where no month confirms.",
+      "The median, over the months `reading_confirmed` counts, of their shares of the readings compared that are equal at their slot's lag, and null where no month confirms.",
   },
   {
     name: "reading_share_zero",
     type: "DOUBLE",
     nullable: true,
     description:
-      "The median of the confirming months' shares of the same readings equal at the same times, and null where no month confirms.",
+      "The median, over the same months, of their shares of the same readings equal at the same times, and null where no month confirms.",
   },
 ];
 const SOURCE_FLAG: Column = {

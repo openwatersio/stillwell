@@ -53,7 +53,13 @@ import type {
 import { covers, errataOf, published, type Erratum, type Question } from "./errata.ts";
 import { linkGauges, type LinkReport } from "./same-as.ts";
 import { linkShifts, readLinks } from "./links.ts";
-import { readMatches, relaysOffset, type DataMatch } from "./matches.ts";
+import {
+  MATCHES_DIGEST,
+  matchesDigest,
+  readMatches,
+  relaysOffset,
+  type DataMatch,
+} from "./matches.ts";
 import { JSON_FILES, dataPackage } from "./store/files.ts";
 import { offsetRows, tideStations, withDatums, type DatumReport } from "./datums.ts";
 import { checkRows, type CheckRow } from "./checks.ts";
@@ -301,7 +307,7 @@ export async function publishStations(
       /** For each source with a tidal station, what the comparison of datums with fits covered, or why its fits couldn't be read. */
       fitComparisons: SourceComparison[];
       unknownErrata: string[];
-      /** Each erratum given by a rule, its stations and how many of them are carried from the last publish because their list holds no fact for the rule. */
+      /** Each erratum given by a rule, its stations and how many of them are carried from the last publish because nothing decides the rule there: their list holds no fact for it, or `matches` measured too little. */
       carried: Map<string, { stations: number; carried: number }>;
       /** Stations published with their earlier epochs, since their new ones aren't written yet, with why. */
       waiting: Map<string, string>;
@@ -330,7 +336,7 @@ export async function publishStations(
   const offsets = relaysOffset(gauges, matches);
   const judged = gauges.map((s) => ({ ...s, relays_offset: offsets.get(s.id) ?? null }));
   const ruled = await resolvedWith(stationsPath(store), errata, judged);
-  // A rule's stations whose list doesn't hold what it reads, which keep what was last published, for the sources this store holds.
+  // A rule's stations that nothing decides, which keep what was last published, for the sources this store holds.
   const carried = new Map(
     ruled.flatMap((e) => {
       const rule = e.rule;
@@ -385,12 +391,14 @@ export async function publishStations(
   const checks = checkRows(report, datums, held, withheld, fits);
   await writeChecks(checksPath(store), checks.rows);
   // The measured step stands in for an interval the source doesn't give in the published file
-  // only, after ranking and pairing, which read the source's own, as ingest does.
+  // only, after ranking and pairing, which read the source's own, as ingest does. The digest of
+  // the pairs read lets a check tell whether it reads the same matches.parquet.
   await writeStations(
     stationsPath(store),
     linked.map((s) =>
       s.interval_s === null && steps.has(s.id) ? { ...s, interval_s: steps.get(s.id)! } : s,
     ),
+    { [MATCHES_DIGEST]: matchesDigest(matches) },
   );
   await writeJsonArray(
     sourcesPath(store),

@@ -8,25 +8,22 @@ import {
   type Erratum,
   type StoreReader,
 } from "../errata.ts";
-import { matchOf, relaysOffset } from "../matches.ts";
+import { matchesDigest, matchOf, MATCHES_DIGEST, relaysOffset } from "../matches.ts";
 import type { Station, StoredStation } from "../schema.ts";
 import { sourceOf } from "../sources/index.ts";
 import { withheldReason } from "../withhold.ts";
 import {
-  exists,
-  lastWritten,
   readJsonArray,
+  readMetadata,
   readObservationsBetween,
   readRows,
   readStationList,
+  writtenIfAny,
 } from "./parquet.ts";
 import { errataPath, seriesPath, stationListPath, stationsPath } from "./paths.ts";
 import { STORE, storeOfSource } from "./stores.ts";
 
 export { StoreReadError };
-
-/** When the file at `path` was last written; null when there's no file. */
-const writtenIfAny = async (path: string) => ((await exists(path)) ? lastWritten(path) : null);
 
 /** `read`, with any failure marked as the store's: a file that isn't there reads as empty, not as a failure. */
 async function unreadable<T>(read: () => Promise<T>): Promise<T> {
@@ -78,14 +75,25 @@ export function errataReader(
     },
     written: (path) => unreadable(() => writtenIfAny(`${root}/${path}`)),
     rows: (path) => unreadable(() => readRows(`${root}/${path}`)),
-    async relaysOffset(stations) {
-      const matches = await unreadable(() => readRows(`${root}/matches.parquet`));
-      return relaysOffset(
-        stations.map(
-          (r) => ({ ...r, id: String(r.id), same_as: idsOf(r.same_as) }) as unknown as Station,
-        ),
-        matches.map(matchOf),
+    async relaysOffset() {
+      const path = `${root}/stations.parquet`;
+      const before = await unreadable(() => writtenIfAny(path));
+      if (before === null) throw new StoreReadError(`there's no ${path}`);
+      const [metadata, rows] = [
+        await unreadable(() => readMetadata(path)),
+        await unreadable(() => readRows(path)),
+      ];
+      if ((await unreadable(() => writtenIfAny(path))) !== before)
+        throw new StoreReadError(`${path} was written while it was read`);
+      const matches = (await unreadable(() => readRows(`${root}/matches.parquet`))).map(matchOf);
+      if (metadata[MATCHES_DIGEST] !== matchesDigest(matches))
+        throw new StoreReadError(
+          `matches.parquet isn't the file the publish that wrote stations.parquet read, as when matches wrote it since; check again after the next publish`,
+        );
+      const stations = rows.map(
+        (r) => ({ ...r, id: String(r.id), same_as: idsOf(r.same_as) }) as unknown as Station,
       );
+      return { rows, offsets: relaysOffset(stations, matches) };
     },
     async levels(id, since, until) {
       const listed = await reader.station(id);
