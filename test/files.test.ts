@@ -568,6 +568,17 @@ describe("published file definitions", () => {
     assert.deepEqual(await checkFile(path, FILES.analysis), []);
   });
 
+  it("passes a matches.parquet or checks.parquet written before the readings were compared", async () => {
+    for (const name of ["matches", "checks"] as const) {
+      const path = join(store, `old-${name}.parquet`);
+      const columns = Object.fromEntries(
+        Object.entries(columnTypes(FILES[name])).filter(([c]) => !c.startsWith("reading_")),
+      );
+      await writeRows(path, [], columns, FILES[name].sort.join(", "));
+      assert.deepEqual(await checkFile(path, FILES[name]), [], name);
+    }
+  });
+
   it("reads an analysis file an older build rewrote without `step_s` as judged under no `JUDGE`", async () => {
     const { step_s: _, sea_level: __, ...columns } = columnTypes(FILES.analysis);
     await writeRows(

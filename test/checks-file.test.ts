@@ -1,18 +1,30 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { checkRows, describeRefusals, refusalSummary, type CheckRow } from "../src/checks.ts";
 import { CHART_ABOVE_M } from "../src/datums.ts";
-import { writeMatches, type DataMatch } from "../src/matches.ts";
+import {
+  readingsOf,
+  shiftedByData,
+  unmeasuredColumns,
+  writeMatches,
+  type DataMatch,
+} from "../src/matches.ts";
 import type { FitDatumGap } from "../src/fit/datum-checks.ts";
 import migration from "../src/migrations/20261206-checks-file.ts";
 import fitMigration from "../src/migrations/20261206-fit-datum-findings.ts";
+import readingLags, {
+  checkProblems,
+  KNOWN,
+  readingProblems,
+  uncompared,
+} from "../src/migrations/20261207-reading-lags.ts";
 import type { LinkReport } from "../src/same-as.ts";
 import { checkFile, writeChecks, writeRows } from "../src/store/parquet.ts";
 import { FILES, columnTypes } from "../src/store/files.ts";
-import { checksPath, stationsPath } from "../src/store/paths.ts";
+import { checksPath, matchesPath, stationsPath } from "../src/store/paths.ts";
 
 let store: string;
 beforeEach(async () => {
@@ -205,6 +217,80 @@ describe("checkRows", () => {
   });
 });
 
+describe("levels_shifted", () => {
+  const months = (confirmed: number) => ({
+    reading_months: 30,
+    reading_confirmed: confirmed,
+    reading_lags: confirmed
+      ? [
+          { slot_min: 0, lag_min: 45 },
+          { slot_min: 30, lag_min: 60 },
+        ]
+      : null,
+    reading_slots_of: confirmed ? "test/c" : null,
+    reading_share: confirmed ? 0.9 : null,
+    reading_share_zero: confirmed ? 0.25 : null,
+  });
+  const shifted = (fields: Partial<DataMatch>) =>
+    rows({ ...NO_LINKS, shifted: [{ ...SHIFTED, how: null, ...fields }] })[0]!;
+
+  it("says whether the readings confirm a clock offset, don't, or weren't compared", () => {
+    const confirmed = shifted(months(24));
+    assert.deepEqual(
+      [
+        confirmed.reading_months,
+        confirmed.reading_confirmed,
+        confirmed.reading_lags,
+        confirmed.reading_share,
+        confirmed.reading_share_zero,
+      ],
+      [30, 24, months(24).reading_lags, 0.9, 0.25],
+    );
+    assert.match(
+      confirmed.detail,
+      /Their readings confirm a clock offset: in 24 of the 30 months measured, most of those compared are equal with test\/d's times moved 45 min for test\/c's readings at :00 and 60 min for those at :30, 90% equal against 25% at the same times\.$/,
+    );
+    assert.match(
+      shifted({
+        ...months(24),
+        reading_lags: [0, 15, 30, 45].map((slot_min) => ({ slot_min, lag_min: 60 })),
+      }).detail,
+      /equal with test\/d's times moved 60 min, 90% equal/,
+    );
+    assert.match(
+      shifted(months(5)).detail,
+      /Their readings don't confirm a clock offset: 5 of the 30 months measured do, under the 6 needed\.$/,
+    );
+    const unread = shifted({});
+    assert.match(unread.detail, /Their readings haven't been compared yet\.$/);
+    assert.equal(unread.reading_months, null);
+    // Measured, with no month that confirms, isn't the same as not compared.
+    assert.equal(shifted(months(0)).reading_months, 30);
+  });
+
+  it("tells a pair compared with nothing measurable from one not compared yet, and says why", () => {
+    const means = shifted({ ...unmeasuredColumns("hourly_means") });
+    assert.deepEqual([means.reading_months, means.reading_unmeasured], [0, "hourly_means"]);
+    assert.match(
+      means.detail,
+      /Their readings were compared and couldn't be measured: one record holds hourly means, which equal no reading\.$/,
+    );
+    assert.match(
+      shifted(unmeasuredColumns("too_few_readings")).detail,
+      /couldn't be measured: no month has 200 readings shared at a lag in every slot of the hour and at the same times\.$/,
+    );
+  });
+
+  it("writes the reading columns as the file's definition says", async () => {
+    await writeChecks(checksPath(store), [
+      shifted(months(24)),
+      shifted({}),
+      shifted(unmeasuredColumns("hourly_means")),
+    ]);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+});
+
 describe("checks.parquet", () => {
   it("states the chart datum limit the rule applies, for the surface and the fit's RMS", () => {
     const finding = FILES.checks.columns.find((c) => c.name === "finding")!.description;
@@ -393,5 +479,122 @@ describe("20261206-fit-datum-findings", () => {
     await assert.rejects(verifyFits, /test\/z LAT: stations.parquet lacks the station/);
     await writeFitStore([gap()], { tidal: false });
     await assert.rejects(verifyFits, /the station isn't tidal/);
+  });
+});
+
+describe("20261207-reading-lags", () => {
+  const held = new Set(["test", "usace", "usgs"]);
+  const known = match(KNOWN.a, KNOWN.b, {
+    rms_m: 0.12,
+    lag_h: -1,
+    lag_rms_m: 0.003,
+    reading_months: 30,
+    reading_unmeasured: null,
+    reading_confirmed: 24,
+    reading_lags: [{ slot_min: 0, lag_min: KNOWN.lag_min }],
+    reading_slots_of: KNOWN.a,
+    reading_share: 0.9,
+    reading_share_zero: 0.3,
+  });
+  const means = { ...SHIFTED, ...unmeasuredColumns("hourly_means") };
+  const good = [known, means, DIFFER];
+  const published = (matches: DataMatch[]) =>
+    rows(
+      { ...NO_LINKS, shifted: matches.filter(shiftedByData).map((m) => ({ ...m, how: null })) },
+      held,
+    );
+  const verifyReadings = async () => {
+    const check = readingLags.steps.find((s) => "check" in s)!;
+    await ("verify" in check ? check.verify?.(store) : undefined);
+  };
+  const writeBoth = async (matches: DataMatch[], checks: CheckRow[], matchesFirst = true) => {
+    await writeMatches(store, matches);
+    await writeChecks(checksPath(store), checks);
+    const [older, newer] = [new Date("2026-12-01"), new Date("2026-12-02")];
+    await utimes(matchesPath(store), older, matchesFirst ? older : newer);
+    await utimes(checksPath(store), older, matchesFirst ? newer : older);
+  };
+
+  it("passes compared, confirmed and unmeasured shifted pairs, a pair that isn't shifted, and their checks rows", async () => {
+    assert.deepEqual(readingProblems(good), []);
+    assert.deepEqual(checkProblems(published(good), good), []);
+    await writeBoth(good, published(good));
+    await verifyReadings();
+  });
+
+  it("fails on each malformed or missing value in matches.parquet", () => {
+    const without = (m: DataMatch, fields: Partial<DataMatch>) =>
+      readingProblems(good.map((g) => (g === m ? { ...m, ...fields } : g)));
+    const cases: [DataMatch, Partial<DataMatch>, RegExp][] = [
+      [DIFFER, { reading_months: 3 }, /test\/a test\/b isn't shifted and has reading columns/],
+      [means, { reading_unmeasured: null }, /has 0 months measured and reason null/],
+      [means, { reading_unmeasured: "bogus" as never }, /reason bogus/],
+      [means, { reading_confirmed: 0 }, /confirms 0 of 0 months/],
+      [known, { reading_confirmed: 31 }, /confirms 31 of 30 months/],
+      [known, { reading_confirmed: null }, /confirms null of 30 months/],
+      [known, { reading_share: null }, /has lags, minutes or shares only in part/],
+      [known, { reading_slots_of: "test/z" }, /gives slots of test\/z/],
+      [known, { reading_share_zero: 1.5 }, /has a share of 1.5/],
+      [known, { reading_lags: [{ slot_min: 0, lag_min: 60 }] }, /a slot :0 at 60 min against -1 h/],
+      [known, { reading_lags: [{ slot_min: 0, lag_min: -240 }] }, /a slot :0 at -240 min/],
+      [known, { reading_lags: [{ slot_min: 60, lag_min: -60 }] }, /a slot :60 at -60 min/],
+      [
+        known,
+        {
+          reading_lags: [
+            { slot_min: 30, lag_min: -60 },
+            { slot_min: 0, lag_min: -60 },
+          ],
+        },
+        /a slot :0 at -60 min/,
+      ],
+      [known, { reading_confirmed: 5 }, /usace\/MVK.Tendal confirms 5 months/],
+      [known, { reading_lags: [{ slot_min: 0, lag_min: -45 }] }, /not 6 at -60 min/],
+    ];
+    for (const [m, fields, problem] of cases) assert.match(without(m, fields).join("\n"), problem);
+    assert.match(
+      readingProblems([means, DIFFER]).join("\n"),
+      /usace\/MVK.Tendal and usgs\/07369500 weren't compared/,
+    );
+  });
+
+  it("lists a shifted pair whose readings weren't compared, without failing on it", () => {
+    const kept = good.map((g) => (g === means ? { ...means, ...readingsOf({} as DataMatch) } : g));
+    assert.deepEqual(readingProblems(kept), []);
+    assert.deepEqual(uncompared(kept), ["test/c test/d"]);
+    assert.deepEqual(uncompared(good), []);
+  });
+
+  it("fails where checks.parquet doesn't carry matches.parquet's values, both ways", () => {
+    const checks = published(good);
+    const at = checks.findIndex((r) => r.station === KNOWN.a);
+    const changed = checks.map((r, i) => (i === at ? { ...r, reading_share: 0.8 } : r));
+    assert.match(
+      checkProblems(changed, good).join("\n"),
+      /levels_shifted usace\/MVK.Tendal usgs\/07369500 has reading_share 0.8, not 0.9/,
+    );
+    const other = rows({ ...NO_LINKS, disagree: [{ ...DIFFER, how: "group" }] }, held);
+    assert.match(
+      checkProblems([...checks, { ...other[0]!, reading_months: 3 }], good).join("\n"),
+      /levels_differ test\/a test\/b has reading_months 3, not null/,
+    );
+    assert.match(
+      checkProblems(checks, [known, DIFFER]).join("\n"),
+      /levels_shifted test\/c test\/d isn't in matches.parquet/,
+    );
+    assert.match(
+      checkProblems(published([means]), good).join("\n"),
+      /no confirmed levels_shifted row for usace\/MVK.Tendal/,
+    );
+  });
+
+  it("waits for the next publish where matches.parquet was written after checks.parquet", async () => {
+    const stale = published([means]);
+    await writeBoth(good, stale, false);
+    await verifyReadings();
+    await writeBoth(good, stale);
+    await assert.rejects(verifyReadings, /problems in checks.parquet/);
+    await writeBoth([means, DIFFER], published(good), false);
+    await assert.rejects(verifyReadings, /problems in matches.parquet/);
   });
 });

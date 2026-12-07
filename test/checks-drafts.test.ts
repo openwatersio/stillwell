@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { checkRows, recipient, type CheckRow, type Stations } from "../src/checks.ts";
-import { checksDrafts, draftsSummary, monthOf, shift, type Agency } from "../src/checks-drafts.ts";
+import {
+  checksDrafts,
+  draftsSummary,
+  monthOf,
+  readingShift,
+  shift,
+  type Agency,
+} from "../src/checks-drafts.ts";
 import type { DatumReport } from "../src/datums.ts";
 import type { DataMatch } from "../src/matches.ts";
 import type { LinkReport } from "../src/same-as.ts";
@@ -373,6 +380,64 @@ describe("shift", () => {
     const row = find("levels_shifted", "coops/1", "gesla/copy-1-usa-noaa");
     assert.equal(shift(row, "gesla/copy-1-usa-noaa"), "2 h later");
     assert.equal(shift(row, "coops/1"), "2 h earlier");
+  });
+});
+
+describe("readingShift", () => {
+  const base = find("levels_shifted", "usace/relay", "usgs/2");
+  // A relay 105 minutes early at :00 and 120 at :30, by its readings.
+  const row: CheckRow = {
+    ...base,
+    reading_months: 30,
+    reading_confirmed: 24,
+    reading_lags: [
+      { slot_min: 0, lag_min: -105 },
+      { slot_min: 30, lag_min: -120 },
+    ],
+    reading_slots_of: "usace/relay",
+    reading_share: 0.99,
+    reading_share_zero: 0.25,
+  };
+
+  it("moves each slot of `a`'s hour by its lag, and `b`'s readings the other way, at their own minutes", () => {
+    assert.equal(
+      readingShift(row, "usace/relay"),
+      "105 min later for its readings at :00 and 120 min later for those at :30",
+    );
+    assert.equal(
+      readingShift(row, "usgs/2"),
+      "105 min earlier for the readings `usace/relay` stamps at :00 and 120 min earlier for those it stamps at :30",
+    );
+    assert.equal(
+      readingShift({ ...row, reading_lags: [{ slot_min: 0, lag_min: -60 }] }, "usace/relay"),
+      "60 min later",
+    );
+    // Four slots that share one lag state it once.
+    const quarters = [0, 15, 30, 45].map((slot_min) => ({ slot_min, lag_min: -60 }));
+    assert.equal(readingShift({ ...row, reading_lags: quarters }, "usgs/2"), "60 min earlier");
+  });
+
+  it("gives the lags a pair's readings confirm in its draft, and none where they don't", () => {
+    const drafted = checksDrafts(
+      ROWS.map((r) => (r === base ? row : r)),
+      STATIONS,
+      agency,
+      "December 2026",
+    );
+    assert.match(
+      drafted.drafts.find((d) => d.source === "usace")!.text,
+      /Its readings equal the other's once moved 105 min later for its readings at :00 and 120 min later for those at :30: 99% of those compared in the median month of the 24 that show it, of 30 months measured, against 25% at the same times\./,
+    );
+    const unconfirmed = checksDrafts(
+      ROWS.map((r) => (r === base ? { ...row, reading_confirmed: 5 } : r)),
+      STATIONS,
+      agency,
+      "December 2026",
+    );
+    assert.doesNotMatch(
+      unconfirmed.drafts.find((d) => d.source === "usace")!.text,
+      /Its readings equal/,
+    );
   });
 });
 

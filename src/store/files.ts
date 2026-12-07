@@ -365,6 +365,77 @@ const FLAG: Column = {
     "Quality, from best to worst: 0 good, 1 interpolated, 2 preliminary, 3 suspect, 4 bad, after the store's quality checks. `flag <= 2` keeps everything not flagged as a problem.",
 };
 
+/**
+ * A pair's readings compared as they're stamped, month by month and slot by slot of the hour, where its
+ * hourly levels agree only at a whole-hour lag (`readingLag` in src/reading-lag.ts, judged by
+ * `confirmsMonth` in src/matches.ts).
+ */
+const SLOT_FIELDS: Column[] = [
+  {
+    name: "slot_min",
+    type: "INTEGER",
+    description:
+      "The minute of the hour `reading_slots_of` stamps the slot's readings at, the most common one among them in the months that give the slot its lag.",
+  },
+  {
+    name: "lag_min",
+    type: "INTEGER",
+    description: "The slot's lag, in minutes to add to `b`'s times.",
+  },
+];
+
+const READING_COLUMNS: Column[] = [
+  {
+    name: "reading_months",
+    type: "INTEGER",
+    nullable: true,
+    description:
+      "Null unless the pair's hourly levels agree within 1 cm only at a `lag_h` other than 0, until `matches` compares its good and preliminary readings over the same window as they're stamped, month by month: then the months measured, and 0 where none could be, as `reading_unmeasured` says. The record with the longer step between readings, `a` where they're the same, gives the months and slots. Where it's read every 15, 20 or 30 minutes, each of its readings in an hour has a slot, named by the minute it stamps there, with a lag of its own, and otherwise the hour is one slot. A slot's lag is the one, of those up to 3 hours either way that move its readings that month onto minutes the other record stamps, at which the most of its readings with a counterpart there equal it within 2 mm once the median difference is removed, and it needs 200 counterparts. A month is measured where every slot it has readings in has a lag and 200 of its readings have a counterpart both at their slot's lag and at the same time. Those are the readings compared.",
+  },
+  {
+    name: "reading_unmeasured",
+    type: "VARCHAR",
+    nullable: true,
+    description:
+      "Where the readings were compared and no month was measured, why: `hourly_means`, where one record holds hourly means, which equal no reading, or `too_few_readings`, where no month has 200 readings shared at a lag in every slot and at the same times. Null otherwise.",
+  },
+  {
+    name: "reading_confirmed",
+    type: "INTEGER",
+    nullable: true,
+    description:
+      "Of the months measured, how many confirm a clock offset: every slot's lag is other than 0 and the same way as `lag_h`, at least 0.5 of each slot's own readings with a counterpart at its lag are equal there, at least 0.5 of the readings compared are equal at their slot's lag, and the share of the same readings equal at the same times is at least 0.2 lower, over the slots together, as a slot can have no reading at the same time as the other record's. One record then relays the other's readings at other times than the other gives them. 6 such months, as many as `months` needs, confirm the pair.",
+  },
+  {
+    name: "reading_lags",
+    type: structList(SLOT_FIELDS),
+    nullable: true,
+    description:
+      "Each slot of the coarser record's hour and its lag: the lag most confirming months give the slot, the one nearer 0 on a tie. Sorted by slot, and null where no month confirms. A relay that stamps two of the other's readings in each hour 105 and 120 minutes early has two slots with those lags.",
+    fields: SLOT_FIELDS,
+  },
+  {
+    name: "reading_slots_of",
+    type: "VARCHAR",
+    nullable: true,
+    description:
+      "The station whose minutes `reading_lags` gives, the coarser record, `a` or `b`, and null with `reading_lags`.",
+  },
+  {
+    name: "reading_share",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "The median of the confirming months' shares of their readings compared that are equal at their slot's lag, and null where no month confirms.",
+  },
+  {
+    name: "reading_share_zero",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "The median of the confirming months' shares of the same readings equal at the same times, and null where no month confirms.",
+  },
+];
 const SOURCE_FLAG: Column = {
   name: "source_flag",
   type: "UTINYINT",
@@ -577,6 +648,7 @@ export const FILES = {
         type: "DOUBLE",
         description: "`rms_m` with `b`'s times moved by `lag_h`.",
       },
+      ...READING_COLUMNS.map((c) => ({ ...c, optional: true })),
     ],
     sort: ["a", "b"],
   },
@@ -651,6 +723,11 @@ export const FILES = {
         nullable: true,
         description: "For a finding from `matches.parquet`, its `lag_rms_m`.",
       },
+      ...READING_COLUMNS.map((c) => ({
+        ...c,
+        optional: true,
+        description: `For \`levels_shifted\`, its \`${c.name}\` in \`matches.parquet\`: ${c.description[0]!.toLowerCase()}${c.description.slice(1)}`,
+      })),
       {
         name: "km",
         type: "DOUBLE",
