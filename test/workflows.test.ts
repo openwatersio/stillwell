@@ -166,6 +166,39 @@ describe("Monthly's keepalive", () => {
   });
 });
 
+describe("Monthly's agency drafts", () => {
+  // The drafts read what the publish just wrote, in its group, so no other publish comes between.
+  it("follow the publish in its job, keep the drafts as an artifact, and leave the publish standing", () => {
+    const { jobs } = parse(readFileSync(".github/workflows/monthly.yml", "utf8"));
+    assert.equal(jobs.drafts, undefined);
+    const steps: (Step & { id?: string; if?: string; env?: Record<string, string> })[] =
+      jobs.publish.steps;
+    const publish = steps.findIndex((s) => s.run === "node scripts/ingest.ts publish");
+    const drafts = steps.findIndex((s) => s.run?.includes("node scripts/checks-drafts.ts"));
+    assert.ok(publish >= 0 && drafts === publish + 1);
+    const step = steps[drafts] as (typeof steps)[number] & { "continue-on-error"?: boolean };
+    assert.equal(step["continue-on-error"], true);
+    assert.equal(step.env?.STILLWELL_STORE, steps[publish].env?.STILLWELL_STORE);
+    assert.doesNotMatch(JSON.stringify(jobs.publish), /GH_TOKEN|gh (issue|pr|api)/);
+    // The job summary holds the counts, never a draft.
+    assert.doesNotMatch(step.run!, /drafts\/\*/);
+    // Its own time, inside the job's, so a stalled read can't fail the publish job.
+    const timed = step as { "timeout-minutes"?: number };
+    const publishing = steps[publish] as { "timeout-minutes"?: number };
+    assert.ok(
+      publishing["timeout-minutes"]! + timed["timeout-minutes"]! < jobs.publish["timeout-minutes"],
+    );
+    // A failure is said in the summary.
+    const failed = steps[drafts + 1];
+    assert.equal(failed.if, `\${{ steps.${step.id}.outcome == 'failure' }}`);
+    assert.match(failed.run!, /GITHUB_STEP_SUMMARY/);
+    const upload = steps[drafts + 2];
+    assert.ok(upload.uses?.startsWith("actions/upload-artifact@"));
+    assert.equal(upload.if, `\${{ steps.${step.id}.outcome == 'success' }}`);
+    assert.match(String(upload.with?.path), /drafts\//);
+  });
+});
+
 describe("Apply errata", () => {
   const workflow = () => parse(readFileSync(".github/workflows/apply-errata.yml", "utf8"));
 
@@ -382,6 +415,9 @@ describe("an Ingest chain", () => {
       "fit smhi -- --all",
       "analyze smhi --requalify",
       "analyze smhi --requalify --budget 60",
+      "backfill smhi all 2024 2026",
+      "backfill usgs all 2026 2027 --shard 1/4 --skip-written",
+      "backfill usgs all 2026 2027 --resume --budget 100",
     ])
       assert.equal(accepts(args).status, 0, args);
     for (const args of [
@@ -396,14 +432,17 @@ describe("an Ingest chain", () => {
       // It takes every station in its years again each run.
       "requalify smhi all 2024 2026 --budget 90",
       "requalify smhi all 2024 2026",
-      "backfill smhi all 2024 2025",
+      // Only `all` saves what it left.
+      "backfill smhi 2130 2024 2025",
+      "backfill smhi preliminary 2023 2026",
+      "backfill smhi all 2024 2026 --refetch",
       "publish",
     ]) {
       const run = accepts(args);
       assert.equal(run.status, 1, args);
       assert.match(
         run.stdout,
-        /::error::chain takes a fit, or an analyze with --requalify, without --all/,
+        /::error::chain takes a fit, an analyze with --requalify, or a backfill of all stations without --refetch, and none with --all/,
       );
     }
     // A chained analyze's requalify ends within the timeout, as a fit does, so it writes its counts.
@@ -417,6 +456,15 @@ describe("an Ingest chain", () => {
     assert.match(budgeted("analyze smhi --requalify", "180").stdout, /^budget=120$/m);
     assert.match(budgeted("analyze smhi --requalify", "60").stdout, /^budget=30$/m);
     assert.doesNotMatch(budgeted("analyze smhi --requalify --budget 45", "60").stdout, /^budget=/m);
+    assert.match(budgeted("backfill smhi all 2024 2026", "360").stdout, /^budget=120$/m);
+    assert.doesNotMatch(
+      budgeted("backfill smhi all 2024 2026 --budget 300", "360").stdout,
+      /^budget=/m,
+    );
+    assert.match(
+      budgeted("backfill smhi all 2024 2026", "30").stdout,
+      /::error::A chained backfill without --budget needs a timeout/,
+    );
     const short = budgeted("analyze smhi --requalify", "30");
     assert.equal(short.status, 1);
     assert.match(short.stdout, /::error::A chained analyze without --budget needs a timeout/);
@@ -438,6 +486,19 @@ describe("an Ingest chain", () => {
         /^gh \[workflow\] \[run\] \[ingest\.yml\] \[--ref\] \[main\] \[-f\] \[args=fit smhi --only-fitted\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]$/m,
       );
     }
+    // A backfill's next run resumes its record, once.
+    for (const args of ["backfill smhi all 2024 2026", "backfill smhi all 2024 2026 --resume"]) {
+      const run = queue("40", "60", { ARGS: args, COMMAND: "backfill" });
+      assert.equal(run.status, 0, run.stdout);
+      assert.match(
+        run.stdout,
+        /^gh \[workflow\] \[run\] \[ingest\.yml\] \[--ref\] \[main\] \[-f\] \[args=backfill smhi all 2024 2026 --resume\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]$/m,
+      );
+    }
+    assert.equal(
+      next!.steps.find((s) => s.id === "next")!.env!.COMMAND,
+      "${{ needs.group.outputs.command }}",
+    );
     // A re-run starts the next only if no earlier attempt did.
     const again = queue("412", "38", { ATTEMPT: "3", GH_API: "0" });
     assert.match(again.stdout, /^gh \[workflow\] \[run\]/m);

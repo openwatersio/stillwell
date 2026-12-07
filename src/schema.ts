@@ -81,7 +81,9 @@ export interface Station {
   /**
    * The years of levels not accounted for, from its source's earliest year
    * on, as far as `backfillStatus` in `src/backfilled.ts` judges the station.
-   * Empty when every year judged is accounted for, null where it isn't known.
+   * Empty when every year judged is accounted for, or the source serves the
+   * station only its last days (`pollOnly`) and some of it is stored; null
+   * where it isn't known.
    * Set as `stations.parquet` is built, never by an adapter.
    */
   missing_years?: number[] | null;
@@ -398,6 +400,15 @@ export interface Source {
    */
   seriesChanged?(committed: Station, listed: ListedStation): string | null;
   /**
+   * Whether the source's own record of `station`, as its list holds it, names
+   * `id`, an ID in the station's `same_as`, rather than the adapter deriving
+   * it from a table in the adapter, a match by name, number or file name, or
+   * an ID it builds from the record's.
+   * Only such an ID is the source's word that the two are one gauge, which a
+   * report to it can quote (src/checks.ts). Without it, none is.
+   */
+  linkInRecord?(station: Station, id: string): boolean;
+  /**
    * The span of a station's record as the source states it, for one that has
    * no values outside it and will add none, such as a static release: the UTC
    * instants it starts and ends, null for an end it doesn't state. It may hold
@@ -406,6 +417,13 @@ export interface Source {
    * through the last one's.
    */
   recordSpan?(station: Station): { first: string | null; last: string | null };
+  /**
+   * Whether the source serves a station's levels only for its last days, so
+   * a backfill can fill only those days and the poller's files are the rest of
+   * its record. Publish judges none of the station's years missing once it
+   * has any file stored.
+   */
+  pollOnly?(station: Station): boolean;
   /**
    * Whether a station's observed levels are means over a UTC hour, each stamped
    * at its middle, half past. Level matching (src/matches.ts) compares them with

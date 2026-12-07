@@ -580,6 +580,8 @@ export const source: Source = {
   metadata,
   stations,
   withheld,
+  // The originator's station number in UHSLC's documentation file. Its links among its own versions are the store's.
+  linkInRecord: (s, id) => id === originatorStation(s as UhslcStation),
   observations: (s, start, end) => levels(s.source_id, start, end, s as UhslcStation),
   // Gauges whose zero moved with no change of datum marked, found from their
   // values (docs/stations.md, "Unreported zero moves").
