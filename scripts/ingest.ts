@@ -236,6 +236,7 @@ import {
 } from "../src/matches.ts";
 import { linkedByLevels } from "../src/same-as.ts";
 import { FINDINGS } from "../src/checks.ts";
+import { describeComparison } from "../src/fit/datum-checks.ts";
 import { INGEST_OPTIONS } from "../src/ingest-options.ts";
 
 useDiskCache();
@@ -632,12 +633,27 @@ async function publish(store: string): Promise<void> {
       console.log(
         `  ${id}: ${stations} stations by its rule, ${carried} of them carried from the last publish because nothing the rule reads decides them`,
       );
+    // What the comparison of datums with fits covered, so a source with few or no rows isn't read as agreement.
+    const comparisons = result.fitComparisons.map((c) => `  ${describeComparison(c)}`);
+    for (const [i, line] of comparisons.entries())
+      (result.fitComparisons[i]!.error ? console.warn : console.log)(line);
     const waiting = [...result.waiting].map(
       ([id, why]) => `  ${id} keeps its published epochs until its new ones are written: ${why}`,
     );
     for (const line of waiting) console.warn(line);
     // On the run's page too, since nothing else says a split is waiting on a backfill.
     const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary && comparisons.length)
+      await appendFile(
+        summary,
+        [
+          "Tidal stations' datums compared with their own fits, by source (`datum_differs_from_fit` in checks.parquet):",
+          "```",
+          ...comparisons,
+          "```",
+          "",
+        ].join("\n"),
+      );
     if (summary && waiting.length)
       await appendFile(
         summary,
