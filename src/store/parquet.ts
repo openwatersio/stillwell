@@ -828,7 +828,17 @@ export async function readPublishedEpochs(
 ): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
   if (!(await exists(path))) return null;
   const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
-  const written = await serial(async () => {
+  return {
+    epochs: new Map(
+      rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
+    ),
+    written: await lastWritten(path),
+  };
+}
+
+/** When a file was last written, in milliseconds. */
+export function lastWritten(path: string): Promise<number> {
+  return serial(async () => {
     const db = await connection();
     if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
     // Only the metadata: read_blob doesn't fetch the content unless it's selected.
@@ -837,12 +847,6 @@ export async function readPublishedEpochs(
     );
     return writtenAt(path, reader.getRowObjects()[0]?.t);
   });
-  return {
-    epochs: new Map(
-      rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
-    ),
-    written,
-  };
 }
 
 /** The distinct station IDs in list files, such as a source's list and its snapshots. */

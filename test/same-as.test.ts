@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
+import { zeroGap } from "../src/datums.ts";
 import type { DataMatch } from "../src/matches.ts";
 import type { Station } from "../src/schema.ts";
 import { sources } from "../src/sources/index.ts";
 import {
   copyPairs,
   geslaCmems,
+  geslaLinz,
   linkGauges,
   LINKS,
   nearPairs,
@@ -31,13 +33,17 @@ after(() => {
   Object.assign(PREFER, PREFERRED);
 });
 
-/** Rows saying each pair's levels agree, as `matches.parquet` would. */
-const agree = (...pairs: [string, string][]): DataMatch[] =>
+/** Rows saying each pair's levels are `rms_m` apart, as `matches.parquet` would. */
+const apart = (rms_m: number, ...pairs: [string, string][]): DataMatch[] =>
   pairs.map(([x, y]) => {
     const [a, b] = [x, y].sort() as [string, string];
     const window = { since: "2024-01-01T00:00:00.000Z", until: "2027-01-01T00:00:00.000Z" };
-    return { a, b, ...window, months: 29, hours: 20000, rms_m: 0, lag_h: 0, lag_rms_m: 0 };
+    return { a, b, ...window, months: 29, hours: 20000, rms_m, lag_h: 0, lag_rms_m: rms_m };
   });
+/** Rows saying each pair holds the same values. */
+const agree = (...pairs: [string, string][]) => apart(0, ...pairs);
+/** Rows saying each pair's levels agree as one gauge's do, 5 mm apart, without being the same values. */
+const close = (...pairs: [string, string][]) => apart(0.005, ...pairs);
 
 /** A station at `source/id`, by default at 0,0 with levels and no record yet. */
 const station = (
@@ -107,12 +113,115 @@ describe("linkGauges", () => {
     assert.deepEqual(stations[0]!.same_as, []);
     assert.deepEqual(stations[2]!.same_as, ["uhslc/001a"]);
     assert.deepEqual(
-      report.dropped.map(({ km, ...d }) => ({ ...d, km: km && Math.round(km) })),
+      report.dropped.map((d) => ({ ...d, km: d.km && Math.round(d.km) })),
       [
         { from: "bsh/1", to: "pegelonline/9", reason: "no such station", km: undefined },
         { from: "bsh/1", to: "pegelonline/2", reason: "111 km apart", km: 111 },
       ],
     );
+  });
+
+  it("keeps an ID link to a station too far away where their levels agree", () => {
+    // GESLA gives the Chatham Islands' longitude east of the antimeridian, 580 km from LINZ's.
+    const list = [
+      station("gesla/owenga-chit-nzl-ttw", { lat: -44.03, lon: 176.37 }),
+      station("linz/CHIT", { lat: -44.03, lon: -176.37 }),
+    ];
+    const far = linkGauges(list, NOW);
+    assert.deepEqual(far.stations[0]!.same_as, []);
+    assert.equal(Math.round(far.report.dropped[0]!.km!), 580);
+    // Named for the next comparison of levels, as it still is once they vouch for it.
+    assert.deepEqual(far.report.far, [["gesla/owenga-chit-nzl-ttw", "linz/CHIT"]]);
+    const { stations, report } = linkGauges(
+      list,
+      NOW,
+      new Map(),
+      close(["gesla/owenga-chit-nzl-ttw", "linz/CHIT"]),
+    );
+    assert.deepEqual(stations[0]!.same_as, ["linz/CHIT"]);
+    assert.deepEqual(report.dropped, []);
+    assert.deepEqual(report.pairs, { "gesla~linz": { id: 1 } });
+    assert.deepEqual(report.far, far.report.far);
+    // On still water two gauges agree that closely, so only the same values vouch for the ID.
+    const still = list.map((s) => ({ ...s, tidal: false }));
+    const levels = (rows: DataMatch[]) => linkGauges(still, NOW, new Map(), rows).stations[0]!;
+    assert.deepEqual(levels(close(["gesla/owenga-chit-nzl-ttw", "linz/CHIT"])).same_as, []);
+    assert.deepEqual(levels(agree(["gesla/owenga-chit-nzl-ttw", "linz/CHIT"])).same_as, [
+      "linz/CHIT",
+    ]);
+    // A station with no position has no distance for levels that agree to overrule.
+    const unplaced = linkGauges(
+      [{ ...list[0]!, lat: NaN }, list[1]!],
+      NOW,
+      new Map(),
+      close(["gesla/owenga-chit-nzl-ttw", "linz/CHIT"]),
+    );
+    assert.deepEqual(unplaced.stations[0]!.same_as, []);
+    assert.deepEqual(unplaced.report.far, []);
+  });
+
+  it("refuses a link between two series that place the same gauge zero apart", () => {
+    // BSH names the gauge above a weir for its gauge below it, whose zero is 5 m lower.
+    const zero = (NHN: number) => ({ datum: "PNP", datums: { NHN } });
+    const list = [
+      station("bsh/732D", {
+        name: "Geesthacht, Elbe, Wehr, Unterpegel",
+        same_as: ["pegelonline/5930060"],
+        ...zero(-5.02),
+      }),
+      station("pegelonline/5930060", { name: "GEESTHACHT", lat: m(2660), ...zero(-0.024) }),
+      station("pegelonline/5930062", { name: "WEHR GEESTHACHT UP", lat: m(5), ...zero(-5.016) }),
+    ];
+    const { stations, report } = linkGauges(list, NOW);
+    assert.deepEqual(stations[0]!.same_as, ["pegelonline/5930062"]);
+    assert.deepEqual(stations[1]!.same_as, []);
+    assert.deepEqual(report.skipped, [
+      {
+        a: "bsh/732D",
+        b: "pegelonline/5930060",
+        how: "id",
+        reason: "bsh/732D and pegelonline/5930060 place the PNP zero 4.996 m apart",
+      },
+    ]);
+    // A station that gives no height for the zero can't bridge the two.
+    const bridged = linkGauges([
+      station("bsh/732D", { ...zero(-5.02) }),
+      station("uhslc/1", { same_as: ["bsh/732D", "pegelonline/5930060"] }),
+      station("pegelonline/5930060", { ...zero(-0.024) }),
+    ]);
+    assert.deepEqual(
+      bridged.stations.map((s) => s.same_as.length),
+      [1, 1, 0],
+    );
+    assert.equal(bridged.report.skipped.length, 1);
+    // Two of one source's stations may be a gauge before and after it moved, each with its own zero.
+    const moved = linkGauges([
+      station("crms/1", { same_as: ["crms/2"], ...zero(-5) }),
+      station("crms/2", { ...zero(-1) }),
+    ]);
+    assert.deepEqual(moved.stations[0]!.same_as, ["crms/2"]);
+    // An ID refused for its zero names no original, so the copy is still matched to the one it holds.
+    const copied = linkGauges([
+      station("uhslc/9", { name: "Geesthacht", same_as: ["bsh/9"], ...zero(-5) }),
+      station("bsh/9", { name: "Elsewhere", ...zero(0) }),
+      station("pegelonline/9", { name: "Geesthacht", lat: m(500), ...zero(-5.01) }),
+    ]);
+    assert.deepEqual(copied.stations[0]!.same_as, ["pegelonline/9"]);
+    // Zeros in different references, or within 5 cm, say nothing against a link.
+    const fine = linkGauges([
+      station("bsh/1", { same_as: ["pegelonline/1", "pegelonline/2"], ...zero(-5) }),
+      station("pegelonline/1", { ...zero(-5.05) }),
+      station("pegelonline/2", { datum: "PNP", datums: { NN: -1 } }),
+    ]);
+    assert.deepEqual(fine.stations[0]!.same_as, ["pegelonline/1", "pegelonline/2"]);
+    assert.deepEqual(fine.report.skipped, []);
+    // A decision in `LINKS` stands whatever the zeros say.
+    LINKS.push({ a: "bsh/732D", b: "pegelonline/5930060", note: "test" });
+    try {
+      assert.ok(linkGauges(list, NOW).stations[0]!.same_as.includes("pegelonline/5930060"));
+    } finally {
+      LINKS.pop();
+    }
   });
 
   it("reports no distance for a dropped ID link from a station without a position", () => {
@@ -455,8 +564,8 @@ describe("linkGauges's limits", () => {
   });
 
   it("links CMEMS's copies of WSV gauges that GESLA places too far off or names no side of", () => {
-    // The levels rule links tidal water only, so decisions link the Baltic gauges, Lübeck's
-    // at the edge of tidal, and Wangerooge West, whose verdict a failed sensor can make non-tidal.
+    // Levels that only agree link tidal water alone, so a decision links Wangerooge West, whose
+    // verdict a failed sensor can make non-tidal; the same values link on any water.
     const list = [
       station("gesla/rostocktg-ros-deu-cmems", {
         name: "RostockTG",
@@ -516,18 +625,30 @@ describe("linkGauges's limits", () => {
       preferred(linkGauges(list, NOW).stations).filter((p) => p.includes("pegelonline")),
       [],
     );
-    const matches = agree(
+    const pairs: [string, string][] = [
       ["gesla/rostocktg-ros-deu-cmems", "pegelonline/9640018"],
       ["gesla/wangeroogetg-wan-deu-cmems", "pegelonline/9420040"],
       ["gesla/kielholtenautg-kie-deu-cmems", "pegelonline/9610066"],
       ["gesla/luebecktg-lue-deu-cmems", "pegelonline/9620090"],
-    );
+    ];
     // Their levels agree, but only Lübeck's, judged tidal here, link by them.
+    assert.deepEqual(
+      preferred(linkGauges(list, NOW, new Map(), close(...pairs)).stations).filter((p) =>
+        p.includes("pegelonline"),
+      ),
+      ["gesla/luebecktg-lue-deu-cmems~pegelonline/9620090"],
+    );
+    // Wangerooge's agree within 5 mm, the others hold the same values.
+    const matches = [...agree(pairs[0]!, pairs[2]!, pairs[3]!), ...close(pairs[1]!)];
     assert.deepEqual(
       preferred(linkGauges(list, NOW, new Map(), matches).stations).filter((p) =>
         p.includes("pegelonline"),
       ),
-      ["gesla/luebecktg-lue-deu-cmems~pegelonline/9620090"],
+      [
+        "gesla/rostocktg-ros-deu-cmems~pegelonline/9640018",
+        "gesla/kielholtenautg-kie-deu-cmems~pegelonline/9610066",
+        "gesla/luebecktg-lue-deu-cmems~pegelonline/9620090",
+      ],
     );
     const ids = new Set(list.map((s) => s.id));
     LINKS.push(...DECISIONS.filter((d) => ids.has(d.a) && ids.has(d.b)));
@@ -550,31 +671,73 @@ describe("linkGauges's limits", () => {
     }
   });
 
-  it("keeps both of CMEMS's records of one RWS gauge in its group by a decision", () => {
+  it("joins two of a source's stations that hold one record, and no others", () => {
     const list = [
       station("cmems/IJgeulstroompaal1TG", { lat: 52.46605, lon: 4.51893 }),
       station("cmems/IJmondstroompaalTG", { lat: 52.46497, lon: 4.5179 }),
       station("rws/ijgeul.1", { lat: 52.4639, lon: 4.5162 }),
     ];
-    const matches = agree(
+    const pairs: [string, string][] = [
       ["cmems/IJgeulstroompaal1TG", "rws/ijgeul.1"],
       ["cmems/IJmondstroompaalTG", "rws/ijgeul.1"],
-    );
-    const group = () =>
+    ];
+    const group = (matches: DataMatch[]) =>
       linkGauges(list, NOW, new Map(), matches).stations.find((s) => s.id === "rws/ijgeul.1")!
         .same_as;
-    // Levels link one record, and refuse the other as a second CMEMS station.
-    assert.equal(group().length, 1);
-    LINKS.push(
-      ...DECISIONS.filter(
-        (d) => d.a === "cmems/IJgeulstroompaal1TG" && d.b === "cmems/IJmondstroompaalTG",
-      ),
+    // Both hold RWS's values, so CMEMS lists the record twice.
+    assert.deepEqual(group(agree(...pairs)), [
+      "cmems/IJgeulstroompaal1TG",
+      "cmems/IJmondstroompaalTG",
+    ]);
+    // Levels that only agree link one, and refuse the other as a second CMEMS station: two
+    // sensors on one pier read 5 mm apart too.
+    const { stations, report } = linkGauges(list, NOW, new Map(), close(...pairs));
+    assert.equal(stations.find((s) => s.id === "rws/ijgeul.1")!.same_as.length, 1);
+    assert.deepEqual(
+      report.skipped.map((k) => k.reason),
+      ["would join two cmems stations"],
     );
+    // One identical to RWS's and one only close: the close one is another sensor.
+    assert.equal(group([...agree(pairs[0]!), ...close(pairs[1]!)]).length, 1);
+    // A pair across the two groups whose levels differ keeps them apart: a record spliced
+    // from two gauges is identical to each over its own years.
+    assert.equal(
+      group([
+        ...agree(...pairs),
+        ...apart(0.012, ["cmems/IJgeulstroompaal1TG", "cmems/IJmondstroompaalTG"]),
+      ]).length,
+      1,
+    );
+    // A decision still joins them.
+    LINKS.push({ a: "cmems/IJgeulstroompaal1TG", b: "cmems/IJmondstroompaalTG", note: "test" });
     try {
-      assert.deepEqual(group(), ["cmems/IJgeulstroompaal1TG", "cmems/IJmondstroompaalTG"]);
+      assert.equal(group(close(...pairs)).length, 2);
     } finally {
       LINKS.splice(0);
     }
+  });
+
+  it("links the same values on still water, across any distance and within one source", () => {
+    const list = [
+      station("cmems/KampenTG", { tidal: false }),
+      station("rws/kampen.ijssel", { tidal: false, lat: m(200) }),
+      // Farther than levels are compared across, and listed twice by one source.
+      station("dmi/1", { lat: 10 }),
+      station("dmi/2", { lat: 11 }),
+    ];
+    const pairs: [string, string][] = [
+      ["cmems/KampenTG", "rws/kampen.ijssel"],
+      ["dmi/1", "dmi/2"],
+    ];
+    const linked = (matches: DataMatch[]) =>
+      linkGauges(list, NOW, new Map(), matches).stations.map((s) => s.same_as.join());
+    assert.deepEqual(linked(agree(...pairs)), [
+      "rws/kampen.ijssel",
+      "cmems/KampenTG",
+      "dmi/2",
+      "dmi/1",
+    ]);
+    assert.deepEqual(linked(close(...pairs)), ["", "", "", ""]);
   });
 
   it("reports a LINKS or PREFER entry that names no station", () => {
@@ -695,7 +858,7 @@ describe("geslaCmems", () => {
     assert.deepEqual(stations[0]!.same_as, ["gesla/brementg-bre-deu-cmems"]);
     assert.deepEqual(stations[2]!.same_as, []);
     assert.deepEqual(
-      report.dropped.map(({ km, ...d }) => ({ ...d, km: Math.round(km!) })),
+      report.dropped.map((d) => ({ ...d, km: Math.round(d.km!) })),
       [
         {
           from: "gesla/gomeratg-gom-esp-cmems",
@@ -705,6 +868,23 @@ describe("geslaCmems", () => {
         },
       ],
     );
+  });
+});
+
+describe("geslaLinz", () => {
+  it("pairs GESLA's TTW records with LINZ's gauge of the code in the file name", () => {
+    const list = [
+      station("gesla/manukau-mnkt-nzl-ttw", { name: "Manukau" }),
+      station("linz/MNKT", { name: "Paratutae" }),
+      // Another provider's record, and a code LINZ doesn't list.
+      station("gesla/napier-668a-nzl-uhslc_rq"),
+      station("gesla/gone-xxxt-nzl-ttw"),
+    ];
+    assert.deepEqual(
+      geslaLinz(list).map(([a, b]) => `${a.id} ${b.id}`),
+      ["gesla/manukau-mnkt-nzl-ttw linz/MNKT"],
+    );
+    assert.deepEqual(linkGauges(list, NOW).stations[0]!.same_as, ["linz/MNKT"]);
   });
 });
 
@@ -1058,5 +1238,23 @@ describe("rank", () => {
     const bad = station("rws/b", record("not a date", "nor this"));
     assert.equal(best(bad, station("rws/a")), "rws/a");
     assert.equal(best(station("rws/a"), bad), "rws/a");
+  });
+});
+
+describe("zeroGap", () => {
+  const zero = (datum: string, datums: Record<string, number>) => ({ datum, datums });
+  it("measures how far apart two series place the zero both name, through a reference they share", () => {
+    assert.equal(zeroGap(zero("PNP", { NHN: -5.02 }), zero("PNP", { NHN: -0.024 })), 4.996);
+    assert.equal(
+      zeroGap(zero("PNP", { NHN: -5.02, SKN: -4 }), zero("PNP", { NHN: -5.016 })),
+      0.004,
+    );
+  });
+  it("says nothing of zeros with other names, a zero that is a reference, or no shared reference", () => {
+    assert.equal(zeroGap(zero("PNP", { NHN: -5 }), zero("STND", { NHN: -1 })), undefined);
+    assert.equal(zeroGap(zero("NHN", { NN: 0.02 }), zero("NHN", { NN: 0.5 })), undefined);
+    assert.equal(zeroGap(zero("PNP", { NHN: -5 }), zero("PNP", { NN: -1 })), undefined);
+    // A tidal datum moves with its epoch, so it isn't a reference.
+    assert.equal(zeroGap(zero("PNP", { MSL: -5 }), zero("PNP", { MSL: -1 })), undefined);
   });
 });

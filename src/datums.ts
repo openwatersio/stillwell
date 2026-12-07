@@ -470,6 +470,22 @@ function offsetsOf(s: StoredStation): Record<string, number> {
   return offsets;
 }
 
+/**
+ * How far apart two series place one gauge zero, in meters: where both name
+ * the same zero, which isn't itself a reference, and each source gives that
+ * zero's height in a reference they share. One gauge has one zero, so two
+ * series of it give the same height; undefined where the two can't be compared.
+ */
+export function zeroGap(
+  a: Pick<StoredStation, "datum" | "datums">,
+  b: Pick<StoredStation, "datum" | "datums">,
+): number | undefined {
+  const [x, y] = [a.datums ?? {}, b.datums ?? {}];
+  if (a.datum !== b.datum || isReference(a.datum)) return undefined;
+  const via = Object.keys(x).find((k) => isReference(k) && y[k] !== undefined);
+  return via === undefined ? undefined : round(Math.abs(x[via]! - y[via]!));
+}
+
 /** The first reference both stations give an offset to, in `REFERENCES` order. */
 export function sharedReference(a: StoredStation, b: StoredStation): string | undefined {
   const [x, y] = [offsetsOf(a), offsetsOf(b)];

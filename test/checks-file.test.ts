@@ -41,6 +41,7 @@ const NO_LINKS: LinkReport = {
   wide: [],
   disagree: [],
   shifted: [],
+  far: [],
 };
 const NO_DATUMS = { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [], above: [] };
 const REPORT: LinkReport = {

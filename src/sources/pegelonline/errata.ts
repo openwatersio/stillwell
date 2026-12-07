@@ -1,5 +1,6 @@
 import { dayAfter, flaggedSpan, impossibleDropped, type ErrataFile } from "../../errata.ts";
 import { Flag } from "../../schema.ts";
+import { checkArchiveCorrection, eichhorstSuspect } from "./archive-corrections.ts";
 import {
   differences,
   held,
@@ -367,23 +368,18 @@ export default {
       stations: ["pegelonline/693320", "pegelonline/693330"],
       since: "2026-11-10",
       until: "2026-11-11",
-      handling: "kept",
+      from: eichhorstSuspect[0],
+      to: eichhorstSuspect[1],
+      handling: "flagged",
       error:
-        "PEGELONLINE gives Eichhorst OP and Eichhorst UP 0 cm at 03:30 UTC on 10 November 2026, then nothing until 05:15, between steady levels of 389 and 107 cm.",
+        "PEGELONLINE's REST API gives Eichhorst OP and Eichhorst UP 0 cm at 03:30 UTC on 10 November 2026, then no readings until 05:15.",
       response:
-        "The values are kept as served. In the values the store holds, checked on 20 November 2026, no rule in its QC flags the 0 cm values. Both stations are judged not tidal, so the residual-jump rule is off for them, and the spike rule judges a value only when it has neighbors within three sampling intervals on both sides, and the next value comes after a gap. It flags the level at 03:15 UTC before each zero (389 and 107 cm) as suspect. Errata spans are whole days, so flagging the zeros here would mark the rest of the day suspect too.",
+        "The store uses the raw-data download, which WSV recommends for an open database ([#26](https://github.com/openwatersio/stillwell/issues/26)). It flags the seven archive readings from 03:30 to before 05:15 UTC as suspect at each gauge because their origin is unconfirmed.",
       evidence:
-        "PEGELONLINE's REST API (`/stations/693320/W/measurements.json` and the same for 693330), checked on 11 November 2026, returns 389 and 107 cm at 04:00 and 04:15 CET, 0.0 at 04:30 CET, and nothing until 06:15 CET. The store holds the same values.",
+        "On 5 December 2026 the REST API still returned the zeros and the gap. The raw-data download and the store agreed at all 11 quarter hours at each gauge, including 03:30 and the six missing REST timestamps. The 4 December 2026 archive backfill wrote both stations. Neighboring canal gauges Grafenbrück OP (5.5 km) and Leesenbrück OP (6.7 km) also held steady at 4.40 and 3.13 m over those quarter hours. The neighboring gauges support stable water during the gap. WSV has not said whether the archive values at the REST gaps were measured or carried forward.",
       check: async (store, e) => {
-        const day = e.since!;
-        for (const station of e.stations!) {
-          const values = await levels(store, station, day);
-          kept(values, station, `${day}T03:30Z`, 0);
-          flaggedByQc(values, station, `${day}T03:15Z`, station.endsWith("320") ? 3.89 : 1.07);
-          const [from, to] = [Date.parse(`${day}T03:30Z`), Date.parse(`${day}T05:15Z`)];
-          if (values.some((o) => o.time > from && o.time < to))
-            throw new Error(`${station} holds values between 03:30 and 05:15 on ${day}`);
-        }
+        for (const station of e.stations!)
+          await checkArchiveCorrection(store, station.split("/")[1]!);
       },
     },
     {
@@ -479,33 +475,15 @@ export default {
       stations: ["pegelonline/4970030"],
       since: "2026-11-11",
       until: "2026-11-12",
-      from: "2026-11-11T08:33Z",
-      to: "2026-11-11T11:29Z",
-      handling: "flagged",
+      handling: "corrected",
       error:
-        "From 08:33 to about 11:30 UTC on 11 November 2026 PEGELONLINE's Rechtenfleth gauge falls from 3.17 to 0.15 m in ten minutes, holds 0.56 m for 40 minutes, then holds 10.56 m for about two hours, above any other value of its year.",
+        "The PEGELONLINE REST API for Rechtenfleth drops to 0.15 m, holds near 0.56 m, then holds near 10.56 m on 11 November 2026. The raw-data download follows the rising tide through those hours.",
       response:
-        "11 November 2026 is flagged `suspect` from 08:33 to before 11:29 UTC, when the level is back on the tide, keeping the source flag as `source_flag`.",
+        "The store uses the raw-data download. The erratum adds no flags to those readings. Standard QC judges them from their original source flags.",
       evidence:
-        "Found from the dropouts at Wangerooge West and Schillig, November 2026: 0.1% of Rechtenfleth's values before November 2026 are below 2.14 m and 0.1% above 8.24 m. QC flags 7 values of the episode: the holds are shorter than the 6-hour flatline, and the outlier check judges them against a spread they widen. The tide before 08:33 and from 12:00 is normal. Read from the store in December 2026: the values before 08:33 UTC follow the tide, the 10.55 m hold ends at 11:27, 11:28 reads 4.28 m, and the values from 11:29, 6.00 m, rise with the tide through 12:00.",
-      check: async (store, e) => {
-        await flaggedSpan(store, e);
-        const day = e.since!;
-        const [from, to] = [Date.parse(`${day}T08:30Z`), Date.parse(`${day}T12:00Z`)];
-        const values = (await levels(store, e.stations![0]!, day)).filter(
-          (o) => o.time >= from && o.time < to,
-        );
-        const count = (low: number, high: number) =>
-          values.filter((o) => o.level >= low && o.level < high).length;
-        const left = values.filter(
-          (o) =>
-            ((o.level >= 10.4 && o.level < 10.7) || (o.level >= 0.5 && o.level < 0.6)) &&
-            o.flag < Flag.suspect,
-        );
-        if (left.length)
-          throw new Error(`${left.length} of Rechtenfleth's held values on ${day} aren't suspect`);
-        if (count(10.4, 10.7) < 60 || count(0.5, 0.6) < 20)
-          throw new Error(`Rechtenfleth doesn't hold 0.56 m then 10.56 m for long on ${day}`);
+        "On 5 December 2026 the store and raw-data download agreed on 210 readings between 08:30 and 12:00 UTC, from 3.22 to 6.30 m. The REST API ranged from 0.15 to 10.58 m and differed at 179 of the 207 shared timestamps. The 4 December 2026 archive backfill wrote the station. Neighboring gauges on the Weser corroborate the rising tide: Brake, 7.3 km away, rises from 3.18 to 6.26 m, and Nordenham, 9.3 km away, rises from 3.48 to 6.44 m over the same hours, alongside Rechtenfleth.",
+      check: async (store) => {
+        await checkArchiveCorrection(store, "4970030");
       },
     },
     {
@@ -513,26 +491,15 @@ export default {
       stations: ["pegelonline/47900118"],
       since: "2026-11-06",
       until: "2026-11-08",
-      handling: "flagged",
+      handling: "corrected",
       error:
-        "From 18:15 UTC on 6 November to about 08:00 UTC on 7 November 2026 PEGELONLINE's REST API reads up to 5.58 m at Nienburg, 1 m above any other value of its year, where its raw-data download reads 3.65 to 3.70 m, as the days before and after do.",
+        "From 18:15 UTC on 6 November to about 08:00 UTC on 7 November 2026 PEGELONLINE's REST API reads up to 5.58 m at Nienburg. Its raw-data download stays between 3.65 and 3.70 m over the episode.",
       response:
-        "6 and 7 November 2026 are flagged `suspect`, keeping the source flag as `source_flag`. The values are the REST API's.",
+        "The store uses the raw-data download. The erratum adds no flags to those readings. Standard QC judges them from their original source flags.",
       evidence:
-        "Found comparing the raw-data download with the store's values from the REST API, November 2026 ([#544](https://github.com/openwatersio/stillwell/issues/544)). The store rises from 3.67 m at 18:00 UTC to 4.05 m at 18:15 and 5.58 m at 18:30, holds above 5.4 m until 01:00, and falls back to 3.70 m by 08:00. 41 values are above 4.2 m, and QC flags 2 of the episode. Every other value of 2026 is between 3.65 and 4.59 m. The Weser gauges on either side stay inside their range of the day before throughout: Drakenburg (`pegelonline/47900107`, 6 km) reads 1.56 to 1.81 m, Liebenau (`pegelonline/47500200`, 8 km) 1.10 to 1.22 m, Stolzenau (`pegelonline/47500110`, 16 km) 3.02 to 3.08 m and Hoya (`pegelonline/47900129`, 18 km) 3.49 to 3.55 m. On 24 November the download read 3.65 to 3.70 m over those hours, and the REST API still served the values the store holds, so the two differ here as they do at Cuxhaven and Husum (erratum `pegelonline-download-api-differ`).",
-      check: async (store, e) => {
-        await flaggedSpan(store, e);
-        // Both days of the episode: its rise on the 6th and its hold into the 7th.
-        for (const [day, least] of [
-          [e.since!, 15],
-          [dayAfter(e.since!, 1), 4],
-        ] as const) {
-          const high = (await levels(store, e.stations![0]!, day)).filter((o) => o.level > 5);
-          if (high.length < least)
-            throw new Error(
-              `Nienburg holds ${high.length} values above 5 m on ${day}, not the episode`,
-            );
-        }
+        "The neighboring Weser gauges at Drakenburg (6 km), Liebenau (8 km), Stolzenau (16 km) and Hoya (18 km) show no comparable rise. Hoya was 1 cm above its previous day's maximum at 18:30 UTC. On 5 December 2026 the download and the store agreed at all 59 quarter hours between 18:00 and 08:30 UTC. The REST API still peaked at 5.58 m and differed at 57 of those timestamps. The 4 December 2026 archive backfill wrote the station. [Report on revisions](https://github.com/openwatersio/stillwell/issues/544).",
+      check: async (store) => {
+        await checkArchiveCorrection(store, "47900118");
       },
     },
     {

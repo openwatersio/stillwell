@@ -474,9 +474,23 @@ function asPublished<T extends StoredStation>(station: T, epochs: Epoch[]): T {
  * shifts, so a pair is chosen by the offsets its stations have without it.
  */
 export async function stationsToMeasure(store: string, all: Source[]): Promise<BuiltStation[]> {
+  return (await toMeasure(store, all)).stations;
+}
+
+/**
+ * `stationsToMeasure`, with the pairs an ID names more than `ID_KM` apart
+ * (`declared`), which `matches` compares so their levels can vouch for the ID.
+ */
+export async function toMeasure(
+  store: string,
+  all: Source[],
+): Promise<{ stations: BuiltStation[]; declared: [string, string][] }> {
   const built = await linkedStations(store, all, []);
-  if ("missing" in built) return [];
-  return withDatums(built.gauges, await tideStations()).stations;
+  if ("missing" in built) return { stations: [], declared: [] };
+  return {
+    stations: withDatums(built.gauges, await tideStations()).stations,
+    declared: built.report.far,
+  };
 }
 
 /**
