@@ -44,6 +44,9 @@ const LISTED = [
   // GESLA's CMEMS record, which the store matches to CMEMS's platform by file name.
   station("gesla/kihnu-kih-est-cmems", { contributor: "CMEMS" }),
   station("cmems/Kihnu", { lat: 40.6 }),
+  // GESLA's TTW record, which the store matches to LINZ's gauge by the code in its file name.
+  station("gesla/devonport-auct-nzl-ttw", { contributor: "TTW" }),
+  station("linz/AUCT", { lat: 40.7 }),
   // GESLA's ISPRA record, whose link the store reads from the file name.
   station("gesla/porto-por-ita-ispra", { contributor: "ISPRA", same_as: ["ispra/porto"] }),
   station("ispra/porto"),
@@ -145,6 +148,7 @@ const LINKS: LinkReport = {
     // The copy is `b`: its times move by `lag_h`.
     { ...match("coops/1", "gesla/copy-1-usa-noaa", { ...lagged, lag_h: 2 }), how: "id" },
   ],
+  far: [],
 };
 const DATUMS: DatumReport = {
   joined: 0,
@@ -186,6 +190,13 @@ describe("recipient", () => {
       reason(find("link_dropped", "gesla/kihnu-kih-est-cmems", "cmems/Kihnu"))!,
       /store's/,
     );
+    // `geslaLinz` matches a TTW record's file name to LINZ's gauge code, which GESLA's record doesn't hold.
+    const linz = {
+      ...find("link_dropped", "gesla/kihnu-kih-est-cmems", "cmems/Kihnu"),
+      station: "gesla/devonport-auct-nzl-ttw",
+      other: "linz/AUCT",
+    };
+    assert.match(reason(linz)!, /store's/);
     assert.equal(to(find("link_dropped", "gesla/copy-1-usa-noaa", "coops/gone")), null);
     assert.equal(to(find("link_dropped", "coops/1")), null);
   });

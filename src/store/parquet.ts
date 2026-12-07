@@ -836,7 +836,24 @@ export function writtenAt(path: string, value: unknown): number {
   return at;
 }
 
-/** When a file was last written, in milliseconds (`writtenAt`). */
+/**
+ * Each station's epochs as a published `stations.parquet` gives them, and when
+ * that file was last written; null when there's no file.
+ */
+export async function readPublishedEpochs(
+  path: string,
+): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
+  if (!(await exists(path))) return null;
+  const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
+  return {
+    epochs: new Map(
+      rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
+    ),
+    written: await lastWritten(path),
+  };
+}
+
+/** When a file was last written, in milliseconds. */
 export function lastWritten(path: string): Promise<number> {
   return serial(async () => {
     const db = await connection();
@@ -847,24 +864,6 @@ export function lastWritten(path: string): Promise<number> {
     );
     return writtenAt(path, reader.getRowObjects()[0]?.t);
   });
-}
-
-/**
- * Each station's epochs as a published `stations.parquet` gives them, and when
- * that file was last written; null when there's no file.
- */
-export async function readPublishedEpochs(
-  path: string,
-): Promise<{ epochs: Map<string, Epoch[]>; written: number } | null> {
-  if (!(await exists(path))) return null;
-  const rows = await read(path, "SELECT id, to_json(epochs)::VARCHAR AS epochs", "id");
-  const written = await lastWritten(path);
-  return {
-    epochs: new Map(
-      rows.map((r) => [String(r.id), epochsOf(JSON.parse(String(r.epochs)) as Epoch[])]),
-    ),
-    written,
-  };
 }
 
 /** The distinct station IDs in list files, such as a source's list and its snapshots. */

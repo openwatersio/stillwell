@@ -227,7 +227,8 @@ const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipie
         none: "The link names a station no list has or one without a position, or is the store's own decision.",
       };
     if (moved(stations.station(row.station)) || moved(stations.station(row.other!))) return MOVED;
-    // Such as a GESLA file name matched to a CMEMS platform, or a table in an adapter.
+    // Such as a GESLA file name matched to a CMEMS platform or a LINZ gauge code (`geslaCmems`,
+    // `geslaLinz`), or a table in an adapter.
     if (!stations.inRecord(row.station, row.other!))
       return { none: "The ID is the store's, not one the source's own record holds." };
     return own(row.station);
