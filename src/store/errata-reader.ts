@@ -1,6 +1,13 @@
 /** The store as the erratum checks read it (`npm run errata:check`). */
 import { isDeepStrictEqual } from "node:util";
-import { idsOf, published, StoreReadError, utcDay, type Erratum, type StoreReader } from "../errata.ts";
+import {
+  idsOf,
+  published,
+  StoreReadError,
+  utcDay,
+  type Erratum,
+  type StoreReader,
+} from "../errata.ts";
 import type { StoredStation } from "../schema.ts";
 import { sourceOf } from "../sources/index.ts";
 import { withheldReason } from "../withhold.ts";
