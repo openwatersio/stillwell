@@ -531,25 +531,32 @@ export async function stationsToMeasure(store: string, all: Source[]): Promise<B
 /**
  * `stationsToMeasure`, with the pairs an ID names more than `ID_KM` apart
  * (`declared`), which `matches` compares so their levels can vouch for the ID.
+ * A station keeps its published epochs until its new ones are written, as at
+ * publish. `matches` compares levels alone, so with `fits: false` no fit is
+ * read and no fixed chart surface is tested.
  */
 export async function toMeasure(
   store: string,
   all: Source[],
+  { fits = true }: { fits?: boolean } = {},
 ): Promise<{ stations: BuiltStation[]; declared: [string, string][] }> {
-  const built = await linkedStations(store, all, []);
+  const earlier = await readPublishedEpochs(stationsPath(store));
+  const built = await linkedStations(store, all, [], earlier?.epochs);
   if ("missing" in built) return { stations: [], declared: [] };
   // The fits test the fixed chart surfaces as publish does, so the same surfaces are refused and carried.
-  const sourceFits = await readTidalFits(
-    store,
-    built.listed.map((s) => s.metadata.id),
-    built.gauges,
-  );
+  const sourceFits = fits
+    ? await readTidalFits(
+        store,
+        built.listed.map((s) => s.metadata.id),
+        built.gauges,
+      )
+    : new Map();
   return {
     stations: withDatums(
       built.gauges,
       await tideStations(),
       new Map(),
-      fitLats(built.gauges, readable(sourceFits)),
+      fitLats(built.gauges, readable(sourceFits), built.waiting),
     ).stations,
     declared: built.report.far,
   };

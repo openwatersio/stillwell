@@ -331,7 +331,7 @@ switch (command) {
         await prune(matchesPath(store), stored.length, kept, (rows) => writeMatches(store, rows));
         continue;
       }
-      const { stations, declared } = await toMeasure(store, held);
+      const { stations, declared } = await toMeasure(store, held, { fits: false });
       // A missing list or inventory leaves no stations; last month's file stays.
       if (!stations.length) {
         console.error(`${store}: no stations to compare; matches unchanged`);

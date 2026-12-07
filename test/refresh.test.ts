@@ -49,6 +49,7 @@ import {
   refreshSource,
   startedListOf,
   stationsToMeasure,
+  toMeasure,
 } from "../src/refresh.ts";
 import { sources as registry } from "../src/sources/index.ts";
 import * as pegelonline from "../src/sources/pegelonline/index.ts";
@@ -1034,6 +1035,9 @@ describe("publishStations", () => {
       // links measures from the stations as publish builds them, with the surface refused.
       const [measured] = await stationsToMeasure(store, [charted]);
       assert.deepEqual(measured!.chart_refused, ["SKN"]);
+      // matches compares levels alone, and reads no fit.
+      const { stations: compared } = await toMeasure(store, [charted], { fits: false });
+      assert.equal(compared[0]!.chart_refused, undefined);
       // Fits that can't be read test nothing, and checks.parquet says so.
       await writeFile(fitsPath(store, "test"), "not parquet");
       assert.ok("count" in (await publishStations(store, [charted], ["test"], [])));
@@ -1042,6 +1046,101 @@ describe("publishStations", () => {
         (await rows()).map((r) => r.finding),
         ["fits_unread"],
       );
+    } finally {
+      delete registry.test;
+    }
+  });
+
+  it("leaves a fixed chart surface untested at a station waiting for its new epochs, in links as at publish", async () => {
+    const charted = (overrides?: Overrides) => ({
+      ...sourceOf([listed("a", { datums: { SKN: -2 } })], overrides),
+      metadata: { ...metadata, chart_datum: "SKN" },
+    });
+    registry.test = charted();
+    try {
+      await refreshSource(store, charted(), { now: NOW });
+      await writeAnalysis(store, "test", [
+        {
+          id: "test/a",
+          analyzed: NOW,
+          rules: RULES,
+          judge: JUDGE,
+          tidal: true,
+          tide_m: 1,
+          days: 366,
+          drains: 0,
+          step_s: 600,
+          sea_level: null,
+          requalified: NOW,
+        },
+      ]);
+      const path = seriesPath(store, "levels", "test", "a", 2025, 1);
+      const levels = [Date.parse("2025-03-01"), Date.parse("2025-08-01")].map((time) => ({
+        time,
+        level: 1,
+        flag: Flag.good,
+      }));
+      await commitYears(
+        store,
+        "test",
+        [],
+        new Map([[path, await writeObservations(path, levels, "NAP")]]),
+      );
+      assert.ok("count" in (await publishStations(store, [charted()], ["test"], [])));
+      // A split a refresh lists before any backfill, and a fit that read the list's new epochs,
+      // whose LAT stands 0.8 m below SKN.
+      const split = charted({ splits: { "test/a": [{ since: "2025-06-01", note: "moved" }] } });
+      registry.test = split;
+      await refreshSource(store, split, { now: NOW });
+      const [a] = (await readStationList(stationListPath(store, "test")))!;
+      const epochs = a!.epochs.map(({ id, since, until, to_current, state }) => ({
+        ...{ id, since, until, to_current, state },
+      }));
+      assert.equal(epochs.length, 2);
+      await writeFits(
+        store,
+        "test",
+        [
+          {
+            id: "test/a",
+            fitted: NOW,
+            reason: null,
+            version: "v1",
+            held_out_rms_m: 0.05,
+            engine: engineVersion(),
+            inputs: JSON.stringify({ ...emptyInputs(), epochs, digest: "d" }),
+          } as Fit,
+        ],
+        [],
+      );
+      await writeFitDatums(store, "test", [
+        {
+          id: "test/a",
+          version: "v1",
+          fitted: NOW,
+          reduced: NOW,
+          reason: null,
+          datum: "NAP",
+          epoch: 2,
+          since: null,
+          until: null,
+          months: null,
+          observed_hours: null,
+          inferred_hours: null,
+          observed: { MSL: 2 },
+          predicted_since: null,
+          predicted_until: null,
+          predicted: { LAT: 1.2 },
+          ignored: [],
+          package: datumsVersion(),
+          digest: datumsDigest(datumsVersion()),
+        },
+      ]);
+      const result = await publishStations(store, [split], ["test"], []);
+      assert.ok("waiting" in result && result.waiting.has("test/a"));
+      assert.equal((await readStationList(stationsPath(store)))![0]!.chart_datum, "SKN");
+      const [measured] = await stationsToMeasure(store, [split]);
+      assert.deepEqual([measured!.chart_datum, measured!.chart_refused], ["SKN", undefined]);
     } finally {
       delete registry.test;
     }
