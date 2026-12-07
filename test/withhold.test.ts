@@ -775,7 +775,7 @@ describe("withhold", () => {
       lag_h: 0,
       lag_rms_m: 0.004,
       // Level at their own times, so their readings aren't compared.
-      reading_lag_min: null,
+      reading_lags: null,
       reading_share: null,
       reading_share_zero: null,
       reading_months: null,

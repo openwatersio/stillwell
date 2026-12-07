@@ -10,7 +10,8 @@
 import type { DatumReport } from "./datums.ts";
 import type { FitDatumGap } from "./fit/datum-checks.ts";
 import { DIFFERS_FROM_FIT_M, FIT_DATUMS, toTenthMm } from "./fit/datum-rule.ts";
-import { confirmedShift, MIN_MONTHS, type DataMatch } from "./matches.ts";
+import { confirmedShift, lagsText, MIN_MONTHS, type DataMatch } from "./matches.ts";
+import type { SlotLag } from "./reading-lag.ts";
 import { moved } from "./positions.ts";
 import { ID_KM, isCopyOf, relays, type How, type LinkReport } from "./same-as.ts";
 import type { Station } from "./schema.ts";
@@ -53,7 +54,7 @@ export interface CheckRow {
   lag_rms_m: number | null;
   reading_months: number | null;
   reading_confirmed: number | null;
-  reading_lag_min: number | null;
+  reading_lags: SlotLag[] | null;
   reading_share: number | null;
   reading_share_zero: number | null;
   km: number | null;
@@ -77,7 +78,7 @@ const EMPTY = {
   lag_rms_m: null,
   reading_months: null,
   reading_confirmed: null,
-  reading_lag_min: null,
+  reading_lags: null,
   reading_share: null,
   reading_share_zero: null,
   km: null,
@@ -351,7 +352,7 @@ function readings(m: DataMatch) {
   return {
     reading_months: m.reading_months ?? null,
     reading_confirmed: m.reading_confirmed ?? null,
-    reading_lag_min: m.reading_lag_min ?? null,
+    reading_lags: m.reading_lags ?? null,
     reading_share: m.reading_share ?? null,
     reading_share_zero: m.reading_share_zero ?? null,
   };
@@ -364,6 +365,6 @@ function readingsSay(m: DataMatch): string {
   if (m.reading_months == null) return "Their readings haven't been compared.";
   const of = `${m.reading_confirmed ?? 0} of ${m.reading_months} months`;
   if (confirmedShift(m))
-    return `Their readings confirm a clock offset: in ${of}, most are equal at a lag, by median ${m.reading_lag_min} min with ${pct(m.reading_share!)} equal against ${pct(m.reading_share_zero!)} at the same times.`;
+    return `Their readings confirm a clock offset: in ${of}, most are equal with ${m.b}'s times moved ${lagsText(m.reading_lags!)}, ${pct(m.reading_share!)} equal against ${pct(m.reading_share_zero!)} at the same times.`;
   return `Their readings don't confirm a clock offset: ${of} do, under the ${MIN_MONTHS} needed.`;
 }

@@ -10,7 +10,7 @@
 import { FINDINGS, recipient, type CheckRow, type Finding, type Stations } from "./checks.ts";
 import { SAME_GAUGE } from "./cross-check.ts";
 import { addressed, block } from "./errata.ts";
-import { DIFFER_M } from "./matches.ts";
+import { DIFFER_M, MIN_MONTHS } from "./matches.ts";
 import { moved } from "./positions.ts";
 import { ID_KM } from "./same-as.ts";
 
@@ -37,6 +37,7 @@ export function monthOf(ms: number): string {
 }
 
 const cm = (m: number) => `${(m * 100).toFixed(1)} cm`;
+const pct = (share: number) => `${Math.round(share * 100)}%`;
 const count = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const coordinate = (value: number, pos: string, neg: string) =>
   `${Math.abs(value).toFixed(4)}°${value < 0 ? neg : pos}`;
@@ -55,6 +56,28 @@ export function shift(row: CheckRow, about: string): string {
   const h = (about === row.other ? 1 : -1) * row.lag_h!;
   return `${Math.abs(h)} h ${h > 0 ? "later" : "earlier"}`;
 }
+
+/**
+ * The minutes `about`'s readings need moving by to equal the other's, from
+ * `reading_lags`, which move `other`'s: one slot's, such as "60 min later",
+ * or each slot's, by the minute of the hour `about` stamps its readings in it,
+ * such as "105 min later for its readings at :00 and 120 min later for those at :30".
+ */
+export function readingShift(row: CheckRow, about: string): string {
+  const lags = row.reading_lags!;
+  const each = lags.map(({ slot_min, lag_min }, i) => {
+    const m = (about === row.other ? 1 : -1) * lag_min;
+    const minute = about === row.other ? (((slot_min - lag_min) % 60) + 60) % 60 : slot_min;
+    const moved = `${Math.abs(m)} min ${m > 0 ? "later" : "earlier"}`;
+    if (lags.length === 1) return moved;
+    return `${moved} for ${i ? "those" : "its readings"} at :${String(minute).padStart(2, "0")}`;
+  });
+  return each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each.at(-1)}` : each[0]!;
+}
+
+/** Whether a `levels_shifted` row's readings confirm a clock offset (`confirmedShift` in src/matches.ts). */
+const confirmed = (row: CheckRow) =>
+  (row.reading_confirmed ?? 0) >= MIN_MONTHS && !!row.reading_lags;
 
 const compared = (row: CheckRow) =>
   `over the ${row.months} months both hold, ${count(row.hours!)} shared hours`;
@@ -86,11 +109,11 @@ const SECTIONS: Partial<Record<Finding, Section>> = {
   levels_shifted: {
     heading: "Copies that agree with the original only at a shift of hours",
     means:
-      "Each of these records agrees with the gauge it copies only once its times are moved by whole hours. A clock or time zone error in the copy would do that. Hourly levels can't tell one from a copy that lags its original for another reason.",
+      "Each of these records agrees with the gauge it copies only once its times are moved by whole hours. A clock or time zone error in the copy would do that. Hourly levels alone can't tell one from a copy that lags its original for another reason, so we also compare the two records' own readings as they're stamped. Where most of them are equal once moved, in at least 6 months, and far fewer at the same times, the copy holds the gauge's readings at other times than the gauge gives them, and we give the minutes they're equal at. A copy can move the readings of each part of its hour by a different amount.",
     meanwhile:
       "What we do meanwhile: the store publishes the shift among its checks. Where an erratum already covers a record, it is named.",
     item: (row, about, says) =>
-      `${says(about)} differs from ${says(otherOf(row, about))} by ${cm(row.rms_m!)} RMS in the median month at the same hours, and by ${cm(row.lag_rms_m!)} once its times are moved ${shift(row, about)}, ${atSameHours(row)}.`,
+      `${says(about)} differs from ${says(otherOf(row, about))} by ${cm(row.rms_m!)} RMS in the median month at the same hours, and by ${cm(row.lag_rms_m!)} once its times are moved ${shift(row, about)}, ${atSameHours(row)}.${confirmed(row) ? ` Its readings equal the other's once moved ${readingShift(row, about)}: ${pct(row.reading_share!)} of them in the median month of the ${row.reading_confirmed} that show it, against ${pct(row.reading_share_zero!)} at the same times.` : ""}`,
   },
 };
 

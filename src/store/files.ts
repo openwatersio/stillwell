@@ -366,8 +366,9 @@ const FLAG: Column = {
 };
 
 /**
- * A pair's readings compared as they're stamped, month by month, where its hourly levels agree only
- * at a whole-hour lag (`readingLag` in src/reading-lag.ts, judged by `confirmsMonth` in src/matches.ts).
+ * A pair's readings compared as they're stamped, month by month and slot by slot of the hour, where its
+ * hourly levels agree only at a whole-hour lag (`readingLag` in src/reading-lag.ts, judged by
+ * `confirmsMonth` in src/matches.ts).
  */
 const READING_COLUMNS: Column[] = [
   {
@@ -375,38 +376,37 @@ const READING_COLUMNS: Column[] = [
     type: "INTEGER",
     nullable: true,
     description:
-      "Null unless the pair's hourly levels agree within 1 cm only at a `lag_h` other than 0 and `matches` has since compared its good and preliminary readings over the same window, as they're stamped, month by month: the months in which some lag, up to 3 hours either way in steps of the finer record's own interval, shares 200 readings. A month's lag is the one at which the most of `a`'s readings equal `b`'s within 2 mm, once the median difference is removed. Null too where no month shares that many, and where either record holds hourly means, which equal no reading.",
+      "Null unless the pair's hourly levels agree within 1 cm only at a `lag_h` other than 0 and `matches` has since compared its good and preliminary readings over the same window, as they're stamped, month by month: the months in which some slot of the hour has a lag, up to 3 hours either way in steps of the finer record's own interval, that shares 200 readings. Where `a` is read every 15, 20 or 30 minutes, each of its readings in an hour has a slot, by its minute of the hour, with a lag of its own, and otherwise the hour is one slot. A slot's lag is the one at which the most of its readings in `a` equal `b`'s within 2 mm, once the median difference is removed. Null too where no month shares that many, and where either record holds hourly means, which equal no reading.",
   },
   {
     name: "reading_confirmed",
     type: "INTEGER",
     nullable: true,
     description:
-      "Of those months, how many confirm a clock offset: their lag isn't 0 and is the same way as `lag_h`, at least 0.5 of the readings are equal there, and the share equal at the same times was measured and is at least 0.2 lower. One record then relays the other's readings at other times than the other gives them; 6 such months, as many as `months` needs, confirm the pair.",
+      "Of those months, how many confirm a clock offset: no slot's lag is 0 and each is the same way as `lag_h`, at least 0.5 of the readings in those slots are equal at their slot's lag, and the share equal at the same times was measured and is at least 0.2 lower. One record then relays the other's readings at other times than the other gives them. 6 such months, as many as `months` needs, confirm the pair.",
   },
   {
-    name: "reading_lag_min",
-    type: "INTEGER",
+    name: "reading_lags",
+    type: "STRUCT(slot_min INTEGER, lag_min INTEGER)[]",
     nullable: true,
     description:
-      "The median of the confirming months' lags, to the minute, in minutes to add to `b`'s times; null where no month confirms.",
+      "Each slot of the hour, by `slot_min`, its first minute in `a`'s times, 0 where the hour is one slot, and its lag, `lag_min`, in minutes to add to `b`'s times: the lag most confirming months give the slot, the one nearer 0 on a tie. Sorted by slot, and null where no month confirms. A relay that stamps two of the other's readings in each hour 105 and 120 minutes early has two slots with those lags.",
   },
   {
     name: "reading_share",
     type: "DOUBLE",
     nullable: true,
     description:
-      "The median of the confirming months' shares of readings equal at their lag; null where no month confirms.",
+      "The median of the confirming months' shares of readings equal at their slots' lags, and null where no month confirms.",
   },
   {
     name: "reading_share_zero",
     type: "DOUBLE",
     nullable: true,
     description:
-      "The median of the confirming months' shares of readings equal at the same times; null where no month confirms.",
+      "The median of the confirming months' shares of readings equal at the same times, and null where no month confirms.",
   },
 ];
-
 const SOURCE_FLAG: Column = {
   name: "source_flag",
   type: "UTINYINT",

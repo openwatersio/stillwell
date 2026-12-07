@@ -1,5 +1,5 @@
 import { monthlyAgreement, SAME_GAUGE, type Hourly } from "./cross-check.ts";
-import { readingLag, type MonthLag, type Readings } from "./reading-lag.ts";
+import { readingLag, type MonthLag, type Readings, type SlotLag } from "./reading-lag.ts";
 import { distanceKm as km, median } from "./stats.ts";
 import { Flag, type StoredStation } from "./schema.ts";
 import { comparable, joinsNoGroup, NEAR_KM } from "./same-as.ts";
@@ -47,9 +47,13 @@ export interface DataMatch {
   reading_months?: number | null;
   /** Of those, the months `confirmsMonth` finds a clock offset in. */
   reading_confirmed?: number | null;
-  /** The median, over the months that confirm one, of their lags in minutes to add to `b`'s times; null where none does. */
-  reading_lag_min?: number | null;
-  /** The median, over the same months, of the share of readings equal at their lag. */
+  /**
+   * Each slot of the hour in `a`'s times and its lag in minutes to add to `b`'s
+   * times, by slot: the lag most of the months that confirm one agree on;
+   * null where none does.
+   */
+  reading_lags?: SlotLag[] | null;
+  /** The median, over the same months, of the share of readings equal at their slots' lags. */
   reading_share?: number | null;
   /** The median, over the same months, of the share of readings equal at the same times. */
   reading_share_zero?: number | null;
@@ -107,16 +111,15 @@ export const CONFIRM_MARGIN = 0.2;
 const bp = (share: number) => Math.round(share * 1e4);
 /**
  * A month of a pair `shiftedByData` finds whose readings confirm the offset:
- * at its best lag, other than zero and the same way as `lag_h`, at least
- * `CONFIRM_SHARE` of `a`'s readings equal `b`'s, and the share equal at
- * the same times, which must have been measured, is at least
+ * at each slot's best lag, every one other than zero and the same way as
+ * `lag_h`, at least `CONFIRM_SHARE` of `a`'s readings equal `b`'s, and the
+ * share equal at the same times, which must have been measured, is at least
  * `CONFIRM_MARGIN` lower. One record relays the other's readings at other
  * times than it gives them. A lag between two gauges' levels, such as a
  * river's travel time, holds few equal readings.
  */
 export const confirmsMonth = (m: MonthLag, lag_h: number) =>
-  m.lag_min !== 0 &&
-  Math.sign(m.lag_min) === Math.sign(lag_h) &&
+  m.lags.every(({ lag_min }) => lag_min !== 0 && Math.sign(lag_min) === Math.sign(lag_h)) &&
   m.share_zero !== null &&
   bp(m.share) >= bp(CONFIRM_SHARE) &&
   bp(m.share) - bp(m.share_zero) >= bp(CONFIRM_MARGIN);
@@ -125,16 +128,40 @@ export const confirmedShift = (m: DataMatch) =>
   shiftedByData(m) && (m.reading_confirmed ?? 0) >= MIN_MONTHS;
 
 /**
- * The `reading_*` columns of a pair at `lag_h` from its months: medians over
- * the months that confirm an offset. All null where no month could be
- * measured, which says nothing either way.
+ * Each slot of the hour in `months` and the lag most of them give it, by
+ * slot; a tie goes to the lag nearer zero, and between a lag and its opposite
+ * to the negative one, as within a month.
+ */
+function slotLags(months: MonthLag[]): SlotLag[] {
+  const counts = new Map<number, Map<number, number>>();
+  for (const { lags } of months)
+    for (const { slot_min, lag_min } of lags) {
+      const slot = counts.get(slot_min) ?? new Map<number, number>();
+      slot.set(lag_min, (slot.get(lag_min) ?? 0) + 1);
+      counts.set(slot_min, slot);
+    }
+  return [...counts]
+    .sort((x, y) => x[0] - y[0])
+    .map(([slot_min, lags]) => ({
+      slot_min,
+      lag_min: [...lags].sort(
+        (x, y) => y[1] - x[1] || Math.abs(x[0]) - Math.abs(y[0]) || x[0] - y[0],
+      )[0]![0],
+    }));
+}
+
+/**
+ * The `reading_*` columns of a pair at `lag_h` from its months, over the
+ * months that confirm an offset: each slot's lag most of them agree on, and
+ * the median shares. All null where no month could be measured, which says
+ * nothing either way.
  */
 export function readingColumns(months: MonthLag[], lag_h: number) {
   if (!months.length)
     return {
       reading_months: null,
       reading_confirmed: null,
-      reading_lag_min: null,
+      reading_lags: null,
       reading_share: null,
       reading_share_zero: null,
     };
@@ -147,12 +174,23 @@ export function readingColumns(months: MonthLag[], lag_h: number) {
   return {
     reading_months: months.length,
     reading_confirmed: confirming.length,
-    reading_lag_min: confirming.length
-      ? Math.round(median(confirming.map((m) => m.lag_min)))
-      : null,
+    reading_lags: confirming.length ? slotLags(confirming) : null,
     reading_share: share(confirming.map((m) => m.share)),
     reading_share_zero: share(confirming.map((m) => m.share_zero!)),
   };
+}
+
+/**
+ * `reading_lags` in words: one slot's lag, such as "-60 min", or each slot's,
+ * such as "-105 min at :00 and -120 min at :30".
+ */
+export function lagsText(lags: SlotLag[]): string {
+  const each = lags.map(({ slot_min, lag_min }) =>
+    lags.length === 1
+      ? `${lag_min} min`
+      : `${lag_min} min at :${String(slot_min).padStart(2, "0")}`,
+  );
+  return each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each.at(-1)}` : each[0]!;
 }
 
 const hasLevels = (s: StoredStation) =>
@@ -657,13 +695,23 @@ export async function readMatches(store: string): Promise<DataMatch[]> {
     // Absent from a file written before the readings were compared.
     reading_months: orNull(r.reading_months),
     reading_confirmed: orNull(r.reading_confirmed),
-    reading_lag_min: orNull(r.reading_lag_min),
+    reading_lags: slotLagsOf(r.reading_lags),
     reading_share: orNull(r.reading_share),
     reading_share_zero: orNull(r.reading_share_zero),
   }));
 }
 
 const orNull = (value: unknown) => (value === null || value === undefined ? null : Number(value));
+
+/** A `STRUCT(slot_min, lag_min)[]` as DuckDB returns it, a list with `items` of structs with `entries`. */
+const slotLagsOf = (value: unknown): SlotLag[] | null => {
+  if (value === null || value === undefined) return null;
+  const items = Array.isArray(value) ? value : (value as { items: unknown[] }).items;
+  return items.map((item) => {
+    const s = ((item as { entries?: object }).entries ?? item) as Record<string, unknown>;
+    return { slot_min: Number(s.slot_min), lag_min: Number(s.lag_min) };
+  });
+};
 
 /** A TIMESTAMPTZ as DuckDB returns it, in ISO form. */
 const iso = (value: unknown) =>

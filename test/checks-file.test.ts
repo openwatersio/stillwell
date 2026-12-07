@@ -142,7 +142,12 @@ describe("levels_shifted", () => {
   const months = (confirmed: number) => ({
     reading_months: 30,
     reading_confirmed: confirmed,
-    reading_lag_min: confirmed ? 60 : null,
+    reading_lags: confirmed
+      ? [
+          { slot_min: 0, lag_min: 45 },
+          { slot_min: 30, lag_min: 60 },
+        ]
+      : null,
     reading_share: confirmed ? 0.9 : null,
     reading_share_zero: confirmed ? 0.25 : null,
   });
@@ -155,15 +160,15 @@ describe("levels_shifted", () => {
       [
         confirmed.reading_months,
         confirmed.reading_confirmed,
-        confirmed.reading_lag_min,
+        confirmed.reading_lags,
         confirmed.reading_share,
         confirmed.reading_share_zero,
       ],
-      [30, 24, 60, 0.9, 0.25],
+      [30, 24, months(24).reading_lags, 0.9, 0.25],
     );
     assert.match(
       confirmed.detail,
-      /Their readings confirm a clock offset: in 24 of 30 months, most are equal at a lag, by median 60 min with 90% equal against 25% at the same times\.$/,
+      /Their readings confirm a clock offset: in 24 of 30 months, most are equal with test\/d's times moved 45 min at :00 and 60 min at :30, 90% equal against 25% at the same times\.$/,
     );
     assert.match(
       shifted(months(5)).detail,
