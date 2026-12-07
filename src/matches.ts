@@ -124,18 +124,27 @@ const bp = (share: number) => Math.round(share * 1e4);
 /**
  * A month of a pair `shiftedByData` finds whose readings confirm the offset:
  * it was measured, every slot the coarser record stamps readings in that month
- * has a lag other than zero and the same way as `lag_h`, at least
- * `CONFIRM_SHARE` of the compared readings are equal at their slot's lag, and
- * the share of the same readings equal at the same times is at least
- * `CONFIRM_MARGIN` lower. One record relays the other's readings at other
- * times than it gives them. A lag between two gauges' levels, such as a
- * river's travel time, holds few equal readings.
+ * has a lag other than zero and the same way as `lag_h`, at which at least
+ * `CONFIRM_SHARE` of the slot's own readings with a counterpart there are
+ * equal, at least `CONFIRM_SHARE` of the compared readings of all slots are
+ * equal at their slot's lag, and the share of the same readings equal at the
+ * same times is at least `CONFIRM_MARGIN` lower. The margin is over the
+ * slots together, as a slot can have no reading at the same time as the
+ * other's, such as a 15-minute relay's :15 against a 6-minute gauge. One
+ * record relays the other's readings at other times than it gives them. A lag
+ * between two gauges' levels, such as a river's travel time, holds few equal
+ * readings.
  */
 export const confirmsMonth = (m: MonthLag, lag_h: number) =>
   m.share !== null &&
   m.share_zero !== null &&
   m.lags.every(
-    ({ lag_min }) => lag_min !== null && lag_min !== 0 && Math.sign(lag_min) === Math.sign(lag_h),
+    ({ lag_min, share }) =>
+      lag_min !== null &&
+      lag_min !== 0 &&
+      Math.sign(lag_min) === Math.sign(lag_h) &&
+      share !== null &&
+      bp(share) >= bp(CONFIRM_SHARE),
   ) &&
   bp(m.share) >= bp(CONFIRM_SHARE) &&
   bp(m.share) - bp(m.share_zero) >= bp(CONFIRM_MARGIN);
@@ -644,8 +653,15 @@ export async function compareStations(
             years.flatMap((year) =>
               (epochs.get(`${s.id} ${year}`) ?? []).map((epoch) => ({ year, epoch })),
             );
+          // Where a year or epoch begins or ends, as an hour's value comes from one file only.
+          const bounds = (s: StoredStation) =>
+            files(s).flatMap(({ year, epoch }) => [
+              Date.UTC(year, 0, 1),
+              Date.UTC(year + 1, 0, 1),
+              ...(epochWindow(s.epochs, epoch) ?? []),
+            ]);
           const [ra, rb] = [await readings(store, a, files(a)), await readings(store, b, files(b))];
-          if (ra && rb && sameAsHourly(ra, x) && sameAsHourly(rb, y))
+          if (ra && rb && sameAsHourly(ra, x, bounds(a)) && sameAsHourly(rb, y, bounds(b)))
             fresh.set(key, { ...row, ...readingColumns(readingLag(ra, rb), row.lag_h, row) });
           else {
             // A file gone or rewritten since the hourly read: last month's readings stand where they
@@ -727,9 +743,18 @@ export async function readReadings(
  * same files earlier at every hour both hold, each hour's the reading nearest
  * it within a minute, as `readHourly` takes it. A file rewritten between the
  * two reads, such as by a backfill, doesn't, while one that only gained or
- * lost readings at hours the other lacks still does.
+ * lost readings at hours the other lacks still does. An hour within a minute
+ * of one of `bounds`, where a year or an epoch's span begins or ends, isn't
+ * compared: the hourly read takes its value from the file of the hour's year
+ * and epoch, which can hold a reading the readings take from the other file.
  */
-export function sameAsHourly(r: Readings, hourly: Hourly): boolean {
+export function sameAsHourly(r: Readings, hourly: Hourly, bounds: number[] = []): boolean {
+  const across = new Set(
+    bounds.flatMap((t) => {
+      const h = Math.round(t / HOUR_MS);
+      return Math.abs(t - h * HOUR_MS) <= MINUTE_MS ? [h] : [];
+    }),
+  );
   const nearest = new Map<number, [number, number]>();
   for (let i = 0; i < r.times.length; i++) {
     const t = r.times[i]!;
@@ -740,6 +765,7 @@ export function sameAsHourly(r: Readings, hourly: Hourly): boolean {
       nearest.set(h, [off, r.levels[i]!]);
   }
   for (const [h, [, level]] of nearest) {
+    if (across.has(h)) continue;
     const v = hourly.levels[h - hourly.start];
     // Readings come rounded to 0.1 mm, hourly levels as stored.
     if (v !== undefined && !Number.isNaN(v) && Math.round(v * 10_000) / 10_000 !== level)

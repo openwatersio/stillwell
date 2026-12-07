@@ -462,7 +462,7 @@ describe("20261207-reading-lags", () => {
     );
   });
 
-  it("lists a shifted pair not compared, whose row matches kept from last month, without failing on it", () => {
+  it("lists a shifted pair whose readings weren't compared, without failing on it", () => {
     const kept = good.map((g) => (g === means ? { ...means, ...readingsOf({} as DataMatch) } : g));
     assert.deepEqual(readingProblems(kept), []);
     assert.deepEqual(uncompared(kept), ["test/c test/d"]);

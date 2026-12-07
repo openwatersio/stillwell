@@ -17,6 +17,7 @@ import {
   readingsOf,
   unmeasuredColumns,
   readMatches,
+  sameAsHourly,
   readReadings,
   writeMatches,
   hourMeans,
@@ -118,13 +119,18 @@ const match = (a: string, b: string, fields: Partial<DataMatch> = {}): DataMatch
 describe("confirmsMonth", () => {
   const month = (fields: Partial<MonthLag> = {}): MonthLag => ({
     month: 0,
-    lags: [{ slot_min: 0, lag_min: -60 }],
+    lags: [{ slot_min: 0, lag_min: -60, share: 0.9 }],
     share: 0.9,
     share_zero: 0.3,
     ...fields,
   });
-  const lags = (...each: [number, number | null][]) =>
-    each.map(([slot_min, lag_min]) => ({ slot_min, lag_min }));
+  // Each slot's own share 0.9 where it has a lag, unless given.
+  const lags = (...each: [number, number | null, number?][]) =>
+    each.map(([slot_min, lag_min, share = 0.9]) => ({
+      slot_min,
+      lag_min,
+      share: lag_min === null ? null : share,
+    }));
 
   it("takes a month mostly equal at a lag the same way as the hourly one, well more than at the same times", () => {
     assert.equal(confirmsMonth(month(), -1), true);
@@ -144,6 +150,8 @@ describe("confirmsMonth", () => {
       { lags: lags([0, -105], [30, 15]) },
       // A slot the coarser record stamps that no lag could be measured in.
       { lags: lags([0, -105], [30, null]) },
+      // A slot whose own readings are mostly unequal at its lag, though the slots together are.
+      { lags: lags([0, -105, 0.99], [30, -120, 0.4999]) },
       // Not measured: no shares, so no confirmation.
       { share: null, share_zero: null },
       { share_zero: null },
@@ -162,7 +170,7 @@ describe("readingColumns", () => {
     share_zero: number | null,
   ) => ({
     month,
-    lags: [{ slot_min: 0, lag_min }],
+    lags: [{ slot_min: 0, lag_min, share }],
     share,
     share_zero,
   });
@@ -224,8 +232,8 @@ describe("readingColumns", () => {
     const two = (month: number, at0: number, at30: number) => ({
       month,
       lags: [
-        { slot_min: 0, lag_min: at0 },
-        { slot_min: 30, lag_min: at30 },
+        { slot_min: 0, lag_min: at0, share: 0.95 },
+        { slot_min: 30, lag_min: at30, share: 0.95 },
       ],
       share: 0.95,
       share_zero: 0.3,
@@ -283,6 +291,8 @@ describe("readingLag", () => {
     3 + Math.sin(t / (9 * 3600_000)) + 0.4 * Math.sin(t / (31 * 3600_000));
   const lags = (...each: [number, number | null][]) =>
     each.map(([slot_min, lag_min]) => ({ slot_min, lag_min }));
+  /** A month's slots and their lags, without their shares. */
+  const slots = (x: MonthLag) => x.lags.map(({ slot_min, lag_min }) => ({ slot_min, lag_min }));
 
   it("finds a relay's readings stamped an hour late, month by month", () => {
     const gauge = series(90, 15, river);
@@ -296,7 +306,7 @@ describe("readingLag", () => {
     );
     for (const x of months) {
       // A 15-minute relay: each quarter hour a slot, all an hour late.
-      assert.deepEqual(x.lags, lags([0, 60], [15, 60], [30, 60], [45, 60]));
+      assert.deepEqual(slots(x), lags([0, 60], [15, 60], [30, 60], [45, 60]));
       assert.equal(x.share, 1);
       assert.ok(x.share_zero! < 0.2);
     }
@@ -320,7 +330,7 @@ describe("readingLag", () => {
     assert.equal(months.length, 2);
     assert.equal(by, "a");
     for (const x of months) {
-      assert.deepEqual(x.lags, lags([0, 60], [15, 63], [30, 60], [45, 63]));
+      assert.deepEqual(slots(x), lags([0, 60], [15, 63], [30, 60], [45, 63]));
       assert.equal(x.share, 1);
       assert.equal(confirmsMonth(x, 1), true);
     }
@@ -350,7 +360,7 @@ describe("readingLag", () => {
     };
     const { months } = readingLag(gauge, relay);
     assert.equal(months.length, 1);
-    assert.deepEqual(months[0]!.lags, lags([0, -60]));
+    assert.deepEqual(slots(months[0]!), lags([0, -60]));
     assert.equal(months[0]!.share, 0.75);
   });
 
@@ -358,7 +368,7 @@ describe("readingLag", () => {
     const gauge = series(31, 1, river);
     const relay = series(31, 1, (t) => river(t - 7 * MIN));
     const [x] = readingLag(relay, gauge).months;
-    assert.deepEqual(x!.lags, lags([0, 7]));
+    assert.deepEqual(slots(x!), lags([0, 7]));
     assert.equal(x!.share, 1);
   });
 
@@ -374,9 +384,24 @@ describe("readingLag", () => {
     assert.equal(by, "a");
     // The first reading has no counterpart an hour before, so January compares 743.
     assert.deepEqual(months, [
-      { month: 2025 * 12, lags: lags([0, 60]), share: 1, share_zero: 7 / 743 },
-      { month: 2025 * 12 + 1, lags: lags([0, 60]), share: 1, share_zero: 11 / 672 },
-      { month: 2025 * 12 + 2, lags: lags([0, 60]), share: 1, share_zero: 7 / 744 },
+      {
+        month: 2025 * 12,
+        lags: [{ ...lags([0, 60])[0]!, share: 1 }],
+        share: 1,
+        share_zero: 7 / 743,
+      },
+      {
+        month: 2025 * 12 + 1,
+        lags: [{ ...lags([0, 60])[0]!, share: 1 }],
+        share: 1,
+        share_zero: 11 / 672,
+      },
+      {
+        month: 2025 * 12 + 2,
+        lags: [{ ...lags([0, 60])[0]!, share: 1 }],
+        share: 1,
+        share_zero: 7 / 744,
+      },
     ]);
   });
 
@@ -388,7 +413,7 @@ describe("readingLag", () => {
       months: [x],
     } = readingLag(relay, gauge);
     assert.equal(by, "a");
-    assert.deepEqual(x!.lags, lags([0, -105], [30, -120]));
+    assert.deepEqual(slots(x!), lags([0, -105], [30, -120]));
     assert.equal(x!.share, 1);
     assert.ok(x!.share_zero! < 0.2);
     assert.equal(confirmsMonth(x!, -2), true);
@@ -401,12 +426,12 @@ describe("readingLag", () => {
       months: [x],
     } = readingLag(gauge, series(31, 30, twoSlots));
     assert.equal(by, "b");
-    assert.deepEqual(x!.lags, lags([0, 105], [30, 120]));
+    assert.deepEqual(slots(x!), lags([0, 105], [30, 120]));
     assert.equal(x!.share, 1);
     assert.equal(confirmsMonth(x!, 2), true);
     // 105 minutes early at :00 and 135 at :30 move both onto the gauge's :45, and stay two slots.
     const far = series(31, 30, (t) => river(t + (minute(t) ? 135 : 105) * MIN));
-    assert.deepEqual(readingLag(gauge, far).months[0]!.lags, lags([0, 105], [30, 135]));
+    assert.deepEqual(slots(readingLag(gauge, far).months[0]!), lags([0, 105], [30, 135]));
   });
 
   it("slots by the coarser record whichever it is, so the order of the two changes nothing", () => {
@@ -415,12 +440,12 @@ describe("readingLag", () => {
     const relay = series(31, 60, (t) => river(t - 60 * MIN));
     const ab = readingLag(gauge, relay);
     assert.equal(ab.by, "b");
-    assert.deepEqual(ab.months[0]!.lags, lags([0, -60]));
+    assert.deepEqual(slots(ab.months[0]!), lags([0, -60]));
     assert.equal(ab.months[0]!.share, 1);
     assert.equal(confirmsMonth(ab.months[0]!, -1), true);
     const ba = readingLag(relay, gauge);
     assert.equal(ba.by, "a");
-    assert.deepEqual(ba.months[0]!.lags, lags([0, 60]));
+    assert.deepEqual(slots(ba.months[0]!), lags([0, 60]));
     assert.equal(ba.months[0]!.share, ab.months[0]!.share);
   });
 
@@ -429,7 +454,7 @@ describe("readingLag", () => {
     // A relay at :15 and :45, an hour late.
     const relay = series(31, 30, (t) => river(t - 60 * MIN), 15);
     const [x] = readingLag(relay, gauge).months;
-    assert.deepEqual(x!.lags, lags([15, 60], [45, 60]));
+    assert.deepEqual(slots(x!), lags([15, 60], [45, 60]));
   });
 
   it("doesn't measure a month with a slot the coarser record stamps that no lag shares enough readings in", () => {
@@ -440,11 +465,11 @@ describe("readingLag", () => {
       (t) => minute(t) !== 15 || t < t0 + 3 * 86_400_000,
     );
     const [jan, feb] = readingLag(relay, gauge).months;
-    assert.deepEqual(jan!.lags, lags([0, 60], [15, null], [30, 60], [45, 60]));
+    assert.deepEqual(slots(jan!), lags([0, 60], [15, null], [30, 60], [45, 60]));
     assert.equal(measured(jan!), false);
     assert.equal(confirmsMonth(jan!, 1), false);
     // In February it stamps no reading at a quarter past, so every slot it stamps is measured.
-    assert.deepEqual(feb!.lags, lags([0, 60], [30, 60], [45, 60]));
+    assert.deepEqual(slots(feb!), lags([0, 60], [30, 60], [45, 60]));
     assert.equal(feb!.share, 1);
     assert.equal(confirmsMonth(feb!, 1), true);
   });
@@ -458,7 +483,7 @@ describe("readingLag", () => {
     // water and so equal, but none at their lag.
     const relay = series(31, 15, (t) => level(t - 30 * MIN));
     const [x] = readingLag(relay, gauge).months;
-    assert.deepEqual(x!.lags, lags([0, 30], [15, 30], [30, 30], [45, 30]));
+    assert.deepEqual(slots(x!), lags([0, 30], [15, 30], [30, 30], [45, 30]));
     const at = new Map(Array.from(gauge.times, (t, i) => [t, gauge.levels[i]!]));
     const both = Array.from(relay.times.keys()).filter(
       (i) => at.has(relay.times[i]!) && at.has(relay.times[i]! - 30 * MIN),
@@ -467,6 +492,64 @@ describe("readingLag", () => {
     const mid = d[d.length >> 1]!;
     assert.equal(x!.share, 1);
     assert.equal(x!.share_zero, d.filter((v) => Math.abs(v - mid) <= 0.002).length / both.length);
+  });
+
+  it("doesn't confirm a month with a slot whose own readings are mostly unequal at its lag", () => {
+    // A 15-minute relay of a 6-minute gauge, an hour late at :00 and :30, and at :15 and :45 63 minutes
+    // late with noise, so few equal. The gauge stamps no reading at :15 or :45, so those slots add nothing to the shares
+    // over the readings compared, which are all equal.
+    const six = series(62, 6, river);
+    const other = (t: number) => river(t - 63 * MIN) + 0.005 * Math.sin(t / 700_000);
+    const copy = series(62, 15, (t) => (minute(t) % 30 ? other(t) : river(t - 60 * MIN)));
+    const months = readingLag(copy, six).months.filter(measured);
+    assert.ok(months.length);
+    for (const x of months) {
+      assert.equal(x.share, 1);
+      assert.ok(
+        x.lags.every((l) => l.lag_min! > 0),
+        JSON.stringify(x.lags),
+      );
+      assert.ok(
+        x.lags.some((l) => l.share! < 0.5),
+        JSON.stringify(x.lags),
+      );
+      assert.equal(confirmsMonth(x, 1), false);
+    }
+    // A 1-minute gauge: every slot is compared, and three of four equal outweigh one that isn't.
+    const gauge = series(31, 1, river);
+    const relay = series(31, 15, (t) =>
+      minute(t) === 45 ? river(t - 60 * MIN) + 0.02 * Math.sin(t / 500_000) : river(t - 60 * MIN),
+    );
+    const [x] = readingLag(relay, gauge).months;
+    assert.ok(x!.share! >= 0.5 && x!.share! - x!.share_zero! >= 0.2, JSON.stringify(x));
+    assert.ok(
+      x!.lags.every((l) => l.lag_min! > 0),
+      JSON.stringify(x!.lags),
+    );
+    assert.ok(x!.lags.find((l) => l.slot_min === 45)!.share! < 0.5, JSON.stringify(x!.lags));
+    assert.equal(confirmsMonth(x!, 1), false);
+  });
+
+  it("tries the lags for the minutes a month's readings are stamped at, and names the slot by the most common", () => {
+    // An hourly relay of a 6-minute gauge stamped on the hour in January, an hour late, and at :45 after,
+    // 63 minutes late. Most of its readings are at :45, which names the slot, but January's lag of 60
+    // moves :45 onto no minute the gauge stamps.
+    const gauge = series(90, 6, river);
+    const jan = series(31, 60, (t) => river(t - 60 * MIN));
+    const later = series(59, 60, (t) => river(t - 63 * MIN), 31 * 1440 + 45);
+    const relay: Readings = {
+      times: Float64Array.from([...jan.times, ...later.times]),
+      levels: Float64Array.from([...jan.levels, ...later.levels]),
+    };
+    const [first, ...rest] = readingLag(relay, gauge).months;
+    assert.deepEqual(slots(first!), lags([45, 60]));
+    assert.ok(measured(first!));
+    assert.equal(confirmsMonth(first!, 1), true);
+    // After January each reading has its lag, but no counterpart at the same time to measure it against.
+    for (const x of rest) {
+      assert.deepEqual(slots(x), lags([45, 63]));
+      assert.equal(measured(x), false);
+    }
   });
 
   it("finds few equal readings between gauges a river's travel time apart", () => {
@@ -491,7 +574,7 @@ describe("readingLag", () => {
     const gauge = only(series(31, 15, river), (t) => minute(t) < 30);
     const relay = series(31, 60, (t) => river(t - 30 * MIN), 30);
     const [x] = readingLag(relay, gauge).months;
-    assert.deepEqual(x!.lags, lags([30, 30]));
+    assert.deepEqual(slots(x!), lags([30, 30]));
     assert.equal(x!.share_zero, null);
     assert.equal(confirmsMonth(x!, 1), false);
   });
@@ -716,6 +799,33 @@ describe("hourMeans", () => {
         [START, 2],
         [START + 1, 4],
       ],
+    );
+  });
+});
+
+describe("sameAsHourly", () => {
+  const year = Date.UTC(2026, 0, 1);
+  const h = year / 3_600_000;
+  // Half a minute either side of the new year, each from its own year's file. The hourly read takes the
+  // hour from the new year's file, whose reading is the later one.
+  const readings: Readings = {
+    times: Float64Array.from([year - 30_000, year + 30_000, year + 3_600_000]),
+    levels: Float64Array.from([1, 2, 3]),
+  };
+
+  it("compares each hour's nearest reading with the hourly level", () => {
+    assert.equal(sameAsHourly(readings, { start: h + 1, levels: Float64Array.from([3]) }), true);
+    assert.equal(sameAsHourly(readings, { start: h + 1, levels: Float64Array.from([3.1]) }), false);
+  });
+
+  it("skips an hour within a minute of where a year or epoch begins or ends, which the hourly read takes from one file", () => {
+    const hourly = { start: h, levels: Float64Array.from([2, 3]) };
+    assert.equal(sameAsHourly(readings, hourly), false);
+    assert.equal(sameAsHourly(readings, hourly, [year]), true);
+    // The hour after is still compared.
+    assert.equal(
+      sameAsHourly(readings, { ...hourly, levels: Float64Array.from([2, 3.1]) }, [year]),
+      false,
     );
   });
 });

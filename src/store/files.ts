@@ -390,7 +390,7 @@ const READING_COLUMNS: Column[] = [
     type: "INTEGER",
     nullable: true,
     description:
-      "Null unless the pair's hourly levels agree within 1 cm only at a `lag_h` other than 0, until `matches` compares its good and preliminary readings over the same window as they're stamped, month by month: then the months measured, and 0 where none could be, as `reading_unmeasured` says. The record with the longer step between readings, `a` where they're the same, gives the months and slots. Where it's read every 15, 20 or 30 minutes, each of its readings in an hour has a slot, named by the minute it stamps there, with a lag of its own, and otherwise the hour is one slot. A slot's lag is the one, of those up to 3 hours either way that move its readings onto minutes the other record stamps, at which the most of its readings with a counterpart there equal it within 2 mm once the median difference is removed, and it needs 200 counterparts. A month is measured where every slot it has readings in has a lag and 200 of its readings have a counterpart both at their slot's lag and at the same time. Those are the readings compared.",
+      "Null unless the pair's hourly levels agree within 1 cm only at a `lag_h` other than 0, until `matches` compares its good and preliminary readings over the same window as they're stamped, month by month: then the months measured, and 0 where none could be, as `reading_unmeasured` says. The record with the longer step between readings, `a` where they're the same, gives the months and slots. Where it's read every 15, 20 or 30 minutes, each of its readings in an hour has a slot, named by the minute it stamps there, with a lag of its own, and otherwise the hour is one slot. A slot's lag is the one, of those up to 3 hours either way that move its readings that month onto minutes the other record stamps, at which the most of its readings with a counterpart there equal it within 2 mm once the median difference is removed, and it needs 200 counterparts. A month is measured where every slot it has readings in has a lag and 200 of its readings have a counterpart both at their slot's lag and at the same time. Those are the readings compared.",
   },
   {
     name: "reading_unmeasured",
@@ -404,7 +404,7 @@ const READING_COLUMNS: Column[] = [
     type: "INTEGER",
     nullable: true,
     description:
-      "Of the months measured, how many confirm a clock offset: every slot's lag is other than 0 and the same way as `lag_h`, at least 0.5 of the readings compared are equal at their slot's lag, and the share of the same readings equal at the same times is at least 0.2 lower. One record then relays the other's readings at other times than the other gives them. 6 such months, as many as `months` needs, confirm the pair.",
+      "Of the months measured, how many confirm a clock offset: every slot's lag is other than 0 and the same way as `lag_h`, at least 0.5 of each slot's own readings with a counterpart at its lag are equal there, at least 0.5 of the readings compared are equal at their slot's lag, and the share of the same readings equal at the same times is at least 0.2 lower, over the slots together, as a slot can have no reading at the same time as the other record's. One record then relays the other's readings at other times than the other gives them. 6 such months, as many as `months` needs, confirm the pair.",
   },
   {
     name: "reading_lags",

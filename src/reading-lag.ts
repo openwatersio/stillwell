@@ -56,6 +56,11 @@ export interface SlotLag {
 export interface MonthSlot {
   slot_min: number;
   lag_min: number | null;
+  /**
+   * Of the slot's readings with a counterpart at its lag, the share equal there, so a slot whose
+   * readings match at no lag doesn't pass on the others' evidence. Null with `lag_min`.
+   */
+  share: number | null;
 }
 
 /** One month's result. */
@@ -115,15 +120,26 @@ function stampedMinutes(r: Readings): Set<number> {
 
 /**
  * The lags, in minutes, up to `MAX_LAG_MIN` either way, that move a reading at
- * `minute` onto one the other record stamps at, nearer zero first, and of a
- * lag and its opposite the negative one first.
+ * one of `minutes` onto one the other record stamps at, nearer zero first, and
+ * of a lag and its opposite the negative one first.
  */
-function lagsFor(minute: number, stamped: Set<number>): number[] {
+function lagsFor(minutes: Set<number>, stamped: Set<number>): number[] {
   const out: number[] = [];
   for (let n = 0; n <= MAX_LAG_MIN; n++)
     for (const lag of n ? [-n, n] : [0])
-      if (stamped.has((((minute - lag) % 60) + 60) % 60)) out.push(lag);
+      for (const minute of minutes)
+        if (stamped.has((((minute - lag) % 60) + 60) % 60)) {
+          out.push(lag);
+          break;
+        }
   return out;
+}
+
+/** The minutes of the hour `r` stamps its readings at `at` at, each holding `STAMPED_SHARE` of them. */
+function minutesAt(r: Readings, at: number[]): Set<number> {
+  const counts = new Array<number>(60).fill(0);
+  for (const i of at) counts[minuteOf(r.times[i]!)]!++;
+  return new Set(counts.flatMap((n, m) => (n && n >= STAMPED_SHARE * at.length ? [m] : [])));
 }
 
 /** The first index of `times` at or after `t`. */
@@ -197,8 +213,10 @@ function bestLag(a: Readings, at: ArrayLike<number>, b: Readings, lags: number[]
 
 /**
  * One month of the coarser record `c`, its readings `from` to before `to`:
- * each slot's lag against `f` and, where every slot has one, the shares, over
- * the readings with a counterpart both at their slot's lag and at the same time.
+ * each slot's lag against `f`, tried at the minutes the slot's readings that
+ * month are stamped at, and its own share there, and where every slot has a
+ * lag, the shares over the readings with a counterpart both at their slot's
+ * lag and at the same time.
  */
 function monthLag(
   c: Readings,
@@ -216,13 +234,13 @@ function monthLag(
     else bins.set(bin, [i]);
   }
   const slots = [...bins]
-    .map(([bin, at]) => ({
-      slot_min: label.get(bin)!,
-      at,
-      lag: bestLag(c, at, f, lagsFor(label.get(bin)!, stamped)),
-    }))
+    .map(([bin, at]) => {
+      const lag = bestLag(c, at, f, lagsFor(minutesAt(c, at), stamped));
+      const own = lag === null ? null : equalOf(diffsAt(c, at, f, lag));
+      return { slot_min: label.get(bin)!, at, lag, share: own && own.equal / own.n };
+    })
     .sort((x, y) => x.slot_min - y.slot_min);
-  const lags = slots.map((s) => ({ slot_min: s.slot_min, lag_min: s.lag }));
+  const lags = slots.map((s) => ({ slot_min: s.slot_min, lag_min: s.lag, share: s.share }));
   if (slots.some((s) => s.lag === null)) return { lags, share: null, share_zero: null };
   let [equal, n] = [0, 0];
   const zero: number[] = [];
@@ -293,7 +311,7 @@ export function readingLag(a: Readings, b: Readings): ReadingLag {
     months: months.map((m) => ({
       ...m,
       lags: m.lags.map((l) => ({
-        slot_min: l.slot_min,
+        ...l,
         lag_min: l.lag_min === null ? null : 0 - l.lag_min,
       })),
     })),
