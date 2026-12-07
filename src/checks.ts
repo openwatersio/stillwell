@@ -220,9 +220,6 @@ export interface Stations {
  *
  * - an ID the agency's own record holds (`inRecord`) that names a listed
  *   gauge more than `ID_KM` away;
- * - a position more than `ID_KM` from slackwater-database's record of the
- *   same station;
- * - a datum offset it publishes;
  * - for its copy of another agency's gauge (`isCopyOf`), levels that differ
  *   from the original's where the two are linked directly by an ID the copy's
  *   record holds, or a clock shifted by whole hours where they're linked
@@ -232,7 +229,9 @@ export interface Stations {
  * groups its links form, the links it infers, decides or derives from its own
  * tables, an ID naming a station no list has, a station without a position or
  * one that stands where `POSITIONS` moved it (`moved`), whose coordinates are
- * then the store's, and a pair of two copies or two originators.
+ * then the store's, a pair of two copies or two originators, a position or
+ * offset set beside a derived database's record of the station, and the
+ * store's own fits.
  */
 export function recipient(row: CheckRow, stations: Stations): Recipient {
   return RECIPIENTS[row.finding](row, stations);
@@ -263,6 +262,10 @@ function theCopy(
     };
   return own(copy.id);
 }
+
+const DERIVED: Recipient = {
+  none: "The other record is a derived database's, which may itself be what's wrong.",
+};
 
 const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipient> = {
   // Only an ID that names a listed station too far away has a distance: a decision in
@@ -301,18 +304,12 @@ const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipie
           (copy, original) =>
             relays(copy, original) || (row.how === "id" && stations.inRecord(copy.id, original.id)),
         ),
-  // The station's position is one of the two that disagree, and its source the only agency in the
-  // store that published either.
-  datum_join_far: (row, stations) => {
-    if (row.km === null)
-      return {
-        none: "The station or the record has no position, so there's no distance to report.",
-      };
-    return moved(stations.station(row.station)) ? MOVED : own(row.station);
-  },
-  datums_differ: (row) => own(row.station),
+  // The other position or offset is a record in slackwater-database, which is derived from TICON
+  // and GESLA, so a difference from it isn't evidence about the agency's data.
+  datum_join_far: () => DERIVED,
+  datums_differ: () => DERIVED,
   // The fit is the store's harmonic analysis of the agency's levels, not a record the agency
-  // publishes, and the offset it's set beside may be slackwater-database's or computed.
+  // publishes, and the offset it's set beside may not be the agency's either.
   datum_differs_from_fit: () => ({
     none: "The other offset is the store's own fit, which may itself be what's wrong.",
   }),

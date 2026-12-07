@@ -9,7 +9,6 @@
  */
 import { FINDINGS, recipient, type CheckRow, type Finding, type Stations } from "./checks.ts";
 import { SAME_GAUGE } from "./cross-check.ts";
-import { DISAGREE_M } from "./datums.ts";
 import { addressed, block } from "./errata.ts";
 import { DIFFER_M } from "./matches.ts";
 import { moved } from "./positions.ts";
@@ -37,7 +36,6 @@ export function monthOf(ms: number): string {
   return new Date(ms).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
-const SLACKWATER = "https://github.com/openwatersio/slackwater-database";
 const cm = (m: number) => `${(m * 100).toFixed(1)} cm`;
 const count = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const coordinate = (value: number, pos: string, neg: string) =>
@@ -50,8 +48,6 @@ interface Section {
   meanwhile: string;
   /** One finding as a sentence, about `about`, the agency's own station. */
   item: (row: CheckRow, about: string, says: (id: string) => string) => string;
-  /** Whether the sentence quotes `about`'s datum offsets, whose credit is its `datums_attribution`. */
-  offsets?: boolean;
 }
 
 /** The time `about`'s series needs moving by to agree with the other, from `lag_h`, which moves `other`'s. */
@@ -96,30 +92,14 @@ const SECTIONS: Partial<Record<Finding, Section>> = {
     item: (row, about, says) =>
       `${says(about)} differs from ${says(otherOf(row, about))} by ${cm(row.rms_m!)} RMS in the median month at the same hours, and by ${cm(row.lag_rms_m!)} once its times are moved ${shift(row, about)}, ${atSameHours(row)}.`,
   },
-  datum_join_far: {
-    heading: "Positions far from another record of the station",
-    means: `Each of these stations is more than ${ID_KM} km from where the record of the same station in slackwater-database (${SLACKWATER}) places it, so one of the two positions is wrong.`,
-    meanwhile: "What we do meanwhile: the store doesn't use the record's datums for the station.",
-    item: (row, about, says) =>
-      `${says(about)} is ${row.km!.toFixed(1)} km from the position of the record \`${row.record}\`.`,
-  },
-  datums_differ: {
-    heading: "Datum offsets that differ from another record",
-    means: `Each of these stations' offsets to a datum differs by more than ${cm(DISAGREE_M)} from the offset in the record of the same station in slackwater-database (${SLACKWATER}). An offset is in meters, to add to a level in the station's datum.`,
-    meanwhile:
-      "What we do meanwhile: the store publishes the record's offset, and says so in the station's `datums_source`.",
-    offsets: true,
-    item: (row, about, says) =>
-      `${says(about)}: ${row.offset_m!.toFixed(3)} m to ${row.datum} in your data, ${row.record_offset_m!.toFixed(3)} m in the record \`${row.record}\`.`,
-  },
 };
 
 /**
  * The drafts for `rows`, the findings of `checks.parquet` published in
  * `month`. `stations` gives the stations they name, and `agency` a source's
  * name and contact, or undefined for a source the code doesn't know. Each
- * draft closes with the credit of every station it quotes, and the credit for
- * any offsets it quotes, as the store's terms ask.
+ * draft closes with the credit of every station it quotes, as the store's
+ * terms ask.
  */
 export function checksDrafts(
   rows: CheckRow[],
@@ -175,8 +155,6 @@ export function checksDrafts(
             const station = stations.station(about);
             for (const id of [about, ...(row.other ? [otherOf(row, about)] : [])])
               credits.add(stations.station(id).attribution);
-            if (section.offsets)
-              for (const line of station.datums_attribution ?? []) credits.add(line);
             const errata = station.errata ?? [];
             const known = errata.length
               ? ` The store already records ${errata.length === 1 ? "erratum" : "errata"} ${errata.map((e) => `\`${e}\``).join(", ")} for this record.`

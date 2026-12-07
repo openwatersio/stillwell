@@ -67,7 +67,7 @@ const LISTED = [
   // A station published where POSITIONS moves it.
   station("gesla/sciacca-sci-ita-ispra", { contributor: "ISPRA", lat: 37.50454, lon: 13.07646 }),
 ];
-/** As `stations.parquet` has them: each group's `same_as`, and the offsets' credit. */
+/** As `stations.parquet` has them: each group's `same_as`, and a credit for offsets no draft quotes. */
 const GROUPS = [
   ["gesla/copy-1-usa-noaa", "coops/1"],
   ["usace/relay", "usgs/2"],
@@ -206,11 +206,10 @@ describe("recipient", () => {
       reason(find("link_dropped", "gesla/sciacca-sci-ita-ispra", "ispra/porto"))!,
       /POSITIONS/,
     );
-    assert.match(reason(find("datum_join_far", "gesla/sciacca-sci-ita-ispra"))!, /POSITIONS/);
   });
 
-  it("reports the position of a station its source has moved since POSITIONS named it", () => {
-    // The entry isn't applied, so the published position is the source's own.
+  it("reads the position of a station its source has moved since POSITIONS named it as the source's", () => {
+    // The entry isn't applied, so the published position is the source's own, and the next rule decides.
     const stale: Stations = {
       ...STATIONS,
       station: (id) =>
@@ -218,8 +217,12 @@ describe("recipient", () => {
           ? ({ ...STATIONS.station(id), lat: 38.2, lon: 13.3 } as Station)
           : STATIONS.station(id),
     };
-    const far = recipient(find("datum_join_far", "gesla/sciacca-sci-ita-ispra"), stale);
-    assert.deepEqual(far, { source: "gesla", about: "gesla/sciacca-sci-ita-ispra" });
+    const dropped = recipient(
+      find("link_dropped", "gesla/sciacca-sci-ita-ispra", "ispra/porto"),
+      stale,
+    );
+    assert.ok("none" in dropped);
+    assert.match(dropped.none, /store's, not one the source's own record holds/);
   });
 
   it("reports none of the store's own rules or groups", () => {
@@ -255,10 +258,16 @@ describe("recipient", () => {
     assert.match(reason(find("levels_shifted", "bsh/4", "usace/relay"))!, /directly/);
   });
 
-  it("reports a position or offset to the station's source, unless there's no distance", () => {
-    assert.equal(to(find("datum_join_far", "gesla/copy-1-usa-noaa")), "gesla/copy-1-usa-noaa");
-    assert.equal(to(find("datum_join_far", "coops/1")), null);
-    assert.equal(to(find("datums_differ", "coops/1")), "coops/1");
+  it("reports no position or offset that differs from slackwater-database's record", () => {
+    const rows = ROWS.filter((r) => ["datum_join_far", "datums_differ"].includes(r.finding));
+    assert.equal(rows.length, 4);
+    for (const row of rows)
+      assert.equal(
+        reason(row),
+        "The other record is a derived database's, which may itself be what's wrong.",
+        `${row.finding} ${row.station}`,
+      );
+    assert.deepEqual(checksDrafts(rows, STATIONS, agency, "December 2026").drafts, []);
   });
 
   it("reports nothing the store's own fits say, or couldn't read", () => {
@@ -355,8 +364,7 @@ describe("checksDrafts", () => {
     assert.deepEqual(
       result.drafts.map((d) => [d.source, Object.fromEntries(d.counts)]),
       [
-        ["coops", { datums_differ: 1 }],
-        ["gesla", { link_dropped: 1, levels_differ: 1, levels_shifted: 1, datum_join_far: 1 }],
+        ["gesla", { link_dropped: 1, levels_differ: 1, levels_shifted: 1 }],
         ["uhslc", { levels_differ: 1 }],
         ["usace", { levels_shifted: 1 }],
       ],
@@ -370,7 +378,6 @@ describe("checksDrafts", () => {
         "IDs that name a gauge far away",
         "Copies whose levels differ from the original",
         "Copies that agree with the original only at a shift of hours",
-        "Positions far from another record of the station",
         "Credits",
       ],
     );
@@ -385,22 +392,21 @@ describe("checksDrafts", () => {
     assert.match(gesla, /already records erratum `gesla-known` for this record\./);
   });
 
-  it("gives the evidence of a clock shift and an offset, with the counts at the same hours", () => {
+  it("gives the evidence of a clock shift, with the counts at the same hours", () => {
     assert.match(
       text("usace"),
       /by 2\.0 cm RMS in the median month at the same hours, and by 0\.4 cm once its times are moved 1 h later, over the 24 months and 17,000 hours both records hold at the same time\./,
     );
     assert.match(text("gesla"), /once its times are moved 2 h later/);
-    assert.match(text("coops"), /1\.200 m to MSL in your data, 1\.310 m in the record `noaa\/1`/);
   });
 
-  it("credits every station a draft quotes, and the offsets it quotes", () => {
+  it("credits every station a draft quotes, and no offsets", () => {
     assert.ok(
       text("gesla").endsWith(
         "### Credits\n\nThe station data quoted above is credited as follows.\n\n- Credit for coops\n- Credit for gesla\n",
       ),
     );
-    assert.match(text("coops"), /- Credit for coops\n- Credit for noaa\/1's datums\n$/);
+    assert.ok(!result.drafts.some((d) => d.text.includes("noaa/1's datums")));
     assert.match(text("usace"), /- Credit for usace\n- Credit for usgs\n$/);
   });
 
@@ -417,24 +423,25 @@ describe("checksDrafts", () => {
       group_wide: 1,
       levels_differ: 3,
       levels_shifted: 2,
-      datum_join_far: 2,
+      datum_join_far: 3,
+      datums_differ: 1,
     });
     assert.match(
       draftsSummary(result, ROWS.length),
-      /: 20 findings, 7 written as bullets in 4 drafts and 13 left out\./,
+      /: 20 findings, 5 written as bullets in 3 drafts and 15 left out\./,
     );
   });
 
   it("counts the bullets written, not the rows behind them", () => {
     const twice = checksDrafts(
-      [...ROWS, find("datums_differ", "coops/1")],
+      [...ROWS, find("levels_differ", "jodc/HD05", "uhslc/005")],
       STATIONS,
       agency,
       "December 2026",
     );
     assert.deepEqual(
-      twice.drafts.find((d) => d.source === "coops")!.counts,
-      new Map([["datums_differ", 1]]),
+      twice.drafts.find((d) => d.source === "uhslc")!.counts,
+      new Map([["levels_differ", 1]]),
     );
   });
 
@@ -446,7 +453,7 @@ describe("checksDrafts", () => {
       "December 2026",
     );
     assert.ok(!none.drafts.some((d) => d.source === "gesla"));
-    assert.deepEqual(none.noContact, [{ source: "gesla", count: 4 }]);
+    assert.deepEqual(none.noContact, [{ source: "gesla", count: 3 }]);
     const unknown = checksDrafts(
       ROWS,
       STATIONS,
@@ -456,7 +463,7 @@ describe("checksDrafts", () => {
     assert.deepEqual(unknown.noContact, [{ source: "uhslc", count: 1 }]);
     assert.match(
       draftsSummary(none, ROWS.length),
-      /`gesla`: 4 findings, and no draft, since the source declares no contact\./,
+      /`gesla`: 3 findings, and no draft, since the source declares no contact\./,
     );
   });
 
@@ -529,10 +536,10 @@ describe("scripts/checks-drafts.ts", () => {
   it("writes a draft per source, reading the lists for what stations.parquet lacks", async () => {
     const done = run();
     assert.equal(done.status, 0, done.stderr);
-    assert.deepEqual((await readdir(out)).sort(), ["coops.md", "gesla.md", "uhslc.md", "usace.md"]);
+    assert.deepEqual((await readdir(out)).sort(), ["gesla.md", "uhslc.md", "usace.md"]);
     // UHSLC's copy is found only by the contributor its list holds.
     assert.match(await readFile(join(out, "uhslc.md"), "utf8"), /`uhslc\/005`/);
-    assert.match(done.stdout, /7 written as bullets in 4 drafts/);
+    assert.match(done.stdout, /5 written as bullets in 3 drafts/);
   });
 
   it("refuses a directory that isn't empty", async () => {
