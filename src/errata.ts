@@ -195,6 +195,13 @@ export class StoreReadError extends Error {
   }
 }
 
+/**
+ * `matches.parquet` isn't the file the publish that wrote `stations.parquet`
+ * read, by the digest it recorded, as when `matches` wrote it since: nothing
+ * failed to read, and the next publish reads it.
+ */
+export class MatchesChangedError extends StoreReadError {}
+
 /** What a check reads the store through; `npm run errata:check` gives it. */
 export interface StoreReader {
   /** A station's levels at times from `since` to before `until` (UTC days, `YYYY-MM-DD`), from every epoch's files, by time. */
@@ -215,11 +222,11 @@ export interface StoreReader {
    * The rows of `stations.parquet`, and whether each copy relays the readings
    * of a gauge it's linked to on another clock, as `relaysOffset` in
    * src/matches.ts finds it from the pairs in `matches.parquet` and the links
-   * in those rows; absent where it decides nothing. Throws `StoreReadError`
-   * where `matches.parquet` isn't the file the publish that wrote those rows
-   * read, by the digest it recorded, as when `matches` wrote it since. The
-   * rows hold no source's own fields, such as UHSLC's contributor, so a copy
-   * only such a field shows (`redistributed` in src/same-as.ts) isn't found.
+   * in those rows; absent where it decides nothing. Throws
+   * `MatchesChangedError` where `matches.parquet` isn't the file the publish
+   * that wrote those rows read. The rows hold no source's own fields, such as
+   * UHSLC's contributor, so a copy only such a field shows (`redistributed` in
+   * src/same-as.ts) isn't found.
    */
   relaysOffset(): Promise<{ rows: Record<string, unknown>[]; offsets: Map<string, boolean> }>;
 }

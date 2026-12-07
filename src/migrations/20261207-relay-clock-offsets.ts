@@ -1,7 +1,7 @@
 import { idsOf, publishedMembers } from "../errata.ts";
-import { readMatches } from "../matches.ts";
+import { readMatches, relaysOffset } from "../matches.ts";
 import { errata } from "../sources/index.ts";
-import { errataReader, StoreReadError } from "../store/errata-reader.ts";
+import { errataReader, MatchesChangedError, stationsOf } from "../store/errata-reader.ts";
 import { readRows } from "../store/parquet.ts";
 import { stationsPath } from "../store/paths.ts";
 import type { Migration } from "../jobs/migrations.ts";
@@ -34,6 +34,15 @@ export const LISTED = [
 export const unjudged = (offsets: Map<string, boolean>) =>
   LISTED.filter((id) => offsets.get(id) !== true);
 
+/**
+ * Rethrows `error` unless `matches.parquet` changed since the publish the check reads: Monthly rewrites it in its
+ * own lane, and `stations.parquet` follows it only from the next publish, so the erratum can't be judged this run.
+ */
+export function excuseChanged(error: unknown): void {
+  if (!(error instanceof MatchesChangedError)) throw error;
+  console.log(`The erratum can't be judged against this matches.parquet: ${error.message}`);
+}
+
 /** The stations of `LISTED` that `stations.parquet` doesn't list the erratum at, from its rows. */
 export const lost = (rows: Record<string, unknown>[]) =>
   LISTED.filter((id) => !rows.some((r) => r.id === id && idsOf(r.errata).includes(ID)));
@@ -51,7 +60,7 @@ export default {
     { ingest: "publish" },
     {
       check:
-        "every pair's reading columns are well formed, stations.parquet lists the erratum at each relay the hand list had, matches.parquet decides each of them is one, and the erratum's own check passes: at Tendal, and both ways at the stations matches.parquet decides",
+        "every pair's reading columns are well formed, stations.parquet lists the erratum at each relay the hand list had, matches.parquet decides each of them is one, and the erratum's own check passes: at Tendal, and, unless matches.parquet changed since publish, both ways at the stations it decides",
       async verify(store) {
         const wrong = readingProblems(await readMatches(store));
         if (wrong.length)
@@ -66,19 +75,16 @@ export default {
           errata.filter((e) => e.id === ID),
           rows,
         );
-        const reader = errataReader(() => store, store);
-        try {
-          const undecided = unjudged((await reader.relaysOffset()).offsets);
-          if (undecided.length)
-            throw new Error(
-              `matches.parquet doesn't find ${undecided.join(", ")} on another clock, so this run didn't measure them`,
-            );
-          await erratum!.check!(reader, erratum!);
-        } catch (error) {
-          // Monthly rewrites matches.parquet in its own lane, and stations.parquet follows it only from the next publish.
-          if (!(error instanceof StoreReadError)) throw error;
-          console.log(`The erratum can't be judged against this matches.parquet: ${error.message}`);
-        }
+        // From matches.parquet as it is, whichever run wrote it last, so this never passes without judging them.
+        const undecided = unjudged(relaysOffset(stationsOf(rows), await readMatches(store)));
+        if (undecided.length)
+          throw new Error(
+            `matches.parquet doesn't find ${undecided.join(", ")} on another clock, so this run didn't measure them`,
+          );
+        await erratum!.check!(
+          errataReader(() => store, store),
+          erratum!,
+        ).catch(excuseChanged);
       },
     },
   ],

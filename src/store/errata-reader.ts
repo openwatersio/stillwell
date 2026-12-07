@@ -2,6 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   idsOf,
+  MatchesChangedError,
   published,
   StoreReadError,
   utcDay,
@@ -23,7 +24,11 @@ import {
 import { errataPath, seriesPath, stationListPath, stationsPath } from "./paths.ts";
 import { STORE, storeOfSource } from "./stores.ts";
 
-export { StoreReadError };
+export { MatchesChangedError, StoreReadError };
+
+/** The rows of `stations.parquet` as the stations `relaysOffset` takes. */
+export const stationsOf = (rows: Record<string, unknown>[]) =>
+  rows.map((r) => ({ ...r, id: String(r.id), same_as: idsOf(r.same_as) }) as unknown as Station);
 
 /** `read`, with any failure marked as the store's: a file that isn't there reads as empty, not as a failure. */
 async function unreadable<T>(read: () => Promise<T>): Promise<T> {
@@ -87,13 +92,10 @@ export function errataReader(
         throw new StoreReadError(`${path} was written while it was read`);
       const matches = (await unreadable(() => readRows(`${root}/matches.parquet`))).map(matchOf);
       if (metadata[MATCHES_DIGEST] !== matchesDigest(matches))
-        throw new StoreReadError(
+        throw new MatchesChangedError(
           `matches.parquet isn't the file the publish that wrote stations.parquet read, as when matches wrote it since; check again after the next publish`,
         );
-      const stations = rows.map(
-        (r) => ({ ...r, id: String(r.id), same_as: idsOf(r.same_as) }) as unknown as Station,
-      );
-      return { rows, offsets: relaysOffset(stations, matches) };
+      return { rows, offsets: relaysOffset(stationsOf(rows), matches) };
     },
     async levels(id, since, until) {
       const listed = await reader.station(id);

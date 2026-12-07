@@ -13,7 +13,12 @@ import {
   type StoreReader,
 } from "../src/errata.ts";
 import { Flag, type Observation, type StoredStation } from "../src/schema.ts";
-import { checkPublishedErrata, errataReader, StoreReadError } from "../src/store/errata-reader.ts";
+import {
+  checkPublishedErrata,
+  errataReader,
+  MatchesChangedError,
+  StoreReadError,
+} from "../src/store/errata-reader.ts";
 import {
   writeJsonArray,
   writeObservations,
@@ -233,9 +238,9 @@ describe("errataReader", () => {
     assert.deepEqual([...read.offsets], [["usace/R", true]]);
     // matches wrote another file since the publish, or the publish recorded none: no judging this run.
     await writeMatches(store, [pair(2)]);
-    await assert.rejects(reader.relaysOffset(), StoreReadError);
+    await assert.rejects(reader.relaysOffset(), MatchesChangedError);
     await writeStations(stationsPath(store), stations);
-    await assert.rejects(reader.relaysOffset(), StoreReadError);
+    await assert.rejects(reader.relaysOffset(), MatchesChangedError);
     await publish();
     assert.deepEqual([...(await reader.relaysOffset()).offsets], []);
   });

@@ -188,19 +188,26 @@ export const linkedCopy = (a: StoredStation, b: StoredStation) =>
   a.same_as.includes(b.id) && (isCopyOf(a, b) || isCopyOf(b, a));
 
 /**
- * A measured month whose readings are equal at the same times: at least
- * `CONFIRM_SHARE` of those compared, and no lag finds `CONFIRM_MARGIN` more,
- * so it confirms no offset.
+ * A measured month whose readings are equal at the same times: in each slot,
+ * at least `CONFIRM_SHARE` of those with a counterpart both at the slot's
+ * lag and at the same time are, and no fewer than at its lag. On still water
+ * most readings are equal at any lag, so a clock an hour off can find nearly
+ * as many equal at the same times, but a copy holds its readings equal at
+ * its own lag, so a month counts only where no lag finds more. A slot with
+ * no reading at the same time as the other's, as a 15-minute relay's :15
+ * against a 6-minute gauge, shows nothing, so its months don't count.
  */
 export const onTime = (m: MonthLag) =>
   m.share !== null &&
   m.share_zero !== null &&
-  bp(m.share_zero) >= bp(CONFIRM_SHARE) &&
-  bp(m.share) - bp(m.share_zero) < bp(CONFIRM_MARGIN);
+  m.lags.every(
+    ({ paired: p }) =>
+      p !== null && bp(p.share_zero) >= bp(CONFIRM_SHARE) && bp(p.share) <= bp(p.share_zero),
+  );
 
 /**
- * For each station that copies a gauge it's linked to (`isCopyOf`), an
- * original that copies no station linked to it, whether it relays the
+ * For each station that copies a gauge it's linked to (`isCopyOf`), one that
+ * doesn't copy a station the copy copies too, whether it relays the
  * gauge's readings at other times than the gauge gives them, by their pairs
  * in `matches`. True where a pair's readings confirm an offset in
  * `MIN_MONTHS` months. False only where every such pair has a row whose
@@ -211,21 +218,25 @@ export const onTime = (m: MonthLag) =>
  * wrote), or one measured too little, confirmed in too few months or with
  * months neither way. A pair's months are those of its whole window, so a
  * relay that stops being offset stays one while its window holds a month it
- * was. Against another copy, such as a redistributor's record of the gauge
- * a relay copies, a copy shows the relay's clock, not its own, so it isn't
- * judged there.
+ * was. Against another copy of the same gauge, such as a redistributor's
+ * record of the gauge a relay copies, a copy shows the relay's clock, not its
+ * own, so it isn't judged there. A gauge that copies another station, as a
+ * USGS gauge that serves a CRMS station's readings, still gives its own
+ * readings its own clock, so its relay is judged against it.
  */
 export function relaysOffset(stations: Station[], matches: DataMatch[]): Map<string, boolean> {
   const byId = new Map(stations.map((s) => [s.id, s]));
   const rows = new Map(matches.map((m) => [`${m.a} ${m.b}`, m]));
   const linked = (s: Station) => s.same_as.flatMap((id) => byId.get(id) ?? []);
-  const original = (s: Station) => !linked(s).some((o) => isCopyOf(s, o));
+  // Another copy of a station the copy copies too, as GESLA's record of a gauge against its relay.
+  const sibling = (copy: Station, o: Station) =>
+    linked(o).some((x) => isCopyOf(o, x) && isCopyOf(copy, x));
   const decided = (m: DataMatch | undefined): m is DataMatch =>
     m !== undefined && m.reading_on_time != null;
   const out = new Map<string, boolean>();
   for (const copy of stations) {
     const of = linked(copy)
-      .filter((o) => isCopyOf(copy, o) && original(o))
+      .filter((o) => isCopyOf(copy, o) && !sibling(copy, o))
       .map((o) => rows.get(`${copy.id} ${o.id}`) ?? rows.get(`${o.id} ${copy.id}`));
     if (!of.length) continue;
     if (of.some((m) => decided(m) && (m.reading_confirmed ?? 0) >= MIN_MONTHS))

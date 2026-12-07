@@ -35,7 +35,7 @@ async function moved(store: StoreReader, id: string): Promise<void> {
  * `matches.parquet` and the links in `stations.parquet`: at each it decides is one, and at none it decides isn't.
  * A station it doesn't decide keeps what was published before, so it isn't judged. Where `matches.parquet` isn't
  * the one that publish read, the check can't judge the erratum this run, and the reader says so
- * (`StoreReadError`).
+ * (`MatchesChangedError`).
  */
 async function membersByMatches(store: StoreReader, e: Erratum, example: string): Promise<void> {
   const rule = e.rule;
@@ -222,14 +222,14 @@ export default {
       id: "usace-relay-clock-offsets",
       stations: {
         where:
-          "every station that relays the readings of a USGS gauge it's linked to at other times than USGS gives them: where the store's comparison of the two records' readings, month by month and by the minute of the hour each is stamped at, finds most of them equal at a lag other than zero in at least 6 months of the latest three years both hold",
+          "every station that relays the readings of a USGS gauge it's linked to at other times than USGS gives them: where the store's comparison of the two records' readings, month by month and by the minute of the hour each is stamped at, finds most of them equal at a lag other than zero, all early or all late, in at least 6 months of the latest three years both hold",
         test: (s) => (typeof s.relays_offset === "boolean" ? s.relays_offset : null),
       },
       handling: "kept",
       error:
         "Some district series in CWMS relay a USGS gauge's readings at other times than USGS gives them, minutes to hours early or late. The offset differs by gauge, needn't be a whole number of hours, can differ with the minute of the hour a reading is stamped at, doesn't change with daylight saving time, and can change from month to month or stop. It isn't one time zone taken for another, and CDA's times are epoch milliseconds, which the adapter keeps as they are.",
       response:
-        "Kept as served, since no steady offset could correct them. Each station the erratum is at is linked to the USGS gauge it relays, whose record holds the same readings at the times USGS gives them. The Monthly `matches` job compares the readings of every linked pair of which one record copies the other, and the erratum is at each USACE station whose pair with its USGS gauge confirms an offset in 6 months of the pair's window (`relaysOffset` in src/matches.ts), with each slot's lag in the pair's `reading_lags`. A station leaves only once its pair is measured in at least 6 months and every one of them holds the readings equal at the same times. One whose pair has no row, isn't compared, or is measured or confirmed in too few months keeps what `stations.parquet` last listed, so the values a relay served while it was offset stay named until its window holds none of them.",
+        "Kept as served, since no steady offset could correct them. The Monthly `matches` job compares the readings of every linked pair of which one record copies the other, and the erratum is at each USACE station whose pair with a USGS gauge it's linked to, whose record holds the same readings at the times USGS gives them, confirms an offset the same way in 6 months of the pair's window (`relaysOffset` in src/matches.ts), with each slot's lag in the pair's `reading_lags`. A station leaves only once its pair is measured in at least 6 months and in every one of them each slot's readings are mostly equal at the same times, and no fewer than at the slot's lag. Every other station, as one whose pair has no row, isn't compared, or is measured or confirmed in too few months, or one no longer linked to its USGS gauge, keeps what `stations.parquet` last listed, so the values a relay served while it was offset stay named until its window holds none of them.",
       evidence:
         "Each pair's readings, compared month by month and slot by slot of the hour, as the `reading_*` columns of `matches.parquet` give them. In October 2026, Tendal (usace/MVK.Tendal) holds the value USGS 07369500 gives an hour later on at least 90% of its readings, and the same value at the same time on at least 20 points fewer, as the erratum's check reads. First found by the store's level match of November 2026, which put USACE gauges level with their USGS twins only at an hour or two's offset, and confirmed on their readings at 15-minute lags from −3 to +3 hours: most are equal at the lag, and few at the same times outside slack water. The pair check, a separate comparison of a year of the two records at 10-minute lags (docs/contributing/checks.md), finds the larger offsets too.",
       // Tendal's values equal its USGS gauge's an hour later, and at its own times much less often; checked before

@@ -67,6 +67,11 @@ export interface MonthSlot {
    * readings match at no lag doesn't pass on the others' evidence. Null with `lag_min`.
    */
   share: number | null;
+  /**
+   * Of the slot's readings with a counterpart both at its lag and at the same time, the shares
+   * equal at each, which the month's shares pool. Null with `lag_min`, or where none has both.
+   */
+  paired: { share: number; share_zero: number } | null;
 }
 
 /** One month's result. */
@@ -255,27 +260,31 @@ function monthLag(
       };
     })
     .sort((x, y) => x.bin - y.bin);
-  const lags = slots.map(({ bin, slot_min, count, lag, share }) => ({
+  const lags: MonthSlot[] = slots.map(({ bin, slot_min, count, lag, share }) => ({
     bin,
     slot_min,
     count,
     lag_min: lag,
     share,
+    paired: null,
   }));
   if (slots.some((s) => s.lag === null)) return { lags, share: null, share_zero: null };
   let [equal, n] = [0, 0];
   const zero: number[] = [];
-  for (const s of slots) {
+  slots.forEach((s, i) => {
     const [atLag, atZero] = [diffsAt(c, s.at, f, s.lag!), diffsAt(c, s.at, f, 0)];
     // Only readings with both counterparts, so both shares count the same readings.
     const both = atLag.map((v, k) => (Number.isNaN(atZero[k]!) ? NaN : v));
     const r = equalOf(both);
+    const own: number[] = [];
+    both.forEach((v, k) => {
+      if (!Number.isNaN(v)) own.push(atZero[k]!);
+    });
+    if (r.n) lags[i]!.paired = { share: r.equal / r.n, share_zero: equalOf(own).equal / r.n };
     equal += r.equal;
     n += r.n;
-    both.forEach((v, k) => {
-      if (!Number.isNaN(v)) zero.push(atZero[k]!);
-    });
-  }
+    zero.push(...own);
+  });
   if (n < MIN_READINGS) return { lags, share: null, share_zero: null };
   return { lags, share: equal / n, share_zero: equalOf(zero).equal / n };
 }

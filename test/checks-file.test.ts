@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { checkRows, type CheckRow } from "../src/checks.ts";
 import {
@@ -24,14 +24,16 @@ import readingLags, {
   uncompared,
 } from "../src/migrations/20261207-reading-lags.ts";
 import relayClocks, {
+  excuseChanged,
   LISTED,
   lost,
   unjudged,
 } from "../src/migrations/20261207-relay-clock-offsets.ts";
+import { MatchesChangedError, StoreReadError } from "../src/errata.ts";
 import type { LinkReport } from "../src/same-as.ts";
 import { checkFile, writeChecks, writeRows } from "../src/store/parquet.ts";
 import { FILES, columnTypes } from "../src/store/files.ts";
-import { checksPath, matchesPath, stationsPath } from "../src/store/paths.ts";
+import { checksPath, matchesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 
 let store: string;
 beforeEach(async () => {
@@ -589,8 +591,24 @@ describe("20261207-relay-clock-offsets", () => {
     );
     await write(listing(LISTED));
     await assert.rejects(verify, /the store doesn't list usace\/MVK.Tendal/);
-    // A matches.parquet that isn't the one publish read can't be judged, which leaves the rest of the check.
+    // Where matches.parquet isn't the one publish read, Tendal is still checked, and the hand list from it as it is.
     await write(listing(LISTED), false);
-    await verify();
+    await assert.rejects(verify, /the store doesn't list usace\/MVK.Tendal/);
+    await writeMatches(store, [...LISTED.slice(1).map((id) => pair(id)), pair(LISTED[0]!, 3)]);
+    await assert.rejects(verify, new RegExp(`doesn't find ${LISTED[0]} on another clock`));
+    // A list of Tendal's that can't be read fails the step, so it runs again.
+    await writeMatches(
+      store,
+      LISTED.map((id) => pair(id)),
+    );
+    await mkdir(dirname(stationListPath(store, "usace")), { recursive: true });
+    await writeFile(stationListPath(store, "usace"), "not parquet");
+    await assert.rejects(verify, StoreReadError);
+  });
+
+  it("excuses only a matches.parquet written since publish", () => {
+    excuseChanged(new MatchesChangedError("matches.parquet changed"));
+    assert.throws(() => excuseChanged(new StoreReadError("503")), StoreReadError);
+    assert.throws(() => excuseChanged(new Error("wrong")), /wrong/);
   });
 });

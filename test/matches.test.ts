@@ -122,7 +122,7 @@ const match = (a: string, b: string, fields: Partial<DataMatch> = {}): DataMatch
 describe("confirmsMonth", () => {
   const month = (fields: Partial<MonthLag> = {}): MonthLag => ({
     month: 0,
-    lags: [{ bin: 0, slot_min: 0, count: 1, lag_min: -60, share: 0.9 }],
+    lags: [{ bin: 0, slot_min: 0, count: 1, lag_min: -60, share: 0.9, paired: null }],
     share: 0.9,
     share_zero: 0.3,
     ...fields,
@@ -135,6 +135,7 @@ describe("confirmsMonth", () => {
       count: 1,
       lag_min,
       share: lag_min === null ? null : share,
+      paired: null,
     }));
 
   it("takes a month mostly equal at a lag, each slot's the same way, well more than at the same times", () => {
@@ -181,7 +182,17 @@ describe("readingColumns", () => {
     share_zero: number | null,
   ) => ({
     month,
-    lags: [{ bin: 0, slot_min: 0, count: 1, lag_min, share }],
+    // One slot, the month's shares its own.
+    lags: [
+      {
+        bin: 0,
+        slot_min: 0,
+        count: 1,
+        lag_min,
+        share,
+        paired: share === null ? null : { share, share_zero: share_zero! },
+      },
+    ],
     share,
     share_zero,
   });
@@ -210,7 +221,7 @@ describe("readingColumns", () => {
     // A month at no lag, one that only matches the most at the same times, and one not measured, don't count; two
     // are equal at the same times.
     const months = [
-      m(0, -60, 0.9, 0.8),
+      m(0, -60, 0.9, 0.9),
       m(1, -60, 0.49, 0.1),
       m(2, 0, 0.9, 0.1),
       m(3, -60, 0.9, 0.2),
@@ -247,8 +258,8 @@ describe("readingColumns", () => {
     const two = (month: number, at0: number, at30: number) => ({
       month,
       lags: [
-        { bin: 0, slot_min: 0, count: 1, lag_min: at0, share: 0.95 },
-        { bin: 30, slot_min: 30, count: 1, lag_min: at30, share: 0.95 },
+        { bin: 0, slot_min: 0, count: 1, lag_min: at0, share: 0.95, paired: null },
+        { bin: 30, slot_min: 30, count: 1, lag_min: at30, share: 0.95, paired: null },
       ],
       share: 0.95,
       share_zero: 0.3,
@@ -264,8 +275,8 @@ describe("readingColumns", () => {
     const two = (month: number, at0: number, at30: number) => ({
       month,
       lags: [
-        { bin: 0, slot_min: 0, count: 1, lag_min: at0, share: 0.95 },
-        { bin: 30, slot_min: 30, count: 1, lag_min: at30, share: 0.95 },
+        { bin: 0, slot_min: 0, count: 1, lag_min: at0, share: 0.95, paired: null },
+        { bin: 30, slot_min: 30, count: 1, lag_min: at30, share: 0.95, paired: null },
       ],
       share: 0.95,
       share_zero: 0.3,
@@ -298,25 +309,46 @@ describe("readingColumns", () => {
   it("counts the months whose readings are equal at the same times", () => {
     const months = [
       m(0, 0, 0.9, 0.9),
-      m(1, -15, 0.9, 0.8),
+      m(1, -15, 0.9, 0.9),
       m(2, -60, 0.9, 0.3),
       m(3, -60, 0.6, 0.45),
       m(4, 0, 0.4, 0.4),
       m(5, -60, 0.95, 0.55),
+      // Still water, an hour off: nearly every reading is equal at the same times too, but more at the lag.
+      m(6, -60, 0.98, 0.97),
     ];
-    // On time: the first two, whose best lag finds under 0.2 more than the same times, not the last, though
-    // more than half its readings are equal at the same times.
+    // On time: the first two, whose lag finds no more equal than the same times, not the last two, though most
+    // of their readings are equal at the same times.
     assert.equal(readingColumns(of(months), pair).reading_on_time, 2);
     assert.deepEqual(
       months.map((x) => onTime(x)),
-      [true, true, false, false, false, false],
+      [true, true, false, false, false, false, false],
     );
+  });
+
+  it("counts a month on time only where each slot's own readings are", () => {
+    const slot = (bin: number, lag_min: number, share: number, share_zero: number) => ({
+      bin,
+      slot_min: bin,
+      count: 1,
+      lag_min,
+      share,
+      paired: { share, share_zero },
+    });
+    const lags = [slot(0, 0, 1, 1), slot(15, 0, 1, 1), slot(30, 0, 1, 1), slot(45, -60, 0.8, 0.1)];
+    // :45 is an hour off: 0.95 equal at the slots' lags against 0.775 at the same times, pooled.
+    assert.equal(onTime({ month: 0, lags, share: 0.95, share_zero: 0.775 }), false);
+    const at = lags.map((s) => (s.bin === 45 ? slot(45, 0, 0.9, 0.9) : s));
+    assert.equal(onTime({ month: 0, lags: at, share: 0.975, share_zero: 0.975 }), true);
+    // A slot with no reading at the same time as the other's shows nothing.
+    const none = at.map((s) => (s.bin === 45 ? { ...s, paired: null } : s));
+    assert.equal(onTime({ month: 0, lags: none, share: 1, share_zero: 1 }), false);
   });
 
   it("names each slot by the minute most of its readings are stamped at in the months that give its lag", () => {
     const at = (month: number, slot_min: number, count: number, lag_min: number) => ({
       month,
-      lags: [{ bin: 0, slot_min, count, lag_min, share: 0.95 }],
+      lags: [{ bin: 0, slot_min, count, lag_min, share: 0.95, paired: null }],
       share: 0.95,
       share_zero: 0.3,
     });
@@ -470,19 +502,43 @@ describe("readingLag", () => {
     assert.deepEqual(months, [
       {
         month: 2025 * 12,
-        lags: [{ bin: 0, ...lags([0, 60])[0]!, count: 31 * 24, share: 1 }],
+        lags: [
+          {
+            bin: 0,
+            ...lags([0, 60])[0]!,
+            count: 31 * 24,
+            share: 1,
+            paired: { share: 1, share_zero: 7 / 743 },
+          },
+        ],
         share: 1,
         share_zero: 7 / 743,
       },
       {
         month: 2025 * 12 + 1,
-        lags: [{ bin: 0, ...lags([0, 60])[0]!, count: 28 * 24, share: 1 }],
+        lags: [
+          {
+            bin: 0,
+            ...lags([0, 60])[0]!,
+            count: 28 * 24,
+            share: 1,
+            paired: { share: 1, share_zero: 11 / 672 },
+          },
+        ],
         share: 1,
         share_zero: 11 / 672,
       },
       {
         month: 2025 * 12 + 2,
-        lags: [{ bin: 0, ...lags([0, 60])[0]!, count: 31 * 24, share: 1 }],
+        lags: [
+          {
+            bin: 0,
+            ...lags([0, 60])[0]!,
+            count: 31 * 24,
+            share: 1,
+            paired: { share: 1, share_zero: 7 / 744 },
+          },
+        ],
         share: 1,
         share_zero: 7 / 744,
       },
@@ -1836,6 +1892,17 @@ describe("relaysOffset", () => {
         ]),
       ),
       { [relay.id]: true, [record.id]: false },
+    );
+    // A USGS gauge that serves a CRMS station's readings still gives its own on its clock, so its relay is judged.
+    const crms = station("crms/1", { same_as: [relay.id, gauge.id] });
+    const served = [
+      { ...relay, same_as: [gauge.id, crms.id] },
+      { ...gauge, same_as: [relay.id, crms.id] },
+      crms,
+    ];
+    assert.deepEqual(
+      Object.fromEntries(relaysOffset(served, [match(relay.id, gauge.id, read(35, 20))])),
+      { [relay.id]: true },
     );
   });
 });
