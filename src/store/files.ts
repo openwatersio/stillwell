@@ -661,7 +661,7 @@ export const FILES = {
         type: "VARCHAR",
         nullable: true,
         description:
-          "How the pair was linked or would have been, as in `same_as`: `id`, `data` (by levels), `near` (nearness and name), `copy` or `manual` (an entry in `LINKS`), or `group` where it was linked through other stations; null where it isn't known.",
+          "How the pair was linked or would have been, as in `same_as`: `id`, `data` (by levels), `near` (nearness and name), `copy` or `manual` (an entry in `LINKS`), or `group` where it was linked through other stations; null where it isn't known, or for `levels_shifted`, where the two aren't linked.",
       },
       {
         name: "months",
