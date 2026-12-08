@@ -7,7 +7,7 @@
  *   node scripts/ingest.ts matches [--concurrency 4] [--accept-matches] [--prune]
  *   node scripts/ingest.ts backfill <source> <station,...|all|preliminary|erratum:<id>> <start> <end>
  *       [--first <file>] [--shard <i>/<n>] [--refetch | --skip-written] [--skip-unscreened]
- *       [--with-inactive] [--budget <minutes> [--resume]]
+ *       [--with-inactive] [--existing-only] [--budget <minutes> [--resume]]
  *   node scripts/ingest.ts compact <source> [--days 1] [--rebuild-bounds]
  *   node scripts/ingest.ts requalify <source> <station,...|all> <start> <end> [--shard <i>/<n>]
  *       [--budget <minutes>]
@@ -422,7 +422,10 @@ switch (command) {
     }
     if (values.resume && values.budget === undefined)
       throw new Error("--resume goes with --budget");
-    // A station whose years outlast a budget would fetch them all again on every run, and never finish.
+    if (values["existing-only"] && (ids !== "all" || !values.refetch))
+      throw new Error("--existing-only requires an all-stations refetch");
+    // A station whose years outlast a budget would fetch them all again on every run, and the next run
+    // would gather the same count of years done, so it makes no progress.
     if (values.refetch && values.budget !== undefined)
       throw new Error("--refetch and --budget contradict each other");
     await backfill(source, ids, parseDate(start), parseDate(end));
@@ -773,6 +776,14 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         ? list.filter((s) => s.status === "active" || values["with-inactive"])
         : // A station named twice, by either form of its ID, is walked once.
           [...new Set(ids.split(",").map((id) => find(list, sourceId, id)))];
+  if (values["existing-only"]) {
+    const inventory = await readYears(store, sourceId);
+    if (!inventory) throw new Error(sourceId + " has no observations inventory to refetch");
+    const existing = new Set(
+      [...inventory.values()].filter((row) => row.year !== null).map((row) => row.id),
+    );
+    named = named.filter((station) => existing.has(station.id));
+  }
   // A station whose new epoch is held for a decision gets nothing, in either datum.
   let wanted = named.filter((s) => {
     if (isHeld(s.epochs)) console.error(`  ${s.id}: held for a datum change; skipped`);
@@ -1859,7 +1870,7 @@ function parseDate(value: string): Date {
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--existing-only] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }

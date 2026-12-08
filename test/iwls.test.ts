@@ -22,7 +22,7 @@ test("IWLS ingests only CHS observed series under public research terms", async 
   assert.ok(sourcesFor("lists").includes("iwls"));
   assert.ok(!sourcesFor("lists").includes("meds"));
   assert.deepEqual(await source.schedule?.refetch?.(new Date("2027-01-09Z")), [
-    ["all", "2026-11-01", "2027-01-01", "--refetch"],
+    ["all", "2026-11-01", "2027-01-01", "--refetch", "--existing-only"],
     ["preliminary", "2024-01-01", "2026-11-01", "--shard", "1/3"],
   ]);
 

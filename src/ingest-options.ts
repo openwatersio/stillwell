@@ -13,6 +13,7 @@ export const INGEST_OPTIONS = {
   shard: { type: "string" },
   refetch: { type: "boolean", default: false },
   "skip-written": { type: "boolean", default: false },
+  "existing-only": { type: "boolean", default: false },
   "with-inactive": { type: "boolean", default: false },
   "skip-unscreened": { type: "boolean", default: false },
   "rebuild-bounds": { type: "boolean", default: false },
