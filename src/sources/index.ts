@@ -17,6 +17,7 @@ import { source as eccc } from "./eccc/index.ts";
 import { source as gesla } from "./gesla/index.ts";
 import { source as imasTasmania } from "./imas-tasmania/index.ts";
 import { source as ispra } from "./ispra/index.ts";
+import { source as iwls } from "./iwls/index.ts";
 import { source as jma } from "./jma/index.ts";
 import { source as jodc } from "./jodc/index.ts";
 import { source as kartverket } from "./kartverket/index.ts";
@@ -76,6 +77,7 @@ const adapters: Record<string, Source> = {
   gesla,
   "imas-tasmania": imasTasmania,
   ispra,
+  iwls,
   jma,
   jodc,
   kartverket,

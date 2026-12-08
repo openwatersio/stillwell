@@ -1,3 +1,5 @@
+import { metadata as meds } from "../meds/index.ts";
+
 /**
  * Terms a contributor attaches to its gauges in UHSLC's research-quality
  * documentation files (`rqds/<ocean>/doc/qa<id>.dmt`), beyond UHSLC's own.
@@ -5,7 +7,7 @@
  * which stations carry it in `contributors.ts`. Every station UHSLC serves
  * openly goes in the public store, unless its notice is `refused`; a notice
  * sets its commercial-use tag and adds its contributor's credit. A station
- * whose file has none keeps UHSLC's terms.
+ * whose file has none keeps UHSLC's terms unless the scan identifies MEDS.
  */
 export interface Notice {
   /** Who the terms are from. */
@@ -37,6 +39,15 @@ const DMI_PREFIX =
 const NON_COMMERCIAL = "allowed for non-?comm?ercial use";
 
 export const NOTICES: Record<string, Notice> = {
+  meds: {
+    name: meds.name,
+    pattern: /personal and public non-commercial use only/i,
+    commercial_use: false,
+    credit: meds.attribution,
+    url: meds.license.url,
+    terms:
+      "The MEDS archive permits public non-commercial reuse. Navigational use requires a licence.",
+  },
   // Terms text the scan found but no notice below matches, or a non-commercial
   // clause other than DMI's, which outranks any commercial notice in the same
   // file: non-commercial until it's read and a notice added.
@@ -130,6 +141,15 @@ export const ALSO_WITHHELD: Record<string, { notice: string; reason: string }> =
   },
 };
 
+// A file that names MEDS identifies CHS as the originator. Apply its
+// archive's non-commercial terms to known copies even without a file notice.
+export function contributorNotice(
+  notice: string | null,
+  contributor: string | null,
+): string | null {
+  return notice ?? (contributor === "Marine Environmental Data Service" ? "meds" : null);
+}
+
 /**
  * The most restrictive notice a file's text, whitespace collapsed, carries: a
  * refusal first, then one that bars commercial use; null for none.
@@ -147,13 +167,16 @@ export function noticeOf(flat: string): string | null {
  * the version that had it. A rescan that loses one would list the station again.
  */
 export function lostRefusals(
-  before: Record<string, { notice: string | null } | undefined>,
-  after: Record<string, { notice: string | null } | undefined>,
+  before: Record<string, { notice: string | null; contributor?: string | null } | undefined>,
+  after: Record<string, { notice: string | null; contributor?: string | null } | undefined>,
 ): string[] {
   const refusing = (scan: typeof before) =>
     new Set(
       Object.entries(scan)
-        .filter(([, r]) => r?.notice && NOTICES[r.notice]?.refused)
+        .filter(([, r]) => {
+          const notice = r ? contributorNotice(r.notice, r.contributor ?? null) : null;
+          return notice && NOTICES[notice]?.refused;
+        })
         .map(([key]) => key.slice(0, 3)),
     );
   const now = refusing(after);

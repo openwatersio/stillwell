@@ -517,6 +517,8 @@ describe("published file definitions", () => {
     assert.deepEqual(jsonProblems(SOURCES_SCHEMA, published), []);
     // What a window rests on is published beside it, and null where there is none.
     const entry = (id: string) => published.find((s: { id: string }) => s.id === id);
+    assert.equal(entry("iwls").prominent_notice, true);
+    assert.equal(entry("rws").prominent_notice, false);
     assert.deepEqual(
       ["gesla", "cdec", "coops"].map((id) => [
         entry(id).settles_after_months,
