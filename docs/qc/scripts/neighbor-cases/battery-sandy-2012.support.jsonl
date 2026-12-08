@@ -1,0 +1,4 @@
+{"target": "coops/8518750", "start": "2012-10-29T13", "peak_time": "2012-10-30T01", "hours": 19, "peak": 2.74, "limit": 0.94, "avail": 7, "support": 7}
+{"target": "coops/8518750", "start": "2012-12-21T10", "peak_time": "2012-12-21T14", "hours": 5, "peak": 1.1, "limit": 0.94, "avail": 7, "support": 7}
+{"target": "coops/8518750", "start": "2012-12-27T03", "peak_time": "2012-12-27T05", "hours": 5, "peak": 1.32, "limit": 0.94, "avail": 7, "support": 7}
+{"target": "coops/8518750", "start": "2012-02-26T02", "peak_time": "2012-02-26T03", "hours": 2, "peak": -0.97, "limit": 0.94, "avail": 7, "support": 7}

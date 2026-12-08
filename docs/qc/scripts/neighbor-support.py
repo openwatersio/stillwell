@@ -1,7 +1,7 @@
 """Whether a station's extreme residuals have neighbors with an anomaly of the same sign in the same hours,
 for automated-detection.md. Unreviewed.
 
-usage: STILLWELL_COPY=<dir> neighbor-support.py <output of neighbor-residuals.py sample, or lines of {"target", "neighbors", "test"}> <train_years>
+usage: STILLWELL_COPY=<dir> neighbor-support.py <output of neighbor-residuals.py sample, or lines of {"target", "neighbors", "test"}> <train_years> [tidal|nontidal]
 """
 import importlib.util, json, os, sys
 import numpy as np
