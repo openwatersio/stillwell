@@ -14,12 +14,14 @@ import { CANDIDATES } from "../src/fit/candidates.ts";
 import { LINES } from "../src/fit/names.ts";
 import {
   comparable,
+  coverageEvidence,
   engineVersion,
   fitStation,
   meanRange,
   varianceExplained,
 } from "../src/fit/fit.ts";
 import type { FitContext } from "../src/fit/fit.ts";
+import { MAX_PAIR_CORRELATION } from "../src/fit/window.ts";
 import { Flag, type Observation, type SourceMetadata, type StoredStation } from "../src/schema.ts";
 import { readYearStats, writeObservations } from "../src/store/parquet.ts";
 import { seriesPath } from "../src/store/paths.ts";
@@ -206,6 +208,30 @@ describe("varianceExplained", () => {
   });
 });
 
+describe("coverageEvidence", () => {
+  it("distinguishes the calendar span, represented months, runs and gaps", () => {
+    const start = Date.UTC(2024, 0, 31, 23);
+    assert.deepEqual(
+      coverageEvidence(
+        [
+          { time: start, level: 0 },
+          { time: start + HOUR, level: 0 },
+          { time: start + 4 * HOUR, level: 0 },
+        ],
+        start - 2 * HOUR,
+        start + 6 * HOUR,
+      ),
+      {
+        calendarHours: 8,
+        coverageFraction: 3 / 8,
+        monthsObserved: 2,
+        longestRunHours: 2,
+        largestGapHours: 2,
+      },
+    );
+  });
+});
+
 describe("fitStation", () => {
   const circular = (a: number, b: number) => Math.abs(((((a - b + 540) % 360) + 360) % 360) - 180);
 
@@ -217,6 +243,27 @@ describe("fitStation", () => {
     assert.equal(fit.since, "2019-01-01T00:00:00.000Z");
     assert.equal(fit.until, "2024-01-01T00:00:00.000Z");
     assert.equal(fit.hours, (Date.UTC(2024, 0, 1) - Date.UTC(2019, 0, 1)) / HOUR);
+    assert.equal(fit.evidence_version, 1);
+    assert.equal(fit.calendar_hours, fit.hours);
+    assert.equal(fit.coverage_fraction, 1);
+    assert.equal(fit.months_observed, 60);
+    assert.equal(fit.longest_run_hours, fit.hours);
+    assert.equal(fit.largest_gap_hours, 0);
+    assert.ok(fit.condition_number! >= 1);
+    assert.ok(
+      fit.max_pair_correlation === null || fit.max_pair_correlation! <= MAX_PAIR_CORRELATION,
+    );
+    assert.ok(fit.observations_per_parameter! > 100);
+    assert.ok(fit.fitted_variance_explained! > 0.99);
+    assert.ok(fit.observed_tidal_sd_m! > 0);
+    assert.equal(fit.largest_amplitude_constituent, "M2");
+    assert.ok(fit.largest_amplitude_m! > 0.9);
+    assert.equal(fit.fitted_score_hours, fit.hours - 70);
+    assert.equal(fit.constituents_count, rows.filter((row) => row.kept).length);
+    assert.match(fit.constituents_digest!, /^[a-f0-9]{64}$/);
+    assert.equal(fit.candidates_count, rows.length);
+    assert.match(fit.candidates_digest!, /^[a-f0-9]{64}$/);
+    assert.ok(rows.every((r) => r.fitted === fit.fitted));
     assert.equal(fit.node_corrections, "schureman");
     assert.ok(fit.version);
     assert.ok(fit.variance_explained! > 0.99, `${fit.variance_explained}`);

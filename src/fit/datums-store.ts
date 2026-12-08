@@ -13,7 +13,7 @@ import {
   writeFitDatums,
   type FitDatums,
 } from "./datums.ts";
-import type { Fit, FittedCandidate } from "./fit.ts";
+import { constituentInventoryMatches, type Fit, type FittedCandidate } from "./fit.ts";
 import { Busy } from "./series.ts";
 import { readConstituents, readFits } from "./store.ts";
 import { datumsInWorker, workerCount } from "./workers.ts";
@@ -193,8 +193,17 @@ export async function datumsSource(
     }
     i += batch.length;
     await pool(batch, workers, async ({ station, fit }) => {
-      const constants = constantsOf(candidates.get(station.id) ?? [], fit.version!);
       try {
+        const inventory = candidates.get(station.id) ?? [];
+        if (
+          (fit.constituents_count != null ||
+            fit.constituents_digest != null ||
+            fit.candidates_count != null ||
+            fit.candidates_digest != null) &&
+          !constituentInventoryMatches(fit, inventory)
+        )
+          throw new Error(`${station.id}: its constituent inventory does not match its fit`);
+        const constants = constantsOf(inventory, fit.version!);
         const row = await reduce(station, fit, constants, context);
         rows.set(station.id, row);
         report.reduced.push(station.id);

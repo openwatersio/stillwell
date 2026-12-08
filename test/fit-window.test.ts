@@ -7,7 +7,7 @@ import { createTidePredictor } from "@slackwater/engine";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import { engineVersion, fitStation, type FitContext } from "../src/fit/fit.ts";
 import { emptyInputs, readSeries, Unfit } from "../src/fit/series.ts";
-import { fitSamples } from "../src/fit/window.ts";
+import { MAX_PAIR_CORRELATION, fitSamples } from "../src/fit/window.ts";
 import { Flag, type Observation, type SourceMetadata, type StoredStation } from "../src/schema.ts";
 import { readYearStats, writeObservations } from "../src/store/parquet.ts";
 import { seriesPath } from "../src/store/paths.ts";
@@ -129,6 +129,63 @@ describe("fitSamples", () => {
     );
     assert.ok(window.constituents.every((c) => list.some((x) => x.name === c.name)));
     assert.ok(window.constituents.some((c) => c.name === "M2"));
+  });
+
+  it("uses the actual sparse sampling to drop a correlated comparison without rejecting the fit", () => {
+    const predictor = createTidePredictor([{ name: "M2", amplitude: 0.02, phase: 30 }], {
+      offset: false,
+      nodeCorrections: "schureman",
+    });
+    // The first month of each of 15 years gives a long calendar span but never
+    // observes enough of MA2's one-cycle-a-year beat with M2 to separate it.
+    const samples = Array.from({ length: 15 }, (_, i) => 2005 + i).flatMap((year) =>
+      Array.from({ length: 31 * 24 }, (_, hour) => {
+        const time = Date.UTC(year, 0, 1) + hour * HOUR;
+        return {
+          time,
+          level: predictor.getWaterLevelAtTime({ time: new Date(time) }).level,
+        };
+      }),
+    );
+    const list = CANDIDATES.filter((c) => ["M2", "MA2"].includes(c.name));
+    const result = fitSamples(samples, { list, minSnr: 2 });
+    const m2 = result.constituents.find((c) => c.name === "M2")!;
+    assert.ok(Math.abs(m2.amplitude - 0.02) < 1e-4);
+    assert.deepEqual(
+      result.verdicts.find((v) => v.name === "MA2"),
+      { name: "MA2", kept: false, reason: "correlation", conflict: "M2", snr: null },
+    );
+    assert.ok(
+      result.maxCoefficientCorrelation === null ||
+        result.maxCoefficientCorrelation.correlation <= MAX_PAIR_CORRELATION,
+    );
+  });
+
+  it("keeps a valid sparse, microtidal fit instead of rejecting it for coverage", () => {
+    const predictor = createTidePredictor(
+      [
+        { name: "M2", amplitude: 0.02, phase: 30 },
+        { name: "K1", amplitude: 0.01, phase: 120 },
+      ],
+      { offset: false, nodeCorrections: "schureman" },
+    );
+    // Two different months rotate through the year. Coverage is sparse, but
+    // the actual sample times separate and recover the offered constituents.
+    const samples = Array.from({ length: 10 }, (_, i) => 2010 + i).flatMap((year, i) =>
+      [i % 6, (i % 6) + 6].flatMap((month) =>
+        Array.from({ length: 20 * 24 }, (_, hour) => {
+          const time = Date.UTC(year, month, 1) + hour * HOUR;
+          return {
+            time,
+            level: predictor.getWaterLevelAtTime({ time: new Date(time) }).level,
+          };
+        }),
+      ),
+    );
+    const list = CANDIDATES.filter((c) => ["M2", "K1", "MA2"].includes(c.name));
+    const result = fitSamples(samples, { list, minSnr: 2 });
+    assert.ok(result.constituents.some((c) => c.name === "M2"));
+    assert.ok(result.constituents.some((c) => c.name === "K1"));
   });
 
   it("refuses a record under half a year", () => {

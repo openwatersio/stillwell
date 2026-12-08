@@ -55,6 +55,8 @@ import {
 const HOUR_MS = 3_600_000;
 /** The longest window a fit takes: one nodal cycle. */
 export const MAX_FIT_YEARS = 19;
+/** Version of the measured fit evidence published on a fit row. */
+export const FIT_EVIDENCE_VERSION = 1;
 export { comparable, FIT_OPTIONS, MIN_FIT_DAYS, NODE_CORRECTIONS, SEASONAL_SIGNIFICANCE };
 
 /** The package that fitted and its version, as the fit's provenance. */
@@ -74,6 +76,28 @@ export interface Fit {
   until: string | null;
   /** Values fitted: one for each hour that has one within half an hour. */
   hours: number | null;
+  /** Version and measured evidence about the fit's observation window and design. */
+  evidence_version?: number;
+  calendar_hours?: number | null;
+  coverage_fraction?: number | null;
+  months_observed?: number | null;
+  longest_run_hours?: number | null;
+  largest_gap_hours?: number | null;
+  condition_number?: number | null;
+  max_pair_correlation?: number | null;
+  max_pair_correlation_between?: string[] | null;
+  observations_per_parameter?: number | null;
+  fitted_score_hours?: number | null;
+  fitted_variance_explained?: number | null;
+  observed_tidal_sd_m?: number | null;
+  largest_amplitude_m?: number | null;
+  largest_amplitude_constituent?: string | null;
+  /** Expected kept prediction basis in `constituents.parquet`. */
+  constituents_count?: number | null;
+  constituents_digest?: string | null;
+  /** Expected exact candidate diagnostics in `constituents.parquet`. */
+  candidates_count?: number | null;
+  candidates_digest?: string | null;
   /** The window's mean level, in the station's current datum: what a prediction from the constants is added to. */
   z0_m: number | null;
   /** RMS residual of the fit over its window, under the fit's robust weights. */
@@ -119,6 +143,8 @@ export interface FittedCandidate {
   id: string;
   /** The `version` of the fit the row belongs to. */
   version: string;
+  /** The `fitted` instant of the fit the row belongs to. Null only in old files. */
+  fitted?: string | null;
   name: string;
   /** Place in the list of candidates, from 1. */
   rank: number;
@@ -127,9 +153,9 @@ export interface FittedCandidate {
   kept: boolean;
   /** Whether its constants are what the fit's M2 and N2 imply, not fitted to the levels: L2 and 2N2 of a record too short to separate them from their neighbors. */
   inferred: boolean;
-  /** Why it wasn't kept: `rayleigh`, `snr`, `nyquist`, `unknown`, `rankDeficient`, `seasonal`, or `named` for a line fitted under the name in `conflict`. */
+  /** Why it wasn't kept: `rayleigh`, `correlation`, `snr`, `nyquist`, `unknown`, `rankDeficient`, `seasonal`, or `named` for a line fitted under the name in `conflict`. */
   reason: string | null;
-  /** The constituent a `rayleigh` candidate couldn't be separated from, or the name a `named` line is fitted under. */
+  /** The constituent a `rayleigh` or `correlation` candidate couldn't be separated from, or the name a `named` line is fitted under. */
   conflict: string | null;
   amplitude_m: number | null;
   /** Greenwich phase lag in degrees, in UTC. */
@@ -164,6 +190,25 @@ const noFit = (id: string, context: FitContext, inputs: Inputs, reason: string):
   since: null,
   until: null,
   hours: null,
+  evidence_version: FIT_EVIDENCE_VERSION,
+  calendar_hours: null,
+  coverage_fraction: null,
+  months_observed: null,
+  longest_run_hours: null,
+  largest_gap_hours: null,
+  condition_number: null,
+  max_pair_correlation: null,
+  max_pair_correlation_between: null,
+  observations_per_parameter: null,
+  fitted_score_hours: null,
+  fitted_variance_explained: null,
+  observed_tidal_sd_m: null,
+  largest_amplitude_m: null,
+  largest_amplitude_constituent: null,
+  constituents_count: null,
+  constituents_digest: null,
+  candidates_count: null,
+  candidates_digest: null,
   z0_m: null,
   rms_m: null,
   fitted_rms_m: null,
@@ -221,6 +266,126 @@ const variance = (xs: number[]) => {
   const mean = xs.reduce((s, x) => s + x, 0) / xs.length;
   return xs.reduce((s, x) => s + (x - mean) ** 2, 0) / xs.length;
 };
+
+/** Coverage of represented UTC hours over the full `[start, end)` fit window. */
+export function coverageEvidence(samples: readonly Sample[], start: number, end: number) {
+  const first = Math.ceil(start / HOUR_MS);
+  const after = Math.ceil(end / HOUR_MS);
+  const observed = [
+    ...new Set(
+      samples
+        .map((s) => Math.round(s.time / HOUR_MS))
+        .filter((hour) => hour >= first && hour < after),
+    ),
+  ].sort((a, b) => a - b);
+  const calendarHours = Math.max(0, after - first);
+  let longestRunHours = observed.length ? 1 : 0;
+  let run = longestRunHours;
+  let largestGapHours = observed.length
+    ? Math.max(observed[0]! - first, after - observed.at(-1)! - 1)
+    : calendarHours;
+  for (let i = 1; i < observed.length; i++) {
+    const gap = observed[i]! - observed[i - 1]! - 1;
+    largestGapHours = Math.max(largestGapHours, gap);
+    run = gap === 0 ? run + 1 : 1;
+    longestRunHours = Math.max(longestRunHours, run);
+  }
+  return {
+    calendarHours,
+    coverageFraction: calendarHours ? observed.length / calendarHours : null,
+    monthsObserved: new Set(
+      samples.map((s) => {
+        const d = new Date(s.time);
+        return `${d.getUTCFullYear()}-${d.getUTCMonth()}`;
+      }),
+    ).size,
+    longestRunHours,
+    largestGapHours,
+  };
+}
+
+const zero = (value: number | null) => (value === 0 ? 0 : value);
+
+/** Digest of the kept prediction basis, not of candidates the fit left out. */
+export const constituentsDigest = (rows: readonly FittedCandidate[]) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify(
+        rows
+          .filter((r) => r.kept)
+          .sort((a, b) => a.rank - b.rank)
+          .map((r) => [
+            r.id,
+            r.version,
+            r.fitted,
+            r.name,
+            r.rank,
+            r.inferred,
+            zero(r.amplitude_m),
+            zero(r.phase_deg),
+          ]),
+      ),
+    )
+    .digest("hex");
+
+/** Digest of every candidate's diagnostics, kept or not. */
+export const candidatesDigest = (rows: readonly FittedCandidate[]) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify(
+        [...rows]
+          .sort((a, b) => a.rank - b.rank)
+          .map((r) => [
+            r.id,
+            r.version,
+            r.fitted,
+            r.name,
+            r.rank,
+            r.doodson.map(zero),
+            zero(r.speed),
+            r.kept,
+            r.inferred,
+            r.reason,
+            r.conflict,
+            zero(r.amplitude_m),
+            zero(r.phase_deg),
+            zero(r.amplitude_ci_m),
+            zero(r.phase_ci_deg),
+            zero(r.snr),
+            zero(r.yearly_amplitude_sd_m),
+            zero(r.yearly_phase_sd_deg),
+            zero(r.yearly_se_m),
+          ]),
+      ),
+    )
+    .digest("hex");
+
+/** Whether rows contain the complete prediction basis and candidate diagnostics named by a fit. */
+export function constituentInventoryMatches(
+  fit: Pick<
+    Fit,
+    | "id"
+    | "version"
+    | "fitted"
+    | "constituents_count"
+    | "constituents_digest"
+    | "candidates_count"
+    | "candidates_digest"
+  >,
+  rows: readonly FittedCandidate[],
+): boolean {
+  return (
+    fit.version !== null &&
+    fit.constituents_count != null &&
+    fit.constituents_digest != null &&
+    rows.filter((r) => r.kept).length === fit.constituents_count &&
+    constituentsDigest(rows) === fit.constituents_digest &&
+    fit.candidates_count === rows.length &&
+    fit.candidates_digest != null &&
+    candidatesDigest(rows) === fit.candidates_digest &&
+    rows.every((r) => r.id === fit.id && r.version === fit.version && r.fitted === fit.fitted)
+  );
+}
 
 /**
  * The share of the tidal band's variance the constants explain over
@@ -322,6 +487,7 @@ export async function fitStation(
       .slice(0, 16);
     const byName = new Map(fitted.fitted.map((c) => [c.name, c]));
     const inferred = new Set(fitted.inferred);
+    const fittedAt = context.now.toISOString();
     const rows: FittedCandidate[] = LINES.map((candidate, index) => {
       const c = byName.get(candidate.name);
       const verdict = fitted.verdicts[index]!;
@@ -329,6 +495,7 @@ export async function fitStation(
       return {
         id: station.id,
         version,
+        fitted: fittedAt,
         name: candidate.name,
         rank: index + 1,
         doodson: candidate.doodson,
@@ -349,6 +516,14 @@ export async function fitStation(
     });
 
     const check = residualCheck(tidalResiduals(constants, samples));
+    const coverage = coverageEvidence(samples, start, end);
+    const fittedLevels = [...tidalResiduals([], samples).values()];
+    const tidalSd = fittedLevels.length ? Math.sqrt(variance(fittedLevels)) : null;
+    const largest = constants.reduce<(typeof constants)[number] | null>(
+      (held, c) => (!held || c.amplitude > held.amplitude ? c : held),
+      null,
+    );
+    const parameters = 1 + 2 * constants.filter((c) => !inferred.has(c.name)).length;
     const span = year(heldOut);
     const references = context.references ?? [];
     const { fit: score, others } = scoreHeldOut(
@@ -365,6 +540,25 @@ export async function fitStation(
         since: iso(start),
         until: iso(end),
         hours: samples.length,
+        evidence_version: FIT_EVIDENCE_VERSION,
+        calendar_hours: coverage.calendarHours,
+        coverage_fraction: finite(coverage.coverageFraction),
+        months_observed: coverage.monthsObserved,
+        longest_run_hours: coverage.longestRunHours,
+        largest_gap_hours: coverage.largestGapHours,
+        condition_number: finite(fitted.conditionNumber),
+        max_pair_correlation: finite(fitted.maxCoefficientCorrelation?.correlation ?? null),
+        max_pair_correlation_between: fitted.maxCoefficientCorrelation?.constituents ?? null,
+        observations_per_parameter: samples.length / parameters,
+        fitted_score_hours: fittedLevels.length,
+        fitted_variance_explained: finite(varianceExplained(constants, samples)),
+        observed_tidal_sd_m: finite(tidalSd),
+        largest_amplitude_m: finite(largest?.amplitude ?? null),
+        largest_amplitude_constituent: largest?.name ?? null,
+        constituents_count: rows.filter((r) => r.kept).length,
+        constituents_digest: constituentsDigest(rows),
+        candidates_count: rows.length,
+        candidates_digest: candidatesDigest(rows),
         z0_m: finite(fitted.z0),
         rms_m: finite(fitted.rms),
         fitted_rms_m: finite(check.rms),
