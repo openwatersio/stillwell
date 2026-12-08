@@ -309,8 +309,6 @@ export interface SourceMetadata {
   terms?: string;
   /** Shows the full source notice alongside observations and embeds it in their files. */
   prominent_notice?: boolean;
-  /** False excludes this source from the site's free-form SQL tool. */
-  freeform_query?: boolean;
   /**
    * `current` when the source serves past values measured from each station's
    * current reference, as PEGELONLINE's raw-data download does, so a backfill

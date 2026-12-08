@@ -41,7 +41,6 @@ export const metadata: SourceMetadata = {
   // The CHS web services page publishes this address for IWLS inquiries.
   contact: { email: "chsinfo@dfo-mpo.gc.ca" },
   prominent_notice: true,
-  freeform_query: false,
   terms: [
     "This product is not to be used for navigation.",
     "This product was made by or for the User Open Waters and contains intellectual property (Data) of the Canadian Hydrographic Service of the Department of Fisheries and Oceans.",

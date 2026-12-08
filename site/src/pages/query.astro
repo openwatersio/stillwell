@@ -2,27 +2,23 @@
 // A SQL editor over the store, run in the reader's browser by DuckDB. The query lives in the URL, so a link shares it.
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 
-const EXAMPLES = {
-  "Stations per source": {
-    sql: `SELECT source, count(*) AS stations, count(*) FILTER (WHERE live) AS live
-FROM stations
+const EXAMPLES: Record<string, string> = {
+  "Stations per source": `SELECT source, count(*) AS stations, count(*) FILTER (WHERE live) AS live
+FROM 'https://stillwell.openwaters.io/stations.parquet'
 GROUP BY source ORDER BY stations DESC`,
-  },
-  "Nearest gauges to a point": {
-    sql: `SELECT id, name, round(6371 * acos(least(1,
+  "Nearest gauges to a point": `SELECT id, name, round(6371 * acos(least(1,
     sin(radians(lat)) * sin(radians(51.98)) +
     cos(radians(lat)) * cos(radians(51.98)) * cos(radians(lon - 4.12)))), 2) AS km
-FROM stations
+FROM 'https://stillwell.openwaters.io/stations.parquet'
 WHERE status = 'active' AND list_contains(products, 'levels') AND preferred = id
 ORDER BY km LIMIT 10`,
-  },
-  "A month's daily range": {
-    file: "rws/hoekvanholland/levels/1/2024.parquet",
-    sql: `SELECT date_trunc('day', time) AS day, min(level_m) AS low_m, max(level_m) AS high_m, count(*) AS n
-FROM observations
+  "A month's daily range": `SELECT date_trunc('day', time) AS day, min(level_m) AS low_m, max(level_m) AS high_m, count(*) AS n
+FROM 'https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet'
 WHERE flag <= 2 AND time < '2024-02-01'
 GROUP BY ALL ORDER BY day`,
-  },
+  "Errata by how they're handled": `SELECT handling, count(*) AS errata
+FROM read_json('https://stillwell.openwaters.io/errata.json')
+GROUP BY handling ORDER BY errata DESC`,
 };
 ---
 
@@ -35,12 +31,8 @@ GROUP BY ALL ORDER BY day`,
 >
   <p>
     Write SQL against the store and run it in your browser with{" "}
-    <a href="https://duckdb.org/docs/sql/introduction">DuckDB</a>. The <code>stations</code> table
-    lists sources available in this tool. To query water levels, enter an approved station-year file
-    path to load it as <code>observations</code>. SQL runs in UTC with settings locked and direct
-    URL reads disabled. When the catalogue's preferred station is excluded, the browser picks an
-    eligible station for that gauge. The editor rolls back aborted transactions automatically. Copy
-    the page address to share the query and file.
+    <a href="https://duckdb.org/docs/sql/introduction">DuckDB</a>. Read any file by its URL, as the
+    examples do. The query is saved in the page's address, so copy the link to share it.
   </p>
   <query-editor data-examples={JSON.stringify(EXAMPLES)}>
     <label>
@@ -52,39 +44,62 @@ GROUP BY ALL ORDER BY day`,
         ))}
       </select>
     </label>
-    <label>
-      Observation file path (optional)
-      <input
-        name="observations"
-        type="text"
-        spellcheck="false"
-        placeholder="rws/hoekvanholland/levels/1/2024.parquet"
-      />
-    </label>
     <textarea rows="10" spellcheck="false" aria-label="SQL query"></textarea>
     <p>
       <button type="button" data-run>
         Run
-      </button>{" "}
-      <button type="button" data-reload>
-        Reload data
       </button>{" "}
       <span data-status role="status"></span>
     </p>
     <div data-result></div>
   </query-editor>
 
+  <h2>What's in the store</h2>
+  <table>
+    <tr>
+      <th>File</th>
+      <th>What it holds</th>
+    </tr>
+    <tr>
+      <td>
+        <code>stations.parquet</code>
+      </td>
+      <td>One row per station: position, datum and offsets, links to other sources, terms</td>
+    </tr>
+    <tr>
+      <td>
+        <code>sources.json</code>, <code>errata.json</code>
+      </td>
+      <td>Each source's terms, and the errors found in what sources publish</td>
+    </tr>
+    <tr>
+      <td>
+        <code>&lt;source&gt;/inventory.parquet</code>
+      </td>
+      <td>Which year files each station has, with counts by flag</td>
+    </tr>
+    <tr>
+      <td>
+        <code>&lt;source&gt;/&lt;station&gt;/levels/&lt;epoch&gt;/&lt;year&gt;.parquet</code>
+      </td>
+      <td>Observed levels: time, level_m, flag, source_flag, received, datum</td>
+    </tr>
+    <tr>
+      <td>
+        <code>&lt;source&gt;/recent/&lt;YYYY-MM-DD&gt;.parquet</code>
+      </td>
+      <td>One UTC day of observed levels, today's updated every hour</td>
+    </tr>
+  </table>
   <p>
-    <a href="/docs/getting-started/">Find files and learn how to read them directly.</a>
+    HTTPS has no directory listing, so wildcards such as <code>rws/*/levels/1/2024.parquet</code>{" "}
+    don't work: build the list of files and pass it to <code>read_parquet([…])</code>.{" "}
+    <a href={"/docs/getting-started/"}>Getting started</a> and the reference pages describe every
+    file and column.
   </p>
 </StarlightPage>
 
 <style>
-  query-editor label {
-    display: block;
-    margin-bottom: 0.5rem;
-  }
-  query-editor input,
   textarea {
     width: 100%;
     font-family: var(--sl-font-mono);
@@ -105,53 +120,42 @@ GROUP BY ALL ORDER BY day`,
 </style>
 
 <script>
-  import { query } from "../lib/duckdb";
+  import { query, version } from "../lib/duckdb";
 
   class QueryEditor extends HTMLElement {
     connectedCallback() {
       const examples = JSON.parse(this.dataset.examples!);
       const textarea = this.querySelector("textarea")!;
       const select = this.querySelector("select")!;
-      const observations = this.querySelector<HTMLInputElement>('input[name="observations"]')!;
       const status = this.querySelector<HTMLElement>("[data-status]")!;
       const result = this.querySelector<HTMLElement>("[data-result]")!;
-      const fromHash = () => {
-        const params = new URLSearchParams(location.hash.slice(1));
-        textarea.value = params.get("q") ?? examples["Stations per source"].sql;
-        observations.value = params.get("file") ?? "";
-      };
-      fromHash();
+      const fromHash = () => new URLSearchParams(location.hash.slice(1)).get("q");
+      textarea.value = fromHash() ?? examples["Stations per source"];
       select.addEventListener("change", () => {
-        if (!select.value) return;
-        textarea.value = examples[select.value].sql;
-        observations.value = examples[select.value].file ?? "";
+        if (select.value) textarea.value = examples[select.value];
         run();
       });
-      this.querySelector("[data-run]")!.addEventListener("click", () => run());
-      this.querySelector("[data-reload]")!.addEventListener("click", () => run(true));
+      this.querySelector("[data-run]")!.addEventListener("click", run);
       textarea.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) run();
       });
       addEventListener("hashchange", () => {
-        fromHash();
+        textarea.value = fromHash() ?? textarea.value;
         run();
       });
 
       // Only the latest run writes its result, so a slow earlier query can't replace a newer one's.
       let latest = 0;
-      async function run(reload = false) {
+      async function run() {
         const id = ++latest;
-        const file = observations.value.trim();
-        const hash = new URLSearchParams({ q: textarea.value });
-        if (file) hash.set("file", file);
-        history.replaceState(null, "", `#${hash}`);
+        history.replaceState(null, "", `#q=${encodeURIComponent(textarea.value)}`);
         status.textContent = "Running…";
-        result.replaceChildren();
         const started = performance.now();
         try {
-          const { rows, version } = await query(textarea.value, file, reload);
+          const rows = await query(textarea.value);
+          const v = await version();
           if (id !== latest) return;
-          status.textContent = `${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"} in ${((performance.now() - started) / 1000).toFixed(1)} s, DuckDB ${version}${rows.length > 1000 ? "; the table shows the first 1,000, the CSV has them all" : ""}`;
+          status.textContent = `${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"} in ${((performance.now() - started) / 1000).toFixed(1)} s, DuckDB ${v}${rows.length > 1000 ? "; the table shows the first 1,000, the CSV has them all" : ""}`;
           result.replaceChildren(
             table(rows.slice(0, 1000)),
             ...(rows.length ? [download(rows)] : []),

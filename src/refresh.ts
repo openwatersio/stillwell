@@ -761,7 +761,6 @@ export function sourceEntry(
   const complete = judged.filter((st) => !st.missing_years!.length).length;
   return {
     ...Object.fromEntries(Object.entries(metadata).filter(([key]) => !INGEST_ONLY.has(key))),
-    freeform_query: metadata.freeform_query !== false,
     prominent_notice: metadata.prominent_notice === true,
     license: {
       ...metadata.license,

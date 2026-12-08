@@ -1827,11 +1827,6 @@ export const SOURCES_SCHEMA: JsonSchema = {
         description:
           "Anything a user of the data should know about the source's conditions of use. Stillwell changes every source's data the same way: levels in meters, times in UTC, values the source marks missing left out, and a quality flag on each value. Each source's quality codes map to the flag as its README says. The source's README and errata describe any other change.",
       },
-      freeform_query: {
-        type: "boolean",
-        description:
-          "True when the browser SQL tool may load this source. The publisher writes true for sources that omit the adapter setting. The browser excludes entries without an explicit true.",
-      },
       prominent_notice: {
         type: "boolean",
         description: "When true, display the full source terms alongside the observations.",

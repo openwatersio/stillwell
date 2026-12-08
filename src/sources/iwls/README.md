@@ -20,11 +20,9 @@
 
 Run `node scripts/ingest.ts stations iwls` for the station list, then `node scripts/ingest.ts backfill iwls 07120 <start> <end>` for Victoria Harbour or replace its code with the required gauges. Stillwell applies section 10 of the [CHS licence](https://tides.gc.ca/en/licence-agreement) to its public research publication of hourly observations standardized to the store's quality flags and format. The project records the use as non-commercial and excludes it from the commercial-use API. Section 3 restricts third-party transfers and section 10 requires a prominent notice on non-commercial, non-navigational derivative products.
 
-The source page, catalogue and gauge pages carry the notice. The site excludes IWLS from free-form browser SQL. Observation year files and IWLS fit files written by this build carry the same notice, licence URL and credit in their Parquet metadata. Keep the notice prominent when exporting or making a derivative product.
+The source page, catalogue and gauge pages carry the notice. Observation year files and IWLS fit files written by this build carry the same notice, licence URL and credit in their Parquet metadata. Keep the notice prominent when exporting or making a derivative product.
 
 Requests in a process start at least 2.1 seconds apart, within the [CHS limits](https://www.tides.gc.ca/en/web-services-offered-canadian-hydrographic-service#toc2) of 30 per minute and three per second. Run one IWLS ingestion process per IP at a time. IWLS responses bypass the shared HTTP disk cache.
-
-Before publishing IWLS level files, verify that Publish has recorded explicit eligibility in the catalogue and that the restricted site is deployed. The site workflow runs again after Publish. A site rollback must preserve the restriction. Older browser bundles can still read public objects directly.
 
 When deploying the relay licence correction, check that the migration republished the affected stations. Purge the affected API range caches, including last-good copies, or allow their one-day retention to expire, then verify that the affected endpoints return 451. If the project rolls back the code, keep the licence correction in the rollback build or disable the Monthly workflow and cancel any queued or running list refreshes until the correction can be restored. After rolling forward, re-enable Monthly and dispatch it with `sources` set to `uhslc gesla` and `refetch` off. Repeat the cache and endpoint checks after it publishes. The one-time migration does not rerun.
 

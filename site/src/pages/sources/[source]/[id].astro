@@ -63,19 +63,13 @@ const number = (value: number | null | undefined) =>
 const calendarHours = (year: number) =>
   (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 3_600_000;
 const latest = yearRows.at(-1);
-const notice = provider?.prominent_notice && provider.terms;
-const noticeColumn = notice ? `,\n       '${notice.replaceAll("'", "''")}' AS source_notice` : "";
 const example = latest
   ? `SET TimeZone = 'UTC';
-SELECT time, level_m, flag${noticeColumn}
+SELECT time, level_m, flag
 FROM '${seriesUrl("levels", s.id, latest.year, latest.epoch)}'
 WHERE flag <= 2
 ORDER BY time DESC LIMIT 10`
   : `SELECT * FROM 'https://stillwell.openwaters.io/stations.parquet' WHERE id = '${s.id}'`;
-const yearUrl = latest && seriesUrl("levels", s.id, latest.year, latest.epoch);
-const browserQuery = latest
-  ? "SELECT time, level_m, flag FROM observations WHERE flag <= 2 ORDER BY time DESC LIMIT 10"
-  : `SELECT * FROM stations WHERE id = '${s.id}'`;
 ---
 
 <StarlightPage
@@ -428,19 +422,9 @@ const browserQuery = latest
 
   <h2 id="read">Read it yourself</h2>
   <Code code={example} lang="sql" />
-  {provider?.freeform_query === false
-    ? yearUrl && (
-        <p>
-          <a href={yearUrl}>Download observations with the source notice</a>
-        </p>
-      )
-    : provider?.freeform_query === true && (
-        <p>
-          <a href={queryPath(browserQuery, yearUrl && new URL(yearUrl).pathname.slice(1))}>
-            Run and edit in your browser
-          </a>
-        </p>
-      )}
+  <p>
+    <a href={queryPath(example)}>Run and edit in your browser</a>
+  </p>
 </StarlightPage>
 
 <style>
