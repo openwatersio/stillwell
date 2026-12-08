@@ -4,14 +4,18 @@ import { queryDataPath, querySourceIds } from "../site/src/lib/query-data.ts";
 import { queryPath } from "../site/src/lib/paths.ts";
 
 const sources = [
-  { id: "rws" },
+  { id: "legacy" },
+  { id: "rws", freeform_query: true },
+  { id: "gesla", freeform_query: true },
   { id: "coops", freeform_query: true },
   { id: "iwls", freeform_query: false },
 ];
 
 test("the query tool admits only eligible sources and observation files", () => {
   const ids = querySourceIds(sources);
-  assert.deepEqual(ids, ["rws", "coops"]);
+  assert.deepEqual(ids, ["rws", "gesla", "coops"]);
+  const underscore = "gesla/hinkley_point-hin-gbr-bodc/levels/1/2024.parquet";
+  assert.equal(queryDataPath(underscore, ids), underscore);
   assert.equal(
     queryDataPath("rws/hoekvanholland/levels/1/2024.parquet", ids),
     "rws/hoekvanholland/levels/1/2024.parquet",
@@ -19,6 +23,7 @@ test("the query tool admits only eligible sources and observation files", () => 
   for (const path of [
     "iwls/07120/levels/1/2026.parquet",
     "unknown/07120/levels/1/2026.parquet",
+    "legacy/07120/levels/1/2026.parquet",
     "https://stillwell.openwaters.io/rws/hoekvanholland/levels/1/2024.parquet",
     "rws/../levels/1/2024.parquet",
     "rws/%2e%2e/levels/1/2024.parquet",

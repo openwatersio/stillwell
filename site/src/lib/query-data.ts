@@ -18,7 +18,7 @@ export function querySourceIds(catalogue: unknown): string[] {
     )
       throw new Error("Invalid source catalogue.");
     ids.add(source.id);
-    if (source.freeform_query !== false) allowed.push(source.id);
+    if (source.freeform_query === true) allowed.push(source.id);
   }
   return allowed;
 }
@@ -34,21 +34,29 @@ export function queryDataPath(file: string, allowed: string[]): string {
   return file;
 }
 
-export async function queryData(file: string) {
-  async function get(path: string) {
-    const response = await fetch(url(path), { redirect: "error", cache: "no-store" });
-    if (!response.ok) throw new Error(`Could not load ${path} (HTTP ${response.status}).`);
-    return response;
-  }
+async function get(path: string, method = "GET") {
+  const response = await fetch(url(path), {
+    method,
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error(`Could not load ${path} (HTTP ${response.status}).`);
+  return response;
+}
 
-  const allowed = querySourceIds(await (await get("sources.json")).json());
-  const files = await Promise.all([
-    get("stations.parquet").then((r) => r.arrayBuffer()),
-    file ? get(queryDataPath(file, allowed)).then((r) => r.arrayBuffer()) : undefined,
-  ]);
+export async function querySources(): Promise<string[]> {
+  return querySourceIds(await (await get("sources.json")).json());
+}
+
+export async function queryVersion(path: string): Promise<string | null> {
+  return (await get(path, "HEAD")).headers.get("etag");
+}
+
+export async function queryFile(path: string) {
+  const response = await get(path);
   return {
-    allowed,
-    stations: new Uint8Array(files[0]),
-    observations: files[1] ? new Uint8Array(files[1]) : undefined,
+    bytes: new Uint8Array(await response.arrayBuffer()),
+    version: response.headers.get("etag"),
   };
 }

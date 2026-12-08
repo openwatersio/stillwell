@@ -1830,7 +1830,7 @@ export const SOURCES_SCHEMA: JsonSchema = {
       freeform_query: {
         type: "boolean",
         description:
-          "Whether the website's free-form SQL tool may load this source. Defaults to true.",
+          "True when the browser SQL tool may load this source. The publisher writes true for sources that omit the adapter setting. The browser excludes entries without an explicit true.",
       },
       prominent_notice: {
         type: "boolean",

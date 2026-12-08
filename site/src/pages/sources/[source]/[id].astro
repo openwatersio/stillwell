@@ -428,19 +428,19 @@ const browserQuery = latest
 
   <h2 id="read">Read it yourself</h2>
   <Code code={example} lang="sql" />
-  {provider?.freeform_query === false ? (
-    yearUrl && (
-      <p>
-        <a href={yearUrl}>Download observations with the source notice</a>
-      </p>
-    )
-  ) : (
-    <p>
-      <a href={queryPath(browserQuery, yearUrl && new URL(yearUrl).pathname.slice(1))}>
-        Run and edit in your browser
-      </a>
-    </p>
-  )}
+  {provider?.freeform_query === false
+    ? yearUrl && (
+        <p>
+          <a href={yearUrl}>Download observations with the source notice</a>
+        </p>
+      )
+    : provider?.freeform_query === true && (
+        <p>
+          <a href={queryPath(browserQuery, yearUrl && new URL(yearUrl).pathname.slice(1))}>
+            Run and edit in your browser
+          </a>
+        </p>
+      )}
 </StarlightPage>
 
 <style>

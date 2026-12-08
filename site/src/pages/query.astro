@@ -37,7 +37,10 @@ GROUP BY ALL ORDER BY day`,
     Write SQL against the store and run it in your browser with{" "}
     <a href="https://duckdb.org/docs/sql/introduction">DuckDB</a>. The <code>stations</code> table
     lists sources available in this tool. To query water levels, enter an approved station-year file
-    path to load it as <code>observations</code>. Copy the page address to share the query and file.
+    path to load it as <code>observations</code>. SQL runs in UTC with settings locked and direct
+    URL reads disabled. When the catalogue's preferred station is excluded, the browser picks an
+    eligible station for that gauge. Use <strong>Reload data</strong> if a failed transaction leaves
+    the session unusable. Copy the page address to share the query and file.
   </p>
   <query-editor data-examples={JSON.stringify(EXAMPLES)}>
     <label>
@@ -62,6 +65,9 @@ GROUP BY ALL ORDER BY day`,
     <p>
       <button type="button" data-run>
         Run
+      </button>{" "}
+      <button type="button" data-reload>
+        Reload data
       </button>{" "}
       <span data-status role="status"></span>
     </p>
@@ -121,7 +127,8 @@ GROUP BY ALL ORDER BY day`,
         observations.value = examples[select.value].file ?? "";
         run();
       });
-      this.querySelector("[data-run]")!.addEventListener("click", run);
+      this.querySelector("[data-run]")!.addEventListener("click", () => run());
+      this.querySelector("[data-reload]")!.addEventListener("click", () => run(true));
       textarea.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) run();
       });
@@ -132,7 +139,7 @@ GROUP BY ALL ORDER BY day`,
 
       // Only the latest run writes its result, so a slow earlier query can't replace a newer one's.
       let latest = 0;
-      async function run() {
+      async function run(reload = false) {
         const id = ++latest;
         const file = observations.value.trim();
         const hash = new URLSearchParams({ q: textarea.value });
@@ -142,7 +149,7 @@ GROUP BY ALL ORDER BY day`,
         result.replaceChildren();
         const started = performance.now();
         try {
-          const { rows, version } = await query(textarea.value, file);
+          const { rows, version } = await query(textarea.value, file, reload);
           if (id !== latest) return;
           status.textContent = `${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"} in ${((performance.now() - started) / 1000).toFixed(1)} s, DuckDB ${version}${rows.length > 1000 ? "; the table shows the first 1,000, the CSV has them all" : ""}`;
           result.replaceChildren(
