@@ -248,11 +248,11 @@ function coverage(id: string, seriesId: string, code: string): Promise<[number, 
 export const source: Source = {
   metadata,
   stations: (previous) => listStations(undefined, previous),
-  // The preliminary job can't add new gauges or years. Fetch the recent closed
-  // months for active gauges, then look farther back for changes to earlier flags.
+  // Refetch recent closed months only for gauges with observations. The older
+  // pass looks farther back for changes to earlier flags.
   schedule: {
     refetch: (today) => [
-      ["all", firstOfMonth(today, -2), firstOfMonth(today), "--refetch"],
+      ["all", firstOfMonth(today, -2), firstOfMonth(today), "--refetch", "--existing-only"],
       [
         "preliminary",
         firstOfMonth(today, -36),
