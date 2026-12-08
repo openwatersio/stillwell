@@ -35,5 +35,9 @@ export function stationPath(id: string) {
   return `/sources/${source}/${encodeURIComponent(rest.join("/"))}/`;
 }
 
-/** The query page with this SQL in it. */
-export const queryPath = (sql: string) => `/query/#q=${encodeURIComponent(sql.trim())}`;
+/** The query page with this SQL and, optionally, its observation file. */
+export function queryPath(sql: string, file?: string): string {
+  const hash = new URLSearchParams({ q: sql.trim() });
+  if (file) hash.set("file", file);
+  return `/query/#${hash}`;
+}

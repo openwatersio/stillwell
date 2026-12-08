@@ -63,13 +63,19 @@ const number = (value: number | null | undefined) =>
 const calendarHours = (year: number) =>
   (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 3_600_000;
 const latest = yearRows.at(-1);
+const notice = provider?.prominent_notice && provider.terms;
+const noticeColumn = notice ? `,\n       '${notice.replaceAll("'", "''")}' AS source_notice` : "";
 const example = latest
   ? `SET TimeZone = 'UTC';
-SELECT time, level_m, flag
+SELECT time, level_m, flag${noticeColumn}
 FROM '${seriesUrl("levels", s.id, latest.year, latest.epoch)}'
 WHERE flag <= 2
 ORDER BY time DESC LIMIT 10`
   : `SELECT * FROM 'https://stillwell.openwaters.io/stations.parquet' WHERE id = '${s.id}'`;
+const yearUrl = latest && seriesUrl("levels", s.id, latest.year, latest.epoch);
+const browserQuery = latest
+  ? "SELECT time, level_m, flag FROM observations WHERE flag <= 2 ORDER BY time DESC LIMIT 10"
+  : `SELECT * FROM stations WHERE id = '${s.id}'`;
 ---
 
 <StarlightPage
@@ -192,6 +198,8 @@ ORDER BY time DESC LIMIT 10`
   </p>
 
   <h2 id="water-levels">Water levels</h2>
+  {provider?.prominent_notice &&
+    provider.terms?.split("\n\n").map((notice: string) => <p>{notice}</p>)}
   {yearRows.length || s.live || predictor || fitResult.model ? (
     <LevelChart
       station={s}
@@ -406,7 +414,7 @@ ORDER BY time DESC LIMIT 10`
   <table>
     <tr>
       <th>License</th>
-      <td>{s.license}</td>
+      <td>{provider?.license?.url ? <a href={provider.license.url}>{s.license}</a> : s.license}</td>
     </tr>
     <tr>
       <th>Commercial use</th>
@@ -420,9 +428,19 @@ ORDER BY time DESC LIMIT 10`
 
   <h2 id="read">Read it yourself</h2>
   <Code code={example} lang="sql" />
-  <p>
-    <a href={queryPath(example)}>Run and edit in your browser</a>
-  </p>
+  {provider?.freeform_query === false ? (
+    yearUrl && (
+      <p>
+        <a href={yearUrl}>Download observations with the source notice</a>
+      </p>
+    )
+  ) : (
+    <p>
+      <a href={queryPath(browserQuery, yearUrl && new URL(yearUrl).pathname.slice(1))}>
+        Run and edit in your browser
+      </a>
+    </p>
+  )}
 </StarlightPage>
 
 <style>

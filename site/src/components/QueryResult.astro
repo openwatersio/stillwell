@@ -2,7 +2,7 @@
 // A query shown with its result, run when the site builds, and a link to run it live in the query page.
 import { Code } from "@astrojs/starlight/components";
 import { table } from "../lib/store";
-import { queryPath } from "../lib/paths";
+import { STORE, queryPath } from "../lib/paths";
 
 interface Props {
   sql: string;
@@ -12,6 +12,10 @@ interface Props {
 const { sql, limit = 50, showSql = true } = Astro.props;
 const result = await table(sql, limit);
 const numeric = result.types.map((t) => /INT|FLOAT|DOUBLE|DECIMAL/.test(t));
+const browserSql = sql
+  .replace(/^\s*SET TimeZone = 'UTC';\s*/i, "")
+  .replaceAll(`'${STORE}/stations.parquet'`, "stations");
+const runnable = !browserSql.includes("://");
 ---
 
 {showSql && <Code code={sql.trim()} lang="sql" />}
@@ -37,9 +41,11 @@ const numeric = result.types.map((t) => /INT|FLOAT|DOUBLE|DECIMAL/.test(t));
       ))}
     </tbody>
   </table>
-  <p>
-    <a href={queryPath(sql)}>Run and edit in your browser</a>
-  </p>
+  {runnable && (
+    <p>
+      <a href={queryPath(browserSql)}>Run and edit in your browser</a>
+    </p>
+  )}
 </div>
 
 <style>
