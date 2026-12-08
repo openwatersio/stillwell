@@ -502,6 +502,199 @@ const EXTREME_COLUMNS = (what: string): Column[] => [
   { ...FLAG, description: "Quality on the same scale as observed levels' `flag`." },
 ];
 
+/** The columns of `checks.parquet`, which `checks-history.parquet` has too, but `detail`. */
+const CHECK_COLUMNS: Column[] = [
+  {
+    name: "finding",
+    type: "VARCHAR",
+    description: `What was found: \`link_dropped\`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; \`link_skipped\`, a link that would join stations the rules keep apart; \`group_wide\`, a group of linked stations more than 10 km across, or with a station without a position; \`levels_differ\`, linked stations whose levels in \`matches.parquet\` say two gauges; \`levels_shifted\`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; \`datum_join_far\`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so it isn't joined to the station; \`datum_differs_from_fit\`, a station's offset to LAT, MSL or MLLW in \`datums\` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (\`tidal\`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; \`chart_datum_above_lat\`, a chart datum fixed for a stretch of coast, \`SKN\` or \`CD\`, that stands more than 0.46 m above the LAT of the station's own current fit, at a tidal station whose fit's held-out RMS is no more than 0.46 m, so it isn't named its \`chart_datum\`; \`out_of_span\`, a station whose source sent levels outside ${SPAN_WORDS.span}, such as a fill value, which the store leaves out; \`inventory_unread\`, a source whose inventory is missing or publish couldn't read it, so none of its stations, which \`stations\` lists, has an \`out_of_span\` row.`,
+  },
+  {
+    name: "station",
+    type: "VARCHAR",
+    description:
+      "The station the finding is about, its `id` in `stations.parquet`: `a` of a pair in `matches.parquet`, the first station of a group or of `inventory_unread`'s list, or the station that names a link. A `link_dropped` row can name one no list has, but never a withheld one.",
+  },
+  {
+    name: "other",
+    type: "VARCHAR",
+    nullable: true,
+    description:
+      "The other station of a pair, `b` in `matches.parquet` or the station a link names; null where there is none. A `link_dropped` row can name one no list has, but never a withheld one.",
+  },
+  {
+    name: "stations",
+    type: "VARCHAR[]",
+    nullable: true,
+    description:
+      "For `group_wide`, every station in the group, and for `inventory_unread`, every station the source lists, sorted; null otherwise.",
+  },
+  {
+    name: "how",
+    type: "VARCHAR",
+    nullable: true,
+    description:
+      "How the pair was linked or would have been, as in `same_as`: `id`, `data` (by levels), `near` (nearness and name), `copy` or `manual` (an entry in `LINKS`), or `group` where it was linked through other stations; null where it isn't known, or for `levels_shifted`, where the two aren't linked.",
+  },
+  {
+    name: "months",
+    type: "INTEGER",
+    nullable: true,
+    description: "For a finding from `matches.parquet`, its `months`.",
+  },
+  {
+    name: "hours",
+    type: "INTEGER",
+    nullable: true,
+    description: "For a finding from `matches.parquet`, its `hours`.",
+  },
+  {
+    name: "rms_m",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "For a finding from `matches.parquet`, its `rms_m`; for `datum_differs_from_fit`, the fit's `held_out_rms_m` in `<source>/fits.parquet`, to 0.1 mm, which a LAT gap must exceed, or null where the fit has none; for `chart_datum_above_lat`, the same, which is no more than 0.46 m.",
+  },
+  {
+    name: "lag_h",
+    type: "INTEGER",
+    nullable: true,
+    description: "For a finding from `matches.parquet`, its `lag_h`.",
+  },
+  {
+    name: "lag_rms_m",
+    type: "DOUBLE",
+    nullable: true,
+    description: "For a finding from `matches.parquet`, its `lag_rms_m`.",
+  },
+  ...READING_COLUMNS.map((c) => ({
+    ...c,
+    optional: true,
+    description: `For \`levels_shifted\`, its \`${c.name}\` in \`matches.parquet\`: ${c.description[0]!.toLowerCase()}${c.description.slice(1)}`,
+  })),
+  {
+    name: "km",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "How far apart the two stations, or the station and `record`, are, in kilometers, for a finding about a distance; null where either has no position.",
+  },
+  {
+    name: "record",
+    type: "VARCHAR",
+    nullable: true,
+    description:
+      "For `datum_join_far`, the slackwater-database record, as `tide_station` names one.",
+  },
+  {
+    name: "datum",
+    type: "VARCHAR",
+    nullable: true,
+    description:
+      "For `datum_differs_from_fit`, the datum the two disagree on; for `chart_datum_above_lat`, the fixed chart surface not named.",
+  },
+  {
+    name: "offset_m",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "For `datum_differs_from_fit` and `chart_datum_above_lat`, the offset `datums` in `stations.parquet` holds, in meters to add to a level in the station's datum.",
+  },
+  {
+    name: "fit_offset_m",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "For `datum_differs_from_fit`, the offset to `datum` from the station's own fit in `<source>/datums.parquet`, in the same sense as `offset_m`: LAT from its `predicted` datums, MSL and MLLW from its `observed` ones; for `chart_datum_above_lat`, the offset to LAT from its `predicted` datums.",
+  },
+  {
+    name: "offset_source",
+    type: "VARCHAR",
+    nullable: true,
+    description:
+      "For `datum_differs_from_fit` and `chart_datum_above_lat`, where `offset_m` came from, as the station's `datums_source` in `stations.parquet` gives it for `datum`: `source`, or `computed` from a linked series, and `source` where `datum` is the station's own zero. The credit for a carried offset is in the station's `datums_attribution`.",
+  },
+  {
+    name: "above_m",
+    type: "DOUBLE",
+    nullable: true,
+    description:
+      "For `chart_datum_above_lat`, how far `datum` stands above the LAT of the station's own fit, in meters: `fit_offset_m` less `offset_m`.",
+  },
+  {
+    name: "count",
+    type: "INTEGER",
+    nullable: true,
+    optional: true,
+    description: `For \`out_of_span\`, how many levels outside ${SPAN_WORDS.span} the source sent, over the months of its year files the source's inventory counts (\`below_span\` and \`above_span\`) that fall in each file's epoch.`,
+  },
+  {
+    name: "below",
+    type: "INTEGER",
+    nullable: true,
+    optional: true,
+    description: `For \`out_of_span\`, how many of \`count\` are below ${SPAN_WORDS.below}.`,
+  },
+  {
+    name: "above",
+    type: "INTEGER",
+    nullable: true,
+    optional: true,
+    description: `For \`out_of_span\`, how many of \`count\` are above ${SPAN_WORDS.above}.`,
+  },
+  {
+    name: "years",
+    type: "INTEGER[]",
+    nullable: true,
+    optional: true,
+    description: "For `out_of_span`, the UTC years that hold them, in order.",
+  },
+  {
+    name: "detail",
+    type: "VARCHAR",
+    description: "The finding in one sentence.",
+  },
+  {
+    name: "finding_id",
+    type: "VARCHAR",
+    optional: true,
+    description:
+      "The finding's stable ID, the same in every publish that finds it and in `checks-history.parquet`: 16 hex digits of a hash of its `finding` and the stations, `record` or `datum` it is about, with `how` for `link_skipped`, every station of a `group_wide` group and the source of `inventory_unread`, whatever it measured. A pair of `link_skipped`, `levels_differ` or `levels_shifted` is the same either way round, and a group whatever the order of its stations; a group that gains or loses a station is another finding, and a link dropped for two reasons is one. It is the reference for a decision or a report about the finding. The hash covers a version of this rule, so a change to what identifies a finding gives every finding a new ID.",
+  },
+  {
+    name: "first_seen",
+    type: "TIMESTAMPTZ",
+    nullable: true,
+    optional: true,
+    description:
+      "When a publish first found the finding, in UTC, which each publish since has carried forward; null for one found before publish kept the time, or by a publish of a build that keeps none.",
+  },
+  {
+    name: "returned",
+    type: "TIMESTAMPTZ",
+    nullable: true,
+    optional: true,
+    description:
+      "When a publish last found the finding again after one had cleared it (`cleared` in `checks-history.parquet`), in UTC; null where none has. It keeps its `first_seen`.",
+  },
+  {
+    name: "last_seen",
+    type: "TIMESTAMPTZ",
+    nullable: true,
+    optional: true,
+    description:
+      "When a publish last found the finding, in UTC: in `checks.parquet`, the time of the publish that wrote the file.",
+  },
+  {
+    name: "offset_attribution",
+    type: "VARCHAR[]",
+    nullable: true,
+    optional: true,
+    description:
+      "For a row whose `offset_source` is `computed`, the credits owed for `offset_m` and `above_m`, as the station's `datums_attribution` in `stations.parquet` gave them at the publish that last found the finding, or, for a finding last found before the credits were kept, at the first publish that kept them while the station still carried that offset; null otherwise. Show them wherever the offset is shown.",
+  },
+];
+
 export const FILES = {
   stations: {
     path: "stations.parquet",
@@ -678,160 +871,36 @@ export const FILES = {
     example: "checks.parquet",
     title: "Checks",
     description:
-      "What publish found wrong with links between stations, with their datums and with the levels their sources send, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. A `datum_differs_from_fit` row compares a station's datums with its own harmonic fit: a fit counts while its datums row belongs to the station's current fit and epoch and a station waiting for its new epochs' files has none. A station not compared, as one not fitted yet, has no row, so no row is not agreement; publish prints how many stations of each source it compared and why it left out the rest. No row changes a published datum. The rows are derived from the stations' lists, levels, datums and fits and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies. A `datum_differs_from_fit` row's `offset_m` from a linked series carries the credits in that station's `datums_attribution`, which apply wherever it is shown, as the terms guide says (https://stillwell.openwaters.io/docs/guides/terms/).",
+      "What publish found wrong with links between stations, with their datums and with the levels their sources send, one row per finding, rewritten whole with `stations.parquet`, each with its stable `finding_id` and when a publish first found it (`first_seen`); the findings the latest publish no longer found are in `checks-history.parquet`. It names only stations of the store's own sources, and never a withheld one. A `datum_differs_from_fit` row compares a station's datums with its own harmonic fit: a fit counts while its datums row belongs to the station's current fit and epoch and a station waiting for its new epochs' files has none. A station not compared, as one not fitted yet, has no row, so no row is not agreement; publish prints how many stations of each source it compared and why it left out the rest. No row changes a published datum. The rows are derived from the stations' lists, levels, datums and fits and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies. A `datum_differs_from_fit` row's `offset_m` from a linked series carries the credits in that station's `datums_attribution`, which apply wherever it is shown, as the terms guide says (https://stillwell.openwaters.io/docs/guides/terms/).",
+    columns: CHECK_COLUMNS,
+    sort: ["finding", "station", "other", "record", "datum", "detail"],
+  },
+  "checks-history": {
+    path: "checks-history.parquet",
+    example: "checks-history.parquet",
+    title: "Checks history",
+    description:
+      "The findings an earlier publish wrote to `checks.parquet` that the latest one didn't, one row per finding, rewritten whole with `stations.parquet`. A row holds the finding as a publish last found it, with what it measured then and its `finding_id`, and no `detail`. `last_seen` is the time of that publish. A row with a `cleared` time is a finding a publish could look for and didn't find: its check ran and found nothing, or a station it names is no longer listed. A row without one is a finding no publish has been able to look for since `last_seen`, so its numbers are the evidence as it stood then and it isn't known to be gone: a station's `out_of_span` while its source's inventory can't be read, a `datum_differs_from_fit` whose datum wasn't compared though the station still has the offset, as at a station with no current fit or a LAT whose fit has no held-out RMS, a `chart_datum_above_lat` at a station that still has the surface and whose fit can't test it, a `levels_differ` or `levels_shifted` pair `matches.parquet` no longer holds, and a `group_wide` or a `link_skipped` by levels while `matches.parquet` holds no pair at all. A finding that is found again goes back to `checks.parquet` and leaves this file. It names only stations of the store's own sources, and never a withheld one, as they stand at the latest publish. The file starts with the first publish that kept it, and holds nothing cleared before; a publish by a build that keeps no times leaves it as it was. The rows carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`, credit slackwater-database for a `record` one names, and show a row's `offset_attribution` with its `offset_m`, since the station may no longer carry that offset or its credit. A carried offset whose credit isn't known is left out: its `offset_m` and `above_m` are null.",
     columns: [
-      {
-        name: "finding",
-        type: "VARCHAR",
-        description: `What was found: \`link_dropped\`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; \`link_skipped\`, a link that would join stations the rules keep apart; \`group_wide\`, a group of linked stations more than 10 km across, or with a station without a position; \`levels_differ\`, linked stations whose levels in \`matches.parquet\` say two gauges; \`levels_shifted\`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; \`datum_join_far\`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so it isn't joined to the station; \`datum_differs_from_fit\`, a station's offset to LAT, MSL or MLLW in \`datums\` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (\`tidal\`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; \`chart_datum_above_lat\`, a chart datum fixed for a stretch of coast, \`SKN\` or \`CD\`, that stands more than 0.46 m above the LAT of the station's own current fit, at a tidal station whose fit's held-out RMS is no more than 0.46 m, so it isn't named its \`chart_datum\`; \`out_of_span\`, a station whose source sent levels outside ${SPAN_WORDS.span}, such as a fill value, which the store leaves out; \`inventory_unread\`, a source whose inventory is missing or publish couldn't read it, so none of its stations, which \`stations\` lists, has an \`out_of_span\` row.`,
-      },
-      {
-        name: "station",
-        type: "VARCHAR",
-        description:
-          "The station the finding is about, its `id` in `stations.parquet`: `a` of a pair in `matches.parquet`, the first station of a group or of `inventory_unread`'s list, or the station that names a link. A `link_dropped` row can name one no list has, but never a withheld one.",
-      },
-      {
-        name: "other",
-        type: "VARCHAR",
-        nullable: true,
-        description:
-          "The other station of a pair, `b` in `matches.parquet` or the station a link names; null where there is none. A `link_dropped` row can name one no list has, but never a withheld one.",
-      },
-      {
-        name: "stations",
-        type: "VARCHAR[]",
-        nullable: true,
-        description:
-          "For `group_wide`, every station in the group, and for `inventory_unread`, every station the source lists, sorted; null otherwise.",
-      },
-      {
-        name: "how",
-        type: "VARCHAR",
-        nullable: true,
-        description:
-          "How the pair was linked or would have been, as in `same_as`: `id`, `data` (by levels), `near` (nearness and name), `copy` or `manual` (an entry in `LINKS`), or `group` where it was linked through other stations; null where it isn't known, or for `levels_shifted`, where the two aren't linked.",
-      },
-      {
-        name: "months",
-        type: "INTEGER",
-        nullable: true,
-        description: "For a finding from `matches.parquet`, its `months`.",
-      },
-      {
-        name: "hours",
-        type: "INTEGER",
-        nullable: true,
-        description: "For a finding from `matches.parquet`, its `hours`.",
-      },
-      {
-        name: "rms_m",
-        type: "DOUBLE",
-        nullable: true,
-        description:
-          "For a finding from `matches.parquet`, its `rms_m`; for `datum_differs_from_fit`, the fit's `held_out_rms_m` in `<source>/fits.parquet`, to 0.1 mm, which a LAT gap must exceed, or null where the fit has none; for `chart_datum_above_lat`, the same, which is no more than 0.46 m.",
-      },
-      {
-        name: "lag_h",
-        type: "INTEGER",
-        nullable: true,
-        description: "For a finding from `matches.parquet`, its `lag_h`.",
-      },
-      {
-        name: "lag_rms_m",
-        type: "DOUBLE",
-        nullable: true,
-        description: "For a finding from `matches.parquet`, its `lag_rms_m`.",
-      },
-      ...READING_COLUMNS.map((c) => ({
+      ...CHECK_COLUMNS.filter((c) => c.name !== "detail").map((c) => ({
         ...c,
-        optional: true,
-        description: `For \`levels_shifted\`, its \`${c.name}\` in \`matches.parquet\`: ${c.description[0]!.toLowerCase()}${c.description.slice(1)}`,
+        optional: false,
+        ...(c.name === "last_seen"
+          ? {
+              description:
+                "When a publish last found the finding, in UTC; null for one last found by a publish whose time isn't known.",
+            }
+          : {}),
       })),
       {
-        name: "km",
-        type: "DOUBLE",
+        name: "cleared",
+        type: "TIMESTAMPTZ",
         nullable: true,
         description:
-          "How far apart the two stations, or the station and `record`, are, in kilometers, for a finding about a distance; null where either has no position.",
-      },
-      {
-        name: "record",
-        type: "VARCHAR",
-        nullable: true,
-        description:
-          "For `datum_join_far`, the slackwater-database record, as `tide_station` names one.",
-      },
-      {
-        name: "datum",
-        type: "VARCHAR",
-        nullable: true,
-        description:
-          "For `datum_differs_from_fit`, the datum the two disagree on; for `chart_datum_above_lat`, the fixed chart surface not named.",
-      },
-      {
-        name: "offset_m",
-        type: "DOUBLE",
-        nullable: true,
-        description:
-          "For `datum_differs_from_fit` and `chart_datum_above_lat`, the offset `datums` in `stations.parquet` holds, in meters to add to a level in the station's datum.",
-      },
-      {
-        name: "fit_offset_m",
-        type: "DOUBLE",
-        nullable: true,
-        description:
-          "For `datum_differs_from_fit`, the offset to `datum` from the station's own fit in `<source>/datums.parquet`, in the same sense as `offset_m`: LAT from its `predicted` datums, MSL and MLLW from its `observed` ones; for `chart_datum_above_lat`, the offset to LAT from its `predicted` datums.",
-      },
-      {
-        name: "offset_source",
-        type: "VARCHAR",
-        nullable: true,
-        description:
-          "For `datum_differs_from_fit` and `chart_datum_above_lat`, where `offset_m` came from, as the station's `datums_source` in `stations.parquet` gives it for `datum`: `source`, or `computed` from a linked series, and `source` where `datum` is the station's own zero. The credit for a carried offset is in the station's `datums_attribution`.",
-      },
-      {
-        name: "above_m",
-        type: "DOUBLE",
-        nullable: true,
-        description:
-          "For `chart_datum_above_lat`, how far `datum` stands above the LAT of the station's own fit, in meters: `fit_offset_m` less `offset_m`.",
-      },
-      {
-        name: "count",
-        type: "INTEGER",
-        nullable: true,
-        optional: true,
-        description: `For \`out_of_span\`, how many levels outside ${SPAN_WORDS.span} the source sent, over the months of its year files the source's inventory counts (\`below_span\` and \`above_span\`) that fall in each file's epoch.`,
-      },
-      {
-        name: "below",
-        type: "INTEGER",
-        nullable: true,
-        optional: true,
-        description: `For \`out_of_span\`, how many of \`count\` are below ${SPAN_WORDS.below}.`,
-      },
-      {
-        name: "above",
-        type: "INTEGER",
-        nullable: true,
-        optional: true,
-        description: `For \`out_of_span\`, how many of \`count\` are above ${SPAN_WORDS.above}.`,
-      },
-      {
-        name: "years",
-        type: "INTEGER[]",
-        nullable: true,
-        optional: true,
-        description: "For `out_of_span`, the UTC years that hold them, in order.",
-      },
-      {
-        name: "detail",
-        type: "VARCHAR",
-        description: "The finding in one sentence.",
+          "When a publish first could look for the finding and didn't find it, in UTC; null while none has been able to.",
       },
     ],
-    sort: ["finding", "station", "other", "record", "datum", "detail"],
+    sort: ["finding", "station", "other", "how", "record", "datum", "finding_id"],
   },
   inventory: {
     path: "<source>/inventory.parquet",

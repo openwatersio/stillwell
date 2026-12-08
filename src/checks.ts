@@ -272,8 +272,7 @@ export function checkRows(
       detail: `${source}'s inventory is missing or couldn't be read, so its ${counted(stations.length)} ${stations.length === 1 ? "station's" : "stations'"} levels outside ${SPAN_TEXT} weren't counted.`,
     })),
   ];
-  const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];
-  const ours = rows.filter((r) => named(r).every((id) => held.has(sourceOf(id))));
+  const ours = rows.filter((r) => ofSources(r, held));
   const kept = ours.filter((r) => !named(r).some(withheld));
   return {
     rows: kept,
@@ -281,6 +280,17 @@ export function checkRows(
     withheld: ours.length - kept.length,
   };
 }
+
+/** Every station a finding names. */
+export const named = (r: Pick<CheckRow, "station" | "other" | "stations">) => [
+  r.station,
+  ...(r.other ? [r.other] : []),
+  ...(r.stations ?? []),
+];
+
+/** Whether every station a finding names is of a source in `held`. */
+export const ofSources = (r: Pick<CheckRow, "station" | "other" | "stations">, held: Set<string>) =>
+  named(r).every((id) => held.has(sourceOf(id)));
 
 /** Who hears of a finding: the source to report it to, with its station it's about, or why no agency does. */
 export type Recipient = { source: string; about: string } | { none: string };

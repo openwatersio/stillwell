@@ -12,10 +12,12 @@ import {
   checkFile,
   exists,
   publishedSources,
+  readChecksHistory,
   readMetadata,
   readStationList,
   writeObservations,
   writeRecent,
+  writeRows,
   writeStationList,
   writeStations,
 } from "../src/store/parquet.ts";
@@ -24,6 +26,7 @@ import {
   errataPath,
   historyDir,
   offsetsPath,
+  checksHistoryPath,
   checksPath,
   fitsPath,
   recentDayPath,
@@ -36,13 +39,14 @@ import {
   yearsPath,
 } from "../src/store/paths.ts";
 import { OUT_OF_SPAN, type Erratum } from "../src/errata.ts";
+import { HISTORY_KEPT } from "../src/checks-history.ts";
 import { KINDS } from "../src/kinds.ts";
 import { POSITIONS } from "../src/positions.ts";
 import { LINKS, PREFER, UNLINKS } from "../src/same-as.ts";
 import { MATCHES_DIGEST, matchesDigest, readMatches, writeMatches } from "../src/matches.ts";
 import { commitYears, writeYears } from "../src/store/years.ts";
 import { JUDGE, RULES, writeAnalysis } from "../src/store/analysis.ts";
-import { ERRATA_SCHEMA, FILES, dataPackage } from "../src/store/files.ts";
+import { ERRATA_SCHEMA, FILES, columnTypes, dataPackage } from "../src/store/files.ts";
 import {
   describeReport,
   listOf,
@@ -884,7 +888,12 @@ describe("publishStations", () => {
         apart: [],
         above: [],
       },
-      checks: { rows: [], otherSource: 0, withheld: 0 },
+      checks: {
+        rows: [],
+        otherSource: 0,
+        withheld: 0,
+        changes: { fresh: 0, returned: 0, cleared: 0 },
+      },
       // No station is tidal, so no fit is read.
       fitComparisons: [],
       unknownErrata: [],
@@ -994,6 +1003,214 @@ describe("publishStations", () => {
       [2, 1, 1],
     );
     assert.deepEqual(result.links.dropped.length, 4);
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+  });
+
+  it("keeps when each finding was first found, and the ones it no longer finds in checks-history.parquet", async () => {
+    await refreshSource(store, sourceOf([listed("a"), listed("b")]), { now: NOW });
+    const year = (id: string, below: number) => ({
+      id,
+      epoch: 1,
+      year: 2009,
+      hours: 1,
+      flags: [1, 0, 0, 0, 0],
+      version: "x",
+      below_span: Array.from({ length: 12 }, (_, m) => (m === 3 ? below : null)),
+      above_span: Array.from({ length: 12 }, () => null),
+    });
+    const at = (day: number) => `2026-12-0${day}T00:00:00.000Z`;
+    const publish = async (day: number) => {
+      const result = await publishStations(store, [sourceOf([])], ["test"], [], [], at(day));
+      assert.ok("count" in result);
+      return result.checks.changes;
+    };
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    const utc = (c: string) =>
+      `strftime(${c} AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%S.000Z') AS ${c}`;
+    const found = async () =>
+      (
+        await db.runAndReadAll(
+          `SELECT finding, station, count, ${utc("first_seen")}, ${utc("returned")} FROM '${checksPath(store)}' ORDER BY finding, station`,
+        )
+      ).getRowObjectsJson();
+    const past = async () =>
+      (
+        await db.runAndReadAll(
+          `SELECT finding, station, ${utc("first_seen")}, ${utc("returned")}, ${utc("cleared")} FROM '${checksHistoryPath(store)}' ORDER BY finding, station`,
+        )
+      ).getRowObjectsJson();
+    const span = (station: string, count: number, first_seen: string, returned: string | null) => ({
+      finding: "out_of_span",
+      station,
+      count,
+      first_seen,
+      returned,
+    });
+
+    await writeYears(store, "test", [year("test/a", 5), year("test/b", 2)]);
+    assert.deepEqual(await publish(1), { fresh: 2, returned: 0, cleared: 0 });
+    assert.deepEqual(await found(), [
+      span("test/a", 5, at(1), null),
+      span("test/b", 2, at(1), null),
+    ]);
+    assert.deepEqual(await past(), []);
+
+    // An inventory that is gone leaves its stations' counts unchecked, not cleared.
+    await rm(yearsPath(store, "test"));
+    assert.deepEqual(await publish(2), { fresh: 1, returned: 0, cleared: 0 });
+    assert.deepEqual(await found(), [
+      {
+        finding: "inventory_unread",
+        station: "test/a",
+        count: null,
+        first_seen: at(2),
+        returned: null,
+      },
+    ]);
+    assert.deepEqual(await past(), [
+      {
+        finding: "out_of_span",
+        station: "test/a",
+        first_seen: at(1),
+        returned: null,
+        cleared: null,
+      },
+      {
+        finding: "out_of_span",
+        station: "test/b",
+        first_seen: at(1),
+        returned: null,
+        cleared: null,
+      },
+    ]);
+
+    // Read again: one still sends them and comes back as it was, with its new count, and the other clears.
+    await writeYears(store, "test", [year("test/a", 6), year("test/b", 0)]);
+    assert.deepEqual(await publish(3), { fresh: 0, returned: 0, cleared: 2 });
+    assert.deepEqual(await found(), [span("test/a", 6, at(1), null)]);
+    assert.deepEqual(await past(), [
+      {
+        finding: "inventory_unread",
+        station: "test/a",
+        first_seen: at(2),
+        returned: null,
+        cleared: at(3),
+      },
+      {
+        finding: "out_of_span",
+        station: "test/b",
+        first_seen: at(1),
+        returned: null,
+        cleared: at(3),
+      },
+    ]);
+
+    // The history has the cleared one as the first publish found it, the last that did.
+    const kept = (await readChecksHistory(checksHistoryPath(store))).find(
+      (r) => r.station === "test/b",
+    )!;
+    assert.deepEqual(
+      [kept.count, kept.below, kept.years, kept.last_seen, kept.finding_id?.length],
+      [2, 2, [2009], at(1), 16],
+    );
+    assert.equal("detail" in kept, false);
+
+    // A cleared finding found again keeps when it was first seen.
+    await writeYears(store, "test", [year("test/a", 6), year("test/b", 4)]);
+    assert.deepEqual(await publish(4), { fresh: 0, returned: 1, cleared: 0 });
+    assert.deepEqual(await found(), [
+      span("test/a", 6, at(1), null),
+      span("test/b", 4, at(1), at(4)),
+    ]);
+    assert.deepEqual(
+      (await past()).map((r) => r.finding),
+      ["inventory_unread"],
+    );
+    assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
+    assert.deepEqual(await checkFile(checksHistoryPath(store), FILES["checks-history"]), []);
+  });
+
+  it("takes a station since withheld out of checks-history.parquet, and warns of a history left without its file", async () => {
+    await refreshSource(store, sourceOf([listed("a"), listed("b")]), { now: NOW });
+    const year = (id: string, below: number) => ({
+      id,
+      epoch: 1,
+      year: 2009,
+      hours: 1,
+      flags: [1, 0, 0, 0, 0],
+      version: "x",
+      below_span: [below, ...Array.from({ length: 11 }, () => null)],
+      above_span: Array.from({ length: 12 }, () => null),
+    });
+    const past = async () =>
+      (await readChecksHistory(checksHistoryPath(store))).map((r) => r.station);
+    await writeYears(store, "test", [year("test/a", 5), year("test/b", 2)]);
+    assert.ok("count" in (await publishStations(store, [sourceOf([])], ["test"], [])));
+    assert.deepEqual(await readMetadata(checksPath(store)), { [HISTORY_KEPT]: "kept" });
+    await writeYears(store, "test", [year("test/a", 0), year("test/b", 0)]);
+    assert.ok("count" in (await publishStations(store, [sourceOf([])], ["test"], [])));
+    assert.deepEqual(await past(), ["test/a", "test/b"]);
+    const holding: Source = { ...sourceOf([]), withheld: (id) => (id === "b" ? "asked" : null) };
+    assert.ok("count" in (await publishStations(store, [holding], ["test"], [])));
+    assert.deepEqual(await past(), ["test/a"]);
+
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (line: string) => void warned.push(line);
+    try {
+      await rm(checksHistoryPath(store));
+      assert.ok("count" in (await publishStations(store, [sourceOf([])], ["test"], [])));
+      await rm(checksPath(store));
+      assert.ok("count" in (await publishStations(store, [sourceOf([])], ["test"], [])));
+    } finally {
+      console.warn = warn;
+    }
+    const warnings = warned.filter((line) => line.startsWith("::warning::"));
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0]!, /checks-history\.parquet is missing/);
+    assert.match(warnings[1]!, /checks\.parquet is missing beside its history/);
+  });
+
+  it("reads a checks.parquet written before the times were kept, and leaves its findings without one", async () => {
+    await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
+    await writeYears(store, "test", [
+      {
+        id: "test/a",
+        epoch: 1,
+        year: 2009,
+        hours: 1,
+        flags: [1, 0, 0, 0, 0],
+        version: "x",
+        below_span: [3, ...Array.from({ length: 11 }, () => null)],
+        above_span: Array.from({ length: 12 }, () => null),
+      },
+    ]);
+    const first = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("count" in first);
+    // The file as a publish before this wrote it: no time columns, and no history.
+    const older = {
+      ...FILES.checks,
+      columns: FILES.checks.columns.filter(
+        (c) =>
+          !["finding_id", "first_seen", "returned", "last_seen", "offset_attribution"].includes(
+            c.name,
+          ),
+      ),
+    };
+    await writeRows(
+      checksPath(store),
+      first.checks.rows,
+      columnTypes(older),
+      older.sort.join(", "),
+    );
+    await rm(checksHistoryPath(store));
+    const second = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("count" in second);
+    assert.deepEqual(second.checks.changes, { fresh: 0, returned: 0, cleared: 0 });
+    assert.deepEqual(
+      second.checks.rows.map((r) => [r.finding, r.station, r.first_seen, r.finding_id.length]),
+      [["out_of_span", "test/a", null, 16]],
+    );
     assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
   });
 
@@ -1849,6 +2066,41 @@ describe("publishStations", () => {
         ["usace-relays", { stations: 2, carried: 2 }],
       ]);
       assert.deepEqual(await members(), ["usace/r", "usace/t"]);
+      // A linked pair whose levels differ is a finding, which a publish can't look for while `matches` holds
+      // no row for the pair, and clears once a row says they agree.
+      const run = async (rows: ReturnType<typeof read>[], day: number) => {
+        await writeMatches(store, rows);
+        const result = await publishStations(
+          store,
+          [usace, usgs],
+          ["usace", "usgs"],
+          [erratum([], rule)],
+          [],
+          `2026-12-0${day}T00:00:00.000Z`,
+        );
+        assert.ok("count" in result);
+        return {
+          found: result.checks.rows
+            .filter((r) => r.finding === "levels_differ")
+            .map((r) => [r.station, r.other, r.first_seen]),
+          past: (await readChecksHistory(checksHistoryPath(store)))
+            .filter((r) => r.finding === "levels_differ")
+            .map((r) => [r.station, r.other, r.first_seen, r.cleared]),
+        };
+      };
+      const [first, third] = ["2026-12-01T00:00:00.000Z", "2026-12-03T00:00:00.000Z"];
+      assert.deepEqual(await run([{ ...read("usace/r", 30, 0, 30), rms_m: 0.05 }], 1), {
+        found: [["usace/r", "usgs/r", first]],
+        past: [],
+      });
+      assert.deepEqual(await run([], 2), {
+        found: [],
+        past: [["usace/r", "usgs/r", first, null]],
+      });
+      assert.deepEqual(await run([read("usace/r", 30, 0, 30)], 3), {
+        found: [],
+        past: [["usace/r", "usgs/r", first, third]],
+      });
     } finally {
       LINKS.splice(LINKS.length - pairs.length);
     }
@@ -1880,7 +2132,12 @@ describe("publishStations", () => {
         apart: [],
         above: [],
       },
-      checks: { rows: [], otherSource: 0, withheld: 0 },
+      checks: {
+        rows: [],
+        otherSource: 0,
+        withheld: 0,
+        changes: { fresh: 0, returned: 0, cleared: 0 },
+      },
       // No station is tidal, so no fit is read.
       fitComparisons: [],
       unknownErrata: [],
