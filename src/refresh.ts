@@ -371,7 +371,8 @@ export async function publishStations(
   // Read after the epochs above, from the same file: one that can't be read stops publish there, before anything is written.
   const ruled = await resolvedWith(stationsPath(store), errata, facts);
   // The findings as the last publish left them, read before anything is written too. A store that has neither
-  // file has none. One file without the other is a loss, which the times can't be carried across.
+  // file has none. One file without the other is a loss, which the times can't be carried across; a
+  // `checks.parquet` without times and no history is a store before its first publish that keeps them.
   const [hasChecks, hasHistory] = [
     await exists(checksPath(store)),
     await exists(checksHistoryPath(store)),
@@ -383,7 +384,7 @@ export async function publishStations(
   const kept = hasChecks && HISTORY_KEPT in (await readMetadata(checksPath(store)));
   const lost =
     hasHistory && !hasChecks
-      ? "checks.parquet is missing beside its history, so every finding is first seen now"
+      ? "checks.parquet is missing beside its history, so each finding the history doesn't hold is first seen now"
       : kept && !hasHistory
         ? "checks-history.parquet is missing, so the findings that had cleared are forgotten"
         : hasHistory && !kept

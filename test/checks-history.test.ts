@@ -232,6 +232,7 @@ describe("track", () => {
       first.rows.map((r) => r.first_seen),
       [T1, T1],
     );
+    assert.deepEqual(changes(first, T1), { fresh: 1, returned: 0, cleared: 0 });
     assert.equal(track([dropped("its own ID")], first, T2).past.length, 0);
     assert.equal(track([], first, T2).past.length, 1);
     const twice: PastRow[] = [1, 2].map(() => ({

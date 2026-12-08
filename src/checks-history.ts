@@ -178,14 +178,16 @@ export function track(
   return { rows, past: past.filter(ours), interim: [...past, ...returning].filter(ours) };
 }
 
-/** How many findings a publish at `now` found for the first time, found again after they had cleared, and cleared. */
+/** How many findings a publish at `now` found for the first time, found again after they had cleared, and cleared: each once, where two rows share a key. */
 export function changes(
   tracked: { rows: readonly SeenRow[]; past: readonly PastRow[] },
   now: string,
 ): { fresh: number; returned: number; cleared: number } {
+  const count = <T extends Identity>(rows: readonly T[], at: (row: T) => string | null) =>
+    new Set(rows.filter((r) => at(r) === now).map(keyOf)).size;
   return {
-    fresh: tracked.rows.filter((r) => r.first_seen === now).length,
-    returned: tracked.rows.filter((r) => r.returned === now).length,
-    cleared: tracked.past.filter((r) => r.cleared === now).length,
+    fresh: count(tracked.rows, (r) => r.first_seen),
+    returned: count(tracked.rows, (r) => r.returned),
+    cleared: count(tracked.past, (r) => r.cleared),
   };
 }
