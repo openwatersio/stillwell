@@ -54,26 +54,33 @@ export interface StepRow {
 }
 
 /**
- * A row of `steps.parquet` for a listed station not scanned yet, since a year
- * file of its own has no current days or it's marked as being written. The
- * steps of its last scan, if any, stay beside it.
+ * A row of `steps.parquet` that says what the scan did: `scanned` for a
+ * station epoch it read year files of, whatever it found, or `unscanned` for a
+ * station, with no epoch, since a year file of its own has no current days or
+ * it's marked as being written, when the steps of its last scan, if any, stay
+ * beside it. An epoch with year files and neither was listed or written since
+ * the scan.
  */
-export interface UnscannedRow {
+export interface MarkRow {
   station: string;
-  epoch: null;
-  rule: "unscanned";
+  epoch: number | null;
+  rule: "scanned" | "unscanned";
   since: null;
   before: null;
   step_m: null;
   threshold_m: null;
 }
 
-export type StepsRow = StepRow | UnscannedRow;
+export type StepsRow = StepRow | MarkRow;
 
-const unscanned = (station: string): UnscannedRow => ({
+/** Whether a row of `steps.parquet` is a step, not a mark. */
+export const isStep = (row: StepsRow): row is StepRow =>
+  row.rule !== "scanned" && row.rule !== "unscanned";
+
+const mark = (station: string, rule: MarkRow["rule"], epoch: number | null = null): MarkRow => ({
   station,
-  epoch: null,
-  rule: "unscanned",
+  epoch,
+  rule,
   since: null,
   before: null,
   step_m: null,
@@ -116,8 +123,8 @@ export async function readSteps(store: string, source: string): Promise<StepsRow
   const path = stepsPath(store, source);
   if (!(await exists(path))) return null;
   return (await readRows(path)).map((r) =>
-    r.rule === "unscanned"
-      ? unscanned(String(r.station))
+    r.rule === "scanned" || r.rule === "unscanned"
+      ? mark(String(r.station), r.rule, r.epoch === null ? null : Number(r.epoch))
       : {
           station: String(r.station),
           epoch: Number(r.epoch),
@@ -147,6 +154,10 @@ export function epochDays(rows: readonly DaysRow[], window: [number, number]): D
 
 const iso = (day: number) => new Date(day * DAY_MS).toISOString();
 
+/** DuckDB's errors for a file that isn't Parquet, unlike one it couldn't fetch. */
+const CORRUPT =
+  /too small to be a Parquet file|No magic bytes|footer length|TProtocolException|deserialize thrift|Corrupt/i;
+
 /**
  * Drop the rows of the stations `drop` takes from a source's days and steps,
  * as withholding or dropping a station takes its values out of the store.
@@ -158,10 +169,25 @@ export async function dropZeroSteps(
   drop: (id: string) => boolean,
 ): Promise<string[]> {
   const path = daysPath(store, source);
-  const inDays = (await readColumns(path, ["DISTINCT id"], "id")).map((r) => String(r.id));
+  // Both files are derived, so one that isn't Parquet is emptied, not left to stop the
+  // withholding: the next scan reads the days again, and publish takes a station epoch without
+  // a mark as not scanned. Any other error, such as a timeout, fails the read, so a passing one
+  // doesn't throw away months of reading.
+  const unreadable = async (file: string, error: unknown) => {
+    if (!CORRUPT.test(String(error))) throw error;
+    console.warn(`${file} isn't Parquet, so it's emptied: ${String(error)}`);
+    await (file === path ? writeDays(store, source, []) : writeSteps(store, source, []));
+    return null;
+  };
+  const inDays = await readColumns(path, ["DISTINCT id"], "id").then(
+    (rows) => rows.map((r) => String(r.id)),
+    (error: unknown) => unreadable(path, error).then(() => []),
+  );
   const gone = new Set(inDays.filter(drop));
   await dropRowsOf(path, "id", [...gone], FILES.days);
-  const steps = await readSteps(store, source);
+  const steps = await readSteps(store, source).catch((error: unknown) =>
+    unreadable(stepsPath(store, source), error),
+  );
   if (steps?.some((s) => drop(s.station))) {
     for (const s of steps) if (drop(s.station)) gone.add(s.station);
     await writeSteps(
@@ -254,10 +280,14 @@ export async function scanSteps(
   const files = rows.filter(
     (r): r is YearFile => r.epoch !== null && r.year !== null && r.version !== undefined,
   );
-  // Files never read first, so a budget that runs out each month still reaches them.
+  // Files never read first, then those of stations the last scan didn't reach, so a budget
+  // that runs out each month doesn't leave the same stations behind.
+  const before = (await readSteps(store, source)) ?? [];
+  const behind = new Set(before.filter((s) => s.rule === "unscanned").map((s) => s.station));
+  const order = (f: YearFile) => (had.has(key(f)) ? 1 : 0) * 2 + (behind.has(f.id) ? 0 : 1);
   const stale = files
     .filter((f) => keep(f.id) && !marked.has(f.id) && had.get(key(f)) !== f.version)
-    .sort((a, b) => Number(had.has(key(a))) - Number(had.has(key(b))));
+    .sort((a, b) => order(a) - order(b));
   // The version each file's days are at once this run's are written.
   const versions = new Map(
     files.flatMap((f) => (had.has(key(f)) ? [[key(f), had.get(key(f))!]] : [])),
@@ -317,6 +347,8 @@ export async function scanSteps(
     await mergeYearRows(merged, path, chunks, yearsPath(store, source), FILES.days);
     await copyFile(merged, path);
 
+    const stored = new Set(files.map((f) => `${f.id} ${f.epoch}`));
+    const marks: MarkRow[] = [];
     const pendingIds = new Set(marked);
     for (const f of files) if (versions.get(key(f)) !== f.version) pendingIds.add(f.id);
     const steps: StepRow[] = [];
@@ -365,6 +397,8 @@ export async function scanSteps(
           const days = served.length ? [...own, ...served].sort((a, b) => a.day - b.day) : own;
           const found = zeroSteps(days, tidal);
           scanned++;
+          if (stored.has(`${station.id} ${epoch.id}`))
+            marks.push(mark(station.id, "scanned", epoch.id));
           steps.push(
             ...found.map((s) => ({
               station: station.id,
@@ -382,11 +416,11 @@ export async function scanSteps(
     // A station not scanned keeps what it had, so a month's unread file doesn't drop its
     // findings, and says it wasn't scanned, so no row isn't read as no step.
     const listed = new Set(stations.map((s) => s.id));
-    const kept = ((await readSteps(store, source)) ?? []).filter(
-      (s) => s.rule !== "unscanned" && pendingIds.has(s.station) && listed.has(s.station),
+    const kept = before.filter(
+      (s) => isStep(s) && pendingIds.has(s.station) && listed.has(s.station),
     );
     const notScanned = [...pendingIds].filter((id) => listed.has(id)).sort();
-    const all = [...steps, ...kept, ...notScanned.map(unscanned)];
+    const all = [...steps, ...kept, ...marks, ...notScanned.map((id) => mark(id, "unscanned"))];
     await writeSteps(store, source, all);
     return {
       read,

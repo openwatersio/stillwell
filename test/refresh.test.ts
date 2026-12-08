@@ -535,12 +535,29 @@ describe("refreshSource", () => {
   });
 });
 
+const MARK = {
+  station: "",
+  epoch: 1 as number | null,
+  rule: "scanned" as const,
+  since: null,
+  before: null,
+  step_m: null,
+  threshold_m: null,
+};
+
 describe("publishStations", () => {
   let store: string;
   beforeEach(async () => {
     store = await mkdtemp(join(tmpdir(), "store-"));
     // Scanned for zero steps, with none found, unless a test says otherwise.
-    for (const source of ["test", "other"]) await writeSteps(store, source, []);
+    for (const source of ["test", "other"])
+      await writeSteps(
+        store,
+        source,
+        ["a", "b", "c", "x", "far", "3500031"].flatMap((id) =>
+          [1, 2, 3].map((epoch) => ({ ...MARK, station: `${source}/${id}`, epoch })),
+        ),
+      );
   });
   afterEach(() => rm(store, { recursive: true }));
 
@@ -1135,7 +1152,11 @@ describe("publishStations", () => {
   });
 
   it("writes the zero steps no erratum or epoch settles to checks.parquet, and names a source whose steps it can't read or didn't all scan", async () => {
-    await refreshSource(store, sourceOf([listed("a"), listed("b")]), { now: NOW });
+    // test/c's zero moved in 2024, a split written after the scan.
+    const splits = { "test/c": [{ since: "2024-06-01", note: "moved" }] };
+    await refreshSource(store, sourceOf([listed("a"), listed("b"), listed("c")], { splits }), {
+      now: NOW,
+    });
     const step = (station: string, since: string, rule: StepRule = "level_across_gap") => ({
       station,
       epoch: 1,
@@ -1145,16 +1166,17 @@ describe("publishStations", () => {
       step_m: -1.08,
       threshold_m: 0.5,
     });
-    const unscanned = {
-      station: "test/b",
-      epoch: null,
-      rule: "unscanned" as const,
-      since: null,
-      before: null,
-      step_m: null,
-      threshold_m: null,
-    };
+    const unscanned = { ...MARK, station: "test/b", epoch: null, rule: "unscanned" as const };
+    // test/c's new epoch has year files and no mark, since they were written after the scan;
+    // test/a's epoch has both.
+    await writeYears(store, "test", [
+      { id: "test/a", epoch: 1, year: 2024 },
+      { id: "test/c", epoch: 1, year: 2024 },
+      { id: "test/c", epoch: 2, year: 2024 },
+    ]);
     await writeSteps(store, "test", [
+      { ...MARK, station: "test/a" },
+      { ...MARK, station: "test/c" },
       step("test/a", "2023-10-05"),
       // A gap that holds an end of an erratum for the station, so settled.
       step("test/b", "2021-03-01"),
@@ -1181,20 +1203,24 @@ describe("publishStations", () => {
       },
     ];
     const found = async () => {
-      const result = await publishStations(store, [sourceOf([])], ["test"], errata);
+      const result = await publishStations(store, [sourceOf([], { splits })], ["test"], errata);
       assert.ok("count" in result);
       return result.checks.rows.map((r) => [r.finding, r.station, r.since, r.step_m, r.stations]);
     };
     assert.deepEqual(await found(), [
       ["level_across_gap", "test/a", "2023-10-05T00:00:00.000Z", -1.08, null],
       ["datum_jump", "test/b", "2021-03-01T00:00:00.000Z", -1.08, null],
-      ["steps_unscanned", "test/b", null, null, ["test/b"]],
+      ["steps_unscanned", "test/b", null, null, ["test/b", "test/c"]],
     ]);
     assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
     await rm(stepsPath(store, "test"));
-    assert.deepEqual(await found(), [["steps_unread", "test/a", null, null, ["test/a", "test/b"]]]);
+    assert.deepEqual(await found(), [
+      ["steps_unread", "test/a", null, null, ["test/a", "test/b", "test/c"]],
+    ]);
     await writeFile(stepsPath(store, "test"), "not parquet");
-    assert.deepEqual(await found(), [["steps_unread", "test/a", null, null, ["test/a", "test/b"]]]);
+    assert.deepEqual(await found(), [
+      ["steps_unread", "test/a", null, null, ["test/a", "test/b", "test/c"]],
+    ]);
   });
 
   it("writes a tidal station's datums that differ from its own fit's, and goes on without a source's fits it can't read", async () => {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -18,7 +18,7 @@ import {
   type DaysRow,
 } from "../src/store/days.ts";
 import { writeObservations, writeStationList } from "../src/store/parquet.ts";
-import { seriesPath, stationListPath } from "../src/store/paths.ts";
+import { daysPath, seriesPath, stationListPath, stepsPath } from "../src/store/paths.ts";
 import { commitYears, readYears, writeYears } from "../src/store/years.ts";
 import {
   DAY_MS,
@@ -340,7 +340,7 @@ describe("zero steps in checks.parquet", () => {
           null,
           null,
           null,
-          "usgs's last zero-step scan didn't reach 1 of its stations, or they wait for their new epochs' files: the rows of the first, if any, are from the scan before, and the second have none until those files are written.",
+          "usgs's last zero-step scan didn't reach 1 of its stations, they have an epoch listed or written since it, or they wait for their new epochs' files: the rows of the first, if any, are from the scan before, a waiting station has none until its files are written, and a new epoch none until the next scan.",
         ],
       ],
     );
@@ -405,7 +405,10 @@ describe("the steps scan", () => {
           s.rule,
           s.since?.slice(0, 10),
         ]),
-        [["test/a", 2, "datum_jump", "2021-01-01"]],
+        [
+          ["test/a", 2, "datum_jump", "2021-01-01"],
+          ["test/a", 2, "scanned", undefined],
+        ],
       );
       // Nothing changed, so nothing is read again.
       assert.equal((await scanSteps(root, "test")).read, 0);
@@ -437,6 +440,19 @@ describe("the steps scan", () => {
       assert.deepEqual(await dropZeroSteps(root, "test", (id) => id === "test/a"), ["test/a"]);
       assert.equal((await readDays(root, "test")).size, 0);
       assert.deepEqual(await readSteps(root, "test"), []);
+      // A file that can't be read is emptied, so withholding goes on, and the next scan reads
+      // the days again.
+      writeFileSync(stepsPath(root, "test"), "not parquet");
+      writeFileSync(daysPath(root, "test"), "not parquet");
+      assert.deepEqual(await dropZeroSteps(root, "test", (id) => id === "test/a"), []);
+      assert.deepEqual(await readSteps(root, "test"), []);
+      assert.equal((await readDays(root, "test")).size, 0);
+      // Any other error, as a read that times out, fails, and leaves the file as it is.
+      rmSync(stepsPath(root, "test"));
+      mkdirSync(stepsPath(root, "test"));
+      await assert.rejects(dropZeroSteps(root, "test", () => false));
+      assert.ok(statSync(stepsPath(root, "test")).isDirectory());
+      rmSync(stepsPath(root, "test"), { recursive: true });
       // A station a scan isn't to keep is left out.
       await scanSteps(root, "test", { keep: (id) => id !== "test/a" });
       assert.equal((await readDays(root, "test")).size, 0);
@@ -472,7 +488,10 @@ describe("the steps scan", () => {
       const scan = await scanSteps(root, "test");
       assert.deepEqual(
         scan.steps.map((s) => [s.epoch, s.rule, s.since?.slice(0, 10)]),
-        [[2, "datum_jump", "2021-01-01"]],
+        [
+          [2, "datum_jump", "2021-01-01"],
+          [2, "scanned", undefined],
+        ],
       );
       // Scanned at the river threshold, with no analysis to say whether it's tidal.
       assert.deepEqual(scan.untidal, ["test/a"]);

@@ -91,7 +91,7 @@ import {
 import type { SpanFile } from "./span.ts";
 import { unwrittenSplits } from "./store/splits.ts";
 import { spanWindow } from "./store/recent.ts";
-import { readSteps, type StepRow } from "./store/days.ts";
+import { isStep, readSteps, type StepRow } from "./store/days.ts";
 import { DAY_MS, settled } from "./zero-steps.ts";
 import { readAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
@@ -347,6 +347,7 @@ export async function publishStations(
     spans,
     unread: inventoriesUnread,
     files,
+    stored,
   } = built;
   // Each source's fits, read once: they test the fixed chart surfaces and are compared with the
   // datums below. One that can't be read costs only its own stations, and checks.parquet names it.
@@ -426,7 +427,7 @@ export async function publishStations(
     fits.gaps.push(...gaps);
     fitComparisons.push(comparison);
   }
-  const zeroSteps = await settledSteps(store, listed, linked, shown, waiting);
+  const zeroSteps = await settledSteps(store, listed, linked, shown, waiting, stored);
   const checks = checkRows(
     report,
     datums,
@@ -512,10 +513,13 @@ async function linkedStations(
       unread: Map<string, string[]>;
       /** The year files of each listed station of a source whose inventory was read, for a rule over their counts (`spanFiles`). */
       files: Map<string, SpanFile[]>;
+      /** The station epochs with a year file, as `<id> <epoch>`, of each source whose inventory was read. */
+      stored: Map<string, Set<string>>;
     }
   | { missing: string[] }
 > {
   const stations: StoredStation[] = [];
+  const stored = new Map<string, Set<string>>();
   const spans = new Map<string, OutOfSpan>();
   const unread = new Map<string, string[]>();
   const files = new Map<string, SpanFile[]>();
@@ -601,6 +605,13 @@ async function linkedStations(
     for (const [id, found] of counts) spans.set(id, found);
     // An inventory that is missing or couldn't be read decides no rule: its stations keep what was last published.
     if (years && !lost)
+      stored.set(
+        source.metadata.id,
+        new Set(
+          years.flatMap((r) => (r.epoch !== null && r.year !== null ? [`${r.id} ${r.epoch}`] : [])),
+        ),
+      );
+    if (years && !lost)
       for (const [id, found] of spanFiles(years, [...epochs.keys()], (id, epoch) =>
         spanWindow(epochs.get(id)!, epoch),
       ))
@@ -611,7 +622,7 @@ async function linkedStations(
   if (missing.length || !listed.length) return { missing };
   const matches = await readMatches(store);
   const { stations: gauges, report } = linkGauges(stations, new Date(), usable, matches);
-  return { gauges, listed, report, steps, since, waiting, matches, spans, unread, files };
+  return { gauges, listed, report, steps, since, waiting, matches, spans, unread, files, stored };
 }
 
 /**
@@ -619,7 +630,8 @@ async function linkedStations(
  * stations that no erratum in `errata` or epoch of the station settles
  * (`settled` in src/zero-steps.ts), the listed stations of each source whose
  * steps are missing or can't be read, which don't stop publishing, and those
- * its last scan didn't reach. A step in an epoch the station no longer lists,
+ * its last scan didn't reach, or with an epoch that has year files in the
+ * inventory and no `scanned` mark, listed or written since. A step in an epoch the station no longer lists,
  * or a held or rejected one, which the scan doesn't read, is left out. A
  * station `waiting` for its new epochs' files is published on its old epochs,
  * which the scan, reading the list, didn't read: it counts as not scanned.
@@ -631,6 +643,7 @@ async function settledSteps(
   stations: StoredStation[],
   errata: Erratum[],
   waiting: ReadonlyMap<string, string>,
+  stored: ReadonlyMap<string, ReadonlySet<string>>,
 ): Promise<{
   found: StepRow[];
   unread: Map<string, string[]>;
@@ -652,10 +665,19 @@ async function settledSteps(
     }
     let [counted, byErratum, byEpoch] = [0, 0, 0];
     const notScanned = new Set<string>();
+    // An epoch with year files and no `scanned` mark was listed or written since the scan.
+    const scannedEpochs = new Set(
+      steps.flatMap((s) => (s.rule === "scanned" ? [`${s.station} ${s.epoch}`] : [])),
+    );
+    const files = stored.get(id);
+    const marked = new Set(steps.map((s) => s.station));
     for (const step of steps) {
       const station = own.get(step.station);
-      if (!station) continue;
-      if (step.rule === "unscanned" || waiting.has(step.station)) {
+      if (!station || !isStep(step)) {
+        if (station && step.rule === "unscanned") notScanned.add(step.station);
+        continue;
+      }
+      if (waiting.has(step.station)) {
         notScanned.add(step.station);
         continue;
       }
@@ -675,7 +697,22 @@ async function settledSteps(
       else if ("erratum" in by) byErratum++;
       else byEpoch++;
     }
-    for (const station of own.keys()) if (waiting.has(station)) notScanned.add(station);
+    for (const [station, { epochs }] of own) {
+      const since = epochs.some(
+        (e) =>
+          e.state !== "held" &&
+          e.state !== "rejected" &&
+          files?.has(`${station} ${e.id}`) &&
+          !scannedEpochs.has(`${station} ${e.id}`),
+      );
+      // Without the inventory, a station with no row at all was listed since the scan or has no
+      // year files, which can't be told apart, so it counts as not scanned.
+      const unmarked =
+        !files &&
+        !marked.has(station) &&
+        epochs.some((e) => e.state !== "held" && e.state !== "rejected");
+      if (waiting.has(station) || since || unmarked) notScanned.add(station);
+    }
     if (notScanned.size) unscanned.set(id, [...notScanned].sort());
     if (counted || notScanned.size)
       console.log(

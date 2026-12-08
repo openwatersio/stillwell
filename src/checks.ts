@@ -351,7 +351,7 @@ export function checkRows(
       finding: "steps_unscanned" as const,
       station: stations[0]!,
       stations,
-      detail: `${source}'s last zero-step scan didn't reach ${counted(stations.length)} of its stations, or they wait for their new epochs' files: the rows of the first, if any, are from the scan before, and the second have none until those files are written.`,
+      detail: `${source}'s last zero-step scan didn't reach ${counted(stations.length)} of its stations, they have an epoch listed or written since it, or they wait for their new epochs' files: the rows of the first, if any, are from the scan before, a waiting station has none until its files are written, and a new epoch none until the next scan.`,
     })),
   ];
   const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];

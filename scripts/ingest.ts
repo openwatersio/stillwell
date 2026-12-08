@@ -234,7 +234,7 @@ import type {
 import { errata, errataProblems, questions, sourceOf, sources } from "../src/sources/index.ts";
 import { DROPS, dropFiles, removePrefixes, withhold, withheldReason } from "../src/withhold.ts";
 import { deleteYears } from "../src/delete-years.ts";
-import { scanSteps } from "../src/store/days.ts";
+import { isStep, scanSteps } from "../src/store/days.ts";
 import { misplaced } from "../src/store/misplaced.ts";
 import { storeFor, storeOfSource, STORE } from "../src/store/stores.ts";
 import { measureLinks, readLinks, writeLinks } from "../src/links.ts";
@@ -559,7 +559,7 @@ switch (command) {
     });
     const lines = [
       `${source}: read the days of ${scan.read} year files into ${daysPath(store, source)}${scan.left ? `, and left ${scan.left} for the next run` : ""}`,
-      `  scanned ${scan.scanned} station epochs; ${scan.steps.filter((s) => s.rule !== "unscanned").length} zero steps in ${stepsPath(store, source)}`,
+      `  scanned ${scan.scanned} station epochs; ${scan.steps.filter(isStep).length} zero steps in ${stepsPath(store, source)}`,
       ...(scan.pending.length
         ? [
             `  ${scan.pending.length} stations not scanned, keeping their last steps, since a file of theirs isn't read, has no version in the inventory, or they're marked as being written: ${scan.pending.slice(0, 20).join(", ")}${scan.pending.length > 20 ? ", …" : ""}`,

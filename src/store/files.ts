@@ -674,7 +674,7 @@ export const FILES = {
       {
         name: "finding",
         type: "VARCHAR",
-        description: `What was found: \`link_dropped\`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; \`link_skipped\`, a link that would join stations the rules keep apart; \`group_wide\`, a group of linked stations more than 10 km across, or with a station without a position; \`levels_differ\`, linked stations whose levels in \`matches.parquet\` say two gauges; \`levels_shifted\`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; \`datum_join_far\`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; \`datums_differ\`, a datum slackwater-database gives that differs from the source's by more than 5 cm; \`datum_differs_from_fit\`, a station's offset to LAT, MSL or MLLW in \`datums\` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (\`tidal\`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; \`fits_unread\`, a source whose fit files couldn't be read, so none of its tidal stations, which \`stations\` lists, was compared with its fit, and none of their fixed chart datums was tested against its fit's LAT, so each keeps the name its source gives; \`chart_datum_above_lat\`, a chart datum fixed for a stretch of coast, \`SKN\` or \`CD\`, that stands more than 0.46 m above the LAT of the station's own current fit, at a tidal station whose fit's held-out RMS is no more than 0.46 m, so it isn't named its \`chart_datum\`; \`out_of_span\`, a station whose source sent levels outside ${SPAN_WORDS.span}, such as a fill value, which the store leaves out; \`inventory_unread\`, a source whose inventory is missing or publish couldn't read it, so none of its stations, which \`stations\` lists, has an \`out_of_span\` row; \`level_across_gap\` and \`datum_jump\`, a step in a station's level within one datum epoch, as \`<source>/steps.parquet\` has it, that nothing settles, in an epoch the station lists that isn't held or rejected; an erratum that names the station and isn't given its stations by a rule, or an epoch of it that isn't held or rejected, settles a step where one of its ends, or of a run of the erratum's \`days\`, lies within 60 days of either side of the gap for \`level_across_gap\`, the day after \`before\` or \`since\`, or within 30 days of \`since\` for \`datum_jump\`; such a step may be a zero that moved unmarked, a fault or real water, for review; \`steps_unread\`, a source whose zero steps are missing or publish couldn't read them, so none of its stations, which \`stations\` lists, has a \`level_across_gap\` or \`datum_jump\` row; \`steps_unscanned\`, a source whose last zero-step scan didn't reach the stations \`stations\` lists, whose \`level_across_gap\` and \`datum_jump\` rows, if any, are from the scan before, or that wait for their new epochs' files and have none until those are written, since the scan read their new epochs.`,
+        description: `What was found: \`link_dropped\`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; \`link_skipped\`, a link that would join stations the rules keep apart; \`group_wide\`, a group of linked stations more than 10 km across, or with a station without a position; \`levels_differ\`, linked stations whose levels in \`matches.parquet\` say two gauges; \`levels_shifted\`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; \`datum_join_far\`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; \`datums_differ\`, a datum slackwater-database gives that differs from the source's by more than 5 cm; \`datum_differs_from_fit\`, a station's offset to LAT, MSL or MLLW in \`datums\` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (\`tidal\`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; \`fits_unread\`, a source whose fit files couldn't be read, so none of its tidal stations, which \`stations\` lists, was compared with its fit, and none of their fixed chart datums was tested against its fit's LAT, so each keeps the name its source gives; \`chart_datum_above_lat\`, a chart datum fixed for a stretch of coast, \`SKN\` or \`CD\`, that stands more than 0.46 m above the LAT of the station's own current fit, at a tidal station whose fit's held-out RMS is no more than 0.46 m, so it isn't named its \`chart_datum\`; \`out_of_span\`, a station whose source sent levels outside ${SPAN_WORDS.span}, such as a fill value, which the store leaves out; \`inventory_unread\`, a source whose inventory is missing or publish couldn't read it, so none of its stations, which \`stations\` lists, has an \`out_of_span\` row; \`level_across_gap\` and \`datum_jump\`, a step in a station's level within one datum epoch, as \`<source>/steps.parquet\` has it, that nothing settles, in an epoch the station lists that isn't held or rejected; an erratum that names the station and isn't given its stations by a rule, or an epoch of it that isn't held or rejected, settles a step where one of its ends, or of a run of the erratum's \`days\`, lies within 60 days of either side of the gap for \`level_across_gap\`, the day after \`before\` or \`since\`, or within 30 days of \`since\` for \`datum_jump\`; such a step may be a zero that moved unmarked, a fault or real water, for review; \`steps_unread\`, a source whose zero steps are missing or publish couldn't read them, so none of its stations, which \`stations\` lists, has a \`level_across_gap\` or \`datum_jump\` row; \`steps_unscanned\`, a source whose last zero-step scan didn't reach the stations \`stations\` lists, whose \`level_across_gap\` and \`datum_jump\` rows, if any, are from the scan before, with an epoch listed or written since it, or that wait for their new epochs' files and have none until those are written, since the scan read their new epochs.`,
       },
       {
         name: "station",
@@ -694,7 +694,7 @@ export const FILES = {
         type: "VARCHAR[]",
         nullable: true,
         description:
-          "For `group_wide`, every station in the group, for `fits_unread`, every tidal station of the source, for `inventory_unread` and `steps_unread`, every station the source lists, and for `steps_unscanned`, the stations the source's last zero-step scan didn't reach or that wait for their new epochs' files, sorted; null otherwise.",
+          "For `group_wide`, every station in the group, for `fits_unread`, every tidal station of the source, for `inventory_unread` and `steps_unread`, every station the source lists, and for `steps_unscanned`, the stations the source's last zero-step scan didn't reach, with an epoch listed or written since it, or that wait for their new epochs' files, sorted; null otherwise.",
       },
       {
         name: "how",
@@ -974,7 +974,7 @@ export const FILES = {
     example: "rws/steps.parquet",
     title: "Zero steps",
     description:
-      "Where a station's level moves by more than a zero step's threshold within one datum epoch, as the Monthly workflow's scan of the daily levels found it, one row per step: a sign that the gauge's zero moved with no epoch to mark it, though a flood or a fault can also move it. Nothing changes a level for it. Publish lists in `checks.parquet` the steps no erratum or epoch settles. A station whose daily levels aren't all read yet keeps the rows of its last scan, beside a row whose `rule` is `unscanned`. The steps are derived from each station's levels and carry its terms: join them to `stations.parquet` for its `commercial_use` and `attribution`.",
+      "Where a station's level moves by more than a zero step's threshold within one datum epoch, as the Monthly workflow's scan of the daily levels found it, one row per step: a sign that the gauge's zero moved with no epoch to mark it, though a flood or a fault can also move it. Nothing changes a level for it. Publish lists in `checks.parquet` the steps no erratum or epoch settles. Each station epoch with year files the scan read has a row whose `rule` is `scanned`, whatever it found; a station whose daily levels aren't all read yet keeps the rows of its last scan, beside a row whose `rule` is `unscanned`, with no epoch. Publish takes a station epoch with year files and no `scanned` row for one listed or written since the scan. The steps are derived from each station's levels and carry its terms: join them to `stations.parquet` for its `commercial_use` and `attribution`.",
     columns: [
       {
         name: "station",
@@ -985,40 +985,40 @@ export const FILES = {
         name: "epoch",
         type: "INTEGER",
         nullable: true,
-        description: "The datum epoch the step is in; null for `unscanned`.",
+        description: "The datum epoch the step is in, or that was scanned; null for `unscanned`.",
       },
       {
         name: "rule",
         type: "VARCHAR",
         description:
-          "The rule that found it, or `unscanned` for a station the last scan didn't reach. `level_across_gap`: where the median of up to 30 days of daily medians after two or more days in a row without values differs from up to 30 before's by more than 0.5 m, each side read up to the next such break and at least 5 days long. `datum_jump`: where the median of 30 daily means after a day differs from the 30 before's by more than 0.5 m at a station whose levels carry a tide, or 0.75 m elsewhere, on a segment that sits that far from the epoch's longest.",
+          "The rule that found it, `scanned` for a station epoch the last scan read year files of, or `unscanned` for a station it didn't reach. `level_across_gap`: where the median of up to 30 days of daily medians after two or more days in a row without values differs from up to 30 before's by more than 0.5 m, each side read up to the next such break and at least 5 days long. `datum_jump`: where the median of 30 daily means after a day differs from the 30 before's by more than 0.5 m at a station whose levels carry a tide, or 0.75 m elsewhere, on a segment that sits that far from the epoch's longest.",
       },
       {
         name: "since",
         type: "TIMESTAMPTZ",
         nullable: true,
         description:
-          "The start of the first UTC day on the new level, for `level_across_gap` the first day of the run of 5 days or more after the gap; null for `unscanned`.",
+          "The start of the first UTC day on the new level, for `level_across_gap` the first day of the run of 5 days or more after the gap; null for `scanned` and `unscanned`.",
       },
       {
         name: "before",
         type: "TIMESTAMPTZ",
         nullable: true,
         description:
-          "The start of the last UTC day before the step: the last day of the run of 5 days or more before the gap for `level_across_gap`, the last day before `since` with a mean for `datum_jump`; null for `unscanned`.",
+          "The start of the last UTC day before the step: the last day of the run of 5 days or more before the gap for `level_across_gap`, the last day before `since` with a mean for `datum_jump`; null for `scanned` and `unscanned`.",
       },
       {
         name: "step_m",
         type: "DOUBLE",
         nullable: true,
         description:
-          "The level after less the level before, in meters: the medians of up to 30 days either side; null for `unscanned`.",
+          "The level after less the level before, in meters: the medians of up to 30 days either side; null for `scanned` and `unscanned`.",
       },
       {
         name: "threshold_m",
         type: "DOUBLE",
         nullable: true,
-        description: "The rule's threshold, in meters; null for `unscanned`.",
+        description: "The rule's threshold, in meters; null for `scanned` and `unscanned`.",
       },
     ],
     sort: ["station", "epoch NULLS LAST", "since NULLS LAST", "rule"],
