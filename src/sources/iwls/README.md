@@ -9,7 +9,7 @@
 ## Processing and revisions
 
 - **Flags:** The [CHS web service](https://www.tides.gc.ca/en/web-services-offered-canadian-hydrographic-service) defines codes 1 (good), 2 (not evaluated) and 3 (suspect). A reviewed code 1 becomes good. Code 2 and an unreviewed code 1 remain preliminary. Code 3 becomes suspect, and unknown codes are bad.
-- **Refresh:** Monthly refetches the two most recent complete months for active gauges. It also checks a third of the gauges each month for preliminary observations up to three years back, so each gauge gets that check once a quarter. Older revisions need a manual refetch. A partial response keeps existing observations missing from the response. A null returned for a specific time fails that station-year and names the reading for investigation. A rerun that reaches the same null also fails. Rerun a missed quarterly shard within the same month.
+- **Refresh:** Monthly refetches the two most recent complete months for active gauges. It also checks a third of the gauges each month for preliminary observations up to three years back, so each gauge gets that check once a quarter. Older revisions need a manual refetch. A partial response keeps existing observations missing from the response. A null leaves a gap if the store has no reading at that time. A single warning per fetch gives the station, null count and first timestamp. A null alone does not establish that CHS withdrew a stored observation. Use the source's errata to handle confirmed withdrawals. Rerun a missed quarterly shard within the same month.
 
 ## Known limitations
 

@@ -297,6 +297,8 @@ export const source: Source = {
       throw new Error(`Unverified IWLS station, observed series or datum: ${station.id}`);
 
     const rows = new Map<number, Observation>();
+    let nullCount = 0;
+    let firstNull: string | undefined;
     for (const [since, through] of await coverage(id, seriesId, station.source_id)) {
       const until = Math.min(end.getTime(), through);
       for (let from = Math.max(start.getTime(), since); from < until;) {
@@ -314,8 +316,11 @@ export const source: Source = {
           if (reading.timeSeriesId !== seriesId)
             throw new Error(`Unexpected IWLS series at ${station.id}`);
           if (time < from || time >= to) continue;
-          if (reading.value == null)
-            throw new Error(`Null IWLS reading at ${reading.eventDate} for ${station.id}`);
+          if (reading.value === null) {
+            nullCount++;
+            firstNull ??= reading.eventDate;
+            continue;
+          }
           if (typeof reading.value !== "number" || !Number.isFinite(Math.fround(reading.value)))
             throw new Error(`Invalid IWLS level at ${reading.eventDate}`);
           const flag =
@@ -340,6 +345,10 @@ export const source: Source = {
         from = to;
       }
     }
+    if (firstNull)
+      console.warn(
+        `IWLS skipped ${nullCount} null readings for ${station.id}, first at ${firstNull}`,
+      );
     return [...rows.values()].sort((a, b) => a.time - b.time);
   },
 };

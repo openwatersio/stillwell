@@ -39,7 +39,7 @@ test("IWLS ingests only CHS observed series under public research terms", async 
     timeSeries: [{ id: seriesId, code: "wlo", owner: "CHS-SHC" }],
   };
   let chartDatum = true;
-  let blankReading = false;
+  let blankReading: null | undefined | number = 1.1;
   const windows: [string | null, string | null][] = [];
   setTransport(async (url) => {
     const { pathname, searchParams } = new URL(url);
@@ -81,7 +81,7 @@ test("IWLS ingests only CHS observed series under public research terms", async 
     return JSON.stringify([
       {
         eventDate: from,
-        value: blankReading ? null : 1.1,
+        value: from === "2020-01-01T00:00:00.000Z" ? blankReading : 1.1,
         timeSeriesId: seriesId,
         qcFlagCode: "1",
         reviewed: true,
@@ -171,10 +171,31 @@ test("IWLS ingests only CHS observed series under public research terms", async 
     ),
     /missing.*observed series/i,
   );
-  blankReading = true;
+  const warn = t.mock.method(console, "warn", () => {});
+  blankReading = null;
+  const afterNull = await source.observations(
+    fetchStation,
+    new Date("2020-01-01Z"),
+    new Date("2020-02-01Z"),
+  );
+  assert.deepEqual(afterNull, rows.slice(1));
+  assert.deepEqual(
+    mergeFetched(
+      [rows[0]!],
+      afterNull,
+      janFirst,
+      Date.parse("2020-02-01Z"),
+      undefined,
+      source.keepsStored,
+    ),
+    rows,
+  );
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0]!.arguments[0]), /iwls\/07120.*2020-01-01T00:00:00/i);
+  blankReading = undefined;
   await assert.rejects(
     source.observations(fetchStation, new Date("2020-01-01Z"), new Date("2020-02-01Z")),
-    /null IWLS reading at 2020-01-01T00:00:00/i,
+    /invalid IWLS level/i,
   );
   chartDatum = false;
   await assert.rejects(
