@@ -343,6 +343,14 @@ export interface AnalysisReport {
   failed: string[];
   /** Stations judged with less than they should be, such as without their errata spans. */
   warned: string[];
+  /**
+   * Stations judged and given a verdict, which the next run doesn't find due. One whose values
+   * can't say isn't counted: it is usually judged again by every run, so it isn't progress a
+   * chain of runs can count.
+   */
+  settled: number;
+  /** Due stations not started because `until` had passed, which the next run starts with any others due. */
+  left: number;
 }
 
 /**
@@ -353,12 +361,14 @@ export interface AnalysisReport {
  * input its list no longer gives (`seaLevelOf`), or a verdict older than a
  * year, or with `all`. Writes the stations whose QC options change with the
  * new verdict to `<source>/.state/history/analysis/<time>.json` and returns them.
+ * With `until`, a time in epoch milliseconds, no station starts after it, and
+ * the report counts those it left.
  */
 export async function analyze(
   store: string,
   source: Source,
   stations: StoredStation[],
-  options: { now: Date; all?: boolean; concurrency?: number },
+  options: { now: Date; all?: boolean; concurrency?: number; until?: number },
 ): Promise<AnalysisReport> {
   const id = source.metadata.id;
   const previous = await readAnalysis(store, id);
@@ -377,8 +387,22 @@ export async function analyze(
       now - Date.parse(p.analyzed) > REJUDGE_MS
     );
   });
+  // Stations this `JUDGE` already found unable to say go last, so a run stopped at `until`
+  // doesn't spend it on them again ahead of stations not yet reached.
+  const tried = (s: StoredStation) => {
+    const p = previous.get(s.id);
+    return p !== undefined && p.tidal === null && p.judge === JUDGE && p.rules === RULES;
+  };
+  due.sort((a, b) => Number(tried(a)) - Number(tried(b)));
   const next = new Map(previous);
-  const report: AnalysisReport = { judged: 0, changed: [], failed: [], warned: [] };
+  const report: AnalysisReport = {
+    judged: 0,
+    settled: 0,
+    changed: [],
+    failed: [],
+    warned: [],
+    left: 0,
+  };
   const listed = new Set(stations.map((s) => s.id));
   // The history too, so a run stopped partway still says which stations it changed.
   const save = async () => {
@@ -397,8 +421,19 @@ export async function analyze(
       ]);
   };
   // Written every `BATCH` stations, so a run stopped partway keeps what it judged.
+  let reached = 0;
   for (const batch of chunks(due, BATCH)) {
+    // Nothing more is written for the batches it won't start.
+    if (options.until !== undefined && Date.now() > options.until) {
+      report.left += due.length - reached;
+      break;
+    }
+    reached += batch.length;
     await pool(batch, options.concurrency ?? 8, async (station) => {
+      if (options.until !== undefined && Date.now() > options.until) {
+        report.left++;
+        return;
+      }
       try {
         const epoch = currentEpoch(station.epochs).id;
         const year = new Date(bounds.get(station.id)!.last!).getUTCFullYear();
@@ -468,6 +503,7 @@ export async function analyze(
           sea_level: seaLevelOf(station),
           requalified: requalify ? null : was!.requalified,
         });
+        if (verdict.tidal !== null) report.settled++;
         if (changed)
           report.changed.push({ id: station.id, from, to: verdict.tidal, tide_m: verdict.tide_m });
       } catch (error) {

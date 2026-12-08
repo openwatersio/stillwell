@@ -78,7 +78,9 @@
  * store, such as whether they carry a tide, into <source>/analysis.parquet
  * (src/store/analysis.ts), `--all` every station, and lists the stations whose
  * QC that changes; `--requalify` requalifies them, and every station after its
- * first verdict, over every year, starting stations for `--budget` minutes.
+ * first verdict, over every year, starting stations for `--budget` minutes, 120 when not given;
+ * given `--budget` and not `--all`, the judging starts stations only within those minutes too,
+ * and the next run judges the rest; `--budget 0` starts none and counts them.
  * `fit` fits harmonic constants to the source's stations whose fit is due, from their
  * final values in the store, into <source>/fits.parquet and <source>/constituents.parquet
  * (src/fit/store.ts), and scores slackwater-database's constants for each gauge on the fit's
@@ -182,7 +184,13 @@ import {
   waitingFails,
   type Record as MigrationRecord,
 } from "../src/jobs/migrations.ts";
-import { chainOutputs, fitCounts, requalifyCounts, type Counts } from "../src/jobs/chain.ts";
+import {
+  analyzeCounts,
+  chainOutputs,
+  fitCounts,
+  requalifyCounts,
+  type Counts,
+} from "../src/jobs/chain.ts";
 import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
 import {
   analyze,
@@ -1371,6 +1379,17 @@ function positive(name: "concurrency" | "budget", fallback?: string): number {
   return value;
 }
 
+/**
+ * `--budget` in milliseconds, a millisecond short, so a budget of 0 is already past when a run
+ * looks: it starts no station and still counts those that are due.
+ */
+function budgetMs(fallback?: string): number {
+  const value = values.budget ?? fallback ?? "";
+  if (!/^\d{1,3}$/.test(value))
+    throw new Error("--budget must be a whole number of minutes, from 0 to 999");
+  return Number(value) * 60_000 - 1;
+}
+
 /** A station by its ID or its source's own code. */
 function find(list: StoredStation[], sourceId: string, id: string): StoredStation {
   const station = list.find((s) => s.id === id || s.id === `${sourceId}/${id}`);
@@ -1602,13 +1621,22 @@ async function analyzeSource(sourceId: string): Promise<void> {
   const store = storeOfSource(source.metadata);
   const list = await listOf(store, source);
   setConnections(positive("concurrency"));
+  // A run given a budget judges and requalifies within it, so a source whose every station is
+  // due, as after a change to `JUDGE`, ends inside the job's time and says what it left. One
+  // given none, as Monthly's, judges every station due and budgets only the requalify below.
+  // So does one with `--all`: a station it left would keep a row no later run finds due.
+  const budget =
+    values.requalify && values.budget !== undefined && !values.all
+      ? Date.now() + budgetMs()
+      : undefined;
   const report = await analyze(store, source, list, {
     now: new Date(),
     all: values.all,
     concurrency: positive("concurrency"),
+    until: budget,
   });
   const lines = [
-    `analyze ${sourceId}: judged ${report.judged} stations, ${report.changed.length} change QC, ${report.failed.length} failed, ${report.warned.length} with warnings`,
+    `analyze ${sourceId}: judged ${report.judged} stations${report.left ? `, out of time with ${report.left} not started` : ""}, ${report.changed.length} change QC, ${report.failed.length} failed, ${report.warned.length} with warnings`,
     ...report.changed.map(
       (c) =>
         `  ${c.id}: tidal ${c.from} → ${c.to}${c.tide_m === null ? "" : ` (M2 + O1 ${(c.tide_m * 100).toFixed(1)} cm)`}`,
@@ -1636,7 +1664,7 @@ async function analyzeSource(sourceId: string): Promise<void> {
     .filter((id) => listed.has(id))
     .sort((a, b) => Number(differs(b)) - Number(differs(a)));
   // A station starts only within the budget, so the source's compaction isn't held off for long.
-  const until = Date.now() + positive("budget", "120") * 60_000;
+  const until = budget ?? Date.now() + budgetMs("120");
   // Finished stations are marked as others finish, at most every 5 minutes, and after each batch,
   // since a batch of 1-minute series can run for hours.
   const marks = requalifiedMarks(
@@ -1681,7 +1709,13 @@ async function analyzeSource(sourceId: string): Promise<void> {
     console.error(`analyze ${sourceId}: ${unmarked.length} requalified stations left unmarked`);
     process.exitCode = 1;
   }
-  await reportLeft(requalifyCounts(notStarted, finished, unmarked.length));
+  await reportLeft(
+    analyzeCounts(
+      report.left,
+      report.settled,
+      requalifyCounts(notStarted, finished, unmarked.length),
+    ),
+  );
 }
 
 async function withholdStations(sourceId: string): Promise<void> {

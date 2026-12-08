@@ -24,6 +24,7 @@ import {
   readYearStats,
   writeObservations,
   writeRows,
+  writeStationBounds,
   writeStationList,
 } from "../src/store/parquet.ts";
 import {
@@ -35,7 +36,7 @@ import {
   writeAnalysis,
   type Analysis,
 } from "../src/store/analysis.ts";
-import { seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
+import { boundsPath, seriesPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 import { markYears, writeYears, type YearRow } from "../src/store/years.ts";
 import { totalmem } from "node:os";
 import { DUCKDB_MB, fitInWorker, HEAP_MB, WORKER_MB, workerCount } from "../src/fit/workers.ts";
@@ -925,6 +926,42 @@ describe("ingest fit", () => {
     // With none pending, a run leaves and finishes none, and one without --requalify counts nothing.
     assert.equal(counts("analyze", "kartverket", "--requalify"), "left=0\ndone=0\nwaiting=0\n");
     assert.equal(counts("analyze", "kartverket"), "");
+
+    // Both stations due for judging, under another `JUDGE`, with their years requalified.
+    const last = new Date(Date.UTC(2020, 0, 2, 23)).toISOString();
+    await writeStationBounds(
+      boundsPath(seeded, "kartverket"),
+      ["a", "b"].map((id) => ({ id: `kartverket/${id}`, first: "2020-01-01T00:00:00Z", last })),
+    );
+    const due = async () => {
+      const rows = [...(await readAnalysis(seeded, "kartverket")).values()];
+      await writeAnalysis(
+        seeded,
+        "kartverket",
+        rows.map((a) => ({ ...a, judge: "earlier", tidal: null, requalified: a.analyzed })),
+      );
+    };
+    const judges = async () =>
+      [...(await readAnalysis(seeded, "kartverket")).values()].map((a) => a.judge);
+    // A budget with --requalify covers the judging: a budget of 0 starts neither station, and
+    // both reach the outputs as left.
+    await due();
+    assert.equal(
+      counts("analyze", "kartverket", "--requalify", "--budget", "0"),
+      "left=2\ndone=0\nwaiting=0\n",
+    );
+    assert.deepEqual(await judges(), ["earlier", "earlier"]);
+    // Not with --all, which judges every station whatever the budget, nor without --requalify,
+    // nor with no budget given.
+    for (const args of [
+      ["--all", "--requalify", "--budget", "0"],
+      ["--budget", "0"],
+      ["--requalify"],
+    ]) {
+      await due();
+      counts("analyze", "kartverket", ...args);
+      assert.deepEqual(await judges(), [JUDGE, JUDGE], args.join(" "));
+    }
     // A station whose year files are being written is set aside, and counted as waiting, not left.
     assert.deepEqual(await markYears(seeded, "kartverket", ["kartverket/a"]), ["kartverket/a"]);
     assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=1\ndone=0\nwaiting=1\n");
