@@ -646,9 +646,12 @@ async function publish(store: string): Promise<void> {
     for (const [reason, count] of Object.entries(unused))
       console.log(`  fit datums not taken at ${count} stations: ${reason}`);
     // The rows themselves are in checks.parquet.
-    const { rows, otherSource, withheld } = result.checks;
+    const { rows, otherSource, withheld, changes } = result.checks;
     console.log(
       `${checksPath(store)}: ${FINDINGS.map((f) => `${rows.filter((c) => c.finding === f).length} ${f}`).join(", ")}; left out ${otherSource} naming a source this store doesn't hold and ${withheld} naming a withheld station`,
+    );
+    console.log(
+      `  since the last publish: ${changes.fresh} found for the first time, ${changes.returned} found again after they had cleared, ${changes.cleared} cleared (checks-history.parquet)`,
     );
     for (const [id, { stations, carried }] of result.carried)
       console.log(

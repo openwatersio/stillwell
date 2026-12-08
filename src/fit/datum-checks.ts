@@ -155,6 +155,9 @@ export function fitLats(
   return lats;
 }
 
+/** A station's datum, as `fitDatumGaps` names one it compared. */
+export const testedKey = (station: string, datum: string) => `${station} ${datum}`;
+
 /**
  * The gaps between each tidal station's offsets and its fit's, and what the
  * comparison covered. Only a station whose levels carry a tide is compared,
@@ -162,16 +165,19 @@ export function fitLats(
  * fit is published whatever its size (`src/fit/fit.ts`), and nothing in the
  * store sets a score below which one isn't used, so no threshold on its
  * scores is added here; its held-out RMS gates LAT (`differsFromFit`). A
- * station is compared only with its current fit (`currentFit`).
+ * station is compared only with its current fit (`currentFit`). `tested`
+ * names each station's datum that was compared (`testedKey`), a gap or not,
+ * so the absence of a gap elsewhere isn't read as agreement.
  */
 export function fitDatumGaps(
   source: string,
   stations: readonly StoredStation[],
   fits: SourceFits,
   waiting: ReadonlySet<string> | ReadonlyMap<string, unknown> = new Set(),
-): { gaps: FitDatumGap[]; comparison: SourceComparison } {
+): { gaps: FitDatumGap[]; comparison: SourceComparison; tested: string[] } {
   const pkg = datumsVersion();
   const gaps: FitDatumGap[] = [];
+  const tested: string[] = [];
   const comparison: SourceComparison = {
     source,
     compared: 0,
@@ -205,6 +211,8 @@ export function fitDatumGaps(
         continue;
       // A height above the station's zero is the offset that takes a level down to it.
       const fit_offset_m = toTenthMm(-height);
+      // LAT isn't compared with a fit that has no held-out RMS.
+      if (reduction === "observed" || rms !== null) tested.push(testedKey(station.id, datum));
       if (!differsFromFit(datum, offset, fit_offset_m, rms)) continue;
       gaps.push({
         station: station.id,
@@ -216,5 +224,5 @@ export function fitDatumGaps(
       });
     }
   }
-  return { gaps, comparison };
+  return { gaps, comparison, tested };
 }

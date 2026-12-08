@@ -244,12 +244,21 @@ describe("fitDatumGaps", () => {
         ),
     );
     // The station waits on its split's files, so it's published with the epochs it had.
-    const { gaps, comparison } = fitDatumGaps(
+    const { gaps, comparison, tested } = fitDatumGaps(
       "test",
       stations,
       fits,
       new Map([["test/waiting", "no 2025 file"]]),
     );
+    // What was compared, a gap or not: no datum of a station without a current fit or without heights, and
+    // no LAT of a fit without a held-out RMS, so none of those reads as agreeing.
+    assert.deepEqual(tested, [
+      "test/ok LAT",
+      "test/ok MSL",
+      "test/ok MLLW",
+      "test/unscored MSL",
+      "test/unscored MLLW",
+    ]);
     assert.deepEqual(gapsAt(gaps), [
       "test/ok LAT",
       "test/ok MSL",

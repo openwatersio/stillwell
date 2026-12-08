@@ -30,6 +30,7 @@ import {
   writeJsonArray,
   writeObservations,
   writeChecks,
+  writeChecksHistory,
   writeOffsets,
   writeRecent,
   writeStationList,
@@ -236,6 +237,18 @@ describe("published file definitions", () => {
     });
   });
 
+  const NOW = "2026-12-08T00:00:00.000Z";
+  // What a finding in the history keeps.
+  const PAST = {
+    finding: "link_skipped",
+    station: "test/a",
+    other: "test/c",
+    stations: null,
+    how: "near",
+    record: null,
+    datum: null,
+  } as const;
+
   let store: string;
   before(async () => {
     store = await mkdtemp(join(tmpdir(), "files-"));
@@ -341,6 +354,12 @@ describe("published file definitions", () => {
           },
         ).rows,
       ),
+    // A cleared finding, and one whose check hasn't run since.
+    "checks-history": (path) =>
+      writeChecksHistory(path, [
+        { ...PAST, first_seen: "2026-11-01T00:00:00.000Z", returned: null, cleared: NOW },
+        { ...PAST, station: "test/b", first_seen: null, returned: NOW, cleared: null },
+      ]),
     inventory: () =>
       writeYears(store, "test", [
         { id: "test/a", epoch: 1, year: 2025, hours: 10, flags: [1, 2, 3, 4, 5], version: "x" },

@@ -204,7 +204,7 @@ export interface FitLat {
 }
 
 /** The LAT that tests a station's fixed chart surfaces, from `lats`; undefined where its fit can't test. */
-const testingLat = (lats: ReadonlyMap<string, FitLat>, id: string): number | undefined => {
+export const testingLat = (lats: ReadonlyMap<string, FitLat>, id: string): number | undefined => {
   const fit = lats.get(id);
   return fit && fit.rms_m !== null && fit.rms_m <= CHART_ABOVE_M ? fit.lat_m : undefined;
 };

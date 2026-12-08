@@ -17,6 +17,7 @@ import { resolved, type Erratum } from "../errata.ts";
 import type { EventIndex } from "../types.ts";
 import type { OffsetRow } from "../datums.ts";
 import type { CheckRow } from "../checks.ts";
+import type { PastRow, Seen } from "../checks-history.ts";
 import { FILES, IN_LIST_EXTRA, columnTypes, type Column, type ParquetFile } from "./files.ts";
 import { USER_AGENT } from "../http.ts";
 import { rereading } from "./rewrite.ts";
@@ -764,14 +765,42 @@ export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
   return writeTable(path, rows, FILES.offsets);
 }
 
-/** `checks.parquet`: what publish found wrong with links and datums, one row per finding. */
-export function writeChecks(path: string, rows: CheckRow[]): Promise<void> {
-  return writeTable(path, rows, FILES.checks);
+/** `checks.parquet`: what publish found wrong with links and datums, one row per finding, with when it first found each where the rows say. */
+export function writeChecks(
+  path: string,
+  rows: (CheckRow & Partial<Seen>)[],
+  metadata?: Record<string, string>,
+): Promise<void> {
+  return writeTable(path, rows, FILES.checks, metadata);
 }
 
-/** `checks.parquet`'s rows, as `checkRows` gives them; throws where there's no file, so a missing one never reads as no findings. */
-export async function readChecks(path: string): Promise<CheckRow[]> {
-  return (await readJsonRows(path, "finding, station, other, record, datum, detail")) as CheckRow[];
+/** `checks.parquet`'s rows, as `checkRows` gives them, with the times a file that has them holds, in ISO form; throws where there's no file, so a missing one never reads as no findings. */
+export async function readChecks(path: string): Promise<(CheckRow & Partial<Seen>)[]> {
+  const rows = await readJsonRows(path, "finding, station, other, record, datum, detail");
+  return rows.map((r) => isoTimes(r, ["first_seen", "returned"])) as (CheckRow & Partial<Seen>)[];
+}
+
+/** `checks-history.parquet`: the findings an earlier publish found and the latest didn't. */
+export function writeChecksHistory(path: string, rows: PastRow[]): Promise<void> {
+  return writeTable(path, rows, FILES["checks-history"]);
+}
+
+/** `checks-history.parquet`'s rows, with their times in ISO form; throws where there's no file. */
+export async function readChecksHistory(path: string): Promise<PastRow[]> {
+  const rows = await readJsonRows(path, "finding, station, other, how, record, datum");
+  return rows.map((r) => isoTimes(r, ["first_seen", "returned", "cleared"])) as PastRow[];
+}
+
+/** A row with the named times, which JSON gives as DuckDB prints them, in ISO form; a null or a column the file lacks stays as it is. */
+function isoTimes(row: object, names: string[]): object {
+  const times = names.flatMap((name) => {
+    const value = (row as Record<string, unknown>)[name];
+    if (typeof value !== "string") return [];
+    const time = new Date(value);
+    if (Number.isNaN(time.getTime())) throw new Error(`${name} isn't a time: ${value}`);
+    return [[name, time.toISOString()] as const];
+  });
+  return { ...row, ...Object.fromEntries(times) };
 }
 
 /** A published `stations.parquet`'s stations, as its rows give them; throws where there's no file. */
