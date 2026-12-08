@@ -1338,7 +1338,7 @@ export function dropTimes(path: string, times: number[]): Promise<number> {
       );
       if (left)
         await db.run(
-          `COPY (SELECT * FROM kept_${id} ORDER BY time) TO ${quote(path)} (FORMAT parquet, COMPRESSION zstd)`,
+          `COPY (SELECT * FROM kept_${id} ORDER BY time) TO ${quote(path)} (FORMAT parquet, COMPRESSION zstd${await levelFileTerms(path)})`,
         );
       return left;
     } finally {
@@ -1367,23 +1367,26 @@ export async function writeRows(
   order: string,
   metadata: Record<string, string> = {},
 ): Promise<void> {
-  const kv = Object.entries(metadata).map(([k, v]) => `${k}: ${quote(v)}`);
   await viaJson(
     path,
     rows,
     `SELECT ${Object.keys(columns).join(", ")} FROM read_json(?, format = 'newline_delimited', columns = ${struct(columns)}) ORDER BY ${order}`,
-    `FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048${kv.length ? `, KV_METADATA {${kv.join(", ")}}` : ""}`,
+    `FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048${metadataClause(metadata)}`,
   );
 }
 
 /** Rows as one of the published files in `FILES`, with its columns, types and sort. */
-export function writeTable(
+export async function writeTable(
   path: string,
   rows: object[],
   file: ParquetFile,
   metadata?: Record<string, string>,
 ): Promise<void> {
-  return writeRows(path, rows, columnTypes(file), file.sort.join(", "), metadata);
+  const source = /(?:^|\/)([^/]+)\/(?:fits|constituents|references|datums)\.parquet$/.exec(
+    path,
+  )?.[1];
+  const terms = source ? await sourceFileTerms(source) : {};
+  await writeRows(path, rows, columnTypes(file), file.sort.join(", "), { ...metadata, ...terms });
 }
 
 /** A Parquet file's key-value metadata, as `writeRows` writes it. */
@@ -1669,6 +1672,28 @@ async function appendRows<T>(table: string, rows: T[], cells: (row: T) => Cell[]
   appender.closeSync();
 }
 
+async function levelFileTerms(path: string): Promise<string> {
+  const id = /(?:^|\/)([^/]+)\/[^/]+\/levels\/\d+\/\d{4}\.parquet$/.exec(path)?.[1];
+  return id ? metadataClause(await sourceFileTerms(id)) : "";
+}
+
+async function sourceFileTerms(id: string): Promise<Record<string, string>> {
+  const { sources } = await import("../sources/index.ts");
+  const metadata = sources[id]?.metadata;
+  if (!metadata?.prominent_notice || !metadata.terms) return {};
+  return {
+    license: metadata.license.url,
+    commercial_use: String(metadata.license.commercial_use),
+    attribution: metadata.attribution,
+    notice: metadata.terms,
+  };
+}
+
+function metadataClause(entries: Record<string, string>): string {
+  const kv = Object.entries(entries).map(([key, value]) => `${key}: ${quote(value)}`);
+  return kv.length ? `, KV_METADATA {${kv.join(", ")}}` : "";
+}
+
 /** Copy a scratch table to `path` as `columns`, each cast to its type. */
 async function copyOut(
   path: string,
@@ -1691,7 +1716,7 @@ async function copyOut(
     })
     .join(", ");
   await db.run(
-    `COPY (SELECT ${select} FROM ${table} ORDER BY ${order}) TO ${quote(path)} (FORMAT parquet, COMPRESSION zstd)`,
+    `COPY (SELECT ${select} FROM ${table} ORDER BY ${order}) TO ${quote(path)} (FORMAT parquet, COMPRESSION zstd${await levelFileTerms(path)})`,
   );
 }
 

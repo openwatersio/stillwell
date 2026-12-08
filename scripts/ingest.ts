@@ -7,7 +7,7 @@
  *   node scripts/ingest.ts matches [--concurrency 4] [--accept-matches] [--prune]
  *   node scripts/ingest.ts backfill <source> <station,...|all|preliminary|erratum:<id>> <start> <end>
  *       [--first <file>] [--shard <i>/<n>] [--refetch | --skip-written] [--skip-unscreened]
- *       [--with-inactive] [--budget <minutes> [--resume]]
+ *       [--with-inactive] [--existing-only] [--budget <minutes> [--resume]]
  *   node scripts/ingest.ts compact <source> [--days 1] [--rebuild-bounds]
  *   node scripts/ingest.ts requalify <source> <station,...|all> <start> <end> [--shard <i>/<n>]
  *       [--budget <minutes>]
@@ -82,7 +82,9 @@
  * store, such as whether they carry a tide, into <source>/analysis.parquet
  * (src/store/analysis.ts), `--all` every station, and lists the stations whose
  * QC that changes; `--requalify` requalifies them, and every station after its
- * first verdict, over every year, starting stations for `--budget` minutes.
+ * first verdict, over every year, starting stations for `--budget` minutes, 120 when not given;
+ * given `--budget` and not `--all`, the judging starts stations only within those minutes too,
+ * and the next run judges the rest; `--budget 0` starts none and counts them.
  * `fit` fits harmonic constants to the source's stations whose fit is due, from their
  * final values in the store, into <source>/fits.parquet and <source>/constituents.parquet
  * (src/fit/store.ts), and scores slackwater-database's constants for each gauge on the fit's
@@ -186,7 +188,13 @@ import {
   waitingFails,
   type Record as MigrationRecord,
 } from "../src/jobs/migrations.ts";
-import { chainOutputs, fitCounts, requalifyCounts, type Counts } from "../src/jobs/chain.ts";
+import {
+  analyzeCounts,
+  chainOutputs,
+  fitCounts,
+  requalifyCounts,
+  type Counts,
+} from "../src/jobs/chain.ts";
 import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
 import {
   analyze,
@@ -421,7 +429,10 @@ switch (command) {
     }
     if (values.resume && values.budget === undefined)
       throw new Error("--resume goes with --budget");
-    // A station whose years outlast a budget would fetch them all again on every run, and never finish.
+    if (values["existing-only"] && (ids !== "all" || !values.refetch))
+      throw new Error("--existing-only requires an all-stations refetch");
+    // A station whose years outlast a budget would fetch them all again on every run, and the next run
+    // would gather the same count of years done, so it makes no progress.
     if (values.refetch && values.budget !== undefined)
       throw new Error("--refetch and --budget contradict each other");
     await backfill(source, ids, parseDate(start), parseDate(end));
@@ -810,6 +821,14 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         ? list.filter((s) => s.status === "active" || values["with-inactive"])
         : // A station named twice, by either form of its ID, is walked once.
           [...new Set(ids.split(",").map((id) => find(list, sourceId, id)))];
+  if (values["existing-only"]) {
+    const inventory = await readYears(store, sourceId);
+    if (!inventory) throw new Error(sourceId + " has no observations inventory to refetch");
+    const existing = new Set(
+      [...inventory.values()].filter((row) => row.year !== null).map((row) => row.id),
+    );
+    named = named.filter((station) => existing.has(station.id));
+  }
   // A station whose new epoch is held for a decision gets nothing, in either datum.
   let wanted = named.filter((s) => {
     if (isHeld(s.epochs)) console.error(`  ${s.id}: held for a datum change; skipped`);
@@ -1416,6 +1435,17 @@ function positive(name: "concurrency" | "budget", fallback?: string): number {
   return value;
 }
 
+/**
+ * `--budget` in milliseconds, a millisecond short, so a budget of 0 is already past when a run
+ * looks: it starts no station and still counts those that are due.
+ */
+function budgetMs(fallback?: string): number {
+  const value = values.budget ?? fallback ?? "";
+  if (!/^\d{1,3}$/.test(value))
+    throw new Error("--budget must be a whole number of minutes, from 0 to 999");
+  return Number(value) * 60_000 - 1;
+}
+
 /** A station by its ID or its source's own code. */
 function find(list: StoredStation[], sourceId: string, id: string): StoredStation {
   const station = list.find((s) => s.id === id || s.id === `${sourceId}/${id}`);
@@ -1647,13 +1677,22 @@ async function analyzeSource(sourceId: string): Promise<void> {
   const store = storeOfSource(source.metadata);
   const list = await listOf(store, source);
   setConnections(positive("concurrency"));
+  // A run given a budget judges and requalifies within it, so a source whose every station is
+  // due, as after a change to `JUDGE`, ends inside the job's time and says what it left. One
+  // given none, as Monthly's, judges every station due and budgets only the requalify below.
+  // So does one with `--all`: a station it left would keep a row no later run finds due.
+  const budget =
+    values.requalify && values.budget !== undefined && !values.all
+      ? Date.now() + budgetMs()
+      : undefined;
   const report = await analyze(store, source, list, {
     now: new Date(),
     all: values.all,
     concurrency: positive("concurrency"),
+    until: budget,
   });
   const lines = [
-    `analyze ${sourceId}: judged ${report.judged} stations, ${report.changed.length} change QC, ${report.failed.length} failed, ${report.warned.length} with warnings`,
+    `analyze ${sourceId}: judged ${report.judged} stations${report.left ? `, out of time with ${report.left} not started` : ""}, ${report.changed.length} change QC, ${report.failed.length} failed, ${report.warned.length} with warnings`,
     ...report.changed.map(
       (c) =>
         `  ${c.id}: tidal ${c.from} → ${c.to}${c.tide_m === null ? "" : ` (M2 + O1 ${(c.tide_m * 100).toFixed(1)} cm)`}`,
@@ -1681,7 +1720,7 @@ async function analyzeSource(sourceId: string): Promise<void> {
     .filter((id) => listed.has(id))
     .sort((a, b) => Number(differs(b)) - Number(differs(a)));
   // A station starts only within the budget, so the source's compaction isn't held off for long.
-  const until = Date.now() + positive("budget", "120") * 60_000;
+  const until = budget ?? Date.now() + budgetMs("120");
   // Finished stations are marked as others finish, at most every 5 minutes, and after each batch,
   // since a batch of 1-minute series can run for hours.
   const marks = requalifiedMarks(
@@ -1726,7 +1765,13 @@ async function analyzeSource(sourceId: string): Promise<void> {
     console.error(`analyze ${sourceId}: ${unmarked.length} requalified stations left unmarked`);
     process.exitCode = 1;
   }
-  await reportLeft(requalifyCounts(notStarted, finished, unmarked.length));
+  await reportLeft(
+    analyzeCounts(
+      report.left,
+      report.settled,
+      requalifyCounts(notStarted, finished, unmarked.length),
+    ),
+  );
 }
 
 async function withholdStations(sourceId: string): Promise<void> {
@@ -1870,7 +1915,7 @@ function parseDate(value: string): Date {
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | steps <source> [--budget MINUTES] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--existing-only] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | steps <source> [--budget MINUTES] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }

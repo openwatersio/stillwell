@@ -374,6 +374,24 @@ export function reset(): void {
 }
 
 export const source: Source = {
+  // Gauges whose zero moved with no change of datum marked, found from their
+  // values (docs/stations.md, "Unreported zero moves").
+  overrides: {
+    splits: {
+      "bodc/ull": [
+        {
+          since: "2022-04-14",
+          note: "The sensor on the raised zero fails (erratum `bodc-ullapool-2017-zero`).",
+        },
+      ],
+    },
+    epochs: {
+      "bodc/ull start": {
+        to_current: -0.14,
+        note: "CMEMS's record of the gauge, equal to BODC's in April 2022, reads about 0.14 m high against four neighbors then.",
+      },
+    },
+  },
   metadata,
   // Months arrive late and in batches, and BODC fills gaps and reflags months it has published, and nothing
   // else fetches them, so every station's last three years are read again, finished ones included.

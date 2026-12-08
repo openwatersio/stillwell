@@ -1,0 +1,331 @@
+{
+  "65": {
+    "name": "SAINT JOHN",
+    "lat": 45.251,
+    "lon": -66.063,
+    "kind": "coastal",
+    "region": "ATL",
+    "active": true,
+    "links": ["gesla/saint_john-65-can-meds"],
+    "coverage": [
+      ["1896-05-15", "1898-05-31"],
+      ["1905-06-01", "1917-11-27"],
+      ["1919-07-01", "1919-09-30"],
+      ["1920-11-01", "1921-11-15"],
+      ["1923-11-01", "1924-11-15"],
+      ["1926-08-01", "1927-08-15"],
+      ["1929-01-01", "1934-12-31"],
+      ["1939-01-01", "1939-12-31"],
+      ["1941-01-01", "1970-12-15"],
+      ["1971-01-06", "1972-12-17"],
+      ["1973-01-06", "1976-11-25"],
+      ["1977-01-01", "1978-12-29"],
+      ["1979-01-03", "1979-12-28"],
+      ["1980-01-03", "1981-12-01"],
+      ["1982-02-01", "1999-12-31"],
+      ["2000-01-11", "2008-06-13"],
+      ["2009-06-04", "2013-11-30"],
+      ["2014-03-12", "2024-12-31"]
+    ]
+  },
+  "380": {
+    "name": "ABRAMS RIVER",
+    "lat": 43.833333,
+    "lon": -65.95,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/abrams_river-380-can-meds"],
+    "coverage": [["1971-06-09", "1971-10-26"]]
+  },
+  "382": {
+    "name": "ABBOTTS HARBOUR",
+    "lat": 43.666667,
+    "lon": -65.816667,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/abbotts_harbour-382-can-meds"],
+    "coverage": [
+      ["1967-08-11", "1967-10-24"],
+      ["1970-08-06", "1970-10-23"],
+      ["1971-05-08", "1971-08-31"]
+    ]
+  },
+  "490": {
+    "name": "HALIFAX",
+    "lat": 44.666667,
+    "lon": -63.583333,
+    "kind": "coastal",
+    "region": "ATL",
+    "active": true,
+    "links": ["gesla/halifax-490-can-meds", "uhslc/275"],
+    "coverage": [
+      ["1895-10-15", "1896-11-30"],
+      ["1897-01-01", "1897-12-31"],
+      ["1919-10-06", "1919-12-29"],
+      ["1920-01-01", "2003-10-08"],
+      ["2004-01-25", "2014-08-13"]
+    ]
+  },
+  "580": {
+    "name": "ARICHAT",
+    "lat": 45.516667,
+    "lon": -61.033333,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/arichat-580-can-meds"],
+    "coverage": [
+      ["1952-07-22", "1952-11-30"],
+      ["1953-07-15", "1953-10-30"],
+      ["1954-05-13", "1954-09-30"],
+      ["1955-05-17", "1955-09-08"]
+    ]
+  },
+  "818": {
+    "name": "ARNOLDS COVE",
+    "lat": 47.758,
+    "lon": -53.989,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/arnolds_cove-818-can-meds"],
+    "coverage": [
+      ["1968-07-15", "1968-09-09"],
+      ["2000-06-03", "2000-07-05"]
+    ]
+  },
+  "835": {
+    "name": "ARGENTIA",
+    "lat": 47.3,
+    "lon": -53.983333,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": true,
+    "links": ["gesla/argentia-835-can-meds"],
+    "coverage": [
+      ["1971-02-12", "1977-08-01"],
+      ["1978-02-02", "1979-12-01"],
+      ["1980-01-01", "1991-12-30"],
+      ["1992-01-01", "2013-12-17"],
+      ["2014-03-10", "2017-12-31"],
+      ["2018-01-03", "2025-01-01"]
+    ]
+  },
+  "905": {
+    "name": "ST JOHNS",
+    "lat": 47.566667,
+    "lon": -52.716667,
+    "kind": "coastal",
+    "region": "ATL",
+    "active": true,
+    "links": ["gesla/st_johns-905-can-meds", "uhslc/276", "uhslc/276a"],
+    "coverage": [
+      ["1935-08-02", "1937-09-30"],
+      ["1942-02-01", "1942-08-31"],
+      ["1957-02-01", "1957-12-31"],
+      ["1958-01-12", "2025-01-01"]
+    ]
+  },
+  "2637": {
+    "name": "ANCHOR POINT",
+    "lat": 51.233333,
+    "lon": -56.8,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/anchor_point-2637-can-meds"],
+    "coverage": [["1995-10-31", "2000-06-07"]]
+  },
+  "3765": {
+    "name": "Alert",
+    "lat": 82.494152,
+    "lon": -62.3096,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": true,
+    "links": ["gesla/alert-3765-can-meds"],
+    "coverage": [
+      ["1961-11-01", "1965-12-26"],
+      ["1966-01-15", "1966-06-06"],
+      ["1967-08-01", "1970-11-01"],
+      ["1971-01-16", "1974-11-25"],
+      ["1975-08-22", "1977-02-01"],
+      ["1978-08-12", "1979-08-15"],
+      ["2002-12-17", "2009-07-22"],
+      ["2017-10-03", "2025-01-01"]
+    ]
+  },
+  "4170": {
+    "name": "Acadia Cove",
+    "lat": 61.343078,
+    "lon": -64.898161,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/acadia_cove-4170-can-meds"],
+    "coverage": [["2013-07-15", "2014-08-02"]]
+  },
+  "4538": {
+    "name": "Akulivik",
+    "lat": 60.801507,
+    "lon": -78.219061,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/akulivik-4538-can-meds"],
+    "coverage": [["1982-07-22", "1982-09-18"]]
+  },
+  "5040": {
+    "name": "Arviat",
+    "lat": 61.110005,
+    "lon": -94.063663,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/arviat-5040-can-meds"],
+    "coverage": [
+      ["1965-07-16", "1965-07-31"],
+      ["1997-07-21", "1997-09-10"]
+    ]
+  },
+  "5141": {
+    "name": "Akreavenek Island",
+    "lat": 63.417306,
+    "lon": -90.6665,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/akreavenek_island-5141-can-meds"],
+    "coverage": [["1981-07-24", "1981-09-18"]]
+  },
+  "6476": {
+    "name": "Atkinson Point",
+    "lat": 69.95,
+    "lon": -131.416667,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/atkinson_point-6476-can-meds"],
+    "coverage": [
+      ["1971-07-05", "1971-09-04"],
+      ["1972-08-08", "1972-09-12"],
+      ["1974-07-28", "1974-09-27"],
+      ["1975-07-10", "1975-09-13"],
+      ["1981-07-18", "1981-09-05"],
+      ["1982-07-29", "1982-09-10"]
+    ]
+  },
+  "6765": {
+    "name": "Airstrip Point",
+    "lat": 76.070241,
+    "lon": -97.590035,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/airstrip_point-6765-can-meds"],
+    "coverage": [["1962-07-01", "1962-07-30"]]
+  },
+  "7120": {
+    "name": "Victoria Harbour",
+    "lat": 48.424666,
+    "lon": -123.3707,
+    "kind": "coastal",
+    "region": "PAC",
+    "active": true,
+    "links": ["gesla/victoria_harbour_bc-7120-can-meds", "uhslc/543a"],
+    "coverage": [
+      ["1909-02-18", "1910-12-31"],
+      ["1913-01-01", "1914-12-31"],
+      ["1925-01-01", "1925-01-31"],
+      ["1926-01-01", "1926-01-31"],
+      ["1950-01-01", "1950-12-31"],
+      ["1963-01-01", "2024-12-31"]
+    ]
+  },
+  "7735": {
+    "name": "Vancouver",
+    "lat": 49.287,
+    "lon": -123.11,
+    "kind": "coastal",
+    "region": "PAC",
+    "active": true,
+    "links": ["gesla/vancouver_bc-7735-can-meds"],
+    "coverage": [
+      ["1909-11-01", "1923-12-31"],
+      ["1940-01-06", "1941-12-31"],
+      ["1943-01-01", "1997-12-10"],
+      ["1998-01-01", "2024-12-31"]
+    ]
+  },
+  "8280": {
+    "name": "Alert Bay",
+    "lat": 50.587,
+    "lon": -126.931,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/alert_bay_bc-8280-can-meds"],
+    "coverage": [["1948-06-01", "1979-01-05"]]
+  },
+  "8488": {
+    "name": "Alison Sound",
+    "lat": 51.161,
+    "lon": -126.982,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/alison_sound_bc-8488-can-meds"],
+    "coverage": [["1960-05-10", "1960-06-08"]]
+  },
+  "8615": {
+    "name": "Tofino",
+    "lat": 49.154,
+    "lon": -125.913,
+    "kind": "coastal",
+    "region": "PAC",
+    "active": true,
+    "links": ["gesla/tofino_bc-8615-can-meds", "uhslc/542"],
+    "coverage": [
+      ["1909-10-01", "1916-09-30"],
+      ["1917-11-01", "1920-11-15"],
+      ["1940-01-01", "1941-12-31"],
+      ["1943-01-01", "1943-12-31"],
+      ["1945-01-01", "1945-12-31"],
+      ["1947-01-01", "1947-12-31"],
+      ["1949-01-01", "1978-10-01"],
+      ["1979-01-26", "2024-12-31"]
+    ]
+  },
+  "9338": {
+    "name": "Aero Trading",
+    "lat": 54.212997,
+    "lon": -130.288383,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/aero_trading-9338-can-meds"],
+    "coverage": [["2014-06-05", "2015-12-31"]]
+  },
+  "9448": {
+    "name": "Alice Arm",
+    "lat": 55.47,
+    "lon": -129.496,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/alice_arm_bc-9448-can-meds"],
+    "coverage": [["1965-07-10", "1965-08-09"]]
+  },
+  "9950": {
+    "name": "Alexandra Narrows",
+    "lat": 54.03,
+    "lon": -132.585,
+    "kind": "coastal",
+    "region": "MEDS",
+    "active": false,
+    "links": ["gesla/alexandra_narrows-9950-can-meds"],
+    "coverage": [["1980-08-06", "1980-09-08"]]
+  }
+}

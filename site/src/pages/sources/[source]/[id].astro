@@ -192,6 +192,8 @@ ORDER BY time DESC LIMIT 10`
   </p>
 
   <h2 id="water-levels">Water levels</h2>
+  {provider?.prominent_notice &&
+    provider.terms?.split("\n\n").map((notice: string) => <p>{notice}</p>)}
   {yearRows.length || s.live || predictor || fitResult.model ? (
     <LevelChart
       station={s}
@@ -406,7 +408,7 @@ ORDER BY time DESC LIMIT 10`
   <table>
     <tr>
       <th>License</th>
-      <td>{s.license}</td>
+      <td>{provider?.license?.url ? <a href={provider.license.url}>{s.license}</a> : s.license}</td>
     </tr>
     <tr>
       <th>Commercial use</th>

@@ -307,6 +307,8 @@ export interface SourceMetadata {
    * makes to every source are stated in the `sources.json` schema.
    */
   terms?: string;
+  /** Shows the full source notice alongside observations and embeds it in their files. */
+  prominent_notice?: boolean;
   /**
    * `current` when the source serves past values measured from each station's
    * current reference, as PEGELONLINE's raw-data download does, so a backfill

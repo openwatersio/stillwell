@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chainOutputs, fitCounts, requalifyCounts } from "../src/jobs/chain.ts";
+import { analyzeCounts, chainOutputs, fitCounts, requalifyCounts } from "../src/jobs/chain.ts";
 
 describe("a budgeted run's counts", () => {
   const fit: Parameters<typeof fitCounts>[0] = {
@@ -49,6 +49,26 @@ describe("a budgeted run's counts", () => {
     assert.deepEqual(requalifyCounts(40, 60, 0), { left: 40, done: 60, waiting: 0 });
     assert.deepEqual(requalifyCounts(40, 60, 60), { left: 100, done: 0, waiting: 0 });
     assert.deepEqual(requalifyCounts(0, 5, 2), { left: 2, done: 3, waiting: 0 });
+  });
+
+  it("counts a station left unjudged as left and one given a verdict as done", () => {
+    // Judging used the whole budget: nothing requalified, and the chain still goes on.
+    assert.deepEqual(analyzeCounts(1874, 4494, requalifyCounts(300, 0, 0)), {
+      left: 2174,
+      done: 4494,
+      waiting: 0,
+    });
+    // A run that only judged stations with no verdict finished none, so its chain stops.
+    assert.deepEqual(analyzeCounts(10, 0, requalifyCounts(300, 0, 0)), {
+      left: 310,
+      done: 0,
+      waiting: 0,
+    });
+    assert.deepEqual(analyzeCounts(0, 0, requalifyCounts(40, 60, 0)), {
+      left: 40,
+      done: 60,
+      waiting: 0,
+    });
   });
 
   it("are written as the outputs the workflows read", () => {

@@ -287,6 +287,127 @@ describe("analyze", () => {
     assert.deepEqual(pending(after), ["test/2"]);
   });
 
+  it("starts no station after its deadline, and leaves it due", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-analysis-"));
+    const stations = [river("1"), river("2")];
+    const last = new Date(Date.UTC(2026, 2, 31)).toISOString();
+    for (const id of ["1", "2"])
+      await writeObservations(
+        seriesPath(store, "levels", "test", id, 2026),
+        series(90, tide(0.5)),
+        "NAVD88",
+      );
+    await writeStationBounds(boundsPath(store, "test"), [
+      { id: "test/1", first: "2026-01-01T00:00:00Z", last },
+      { id: "test/2", first: "2026-01-01T00:00:00Z", last },
+    ]);
+    const now = new Date(Date.UTC(2026, 3, 1));
+    // A deadline already past: nothing is judged, and both are counted as left.
+    const late = await analyze(store, source, stations, { now, until: Date.now() - 1 });
+    assert.deepEqual([late.judged, late.settled, late.left, late.failed], [0, 0, 2, []]);
+    assert.equal((await readAnalysis(store, "test")).size, 0);
+    // The next run, within its deadline, judges them.
+    const next = await analyze(store, source, stations, { now, until: Date.now() + 60_000 });
+    assert.deepEqual([next.judged, next.settled, next.left], [2, 2, 0]);
+    assert.equal((await readAnalysis(store, "test")).size, 2);
+  });
+
+  it("stops starting stations when the deadline passes partway through a batch", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-analysis-"));
+    const stations = [river("1"), river("2")];
+    const last = new Date(Date.UTC(2026, 2, 31)).toISOString();
+    for (const id of ["1", "2"])
+      await writeObservations(
+        seriesPath(store, "levels", "test", id, 2026),
+        series(90, tide(0.5)),
+        "NAVD88",
+      );
+    await writeStationBounds(boundsPath(store, "test"), [
+      { id: "test/1", first: "2026-01-01T00:00:00Z", last },
+      { id: "test/2", first: "2026-01-01T00:00:00Z", last },
+    ]);
+    const until = Date.now() + 3_600_000;
+    const clock = Date.now;
+    // The deadline passes while the first station is judged.
+    const slow = {
+      ...source,
+      suspect: async () => {
+        Date.now = () => until + 1;
+        return [];
+      },
+    };
+    try {
+      const report = await analyze(store, slow, stations, {
+        now: new Date(Date.UTC(2026, 3, 1)),
+        until,
+        concurrency: 1,
+      });
+      assert.deepEqual([report.judged, report.settled, report.left], [1, 1, 1]);
+    } finally {
+      Date.now = clock;
+    }
+    // What it judged is written, and the other station has no row.
+    assert.deepEqual([...(await readAnalysis(store, "test")).keys()], ["test/1"]);
+  });
+
+  it("counts a station whose values can't say as judged and not settled, run after run", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-analysis-"));
+    const stations = [river("1"), river("2")];
+    // test/1 has 20 days, too few for a verdict; test/2 has 90.
+    await writeObservations(
+      seriesPath(store, "levels", "test", "1", 2026),
+      series(20, tide(0.5)),
+      "NAVD88",
+    );
+    await writeObservations(
+      seriesPath(store, "levels", "test", "2", 2026),
+      series(90, tide(0.5)),
+      "NAVD88",
+    );
+    await writeStationBounds(boundsPath(store, "test"), [
+      { id: "test/1", first: "2026-01-01T00:00:00Z", last: "2026-01-20T23:45:00Z" },
+      { id: "test/2", first: "2026-01-01T00:00:00Z", last: "2026-03-31T23:45:00Z" },
+    ]);
+    const now = new Date(Date.UTC(2026, 3, 1));
+    const first = await analyze(store, source, stations, { now });
+    assert.deepEqual([first.judged, first.settled], [2, 1]);
+    // test/1 is due again at once, and judging it again settles nothing.
+    const second = await analyze(store, source, stations, { now });
+    assert.deepEqual([second.judged, second.settled, second.left], [1, 0, 0]);
+    // A station already found unable to say goes after one not yet reached, so a deadline
+    // doesn't spend a run on it again: test/1 is listed first and left, test/3 is judged.
+    await writeObservations(
+      seriesPath(store, "levels", "test", "3", 2026),
+      series(90, tide(0.5)),
+      "NAVD88",
+    );
+    await writeStationBounds(boundsPath(store, "test"), [
+      { id: "test/1", first: "2026-01-01T00:00:00Z", last: "2026-01-20T23:45:00Z" },
+      { id: "test/2", first: "2026-01-01T00:00:00Z", last: "2026-03-31T23:45:00Z" },
+      { id: "test/3", first: "2026-01-01T00:00:00Z", last: "2026-03-31T23:45:00Z" },
+    ]);
+    const until = Date.now() + 3_600_000;
+    const clock = Date.now;
+    const slow = {
+      ...source,
+      suspect: async () => {
+        Date.now = () => until + 1;
+        return [];
+      },
+    };
+    try {
+      const third = await analyze(store, slow, [...stations, river("3")], {
+        now,
+        until,
+        concurrency: 1,
+      });
+      assert.deepEqual([third.judged, third.settled, third.left], [1, 1, 1]);
+    } finally {
+      Date.now = clock;
+    }
+    assert.equal((await readAnalysis(store, "test")).get("test/3")?.tidal, true);
+  });
+
   it("writes each station's verdict, lists those whose QC changes, and skips those not due", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-analysis-"));
     const stations = [river("1"), river("2"), river("3")];

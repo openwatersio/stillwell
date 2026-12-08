@@ -994,6 +994,7 @@ export function sourceEntry(
   const complete = judged.filter((st) => !st.missing_years!.length).length;
   return {
     ...Object.fromEntries(Object.entries(metadata).filter(([key]) => !INGEST_ONLY.has(key))),
+    prominent_notice: metadata.prominent_notice === true,
     license: {
       ...metadata.license,
       commercial_use: metadata.license.commercial_use && stations.every((st) => st.commercial_use),

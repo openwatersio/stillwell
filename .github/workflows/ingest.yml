@@ -47,13 +47,13 @@ jobs:
           set -f
           # The command and sources are the words that aren't an option or
           # its value; every ingest option takes a value but --accept-epochs, --accept-withheld, --accept-matches, --prune, --no-publish,
-          # --refetch, --skip-written, --skip-unscreened, --with-inactive, --rebuild-bounds, --rebuild-inventory, --all, --requalify, --resume, --only-fitted, --dry-run and --unattended.
+          # --refetch, --existing-only, --skip-written, --skip-unscreened, --with-inactive, --rebuild-bounds, --rebuild-inventory, --all, --requalify, --resume, --only-fitted, --dry-run and --unattended.
           words=()
           skip=
           for arg in $ARGS; do
             if [ -n "$skip" ]; then skip=; continue; fi
             case "$arg" in
-              --accept-epochs | --accept-withheld | --accept-matches | --prune | --no-publish | --refetch | --skip-written | --skip-unscreened | --with-inactive | --rebuild-bounds | --rebuild-inventory | --all | --requalify | --resume | --only-fitted | --dry-run | --unattended | --*=* | --) ;;
+              --accept-epochs | --accept-withheld | --accept-matches | --prune | --no-publish | --refetch | --existing-only | --skip-written | --skip-unscreened | --with-inactive | --rebuild-bounds | --rebuild-inventory | --all | --requalify | --resume | --only-fitted | --dry-run | --unattended | --*=* | --) ;;
               --*) skip=1 ;;
               *) words+=("$arg") ;;
             esac
@@ -78,7 +78,7 @@ jobs:
           # due for the next run. Not with --all, which fits every station whatever the last run
           # reached: a run that stopped early would leave the rest on their old fits and not due, so
           # that run keeps the whole timeout unless its arguments give a budget. A chained analyze
-          # gets the same budget for its requalify: stopped at the job's limit it would write no
+          # gets the same budget for its judging and its requalify: stopped at the job's limit it would write no
           # count of what it left, and its chain would end there, and so does a chained backfill. A run with `reread` first reads
           # year files for up to 30 minutes (the ingest job), so its budget leaves those too.
           if [ "${words[0]:-}" = fit ] || { [ "$CHAIN" = true ] && { [ "${words[0]:-}" = analyze ] || [ "${words[0]:-}" = backfill ]; }; }; then

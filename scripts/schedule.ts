@@ -5,6 +5,9 @@
  *
  *   node scripts/schedule.ts <lists|refetch> <source>
  */
+import { assertBatchCanAdvance, batchPath } from "../src/jobs/batch-status.ts";
+import { readJson } from "../src/store/parquet.ts";
+import { storeOfSource } from "../src/store/stores.ts";
 import { sourceOf } from "../src/sources/index.ts";
 import { planFor } from "../src/sources/schedule.ts";
 
@@ -13,4 +16,12 @@ if ((job !== "lists" && job !== "refetch") || !id) {
   console.error("usage: node scripts/schedule.ts <lists|refetch> <source>");
   process.exit(2);
 }
-for (const args of await planFor(job, sourceOf(id), new Date())) console.log(args.join("\t"));
+const source = sourceOf(id);
+const plan = await planFor(job, source, new Date());
+if (job === "refetch" && plan.some((args) => args.includes("--existing-only"))) {
+  const state = (await readJson(batchPath(storeOfSource(source.metadata), id))) as {
+    batch: unknown;
+  } | null;
+  assertBatchCanAdvance(state === null ? null : state.batch);
+}
+for (const args of plan) console.log(args.join("\t"));

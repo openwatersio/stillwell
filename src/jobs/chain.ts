@@ -35,6 +35,15 @@ export function requalifyCounts(notStarted: number, requalified: number, unmarke
   return { left: notStarted + unmarked, done: Math.max(0, requalified - unmarked), waiting: 0 };
 }
 
+/**
+ * The counts of an `analyze --requalify` whose judging stopped at its budget: a station left
+ * unjudged is left, and one given a verdict (`settled`) is done. A station judged with no verdict
+ * is due again at once, so it isn't done, and a chain whose runs only judge those stops.
+ */
+export function analyzeCounts(unjudged: number, settled: number, requalify: Counts): Counts {
+  return { ...requalify, left: requalify.left + unjudged, done: requalify.done + settled };
+}
+
 /** The counts as the lines of a step's `left`, `done` and `waiting` outputs. */
 export function chainOutputs({ left, done, waiting }: Counts): string {
   return `left=${left}\ndone=${done}\nwaiting=${waiting}\n`;

@@ -28,10 +28,9 @@ export const CONTRIBUTORS: Record<string, Contributor> = {
     terms: RESEARCH_AND_CONSULTANCY,
   },
   MEDS: {
-    name: "Marine Environmental Data Section, Fisheries and Oceans Canada",
+    name: NOTICES.meds!.credit!,
     commercial_use: false,
-    terms:
-      "GESLA's license table: research and consultancy. The gauges are the Canadian Hydrographic Service's, whose terms need a separate license for any commercial use (slackwater-database#320).",
+    terms: `${RESEARCH_AND_CONSULTANCY} ${NOTICES.meds!.terms}`,
   },
   CMEMS: {
     name: "Copernicus Marine Service",

@@ -695,6 +695,22 @@ describe("backfill script", () => {
     assert.equal((await readStationBounds(path)).get("coops/9")?.screened, true);
   });
 
+  it("limits an existing-only refetch to stations already in the observations inventory", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [
+      coopsStation("1", "active"),
+      coopsStation("2", "active"),
+    ]);
+    await writeYears(store, "coops", [{ id: "coops/1", epoch: 1, year: 2023 }]);
+    const run = backfillCoops(store, ["all", "2024", "2025", "--refetch", "--existing-only"]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /backfilling 1 stations/);
+    assert.deepEqual(
+      [...new Set([...run.stderr.matchAll(/station=(\w+)/g)].map((m) => m[1]))],
+      ["1"],
+    );
+  });
+
   it("takes one shard of the stations with preliminary values", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     const stations = ["11", "12", "13", "14", "15", "16"].map((id) => coopsStation(id, "inactive"));
