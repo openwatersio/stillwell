@@ -7,7 +7,7 @@ usage: STILLWELL_COPY=<dir> neighbor-residuals.py case <target> <train_years> <t
        STILLWELL_COPY=<dir> neighbor-residuals.py sample <n> <seed> <train_years> <test_year> <max_km> [<kind,...> [tidal|nontidal [<target kind>]]]
        STILLWELL_COPY=<dir> neighbor-residuals.py pick <station,...> <train_years> <test_year> <max_km>
 """
-import sys, os, json, math, random, urllib.request, urllib.error
+import sys, os, json, math, random, time, urllib.request, urllib.error
 import numpy as np
 import duckdb
 
@@ -23,28 +23,37 @@ def skip(why):
     skipped[why] = skipped.get(why, 0) + 1
 
 
+EPOCHS = None
+
+
 def epochs_of(station, year):
-    """The datum epochs in force whose span touches the year, from the station list."""
-    rows = con.execute("select epochs from read_parquet(?) where id = ?", [STATIONS, station]).fetchall()
-    if not rows or not rows[0][0]:
-        return [1]
+    """The datum epochs whose span touches the year, from the station list: those in force, and those rejected.
+    A held epoch has no values the store reads."""
+    global EPOCHS
+    if EPOCHS is None:
+        EPOCHS = dict(con.execute("select id, epochs from read_parquet(?)", [STATIONS]).fetchall())
+    if not EPOCHS.get(station):
+        return [{"id": 1, "to_current": 0.0}], []
     a, b = np.datetime64(f"{year}-01-01"), np.datetime64(f"{year + 1}-01-01")
-    out = []
-    for e in rows[0][0]:
-        if e.get("state") in ("rejected", "held"):
-            continue  # the store reads their time from the epoch before
+    live, rejected = [], []
+    for e in EPOCHS[station]:
+        if e.get("state") == "held":
+            continue
         since = np.datetime64(e["since"].replace(tzinfo=None)) if e["since"] else None
         until = np.datetime64(e["until"].replace(tzinfo=None)) if e["until"] else None
         if (since is None or since < b) and (until is None or until > a):
-            out.append(e["id"])
-    return out
+            (rejected if e.get("state") == "rejected" else live).append(e)
+    return live, rejected
 
 TIDAL = True  # sample mode sets it from its arguments
 NEAR_KM = 2  # stations closer than this are taken as one place
 
 
 def dist(lat, lon, la, lo):
-    return 111 * math.hypot(la - lat, (lo - lon) * math.cos(math.radians(lat)))
+    """Great-circle distance in km."""
+    p, q = math.radians(lat), math.radians(la)
+    h = math.sin((q - p) / 2) ** 2 + math.cos(p) * math.cos(q) * math.sin(math.radians(lo - lon) / 2) ** 2
+    return 2 * 6371 * math.asin(min(1.0, math.sqrt(h)))
 
 
 SPEEDS = [28.9841042, 30.0, 28.4397295, 30.0821373, 15.0410686, 13.9430356, 14.9589314,
@@ -54,60 +63,73 @@ SPEEDS = [28.9841042, 30.0, 28.4397295, 30.0821373, 15.0410686, 13.9430356, 14.9
           31.0158958, 14.4966939, 30.0410667]
 
 
-def fetch(station, year):
-    """The year's file of the one datum epoch that covers it, copied to <dir>; None where there is no file, or where
-    the year is split between epochs, which a residual can't be taken across."""
-    ids = epochs_of(station, year)
-    if len(ids) != 1:
-        skip("year split between datum epochs, or outside every epoch")
-        return None
-    path = os.path.join(ROOT, station, str(ids[0]), f"{year}.parquet")
+def fetch(station, year, epoch):
+    """The year's file of one datum epoch, copied to <dir>; None where there is no file."""
+    path = os.path.join(ROOT, station, str(epoch), f"{year}.parquet")
     miss = path + ".404"
     if os.path.exists(path):
         return path
     if os.path.exists(miss):
         return None
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    url = f"https://stillwell.openwaters.io/{station}/levels/{ids[0]}/{year}.parquet"
+    url = f"https://stillwell.openwaters.io/{station}/levels/{epoch}/{year}.parquet"
     tmp = f"{path}.{os.getpid()}.tmp"
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
-            want, got = r.headers.get("Content-Length"), 0
-            while True:
-                b = r.read(1 << 20)
-                if not b:
-                    break
-                got += len(b)
-                f.write(b)
-        if want is not None and got != int(want):
-            raise OSError(f"{url}: {got} of {want} bytes")
-        os.rename(tmp, path)
-        return path
-    except urllib.error.HTTPError as e:
-        if e.code != 404:
-            raise
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
+                want, got = r.headers.get("Content-Length"), 0
+                while True:
+                    b = r.read(1 << 20)
+                    if not b:
+                        break
+                    got += len(b)
+                    f.write(b)
+            if want is not None and got != int(want):
+                raise OSError(f"{url}: {got} of {want} bytes")
+            os.rename(tmp, path)
+            return path
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                break
+            if e.code < 500 or attempt == 3:
+                raise
+            time.sleep(5 * (attempt + 1))  # the store answers 5xx now and then
     open(miss, "w").close()
     return None
 
 
 def hourly(station, year):
-    """Values on the hour the store passes (flag < 3), as an array over the year's hours (NaN where missing)."""
-    p = fetch(station, year)
+    """Values on the hour the store passes (flag < 3), as an array over the year's hours (NaN where missing).
+    From the one datum epoch in force that covers the year, since a residual can't be taken across a change of datum,
+    and from any rejected epoch whose offset to the current datum is known, whose files the store reads as the epoch
+    before: moved to that epoch's zero, and yielding to its values at a shared hour."""
     t0 = np.datetime64(f"{year}-01-01T00", "h")
     n = int((np.datetime64(f"{year + 1}-01-01T00", "h") - t0) / np.timedelta64(1, "h"))
     out = np.full(n, np.nan)
-    if p is None:
+    live, rejected = epochs_of(station, year)
+    if len(live) != 1:
+        skip("year split between datum epochs, or outside every epoch")
         return out
-    rows = con.execute(
-        "select epoch(time)::bigint, level_m from read_parquet(?) where flag < 3 and extract(minute from time) = 0 and extract(second from time) = 0",
-        [p],
-    ).fetchall()
     base = int(t0.astype("datetime64[s]").astype(int))
-    for s, v in rows:
-        i = (s - base) // 3600
-        if 0 <= i < n and v is not None and math.isfinite(v):
-            out[i] = v
+    for e in [live[0]] + rejected:
+        shift = 0.0
+        if e is not live[0]:
+            if e.get("to_current") is None or live[0].get("to_current") is None:
+                continue
+            shift = e["to_current"] - live[0]["to_current"]
+        p = fetch(station, year, e["id"])
+        if p is None:
+            continue
+        # The exact path, so that no character of a station's name is read as a pattern.
+        rows = con.execute(
+            "select epoch(time)::bigint, level_m from read_parquet(?, filename = true) where filename = ? and flag < 3 and extract(minute from time) = 0 and extract(second from time) = 0",
+            [p, p],
+        ).fetchall()
+        for s, v in rows:
+            i = (s - base) // 3600
+            if 0 <= i < n and v is not None and math.isfinite(v) and not math.isfinite(out[i]):
+                out[i] = v + shift
     return out
 
 
@@ -156,12 +178,18 @@ def series(station, years):
     return np.concatenate([residual(hourly(station, y)) for y in years])
 
 
-def run(target, train_years, test_year, neighbors, storm=None, quiet=False):
+def run(target, train_years, test_year, neighbors, storm=None, take=None, clash=None):
+    """`neighbors` in order of preference. With `take`, the first that many with enough training data are used,
+    passing over one that `clash` puts at the place of a neighbor already used."""
     yt = series(target, train_years)
     ye = series(target, [test_year])
     preds = []
     used = []
     for nb in neighbors:
+        if take is not None and len(used) >= take:
+            break
+        if clash is not None and clash(nb, used):
+            continue
         xt = lagged(series(nb, train_years))
         xe = lagged(series(nb, [test_year]))
         ok = np.isfinite(yt) & np.isfinite(xt).all(axis=1)
@@ -222,7 +250,10 @@ if __name__ == "__main__":
     if mode == "case":
         target, train, test, nbs = sys.argv[2], [int(y) for y in sys.argv[3].split(",")], int(sys.argv[4]), sys.argv[5].split(",")
         storm = sys.argv[6:8] if len(sys.argv) > 7 else None
-        print(json.dumps(run(target, train, test, nbs, storm), indent=1))
+        r = run(target, train, test, nbs, storm)
+        if r is None:
+            sys.exit(f"{target} can't be measured: {json.dumps(skipped)}")
+        print(json.dumps(r, indent=1))
     elif mode in ("sample", "pick"):
         if mode == "pick":  # the input lines neighbor-support.py takes, for named stations
             ids, train, test, max_km, n, seed = sys.argv[2].split(","), [int(y) for y in sys.argv[3].split(",")], int(sys.argv[4]), float(sys.argv[5]), 0, 0
@@ -237,9 +268,10 @@ if __name__ == "__main__":
         first, last = f"{train[0]}-01-01", f"{test + 1}-01-01"
         # Ordered by id, so the draw depends on the seed and the station list, not on the file's row order.
         st = con.execute(
-            "select id, lat, lon, source, coalesce(same_as, []), kind from read_parquet(?) where coalesce(tidal, false) = ? and list_contains(?, kind) and first < ?::date and last >= ?::date and interval_s <= 3600 and lat is not null order by id",
+            "select id, lat, lon, source, coalesce(same_as, []), kind from read_parquet(?) where tidal = ? and list_contains(?, kind) and first < ?::date and last >= ?::date and interval_s <= 3600 and lat is not null order by id",
             [STATIONS, TIDAL, kinds, first, last],
         ).fetchall()
+        # A station whose tide the store hasn't judged (tidal is null) is in neither the tidal nor the non-tidal runs.
         # GESLA's and CMEMS's records are other sources' gauges, so they are neither targets nor neighbors.
         st = [s for s in st if s[3] not in ("gesla", "cmems")]
 
@@ -252,21 +284,29 @@ if __name__ == "__main__":
                 if NEAR_KM < km <= max_km:
                     cand.append((km, oid, set(osame) | {oid}, la, lo))
             cand.sort()
-            # The nearest five that are neither records of one another nor at one place: a source's second sensor
-            # in a harbor is not linked by same_as, and neither is every copy.
-            picked = []
-            for km, oid, group, la, lo in cand:
-                if len(picked) < 5 and not any(oid in g or p in group or dist(la, lo, pla, plo) <= NEAR_KM for _, p, g, pla, plo in picked):
-                    picked.append((km, oid, group, la, lo))
-            return picked
+            return cand
+
+        def same_place(a, b):
+            """Records of one another or at one place: a source's second sensor in a harbor is not linked by same_as,
+            and neither is every copy."""
+            return a[1] in b[2] or b[1] in a[2] or dist(a[3], a[4], b[3], b[4]) <= NEAR_KM
+
+        def distinct(cand):
+            out = []
+            for c in cand:
+                if not any(same_place(c, o) for o in out):
+                    out.append(c)
+            return out
 
         if mode == "pick":
             by = {r[0]: r for r in st}
             for sid in ids:
                 if sid not in by:
                     sys.exit(f"{sid} is not among the stations the sample draws from")
-                print(json.dumps({"target": sid, "neighbors": [c[1] for c in pick(sid, by[sid][1], by[sid][2], by[sid][4])], "test": test}))
+                print(json.dumps({"target": sid, "neighbors": [c[1] for c in distinct(pick(sid, by[sid][1], by[sid][2], by[sid][4]))[:5]], "test": test}))
         order = [r for r in st if target_kind is None or r[5] == target_kind] if mode == "sample" else []
+        if mode == "sample" and not order:
+            sys.exit("no station in the list matches")
         random.Random(seed).shuffle(order)
         done = 0
         drawn = []
@@ -276,13 +316,15 @@ if __name__ == "__main__":
             if any(dist(lat, lon, la, lo) <= NEAR_KM for la, lo in drawn):
                 skip("at the place of a station already drawn")
                 continue
-            picked = pick(sid, lat, lon, same)
-            if len(picked) < 3:
+            cand = pick(sid, lat, lon, same)
+            if len(distinct(cand)) < 3:
                 skip("fewer than three neighbors in range")
                 continue
-            r = run(sid, train, test, [c[1] for c in picked])
+            # The nearest five with enough training data, no two at one place: a nearer one without data is passed over.
+            by_id = {c[1]: c for c in cand}
+            r = run(sid, train, test, [c[1] for c in cand], take=5, clash=lambda nb, used: any(same_place(by_id[nb], by_id[u]) for u in used))
             if r:
-                km = {c[1]: round(c[0]) for c in picked}
+                km = {c[1]: round(c[0]) for c in cand}
                 r["km"] = [km[nb] for nb in r["neighbors"]]
                 print(json.dumps(r), flush=True)
                 done += 1
