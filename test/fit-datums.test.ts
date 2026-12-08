@@ -514,6 +514,8 @@ describe("datumsSource", () => {
     predicted_since: "2007-01-01T00:00:00.000Z",
     predicted_until: "2026-01-01T00:00:00.000Z",
     predicted: { LAT: 0 },
+    has_predicted_datums: true,
+    predicted_msl_minus_observed_msl_m: null,
     ignored: [],
     package: datumsVersion(),
     digest: datumsDigest(datumsVersion()),

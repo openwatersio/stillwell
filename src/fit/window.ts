@@ -38,6 +38,14 @@ export const SEASONAL_SIGNIFICANCE = 2;
  */
 export const MIN_SNR = 12;
 /**
+ * The largest coefficient correlation allowed between a candidate and the
+ * line it is tested against. Foreman, Cherniawsky and Ballantyne (2009)
+ * accepted correlations around 0.2 in their irregular analyses and rejected
+ * a pair at 0.82. This is Stillwell's selection limit, not a consumer quality
+ * limit: a fit row publishes the correlation it ends with.
+ */
+export const MAX_PAIR_CORRELATION = 0.8;
+/**
  * The most each fit keeps of its design rows between passes, in bytes: all of
  * a short record's, and most of a 19-year record's under the rule, so the
  * engine doesn't build them again on each pass. The rows are held outside the
@@ -58,7 +66,7 @@ export interface Verdict {
   kept: boolean;
   /** Why it wasn't kept, as a candidate row's `reason`. */
   reason: string | null;
-  /** The constituent a `rayleigh` candidate couldn't be separated from. */
+  /** The constituent a `rayleigh` or `correlation` candidate couldn't be separated from. */
   conflict: string | null;
   /** The signal-to-noise ratio selection measured in its plain fit; null for Sa and Ssa, which selection leaves out. */
   snr: number | null;
@@ -79,6 +87,12 @@ export interface WindowFit {
   inferred: string[];
   /** The fits of each calendar year by itself: the scatter of the major constituents and the spread of Sa and Ssa. */
   yearly: YearlyScatter;
+  /** Exact engine diagnostics for the final estimated coefficients, Sa and Ssa included where kept; inferred constants add no coefficients. */
+  conditionNumber: number;
+  maxCoefficientCorrelation: {
+    correlation: number;
+    constituents: [string, string];
+  } | null;
 }
 
 /** Whether `samples` are too few to fit: the span and the count both, so a few values far apart aren't a record. */
@@ -161,6 +175,7 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
       ),
       nodeCorrections: NODE_CORRECTIONS,
       minSnr,
+      maxCoefficientCorrelation: MAX_PAIR_CORRELATION,
       rowCacheBytes: ROW_CACHE_BYTES,
     });
 
@@ -230,10 +245,28 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
   if (kept.some((c) => !Number.isFinite(c.amplitude) || !Number.isFinite(c.phase)))
     throw new Error("the fit gave a constant that isn't a number");
 
+  // Selection does not see Sa or Ssa. Ask the engine for the exact
+  // diagnostics of every coefficient the final robust fit estimated, and
+  // refuse a basis that reintroduces a strongly correlated pair. Inferred
+  // constants are fixed from M2 and N2 rather than estimated coefficients;
+  // adding their design columns here would measure a fit the method did not
+  // perform and make their deliberately close residual lines look dependent.
+  const inferredSet = new Set(held.map((c) => c.name));
+  const basis = engineFit(
+    harmonicSamples(work),
+    kept.filter((c) => !inferredSet.has(c.name)).map((c) => c.name),
+    FIT_OPTIONS,
+  );
+  const worst = basis.maxCoefficientCorrelation;
+  if (worst && worst.correlation > MAX_PAIR_CORRELATION)
+    throw new Unfit(
+      `final basis coefficient correlation ${worst.correlation} between ${worst.constituents.join(" and ")} exceeds ${MAX_PAIR_CORRELATION}`,
+    );
+
   const verdicts = new Map(selection.map((s) => [s.name, s]));
   const names = new Set(kept.map((c) => c.name));
   const fittedNames = new Set(fitted.constituents.map((c) => c.name));
-  const inferredNames = new Set(held.map((c) => c.name));
+  const inferredNames = inferredSet;
   // A short record with no M2 or N2 infers nothing. Its L2 stands as 2MN2, the same line, and its
   // 2N2 as 2MK2, a line beside it the record can't separate it from.
   const uninferred = !!rules?.inferred.length && !held.length;
@@ -248,6 +281,8 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
     fitted: [...fitted.constituents, ...held],
     yearly,
     inferred: [...inferredNames],
+    conditionNumber: basis.conditionNumber,
+    maxCoefficientCorrelation: worst ?? null,
     verdicts: published.map(({ name }): Verdict => {
       if (inferredNames.has(name)) return { name, kept: true, reason: null, ...none };
       const other = replaced(name);

@@ -80,6 +80,9 @@ export interface FitDatums {
    * name; null where the fit kept no daily or faster constituent.
    */
   predicted: Record<string, number> | null;
+  /** Whether `predicted` holds a prediction basis, and its mean-level gap from observed datums. */
+  has_predicted_datums?: boolean;
+  predicted_msl_minus_observed_msl_m?: number | null;
   /** Kept constituents the package's engine doesn't define, left out of both. */
   ignored: string[];
   package: string;
@@ -343,6 +346,8 @@ export async function reduceDatums(
     predicted_since: synthesis && iso(synthesis.start),
     predicted_until: synthesis && iso(synthesis.end),
     predicted: synthesis?.datums ?? null,
+    has_predicted_datums: synthesis !== null,
+    predicted_msl_minus_observed_msl_m: null,
     ignored: synthesis?.ignoredConstituents ?? [],
     package: pkg,
     digest: datumsDigest(pkg),
@@ -372,6 +377,10 @@ export async function reduceDatums(
     observed_hours: observed.coverage.observedHours,
     inferred_hours: observed.coverage.inferredHours,
     observed: observed.datums,
+    predicted_msl_minus_observed_msl_m:
+      row.predicted?.MSL === undefined || observed.datums.MSL === undefined
+        ? null
+        : row.predicted.MSL - observed.datums.MSL,
     ignored: [...new Set([...row.ignored, ...(observed.ignoredConstituents ?? [])])].sort(),
   };
 }
@@ -424,6 +433,11 @@ export async function readFitDatums(
         predicted_since: timestamp(r.predicted_since),
         predicted_until: timestamp(r.predicted_until),
         predicted: mapOf(r.predicted),
+        has_predicted_datums:
+          r.has_predicted_datums === null || r.has_predicted_datums === undefined
+            ? r.predicted !== null && r.predicted !== undefined
+            : Boolean(r.has_predicted_datums),
+        predicted_msl_minus_observed_msl_m: number(r.predicted_msl_minus_observed_msl_m),
         // DuckDB returns a list as a value holding its items.
         ignored: (r.ignored as { items: unknown[] }).items.map(String),
         package: String(r.package),

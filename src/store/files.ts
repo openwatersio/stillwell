@@ -1092,6 +1092,153 @@ export const FILES = {
           "How many values the fit read: of its final values, the one nearest each UTC hour within half an hour, which is the value on the hour where the record has one.",
       },
       {
+        name: "evidence_version",
+        type: "INTEGER",
+        optional: true,
+        description:
+          "The version of the coverage, conditioning and fit evidence in this row: 1. Its definitions can change only under another version.",
+      },
+      {
+        name: "calendar_hours",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description:
+          "UTC hours in the full fit window from `since` through before `until`. Null without a fit.",
+      },
+      {
+        name: "coverage_fraction",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "Distinct represented UTC hours divided by `calendar_hours`. It describes sampling and is not an acceptance limit.",
+      },
+      {
+        name: "months_observed",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description: "Distinct UTC calendar months that hold a value the fit read.",
+      },
+      {
+        name: "longest_run_hours",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description: "The longest run of consecutive represented UTC hours in the fit window.",
+      },
+      {
+        name: "largest_gap_hours",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description:
+          "The longest run of unrepresented UTC hours anywhere in the full `since` to `until` window, including before its first and after its last represented hour.",
+      },
+      {
+        name: "condition_number",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "The largest singular value over the smallest of the final robust fit's weighted design matrix, from `@slackwater/engine`, for every estimated constituent coefficient, including Sa and Ssa where kept. Inferred constants are fixed from other coefficients and add none. Null without a fit.",
+      },
+      {
+        name: "max_pair_correlation",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "The largest absolute correlation between estimated coefficients of two constituents in the final robust fit, from `@slackwater/engine`, including Sa and Ssa where kept. Inferred constants add no coefficients. Null with fewer than two fitted constituents.",
+      },
+      {
+        name: "max_pair_correlation_between",
+        type: "VARCHAR[]",
+        nullable: true,
+        optional: true,
+        description:
+          "The two constituent names whose coefficients give `max_pair_correlation`, in design-matrix order; null with no measured pair.",
+      },
+      {
+        name: "observations_per_parameter",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "`hours` divided by one offset plus two fitted parameters for each estimated constituent. Inferred constants add no parameters. It describes support for the solve and is not an acceptance limit.",
+      },
+      {
+        name: "fitted_score_hours",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description:
+          "How many represented hours in the fitted window the Godin-filtered fitted score can measure. Gaps remove hours whose filter support is incomplete.",
+      },
+      {
+        name: "fitted_variance_explained",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "The share of tidal-band variance the constants explain over the values they were fitted to, measured as `variance_explained` is on the held-out year.",
+      },
+      {
+        name: "observed_tidal_sd_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "The standard deviation of the fitted window's observed levels in the tidal band after the Godin filter, in meters: the variation `fitted_variance_explained` is relative to.",
+      },
+      {
+        name: "largest_amplitude_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description: "The largest amplitude among the kept constituents, in meters.",
+      },
+      {
+        name: "largest_amplitude_constituent",
+        type: "VARCHAR",
+        nullable: true,
+        optional: true,
+        description: "The constituent whose amplitude is `largest_amplitude_m`.",
+      },
+      {
+        name: "constituents_count",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description:
+          "The number of kept prediction constituents this fit expects in its matching rows of `<source>/constituents.parquet`.",
+      },
+      {
+        name: "constituents_digest",
+        type: "VARCHAR",
+        nullable: true,
+        optional: true,
+        description:
+          "SHA-256 of the matching kept prediction constituents in rank order, covering fit identity, name, rank, inference, amplitude and phase. Together with `constituents_count`, it makes a partial or mismatched prediction basis detectable. Harmonic fits documents the exact encoding.",
+      },
+      {
+        name: "candidates_count",
+        type: "INTEGER",
+        nullable: true,
+        optional: true,
+        description:
+          "The exact number of candidate diagnostic rows this fit expects in `<source>/constituents.parquet`, kept or not.",
+      },
+      {
+        name: "candidates_digest",
+        type: "VARCHAR",
+        nullable: true,
+        optional: true,
+        description:
+          "SHA-256 of the complete matching candidate diagnostics in rank order. Together with `candidates_count`, it detects a partial or mismatched diagnostics inventory separately from the prediction basis.",
+      },
+      {
         name: "z0_m",
         type: "DOUBLE",
         nullable: true,
@@ -1487,7 +1634,14 @@ export const FILES = {
         name: "version",
         type: "VARCHAR",
         description:
-          "The `version` of the row's fit in `<source>/fits.parquet`. The two files are written one after the other, so join them on `id` and `version`.",
+          "The `version` of the row's fit in `<source>/fits.parquet`. Join the two files on `id`, `version` and `fitted`.",
+      },
+      {
+        name: "fitted",
+        type: "TIMESTAMPTZ",
+        optional: true,
+        description:
+          "The `fitted` instant of the row's fit. A missing or different value is a mismatched snapshot. Older files have no value and come due for another fit.",
       },
       {
         name: "name",
@@ -1530,14 +1684,14 @@ export const FILES = {
         type: "VARCHAR",
         nullable: true,
         description:
-          "Why a candidate isn't kept: `rayleigh`, the record can't separate it from `conflict`; `snr`, its signal-to-noise ratio is under 12 in a fit without robust weights, which is how candidates are tested; `named`, its line is fitted under the name in `conflict`, whose nodal correction is the line's; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from the other candidates it holds; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
+          "Why a candidate isn't kept: `rayleigh`, the calendar span can't separate it from `conflict`; `correlation`, its coefficients at the actual sample times correlate over 0.8 with `conflict`; `snr`, its signal-to-noise ratio is under 12 in a fit without robust weights, which is how candidates are tested; `named`, its line is fitted under the name in `conflict`, whose nodal correction is the line's; `nyquist`, the sampling can't resolve it; `rankDeficient`, the fit can't tell it from the other candidates it holds; `seasonal`, Sa or Ssa whose amplitude is under twice the standard error of its mean over the yearly fits; `unknown`, the fitting engine doesn't define it. Null for a kept one.",
       },
       {
         name: "conflict",
         type: "VARCHAR",
         nullable: true,
         description:
-          "The constituent a `rayleigh` candidate couldn't be separated from, or the name a `named` candidate's line is fitted under.",
+          "The constituent a `rayleigh` or `correlation` candidate couldn't be separated from, or the name a `named` candidate's line is fitted under.",
       },
       {
         name: "amplitude_m",
@@ -1694,6 +1848,21 @@ export const FILES = {
         nullable: true,
         description:
           "The datums of that prediction, in meters above `datum`, on top of the fit's `z0_m`, the mean level over its window: `HAT` and `LAT`, the highest and lowest predicted tide, the Large Tide levels `HHWLT` and `LLWLT`, `MHHW`, `MHW`, `MSL`, `MTL`, `MLW` and `MLLW` of the predicted turns, `MHWS` and `MLWS` from the M2 and S2 amplitudes, `NLLW` and `ALLW` (Indian Spring Low Water) and `TLT` (China's Theoretical Lowest Tide), each where the package can compute it. Null, with `predicted_since` and `predicted_until`, where the fit kept no daily or faster constituent.",
+      },
+      {
+        name: "has_predicted_datums",
+        type: "BOOLEAN",
+        optional: true,
+        description:
+          "Whether `predicted` holds datums. It states that this matching fit has a prediction basis; it is not a product requirement.",
+      },
+      {
+        name: "predicted_msl_minus_observed_msl_m",
+        type: "DOUBLE",
+        nullable: true,
+        optional: true,
+        description:
+          "Predicted MSL minus observed MSL, in meters, with both heights measured above this row's `datum`; positive means the predicted MSL is higher. The two come from different windows, so the number is evidence of a mean-level difference and not by itself a datum rejection.",
       },
       {
         name: "ignored",
