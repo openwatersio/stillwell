@@ -39,8 +39,8 @@ GROUP BY ALL ORDER BY day`,
     lists sources available in this tool. To query water levels, enter an approved station-year file
     path to load it as <code>observations</code>. SQL runs in UTC with settings locked and direct
     URL reads disabled. When the catalogue's preferred station is excluded, the browser picks an
-    eligible station for that gauge. Use <strong>Reload data</strong> if a failed transaction leaves
-    the session unusable. Copy the page address to share the query and file.
+    eligible station for that gauge. The editor rolls back aborted transactions automatically. Copy
+    the page address to share the query and file.
   </p>
   <query-editor data-examples={JSON.stringify(EXAMPLES)}>
     <label>

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { DuckDBInstance } from "@duckdb/node-api";
+import { queryWithRecovery } from "../site/src/lib/query-recovery.ts";
 import { queryDataPath, querySourceIds } from "../site/src/lib/query-data.ts";
 import { queryPath } from "../site/src/lib/paths.ts";
 
@@ -50,4 +52,30 @@ test("query links carry the approved path outside the SQL", () => {
   const fields = new URLSearchParams(hash);
   assert.equal(fields.get("file"), path);
   assert.equal(fields.get("q"), "SELECT * FROM observations");
+});
+
+test("an aborted query transaction rolls back and the next query uses the same database", async (t) => {
+  const db = await (await DuckDBInstance.create(":memory:")).connect();
+  t.after(() => db.closeSync());
+  const sql = { query: (text: string) => db.runAndReadAll(text) };
+  const discard = () => assert.fail("DuckDB should recover with a rollback");
+  await sql.query("CREATE TEMP TABLE scratch (id INTEGER PRIMARY KEY)");
+  await sql.query("BEGIN; INSERT INTO scratch VALUES (1)");
+  await assert.rejects(
+    queryWithRecovery(sql, "INSERT INTO scratch VALUES (1)", discard),
+    /duplicate key/i,
+  );
+  const rows = await queryWithRecovery(sql, "SELECT id FROM scratch", discard);
+  assert.deepEqual(rows.getRows(), []);
+});
+
+test("an ordinary SQL error preserves the connection and its temporary data", async (t) => {
+  const db = await (await DuckDBInstance.create(":memory:")).connect();
+  t.after(() => db.closeSync());
+  const sql = { query: (text: string) => db.runAndReadAll(text) };
+  const discard = () => assert.fail("The connection should remain usable");
+  await sql.query("CREATE TEMP TABLE scratch (id INTEGER)");
+  await sql.query("INSERT INTO scratch VALUES (2)");
+  await assert.rejects(queryWithRecovery(sql, "SELEC 1", discard), /parser error/i);
+  assert.deepEqual((await sql.query("SELECT id FROM scratch")).getRows(), [[2]]);
 });

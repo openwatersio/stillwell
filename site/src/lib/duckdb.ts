@@ -1,6 +1,7 @@
 // DuckDB in the browser, served with the site rather than from a CDN. Only the query page loads it.
 import * as duckdb from "@duckdb/duckdb-wasm";
 import { queryDataPath, queryFile, querySources, queryVersion } from "./query-data";
+import { queryWithRecovery } from "./query-recovery";
 import mvpWasm from "@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url";
 import mvpWorker from "@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url";
 import ehWasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
@@ -115,15 +116,18 @@ export function query(sql: string, file: string, reload = false) {
   const result = queue.then(async () => {
     const current = session;
     let timeout: ReturnType<typeof setTimeout> | undefined;
-    let connected = false;
+    let reusable = false;
     let timedOut = false;
     try {
       return await Promise.race([
         (async () => {
           const c = await connect(current, file, reload);
-          connected = true;
+          reusable = true;
+          const table = await queryWithRecovery(c, sql, () => {
+            reusable = false;
+          });
           return {
-            rows: rowsOf(await c.query(sql)),
+            rows: rowsOf(table),
             version: (await c.query("SELECT version() AS v")).toArray()[0]?.v,
           };
         })(),
@@ -135,7 +139,7 @@ export function query(sql: string, file: string, reload = false) {
         }),
       ]);
     } catch (error) {
-      if (!connected || timedOut) {
+      if (!reusable || timedOut) {
         session = {};
         current.disposed = true;
         current.worker?.terminate();
