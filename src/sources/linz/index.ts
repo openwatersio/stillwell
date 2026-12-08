@@ -32,6 +32,7 @@ export const metadata: SourceMetadata = {
     redistribution: true,
   },
   attribution: "Land Information New Zealand",
+  chart_datum: "CD",
   // Both are published on https://www.linz.govt.nz/contact-us.
   contact: {
     email: "customersupport@linz.govt.nz",

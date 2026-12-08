@@ -99,7 +99,7 @@ export function apiHandler(
     const parsed = parseLevels(searchParams, at);
     if ("errors" in parsed) return invalid(parsed.errors);
     const { query } = parsed;
-    const conversion = conversionFor(station, query.datum);
+    const conversion = conversionFor(station, query.datum, query.official);
     if ("path" in conversion) return invalid([conversion]);
 
     const half = query.step / 2;

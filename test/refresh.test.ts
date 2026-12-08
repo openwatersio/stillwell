@@ -32,6 +32,7 @@ import {
   recentDays,
   seriesPath,
   sourcesPath,
+  fitDatumsPath,
   stationListPath,
   stationsPath,
   yearsPath,
@@ -58,7 +59,13 @@ import {
 } from "../src/refresh.ts";
 import { sources as registry } from "../src/sources/index.ts";
 import * as pegelonline from "../src/sources/pegelonline/index.ts";
-import { datumsDigest, datumsVersion, writeFitDatums } from "../src/fit/datums.ts";
+import {
+  datumsDigest,
+  datumsVersion,
+  FROM_LAST_YEAR_M,
+  writeFitDatums,
+  type FitDatums,
+} from "../src/fit/datums.ts";
 import { engineVersion, type Fit } from "../src/fit/fit.ts";
 import { emptyInputs } from "../src/fit/series.ts";
 import { writeFits } from "../src/fit/store.ts";
@@ -67,6 +74,7 @@ import {
   Flag,
   type Kind,
   type ListedStation,
+  type StoredStation,
   type Overrides,
   type Source,
   type SourceMetadata,
@@ -698,6 +706,7 @@ describe("publishStations", () => {
       days: 366,
       drains: 0,
       step_s,
+      level_m: null,
       sea_level: null,
       requalified: NOW,
     });
@@ -714,6 +723,158 @@ describe("publishStations", () => {
     ]);
     // The list ingest reads keeps the source's null.
     assert.equal((await listOf(store, sourceOf([])))[0]!.interval_s, null);
+  });
+
+  /** Writes `test/a`'s fit and its datums to the store, as the fits job leaves them. */
+  const fitA = async (a: StoredStation, row: Partial<FitDatums> = {}) => {
+    const fit = {
+      id: a.id,
+      fitted: NOW,
+      reason: null,
+      version: "v",
+      since: "2006-01-01T00:00:00.000Z",
+      until: "2024-01-01T00:00:00.000Z",
+      z0_m: 1.5,
+      engine: "e",
+      held_out: 2024,
+      inputs: JSON.stringify({
+        ...emptyInputs(),
+        epochs: a.epochs.map(({ id, since, until, to_current, state }) => ({
+          id,
+          since,
+          until,
+          to_current,
+          state,
+        })),
+      }),
+    } as Fit;
+    await writeFits(store, "test", [fit], []);
+    await writeFitDatums(store, "test", [
+      {
+        id: a.id,
+        version: "v",
+        fitted: NOW,
+        reduced: NOW,
+        reason: null,
+        datum: a.datum,
+        epoch: a.epochs.at(-1)!.id,
+        since: "2006-01-01T00:00:00.000Z",
+        until: "2025-01-01T00:00:00.000Z",
+        months: 228,
+        observed_hours: 166_000,
+        inferred_hours: 0,
+        observed: { MSL: 1.5, MHW: 2.5 },
+        predicted_since: "2007-01-01T00:00:00.000Z",
+        predicted_until: "2026-01-01T00:00:00.000Z",
+        predicted: { MSL: 1.49, LAT: 0.2 },
+        ignored: [],
+        package: "@slackwater/datums@0.1.0",
+        digest: "d",
+        ...row,
+      },
+    ]);
+  };
+  const publishedDatums = async () => {
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    return (
+      await db.runAndReadAll(
+        `SELECT id, datums['MSL'] AS msl, datums['LAT'] AS lat, datums_source['LAT'] AS source, strftime(datums_epoch['LAT'].start, '%Y') AS since, chart_datum, frame FROM '${stationsPath(store)}' ORDER BY id`,
+      )
+    ).getRowObjectsJson();
+  };
+  const coastal = () =>
+    ["a", "b"].map((code) => listed(code, { kind: "coastal", country_code: "GB" }));
+  const NO_SET = { msl: null, lat: null, source: null, since: null, chart_datum: null };
+
+  it("publishes a station's set of tidal datums from its own fit in the store", async () => {
+    const { stations } = await refreshSource(store, sourceOf(coastal()), { now: NOW });
+    await fitA(stations.find((s) => s.id === "test/a")!);
+    const result = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("datums" in result);
+    assert.equal(result.datums.fromFit, 1);
+    assert.deepEqual(await publishedDatums(), [
+      // LAT stands on the observed mean level and is dated by the observed years, not the 19 it was predicted over.
+      {
+        id: "test/a",
+        msl: -1.5,
+        lat: -0.21,
+        source: "fit",
+        since: "2006",
+        chart_datum: "LAT",
+        frame: "gauge",
+      },
+      // No fit, so no set and no chart datum.
+      { id: "test/b", ...NO_SET, frame: "unknown" },
+    ]);
+  });
+
+  it("publishes no set from a fit whose mean sea level stands over the limit from the last year of levels", async () => {
+    const { stations } = await refreshSource(store, sourceOf(coastal()), { now: NOW });
+    await fitA(stations.find((s) => s.id === "test/a")!);
+    const published = async (level_m: number | null) => {
+      await writeAnalysis(store, "test", [
+        {
+          id: "test/a",
+          analyzed: NOW,
+          rules: RULES,
+          judge: JUDGE,
+          tidal: true,
+          tide_m: 1,
+          days: 366,
+          drains: 0,
+          step_s: 600,
+          level_m,
+          sea_level: null,
+          requalified: NOW,
+        },
+      ]);
+      const result = await publishStations(store, [sourceOf([])], ["test"], []);
+      assert.ok("datums" in result);
+      return result.datums.fromFit;
+    };
+    // The fit's mean sea level is 1.5 m: the zero moved by a meter with no datum epoch.
+    assert.equal(await published(0.5), 0);
+    assert.deepEqual((await publishedDatums())[0], { id: "test/a", ...NO_SET, frame: "unknown" });
+    // The limit exactly keeps the set, and so does a last year that wasn't measured.
+    assert.equal(await published(1.5 - FROM_LAST_YEAR_M), 1);
+    assert.equal(await published(null), 1);
+  });
+
+  it("publishes no set from a fit's datums that belong to another fit, or to a river gauge", async () => {
+    const { stations } = await refreshSource(store, sourceOf(coastal()), { now: NOW });
+    await fitA(
+      stations.find((s) => s.id === "test/a")!,
+      { version: "an earlier fit" },
+    );
+    let result = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("datums" in result);
+    assert.deepEqual(result.datums.unused, {
+      "reduced from another fit than the station has now": 1,
+    });
+    assert.deepEqual((await publishedDatums())[0], { id: "test/a", ...NO_SET, frame: "unknown" });
+
+    await refreshSource(store, sourceOf([listed("a", { kind: "river", country_code: "GB" })]), {
+      now: NOW,
+    });
+    await fitA(stations.find((s) => s.id === "test/a")!);
+    result = await publishStations(store, [sourceOf([])], ["test"], []);
+    assert.ok("datums" in result);
+    assert.deepEqual(result.datums.unused, { "neither tidal nor on the coast": 1 });
+    assert.deepEqual((await publishedDatums())[0], { id: "test/a", ...NO_SET, frame: "unknown" });
+  });
+
+  it("refuses to publish without a fit file it can't read, and still gives the monthly jobs their stations", async () => {
+    await refreshSource(store, sourceOf(coastal()), { now: NOW });
+    await mkdir(dirname(fitDatumsPath(store, "test")), { recursive: true });
+    await writeFile(fitDatumsPath(store, "test"), "not a parquet file");
+    // Publishing without the file would take every set of its source away.
+    await assert.rejects(publishStations(store, [sourceOf([])], ["test"], []));
+    // `links` and `matches` only choose pairs by it, and go on without it.
+    const measured = await stationsToMeasure(store, [sourceOf([])]);
+    assert.deepEqual(
+      measured.map((s) => s.id),
+      ["test/a", "test/b"],
+    );
   });
 
   it("publishes every list with its bounds, epochs and links", async () => {
@@ -743,7 +904,15 @@ describe("publishStations", () => {
         shifted: [],
         far: [],
       },
-      datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [], above: [] },
+      datums: {
+        joined: 0,
+        fromFit: 0,
+        computed: 0,
+        far: [],
+        unused: {},
+        apart: [],
+        above: [],
+      },
       checks: { rows: [], otherSource: 0, withheld: 0 },
       // No station is tidal, so no fit is read.
       fitComparisons: [],
@@ -1223,7 +1392,7 @@ describe("publishStations", () => {
     ]);
   });
 
-  it("writes a tidal station's datums that differ from its own fit's, and goes on without a source's fits it can't read", async () => {
+  it("writes a tidal station's datums that differ from its own fit's, and stops at a source's fits it can't read", async () => {
     await refreshSource(
       store,
       sourceOf([listed("a", { datums: { LAT: -1.5, MSL: -2.01 } }), listed("b", { lat: 40 })]),
@@ -1239,6 +1408,7 @@ describe("publishStations", () => {
       days: 366,
       drains: 0,
       step_s: 600,
+      level_m: null,
       sea_level: null,
       requalified: NOW,
     });
@@ -1246,13 +1416,8 @@ describe("publishStations", () => {
     const first = await publishStations(store, [sourceOf([])], ["test"], []);
     assert.ok("count" in first);
     // A source that has never been fitted has no fit files: its stations count as not fitted.
-    const counts = (c: SourceComparison) => [
-      c.source,
-      c.compared,
-      c.skipped["not fitted"],
-      c.error,
-    ];
-    assert.deepEqual(first.fitComparisons.map(counts), [["test", 0, 2, null]]);
+    const counts = (c: SourceComparison) => [c.source, c.compared, c.skipped["not fitted"]];
+    assert.deepEqual(first.fitComparisons.map(counts), [["test", 0, 2]]);
     const [a] = (await readStationList(stationsPath(store)))!;
     const epochs = a!.epochs.map(({ id, since, until, to_current, state }) => ({
       ...{ id, since, until, to_current, state },
@@ -1300,7 +1465,7 @@ describe("publishStations", () => {
     };
     const second = await publishStations(store, [sourceOf([])], ["test"], []);
     assert.ok("count" in second);
-    assert.deepEqual(second.fitComparisons.map(counts), [["test", 1, 1, null]]);
+    assert.deepEqual(second.fitComparisons.map(counts), [["test", 1, 1]]);
     // MSL is within the limit; test/b has no fit.
     assert.deepEqual(await fitRows(), [
       {
@@ -1315,30 +1480,16 @@ describe("publishStations", () => {
       },
     ]);
     const stations = await readStationList(stationsPath(store));
-    // A fits file that can't be read costs only its source's rows, which checks.parquet says, and
-    // the stations are published as before.
+    // A fits file that can't be read stops the publish, since going on would take every fitted
+    // set of its source away, and the files stay as they were.
+    const rows = await fitRows();
     await writeFile(fitsPath(store, "test"), "not parquet");
-    const third = await publishStations(store, [sourceOf([])], ["test"], []);
-    assert.ok("count" in third);
-    assert.equal(third.fitComparisons.length, 1);
-    assert.deepEqual(third.fitComparisons.map(counts).slice(0, 1)[0]!.slice(0, 3), ["test", 0, 0]);
-    assert.match(third.fitComparisons[0]!.error!, /./);
-    assert.deepEqual(await fitRows(), [
-      {
-        finding: "fits_unread",
-        station: "test/a",
-        datum: null,
-        offset_m: null,
-        fit_offset_m: null,
-        offset_source: null,
-        rms_m: null,
-        stations: ["test/a", "test/b"],
-      },
-    ]);
+    await assert.rejects(publishStations(store, [sourceOf([])], ["test"], []), /Parquet/);
+    assert.deepEqual(await fitRows(), rows);
     assert.deepEqual(await readStationList(stationsPath(store)), stations);
   });
 
-  it("tests a fixed chart surface against the station's own fit, and names it untested where the fits can't be read", async () => {
+  it("tests a fixed chart surface against the station's own fit, and stops where the fits can't be read", async () => {
     // A source that charts to SKN, so publish names it where it may.
     const source = sourceOf([listed("a", { datums: { SKN: -2, LAT: -1.9 } })]);
     const charted = { ...source, metadata: { ...metadata, chart_datum: "SKN" } };
@@ -1356,6 +1507,7 @@ describe("publishStations", () => {
           days: 366,
           drains: 0,
           step_s: 600,
+          level_m: null,
           sea_level: null,
           requalified: NOW,
         },
@@ -1437,14 +1589,11 @@ describe("publishStations", () => {
       // matches compares levels alone, and reads no fit.
       const { stations: compared } = await toMeasure(store, [charted], { fits: false });
       assert.equal(compared[0]!.chart_refused, undefined);
-      // Fits that can't be read test nothing, and checks.parquet says so.
+      // Fits that can't be read stop the publish, since the stations' sets come from them, and
+      // the published file keeps the surface as it was tested.
       await writeFile(fitsPath(store, "test"), "not parquet");
-      assert.ok("count" in (await publishStations(store, [charted], ["test"], [])));
-      assert.equal(await chart(), "SKN");
-      assert.deepEqual(
-        (await rows()).map((r) => r.finding),
-        ["fits_unread"],
-      );
+      await assert.rejects(publishStations(store, [charted], ["test"], []), /Parquet/);
+      assert.equal(await chart(), null);
     } finally {
       delete registry.test;
     }
@@ -1469,6 +1618,7 @@ describe("publishStations", () => {
           days: 366,
           drains: 0,
           step_s: 600,
+          level_m: null,
           sea_level: null,
           requalified: NOW,
         },
@@ -1822,7 +1972,15 @@ describe("publishStations", () => {
     assert.deepEqual(await publishStations(store, [sourceOf([]), other], ["test"], []), {
       count: 0,
       links: { pairs: {}, dropped: [], skipped: [], wide: [], disagree: [], shifted: [], far: [] },
-      datums: { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [], above: [] },
+      datums: {
+        joined: 0,
+        fromFit: 0,
+        computed: 0,
+        far: [],
+        unused: {},
+        apart: [],
+        above: [],
+      },
       checks: { rows: [], otherSource: 0, withheld: 0 },
       // No station is tidal, so no fit is read.
       fitComparisons: [],

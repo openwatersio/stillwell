@@ -93,7 +93,7 @@ const EPOCH_FIELDS: Column[] = [
     name: "datums",
     type: "MAP(VARCHAR, DOUBLE)",
     description:
-      "Meters to add to a level in the epoch's `datum` to refer it to each other datum that the source gives, without the MSL, LAT and chart datum offsets that the station's `datums` adds from slackwater-database or linked stations. In the current epoch they're the source's latest offsets, kept as they were when a refresh brings none, unless the source marks the ones it gave wrong, and while the station is held; they're frozen when the epoch closes.",
+      "Meters to add to a level in the epoch's `datum` to refer it to each other datum that the source gives, as the source gives them: its tidal datums are here even where the station's `datums` takes its set of tidal datums from its fit or a linked station instead. In the current epoch they're the source's latest offsets, kept as they were when a refresh brings none, unless the source marks the ones it gave wrong, and while the station is held; they're frozen when the epoch closes.",
   },
   {
     name: "to_current",
@@ -172,13 +172,13 @@ const STATION_COLUMNS: Column[] = [
     name: "datums",
     type: "MAP(VARCHAR, DOUBLE)",
     description:
-      "Meters to add to a level in `datum` to refer it to each other datum, in the station's current epoch.",
+      "Meters to add to a level in `datum` to refer it to each other datum, in the station's current epoch: one set of tidal datums, the height systems and fixed surfaces the source gives, and the chart datum, at zero where it is the zero of the station's levels.",
   },
   {
     name: "datums_source",
     type: "MAP(VARCHAR, VARCHAR)",
     description:
-      "Where each offset in `datums` came from: `source`, `slackwater-database` or `computed` from another series of the gauge.",
+      "Where each offset in `datums` came from: `source`, `fit` for the datums reduced from the station's own harmonic fit (`<source>/datums.parquet`), or `computed` from another series of the gauge. A station's tidal datums are one set, so they share one value.",
   },
   {
     name: "datums_epoch",
@@ -190,20 +190,28 @@ const STATION_COLUMNS: Column[] = [
     name: "datums_attribution",
     type: "VARCHAR[]",
     description:
-      "The credits owed for offsets in `datums` that don't come from the source itself; empty where it holds only the source's.",
+      "The credits owed for offsets in `datums` carried from another series of the gauge; empty where it holds only the source's own and its fit's.",
   },
   {
     name: "chart_datum",
     type: "VARCHAR",
     nullable: true,
     description:
-      "The datum charts use at the station, such as `MLLW`, `LAT`, `SKN` or `CD`; null where the station has no offset to one, or only to `SKN` or `CD` where that stands too far above the LAT of the station's own fit to be its chart datum.",
+      "The datum the station's waters are charted to, by its plain name, with its offset under that name in `datums`: the datum the source's agency charts to, such as `CD`, `SKN` or CO-OPS's `MLLW`, or else the datum charts use in the station's country or sea, such as `LAT`, `MLLW` or `RH2000`. Where it is a tidal datum and the station's set is its fit's, the offset is the fit's. `SKN` or `CD` is named only where it stands no more than 0.46 m above the LAT of the station's own fit; one that stands higher keeps its offset in `datums`. Null where the station has no offset to it or its country isn't known. The seas around the Baltic are the IHO's sea areas from Marine Regions, simplified (Flanders Marine Institute, 2018, https://doi.org/10.14284/323, CC BY 4.0).",
+  },
+  {
+    name: "official_chart_datum_offset_m",
+    type: "DOUBLE",
+    nullable: true,
+    optional: true,
+    description:
+      "Meters to add to a level in the station's current epoch to refer it to the chart datum as the agency publishes it for the station, its own source's or one carried from a linked series. Null where no agency publishes one, which is most stations. It differs from `datums[chart_datum]` where that offset is the station's own fit's, as at a fitted CO-OPS station, whose `datums.MLLW` is reduced from the fit's window and this is NOAA's MLLW on its tidal epoch.",
   },
   {
     name: "frame",
     type: "VARCHAR",
     description:
-      "`gauge` where levels line up with the predictions of `tide_station`, `source` where the chart-datum offset is the source's or carried from another series, `unknown` otherwise.",
+      "`gauge` where the station has constants fitted to its levels as they are now and its chart datum is the zero of those levels or a datum of its fit; `source` where the chart datum is the source's or carried from another series, or the station has no constants of its own; `unknown` with no chart datum.",
   },
   {
     name: "products",
@@ -346,6 +354,7 @@ const NOT_IN_LISTS = new Set([
   "datums_epoch",
   "datums_attribution",
   "chart_datum",
+  "official_chart_datum_offset_m",
   "frame",
   ...IN_LIST_EXTRA,
 ]);
@@ -669,18 +678,18 @@ export const FILES = {
     example: "checks.parquet",
     title: "Checks",
     description:
-      "What publish found wrong with links between stations, with their datums and with the levels their sources send, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. A `datum_differs_from_fit` row compares a station's datums with its own harmonic fit: a fit counts while its datums row belongs to the station's current fit and epoch, a station waiting for its new epochs' files has none, and a source whose fit files can't be read has a `fits_unread` row instead. A station not compared, as one not fitted yet, has no row, so no row is not agreement; publish prints how many stations of each source it compared and why it left out the rest. No row changes a published datum. The rows are derived from the stations' lists, levels, datums and fits and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies. A `datum_differs_from_fit` row's `offset_m` from slackwater-database or a linked series carries the credits in that station's `datums_attribution`, which apply wherever it is shown, as the terms guide says (https://stillwell.openwaters.io/docs/guides/terms/).",
+      "What publish found wrong with links between stations, with their datums and with the levels their sources send, one row per finding, rewritten whole with `stations.parquet`. It names only stations of the store's own sources, and never a withheld one. A `datum_differs_from_fit` row compares a station's datums with its own harmonic fit: a fit counts while its datums row belongs to the station's current fit and epoch and a station waiting for its new epochs' files has none. A station not compared, as one not fitted yet, has no row, so no row is not agreement; publish prints how many stations of each source it compared and why it left out the rest. No row changes a published datum. The rows are derived from the stations' lists, levels, datums and fits and carry no terms of their own: join them to `stations.parquet` for each station's `commercial_use` and `attribution`. A `record` and the distance from its position come from slackwater-database, whose credit for the record applies. A `datum_differs_from_fit` row's `offset_m` from a linked series carries the credits in that station's `datums_attribution`, which apply wherever it is shown, as the terms guide says (https://stillwell.openwaters.io/docs/guides/terms/).",
     columns: [
       {
         name: "finding",
         type: "VARCHAR",
-        description: `What was found: \`link_dropped\`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; \`link_skipped\`, a link that would join stations the rules keep apart; \`group_wide\`, a group of linked stations more than 10 km across, or with a station without a position; \`levels_differ\`, linked stations whose levels in \`matches.parquet\` say two gauges; \`levels_shifted\`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; \`datum_join_far\`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so its datums aren't used; \`datums_differ\`, a datum slackwater-database gives that differs from the source's by more than 5 cm; \`datum_differs_from_fit\`, a station's offset to LAT, MSL or MLLW in \`datums\` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (\`tidal\`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; \`fits_unread\`, a source whose fit files couldn't be read, so none of its tidal stations, which \`stations\` lists, was compared with its fit, and none of their fixed chart datums was tested against its fit's LAT, so each keeps the name its source gives; \`chart_datum_above_lat\`, a chart datum fixed for a stretch of coast, \`SKN\` or \`CD\`, that stands more than 0.46 m above the LAT of the station's own current fit, at a tidal station whose fit's held-out RMS is no more than 0.46 m, so it isn't named its \`chart_datum\`; \`out_of_span\`, a station whose source sent levels outside ${SPAN_WORDS.span}, such as a fill value, which the store leaves out; \`inventory_unread\`, a source whose inventory is missing or publish couldn't read it, so none of its stations, which \`stations\` lists, has an \`out_of_span\` row; \`level_across_gap\` and \`datum_jump\`, a step in a station's level within one datum epoch, as \`<source>/steps.parquet\` has it, that nothing settles, in an epoch the station lists that isn't held or rejected; an erratum that names the station and isn't given its stations by a rule, or an epoch of it that isn't held or rejected, settles a step where one of its ends, or of a run of the erratum's \`days\`, lies within 60 days of either side of the gap for \`level_across_gap\`, the day after \`before\` or \`since\`, or within 30 days of \`since\` for \`datum_jump\`; such a step may be a zero that moved unmarked, a fault or real water, for review; \`steps_unread\`, a source whose zero steps are missing or publish couldn't read them, so none of its stations, which \`stations\` lists, has a \`level_across_gap\` or \`datum_jump\` row; \`steps_unscanned\`, a source whose last zero-step scan didn't reach the stations \`stations\` lists, whose \`level_across_gap\` and \`datum_jump\` rows, if any, are from the scan before, with an epoch listed or written since it, or that wait for their new epochs' files and have none until those are written, since the scan read their new epochs.`,
+        description: `What was found: \`link_dropped\`, a link or a decision naming a station no list has, a GESLA record that holds another gauge's values, or one more than 10 km away; \`link_skipped\`, a link that would join stations the rules keep apart; \`group_wide\`, a group of linked stations more than 10 km across, or with a station without a position; \`levels_differ\`, linked stations whose levels in \`matches.parquet\` say two gauges; \`levels_shifted\`, stations whose levels agree only with one's times moved by whole hours, a likely clock error; \`datum_join_far\`, a slackwater-database record joined by ID but more than 10 km away, or without a position, so it isn't joined to the station; \`datum_differs_from_fit\`, a station's offset to LAT, MSL or MLLW in \`datums\` that differs from its own current fit's by more than 0.2 m, at 0.1 mm, at a station whose levels carry a tide (\`tidal\`), and for LAT, which comes from the fit's prediction, by more than the fit's held-out RMS too; \`chart_datum_above_lat\`, a chart datum fixed for a stretch of coast, \`SKN\` or \`CD\`, that stands more than 0.46 m above the LAT of the station's own current fit, at a tidal station whose fit's held-out RMS is no more than 0.46 m, so it isn't named its \`chart_datum\`; \`out_of_span\`, a station whose source sent levels outside ${SPAN_WORDS.span}, such as a fill value, which the store leaves out; \`inventory_unread\`, a source whose inventory is missing or publish couldn't read it, so none of its stations, which \`stations\` lists, has an \`out_of_span\` row; \`level_across_gap\` and \`datum_jump\`, a step in a station's level within one datum epoch, as \`<source>/steps.parquet\` has it, that nothing settles, in an epoch the station lists that isn't held or rejected; an erratum that names the station and isn't given its stations by a rule, or an epoch of it that isn't held or rejected, settles a step where one of its ends, or of a run of the erratum's \`days\`, lies within 60 days of either side of the gap for \`level_across_gap\`, the day after \`before\` or \`since\`, or within 30 days of \`since\` for \`datum_jump\`; such a step may be a zero that moved unmarked, a fault or real water, for review; \`steps_unread\`, a source whose zero steps are missing or publish couldn't read them, so none of its stations, which \`stations\` lists, has a \`level_across_gap\` or \`datum_jump\` row; \`steps_unscanned\`, a source whose last zero-step scan didn't reach the stations \`stations\` lists, whose \`level_across_gap\` and \`datum_jump\` rows, if any, are from the scan before, with an epoch listed or written since it, or that wait for their new epochs' files and have none until those are written, since the scan read their new epochs.`,
       },
       {
         name: "station",
         type: "VARCHAR",
         description:
-          "The station the finding is about, its `id` in `stations.parquet`: `a` of a pair in `matches.parquet`, the first station of a group or of `fits_unread`'s list, or the station that names a link. A `link_dropped` row can name one no list has, but never a withheld one.",
+          "The station the finding is about, its `id` in `stations.parquet`: `a` of a pair in `matches.parquet`, the first station of a group or of `inventory_unread`'s list, or the station that names a link. A `link_dropped` row can name one no list has, but never a withheld one.",
       },
       {
         name: "other",
@@ -694,7 +703,7 @@ export const FILES = {
         type: "VARCHAR[]",
         nullable: true,
         description:
-          "For `group_wide`, every station in the group, for `fits_unread`, every tidal station of the source, for `inventory_unread` and `steps_unread`, every station the source lists, and for `steps_unscanned`, the stations the source's last zero-step scan didn't reach, with an epoch listed or written since it, or that wait for their new epochs' files, sorted; null otherwise.",
+          "For `group_wide`, every station in the group, for `inventory_unread` and `steps_unread`, every station the source lists, and for `steps_unscanned`, the stations the source's last zero-step scan didn't reach, with an epoch listed or written since it, or that wait for their new epochs' files, sorted; null otherwise.",
       },
       {
         name: "how",
@@ -751,28 +760,21 @@ export const FILES = {
         type: "VARCHAR",
         nullable: true,
         description:
-          "For `datum_join_far` and `datums_differ`, the slackwater-database record, as `tide_station` names one.",
+          "For `datum_join_far`, the slackwater-database record, as `tide_station` names one.",
       },
       {
         name: "datum",
         type: "VARCHAR",
         nullable: true,
         description:
-          "For `datums_differ` and `datum_differs_from_fit`, the datum the two disagree on; for `chart_datum_above_lat`, the fixed chart surface not named.",
+          "For `datum_differs_from_fit`, the datum the two disagree on; for `chart_datum_above_lat`, the fixed chart surface not named.",
       },
       {
         name: "offset_m",
         type: "DOUBLE",
         nullable: true,
         description:
-          "For `datums_differ`, the source's offset to `datum`, and for `datum_differs_from_fit` and `chart_datum_above_lat`, the offset `datums` in `stations.parquet` holds, in meters to add to a level in the station's datum.",
-      },
-      {
-        name: "record_offset_m",
-        type: "DOUBLE",
-        nullable: true,
-        description:
-          "For `datums_differ`, the offset from `record`, which `datums` in `stations.parquet` carries.",
+          "For `datum_differs_from_fit` and `chart_datum_above_lat`, the offset `datums` in `stations.parquet` holds, in meters to add to a level in the station's datum.",
       },
       {
         name: "fit_offset_m",
@@ -786,7 +788,7 @@ export const FILES = {
         type: "VARCHAR",
         nullable: true,
         description:
-          "For `datum_differs_from_fit` and `chart_datum_above_lat`, where `offset_m` came from, as the station's `datums_source` in `stations.parquet` gives it for `datum`: `source`, `slackwater-database` or `computed` from a linked series, and `source` where `datum` is the station's own zero. The credit for a database or carried offset is in the station's `datums_attribution`.",
+          "For `datum_differs_from_fit` and `chart_datum_above_lat`, where `offset_m` came from, as the station's `datums_source` in `stations.parquet` gives it for `datum`: `source`, or `computed` from a linked series, and `source` where `datum` is the station's own zero. The credit for a carried offset is in the station's `datums_attribution`.",
       },
       {
         name: "above_m",
@@ -1078,6 +1080,15 @@ export const FILES = {
         optional: true,
         description:
           "The most common step between the last year's values, in seconds; null with under two values, or in a row judged before it was kept.",
+      },
+      {
+        name: "level_m",
+        type: "DOUBLE",
+        nullable: true,
+        // A file written before it was kept has no such column.
+        optional: true,
+        description:
+          "The middle level of the last year's usable values, in meters above the zero of the station's current epoch; null with under 30 days of them, or in a row judged before it was kept. Publish doesn't take a fit's tidal datums where their mean sea level stands more than 0.5 m from it.",
       },
       {
         name: "sea_level",
@@ -1650,7 +1661,7 @@ export const FILES = {
     example: "smhi/datums.parquet",
     title: "Tidal datums",
     description:
-      "One row per station with constants in `<source>/fits.parquet`: tidal datums reduced from the station's own measured levels, and the datums of a 19-year prediction from its constants, each as heights above the station's zero, by `@slackwater/datums`. The observed datums cover the latest whole years of complete months the station has from the start of the fit's window to the end of its held-out year, and `reason` says why a station has none. Which of them is a station's chart datum is slackwater-database's choice, and `stations.parquet` doesn't read this file.",
+      "One row per station with constants in `<source>/fits.parquet`: tidal datums reduced from the station's own measured levels, and the datums of a 19-year prediction from its constants, each as heights above the station's zero, by `@slackwater/datums`. The observed datums cover the latest whole years of complete months the station has from the start of the fit's window to the end of its held-out year, and `reason` says why a station has none. `stations.parquet` takes a station's set of tidal datums from its row where the row has observed datums and is still the station's.",
     columns: [
       { name: "id", type: "VARCHAR", description: "The station's `id` in `stations.parquet`." },
       {

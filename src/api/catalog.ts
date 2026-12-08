@@ -22,6 +22,8 @@ export interface CatalogStation {
   /** The current epoch's own reference, such as NAP, STND or PNP. */
   datum: string | null;
   chart_datum: string | null;
+  /** Meters from a level in the current epoch to the chart datum as the station's agency publishes it, or null with none. */
+  official_chart_datum_offset_m: number | null;
   frame: string | null;
   commercial_use: boolean;
   attribution: string;
@@ -94,6 +96,7 @@ export function buildCatalog(
       same_as: (s.same_as as string[] | null) ?? [],
       datum: (s.datum as string | null) ?? null,
       chart_datum: (s.chart_datum as string | null) ?? null,
+      official_chart_datum_offset_m: (s.official_chart_datum_offset_m as number | null) ?? null,
       frame: (s.frame as string | null) ?? null,
       commercial_use: s.commercial_use === true,
       attribution: String(s.attribution ?? ""),

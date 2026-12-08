@@ -102,6 +102,14 @@ STILLWELL_STORE=https://stillwell.openwaters.io npm run gap-check
 
 Measures what the Godin filter's reading across gaps of up to `MAX_GAP_HOURS`, no denser than that many in `GAP_SPAN_HOURS` ([`src/fit/scores.ts`](../../src/fit/scores.ts)), does to the tidal-band RMS, into [its results](../results/gap-bridging.md): hours removed from six records and read across, and two records scored with and without the reading across their own gaps. It reads each station's good values on the hour from its first epoch's year file, and the constants the store publishes for it at the time, and writes nothing to the store. Run it again before a change to either bound, commit the page, and bring the figures [the fits' page](../fits.md#scores) and the `held_out` column's description quote from it up to date.
 
+### Station datums
+
+```bash
+STILLWELL_STORE=https://stillwell.openwaters.io npm run datums-check
+```
+
+Compares every station's `datums`, `chart_datum` and `frame` in the published `stations.parquet` with what a publish builds now from the store's source lists, fit files and measured links ([`builtStations`](../../src/refresh.ts), [`src/datums.ts`](../../src/datums.ts)), into [its results](../results/datums-from-fits.md): where each station's set of tidal datums comes from, how far each datum moves, and the chart datums and frames that change. The CSV beside it has a row for each offset a station loses and each chart datum that changes. It reads the store and writes nothing to it, and takes about five minutes. Run it before a change to where datums come from or to the choice of chart datum ([`src/chart-datum`](../../src/chart-datum)), and commit both files.
+
 ### The candidate rule
 
 ```bash

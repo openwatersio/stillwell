@@ -27,7 +27,7 @@ interface Cache {
 }
 
 const MINUTE = 60_000;
-const PARAMS = ["datum", "end", "include", "includeBad", "start", "step", "units"];
+const PARAMS = ["datum", "end", "include", "includeBad", "official", "start", "step", "units"];
 const LEVELS = /^\/water-levels\/stations\/[^/]+\/[^/]+\/levels$/;
 const STATIONS = "/water-levels/stations";
 /** How long the last good copy of a range is kept for when the levels can't be read. */

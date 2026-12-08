@@ -5,10 +5,9 @@
  * datums and its own fit's (`src/fit/datum-checks.ts`), the stations whose
  * sources sent levels outside the span, from the inventories (`outOfSpan` in
  * `src/store/years.ts`), the zero steps the Monthly scan found that no
- * erratum or epoch settles (`src/zero-steps.ts`), and the sources whose fits,
- * inventory or steps couldn't be read for those comparisons, for testing fixed
- * chart datums against a fit's LAT, or for counting, one row per finding, so readers and later rules can
- * query them. `FILES.checks` in
+ * erratum or epoch settles (`src/zero-steps.ts`), and the sources whose
+ * inventory or steps couldn't be read for counting, one row per finding, so
+ * readers and later rules can query them. `FILES.checks` in
  * `src/store/files.ts` defines the columns.
  */
 import { CHART_ABOVE_M, type DatumReport } from "./datums.ts";
@@ -33,14 +32,9 @@ import { SPAN_TEXT } from "./span.ts";
 import type { StepRow } from "./store/days.ts";
 import type { OutOfSpan } from "./store/years.ts";
 
-/**
- * What publish found comparing stations' datums with their fits: the gaps,
- * and each source whose fit files couldn't be read, with its tidal stations,
- * sorted, which weren't compared.
- */
+/** What publish found comparing stations' datums with their fits: the gaps. */
 export interface FitReport {
   gaps: readonly FitDatumGap[];
-  unread: readonly { source: string; stations: string[] }[];
 }
 
 export const FINDINGS = [
@@ -50,10 +44,8 @@ export const FINDINGS = [
   "levels_differ",
   "levels_shifted",
   "datum_join_far",
-  "datums_differ",
   "chart_datum_above_lat",
   "datum_differs_from_fit",
-  "fits_unread",
   "out_of_span",
   "inventory_unread",
   "level_across_gap",
@@ -88,7 +80,6 @@ export interface CheckRow {
   record: string | null;
   datum: string | null;
   offset_m: number | null;
-  record_offset_m: number | null;
   above_m: number | null;
   fit_offset_m: number | null;
   offset_source: string | null;
@@ -125,7 +116,6 @@ const EMPTY = {
   record: null,
   datum: null,
   offset_m: null,
-  record_offset_m: null,
   above_m: null,
   fit_offset_m: null,
   offset_source: null,
@@ -149,7 +139,6 @@ const cm = (m: number) => `${(m * 100).toFixed(1)} cm`;
 /** Where a station's offset came from, as `datums_source` in `stations.parquet` names it, in a sentence. */
 const ORIGIN: Record<string, string> = {
   source: "its source",
-  "slackwater-database": "slackwater-database",
   computed: "a linked series",
 };
 
@@ -200,7 +189,7 @@ export function checkRows(
   datums: DatumReport,
   held: Set<string>,
   withheld: (id: string) => boolean = () => false,
-  fits: FitReport = { gaps: [], unread: [] },
+  fits: FitReport = { gaps: [] },
   inventories: { spans: Map<string, OutOfSpan>; unread: Map<string, string[]> } = {
     spans: new Map(),
     unread: new Map(),
@@ -268,18 +257,8 @@ export function checkRows(
       record: f.record,
       km: distance(f.km),
       detail: Number.isFinite(f.km)
-        ? `${f.station}'s slackwater-database record ${f.record} is ${f.km.toFixed(1)} km away, so its datums aren't used.`
-        : `${f.station} or its slackwater-database record ${f.record} has no position, so the record's datums aren't used.`,
-    })),
-    ...datums.disagree.map((d) => ({
-      ...EMPTY,
-      finding: "datums_differ" as const,
-      station: d.station,
-      record: d.record,
-      datum: d.datum,
-      offset_m: d.source_m,
-      record_offset_m: d.record_m,
-      detail: `${d.station}'s offset to ${d.datum} is ${d.source_m} m from its source and ${d.record_m} m from ${d.record}.`,
+        ? `${f.station}'s slackwater-database record ${f.record} is ${f.km.toFixed(1)} km away, so it isn't joined to the station.`
+        : `${f.station} or its slackwater-database record ${f.record} has no position, so the record isn't joined to the station.`,
     })),
     ...datums.above.map((a) => ({
       ...EMPTY,
@@ -303,13 +282,6 @@ export function checkRows(
       fit_offset_m: g.fit_offset_m,
       offset_source: g.offset_source,
       detail: `${g.station}'s offset to ${g.datum} is ${g.offset_m} m, from ${ORIGIN[g.offset_source] ?? g.offset_source}, and ${g.fit_offset_m} m from its own fit: ${cm(toTenthMm(Math.abs(g.offset_m - g.fit_offset_m)))} apart, more than ${cm(DIFFERS_FROM_FIT_M)}${FIT_DATUMS[g.datum] === "predicted" && g.held_out_rms_m !== null ? ` and the fit's held-out RMS of ${cm(g.held_out_rms_m)}` : ""}.`,
-    })),
-    ...fits.unread.map((u) => ({
-      ...EMPTY,
-      finding: "fits_unread" as const,
-      station: u.stations[0]!,
-      stations: u.stations,
-      detail: `${u.source}'s fits couldn't be read, so its ${u.stations.length} tidal stations weren't compared with them, and none of their fixed chart datums was tested against a fit's LAT.`,
     })),
     ...[...inventories.spans].map(([station, s]) => ({
       ...EMPTY,
@@ -481,7 +453,6 @@ const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipie
   // The other position or offset is a record in slackwater-database, which is derived from TICON
   // and GESLA, so a difference from it isn't evidence about the agency's data.
   datum_join_far: () => DERIVED,
-  datums_differ: () => DERIVED,
   // The fit is the store's harmonic analysis of the agency's levels, not a record the agency
   // publishes, and the offset it's set beside may not be the agency's either.
   datum_differs_from_fit: () => ({
@@ -491,9 +462,6 @@ const RECIPIENTS: Record<Finding, (row: CheckRow, stations: Stations) => Recipie
   // agency's levels, which the agency doesn't publish.
   chart_datum_above_lat: () => ({
     none: "The LAT it stands above is the store's own fit, which may itself be what's wrong.",
-  }),
-  fits_unread: () => ({
-    none: "The store couldn't read its own fits; it says nothing of the agency's data.",
   }),
   // A level outside the span is the agency's own value, such as a fill value it sends for a
   // missing reading, which the store leaves out; it contradicts nothing else the agency publishes.
