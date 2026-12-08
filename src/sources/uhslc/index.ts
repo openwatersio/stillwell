@@ -11,7 +11,7 @@ import {
 } from "../../schema.ts";
 import { countryOf } from "../coops/index.ts";
 import { CONTRIBUTORS } from "./contributors.ts";
-import { ALSO_WITHHELD, NOTICES } from "./notices.ts";
+import { ALSO_WITHHELD, contributorNotice, NOTICES } from "./notices.ts";
 
 /**
  * University of Hawaii Sea Level Center (UHSLC) hourly tide gauge records,
@@ -314,8 +314,8 @@ const FD_STOPPED = 5;
 /**
  * A station's contributor, and the terms its documentation file adds to
  * UHSLC's: its commercial-use tag and the contributor's credit. An FD series
- * takes its RQ version's file; one with no RQ version has none, and keeps
- * UHSLC's terms. See src/sources/uhslc/contributors.md.
+ * takes its RQ version's terms. One without a version keeps UHSLC's terms
+ * unless the scan identifies the gauge as MEDS. See contributors.md.
  */
 function withTerms(station: UhslcStation, previous?: Listed): void {
   const fd = station.source_id.length === 3;
@@ -334,6 +334,20 @@ function withTerms(station: UhslcStation, previous?: Listed): void {
   station.contributor = keys.length ? (CONTRIBUTORS[keys[0]!]?.contributor ?? null) : null;
   station.originator = keys.length ? (CONTRIBUTORS[keys[0]!]?.originator ?? null) : null;
   const credits = [metadata.attribution];
+  // A fast-delivery record can lose its RQ version while the gauge keeps
+  // reporting, as at Port aux Basques. Keep the known originator's restriction.
+  if (
+    fd &&
+    !keys.length &&
+    Object.entries(CONTRIBUTORS).some(
+      ([key, record]) =>
+        key.startsWith(station.source_id) &&
+        contributorNotice(record.notice, record.contributor) === "meds",
+    )
+  ) {
+    station.commercial_use = false;
+    credits.push(NOTICES.meds!.credit!);
+  }
   for (const key of keys) {
     const record = CONTRIBUTORS[key];
     // A version released since the last scan may have a file nobody has read,
@@ -344,8 +358,9 @@ function withTerms(station: UhslcStation, previous?: Listed): void {
       station.commercial_use = false;
       continue;
     }
-    if (!record.notice) continue;
-    const notice = NOTICES[record.notice];
+    const keyForNotice = contributorNotice(record.notice, record.contributor);
+    if (!keyForNotice) continue;
+    const notice = NOTICES[keyForNotice];
     // A notice renamed or removed since the scan leaves its terms unknown.
     if (!notice) {
       unscanned.push(key);
@@ -375,7 +390,8 @@ export function withheld(sourceId: string): string | null {
   if (also && alsoNotice?.refused)
     return `${alsoNotice.name} refused republication (${alsoNotice.refused}): ${also.reason}`;
   for (const key of Object.keys(CONTRIBUTORS).filter((k) => k.slice(0, 3) === number)) {
-    const notice = NOTICES[CONTRIBUTORS[key]?.notice ?? ""];
+    const record = CONTRIBUTORS[key]!;
+    const notice = NOTICES[contributorNotice(record.notice, record.contributor) ?? ""];
     if (notice?.refused) return `${notice.name} refused republication (${notice.refused})`;
   }
   return null;

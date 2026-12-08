@@ -7,6 +7,7 @@ import { HANDLING, published } from "../src/errata.ts";
 import { writeLinks } from "../src/links.ts";
 import { writeMatches } from "../src/matches.ts";
 import { checkRows } from "../src/checks.ts";
+import { track } from "../src/checks-history.ts";
 import { sourceEntry } from "../src/refresh.ts";
 import { Flag, type StoredStation } from "../src/schema.ts";
 import { meters, SPAN_M, SPAN_TEXT } from "../src/span.ts";
@@ -30,6 +31,7 @@ import {
   writeJsonArray,
   writeObservations,
   writeChecks,
+  writeChecksHistory,
   writeOffsets,
   writeRecent,
   writeStationList,
@@ -60,6 +62,7 @@ const STATION: Required<StoredStation> = {
   datums_epoch: { MSL: { start: "2001-01-01", end: "2019-12-31" } },
   datums_attribution: [],
   chart_datum: "LAT",
+  official_chart_datum_offset_m: null,
   frame: "source",
   products: ["levels"],
   first: "2001-01-01T00:00:00Z",
@@ -235,6 +238,22 @@ describe("published file definitions", () => {
     });
   });
 
+  const NOW = "2026-12-08T00:00:00.000Z";
+  // Two findings, for the history: one with numbers and a credit to keep.
+  const FOUND = checkRows(
+    {
+      pairs: {},
+      dropped: [],
+      skipped: [{ a: "test/a", b: "test/c", how: "near", reason: "would join two test stations" }],
+      wide: [],
+      disagree: [{ ...MATCH, how: "id" }],
+      shifted: [],
+      far: [],
+    },
+    { joined: 0, fromFit: 0, unused: {}, apart: [], computed: 0, far: [], above: [] },
+    new Set(["test"]),
+  ).rows;
+
   let store: string;
   before(async () => {
     store = await mkdtemp(join(tmpdir(), "files-"));
@@ -282,65 +301,76 @@ describe("published file definitions", () => {
     checks: (path) =>
       writeChecks(
         path,
-        checkRows(
-          {
-            pairs: {},
-            dropped: [
-              { from: "test/b", to: "test/c", reason: "12 km apart", km: 12.3 },
-              { from: "test/a", to: "test/a", reason: "PREFER names no such station" },
-            ],
-            skipped: [
-              { a: "test/a", b: "test/b", how: "near", reason: "would join two test stations" },
-            ],
-            wide: [["test/a", "test/d"]],
-            disagree: [{ ...MATCH, how: "group" }],
-            shifted: [{ ...MATCH, lag_h: 1, lag_rms_m: 0.004, how: null }],
-            far: [],
-          },
-          {
-            joined: 0,
-            fromTide: 0,
-            computed: 0,
-            far: [{ station: "test/a", record: "ticon/a", km: NaN }],
-            disagree: [
-              { station: "test/a", datum: "MSL", source_m: -1, record: "noaa/a", record_m: -1.2 },
-            ],
-            above: [
-              {
-                station: "test/b",
-                datum: "SKN",
-                above_m: 0.97,
-                offset_m: -3,
-                lat_m: -2.03,
-                rms_m: 0.1,
-                source: "computed",
-              },
-            ],
-          },
-          new Set(["test"]),
-          () => false,
-          {
-            gaps: [
-              {
-                station: "test/a",
-                datum: "LAT",
-                offset_m: -1.5,
-                fit_offset_m: -1.2,
-                offset_source: "computed",
-                held_out_rms_m: 0.05,
-              },
-              {
-                station: "test/a",
-                datum: "MSL",
-                offset_m: -1,
-                fit_offset_m: -1.3,
-                offset_source: "source",
-                held_out_rms_m: null,
-              },
-            ],
-            unread: [{ source: "test", stations: ["test/a", "test/b"] }],
-          },
+        track(
+          checkRows(
+            {
+              pairs: {},
+              dropped: [
+                { from: "test/b", to: "test/c", reason: "12 km apart", km: 12.3 },
+                { from: "test/a", to: "test/a", reason: "PREFER names no such station" },
+              ],
+              skipped: [
+                { a: "test/a", b: "test/b", how: "near", reason: "would join two test stations" },
+              ],
+              wide: [["test/a", "test/d"]],
+              disagree: [{ ...MATCH, how: "group" }],
+              shifted: [{ ...MATCH, lag_h: 1, lag_rms_m: 0.004, how: null }],
+              far: [],
+            },
+            {
+              joined: 0,
+              fromFit: 0,
+              unused: {},
+              apart: [],
+              computed: 0,
+              far: [{ station: "test/a", record: "ticon/a", km: NaN }],
+              above: [
+                {
+                  station: "test/b",
+                  datum: "SKN",
+                  above_m: 0.97,
+                  offset_m: -3,
+                  lat_m: -2.03,
+                  rms_m: 0.1,
+                  source: "computed",
+                },
+              ],
+            },
+            new Set(["test"]),
+            () => false,
+            {
+              gaps: [
+                {
+                  station: "test/a",
+                  datum: "LAT",
+                  offset_m: -1.5,
+                  fit_offset_m: -1.2,
+                  offset_source: "computed",
+                  held_out_rms_m: 0.05,
+                },
+                {
+                  station: "test/a",
+                  datum: "MSL",
+                  offset_m: -1,
+                  fit_offset_m: -1.3,
+                  offset_source: "source",
+                  held_out_rms_m: null,
+                },
+              ],
+            },
+          ).rows,
+          { rows: [], past: [] },
+          NOW,
         ).rows,
+      ),
+    // A cleared finding, and one whose check hasn't run since.
+    "checks-history": (path) =>
+      writeChecksHistory(
+        path,
+        // Both cleared at a second publish, one of them a finding it couldn't look for.
+        track([], track(FOUND, { rows: [], past: [] }, "2026-11-01T00:00:00.000Z"), NOW, {
+          unchecked: (r) => r.finding === "link_skipped",
+        }).past,
       ),
     inventory: () =>
       writeYears(store, "test", [
@@ -360,6 +390,7 @@ describe("published file definitions", () => {
           days: null,
           drains: null,
           step_s: null,
+          level_m: null,
           sea_level: null,
           requalified: null,
         },
@@ -486,6 +517,8 @@ describe("published file definitions", () => {
     assert.deepEqual(jsonProblems(SOURCES_SCHEMA, published), []);
     // What a window rests on is published beside it, and null where there is none.
     const entry = (id: string) => published.find((s: { id: string }) => s.id === id);
+    assert.equal(entry("iwls").prominent_notice, true);
+    assert.equal(entry("rws").prominent_notice, false);
     assert.deepEqual(
       ["gesla", "cdec", "coops"].map((id) => [
         entry(id).settles_after_months,

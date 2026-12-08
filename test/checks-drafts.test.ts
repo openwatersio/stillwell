@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { checkRows, recipient, type CheckRow, type Stations } from "../src/checks.ts";
+import { findingId } from "../src/checks-history.ts";
 import {
   checksDrafts,
   draftsSummary,
@@ -14,7 +15,7 @@ import {
   type Agency,
 } from "../src/checks-drafts.ts";
 import type { DatumReport } from "../src/datums.ts";
-import type { DataMatch } from "../src/matches.ts";
+import { AGAINST_HOURS, againstHours, type DataMatch } from "../src/matches.ts";
 import type { LinkReport } from "../src/same-as.ts";
 import type { Station, StoredStation } from "../src/schema.ts";
 import { sources } from "../src/sources/index.ts";
@@ -159,14 +160,15 @@ const LINKS: LinkReport = {
 };
 const DATUMS: DatumReport = {
   joined: 0,
-  fromTide: 0,
+  fromFit: 0,
+  unused: {},
+  apart: [],
   computed: 0,
   far: [
     { station: "gesla/copy-1-usa-noaa", record: "ticon/copy-1-usa-noaa", km: 25.04 },
     { station: "gesla/sciacca-sci-ita-ispra", record: "ticon/sciacca-sci-ita-ispra", km: 31.5 },
     { station: "coops/1", record: "noaa/1", km: NaN },
   ],
-  disagree: [{ station: "coops/1", datum: "MSL", source_m: 1.2, record: "noaa/1", record_m: 1.31 }],
   above: [],
 };
 const HELD = new Set(LISTED.map((s) => s.source));
@@ -266,9 +268,9 @@ describe("recipient", () => {
     assert.match(reason(find("levels_shifted", "bsh/4", "usace/relay"))!, /directly/);
   });
 
-  it("reports no position or offset that differs from slackwater-database's record", () => {
-    const rows = ROWS.filter((r) => ["datum_join_far", "datums_differ"].includes(r.finding));
-    assert.equal(rows.length, 4);
+  it("reports no position that differs from slackwater-database's record", () => {
+    const rows = ROWS.filter((r) => r.finding === "datum_join_far");
+    assert.equal(rows.length, 3);
     for (const row of rows)
       assert.equal(
         reason(row),
@@ -278,7 +280,7 @@ describe("recipient", () => {
     assert.deepEqual(checksDrafts(rows, STATIONS, agency, "December 2026").drafts, []);
   });
 
-  it("reports nothing the store's own fits say or refuse, or couldn't read", () => {
+  it("reports nothing the store's own fits say or refuse", () => {
     const empty = { ...LINKS, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] };
     const above = {
       station: "coops/1",
@@ -289,25 +291,18 @@ describe("recipient", () => {
       rms_m: 0.05,
       source: "computed" as const,
     };
-    const { rows } = checkRows(
-      empty,
-      { ...DATUMS, far: [], disagree: [], above: [above] },
-      HELD,
-      () => false,
-      {
-        gaps: [
-          {
-            station: "coops/1",
-            datum: "MSL",
-            offset_m: 1.2,
-            fit_offset_m: 1.31,
-            offset_source: "source",
-            held_out_rms_m: 0.004,
-          },
-        ],
-        unread: [{ source: "usgs", stations: ["usgs/2", "usgs/3"] }],
-      },
-    );
+    const { rows } = checkRows(empty, { ...DATUMS, far: [], above: [above] }, HELD, () => false, {
+      gaps: [
+        {
+          station: "coops/1",
+          datum: "MSL",
+          offset_m: 1.2,
+          fit_offset_m: 1.31,
+          offset_source: "source",
+          held_out_rms_m: 0.004,
+        },
+      ],
+    });
     assert.deepEqual(
       rows.map((r) => [r.finding, reason(r)]),
       [
@@ -318,10 +313,6 @@ describe("recipient", () => {
         [
           "datum_differs_from_fit",
           "The other offset is the store's own fit, which may itself be what's wrong.",
-        ],
-        [
-          "fits_unread",
-          "The store couldn't read its own fits; it says nothing of the agency's data.",
         ],
       ],
     );
@@ -334,10 +325,10 @@ describe("levels outside the span", () => {
     const empty = { ...LINKS, dropped: [], skipped: [], wide: [], disagree: [], shifted: [] };
     const { rows } = checkRows(
       empty,
-      { ...DATUMS, far: [], disagree: [] },
+      { ...DATUMS, far: [] },
       HELD,
       () => false,
-      { gaps: [], unread: [] },
+      { gaps: [] },
       {
         spans: new Map([["coops/1", { below: 3, above: 0, years: [2005] }]]),
         unread: new Map([["usgs", ["usgs/2", "usgs/3"]]]),
@@ -448,6 +439,28 @@ describe("readingShift", () => {
     assert.equal(readingShift({ ...row, reading_lags: quarters }, "usgs/2"), "60 min earlier");
   });
 
+  it("says where the readings move a clock the other way from the hourly levels", () => {
+    const flipped = {
+      ...row,
+      reading_lags: row.reading_lags!.map((l) => ({ ...l, lag_min: -Math.sign(base.lag_h!) * 45 })),
+    };
+    const text = (r: CheckRow) =>
+      checksDrafts(
+        ROWS.map((x) => (x === base ? r : x)),
+        STATIONS,
+        agency,
+        "December 2026",
+      ).drafts.find((d) => d.source === "usace")!.text;
+    assert.ok(againstHours(flipped));
+    assert.ok(text(flipped).includes(AGAINST_HOURS));
+    const same = {
+      ...flipped,
+      reading_lags: [{ slot_min: 0, lag_min: Math.sign(base.lag_h!) * 45 }],
+    };
+    assert.ok(!againstHours(same));
+    assert.ok(!text(same).includes(AGAINST_HOURS));
+  });
+
   it("gives the lags a pair's readings confirm in its draft, and none where they don't", () => {
     const drafted = checksDrafts(
       ROWS.map((r) => (r === base ? row : r)),
@@ -540,11 +553,10 @@ describe("checksDrafts", () => {
       levels_differ: 3,
       levels_shifted: 2,
       datum_join_far: 3,
-      datums_differ: 1,
     });
     assert.match(
       draftsSummary(result, ROWS.length),
-      /: 20 findings, 5 written as bullets in 3 drafts and 15 left out\./,
+      /: 19 findings, 5 written as bullets in 3 drafts and 14 left out\./,
     );
   });
 
@@ -614,10 +626,19 @@ describe("readChecks", () => {
     const dir = await mkdtemp(join(tmpdir(), "checks-drafts-"));
     try {
       await assert.rejects(readChecks(join(dir, "checks.parquet")), /no .*checks\.parquet/);
-      await writeChecks(join(dir, "checks.parquet"), ROWS);
+      // With the times publish gives each row, which read back in ISO form, and a null for one without.
+      const rows = ROWS.map((r, i) => ({
+        ...r,
+        finding_id: findingId(r),
+        first_seen: i ? "2026-12-01T00:00:00.000Z" : null,
+        returned: i === 1 ? "2026-12-05T06:30:00.000Z" : null,
+        last_seen: "2026-12-06T00:00:00.000Z",
+        offset_attribution: i === 2 ? ["Another Agency"] : null,
+      }));
+      await writeChecks(join(dir, "checks.parquet"), rows);
       const back = await readChecks(join(dir, "checks.parquet"));
       const key = (r: CheckRow) => JSON.stringify(Object.entries(r).sort());
-      assert.deepEqual(back.map(key).sort(), ROWS.map(key).sort());
+      assert.deepEqual(back.map(key).sort(), rows.map(key).sort());
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

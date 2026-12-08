@@ -53,22 +53,33 @@ export interface Station {
   /** Meters to add to a level in `datum` to refer it to each other datum. */
   datums: Record<string, number>;
   /**
-   * Where each of `datums` came from: the source, slackwater-database, or computed
-   * from another series of the gauge (`src/datums.ts`). Set as
+   * Where each of `datums` came from: the source, the station's own fit, or
+   * computed from another series of the gauge (`src/datums.ts`). Set as
    * `stations.parquet` is built, as are `datums_epoch`, `chart_datum` and `frame`.
    */
-  datums_source?: Record<string, "source" | "slackwater-database" | "computed">;
+  datums_source?: Record<string, "source" | "fit" | "computed">;
   /** The period each tidal datum in `datums` was reduced over, where known. */
   datums_epoch?: Record<string, { start: string; end: string }>;
-  /** The credits slackwater-database asks for, one per record whose values `datums` holds, directly or computed from them. */
+  /** The credits owed for offsets in `datums` carried from another series of the gauge, one per series. */
   datums_attribution?: string[];
-  /** The datum charts use at the station, such as `LAT` or `MLLW`, or null when it has no offset to one. */
+  /**
+   * The datum the station's waters are charted to, by its plain name, such as
+   * `CD`, `MLLW` or `LAT`, with its offset under that name in `datums`, or null
+   * when the station has no offset to it (src/datums.ts).
+   */
   chart_datum?: string | null;
   /**
-   * `gauge` when slackwater-database gave the chart-datum offset for this series, so
-   * levels line up with its predictions; `source` when the source gave it or
-   * it was computed; `unknown` with no chart datum, or where `tide_station`'s
-   * datums are in the constituent frame (MSL = 0).
+   * Meters to add to a stored level to refer it to the chart datum as the
+   * agency publishes it for the station, its own source's or one carried from
+   * a linked series, or null where no agency publishes one. It differs from
+   * `datums[chart_datum]` where that is the station's own fit's.
+   */
+  official_chart_datum_offset_m?: number | null;
+  /**
+   * `gauge` when the station has constants fitted to its levels as they are
+   * now and its chart datum is the zero of those levels or a datum of its fit;
+   * `source` when the chart datum is the source's or computed, or the station
+   * has no constants; `unknown` with no chart datum.
    */
   frame?: "gauge" | "source" | "unknown";
   products: Product[];
@@ -296,6 +307,8 @@ export interface SourceMetadata {
    * makes to every source are stated in the `sources.json` schema.
    */
   terms?: string;
+  /** Shows the full source notice alongside observations and embeds it in their files. */
+  prominent_notice?: boolean;
   /**
    * `current` when the source serves past values measured from each station's
    * current reference, as PEGELONLINE's raw-data download does, so a backfill
@@ -363,8 +376,10 @@ export interface SourceMetadata {
    */
   poller?: "hourly";
   /**
-   * The chart datum the source's own offsets give, for a station
-   * slackwater-database has no record of (src/datums.ts).
+   * The surface the source's agency fixes for its charts, by the name the
+   * source's stations give their levels or an offset in. A station that has it
+   * takes it as its `chart_datum`, with the source's offset to it as its
+   * `official_chart_datum_offset_m` (src/datums.ts).
    */
   chart_datum?: string;
   /**

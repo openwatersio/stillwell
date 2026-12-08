@@ -340,6 +340,7 @@ describe("the release check", () => {
     rows: async () => [],
     list: async () => null,
     written: async () => null,
+    relaysOffset: async () => ({ rows: [], offsets: new Map() }),
     spanFiles: async () => null,
   });
 

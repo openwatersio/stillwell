@@ -84,6 +84,7 @@ function query(overrides: Partial<LevelsQuery> = {}): LevelsQuery {
     end: NOW,
     step: 6 * MIN,
     datum: undefined,
+    official: false,
     feet: false,
     received: false,
     includeBad: false,
@@ -183,6 +184,22 @@ describe("conversionFor", () => {
     // A chart datum the current epoch has no offset to falls back to the station's own.
     const unconverted = catalog({ chart_datum: "LAT" }).get("coops/9447130")!;
     assert.deepEqual(conversionFor(unconverted, undefined), { named: null });
+  });
+
+  it("answers on the agency's chart datum only when asked, and refuses a station with none", () => {
+    const official = catalog({ official_chart_datum_offset_m: -2.5 }).get("coops/9447130")!;
+    // The default is the store's own chart datum, whether or not an agency publishes one.
+    assert.deepEqual(conversionFor(official, undefined), { named: "MLLW" });
+    assert.deepEqual(conversionFor(official, undefined, true), { named: "MLLW", official: -2.5 });
+    assert.equal((conversionFor(seattle(), undefined, true) as { path: string }).path, "official");
+    const parsed = parseLevels(new URLSearchParams("official=true&datum=MSL"), NOW);
+    assert.ok("errors" in parsed);
+    assert.deepEqual(
+      parsed.errors.map((e) => e.path),
+      ["official"],
+    );
+    const asked = parseLevels(new URLSearchParams("official=true"), NOW);
+    assert.ok("query" in asked && asked.query.official);
   });
 });
 
@@ -306,6 +323,45 @@ describe("the response", () => {
     assert.equal(body.status, "reporting");
     assert.equal(body.updated, "2026-11-13T11:59:00Z");
     assert.deepEqual(body.attribution, ["NOAA National Ocean Service", "Slackwater database"]);
+  });
+
+  it("gives levels on the agency's chart datum from every epoch that converts, and says so", () => {
+    const station = catalog({ official_chart_datum_offset_m: -2.5 }).get("coops/9447130")!;
+    const body = levelsResponse({
+      station,
+      conversion: { named: "MLLW", official: -2.5 },
+      query: query({ start: NOW - 2 * DAY, step: 0 }),
+      // The earlier epoch's levels are 0.1 m below the current one's.
+      values: [value(NOW - DAY, 5, Flag.good, 1), value(NOW - 6 * MIN, 5)],
+      asOf: NOW - 6 * MIN,
+      updated: NOW - MIN,
+      now: NOW,
+    }) as {
+      datum: string;
+      official: boolean;
+      frame: string;
+      datums: object;
+      levels: { level: number }[];
+    };
+    assert.equal(body.datum, "MLLW");
+    assert.equal(body.official, true);
+    assert.equal(body.frame, "source");
+    assert.deepEqual(
+      body.levels.map((l) => l.level),
+      [2.6, 2.5],
+    );
+    // The store's own MLLW stands 81 mm below the agency's here.
+    assert.deepEqual(body.datums, { MLLW: -0.081, MSL: 1.943 });
+    const own = levelsResponse({
+      station,
+      conversion: { named: "MLLW" },
+      query: query(),
+      values: [],
+      asOf: null,
+      updated: null,
+      now: NOW,
+    }) as { official: boolean };
+    assert.equal(own.official, false);
   });
 
   it("is stale past three intervals and two hours, and offline past a day", () => {

@@ -159,6 +159,7 @@ describe("the chart datum migration", () => {
       list,
       [],
       new Map(),
+      new Map(),
       fitLats(list, new Map([["pegelonline", read]])),
     );
     const links = {
@@ -261,7 +262,7 @@ describe("the chart datum migration", () => {
   it("fails where publish couldn't read a source's fits", async () => {
     await publish([ABOVE, WITHIN], undefined, (rows) => [
       ...rows,
-      { ...rows[0]!, finding: "fits_unread", datum: null, stations: ["pegelonline/1"] },
+      { ...rows[0]!, finding: "fits_unread" as never, datum: null, stations: ["pegelonline/1"] },
     ]);
     await assert.rejects(verify, /couldn't read the fits of pegelonline/);
   });

@@ -1,0 +1,11 @@
+Station_Name,Victoria Harbour
+Station_Number,7120
+Latitude_Decimal_Degrees,48.424666
+Longitude_Decimal_Degrees,123.3707
+Datum,CD
+Time_zone,UTC
+SLEV=Observed Water Level
+Obs_date,SLEV(metres)
+1909/02/18 09:00,1.25,
+1909/02/18 10:00,1.50,
+1909/02/18 11:00,1.75,

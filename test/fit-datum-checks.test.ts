@@ -11,7 +11,6 @@ import {
   fitDatumGaps,
   fitLats,
   readSourceFits,
-  unread,
   type FitDatumGap,
   type SourceFits,
 } from "../src/fit/datum-checks.ts";
@@ -245,12 +244,21 @@ describe("fitDatumGaps", () => {
         ),
     );
     // The station waits on its split's files, so it's published with the epochs it had.
-    const { gaps, comparison } = fitDatumGaps(
+    const { gaps, comparison, tested } = fitDatumGaps(
       "test",
       stations,
       fits,
       new Map([["test/waiting", "no 2025 file"]]),
     );
+    // What was compared, a gap or not: no datum of a station without a current fit or without heights, and
+    // no LAT of a fit without a held-out RMS, so none of those reads as agreeing.
+    assert.deepEqual(tested, [
+      "test/ok LAT",
+      "test/ok MSL",
+      "test/ok MLLW",
+      "test/unscored MSL",
+      "test/unscored MLLW",
+    ]);
     assert.deepEqual(gapsAt(gaps), [
       "test/ok LAT",
       "test/ok MSL",
@@ -268,15 +276,10 @@ describe("fitDatumGaps", () => {
         waiting: 1,
       },
       lat_without_rms: 1,
-      error: null,
     });
     assert.equal(
       describeComparison(comparison),
       "fits test: 3 compared, 2 not fitted, 4 awaiting reduction, 3 stale epochs, 1 waiting; 1 without a held-out RMS, so LAT wasn't compared",
-    );
-    assert.equal(
-      describeComparison(unread("test", "boom")),
-      "fits test: couldn't be read, so no tidal station was compared: boom",
     );
   });
 
@@ -299,13 +302,20 @@ describe("checkRows with fit gaps", () => {
     shifted: [],
     far: [],
   };
-  const NO_DATUMS = { joined: 0, fromTide: 0, computed: 0, far: [], disagree: [], above: [] };
+  const NO_DATUMS = {
+    joined: 0,
+    fromFit: 0,
+    computed: 0,
+    far: [],
+    unused: {},
+    apart: [],
+    above: [],
+  };
 
   it("carries a gap in typed columns, the held-out RMS in rms_m, and where the offset came from", () => {
     const [lat, msl] = gapsOf([station("a")], fitsOf([fitOf("a")], [rowOf("a")]));
     const [row, mean] = checkRows(NO_LINKS, NO_DATUMS, new Set(["test"]), () => false, {
       gaps: [lat!, msl!],
-      unread: [],
     }).rows;
     assert.deepEqual(
       [
@@ -316,9 +326,8 @@ describe("checkRows with fit gaps", () => {
         row!.fit_offset_m,
         row!.offset_source,
         row!.rms_m,
-        row!.record_offset_m,
       ],
-      ["datum_differs_from_fit", "test/a", "LAT", -1.5, -1.2, "slackwater-database", 0.05, null],
+      ["datum_differs_from_fit", "test/a", "LAT", -1.5, -1.2, "slackwater-database", 0.05],
     );
     assert.equal(
       row!.detail,
@@ -327,22 +336,6 @@ describe("checkRows with fit gaps", () => {
     assert.equal(
       mean!.detail,
       "test/a's offset to MSL is -2.3 m, from a linked series, and -2 m from its own fit: 30.0 cm apart, more than 20.0 cm.",
-    );
-  });
-
-  it("names a source whose fits couldn't be read, with its tidal stations", () => {
-    const [row] = checkRows(NO_LINKS, NO_DATUMS, new Set(["test"]), () => false, {
-      gaps: [],
-      unread: [{ source: "test", stations: ["test/a", "test/b"] }],
-    }).rows;
-    assert.deepEqual(
-      [row!.finding, row!.station, row!.stations, row!.detail],
-      [
-        "fits_unread",
-        "test/a",
-        ["test/a", "test/b"],
-        "test's fits couldn't be read, so its 2 tidal stations weren't compared with them, and none of their fixed chart datums was tested against a fit's LAT.",
-      ],
     );
   });
 });

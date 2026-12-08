@@ -18,7 +18,7 @@ import { idOfGeslaFile as ispraId } from "../ispra/index.ts";
 import { seriesOf } from "../unam/index.ts";
 import { CONTRIBUTORS as UHSLC_CONTRIBUTORS } from "../uhslc/contributors.ts";
 import { withheld as uhslcWithheld } from "../uhslc/index.ts";
-import { NOTICES, type Notice } from "../uhslc/notices.ts";
+import { contributorNotice, NOTICES, type Notice } from "../uhslc/notices.ts";
 import { CONTRIBUTORS } from "./contributors.ts";
 import { CRMS_EARLY, CRMS_WELLS, DROPPED, isDropped } from "./dropped.ts";
 
@@ -454,6 +454,8 @@ export function withheld(file: string): string | null {
   // A list from before IDs had to be URL-safe has the file name as its ID.
   if (!isUrlSafe(file))
     return `renamed gesla/${urlSafe(file)}, since a URL would have to encode this ID`;
+  if (file.endsWith("-meds") && NOTICES.meds?.refused)
+    return `${NOTICES.meds.name} refused republication (${NOTICES.meds.refused})`;
   const match = /-(\d{3})[a-z]?-[a-z]{3}-uhslc_(fd|rq)$/.exec(file);
   if (!match) return null;
   const refused = uhslcTerms(file).refused;
@@ -494,7 +496,10 @@ function uhslcTerms(file: string): {
   const notices: [string | null | undefined, string | null][] =
     match[2] === "zaf"
       ? [["sanho", null]]
-      : records.map((r) => [r ? r.notice : undefined, r?.contributor ?? null]);
+      : records.map((r) => [
+          r ? contributorNotice(r.notice, r.contributor) : undefined,
+          r?.contributor ?? null,
+        ]);
   const out = {
     commercial_use: true,
     credits: ["University of Hawaii Sea Level Center (UHSLC)"],

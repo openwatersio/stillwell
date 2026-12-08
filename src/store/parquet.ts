@@ -17,6 +17,7 @@ import { resolved, type Erratum } from "../errata.ts";
 import type { EventIndex } from "../types.ts";
 import type { OffsetRow } from "../datums.ts";
 import type { CheckRow } from "../checks.ts";
+import { findingId, type PastRow, type Read, type SeenRow } from "../checks-history.ts";
 import { FILES, IN_LIST_EXTRA, columnTypes, type Column, type ParquetFile } from "./files.ts";
 import { USER_AGENT } from "../http.ts";
 import { rereading } from "./rewrite.ts";
@@ -751,8 +752,12 @@ export async function readRecent(
 }
 
 /** `stations.parquet`: one row per series, sorted by ID, with its datum epochs. */
-export function writeStations(path: string, stations: StoredStation[]): Promise<void> {
-  return writeTable(path, stations, FILES.stations);
+export function writeStations(
+  path: string,
+  stations: StoredStation[],
+  metadata?: Record<string, string>,
+): Promise<void> {
+  return writeTable(path, stations, FILES.stations, metadata);
 }
 
 /** `offsets.parquet`: meters to add to a level in each station's epoch to refer it to each datum. */
@@ -760,14 +765,50 @@ export function writeOffsets(path: string, rows: OffsetRow[]): Promise<void> {
   return writeTable(path, rows, FILES.offsets);
 }
 
-/** `checks.parquet`: what publish found wrong with links and datums, one row per finding. */
-export function writeChecks(path: string, rows: CheckRow[]): Promise<void> {
-  return writeTable(path, rows, FILES.checks);
+/** `checks.parquet`: what publish found wrong with links and datums, one row per finding, with its ID and the times publish keeps where the rows have them. */
+export function writeChecks(
+  path: string,
+  rows: (CheckRow | SeenRow)[],
+  metadata?: Record<string, string>,
+): Promise<void> {
+  // The ID is the one the row's own columns give, so a row given without it still has it in the file.
+  return writeTable(
+    path,
+    rows.map((r) => ({ ...r, finding_id: findingId(r) })),
+    FILES.checks,
+    metadata,
+  );
 }
 
-/** `checks.parquet`'s rows, as `checkRows` gives them; throws where there's no file, so a missing one never reads as no findings. */
-export async function readChecks(path: string): Promise<CheckRow[]> {
-  return (await readJsonRows(path, "finding, station, other, record, datum, detail")) as CheckRow[];
+const TIMES = ["first_seen", "returned", "last_seen", "cleared"];
+
+/** `checks.parquet`'s rows, as `checkRows` gives them, with what publish keeps where the file has it, times in ISO form; throws where there's no file, so a missing one never reads as no findings. */
+export async function readChecks(path: string): Promise<Read<SeenRow>[]> {
+  const rows = await readJsonRows(path, "finding, station, other, record, datum, detail");
+  return rows.map((r) => isoTimes(r, TIMES)) as Read<SeenRow>[];
+}
+
+/** `checks-history.parquet`: the findings an earlier publish found and the latest didn't. */
+export function writeChecksHistory(path: string, rows: PastRow[]): Promise<void> {
+  return writeTable(path, rows, FILES["checks-history"]);
+}
+
+/** `checks-history.parquet`'s rows, with their times in ISO form; throws where there's no file. */
+export async function readChecksHistory(path: string): Promise<Read<PastRow>[]> {
+  const rows = await readJsonRows(path, "finding, station, other, how, record, datum");
+  return rows.map((r) => isoTimes(r, TIMES)) as Read<PastRow>[];
+}
+
+/** A row with the named times, which JSON gives as DuckDB prints them, in ISO form; a null or a column the file lacks stays as it is. */
+function isoTimes(row: object, names: string[]): object {
+  const times = names.flatMap((name) => {
+    const value = (row as Record<string, unknown>)[name];
+    if (typeof value !== "string") return [];
+    const time = new Date(value);
+    if (Number.isNaN(time.getTime())) throw new Error(`${name} isn't a time: ${value}`);
+    return [[name, time.toISOString()] as const];
+  });
+  return { ...row, ...Object.fromEntries(times) };
 }
 
 /** A published `stations.parquet`'s stations, as its rows give them; throws where there's no file. */
@@ -1125,7 +1166,7 @@ export function dropTimes(path: string, times: number[]): Promise<number> {
       );
       if (left)
         await db.run(
-          `COPY (SELECT * FROM kept_${id} ORDER BY time) TO ${quote(path)} (FORMAT parquet, COMPRESSION zstd)`,
+          `COPY (SELECT * FROM kept_${id} ORDER BY time) TO ${quote(path)} (FORMAT parquet, COMPRESSION zstd${await levelFileTerms(path)})`,
         );
       return left;
     } finally {
@@ -1144,26 +1185,53 @@ export function readRows(path: string): Promise<Record<string, unknown>[]> {
  * Rows as Parquet with the given columns and types, sorted by `order`, in row
  * groups a filter on its first column can skip: a reader after one station
  * fetches the footer and one group. 2,048 rows is DuckDB's smallest group (its
- * vector size); a smaller ROW_GROUP_SIZE still writes 2,048.
+ * vector size); a smaller ROW_GROUP_SIZE still writes 2,048. `metadata` goes
+ * in the file's footer as key-value metadata (`readMetadata`).
  */
 export async function writeRows(
   path: string,
   rows: object[],
   columns: Record<string, string>,
   order: string,
+  metadata: Record<string, string> = {},
 ): Promise<void> {
   await viaJson(
     path,
     rows,
     `SELECT ${Object.keys(columns).join(", ")} FROM read_json(?, format = 'newline_delimited', columns = ${struct(columns)}) ORDER BY ${order}`,
-    "FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048",
+    `FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048${metadataClause(metadata)}`,
   );
 }
 
 /** Rows as one of the published files in `FILES`, with its columns, types and sort. */
-export function writeTable(path: string, rows: object[], file: ParquetFile): Promise<void> {
-  return writeRows(path, rows, columnTypes(file), file.sort.join(", "));
+export async function writeTable(
+  path: string,
+  rows: object[],
+  file: ParquetFile,
+  metadata?: Record<string, string>,
+): Promise<void> {
+  const source = /(?:^|\/)([^/]+)\/(?:fits|constituents|references|datums)\.parquet$/.exec(
+    path,
+  )?.[1];
+  const terms = source ? await sourceFileTerms(source) : {};
+  await writeRows(path, rows, columnTypes(file), file.sort.join(", "), { ...metadata, ...terms });
 }
+
+/** A Parquet file's key-value metadata, as `writeRows` writes it. */
+export function readMetadata(path: string): Promise<Record<string, string>> {
+  return serial(async () => {
+    const db = await connection();
+    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
+    const reader = await db.runAndReadAll(
+      `SELECT decode(key) AS k, decode(value) AS v FROM parquet_kv_metadata(${quote(path)})`,
+    );
+    return Object.fromEntries(reader.getRowObjects().map((r) => [String(r.k), String(r.v)]));
+  });
+}
+
+/** When the file at `path` was last written; null when there's no file. */
+export const writtenIfAny = async (path: string) =>
+  (await exists(path)) ? lastWritten(path) : null;
 
 /** The files a glob matches, local or remote; none when its directory doesn't exist. */
 export function listFiles(pattern: string): Promise<string[]> {
@@ -1432,6 +1500,28 @@ async function appendRows<T>(table: string, rows: T[], cells: (row: T) => Cell[]
   appender.closeSync();
 }
 
+async function levelFileTerms(path: string): Promise<string> {
+  const id = /(?:^|\/)([^/]+)\/[^/]+\/levels\/\d+\/\d{4}\.parquet$/.exec(path)?.[1];
+  return id ? metadataClause(await sourceFileTerms(id)) : "";
+}
+
+async function sourceFileTerms(id: string): Promise<Record<string, string>> {
+  const { sources } = await import("../sources/index.ts");
+  const metadata = sources[id]?.metadata;
+  if (!metadata?.prominent_notice || !metadata.terms) return {};
+  return {
+    license: metadata.license.url,
+    commercial_use: String(metadata.license.commercial_use),
+    attribution: metadata.attribution,
+    notice: metadata.terms,
+  };
+}
+
+function metadataClause(entries: Record<string, string>): string {
+  const kv = Object.entries(entries).map(([key, value]) => `${key}: ${quote(value)}`);
+  return kv.length ? `, KV_METADATA {${kv.join(", ")}}` : "";
+}
+
 /** Copy a scratch table to `path` as `columns`, each cast to its type. */
 async function copyOut(
   path: string,
@@ -1454,7 +1544,7 @@ async function copyOut(
     })
     .join(", ");
   await db.run(
-    `COPY (SELECT ${select} FROM ${table} ORDER BY ${order}) TO ${quote(path)} (FORMAT parquet, COMPRESSION zstd)`,
+    `COPY (SELECT ${select} FROM ${table} ORDER BY ${order}) TO ${quote(path)} (FORMAT parquet, COMPRESSION zstd${await levelFileTerms(path)})`,
   );
 }
 

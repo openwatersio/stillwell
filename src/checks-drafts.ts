@@ -10,7 +10,14 @@
 import { FINDINGS, pct, recipient, type CheckRow, type Finding, type Stations } from "./checks.ts";
 import { SAME_GAUGE } from "./cross-check.ts";
 import { addressed, block } from "./errata.ts";
-import { CONFIRM_MARGIN, CONFIRM_SHARE, DIFFER_M, MIN_MONTHS } from "./matches.ts";
+import {
+  AGAINST_HOURS,
+  againstHours,
+  CONFIRM_MARGIN,
+  CONFIRM_SHARE,
+  DIFFER_M,
+  MIN_MONTHS,
+} from "./matches.ts";
 import { moved } from "./positions.ts";
 import { ID_KM } from "./same-as.ts";
 
@@ -122,7 +129,7 @@ const SECTIONS: Partial<Record<Finding, Section>> = {
     meanwhile:
       "What we do meanwhile: the store publishes the shift among its checks. Where an erratum already covers a record, it is named.",
     item: (row, about, says) =>
-      `${says(about)} differs from ${says(otherOf(row, about))} by ${cm(row.rms_m!)} RMS in the median month at the same hours, and by ${cm(row.lag_rms_m!)} once its times are moved ${shift(row, about)}, ${atSameHours(row)}.${confirmed(row) ? ` Its readings equal the other's once moved ${readingShift(row, about)}: ${pct(row.reading_share!)} of those compared in the median month of the ${row.reading_confirmed} that show it, of ${row.reading_months} months measured, against ${pct(row.reading_share_zero!)} at the same times.` : ""}`,
+      `${says(about)} differs from ${says(otherOf(row, about))} by ${cm(row.rms_m!)} RMS in the median month at the same hours, and by ${cm(row.lag_rms_m!)} once its times are moved ${shift(row, about)}, ${atSameHours(row)}.${confirmed(row) ? ` Its readings equal the other's once moved ${readingShift(row, about)}: ${pct(row.reading_share!)} of those compared in the median month of the ${row.reading_confirmed} that show it, of ${row.reading_months} months measured, against ${pct(row.reading_share_zero!)} at the same times.${againstHours(row) ? ` ${AGAINST_HOURS}` : ""}` : ""}`,
   },
 };
 

@@ -70,6 +70,9 @@ function storeOf(held: string[], flagged: string[] = []): StoreReader & { read: 
     async written() {
       return null;
     },
+    async relaysOffset() {
+      return { rows: [], offsets: new Map() };
+    },
     async spanFiles() {
       return null;
     },

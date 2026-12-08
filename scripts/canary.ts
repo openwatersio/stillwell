@@ -12,10 +12,11 @@
  * A source with no recording yet prints its shape and has only to return
  * values. A probe is skipped without the environment variables its `env` names.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fetchText, setTransport } from "../src/http.ts";
 import { drift, merge, type Shape, shapeOf } from "../src/shape.ts";
 import { DAY_MS, type Probes } from "../src/sources/canary.ts";
+import { sources } from "../src/sources/index.ts";
 
 const end = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000);
 // Three days, so a gauge's outage of a day or two still leaves values.
@@ -23,11 +24,9 @@ const start = new Date(end.getTime() - 3 * DAY_MS);
 
 /** Every source's probes, from its own `canary.ts`. */
 const probes: Probes = {};
-for (const dir of readdirSync(new URL("../src/sources/", import.meta.url), {
-  withFileTypes: true,
-})) {
-  const file = new URL(`../src/sources/${dir.name}/canary.ts`, import.meta.url);
-  if (dir.isDirectory() && existsSync(file))
+for (const id of Object.keys(sources)) {
+  const file = new URL(`../src/sources/${id}/canary.ts`, import.meta.url);
+  if (existsSync(file))
     Object.assign(probes, ((await import(file.href)) as { probes: Probes }).probes);
 }
 

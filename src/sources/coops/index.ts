@@ -20,7 +20,7 @@ import {
  *
  * Levels are in station datum (STND), the gauge's own fixed zero, rather than
  * MLLW: MLLW moves against the gauge with each new tidal epoch, and a file must
- * stay in one datum. `datums` gives MLLW, MSL, NAVD88 and the rest from STND. On
+ * stay in one datum. The list's `datums` gives MLLW, MSL, NAVD88 and the rest from STND. On
  * the Great Lakes STND is IGLD 1985.
  */
 const MDAPI = "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi";
