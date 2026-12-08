@@ -1,3 +1,4 @@
+import { findingId } from "../src/checks-history.ts";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -448,7 +449,12 @@ describe("checks.parquet", () => {
       ],
     });
     // Written in the other order, the file isn't sorted as its definition says.
-    await writeRows(checksPath(store), tied, columnTypes(FILES.checks), "finding, detail DESC");
+    await writeRows(
+      checksPath(store),
+      tied.map((r) => ({ ...r, finding_id: findingId(r) })),
+      columnTypes(FILES.checks),
+      "finding, detail DESC",
+    );
     assert.deepEqual(await checkFile(checksPath(store), FILES.checks), ["2 rows out of order"]);
   });
 });

@@ -60,6 +60,8 @@ async function check(path: string, file: ParquetFile, optional = false): Promise
 
 for (const f of [FILES.stations, FILES.offsets, FILES.links, FILES.checks]) await check(f.path, f);
 await check(FILES.matches.path, FILES.matches, true);
+// A store has none until a publish keeps it.
+await check(FILES["checks-history"].path, FILES["checks-history"], true);
 for (const f of [FILES.extremes, FILES.predictions, FILES["predicted-extremes"]])
   await check(f.example, f);
 for (const source of sources) {

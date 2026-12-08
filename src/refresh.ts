@@ -23,6 +23,11 @@ import {
   writeOffsets,
   writeStations,
   writeChecks,
+  writeChecksHistory,
+  readChecks,
+  lastWritten,
+  readChecksHistory,
+  readMetadata,
 } from "./store/parquet.ts";
 import {
   boundsPath,
@@ -37,6 +42,7 @@ import {
   stationListPath,
   stationsPath,
   offsetsPath,
+  checksHistoryPath,
   checksPath,
   sourcesPath,
   errataPath,
@@ -66,13 +72,23 @@ import {
   tideStations,
   withDatums,
   type BuiltStation,
+  testingLat,
   type DatumReport,
 } from "./datums.ts";
-import { checkRows, type CheckRow } from "./checks.ts";
+import { checkRows, named, ofSources, type CheckRow } from "./checks.ts";
+import {
+  carriedCredit,
+  changes,
+  HISTORY_KEPT,
+  track,
+  type Identity,
+  type SeenRow,
+} from "./checks-history.ts";
 import {
   fitDatumGaps,
   fitLats,
   readSourceFits,
+  testedKey,
   type FitDatumGap,
   type SourceComparison,
   type SourceFits,
@@ -296,7 +312,7 @@ async function renumberAboveFiles(
 }
 
 /**
- * Rebuild `stations.parquet`, `offsets.parquet`, `checks.parquet`, `sources.json` and `errata.json` in `store`, with
+ * Rebuild `stations.parquet`, `offsets.parquet`, `checks.parquet`, `checks-history.parquet`, `sources.json` and `errata.json` in `store`, with
  * `datapackage.json` and the JSON Schemas that define them (`src/store/files.ts`), from the lists of
  * `all`, the sources it holds, their bounds, and their inventories' flag counts for `rank`. A source in `expected` that
  * has no list, because it went missing, stops the rebuild, which would
@@ -308,7 +324,8 @@ async function renumberAboveFiles(
  * `errata.json` those of the sources the store holds (each source's
  * `errata.ts`, read by `src/errata.ts`); the result names any station an erratum or a
  * question to an agency lists that a source in the store doesn't, a typo or a station since
- * removed. Questions aren't published.
+ * removed. Questions aren't published. `now` is the time a finding this
+ * publish is the first to find, or to clear, gets (`src/checks-history.ts`).
  */
 export async function publishStations(
   store: string,
@@ -316,13 +333,19 @@ export async function publishStations(
   expected: string[],
   errata: Erratum[],
   questions: Pick<Question, "id" | "stations">[] = [],
+  now: string = new Date().toISOString(),
 ): Promise<
   | {
       count: number;
       links: LinkReport;
       datums: DatumReport;
-      /** The rows written to `checks.parquet`, and how many were left out for naming another source's or a withheld station. */
-      checks: { rows: CheckRow[]; otherSource: number; withheld: number };
+      /** The rows written to `checks.parquet`, how many were left out for naming another source's or a withheld station, and how many this publish found for the first time, found again after they had cleared, and cleared. */
+      checks: {
+        rows: SeenRow[];
+        otherSource: number;
+        withheld: number;
+        changes: { fresh: number; returned: number; cleared: number };
+      };
       /** For each source with a tidal station, what the comparison of datums with fits covered. */
       fitComparisons: SourceComparison[];
       unknownErrata: string[];
@@ -339,7 +362,7 @@ export async function publishStations(
   if ("missing" in built) return built;
   const { gauges, linked, datums, sourceFits, listed, report, steps, since, waiting, spans } =
     built;
-  const { unread: inventoriesUnread, files, matches, stored } = built;
+  const { unread: inventoriesUnread, files, matches, stored, lats } = built;
   // A store's errata are its own sources' and those listing their copies; a restricted source's stay out of the public store, even where a public copy is listed.
   const held = new Set(listed.map((s) => s.metadata.id));
   // A source not passed in, such as a restricted one when publishing the public store, counts as restricted.
@@ -357,6 +380,29 @@ export async function publishStations(
   }));
   // Read after the epochs above, from the same file: one that can't be read stops publish there, before anything is written.
   const ruled = await resolvedWith(stationsPath(store), errata, facts);
+  // The findings as the last publish left them, read before anything is written too. A store that has neither
+  // file has none. One file without the other is a loss, which the times can't be carried across; a
+  // `checks.parquet` without times and no history is a store before its first publish that keeps them.
+  const [hasChecks, hasHistory] = [
+    await exists(checksPath(store)),
+    await exists(checksHistoryPath(store)),
+  ];
+  const before = {
+    rows: hasChecks ? await readChecks(checksPath(store)) : [],
+    past: hasHistory ? await readChecksHistory(checksHistoryPath(store)) : [],
+  };
+  const kept = hasChecks && HISTORY_KEPT in (await readMetadata(checksPath(store)));
+  // When the last publish found its findings, for rows of a file that doesn't say.
+  const written = hasChecks ? new Date(await lastWritten(checksPath(store))).toISOString() : null;
+  const lost =
+    hasHistory && !hasChecks
+      ? "checks.parquet is missing beside its history, so each finding the history doesn't hold is first seen now"
+      : kept && !hasHistory
+        ? "checks-history.parquet is missing, so the findings that had cleared are forgotten"
+        : hasHistory && !kept
+          ? "checks.parquet was last written by a build that keeps no times, so its findings have no first_seen, and the ones that cleared meanwhile aren't in the history"
+          : null;
+  if (lost) console.warn(`::warning::${lost}`);
   // A rule's stations that nothing it reads decides, which keep what was last published, for the sources this store holds.
   const carried = new Map(
     ruled.flatMap((e) => {
@@ -387,14 +433,16 @@ export async function publishStations(
   const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
   const fits: { gaps: FitDatumGap[] } = { gaps: [] };
   const fitComparisons: SourceComparison[] = [];
+  const tested: string[] = [];
   for (const source of listed) {
     const id = source.metadata.id;
     // Only a station whose levels carry a tide is compared, so a source with none has nothing to read.
     const tidal = linked.filter((s) => s.source === id && s.tidal === true);
     const read = sourceFits.get(id);
     if (!tidal.length || !read) continue;
-    const { gaps, comparison } = fitDatumGaps(id, tidal, read, waiting);
+    const { gaps, comparison, tested: reached } = fitDatumGaps(id, tidal, read, waiting);
     fits.gaps.push(...gaps);
+    tested.push(...reached);
     fitComparisons.push(comparison);
   }
   const zeroSteps = await settledSteps(store, listed, linked, shown, waiting, stored);
@@ -407,7 +455,60 @@ export async function publishStations(
     { spans, unread: inventoriesUnread },
     zeroSteps,
   );
-  await writeChecks(checksPath(store), checks.rows);
+  // A finding this publish couldn't look for isn't cleared: a listed station's levels outside the span while its
+  // source's inventory can't be read, a datum the comparison with the fit didn't reach, a chart surface the fit
+  // can't test, a pair `matches` holds no row for, and a group or a link by levels while `matches` holds no pair.
+  const stationOf = new Map(linked.map((s) => [s.id, s]));
+  const compared = new Set(matches.flatMap((m) => [`${m.a} ${m.b}`, `${m.b} ${m.a}`]));
+  const datumsTested = new Set(tested);
+  const unchecked = (row: Identity) => {
+    if (!named(row).every((id) => stationOf.has(id))) return false;
+    const station = stationOf.get(row.station)!;
+    switch (row.finding) {
+      case "out_of_span":
+        return inventoriesUnread.has(station.source);
+      // A station whose levels carry no tide, or that no longer has the offset, has nothing left to compare.
+      case "datum_differs_from_fit":
+        return (
+          station.tidal !== false &&
+          typeof station.datums[row.datum ?? ""] === "number" &&
+          !datumsTested.has(testedKey(row.station, row.datum ?? ""))
+        );
+      case "chart_datum_above_lat":
+        return (
+          station.tidal !== false &&
+          typeof station.datums[row.datum ?? ""] === "number" &&
+          testingLat(lats, row.station) === undefined
+        );
+      case "levels_differ":
+      case "levels_shifted":
+        return !compared.has(`${row.station} ${row.other}`);
+      // With no pair compared at all, as when `matches.parquet` is missing, links by levels aren't made, nor the groups they join.
+      case "link_skipped":
+        return row.how === "data" && matches.length === 0;
+      case "group_wide":
+        return matches.length === 0;
+      // A step at a station the scan didn't reach, or of a source whose steps can't be read, wasn't looked for.
+      case "level_across_gap":
+      case "datum_jump":
+        return (
+          zeroSteps.unread.has(station.source) ||
+          (zeroSteps.unscanned.get(station.source)?.includes(row.station) ?? false)
+        );
+      default:
+        return false;
+    }
+  };
+  const tracked = track(checks.rows, { ...before, written }, now, {
+    unchecked,
+    credit: (row) => carriedCredit(row, stationOf.get(row.station)),
+    ours: (row) => ofSources(row, held) && !named(row).some(withheld),
+    untimed: hasChecks && !kept,
+  });
+  // The history before and after `checks.parquet`, so a publish that stops between leaves every finding in a file.
+  await writeChecksHistory(checksHistoryPath(store), tracked.interim);
+  await writeChecks(checksPath(store), tracked.rows, { [HISTORY_KEPT]: "kept" });
+  await writeChecksHistory(checksHistoryPath(store), tracked.past);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does. The digest of
   // the pairs read lets a check tell whether it reads the same matches.parquet.
@@ -444,7 +545,7 @@ export async function publishStations(
     count: linked.length,
     links: report,
     datums,
-    checks,
+    checks: { ...checks, rows: tracked.rows, changes: changes(tracked, now) },
     fitComparisons,
     unknownErrata,
     carried,
@@ -741,18 +842,20 @@ export async function builtStations(
   // surfaces here, and publish compares them with the datums.
   const sourceFits = await readFitsOf(store, listed);
   const fits = stationFits(gauges, sourceFits, built.levels);
+  const lats = fitLats(gauges, sourceFits, waiting);
   const { stations: linked, report: datums } = withDatums(
     gauges,
     await tideStations(),
     linkShifts(await readLinks(store), gauges),
     fits,
-    fitLats(gauges, sourceFits, waiting),
+    lats,
   );
   return {
     gauges,
     linked,
     datums,
     fits,
+    lats,
     sourceFits,
     listed,
     report,

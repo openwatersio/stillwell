@@ -326,8 +326,7 @@ export function checkRows(
       detail: `${source}'s last zero-step scan didn't reach ${counted(stations.length)} of its stations, they have an epoch listed or written since it, or they wait for their new epochs' files: the rows of the first, if any, are from the scan before, a waiting station has none until its files are written, and a new epoch none until the next scan.`,
     })),
   ];
-  const named = (r: CheckRow) => [r.station, ...(r.other ? [r.other] : []), ...(r.stations ?? [])];
-  const ours = rows.filter((r) => named(r).every((id) => held.has(sourceOf(id))));
+  const ours = rows.filter((r) => ofSources(r, held));
   const kept = ours.filter((r) => !named(r).some(withheld));
   return {
     rows: kept,
@@ -347,6 +346,17 @@ function stepSays(s: StepRow): string {
   }
   return `${s.station}'s level moves ${meters(s.step_m)} in epoch ${s.epoch} from ${day(s.since)}: the median of 30 daily means after against the 30 before, more than ${s.threshold_m} m, onto or off a segment that far from the epoch's longest.`;
 }
+
+/** Every station a finding names. */
+export const named = (r: Pick<CheckRow, "station" | "other" | "stations">) => [
+  r.station,
+  ...(r.other ? [r.other] : []),
+  ...(r.stations ?? []),
+];
+
+/** Whether every station a finding names is of a source in `held`. */
+export const ofSources = (r: Pick<CheckRow, "station" | "other" | "stations">, held: Set<string>) =>
+  named(r).every((id) => held.has(sourceOf(id)));
 
 /** Who hears of a finding: the source to report it to, with its station it's about, or why no agency does. */
 export type Recipient = { source: string; about: string } | { none: string };
