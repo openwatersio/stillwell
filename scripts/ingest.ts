@@ -80,7 +80,7 @@
  * QC that changes; `--requalify` requalifies them, and every station after its
  * first verdict, over every year, starting stations for `--budget` minutes, 120 when not given;
  * given `--budget` and not `--all`, the judging starts stations only within those minutes too,
- * and the next run judges the rest.
+ * and the next run judges the rest; `--budget 0` starts none and counts them.
  * `fit` fits harmonic constants to the source's stations whose fit is due, from their
  * final values in the store, into <source>/fits.parquet and <source>/constituents.parquet
  * (src/fit/store.ts), and scores slackwater-database's constants for each gauge on the fit's
@@ -1376,6 +1376,17 @@ function positive(name: "concurrency" | "budget", fallback?: string): number {
   return value;
 }
 
+/**
+ * `--budget` in milliseconds, a millisecond short, so a budget of 0 is already past when a run
+ * looks: it starts no station and still counts those that are due.
+ */
+function budgetMs(fallback?: string): number {
+  const value = values.budget ?? fallback ?? "";
+  if (!/^\d{1,3}$/.test(value))
+    throw new Error("--budget must be a whole number of minutes, from 0 to 999");
+  return Number(value) * 60_000 - 1;
+}
+
 /** A station by its ID or its source's own code. */
 function find(list: StoredStation[], sourceId: string, id: string): StoredStation {
   const station = list.find((s) => s.id === id || s.id === `${sourceId}/${id}`);
@@ -1613,7 +1624,7 @@ async function analyzeSource(sourceId: string): Promise<void> {
   // So does one with `--all`: a station it left would keep a row no later run finds due.
   const budget =
     values.requalify && values.budget !== undefined && !values.all
-      ? Date.now() + positive("budget") * 60_000
+      ? Date.now() + budgetMs()
       : undefined;
   const report = await analyze(store, source, list, {
     now: new Date(),
@@ -1650,7 +1661,7 @@ async function analyzeSource(sourceId: string): Promise<void> {
     .filter((id) => listed.has(id))
     .sort((a, b) => Number(differs(b)) - Number(differs(a)));
   // A station starts only within the budget, so the source's compaction isn't held off for long.
-  const until = budget ?? Date.now() + positive("budget", "120") * 60_000;
+  const until = budget ?? Date.now() + budgetMs("120");
   // Finished stations are marked as others finish, at most every 5 minutes, and after each batch,
   // since a batch of 1-minute series can run for hours.
   const marks = requalifiedMarks(
