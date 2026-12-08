@@ -81,7 +81,12 @@ describe("20261208-finding-times", () => {
   it("fails a checks.parquet without the times or that doesn't say the history was kept, and one with no history", async () => {
     const older = {
       ...FILES.checks,
-      columns: FILES.checks.columns.filter((c) => !["first_seen", "returned"].includes(c.name)),
+      columns: FILES.checks.columns.filter(
+        (c) =>
+          !["finding_id", "first_seen", "returned", "last_seen", "offset_attribution"].includes(
+            c.name,
+          ),
+      ),
     };
     await writeRows(checksPath(store), old, columnTypes(older), older.sort.join(", "));
     await writeChecksHistory(checksHistoryPath(store), []);
@@ -97,6 +102,12 @@ describe("20261208-finding-times", () => {
     const cleared = track(old.slice(1), first, T2);
     await write({ rows: first.rows, past: cleared.past });
     await assert.rejects(verify(store), /is in both files/);
+    // An ID the row's own columns don't give.
+    await write({
+      rows: cleared.rows,
+      past: [{ ...cleared.past[0]!, finding_id: cleared.rows[0]!.finding_id }],
+    });
+    await assert.rejects(verify(store), /has the finding_id [0-9a-f]{16}, not [0-9a-f]{16}/);
     await write({ rows: cleared.rows, past: [cleared.past[0]!, cleared.past[0]!] });
     await assert.rejects(verify(store), /is in the history twice/);
     await write({

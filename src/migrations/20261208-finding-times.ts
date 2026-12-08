@@ -1,5 +1,5 @@
 import { named } from "../checks.ts";
-import { HISTORY_KEPT, keyOf, type PastRow } from "../checks-history.ts";
+import { findingId, HISTORY_KEPT, type PastRow, type Read } from "../checks-history.ts";
 import { sources as registry } from "../sources/index.ts";
 import { FILES } from "../store/files.ts";
 import {
@@ -43,7 +43,7 @@ export default {
     { ingest: "publish" },
     {
       check:
-        "checks.parquet and checks-history.parquet have their definitions, checks.parquet says its publish kept the history, every finding is in one of them only, with times no later than the history's, the history names only the store's own stations, none withheld, and the findings found before the times were kept are still there without one",
+        "checks.parquet and checks-history.parquet have their definitions, checks.parquet says its publish kept the history, every row has the finding_id its columns give and every finding is in one of the files only, with times no later than the history's, the history names only the store's own stations, none withheld, and the findings found before the times were kept are still there without one",
       async verify(store) {
         const paths = [checksPath(store), checksHistoryPath(store)];
         for (const [i, file] of [FILES.checks, FILES["checks-history"]].entries()) {
@@ -56,7 +56,7 @@ export default {
             : await readChecksHistory(path)) as unknown as Row[];
         const [found, past] = (await readTogether(paths, { read })) as unknown as [
           Found[],
-          PastRow[],
+          Read<PastRow>[],
         ];
         const written = await lastWritten(paths[1]!);
         const wrong: string[] = [];
@@ -64,37 +64,48 @@ export default {
           wrong.push("checks.parquet doesn't say its publish kept the history");
         const untimed = found.filter((r) => r.first_seen === undefined);
         if (untimed.length) wrong.push(`${untimed.length} rows of checks.parquet lack first_seen`);
-        const here = new Set(found.map(keyOf));
+        const unseen = found.filter((r) => typeof r.last_seen !== "string");
+        if (unseen.length) wrong.push(`${unseen.length} rows of checks.parquet lack last_seen`);
+        // Each row's ID is the one its own columns give, in both files.
+        for (const row of [...found, ...past])
+          if (row.finding_id !== findingId(row))
+            wrong.push(
+              `a ${row.finding} at ${row.station} has the finding_id ${String(row.finding_id)}, not ${findingId(row)}`,
+            );
+        const here = new Set(found.map(findingId));
         const seen = new Set<string>();
         for (const row of past) {
-          const key = keyOf(row);
-          if (here.has(key))
+          const id = findingId(row);
+          if (here.has(id))
             wrong.push(
-              `${key} is in both files, as a publish that stopped between its writes leaves it until the next one`,
+              `${id} is in both files, as a publish that stopped between its writes leaves it until the next one`,
             );
-          if (seen.has(key)) wrong.push(`${key} is in the history twice`);
-          seen.add(key);
-          for (const id of named(row)) {
-            if (!registry[id.slice(0, id.indexOf("/"))]?.metadata.license.redistribution)
-              wrong.push(`the history names ${id}, of a source this store doesn't hold`);
-            else if (withheld(id)) wrong.push(`the history names ${id}, which is withheld`);
+          if (seen.has(id)) wrong.push(`${id} is in the history twice`);
+          seen.add(id);
+          for (const station of named(row)) {
+            if (!registry[station.slice(0, station.indexOf("/"))]?.metadata.license.redistribution)
+              wrong.push(`the history names ${station}, of a source this store doesn't hold`);
+            else if (withheld(station))
+              wrong.push(`the history names ${station}, which is withheld`);
           }
         }
         for (const row of [...found, ...past]) {
-          const times = (["first_seen", "returned", "cleared"] as const).flatMap((name) => {
-            const value = (row as Partial<PastRow>)[name];
-            return typeof value === "string" ? [[name, Date.parse(value)] as const] : [];
-          });
+          const times = (["first_seen", "returned", "last_seen", "cleared"] as const).flatMap(
+            (name) => {
+              const value = (row as Partial<PastRow>)[name];
+              return typeof value === "string" ? [[name, Date.parse(value)] as const] : [];
+            },
+          );
           for (const [name, time] of times)
             if (!(time <= written))
-              wrong.push(`${keyOf(row)} has a ${name} after the history was written`);
+              wrong.push(`${findingId(row)} has a ${name} after the history was written`);
           const at = Object.fromEntries(times) as Partial<Record<string, number>>;
           if (
             at.returned !== undefined &&
             at.first_seen !== undefined &&
             at.first_seen > at.returned
           )
-            wrong.push(`${keyOf(row)} returned before it was first seen`);
+            wrong.push(`${findingId(row)} returned before it was first seen`);
         }
         const before = [...found, ...past].filter((r) => r.first_seen == null).length;
         if (before < FOUND_BEFORE)

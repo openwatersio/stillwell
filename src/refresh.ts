@@ -25,6 +25,7 @@ import {
   writeChecks,
   writeChecksHistory,
   readChecks,
+  lastWritten,
   readChecksHistory,
   readMetadata,
 } from "./store/parquet.ts";
@@ -75,7 +76,14 @@ import {
   type DatumReport,
 } from "./datums.ts";
 import { checkRows, named, ofSources, type CheckRow } from "./checks.ts";
-import { changes, HISTORY_KEPT, track, type Identity, type SeenRow } from "./checks-history.ts";
+import {
+  carriedCredit,
+  changes,
+  HISTORY_KEPT,
+  track,
+  type Identity,
+  type SeenRow,
+} from "./checks-history.ts";
 import {
   fitDatumGaps,
   fitLats,
@@ -382,6 +390,8 @@ export async function publishStations(
     past: hasHistory ? await readChecksHistory(checksHistoryPath(store)) : [],
   };
   const kept = hasChecks && HISTORY_KEPT in (await readMetadata(checksPath(store)));
+  // When the last publish found its findings, for rows of a file that doesn't say.
+  const written = hasChecks ? new Date(await lastWritten(checksPath(store))).toISOString() : null;
   const lost =
     hasHistory && !hasChecks
       ? "checks.parquet is missing beside its history, so each finding the history doesn't hold is first seen now"
@@ -439,7 +449,7 @@ export async function publishStations(
   });
   // A finding this publish couldn't look for isn't cleared: a listed station's levels outside the span while its
   // source's inventory can't be read, a datum the comparison with the fit didn't reach, a chart surface the fit
-  // can't test, and a pair `matches` holds no row for.
+  // can't test, a pair `matches` holds no row for, and a group or a link by levels while `matches` holds no pair.
   const stationOf = new Map(linked.map((s) => [s.id, s]));
   const compared = new Set(matches.flatMap((m) => [`${m.a} ${m.b}`, `${m.b} ${m.a}`]));
   const datumsTested = new Set(tested);
@@ -457,7 +467,11 @@ export async function publishStations(
           !datumsTested.has(testedKey(row.station, row.datum ?? ""))
         );
       case "chart_datum_above_lat":
-        return station.tidal !== false && testingLat(lats, row.station) === undefined;
+        return (
+          station.tidal !== false &&
+          typeof station.datums[row.datum ?? ""] === "number" &&
+          testingLat(lats, row.station) === undefined
+        );
       case "levels_differ":
       case "levels_shifted":
         return !compared.has(`${row.station} ${row.other}`);
@@ -470,8 +484,9 @@ export async function publishStations(
         return false;
     }
   };
-  const tracked = track(checks.rows, before, now, {
+  const tracked = track(checks.rows, { ...before, written }, now, {
     unchecked,
+    credit: (row) => carriedCredit(row, stationOf.get(row.station)),
     ours: (row) => ofSources(row, held) && !named(row).some(withheld),
     untimed: hasChecks && !kept,
   });

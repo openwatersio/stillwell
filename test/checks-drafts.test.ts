@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { checkRows, recipient, type CheckRow, type Stations } from "../src/checks.ts";
+import { findingId } from "../src/checks-history.ts";
 import {
   checksDrafts,
   draftsSummary,
@@ -628,8 +629,11 @@ describe("readChecks", () => {
       // With the times publish gives each row, which read back in ISO form, and a null for one without.
       const rows = ROWS.map((r, i) => ({
         ...r,
+        finding_id: findingId(r),
         first_seen: i ? "2026-12-01T00:00:00.000Z" : null,
         returned: i === 1 ? "2026-12-05T06:30:00.000Z" : null,
+        last_seen: "2026-12-06T00:00:00.000Z",
+        offset_attribution: i === 2 ? ["Another Agency"] : null,
       }));
       await writeChecks(join(dir, "checks.parquet"), rows);
       const back = await readChecks(join(dir, "checks.parquet"));

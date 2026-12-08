@@ -1105,6 +1105,16 @@ describe("publishStations", () => {
       },
     ]);
 
+    // The history has the cleared one as the first publish found it, the last that did.
+    const kept = (await readChecksHistory(checksHistoryPath(store))).find(
+      (r) => r.station === "test/b",
+    )!;
+    assert.deepEqual(
+      [kept.count, kept.below, kept.years, kept.last_seen, kept.finding_id?.length],
+      [2, 2, [2009], at(1), 16],
+    );
+    assert.equal("detail" in kept, false);
+
     // A cleared finding found again keeps when it was first seen.
     await writeYears(store, "test", [year("test/a", 6), year("test/b", 4)]);
     assert.deepEqual(await publish(4), { fresh: 0, returned: 1, cleared: 0 });
@@ -1180,7 +1190,12 @@ describe("publishStations", () => {
     // The file as a publish before this wrote it: no time columns, and no history.
     const older = {
       ...FILES.checks,
-      columns: FILES.checks.columns.filter((c) => !["first_seen", "returned"].includes(c.name)),
+      columns: FILES.checks.columns.filter(
+        (c) =>
+          !["finding_id", "first_seen", "returned", "last_seen", "offset_attribution"].includes(
+            c.name,
+          ),
+      ),
     };
     await writeRows(
       checksPath(store),
@@ -1193,8 +1208,8 @@ describe("publishStations", () => {
     assert.ok("count" in second);
     assert.deepEqual(second.checks.changes, { fresh: 0, returned: 0, cleared: 0 });
     assert.deepEqual(
-      second.checks.rows.map((r) => [r.finding, r.station, r.first_seen]),
-      [["out_of_span", "test/a", null]],
+      second.checks.rows.map((r) => [r.finding, r.station, r.first_seen, r.finding_id.length]),
+      [["out_of_span", "test/a", null, 16]],
     );
     assert.deepEqual(await checkFile(checksPath(store), FILES.checks), []);
   });
