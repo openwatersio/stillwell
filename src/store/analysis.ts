@@ -58,12 +58,20 @@ export interface Analysis {
   step_s: number | null;
   /**
    * The middle level of the last year's usable values, in meters above the
-   * zero of the station's current epoch: where the water stands now, which
-   * `stationFit` sets a fit's mean sea level beside (`FROM_LAST_YEAR_M` in
-   * `src/fit/datums.ts`). Null under `COVERED_DAYS` days of them, or in a row
-   * judged before it was kept.
+   * zero of the epoch it was measured in (`level_epoch`): where the water
+   * stood then, which publish sets a set's mean sea level beside
+   * (`FROM_LAST_YEAR_M` in `src/fit/datums.ts`) while that epoch is the
+   * station's current one (`standingLevel`). Null under `COVERED_DAYS` days of
+   * them, or in a row judged before it was kept.
    */
   level_m: number | null;
+  /**
+   * The ID of the epoch `level_m` was measured in, so a level from before the
+   * station's zero moved isn't set beside datums on its zero now. Null with
+   * no `level_m`, or in a row written before it was kept, whose level stands
+   * only at a station with one epoch.
+   */
+  level_epoch: number | null;
   /**
    * What the sea-level guard read from the station's list when it was judged
    * (`seaLevelOf`), so a station whose offsets or ground change is judged
@@ -153,7 +161,10 @@ const REJUDGE_MS = 365 * 86_400_000;
 
 const DAY_MS = 86_400_000;
 
-type Verdict = Omit<Analysis, "id" | "analyzed" | "rules" | "judge" | "sea_level" | "requalified">;
+type Verdict = Omit<
+  Analysis,
+  "id" | "analyzed" | "rules" | "judge" | "sea_level" | "requalified" | "level_epoch"
+>;
 
 /**
  * Whether a station's levels carry a tide, from its last year: the lunar
@@ -293,6 +304,23 @@ export function seaLevelOf(station: Station & { ground_m?: number | null }): str
   return typeof station.ground_m === "number" ? `ground ${station.ground_m}` : null;
 }
 
+/**
+ * The level a station's row measured, where it is on the zero of the station's
+ * current epoch: measured in that epoch, or, in a row that names none, at a
+ * station that has had one epoch only. Null otherwise.
+ */
+export function standingLevel(
+  row: Pick<Analysis, "level_m" | "level_epoch"> | undefined,
+  station: Pick<StoredStation, "epochs">,
+): number | null {
+  if (!row || row.level_m === null) return null;
+  const stands =
+    row.level_epoch === null
+      ? station.epochs.length === 1
+      : row.level_epoch === currentEpoch(station.epochs).id;
+  return stands ? row.level_m : null;
+}
+
 /** A source's analysis by station ID; empty where there's none yet. */
 export async function readAnalysis(store: string, source: string): Promise<Map<string, Analysis>> {
   const path = analysisPath(store, source);
@@ -315,6 +343,8 @@ export async function readAnalysis(store: string, source: string): Promise<Map<s
         step_s: r.step_s == null ? null : Number(r.step_s),
         // A file written before `level_m` was kept has no such column; its rows are of an earlier `JUDGE`.
         level_m: r.level_m == null ? null : Number(r.level_m),
+        // A file written before `level_epoch` was kept has no such column.
+        level_epoch: r.level_epoch == null ? null : Number(r.level_epoch),
         // A file written before `sea_level` was kept has no such column, so each station is judged again.
         sea_level: r.sea_level == null ? null : String(r.sea_level),
         requalified: r.requalified == null ? null : new Date(r.requalified as string).toISOString(),
@@ -358,8 +388,9 @@ export interface AnalysisReport {
  * their current epoch in the store, and write the source's analysis, keeping
  * the rows of stations not due or not judged. A station is due with no row,
  * a row under other `RULES` or `JUDGE`, no verdict, a verdict whose sea-level
- * input its list no longer gives (`seaLevelOf`), or a verdict older than a
- * year, or with `all`. Writes the stations whose QC options change with the
+ * input its list no longer gives (`seaLevelOf`), no level that stands on its
+ * current epoch's zero (`standingLevel`), or a verdict older than a year, or
+ * with `all`. Writes the stations whose QC options change with the
  * new verdict to `<source>/.state/history/analysis/<time>.json` and returns them.
  * With `until`, a time in epoch milliseconds, no station starts after it, and
  * the report counts those it left.
@@ -384,14 +415,22 @@ export async function analyze(
       p.judge !== JUDGE ||
       p.tidal === null ||
       p.sea_level !== seaLevelOf(s) ||
+      // Its level was measured on another zero than the station has now, or couldn't be measured
+      // when its verdict was kept, so it's measured once its values allow.
+      standingLevel(p, s) === null ||
       now - Date.parse(p.analyzed) > REJUDGE_MS
     );
   });
-  // Stations this `JUDGE` already found unable to say go last, so a run stopped at `until`
-  // doesn't spend it on them again ahead of stations not yet reached.
+  // Stations this `JUDGE` already found unable to say, or unable to give a level, go last, so a
+  // run stopped at `until` doesn't spend it on them again ahead of stations not yet reached.
   const tried = (s: StoredStation) => {
     const p = previous.get(s.id);
-    return p !== undefined && p.tidal === null && p.judge === JUDGE && p.rules === RULES;
+    return (
+      p !== undefined &&
+      (p.tidal === null || p.level_m === null) &&
+      p.judge === JUDGE &&
+      p.rules === RULES
+    );
   };
   due.sort((a, b) => Number(tried(a)) - Number(tried(b)));
   const next = new Map(previous);
@@ -471,8 +510,10 @@ export async function analyze(
           next.set(station.id, {
             ...was,
             step_s: verdict.step_s ?? was.step_s,
-            // The last level that could be measured stands, as the verdict does.
-            level_m: verdict.level_m ?? was.level_m,
+            // The last level that could be measured on this zero stands, as the verdict does.
+            level_m: verdict.level_m ?? standingLevel(was, station),
+            level_epoch:
+              verdict.level_m === null && standingLevel(was, station) === null ? null : epoch,
             // New rules that its options don't use leave its stored flags as they are.
             ...(was.rules !== RULES
               ? {
@@ -500,6 +541,7 @@ export async function analyze(
           ...verdict,
           // A new epoch's first value or two can't give a step, so the last one measured stands.
           step_s: verdict.step_s ?? was?.step_s ?? null,
+          level_epoch: verdict.level_m === null ? null : epoch,
           sea_level: seaLevelOf(station),
           requalified: requalify ? null : was!.requalified,
         });

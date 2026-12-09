@@ -163,6 +163,7 @@ const DATUMS: DatumReport = {
   fromFit: 0,
   unused: {},
   apart: [],
+  offLevels: [],
   computed: 0,
   far: [
     { station: "gesla/copy-1-usa-noaa", record: "ticon/copy-1-usa-noaa", km: 25.04 },

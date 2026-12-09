@@ -1,5 +1,5 @@
 import { chartDatum } from "./chart-datum/index.ts";
-import { MOVED_M, type StationFit } from "./fit/datums.ts";
+import { FROM_LAST_YEAR_M, MOVED_M, type StationFit } from "./fit/datums.ts";
 import { urlSafe } from "./store/paths.ts";
 import { ID_KM } from "./same-as.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
@@ -236,6 +236,8 @@ export interface DatumReport {
   unused: Record<string, number>;
   /** Stations refused a set, their fit's or a linked series', since it stands apart from their agency's chart datum. Each may hold another. */
   apart: string[];
+  /** Stations refused a linked series' set or its agency's tidal chart datum, as the mean sea level it stands on is over `FROM_LAST_YEAR_M` from their last year of levels. Each may hold another. */
+  offLevels: string[];
   /** Fixed chart surfaces not named a station's `chart_datum`, as more than `CHART_ABOVE_M` above its fit's LAT. */
   above: Above[];
 }
@@ -272,7 +274,9 @@ export interface Above {
  * must already be linked (`linkGauges`). `shifts` are measured offsets between
  * linked series (`linkShifts`), `fits` what each fitted station's fit
  * gives it (`stationFit`), by station ID, and `lats` each station's LAT from
- * its own fit, which tests a fixed chart surface (`CHART_ABOVE_M`).
+ * its own fit, which tests a fixed chart surface (`CHART_ABOVE_M`). `levels`
+ * holds the middle level of each station's last year of levels, which a set
+ * carried to the station must stand near, as its own fit's must (`stationFit`).
  */
 export function withDatums(
   stations: StoredStation[],
@@ -280,6 +284,7 @@ export function withDatums(
   shifts: Map<string, number> = new Map(),
   fits: ReadonlyMap<string, StationFit> = new Map(),
   lats: ReadonlyMap<string, FitLat> = new Map(),
+  levels: ReadonlyMap<string, number> = new Map(),
 ): { stations: BuiltStation[]; report: DatumReport } {
   // A set can't be judged against an agency's chart datum until that has been carried to the
   // station, so the stations are built again without each set found to stand apart from one,
@@ -292,7 +297,7 @@ export function withDatums(
   // pass gives it another offset. Both only accumulate, so the passes end.
   const above = new Map<string, Above>();
   for (;;) {
-    const built = build(stations, tide, shifts, fits, barred, lats, above);
+    const built = build(stations, tide, shifts, fits, barred, lats, above, levels);
     const found = built.stations.flatMap((s): Above[] => {
       const [chart, lat] = [s.chart_datum, testingLat(lats, s.id)];
       if (!chart || !FIXED_CHARTS.includes(chart) || lat === undefined) return [];
@@ -331,7 +336,9 @@ const refusal = (station: string, datum: string, offset: number | undefined) =>
  * datum: a set whose datum of the chart datum's name is further than `MOVED_M`
  * from the offset the agency publishes, as a copy of a gauge's levels can have
  * where the gauge's own fit was refused for it (`stationFit`). No surface in
- * `above` is named `chart_datum` at its station at that offset.
+ * `above` is named `chart_datum` at its station at that offset. No set is
+ * carried to a station whose last year of levels (`levels`) its mean sea level
+ * stands over `FROM_LAST_YEAR_M` from, nor is its agency's tidal chart datum.
  */
 function build(
   stations: StoredStation[],
@@ -341,6 +348,7 @@ function build(
   barred: ReadonlySet<string>,
   lats: ReadonlyMap<string, FitLat>,
   above: ReadonlyMap<string, Above>,
+  levels: ReadonlyMap<string, number>,
 ): { stations: BuiltStation[]; report: DatumReport; apart: string[] } {
   const refused = [...new Set([...barred].map((key) => key.split(" ")[0]!))].sort();
   const report: DatumReport = {
@@ -350,6 +358,7 @@ function build(
     far: [],
     unused: refused.length ? { [CHART_APART]: refused.length } : {},
     apart: refused,
+    offLevels: [],
     above: [],
   };
   /** Whether `key` may be named the station's chart datum, at the offset the station has to it. */
@@ -388,10 +397,19 @@ function build(
    * Each station's offset to the chart datum as an agency publishes it, its own source's or one
    * carried from a linked series, with the period the agency reduced it over where it is tidal.
    */
-  type Official = { offset: number; period?: Period | null; own?: boolean; from: StoredStation };
+  type Official = {
+    offset: number;
+    period?: Period | null;
+    own?: boolean;
+    from: StoredStation;
+    /** The mean sea level of the series it came from, as an offset at this station, where that series has one. */
+    mean?: number;
+  };
   const official = new Map<string, Official>();
   /** The station each set was reduced at: the station itself, or the one a carried set started from. */
   const origins = new Map<string, StoredStation>();
+  /** The stations refused a linked series' set or tidal chart datum by their own levels. */
+  const offLevels = new Set<string>();
   for (const s of stations) {
     const record = records.get(s.id);
     const station: BuiltStation = {
@@ -450,6 +468,7 @@ function build(
         period: isTidal(declared) ? periodOf(s) : null,
         own: true,
         from: station,
+        mean: offsetsOf(station).MSL,
       });
     }
     out.set(s.id, station);
@@ -519,6 +538,20 @@ function build(
         // An agency's chart datum reaches a series of its gauge, whichever set either series has:
         // a tidal one as its own offset beside `datums`, and a fixed surface as the one value the
         // station has for it.
+        // A mean sea level as a height above the station's zero, which the station's own levels
+        // test as they test its fit's: tidal datums a linked series reduced before the zero
+        // moved, or ones the station's own fit was refused for, are no nearer for the carry. So
+        // neither a set nor an agency's tidal chart datum reaches the station from a series whose
+        // mean sea level stands apart from them: the linked series' for its set, and for a chart
+        // datum the one of the series its agency gives it at, through however many series it
+        // came. A series without a mean sea level, or a station without a last year of levels,
+        // isn't tested.
+        const level = levels.get(s.id);
+        const far = (mean: number | undefined) =>
+          mean !== undefined &&
+          level !== undefined &&
+          round(Math.abs(-(shift + mean) - level)) > FROM_LAST_YEAR_M;
+        const off = far(offsetsOf(other).MSL);
         const theirs = published.get(other.id);
         const chart = other.chart_datum;
         if (chart && theirs && !official.has(s.id)) {
@@ -527,8 +560,16 @@ function build(
               ? round(shift + theirs.offset)
               : undefined
             : fixedSurface(chart, theirs.from);
-          if (offset !== undefined && nameable(s, chart)) {
-            official.set(s.id, { offset, period: theirs.period, from: theirs.from });
+          // A tidal chart datum that would reach the station is the one its levels refuse.
+          if (offset !== undefined && nameable(s, chart) && isTidal(chart) && far(theirs.mean)) {
+            offLevels.add(s.id);
+          } else if (offset !== undefined && nameable(s, chart)) {
+            official.set(s.id, {
+              offset,
+              period: theirs.period,
+              from: theirs.from,
+              mean: theirs.mean === undefined ? undefined : shift + theirs.mean,
+            });
             s.chart_datum ??= chart;
             credit(other);
             changed = true;
@@ -539,6 +580,10 @@ function build(
         if (barred.has(`${s.id} ${origin.id} ${sets.get(origin.id)}`)) continue;
         const set = Object.keys(other.datums).filter(isTidal);
         if (!set.every(usableFrom)) continue;
+        if (off) {
+          offLevels.add(s.id);
+          continue;
+        }
         // A lone chart datum the source gave under a tidal name gives way to the set, whole.
         for (const key of Object.keys(s.datums).filter(isTidal)) {
           delete s.datums[key];
@@ -615,6 +660,7 @@ function build(
     const origin = origins.get(s.id)!.id;
     return [`${s.id} ${origin} ${sets.get(origin)}`];
   });
+  report.offLevels = [...offLevels].sort();
   report.above.sort((a, b) => a.station.localeCompare(b.station) || a.datum.localeCompare(b.datum));
   return { stations: stations.map((s) => out.get(s.id)!), report, apart };
 }
