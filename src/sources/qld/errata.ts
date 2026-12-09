@@ -1,0 +1,75 @@
+import type { ErrataFile } from "../../errata.ts";
+import { NAMES, SITES } from "./sites.ts";
+
+const CATALOGUE =
+  "https://www.data.qld.gov.au/api/3/action/package_search?q=%22archived+interval+recordings%22";
+
+/** The feed sites MSQ doesn't archive, whose levels are on Queensland Port Datum. */
+const PORT_DATUM_SITES = Object.keys(NAMES)
+  .filter((site) => !SITES[site])
+  .map((site) => `qld/${site}`);
+
+export default {
+  errata: [
+    {
+      id: "qld-karumba-listed-twice",
+      stations: ["qld/karumba"],
+      since: "2026-12-02",
+      handling: "corrected",
+      error: "The seven-day feed lists every Karumba row twice, with the same values.",
+      response: "The store keeps one copy of each row.",
+      evidence:
+        "The feed read at 19:45 AEST on 2026-12-09 holds 2,254 Karumba rows over 1,127 times, each pair identical, and no repeated time at any other site.",
+      async check(store, e) {
+        const rows = await store.levels(e.stations![0]!, e.since!, "2026-12-03");
+        if (!rows.length) throw new Error("The store holds no Karumba levels on 2026-12-02");
+        if (rows.some((r, i) => i > 0 && r.time <= rows[i - 1]!.time))
+          throw new Error("The store holds a Karumba time twice");
+      },
+    },
+    {
+      id: "qld-st-pauls-holds-kubin",
+      stations: ["qld/stpauls"],
+      handling: "avoided",
+      error:
+        "The catalogue's St Pauls (Moa Is) archive serves Kubin's files: station 100542, named kubin-moa-is-barge-ramp.",
+      response:
+        "The store reads Kubin's files only as Kubin's archive, and gives St Pauls no archive.",
+      evidence: `Both datasets' 2011 and 2012 resources are r100542_kubin-moa-is-barge-ramp_<year>_10min.csv (${CATALOGUE}).`,
+      async check(store, e) {
+        const list = await store.list("qld");
+        const stpauls = list?.stations.find((s) => s.id === e.stations![0]);
+        if (!stpauls) throw new Error("The store doesn't list St Pauls");
+        if ((stpauls as { dataset?: string | null }).dataset)
+          throw new Error("The store reads an archive for St Pauls");
+      },
+    },
+  ],
+  questions: [
+    {
+      id: "qld-storm-tide-datum",
+      stations: PORT_DATUM_SITES,
+      question:
+        "Your department gives Queensland Port Datum as the datum of every storm-tide site. At these sites, which MSQ doesn't archive, is Queensland Port Datum the same surface as Lowest Astronomical Tide, or a local zero?",
+      why: "Where it is LAT, the store relabels these sites' levels as LAT, so they can be compared with MSQ's gauges and converted to other datums.",
+      meanwhile: "The levels are kept under their own datum, QPD, and not converted to any other.",
+    },
+    {
+      id: "qld-archive-route",
+      stations: "every station",
+      question:
+        "The archived interval recordings before about 2020 are hosted on www.tmr.qld.gov.au, which refuses scripted downloads. Is there a route a script may use, or could those years be moved to data.qld.gov.au beside the later ones?",
+      why: "The store would backfill each gauge's record from the 1990s rather than from about 2020.",
+      meanwhile: "Those years aren't fetched.",
+    },
+    {
+      id: "qld-archive-gaps",
+      stations: "every station",
+      question:
+        "The archives leave readings out, Tangalooma Jetty's 2025 file holding 16,959 of a possible 52,560 and counting them as valid readings. Are the missing readings ones MSQ removed in quality control, or ones never received?",
+      why: "If they were removed, the store is right to drop the polled values the archive lacks; if never received, it keeps those values.",
+      meanwhile: "Each year's archive replaces that year's polled values, month by month.",
+    },
+  ],
+  retired: [],
+} satisfies ErrataFile;
