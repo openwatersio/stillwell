@@ -41,6 +41,34 @@ test("parseFeed marks repeats whose values differ", async () => {
   assert.equal(parseFeed(text).get("karumba")!.repeated, true);
 });
 
+test("parseFeed refuses an empty level or position", async () => {
+  const text = await fixture("qld-feed.csv");
+  const row = "mooloolaba,1796133600,2026-12-02T00:00,";
+  const line = text.split("\n").find((l) => l.startsWith(row))!;
+  const f = line.split(",");
+  for (const i of [3, 6, 7]) {
+    const blank = f.map((x, j) => (j === i ? "" : x)).join(",");
+    assert.throws(() => parseFeed(text.replace(line, blank)), /mooloolaba/, `field ${i}`);
+  }
+});
+
+test("parseFeed refuses a date that doesn't exist", async () => {
+  const text = (await fixture("qld-feed.csv")).replace(
+    "mooloolaba,1796133600,2026-12-02T00:00,",
+    "mooloolaba,1796133600,2026-11-31T00:00,",
+  );
+  assert.throws(() => parseFeed(text), /2026-11-31/);
+});
+
+test("parseFeed refuses a time its Seconds disagree with", async () => {
+  // Seconds is the Unix time of DateTime read in AEST.
+  const text = (await fixture("qld-feed.csv")).replace(
+    "mooloolaba,1796133600,2026-12-02T00:00,",
+    "mooloolaba,1796169600,2026-12-02T00:00,",
+  );
+  assert.throws(() => parseFeed(text), /1796169600/);
+});
+
 test("parseFeed refuses another header", async () => {
   const text = (await fixture("qld-feed.csv")).replace(
     "Prediction, Residual",
@@ -119,6 +147,35 @@ test("parseArchive refuses an interval that isn't a divisor of ten minutes", asy
   assert.throws(() => parseArchive(text), /15/);
 });
 
+test("parseArchive refuses a date that doesn't exist", async () => {
+  const text = (await fixture("qld-tangalooma-2025.csv")).replace(
+    "01/01/2025 , 00:10 ,",
+    "31/11/2025 , 00:10 ,",
+  );
+  assert.throws(() => parseArchive(text), /31\/11\/2025/);
+});
+
+test("parseArchive collapses a time listed twice with one value", async () => {
+  // As Townsville's 2020 file lists 2 October twice; the count includes both.
+  const text = (await fixture("qld-tangalooma-2025.csv"))
+    .replace(/(Number of valid readings\s*=,)25/, "$126")
+    .replace(
+      "01/01/2025 , 00:10 ,  9 ,   1.178\r\n",
+      "01/01/2025 , 00:10 ,  9 ,   1.178\r\n01/01/2025 , 00:10 ,  9 ,   1.178\r\n",
+    );
+  assert.equal(parseArchive(text).rows.length, 25);
+});
+
+test("parseArchive refuses a time listed twice with two values", async () => {
+  const text = (await fixture("qld-tangalooma-2025.csv"))
+    .replace(/(Number of valid readings\s*=,)25/, "$126")
+    .replace(
+      "01/01/2025 , 00:10 ,  9 ,   1.178\r\n",
+      "01/01/2025 , 00:10 ,  9 ,   1.178\r\n01/01/2025 , 00:10 ,  9 ,   1.179\r\n",
+    );
+  assert.throws(() => parseArchive(text), /twice/);
+});
+
 test("parseArchive checks the count", async () => {
   const text = (await fixture("qld-tangalooma-2025.csv")).replace(
     "01/01/2025 , 00:10 ,  9 ,   1.178\r\n",
@@ -127,8 +184,13 @@ test("parseArchive checks the count", async () => {
   assert.throws(() => parseArchive(text), /valid readings/);
 });
 
-async function catalogue(t: { after: (fn: () => void) => void }) {
-  const json = await fixture("qld-package-search.json");
+async function catalogue(
+  t: { after: (fn: () => void) => void },
+  edit: (json: { result: { results: any[] } }) => void = () => {},
+) {
+  const parsed = JSON.parse(await fixture("qld-package-search.json"));
+  edit(parsed);
+  const json = JSON.stringify(parsed);
   t.after(() => setTransport(fetchText));
   setTransport(async (url) => {
     if (url === CATALOGUE_URL) return json;
@@ -136,6 +198,36 @@ async function catalogue(t: { after: (fn: () => void) => void }) {
   });
   return new Map((await datasets()).map((d) => [d.slug, d]));
 }
+
+test("datasets prefer the catalogue's own copy of a year listed on both hosts", async (t) => {
+  const bundaberg = (
+    await catalogue(t, (json) => {
+      const p = json.result.results.find((x) => x.name.startsWith("bundaberg"));
+      const r2020 = p.resources.find((r: { name: string }) => r.name.startsWith("2020"));
+      p.resources.push({
+        ...r2020,
+        name: "2019—Bundaberg copy",
+        url: r2020.url.replace("2020", "2019"),
+      });
+    })
+  ).get("bundaberg")!;
+  assert.match(bundaberg.years.get(2019)!, /www\.data\.qld\.gov\.au/);
+  assert.equal(bundaberg.blocked.has(2019), false);
+});
+
+test("datasets read a year named with a hyphen or an en dash", async (t) => {
+  const tangalooma = (
+    await catalogue(t, (json) => {
+      const p = json.result.results.find((x) => x.name.startsWith("tangalooma"));
+      for (const r of p.resources) {
+        if (r.name.startsWith("2025")) r.name = r.name.replace("—", "-");
+        if (r.name.startsWith("2024")) r.name = r.name.replace("—", "–");
+      }
+    })
+  ).get("tangalooma-jetty")!;
+  assert.ok(tangalooma.years.has(2025));
+  assert.ok(tangalooma.years.has(2024));
+});
 
 test("datasets reads years", async (t) => {
   const tangalooma = (await catalogue(t)).get("tangalooma-jetty")!;
@@ -259,7 +351,7 @@ async function upstream(
   const catalogue = editCatalogue(await fixture("qld-package-search.json"));
   const tangalooma = await fixture("qld-tangalooma-2025.csv");
   t.after(() => setTransport(fetchText));
-  setTransport(async (url) => {
+  const transport = async (url: string): Promise<string> => {
     requests.push(url);
     if (url === FEED_URL) return feed;
     if (url === CATALOGUE_URL) return catalogue;
@@ -275,7 +367,9 @@ async function upstream(
     if (url.includes("r042002a_lizard-island_2010"))
       return headerFor(tangalooma, "042002A", "LIZARD ISLAND", "-14 40", "145 28");
     throw new Error(`Unexpected request ${url}`);
-  });
+  };
+  setTransport(transport);
+  return transport;
 }
 
 const byId = async () => new Map((await source.stations()).map((s) => [s.id, s]));
@@ -427,16 +521,94 @@ test("observations refuses tmr-hosted years", async (t) => {
   );
 });
 
-test("observations of a poll-only station come from the feed", async (t) => {
-  await upstream(t);
+test("observations of a poll-only station are empty, so a backfill keeps the polled values", async (t) => {
+  const requests: string[] = [];
+  await upstream(t, requests);
   const bananabank = await station("qld/bananabank");
+  requests.length = 0;
   const rows = await source.observations!(
     bananabank,
-    new Date("2026-12-01T14:00:00Z"),
-    new Date("2026-12-02T14:00:00Z"),
+    new Date("2026-12-01T00:00:00Z"),
+    new Date("2027-01-01T00:00:00Z"),
   );
-  assert.equal(rows.length, 144);
-  assert.equal(rows[0]!.flag, Flag.preliminary);
+  assert.deepEqual(rows, []);
+  assert.deepEqual(requests, []);
+});
+
+test("observations leave out a UTC December whose last hours are in a year not yet archived", async (t) => {
+  // Tangalooma's newest file is 2025, so 14:00 to 24:00 UTC on 31 December 2025 has no archive yet.
+  await upstream(t);
+  const tangalooma = await station("qld/tangalooma");
+  const rows = await source.observations!(
+    tangalooma,
+    new Date("2025-12-01T00:00:00Z"),
+    new Date("2026-01-01T00:00:00Z"),
+  );
+  assert.deepEqual(rows, []);
+});
+
+test("observations refuse an archive that is no longer the station's gauge", async (t) => {
+  await upstream(t);
+  const tangalooma = { ...(await station("qld/tangalooma")), msq_number: "101024" } as Station;
+  await assert.rejects(
+    source.observations!(tangalooma, new Date("2024-12-31T14:00Z"), new Date("2025-01-01Z")),
+    /101024/,
+  );
+});
+
+test("stations refuse a paired feed site whose archive is another gauge's", async (t) => {
+  // As if Bundaberg's gauge were replaced and its new files numbered 051012A.
+  await upstream(
+    t,
+    [],
+    (text) => text.replaceAll("051011a", "051012a").replaceAll("051011A", "051012A"),
+    (text) => text.replaceAll("\nmooloolaba,", "\nbundaberg,"),
+  );
+  await assert.rejects(source.stations(), /051011A/);
+});
+
+test("stations refuse a new feed site named like an archive-only gauge", async (t) => {
+  await upstream(
+    t,
+    [],
+    (text) =>
+      text.replaceAll(
+        "lizard-island-tide-gauge-archived-interval-recordings",
+        "newsite-tide-gauge-archived-interval-recordings",
+      ),
+    (text) => text.replaceAll("\ngoldcoast,", "\nnewsite,"),
+  );
+  await assert.rejects(source.stations(), /qld\/newsite/);
+});
+
+test("stations leave out an archive-only gauge whose newest file can't be read", async (t) => {
+  const inner = await upstream(t);
+  setTransport(async (url) =>
+    url.includes("r042002a_lizard-island_2010") ? "not an archive" : inner(url),
+  );
+  const all = await byId();
+  assert.equal(all.has("qld/lizard-island"), false);
+  assert.ok(all.has("qld/mooloolaba"));
+});
+
+test("observations read the catalogue again after a failed read", async (t) => {
+  const inner = await upstream(t);
+  const tangalooma = await station("qld/tangalooma");
+  let failed = false;
+  setTransport(async (url) => {
+    if (url === CATALOGUE_URL && !failed) {
+      failed = true;
+      throw new Error("catalogue down");
+    }
+    return inner(url);
+  });
+  await source.stations().catch(() => {});
+  const rows = await source.observations!(
+    tangalooma,
+    new Date("2024-12-31T14:00Z"),
+    new Date("2025-01-01Z"),
+  );
+  assert.equal(rows.length, 20);
 });
 
 test("pollOnly", async (t) => {

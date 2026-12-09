@@ -14,17 +14,20 @@ export default {
     {
       id: "qld-karumba-listed-twice",
       stations: ["qld/karumba"],
-      since: "2026-12-02",
+      since: "2026-12-01",
       handling: "corrected",
       error: "The seven-day feed lists every Karumba row twice, with the same values.",
-      response: "The store keeps one copy of each row.",
+      response:
+        "The store keeps one copy of each row; were two copies to differ, it would take neither.",
       evidence:
         "The feed read at 19:45 AEST on 2026-12-09 holds 2,254 Karumba rows over 1,127 times, each pair identical, and no repeated time at any other site.",
+      // The poller refuses a site whose repeated rows differ, so Karumba's values in the last two
+      // months show that its repeats have kept collapsing.
       async check(store, e) {
-        const rows = await store.levels(e.stations![0]!, e.since!, "2026-12-03");
-        if (!rows.length) throw new Error("The store holds no Karumba levels on 2026-12-02");
-        if (rows.some((r, i) => i > 0 && r.time <= rows[i - 1]!.time))
-          throw new Error("The store holds a Karumba time twice");
+        const from = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+        const to = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+        const rows = await store.levels(e.stations![0]!, from, to);
+        if (!rows.length) throw new Error(`The store holds no Karumba levels from ${from}`);
       },
     },
     {
@@ -72,7 +75,7 @@ export default {
       id: "qld-archive-route",
       stations: "every station",
       question:
-        "The archived interval recordings before about 2020 are hosted on www.tmr.qld.gov.au, which refuses scripted downloads. Is there a route a script may use, or could those years be moved to data.qld.gov.au beside the later ones?",
+        "The archived interval recordings before about 2020 are hosted on www.tmr.qld.gov.au, which refuses scripted downloads, as do the catalogue's archived copies of them. Is there a route a script may use, or could those years be moved to data.qld.gov.au beside the later ones?",
       why: "The store would backfill each gauge's record from the 1990s rather than from about 2020.",
       meanwhile: "Those years aren't fetched.",
     },

@@ -35,8 +35,8 @@ interface Package {
   resources: { name: string; url: string }[];
 }
 
-/** A resource's name opens with its year, `2025 — …`, or its years, `1996-2000—…`. */
-const YEARS = /^\s*(\d{4})(?:\s*-\s*(\d{4}))?\s*—/;
+/** A resource's name opens with its year, `2025 — …`, or its years, `1996-2000—…`, before a dash of any kind. */
+const YEARS = /^\s*(\d{4})(?:\s*-\s*(\d{4}))?\s*[—–-]/;
 /** A file's name opens with its station code, `r101023_…` or `H051011A_…`, and may give its interval, `_10min`. */
 const CODE = /^[rh]?(\d{6}[a-z]?)[-_.]/i;
 const INTERVAL = /_(\d+)min/;
@@ -85,9 +85,11 @@ export async function datasets(): Promise<Dataset[]> {
     if (!newest) continue;
     const years = new Map<number, string>();
     const blocked = new Map<number, string>();
-    for (const f of files) {
+    // The catalogue's own copies first, so a year also listed on www.tmr.qld.gov.au is read from them.
+    for (const f of files.toSorted((a, b) => Number(a.blocked) - Number(b.blocked))) {
       if (f.code !== newest.code) continue;
       for (let year = f.first; year <= f.last; year++) {
+        if (f.blocked && years.has(year)) continue;
         if (years.has(year) || blocked.has(year))
           throw new Error(`MSQ archive ${p.name} lists ${newest.code} in ${year} twice`);
         (f.blocked ? blocked : years).set(year, f.url);

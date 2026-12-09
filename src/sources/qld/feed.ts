@@ -32,9 +32,30 @@ export interface FeedSite {
   repeated: boolean;
 }
 
+const NUMBER = /^-?\d+(?:\.\d+)?$/;
+
+/** `DateTime`, AEST, in UTC milliseconds; NaN for a time that doesn't exist, such as `2026-11-31T00:00`. */
+function localTime(dateTime: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(dateTime);
+  if (!m) return NaN;
+  const [, y, mo, d, h, mi] = m.map(Number) as number[];
+  const utc = Date.UTC(y!, mo! - 1, d!, h!, mi!);
+  const back = new Date(utc);
+  if (
+    back.getUTCFullYear() !== y ||
+    back.getUTCMonth() !== mo! - 1 ||
+    back.getUTCDate() !== d ||
+    back.getUTCHours() !== h ||
+    back.getUTCMinutes() !== mi
+  )
+    return NaN;
+  return utc - LOCAL_OFFSET_MS;
+}
+
 /**
- * Each site's values in UTC. `DateTime` is read rather than `Seconds`, which the
- * environment department says counts local time, not Unix time.
+ * Each site's values in UTC. `DateTime` is read in AEST, and `Seconds`, its
+ * Unix time, must agree with it. A row with an empty or unreadable level or
+ * position throws, as only `-99.000` marks a missing value.
  */
 export function parseFeed(text: string): Map<string, FeedSite> {
   const lines = text.split(/\r?\n/);
@@ -47,13 +68,18 @@ export function parseFeed(text: string): Map<string, FeedSite> {
     const f = line.split(",").map((x) => x.trim());
     if (f.length !== HEADER.length)
       throw new Error(`Queensland feed row has ${f.length} fields: ${line.slice(0, 150)}`);
-    const [site, , dateTime, value, , , lat, lon] = f as [string, ...string[]];
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dateTime!))
+    const [site, seconds, dateTime, value, , , lat, lon] = f as [string, ...string[]];
+    if (!site) throw new Error(`Queensland feed row has no site: ${line.slice(0, 150)}`);
+    const time = localTime(dateTime!);
+    if (Number.isNaN(time))
       throw new Error(`Unreadable Queensland feed time: ${line.slice(0, 150)}`);
-    const time = Date.parse(`${dateTime}Z`) - LOCAL_OFFSET_MS;
+    if (seconds !== String(time / 1000))
+      throw new Error(
+        `Queensland feed Seconds ${seconds} isn't ${dateTime} AEST: ${line.slice(0, 150)}`,
+      );
+    if (![value, lat, lon].every((x) => NUMBER.test(x!)))
+      throw new Error(`Unreadable Queensland feed level or position: ${line.slice(0, 150)}`);
     const level = Number(value);
-    if (!Number.isFinite(level))
-      throw new Error(`Unreadable Queensland feed level: ${line.slice(0, 150)}`);
     let entry = sites.get(site);
     if (!entry) {
       entry = {
@@ -64,8 +90,6 @@ export function parseFeed(text: string): Map<string, FeedSite> {
         repeated: false,
         seen: new Map(),
       };
-      if (!Number.isFinite(entry.lat) || !Number.isFinite(entry.lon))
-        throw new Error(`Queensland feed site ${site} has no position`);
       sites.set(site, entry);
     }
     const earlier = entry.seen.get(time);

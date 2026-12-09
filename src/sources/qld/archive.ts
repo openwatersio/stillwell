@@ -30,7 +30,8 @@ function degrees(value: string, label: string): number {
  * only, as from Mackay's one-minute 2020 file. It throws on a file whose
  * readings aren't on LAT at its station datum, aren't on UTC+10, aren't at an
  * interval that divides ten minutes, or whose rows don't add up to the count
- * it states.
+ * it states, and on a row whose time doesn't exist or is listed twice with
+ * two values. A time listed twice with one value is read once.
  */
 export function parseArchive(text: string): Archive {
   const lines = text.split(/\r?\n/);
@@ -67,6 +68,8 @@ export function parseArchive(text: string): Archive {
   const count = Number(value("Number of valid readings"));
 
   const rows: Archive["rows"] = [];
+  /** Each time read; Townsville's 2020 file lists a day twice, with the same values, counted twice. */
+  const seen = new Map<number, number>();
   let read = 0;
   for (const line of lines.slice(start + 1)) {
     if (!line.trim()) continue;
@@ -74,10 +77,30 @@ export function parseArchive(text: string): Archive {
     if (!m) throw new Error(`Unreadable MSQ archive row: ${line.slice(0, 100)}`);
     read++;
     const [, day, month, year, hour, minute, ind, level] = m as unknown as string[];
+    const local = new Date(Date.UTC(+year!, +month! - 1, +day!, +hour!, +minute!));
+    if (
+      local.getUTCFullYear() !== +year! ||
+      local.getUTCMonth() !== +month! - 1 ||
+      local.getUTCDate() !== +day! ||
+      local.getUTCHours() !== +hour! ||
+      local.getUTCMinutes() !== +minute!
+    )
+      throw new Error(`MSQ archive row has a time that doesn't exist: ${line.trim()}`);
     if (ind !== INTERVAL_READING || +minute! % INTERVAL_MIN) continue;
-    const time = Date.UTC(+year!, +month! - 1, +day!, +hour!, +minute!) - LOCAL_OFFSET_MS;
-    rows.push({ time, level: Number(level) });
+    const time = local.getTime() - LOCAL_OFFSET_MS;
+    const value = Number(level);
+    const earlier = seen.get(time);
+    if (earlier !== undefined) {
+      if (earlier !== value)
+        throw new Error(
+          `MSQ archive lists ${day}/${month}/${year} ${hour}:${minute} twice, as ${earlier} and ${value}`,
+        );
+      continue;
+    }
+    seen.set(time, value);
+    rows.push({ time, level: value });
   }
+  rows.sort((a, b) => a.time - b.time);
   if (read !== count)
     throw new Error(`MSQ archive has ${read} rows but states ${count} valid readings`);
   return {

@@ -31,6 +31,7 @@ export const metadata: SourceMetadata = {
   id: "qld",
   name: "Queensland Government tide gauges",
   url: FEED_PAGE,
+  // The catalogue gives CC-BY-4.0 as the `license_id` of the feed's dataset and of each archive dataset.
   license: {
     id: "CC-BY-4.0",
     name: "Creative Commons Attribution 4.0",
@@ -60,14 +61,30 @@ const feed = async () => parseFeed(await getText(FEED_URL, { fresh: true }));
 let catalogue: { at: number; datasets: Promise<Dataset[]> } | undefined;
 /** The catalogue, read once in a while rather than for each station-year a backfill asks for. */
 function cachedDatasets(fresh = false): Promise<Dataset[]> {
-  if (fresh || !catalogue || Date.now() - catalogue.at > 3600_000)
-    catalogue = { at: Date.now(), datasets: datasets() };
+  if (fresh || !catalogue || Date.now() - catalogue.at > 3600_000) {
+    const read = datasets();
+    const entry = { at: Date.now(), datasets: read };
+    catalogue = entry;
+    // A failed read isn't kept, so the next call reads the catalogue again.
+    read.catch(() => {
+      if (catalogue === entry) catalogue = undefined;
+    });
+  }
   return catalogue.datasets;
 }
 
-async function newestArchive(d: Dataset): Promise<Archive> {
+/**
+ * The header of a dataset's newest file, for a gauge's position; null, with a
+ * warning, where it can't be read, so one bad file leaves the rest of the list.
+ */
+async function newestArchive(d: Dataset): Promise<Archive | null> {
   const year = Math.max(...d.years.keys());
-  return archiveYear(d, year);
+  try {
+    return await archiveYear(d, year);
+  } catch (e) {
+    console.warn(`qld: leaving ${d.name} out of the list: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 async function archiveYear(d: Dataset, year: number): Promise<Archive> {
@@ -129,6 +146,14 @@ function listed(
 async function stations(): Promise<QldStation[]> {
   const [sites, found] = await Promise.all([feed(), cachedDatasets(true)]);
   const byName = new Map(found.map((d) => [d.name, d]));
+  // A paired gauge whose archive now holds another station number was replaced: its pair needs checking again.
+  for (const [site, pair] of Object.entries(SITES)) {
+    const d = byName.get(pair.dataset);
+    if (d && d.code !== pair.number)
+      throw new Error(
+        `qld/${site} is paired with MSQ ${pair.number}, but its archive is ${d.code}`,
+      );
+  }
   const out: QldStation[] = [];
   for (const [site, f] of sites)
     out.push(listed(site, NAMES[site] ?? site, f.lat, f.lon, true, SITES[site] ?? null));
@@ -137,18 +162,18 @@ async function stations(): Promise<QldStation[]> {
     const d = byName.get(pair.dataset);
     if (!d) continue;
     const a = await newestArchive(d);
-    if (a.number !== pair.number)
-      throw new Error(`${site} is paired with MSQ ${pair.number}, but its archive is ${a.number}`);
+    if (!a) continue;
     out.push(listed(site, NAMES[site] ?? placeOf(d), a.lat, a.lon, false, pair));
   }
   const paired = new Set(Object.values(SITES).map((s) => s.dataset));
   for (const d of found) {
     if (paired.has(d.name)) continue;
     const a = await newestArchive(d);
-    // An archive whose slug is a feed site's name, as Karumba's, is another gauge than that site's,
-    // whether or not the feed carries the site today.
-    const taken = sites.has(d.slug) || NAMES[d.slug] || SITES[d.slug];
-    const id = taken ? `${d.slug}-${d.code.toLowerCase()}` : d.slug;
+    if (!a) continue;
+    // An archive whose slug is a known feed site's name, as Karumba's, is another gauge than that
+    // site's. The test is against NAMES, not today's feed, so the ID never moves; a new feed site
+    // named like an archive fails the list as two gauges with one ID until NAMES has it.
+    const id = NAMES[d.slug] || SITES[d.slug] ? `${d.slug}-${d.code.toLowerCase()}` : d.slug;
     out.push(listed(id, placeOf(d), a.lat, a.lon, false, { dataset: d.name, number: a.number }));
   }
   const ids = new Set<string>();
@@ -198,25 +223,34 @@ async function recent(
 
 const localYear = (time: number) => new Date(time + LOCAL_OFFSET_MS).getUTCFullYear();
 
+const monthOf = (time: number) => {
+  const d = new Date(time);
+  return d.getUTCFullYear() * 12 + d.getUTCMonth();
+};
+
 /**
- * A station's archived years over [start, end), or the feed's last days for a
- * site only the feed carries. An archive year MSQ hosts where a script can't
- * reach it throws, so a backfill never takes it for an empty year.
+ * A station's archived years over [start, end). A site only the feed carries
+ * has none: its values come from the poller, and a backfill that returned the
+ * feed's week would replace the polled values of the months it touches.
+ *
+ * A backfill replaces each UTC month the result has values in, so a month
+ * whose last hours fall in a local year MSQ hasn't archived yet, the 14:00 to
+ * 24:00 UTC of a 31 December, is left out until that year's file is published,
+ * and keeps its polled values meanwhile. An archive year MSQ hosts where a
+ * script can't reach it throws, so a backfill never takes it for an empty year.
  */
 async function observations(station: Station, start: Date, end: Date): Promise<Observation[]> {
   if (station.datum !== expectedDatum(station))
     throw new Error(
       `Queensland ${station.id} is on ${expectedDatum(station)}, asked in ${station.datum}`,
     );
-  const name = (station as QldStation).dataset;
-  if (!name) {
-    const f = (await feed()).get(station.source_id);
-    if (f?.repeated)
-      throw new Error(`The Queensland feed gives ${station.id} two different values at one time`);
-    return f ? within(f.rows, start, end, Flag.preliminary) : [];
-  }
+  const { dataset: name, msq_number: number } = station as QldStation;
+  if (!name) return [];
   const d = (await cachedDatasets()).find((x) => x.name === name);
   if (!d) throw new Error(`The Queensland catalogue no longer lists ${name}`);
+  if (d.code !== number)
+    throw new Error(`${station.id} is MSQ ${number}, but its archive is now ${d.code}`);
+  const newest = Math.max(...d.years.keys());
   const rows: Observation[] = [];
   for (let year = localYear(start.getTime()); year <= localYear(end.getTime() - 1); year++) {
     const blocked = d.blocked.get(year);
@@ -227,7 +261,9 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
     if (!d.years.has(year)) continue;
     rows.push(...within((await archiveYear(d, year)).rows, start, end, Flag.good));
   }
-  return rows;
+  // The UTC month holding the first hours of the year after the newest archive.
+  const pending = monthOf(Date.UTC(newest + 1, 0, 1) - LOCAL_OFFSET_MS);
+  return rows.filter((r) => monthOf(r.time) !== pending);
 }
 
 export const source: Source = {
