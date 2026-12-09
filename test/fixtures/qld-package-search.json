@@ -1,0 +1,179 @@
+{
+ "success": true,
+ "result": {
+  "count": 4,
+  "results": [
+   {
+    "name": "bundaberg-tide-gauge-archived-interval-recordings",
+    "title": "Bundaberg tide gauge\u2014archived interval recordings",
+    "organization": {
+     "title": "Transport and Main Roads"
+    },
+    "resources": [
+     {
+      "name": "2025 \u2014 Bundaberg tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/a9ad661a-82ca-4d0d-9a1c-37a25bc1dfcc/resource/39522066-fccf-4812-8da2-43746c5a31ff/download/r051011a_bundaberg-burnett-heads-port-gauge_2025_10min.csv"
+     },
+     {
+      "name": "2024\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/a9ad661a-82ca-4d0d-9a1c-37a25bc1dfcc/resource/2da3bc86-32a7-4c01-bb71-8781e9dcbdf9/download/h051011a_10min_2024_bundaberg.csv"
+     },
+     {
+      "name": "2023\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/a9ad661a-82ca-4d0d-9a1c-37a25bc1dfcc/resource/0adfeb7d-123a-4640-b6e1-90f197bc925d/download/h051011a_2023_bundaberg_10min.csv"
+     },
+     {
+      "name": "2022\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/a9ad661a-82ca-4d0d-9a1c-37a25bc1dfcc/resource/871ba91d-6961-449a-a798-b49fab067160/download/h051011a_2022_bundaberg_10min.csv"
+     },
+     {
+      "name": "2021\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/a9ad661a-82ca-4d0d-9a1c-37a25bc1dfcc/resource/d2371c7a-a698-4b03-bd77-b391631b2322/download/h051011a_2021_bundaberg_10min.csv"
+     },
+     {
+      "name": "2020\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/a9ad661a-82ca-4d0d-9a1c-37a25bc1dfcc/resource/042f17e9-c0ea-4e50-80fb-caa9b35ee206/download/h051011a_2020.csv"
+     },
+     {
+      "name": "2019\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "TXT",
+      "url": "http://www.tmr.qld.gov.au/-/media/aboutus/corpinfo/Open%20data/bundabergtidegauge/H051011A_2019.csv"
+     },
+     {
+      "name": "2018\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "TXT",
+      "url": "http://www.tmr.qld.gov.au/-/media/aboutus/corpinfo/Open%20data/bundabergtidegauge/H051011A_2018.csv"
+     },
+     {
+      "name": "2017\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "TXT",
+      "url": "http://www.tmr.qld.gov.au/-/media/aboutus/corpinfo/Open%20data/bundabergtidegauge/H051011A_2017.csv"
+     },
+     {
+      "name": "2016\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "TXT",
+      "url": "http://www.tmr.qld.gov.au/-/media/aboutus/corpinfo/Open%20data/bundabergtidegauge/H051011A_2016.csv"
+     },
+     {
+      "name": "2015\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "TXT",
+      "url": "http://www.tmr.qld.gov.au/-/media/aboutus/corpinfo/Open%20data/bundabergtidegauge/H051011A_2015.csv"
+     },
+     {
+      "name": "2011-2014\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "TXT",
+      "url": "http://www.tmr.qld.gov.au/~/media/aboutus/corpinfo/Open%20data/bundabergtidegauge/H051011A_2011to2014.ashx"
+     },
+     {
+      "name": "2001-2010\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "TXT",
+      "url": "http://www.tmr.qld.gov.au/~/media/aboutus/corpinfo/Open%20data/bundabergtidegauge/H051011A_2001to2010.ashx"
+     },
+     {
+      "name": "1996-2000\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "TXT",
+      "url": "http://www.tmr.qld.gov.au/~/media/aboutus/corpinfo/Open%20data/bundabergtidegauge/H051011A_1996to2000.ashx"
+     },
+     {
+      "name": "Description till 31/12/2019\u2014Bundaberg tide gauge archived interval recordings",
+      "format": "TXT",
+      "url": "http://www.tmr.qld.gov.au/~/media/aboutus/corpinfo/Open%20data/bundabergtidegauge/H051011A_description.ashx"
+     }
+    ]
+   },
+   {
+    "name": "tangalooma-jetty-tide-gauge-archived-interval-recordings",
+    "title": "Tangalooma Jetty tide gauge\u2014archived interval recordings",
+    "organization": {
+     "title": "Transport and Main Roads"
+    },
+    "resources": [
+     {
+      "name": "2025 \u2014 Tangalooma Jetty tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/ccd23de9-2d4d-4740-b6c2-c451d6fa3293/resource/3460779a-c4dc-40c1-b7b3-f4b5c7707813/download/r101023_tangalooma-jetty_2025_10min.csv"
+     },
+     {
+      "name": "2024 \u2014 Tangalooma Jetty tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/ccd23de9-2d4d-4740-b6c2-c451d6fa3293/resource/d6595944-0cb4-4d2f-a507-f7306ec6e684/download/r101023_tangalooma-jetty_2024_10min.csv"
+     },
+     {
+      "name": "2023 \u2014 Tangalooma Jetty tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/ccd23de9-2d4d-4740-b6c2-c451d6fa3293/resource/ebe37608-98e1-4643-9c15-7f7667fe70ee/download/r101023_tangalooma-jetty_2023_10min.csv"
+     },
+     {
+      "name": "2022 \u2014 Tangalooma Jetty tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/ccd23de9-2d4d-4740-b6c2-c451d6fa3293/resource/4ae2dee5-4e0b-4e89-83ee-e6e6708e44df/download/r101023_tangalooma-jetty_2022_10min.csv"
+     },
+     {
+      "name": "2021 \u2014 Tangalooma Jetty tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/ccd23de9-2d4d-4740-b6c2-c451d6fa3293/resource/4b944704-e3c2-424c-aa46-71c30293e5cd/download/r101023_tangalooma-jetty_2021_10min.csv"
+     },
+     {
+      "name": "2020 \u2014 Tangalooma Jetty tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/ccd23de9-2d4d-4740-b6c2-c451d6fa3293/resource/aa81c355-0160-44bb-82c0-673a2134ff1e/download/r101023_tangalooma-jetty_2020_10min.csv"
+     },
+     {
+      "name": "2019 \u2014 Tangalooma Jetty tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/ccd23de9-2d4d-4740-b6c2-c451d6fa3293/resource/cd8ea5fd-a72c-4542-842d-608176eb97c9/download/r101023_tangalooma-jetty_2019_10min.csv"
+     },
+     {
+      "name": "2018 \u2014 Tangalooma Jetty tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/ccd23de9-2d4d-4740-b6c2-c451d6fa3293/resource/ad1254d6-593b-4907-a15a-6ac099747f76/download/r101023_tangalooma-jetty_2018_10min.csv"
+     },
+     {
+      "name": "2017 \u2014 Tangalooma Jetty tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/ccd23de9-2d4d-4740-b6c2-c451d6fa3293/resource/1e91c676-c6a0-4513-8ef7-e43f3d0d5d90/download/r101023_tangalooma-jetty_2017_10min.csv"
+     }
+    ]
+   },
+   {
+    "name": "lizard-island-tide-gauge-archived-interval-recordings",
+    "title": "Lizard Island tide gauge\u2014archived interval recordings",
+    "organization": {
+     "title": "Transport and Main Roads"
+    },
+    "resources": [
+     {
+      "name": "2010 \u2014 Lizard Island tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/a2cac5a0-e217-4d08-a004-b601bdedada1/resource/314c760d-e7d6-4095-92c7-1bb00b98551b/download/r042002a_lizard-island_2010_10min.csv"
+     },
+     {
+      "name": "1982 \u2014 Lizard Island tide gauge archived interval recordings",
+      "format": "CSV",
+      "url": "https://www.data.qld.gov.au/dataset/a2cac5a0-e217-4d08-a004-b601bdedada1/resource/f7744262-279e-469e-85a9-6db765156f79/download/r042002a_lizard-island_1982_60min.csv"
+     }
+    ]
+   },
+   {
+    "name": "coastal-data-system-tide-data",
+    "title": "Coastal Data System \u2013 Near real time tide data",
+    "organization": {
+     "title": "Environment, Tourism, Science and Innovation"
+    },
+    "resources": [
+     {
+      "name": "Tide data (7 day)",
+      "format": "CSV",
+      "url": "https://apps.des.qld.gov.au/data-sets/storm-tides/stdtide-7dayopdata.csv?timestamp=2026-12-09T20:03:01+10:00"
+     }
+    ]
+   }
+  ]
+ }
+}

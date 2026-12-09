@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { fetchText, setTransport } from "../src/http.ts";
 import { parseArchive } from "../src/sources/qld/archive.ts";
+import { CATALOGUE_URL, datasets } from "../src/sources/qld/catalogue.ts";
 import { parseFeed } from "../src/sources/qld/feed.ts";
 
 const fixture = (name: string) => readFile(new URL(`fixtures/${name}`, import.meta.url), "utf8");
@@ -77,4 +79,60 @@ test("parseArchive checks the count", async () => {
     "",
   );
   assert.throws(() => parseArchive(text), /valid readings/);
+});
+
+async function catalogue(t: { after: (fn: () => void) => void }) {
+  const json = await fixture("qld-package-search.json");
+  t.after(() => setTransport(fetchText));
+  setTransport(async (url) => {
+    if (url === CATALOGUE_URL) return json;
+    throw new Error(`Unexpected request ${url}`);
+  });
+  return new Map((await datasets()).map((d) => [d.slug, d]));
+}
+
+test("datasets reads years", async (t) => {
+  const tangalooma = (await catalogue(t)).get("tangalooma-jetty")!;
+  assert.deepEqual([...tangalooma.years.keys()].sort(), [2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]);
+  for (const url of tangalooma.years.values())
+    assert.match(url, /^https:\/\/www\.data\.qld\.gov\.au\/.*\/download\//);
+  assert.equal(tangalooma.blocked.size, 0);
+});
+
+test("datasets separates tmr-hosted years", async (t) => {
+  const bundaberg = (await catalogue(t)).get("bundaberg")!;
+  assert.deepEqual([...bundaberg.years.keys()].sort(), [2020, 2021, 2022, 2023, 2024, 2025]);
+  const blocked = [...bundaberg.blocked.keys()].sort((a, b) => a - b);
+  assert.deepEqual(blocked, Array.from({ length: 24 }, (_, i) => 1996 + i));
+  assert.equal(bundaberg.blocked.get(1997), bundaberg.blocked.get(2000));
+  assert.match(bundaberg.blocked.get(2019)!, /www\.tmr\.qld\.gov\.au/);
+});
+
+test("datasets keeps only TMR's datasets", async (t) => {
+  const all = await catalogue(t);
+  assert.equal(all.size, 3);
+  assert.ok(!all.has("coastal-data-system-tide-data"));
+});
+
+test("datasets slugs", async (t) => {
+  const lizard = (await catalogue(t)).get("lizard-island")!;
+  assert.equal(lizard.name, "lizard-island-tide-gauge-archived-interval-recordings");
+});
+
+test("datasets name each gauge by its newest file's code", async (t) => {
+  const all = await catalogue(t);
+  assert.equal(all.get("tangalooma-jetty")!.code, "101023");
+  assert.equal(all.get("bundaberg")!.code, "051011A");
+});
+
+test("datasets leave out other gauges' and hourly files", async (t) => {
+  const json = (await fixture("qld-package-search.json"))
+    .replace("r101023_tangalooma-jetty_2017_10min.csv", "r999999_tangalooma-jetty_2017_10min.csv")
+    .replace("r101023_tangalooma-jetty_2018_10min.csv", "r101023_tangalooma-jetty_2018_60min.csv");
+  t.after(() => setTransport(fetchText));
+  setTransport(async () => json);
+  const tangalooma = (await datasets()).find((d) => d.slug === "tangalooma-jetty")!;
+  assert.ok(!tangalooma.years.has(2017));
+  assert.ok(!tangalooma.years.has(2018));
+  assert.ok(tangalooma.years.has(2019));
 });
