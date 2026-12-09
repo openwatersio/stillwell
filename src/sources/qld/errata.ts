@@ -1,4 +1,4 @@
-import type { ErrataFile } from "../../errata.ts";
+import { flaggedSpan, type ErrataFile } from "../../errata.ts";
 import { NAMES, SITES } from "./sites.ts";
 
 const CATALOGUE =
@@ -92,6 +92,21 @@ export default {
           if (!later.length) throw new Error(`The store holds no ${id} levels in 2023`);
         }
       },
+    },
+    {
+      id: "qld-cape-ferguson-clock-drift",
+      stations: ["qld/capeferg"],
+      since: "2019-03-12",
+      until: "2022-02-03",
+      handling: "flagged",
+      error:
+        "MSQ's Cape Ferguson archive (033007A) is stamped late, by a clock that wanders, from 12 March 2019 to early February 2022, as GESLA's copy of the same gauge's record is (erratum `gesla-cape-ferguson-clock-drift`).",
+      response:
+        "12 March 2019 to 2 February 2022 is flagged `suspect`. The adapter doesn't move the times, since the lag changes from day to day.",
+      evidence:
+        "December 2026. A `pair-check` of each year against BOM's Cape Ferguson record (`bom/995`), which runs on time, finds the best lag at 10 minutes in 2020, with 1.7 cm RMS against 6.1 at 0, and at 20 minutes in 2021, 3.3 cm against 9.0; in 2022, at 0 minutes, with 5.4 cm RMS, the late January included; in 2024 and 2025, at 0 minutes, with 1.9 and 2.2 cm. GESLA's erratum times the start and the end against UHSLC's and BOM's records.",
+      // The store holds no Cape Ferguson values before 2020, whose files refuse scripts, so the day before the span has none to read.
+      check: (store, e) => flaggedSpan(store, e, e.stations ?? [], { sinceDay: false }),
     },
     {
       id: "qld-st-pauls-holds-kubin",
