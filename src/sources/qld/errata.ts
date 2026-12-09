@@ -28,6 +28,37 @@ export default {
         const to = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
         const rows = await store.levels(e.stations![0]!, from, to);
         if (!rows.length) throw new Error(`The store holds no Karumba levels from ${from}`);
+        if (rows.some((r, i) => i > 0 && r.time <= rows[i - 1]!.time))
+          throw new Error("The store holds a Karumba time twice");
+      },
+    },
+    {
+      id: "qld-townsville-2020-day-listed-twice",
+      stations: ["qld/townsville"],
+      handling: "corrected",
+      error:
+        "Townsville's 2020 archive lists every reading of 2 October local time twice, with the same values, and counts both copies as valid readings.",
+      response: "The store reads each time once.",
+      evidence: `The 2020 file of townsville-tide-gauge-archived-interval-recordings (${CATALOGUE}), read on 2026-12-09, holds 144 repeated times from 2020-10-01T14:00Z to 2020-10-02T13:50Z.`,
+      async check(store, e) {
+        const rows = await store.levels(e.stations![0]!, "2020-10-01", "2020-10-04");
+        if (!rows.length) throw new Error("The store holds no Townsville levels on 2 October 2020");
+        if (rows.some((r, i) => i > 0 && r.time <= rows[i - 1]!.time))
+          throw new Error("The store holds a Townsville time twice");
+      },
+    },
+    {
+      id: "qld-brisbane-bar-years-without-header",
+      stations: ["qld/whyteislandnx"],
+      handling: "avoided",
+      error:
+        "Brisbane Bar's 1996-2000, 2001-2010 and 2011-2014 archive files hold bare DDMMYYYYHHMM level lines, with no header to state the gauge, datum or time zone.",
+      response:
+        "A backfill refuses those files, and the store holds no Brisbane Bar levels before 2015.",
+      evidence: `The three files of brisbane-bar-tide-gauge-archived-interval-recordings (${CATALOGUE}), read on 2026-12-09, open with lines such as 010120110000  0.726.`,
+      async check(store, e) {
+        const rows = await store.levels(e.stations![0]!, "1996-01-01", "2015-01-01");
+        if (rows.length) throw new Error("The store holds Brisbane Bar levels before 2015");
       },
     },
     {

@@ -28,8 +28,12 @@ export interface FeedSite {
   lat: number;
   lon: number;
   rows: { time: number; level: number }[];
-  /** Whether the feed gave two different values at one time, so neither can be trusted. */
-  repeated: boolean;
+  /**
+   * Why none of the site's values can be trusted, from its first bad row: two
+   * different values at one time, or a level, position or time that can't be
+   * read. Null for a site whose rows all read.
+   */
+  refusal: string | null;
 }
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
@@ -52,10 +56,22 @@ function localTime(dateTime: string): number {
   return utc - LOCAL_OFFSET_MS;
 }
 
+/** Why a row can't be read, or null for one that can. */
+function rowProblem(f: string[], time: number): string | null {
+  const [, seconds, dateTime, value, , , lat, lon] = f;
+  if (Number.isNaN(time)) return `has an unreadable time, ${dateTime}`;
+  if (seconds !== String(time / 1000)) return `gives Seconds ${seconds} for ${dateTime} AEST`;
+  if (![value, lat, lon].every((x) => NUMBER.test(x!)))
+    return `has an unreadable level or position: ${f.join(",")}`;
+  return null;
+}
+
 /**
  * Each site's values in UTC. `DateTime` is read in AEST, and `Seconds`, its
- * Unix time, must agree with it. A row with an empty or unreadable level or
- * position throws, as only `-99.000` marks a missing value.
+ * Unix time, must agree with it. A row with an empty or unreadable level,
+ * position or time, as only `-99.000` marks a missing value, refuses its site,
+ * so one bad site doesn't stop the others. A file whose header or row shape
+ * differs throws.
  */
 export function parseFeed(text: string): Map<string, FeedSite> {
   const lines = text.split(/\r?\n/);
@@ -68,33 +84,28 @@ export function parseFeed(text: string): Map<string, FeedSite> {
     const f = line.split(",").map((x) => x.trim());
     if (f.length !== HEADER.length)
       throw new Error(`Queensland feed row has ${f.length} fields: ${line.slice(0, 150)}`);
-    const [site, seconds, dateTime, value, , , lat, lon] = f as [string, ...string[]];
+    const site = f[0]!;
     if (!site) throw new Error(`Queensland feed row has no site: ${line.slice(0, 150)}`);
-    const time = localTime(dateTime!);
-    if (Number.isNaN(time))
-      throw new Error(`Unreadable Queensland feed time: ${line.slice(0, 150)}`);
-    if (seconds !== String(time / 1000))
-      throw new Error(
-        `Queensland feed Seconds ${seconds} isn't ${dateTime} AEST: ${line.slice(0, 150)}`,
-      );
-    if (![value, lat, lon].every((x) => NUMBER.test(x!)))
-      throw new Error(`Unreadable Queensland feed level or position: ${line.slice(0, 150)}`);
-    const level = Number(value);
     let entry = sites.get(site);
     if (!entry) {
-      entry = {
-        site,
-        lat: Number(lat),
-        lon: Number(lon),
-        rows: [],
-        repeated: false,
-        seen: new Map(),
-      };
+      entry = { site, lat: NaN, lon: NaN, rows: [], refusal: null, seen: new Map() };
       sites.set(site, entry);
     }
+    const time = localTime(f[2]!);
+    const problem = rowProblem(f, time);
+    if (problem) {
+      entry.refusal ??= `The Queensland feed's ${site} row ${problem}`;
+      continue;
+    }
+    if (Number.isNaN(entry.lat)) {
+      entry.lat = Number(f[6]);
+      entry.lon = Number(f[7]);
+    }
+    const level = Number(f[3]);
     const earlier = entry.seen.get(time);
     if (earlier !== undefined) {
-      if (earlier !== level) entry.repeated = true;
+      if (earlier !== level)
+        entry.refusal ??= `The Queensland feed gives ${site} two different values at ${f[2]}`;
       continue;
     }
     entry.seen.set(time, level);

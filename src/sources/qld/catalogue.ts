@@ -35,8 +35,12 @@ interface Package {
   resources: { name: string; url: string }[];
 }
 
-/** A resource's name opens with its year, `2025 — …`, or its years, `1996-2000—…`, before a dash of any kind. */
-const YEARS = /^\s*(\d{4})(?:\s*-\s*(\d{4}))?\s*[—–-]/;
+/**
+ * A resource's name opens with its year, `2025 — …`, or its years, `1996-2000—…`,
+ * before a dash of any kind. A name the dash is followed by a digit in, such as
+ * `2001-10—…`, is a range it can't read, and doesn't match.
+ */
+const YEARS = /^\s*(\d{4})(?:\s*[-–]\s*(\d{4}))?\s*[—–-](?!\s*\d)/;
 /** A file's name opens with its station code, `r101023_…` or `H051011A_…`, and may give its interval, `_10min`. */
 const CODE = /^[rh]?(\d{6}[a-z]?)[-_.]/i;
 const INTERVAL = /_(\d+)min/;

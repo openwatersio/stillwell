@@ -28,45 +28,67 @@ test("parseFeed drops missing values", async () => {
 test("parseFeed collapses identical repeats", async () => {
   const sites = parseFeed(await fixture("qld-feed.csv"));
   const karumba = sites.get("karumba")!;
-  assert.equal(karumba.repeated, false);
+  assert.equal(karumba.refusal, null);
   assert.equal(karumba.rows.length, 144);
-  assert.equal(sites.get("mooloolaba")!.repeated, false);
+  assert.equal(sites.get("mooloolaba")!.refusal, null);
 });
 
-test("parseFeed marks repeats whose values differ", async () => {
+test("parseFeed refuses a site whose repeats differ", async () => {
   const text = (await fixture("qld-feed.csv")).replace(
     "karumba,1796133600,2026-12-02T00:00,3.774",
     "karumba,1796133600,2026-12-02T00:00,3.775",
   );
-  assert.equal(parseFeed(text).get("karumba")!.repeated, true);
+  assert.match(parseFeed(text).get("karumba")!.refusal ?? "", /two different values/);
 });
 
-test("parseFeed refuses an empty level or position", async () => {
+/** The feed with Mooloolaba's first row edited, read: Mooloolaba's refusal, and whether Karumba still reads. */
+async function withRow(edit: (fields: string[]) => string[]) {
   const text = await fixture("qld-feed.csv");
-  const row = "mooloolaba,1796133600,2026-12-02T00:00,";
-  const line = text.split("\n").find((l) => l.startsWith(row))!;
-  const f = line.split(",");
+  const line = text.split("\n").find((l) => l.startsWith("mooloolaba,1796133600,"))!;
+  const sites = parseFeed(text.replace(line, edit(line.split(",")).join(",")));
+  return { refusal: sites.get("mooloolaba")!.refusal, karumba: sites.get("karumba")! };
+}
+
+test("parseFeed refuses a site with an empty level or position, and only that site", async () => {
   for (const i of [3, 6, 7]) {
-    const blank = f.map((x, j) => (j === i ? "" : x)).join(",");
-    assert.throws(() => parseFeed(text.replace(line, blank)), /mooloolaba/, `field ${i}`);
+    const { refusal, karumba } = await withRow((f) => f.map((x, j) => (j === i ? "" : x)));
+    assert.match(refusal ?? "", /mooloolaba/, `field ${i}`);
+    assert.equal(karumba.refusal, null);
+    assert.equal(karumba.rows.length, 144);
   }
 });
 
-test("parseFeed refuses a date that doesn't exist", async () => {
-  const text = (await fixture("qld-feed.csv")).replace(
-    "mooloolaba,1796133600,2026-12-02T00:00,",
-    "mooloolaba,1796133600,2026-11-31T00:00,",
-  );
-  assert.throws(() => parseFeed(text), /2026-11-31/);
+test("parseFeed refuses a site with a date that doesn't exist", async () => {
+  const { refusal } = await withRow((f) => f.map((x, j) => (j === 2 ? "2026-11-31T00:00" : x)));
+  assert.match(refusal ?? "", /2026-11-31/);
 });
 
-test("parseFeed refuses a time its Seconds disagree with", async () => {
+test("parseFeed refuses a site with a time its Seconds disagree with", async () => {
   // Seconds is the Unix time of DateTime read in AEST.
-  const text = (await fixture("qld-feed.csv")).replace(
-    "mooloolaba,1796133600,2026-12-02T00:00,",
-    "mooloolaba,1796169600,2026-12-02T00:00,",
+  const { refusal } = await withRow((f) => f.map((x, j) => (j === 1 ? "1796169600" : x)));
+  assert.match(refusal ?? "", /1796169600/);
+});
+
+test("recent gives a refused site an error and the others their values", async (t) => {
+  await upstream(
+    t,
+    [],
+    (text) => text,
+    (text) =>
+      text.replace(
+        "mooloolaba,1796133600,2026-12-02T00:00,",
+        "mooloolaba,1796133600,2026-11-31T00:00,",
+      ),
   );
-  assert.throws(() => parseFeed(text), /1796169600/);
+  const ids = ["qld/mooloolaba", "qld/bananabank"];
+  const stations = await Promise.all(ids.map(station));
+  const got = await source.recent!(
+    stations,
+    new Date("2026-12-01T14:00Z"),
+    new Date("2026-12-02T14:00Z"),
+  );
+  assert.ok(got.get("qld/mooloolaba") instanceof Error);
+  assert.ok((got.get("qld/bananabank") as unknown[]).length > 100);
 });
 
 test("parseFeed refuses another header", async () => {
@@ -227,6 +249,23 @@ test("datasets read a year named with a hyphen or an en dash", async (t) => {
   ).get("tangalooma-jetty")!;
   assert.ok(tangalooma.years.has(2025));
   assert.ok(tangalooma.years.has(2024));
+});
+
+test("datasets read a range of years named with an en dash, and not a range they can't read", async (t) => {
+  const bundaberg = (
+    await catalogue(t, (json) => {
+      const p = json.result.results.find((x) => x.name.startsWith("bundaberg"));
+      for (const r of p.resources) {
+        if (r.name.startsWith("2011-2014")) r.name = r.name.replace("2011-2014—", "2011–2014 — ");
+        if (r.name.startsWith("2001-2010")) r.name = r.name.replace("2001-2010—", "2001-10—");
+      }
+    })
+  ).get("bundaberg")!;
+  assert.deepEqual(
+    [2011, 2012, 2013, 2014].map((y) => bundaberg.blocked.has(y)),
+    [true, true, true, true],
+  );
+  assert.equal(bundaberg.blocked.has(2001), false);
 });
 
 test("datasets reads years", async (t) => {
@@ -545,6 +584,23 @@ test("observations leave out a UTC December whose last hours are in a year not y
     new Date("2026-01-01T00:00:00Z"),
   );
   assert.deepEqual(rows, []);
+});
+
+const december2025 = [new Date("2025-12-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z")] as const;
+
+test("observations keep the last December of an archive-only gauge, which has no polled values", async (t) => {
+  await upstream(t);
+  const archiveOnly = { ...(await station("qld/tangalooma")), source_id: "tangalooma-jetty" };
+  const rows = await source.observations!(archiveOnly, ...december2025);
+  assert.equal(rows.length, 5);
+});
+
+test("observations keep the last December of a paired gauge whose archives stopped", async (t) => {
+  await upstream(t);
+  const tangalooma = await station("qld/tangalooma");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2028-06-01T00:00:00Z") });
+  const rows = await source.observations!(tangalooma, ...december2025);
+  assert.equal(rows.length, 5);
 });
 
 test("observations refuse an archive that is no longer the station's gauge", async (t) => {
