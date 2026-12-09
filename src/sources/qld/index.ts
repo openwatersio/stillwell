@@ -81,7 +81,11 @@ async function archiveYear(d: Dataset, year: number): Promise<Archive> {
 }
 
 /** A dataset's place name, from its title, such as "Lizard Island". */
-const placeOf = (d: Dataset) => d.title.split(/\s*(?:tide gauge|—)/i)[0]!.trim();
+const placeOf = (d: Dataset) =>
+  d.title
+    .split(/\s*(?:tide gauge|—)/i)[0]!
+    .replace(/\s+/g, " ")
+    .trim();
 
 function listed(
   site: string,

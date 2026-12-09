@@ -207,9 +207,13 @@ function headerFor(text: string, number: string, name: string, lat: string, lon:
     .replace("=, 153 22", `=, ${lon}`);
 }
 
-async function upstream(t: { after: (fn: () => void) => void }, requests: string[] = []) {
+async function upstream(
+  t: { after: (fn: () => void) => void },
+  requests: string[] = [],
+  editCatalogue: (text: string) => string = (text) => text,
+) {
   const feed = await fixture("qld-feed.csv");
-  const catalogue = await fixture("qld-package-search.json");
+  const catalogue = editCatalogue(await fixture("qld-package-search.json"));
   const tangalooma = await fixture("qld-tangalooma-2025.csv");
   t.after(() => setTransport(fetchText));
   setTransport(async (url) => {
@@ -254,6 +258,14 @@ test("stations lists feed sites and archive-only gauges", async (t) => {
   const goldcoast = all.get("qld/goldcoast")!;
   assert.equal(goldcoast.status, "active");
   assert.equal(goldcoast.live, true);
+});
+
+test("stations name an archive-only gauge with single spaces", async (t) => {
+  // The catalogue titles Weipa's beacon "Number 2  Beacon Weipa tide gauge—…".
+  await upstream(t, [], (text) =>
+    text.replace('"Lizard Island tide gauge', '"Lizard  Island tide gauge'),
+  );
+  assert.equal((await byId()).get("qld/lizard-island")!.name, "Lizard Island");
 });
 
 test("stations list a paired gauge the feed lacks under its feed name", async (t) => {
