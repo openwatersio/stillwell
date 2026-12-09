@@ -18,10 +18,11 @@ const ROW =
   /^(\d{1,2})\/(\d{2})\/(\d{4})\s*,\s*(\d{2}):(\d{2})\s*,\s*(-?\d+)\s*,\s*(-?\d+(?:\.\d+)?)[,\s]*$/;
 const INTERVAL_MIN = 10;
 
-function degrees(value: string, label: string): number {
+function degrees(value: string, label: string, limit: number): number {
   const m = /^(-?)(\d+)\s+(\d+(?:\.\d+)?)$/.exec(value.trim());
-  if (!m) throw new Error(`Unreadable MSQ archive ${label}: ${value}`);
-  const d = Number(m[2]) + Number(m[3]) / 60;
+  const d = m ? Number(m[2]) + Number(m[3]) / 60 : NaN;
+  if (!m || Number(m[3]) >= 60 || d > limit)
+    throw new Error(`Unreadable MSQ archive ${label}: ${value}`);
   return m[1] ? -d : d;
 }
 
@@ -30,8 +31,9 @@ function degrees(value: string, label: string): number {
  * only, as from Mackay's one-minute 2020 file. It throws on a file whose
  * readings aren't on LAT at its station datum, aren't on UTC+10, aren't at an
  * interval that divides ten minutes, or whose rows don't add up to the count
- * it states, and on a row whose time doesn't exist or is listed twice with
- * two values. A time listed twice with one value is read once.
+ * it states, and on an interval reading off that interval, a position that
+ * isn't one, or a row whose time doesn't exist or is listed twice with two
+ * values. A time listed twice with one value is read once.
  */
 export function parseArchive(text: string): Archive {
   const lines = text.split(/\r?\n/);
@@ -86,7 +88,10 @@ export function parseArchive(text: string): Archive {
       local.getUTCMinutes() !== +minute!
     )
       throw new Error(`MSQ archive row has a time that doesn't exist: ${line.trim()}`);
-    if (ind !== INTERVAL_READING || +minute! % INTERVAL_MIN) continue;
+    if (ind !== INTERVAL_READING) continue;
+    if (+minute! % interval)
+      throw new Error(`MSQ archive row is off its ${interval}-minute interval: ${line.trim()}`);
+    if (+minute! % INTERVAL_MIN) continue;
     const time = local.getTime() - LOCAL_OFFSET_MS;
     const value = Number(level);
     const earlier = seen.get(time);
@@ -106,8 +111,8 @@ export function parseArchive(text: string): Archive {
   return {
     number: value("Tidal Station Number"),
     name: value("Tidal Station Name"),
-    lat: degrees(value("Latitude"), "latitude"),
-    lon: degrees(value("Longitude"), "longitude"),
+    lat: degrees(value("Latitude"), "latitude", 90),
+    lon: degrees(value("Longitude"), "longitude", 180),
     rows,
   };
 }

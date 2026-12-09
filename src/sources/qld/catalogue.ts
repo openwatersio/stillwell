@@ -56,10 +56,13 @@ interface File {
 }
 
 export async function datasets(): Promise<Dataset[]> {
-  const { result } = await getJson<{ result: { count: number; results: Package[] } }>(
-    CATALOGUE_URL,
-    { fresh: true },
-  );
+  const { success, result } = await getJson<{
+    success: boolean;
+    result: { count: number; results: Package[] } | null;
+  }>(CATALOGUE_URL, { fresh: true });
+  if (success !== true || !result)
+    throw new Error("The Queensland catalogue answered its search with a failure");
+  if (!result.results.length) throw new Error("The Queensland catalogue's search found no archive");
   if (result.count > result.results.length)
     throw new Error(
       `The Queensland catalogue found ${result.count} archives but returned ${result.results.length}`,
@@ -81,16 +84,28 @@ export async function datasets(): Promise<Dataset[]> {
       const code = CODE.exec(file)?.[1]?.toUpperCase();
       const interval = INTERVAL.exec(file)?.[1];
       if (!code || (interval && interval !== "10")) continue;
+      const [first, last] = [Number(m[1]), Number(m[2] ?? m[1])];
+      if (last < first)
+        throw new Error(
+          `MSQ archive ${p.name} names a range that runs backwards: ${r.name.trim()}`,
+        );
       files.push({
-        first: Number(m[1]),
-        last: Number(m[2] ?? m[1]),
+        first,
+        last,
         url: r.url,
         code,
         blocked: host === "www.tmr.qld.gov.au",
       });
     }
-    const newest = files.filter((f) => !f.blocked).sort((a, b) => b.last - a.last)[0];
+    const readable = files.filter((f) => !f.blocked).sort((a, b) => b.last - a.last);
+    const newest = readable[0];
     if (!newest) continue;
+    // Two gauges' files for the newest year leave the dataset's gauge to the catalogue's order.
+    const rival = readable.find((f) => f.last === newest.last && f.code !== newest.code);
+    if (rival)
+      throw new Error(
+        `MSQ archive ${p.name} holds ${newest.code} and ${rival.code} in ${newest.last}`,
+      );
     const years = new Map<number, string>();
     const blocked = new Map<number, string>();
     // The catalogue's own copies first, so a year also listed on www.tmr.qld.gov.au is read from them.

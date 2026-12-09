@@ -11,7 +11,12 @@ import {
 import { parseArchive, type Archive } from "./archive.ts";
 import { datasets, type Dataset } from "./catalogue.ts";
 import { FEED_URL, LOCAL_OFFSET_MS, parseFeed } from "./feed.ts";
+import { defaultRefetch, yearOf } from "../schedule.ts";
 import { NAMES, SITES } from "./sites.ts";
+
+/** A table's own entry for a site, never one its prototype has, such as `constructor`'s. */
+const own = <T>(table: Record<string, T>, key: string): T | undefined =>
+  Object.hasOwn(table, key) ? table[key] : undefined;
 
 const DATASET_PAGE = "https://www.data.qld.gov.au/dataset/";
 const FEED_PAGE = `${DATASET_PAGE}coastal-data-system-near-real-time-storm-tide-data`;
@@ -26,8 +31,8 @@ const QPD = "QPD";
 const INTERVAL_S = 600;
 /** Cached archive years can still be revised until the year after next. */
 const SETTLED_YEARS = 2;
-/** Years after a gauge's newest archive that its next file may still come in. */
-const LATE_YEARS = 2;
+/** Years after a local year that MSQ may still publish its file: 2026's comes in early 2027. */
+const LATE_YEARS = 1;
 
 export const metadata: SourceMetadata = {
   id: "qld",
@@ -96,6 +101,13 @@ async function archiveYear(d: Dataset, year: number): Promise<Archive> {
   );
   if (archive.number !== d.code)
     throw new Error(`MSQ's ${year} archive at ${url} is station ${archive.number}, not ${d.code}`);
+  // A file holds the local years the catalogue names it for, one or a range.
+  const span = new Set([...d.years].filter(([, u]) => u === url).map(([y]) => y));
+  const stray = archive.rows.find((r) => !span.has(localYear(r.time)));
+  if (stray)
+    throw new Error(
+      `MSQ's ${year} archive at ${url} has a reading in ${localYear(stray.time)}, at ${new Date(stray.time).toISOString()}`,
+    );
   return archive;
 }
 
@@ -161,7 +173,9 @@ async function stations(): Promise<QldStation[]> {
     // A site with no row that reads has no position. The refresh fails rather than drop it, which
     // would stop its polling quietly; the list stands, and the poller reports the refusal.
     if (!Number.isFinite(f.lat)) throw new Error(f.refusal ?? `qld/${f.site} has no position`);
-    out.push(listed(f.site, NAMES[f.site] ?? f.site, f.lat, f.lon, true, SITES[f.site] ?? null));
+    out.push(
+      listed(f.site, own(NAMES, f.site) ?? f.site, f.lat, f.lon, true, own(SITES, f.site) ?? null),
+    );
   }
   for (const [site, pair] of Object.entries(SITES)) {
     if (sites.has(site)) continue;
@@ -169,7 +183,7 @@ async function stations(): Promise<QldStation[]> {
     if (!d) continue;
     const a = await newestArchive(d);
     if (!a) continue;
-    out.push(listed(site, NAMES[site] ?? placeOf(d), a.lat, a.lon, false, pair));
+    out.push(listed(site, own(NAMES, site) ?? placeOf(d), a.lat, a.lon, false, pair));
   }
   const paired = new Set(Object.values(SITES).map((s) => s.dataset));
   for (const d of found) {
@@ -179,7 +193,8 @@ async function stations(): Promise<QldStation[]> {
     // An archive whose slug is a known feed site's name, as Karumba's, is another gauge than that
     // site's. The test is against NAMES, not today's feed, so the ID never moves; a new feed site
     // named like an archive fails the list as two gauges with one ID until NAMES has it.
-    const id = NAMES[d.slug] || SITES[d.slug] ? `${d.slug}-${d.code.toLowerCase()}` : d.slug;
+    const id =
+      own(NAMES, d.slug) || own(SITES, d.slug) ? `${d.slug}-${d.code.toLowerCase()}` : d.slug;
     out.push(listed(id, placeOf(d), a.lat, a.lon, false, { dataset: d.name, number: a.number }));
   }
   const ids = new Set<string>();
@@ -225,26 +240,21 @@ async function recent(
 
 const localYear = (time: number) => new Date(time + LOCAL_OFFSET_MS).getUTCFullYear();
 
-const monthOf = (time: number) => {
-  const d = new Date(time);
-  return d.getUTCFullYear() * 12 + d.getUTCMonth();
-};
-
 /**
  * A station's archived years over [start, end). A site only the feed carries
  * has none: its values come from the poller, and a backfill that returned the
  * feed's week would replace the polled values of the months it touches.
  *
  * A backfill replaces each UTC month the result has values in, and counts a
- * UTC year whose last values are near its end as finished. So a month whose
- * last hours fall in a local year MSQ hasn't archived yet, the 14:00 to 24:00
- * UTC of a 31 December, is left out until that year's file is published: a
- * paired site keeps its polled values meanwhile, and the UTC year stays
- * unfinished, so a later backfill reads those hours from the new file. Once
- * the year after that has passed too without a file, MSQ has stopped
- * archiving the gauge, and the month is read as the archive has it. An
- * archive year MSQ hosts where a script can't reach it throws, so a backfill
- * never takes it for an empty year.
+ * UTC year whose last values are near its end as finished. A UTC December
+ * spans two local years, its last 10 hours falling on 1 January AEST, so
+ * while either year has no file, the month is left out: a paired site keeps
+ * its polled values meanwhile, and the UTC year stays unfinished, so a later
+ * backfill reads the month whole once the file is published. Once the year
+ * after the missing one has passed too, MSQ won't publish it, and the month
+ * is read as the archive has it. An archive year MSQ hosts where a script
+ * can't reach it throws, so a backfill never takes it for an empty year. A
+ * file of several years is read once.
  */
 async function observations(station: Station, start: Date, end: Date): Promise<Observation[]> {
   if (station.datum !== expectedDatum(station))
@@ -257,22 +267,28 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
   if (!d) throw new Error(`The Queensland catalogue no longer lists ${name}`);
   if (d.code !== number)
     throw new Error(`${station.id} is MSQ ${number}, but its archive is now ${d.code}`);
-  const newest = Math.max(...d.years.keys());
   const rows: Observation[] = [];
+  const read = new Set<string>();
   for (let year = localYear(start.getTime()); year <= localYear(end.getTime() - 1); year++) {
     const blocked = d.blocked.get(year);
     if (blocked)
       throw new Error(
         `MSQ's ${year} archive for ${station.id} is at ${blocked}, which refuses scripts`,
       );
-    if (!d.years.has(year)) continue;
+    const url = d.years.get(year);
+    if (!url || read.has(url)) continue;
+    read.add(url);
     rows.push(...within((await archiveYear(d, year)).rows, start, end, Flag.good));
   }
   // MSQ publishes a year's file early in the next, so a file is late, not abandoned, until the year after.
-  if (localYear(Date.now()) > newest + LATE_YEARS) return rows;
-  // The UTC month holding the first hours of the year after the newest archive.
-  const pending = monthOf(Date.UTC(newest + 1, 0, 1) - LOCAL_OFFSET_MS);
-  return rows.filter((r) => monthOf(r.time) !== pending);
+  const pending = (year: number) =>
+    !d.years.has(year) && localYear(Date.now()) <= year + LATE_YEARS;
+  return rows.filter((r) => {
+    const month = new Date(r.time);
+    const first = Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1);
+    const next = Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1);
+    return !pending(localYear(first)) && !pending(localYear(next - 1));
+  });
 }
 
 export const source: Source = {
@@ -281,4 +297,17 @@ export const source: Source = {
   recent,
   observations,
   pollOnly: (s) => !(s as QldStation).dataset,
+  // An archive that comes to hold another gauge's files, as when MSQ replaces one, starts a new record.
+  seriesChanged: (committed, listed) => {
+    const [was, is] = [(committed as QldStation).msq_number, (listed as QldStation).msq_number];
+    return was && is && was !== is ? `MSQ's archive is now station ${is}, not ${was}` : null;
+  },
+  schedule: {
+    // Archive-only gauges hold no preliminary values for the default refetch to find, and a December
+    // waits for the next year's file, so the last two years of every archive are read again.
+    refetch: (today) => [
+      ...defaultRefetch(today),
+      ["all", `${yearOf(today) - 2}`, `${yearOf(today) - 1}`, "--with-inactive"],
+    ],
+  },
 };

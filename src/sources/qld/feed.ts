@@ -61,7 +61,12 @@ function rowProblem(f: string[], time: number): string | null {
   const [, seconds, dateTime, value, , , lat, lon] = f;
   if (Number.isNaN(time)) return `has an unreadable time, ${dateTime}`;
   if (seconds !== String(time / 1000)) return `gives Seconds ${seconds} for ${dateTime} AEST`;
-  if (![value, lat, lon].every((x) => NUMBER.test(x!)))
+  if (
+    ![value, lat, lon].every((x) => NUMBER.test(x!)) ||
+    !Number.isFinite(Number(value)) ||
+    Math.abs(Number(lat)) > 90 ||
+    Math.abs(Number(lon)) > 180
+  )
     return `has an unreadable level or position: ${f.join(",")}`;
   return null;
 }

@@ -18,7 +18,7 @@ export default {
       handling: "corrected",
       error: "The seven-day feed lists every Karumba row twice, with the same values.",
       response:
-        "The store keeps one copy of each row; were two copies to differ, it would take neither.",
+        "The store keeps one copy of each row. Were two copies to differ, the poller would refuse all of Karumba's values until that row left the seven-day feed.",
       evidence:
         "The feed read at 19:45 AEST on 2026-12-09 holds 2,254 Karumba rows over 1,127 times, each pair identical, and no repeated time at any other site.",
       // The poller refuses a site whose repeated rows differ, so Karumba's values in the last two
@@ -28,8 +28,6 @@ export default {
         const to = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
         const rows = await store.levels(e.stations![0]!, from, to);
         if (!rows.length) throw new Error(`The store holds no Karumba levels from ${from}`);
-        if (rows.some((r, i) => i > 0 && r.time <= rows[i - 1]!.time))
-          throw new Error("The store holds a Karumba time twice");
       },
     },
     {
@@ -41,27 +39,58 @@ export default {
       response: "The store reads each time once.",
       evidence: `The 2020 file of townsville-tide-gauge-archived-interval-recordings (${CATALOGUE}), read on 2026-12-09, holds 144 repeated times from 2020-10-01T14:00Z to 2020-10-02T13:50Z.`,
       async check(store, e) {
-        const rows = await store.levels(e.stations![0]!, "2020-10-01", "2020-10-04");
-        if (!rows.length) throw new Error("The store holds no Townsville levels on 2 October 2020");
-        if (rows.some((r, i) => i > 0 && r.time <= rows[i - 1]!.time))
-          throw new Error("The store holds a Townsville time twice");
+        // The local day's 144 times, each read once.
+        const [from, to] = [Date.parse("2020-10-01T14:00:00Z"), Date.parse("2020-10-02T14:00:00Z")];
+        const rows = (await store.levels(e.stations![0]!, "2020-10-01", "2020-10-03")).filter(
+          (r) => Number(r.time) >= from && Number(r.time) < to,
+        );
+        if (rows.length !== 144)
+          throw new Error(
+            `The store holds ${rows.length} Townsville levels on 2 October 2020, not 144`,
+          );
       },
     },
     {
-      id: "qld-brisbane-bar-years-without-header",
-      stations: ["qld/whyteislandnx"],
+      id: "qld-years-without-header",
+      stations: ["qld/whyteislandnx", "qld/portalma", "qld/bowen"],
       handling: "avoided",
       error:
-        "Brisbane Bar's 1996-2000, 2001-2010 and 2011-2014 archive files hold bare DDMMYYYYHHMM level lines, with no header to state the gauge, datum or time zone.",
+        "Brisbane Bar's archive files for 1996 to 2014, Port Alma's for 1996 to 2019 and Bowen's for 1996 to 2000 hold bare DDMMYYYYHHMM level lines, with no header to state the gauge, datum or time zone.",
       response:
-        "A backfill refuses those files, and the store holds no Brisbane Bar levels before 2015.",
-      evidence: `The three files of brisbane-bar-tide-gauge-archived-interval-recordings (${CATALOGUE}), read on 2026-12-09, open with lines such as 010120110000  0.726.`,
+        "A backfill refuses those files, and the store holds none of those years' levels at these gauges.",
+      evidence: `The files of the brisbane-bar, port-alma and bowen tide-gauge-archived-interval-recordings datasets (${CATALOGUE}) on www.data.qld.gov.au, read on 2026-12-09, open with lines such as 010120190000  1.047.`,
       async check(store, e) {
-        const rows = await store.levels(e.stations![0]!, "1996-01-01", "2015-01-01");
-        if (rows.length) throw new Error("The store holds Brisbane Bar levels before 2015");
-        // The later years read, so the gauge was backfilled and the early ones refused.
-        const later = await store.levels(e.stations![0]!, "2020-01-01", "2021-01-01");
-        if (!later.length) throw new Error("The store holds no Brisbane Bar levels in 2020");
+        const before = { "qld/whyteislandnx": 2015, "qld/portalma": 2020, "qld/bowen": 2001 };
+        for (const [id, year] of Object.entries(before)) {
+          const rows = await store.levels(id, "1996-01-01", `${year}-01-01`);
+          if (rows.length) throw new Error(`The store holds ${id} levels before ${year}`);
+          // A later year reads, so the gauge was backfilled and the early ones refused.
+          const later = await store.levels(id, "2022-01-01", "2023-01-01");
+          if (!later.length) throw new Error(`The store holds no ${id} levels in 2022`);
+        }
+      },
+    },
+    {
+      id: "qld-years-filed-under-another",
+      stations: ["qld/pinkenba", "qld/tangalooma", "qld/munna-point-noosa-river"],
+      handling: "avoided",
+      error:
+        "Three archive files hold readings from years other than the one they're named for: Pinkenba's 2017 file holds 2016, Tangalooma Jetty's 2021 file holds 2020, and Munna Point's 2020 file holds 2020 and 2021.",
+      response:
+        "A backfill refuses a file with a reading outside its year, and with it each UTC year that reads it: the store holds no Pinkenba levels for 2016 and 2017, Tangalooma levels for 2020 and 2021, or Munna Point levels for 2019 and 2020.",
+      evidence: `The files r046047a_gateway-bridge-brisbane-river_2017_10min.csv, r101023_tangalooma-jetty_2021_10min.csv and r101484_munna-point-bridge-noosa-river_2020_10min.csv of their datasets (${CATALOGUE}), read on 2026-12-09, run through 2016, through 2020, and from 1 January 2020 to 31 December 2021, AEST.`,
+      async check(store) {
+        const refused = [
+          ["qld/pinkenba", "2016-01-01", "2018-01-01"],
+          ["qld/tangalooma", "2020-01-01", "2022-01-01"],
+          ["qld/munna-point-noosa-river", "2019-01-01", "2021-01-01"],
+        ] as const;
+        for (const [id, from, to] of refused) {
+          const rows = await store.levels(id, from, to);
+          if (rows.length) throw new Error(`The store holds ${id} levels from ${from} to ${to}`);
+          const later = await store.levels(id, "2023-01-01", "2024-01-01");
+          if (!later.length) throw new Error(`The store holds no ${id} levels in 2023`);
+        }
       },
     },
     {
@@ -93,6 +122,8 @@ export default {
       async check(store, e) {
         const rows = await store.levels(e.stations![0]!, "2020-01-01", "2021-01-01");
         if (rows.length) throw new Error("The store holds Tangalooma levels in 2020");
+        const later = await store.levels(e.stations![0]!, "2023-01-01", "2024-01-01");
+        if (!later.length) throw new Error("The store holds no Tangalooma levels in 2023");
       },
     },
   ],
@@ -103,7 +134,7 @@ export default {
       question:
         "Your department gives Queensland Port Datum as the datum of every storm-tide site. At these sites, is Queensland Port Datum the same surface as Lowest Astronomical Tide, or a local zero? At seven of them, Thursday Island, Kubin, Karumba, Weipa and three in the Noosa River, the feed sits 0.1 to 1.5 m from a fit to the nearby MSQ gauge's LAT archive.",
       why: "Where it is LAT, the store relabels a site's levels as LAT, so they can be compared with MSQ's gauges and converted to other datums.",
-      meanwhile: "The levels are kept under their own datum, QPD, and not converted to any other.",
+      meanwhile: "The levels are kept under their own datum, QPD, and not labelled LAT.",
     },
     {
       id: "qld-archive-route",

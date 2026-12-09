@@ -423,7 +423,10 @@ async function upstream(
         "152 23",
       );
     if (url.includes("r042002a_lizard-island_2010"))
-      return headerFor(tangalooma, "042002A", "LIZARD ISLAND", "-14 40", "145 28");
+      return headerFor(tangalooma, "042002A", "LIZARD ISLAND", "-14 40", "145 28").replaceAll(
+        "/2025 ,",
+        "/2010 ,",
+      );
     throw new Error(`Unexpected request ${url}`);
   };
   setTransport(transport);
@@ -710,6 +713,137 @@ test("observations read the catalogue again after a failed read", async (t) => {
     new Date("2025-01-01Z"),
   );
   assert.equal(rows.length, 20);
+});
+
+test("observations hold a UTC December back whose local year has no file", async (t) => {
+  // With 2024's file missing, December 2024 UTC would be only the first hours of 2025's file.
+  await upstream(t, [], (text) => text.replace(/\{\s*"name": "2024 [^}]*\},/, ""));
+  const tangalooma = await station("qld/tangalooma");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2025-06-01T00:00:00Z") });
+  const rows = await source.observations!(
+    tangalooma,
+    new Date("2024-12-01T00:00:00Z"),
+    new Date("2025-01-01T00:00:00Z"),
+  );
+  assert.deepEqual(rows, []);
+});
+
+test("observations read a file of several years once", async (t) => {
+  await upstream(t, [], (text) =>
+    text.replace('"2025 \\u2014 Tangalooma', '"2025-2026 \\u2014 Tangalooma'),
+  );
+  const tangalooma = await station("qld/tangalooma");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-06-01T00:00:00Z") });
+  const rows = await source.observations!(
+    tangalooma,
+    new Date("2025-01-01T00:00:00Z"),
+    new Date("2026-01-01T00:00:00Z"),
+  );
+  assert.equal(new Set(rows.map((r) => r.time)).size, rows.length);
+});
+
+test("observations refuse a row outside its file's year", async (t) => {
+  const inner = await upstream(t);
+  const tangalooma = await station("qld/tangalooma");
+  const text = (await fixture("qld-tangalooma-2025.csv")).replace(
+    "01/01/2025 , 00:10 ,",
+    "01/01/2024 , 00:10 ,",
+  );
+  setTransport(async (url) => (url.includes("r101023_tangalooma-jetty_2025") ? text : inner(url)));
+  await assert.rejects(
+    source.observations!(tangalooma, new Date("2025-01-01Z"), new Date("2025-02-01Z")),
+    /2024/,
+  );
+});
+
+test("parseArchive refuses a row off its file's interval", async () => {
+  const text = (await fixture("qld-tangalooma-2025.csv")).replace(
+    "01/01/2025 , 00:10 ,",
+    "01/01/2025 , 00:11 ,",
+  );
+  assert.throws(() => parseArchive(text), /00:11/);
+});
+
+test("parseArchive refuses a position that isn't one", async () => {
+  const text = await fixture("qld-tangalooma-2025.csv");
+  assert.throws(() => parseArchive(text.replace("=,-27 10", "=,-27 99")), /-27 99/);
+  assert.throws(() => parseArchive(text.replace("=, 153 22", "=, 253 22")), /253 22/);
+});
+
+test("parseFeed refuses a site with a position or level out of range", async () => {
+  for (const [i, value] of [
+    [6, "-91.0"],
+    [7, "181.0"],
+    [3, "1" + "0".repeat(310)],
+  ] as const) {
+    const { refusal, karumba } = await withRow((f) => f.map((x, j) => (j === i ? value : x)));
+    assert.match(refusal ?? "", /mooloolaba/, `field ${i}`);
+    assert.equal(karumba.refusal, null);
+  }
+});
+
+test("stations read a feed site's name and pair from the tables' own entries only", async (t) => {
+  await upstream(t, [], undefined, (text) => text.replaceAll("\nbananabank,", "\nconstructor,"));
+  const s = (await byId()).get("qld/constructor")! as Station & { dataset: string | null };
+  assert.equal(s.name, "constructor");
+  assert.equal(s.datum, "QPD");
+  assert.equal(s.dataset, null);
+});
+
+test("seriesChanged reports an archive that now holds another station number", () => {
+  const committed = { msq_number: "042002A" } as unknown as Station;
+  assert.match(
+    source.seriesChanged!(committed, { msq_number: "042003A" } as never) ?? "",
+    /042003A/,
+  );
+  assert.equal(source.seriesChanged!(committed, { msq_number: "042002A" } as never), null);
+});
+
+test("the monthly refetch reads the last two years of every archive, stopped gauges too", async () => {
+  const runs = await source.schedule!.refetch!(new Date("2027-03-15T00:00:00Z"));
+  assert.deepEqual(runs.at(-1), ["all", "2025", "2026", "--with-inactive"]);
+  assert.equal(runs[0]![0], "preliminary");
+});
+
+test("datasets refuse a failed catalogue reply", async (t) => {
+  await assert.rejects(
+    catalogue(t, (json: any) => {
+      json.success = false;
+    }),
+    /catalogue/,
+  );
+});
+
+test("datasets refuse a catalogue with no archive", async (t) => {
+  await assert.rejects(
+    catalogue(t, (json) => {
+      json.result.results = [];
+      (json.result as any).count = 0;
+    }),
+    /no archive/,
+  );
+});
+
+test("datasets refuse a range of years that runs backwards", async (t) => {
+  await assert.rejects(
+    catalogue(t, (json) => {
+      const p = json.result.results.find((x) => x.name.startsWith("tangalooma"));
+      for (const r of p.resources)
+        if (r.name.startsWith("2025")) r.name = r.name.replace("2025 ", "2028-2027 ");
+    }),
+    /2028-2027/,
+  );
+});
+
+test("datasets refuse two gauges' files for the newest year", async (t) => {
+  await assert.rejects(
+    catalogue(t, (json) => {
+      const p = json.result.results.find((x) => x.name.startsWith("tangalooma"));
+      const r2025 = p.resources.find((r: { name: string }) => r.name.startsWith("2025"));
+      p.resources.push({ ...r2025, url: r2025.url.replace("r101023", "r101024") });
+    }),
+    /101024/,
+  );
 });
 
 test("pollOnly", async (t) => {

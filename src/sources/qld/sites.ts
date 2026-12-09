@@ -7,7 +7,7 @@
  * to a year of the archive, after the offset the region's other pairs share
  * that week, at a lag of 10 minutes or less. The two that differ in name say
  * why. A feed site not listed is a gauge of its own, as are these, which the
- * fit left out on 2026-12-09:
+ * fit left out:
  *
  * - tewantinmb, 1.5 m above its archive; kubin and thursdayisland, 0.6 m above;
  *   karumba, weipanx and noosasandstg, 0.3 m below; noosamunna, 0.1 m below
