@@ -2,10 +2,18 @@
  * The feed's sites that are gauges MSQ archives, by feed site name: the
  * catalogue dataset that holds the gauge's archive, MSQ's station number from
  * its newest file's header, and the evidence. A pair is listed where the names
- * agree and the feed's position is within 2.5 km of the header's, which gives
- * it only to the minute; the two that differ in name say why. The pull request
- * that adds a pair confirms it by comparing the feed's values with a fit to the
- * archive. A feed site not listed is a gauge of its own.
+ * agree, the feed's position is within 2.5 km of the header's, which gives it
+ * only to the minute, and the feed's week of values sits within 3 cm of a fit
+ * to a year of the archive, after the offset the region's other pairs share
+ * that week, at a lag of 10 minutes or less. The two that differ in name say
+ * why. A feed site not listed is a gauge of its own, as are these, which the
+ * fit left out on 2026-12-09:
+ *
+ * - tewantinmb, 1.5 m above its archive; kubin and thursdayisland, 0.6 m above;
+ *   karumba, weipanx and noosasandstg, 0.3 m below; noosamunna, 0.1 m below
+ *   its neighbors; townsvillecard, 7 cm above Townsville's.
+ * - tincanbay, whose archive's newest full years, 1997 and 2005, are too
+ *   sparse to fit, and goldcoast, which sent no values that week.
  */
 export const SITES: Record<string, { dataset: string; number: string; note: string }> = {
   bowen: {
@@ -43,25 +51,10 @@ export const SITES: Record<string, { dataset: string; number: string; note: stri
     number: "066003A",
     note: "Cooktown Storm Surge, 2.1 km from the feed's position.",
   },
-  goldcoast: {
-    dataset: "gold-coast-seaway-tide-gauge-archived-interval-recordings",
-    number: "045044A",
-    note: "Gold Coast Seaway, 1.7 km from the feed's position.",
-  },
   goldenbeach: {
     dataset: "military-jetty-pumicestone-passage-tide-gauge-archived-interval-recordings",
     number: "010011A",
     note: "Military Jetty Pumicestone Passage, 0.3 km from the feed's position. The names differ: the jetty is at Golden Beach.",
-  },
-  karumba: {
-    dataset: "karumba-tide-gauge-archived-interval-recordings",
-    number: "071004A",
-    note: "Karumba Storm Surge, 0.6 km from the feed's position.",
-  },
-  kubin: {
-    dataset: "kubin-moa-is-tide-gauge-archived-interval-recordings",
-    number: "100542",
-    note: "Kubin (Moa Is) Barge Ramp, 1.6 km from the feed's position.",
   },
   lucinda: {
     dataset: "lucinda-tide-gauge-archived-interval-recordings",
@@ -87,16 +80,6 @@ export const SITES: Record<string, { dataset: string; number: string; note: stri
     dataset: "mourilyan-tide-gauge-archived-interval-recordings",
     number: "063012A",
     note: "Mourilyan Storm Surge, 2.1 km from the feed's position.",
-  },
-  noosamunna: {
-    dataset: "munna-point-noosa-river-tide-gauge-archived-interval-recordings",
-    number: "101484",
-    note: "Munna Point Bridge - Noosa River, 1.4 km from the feed's position.",
-  },
-  noosasandstg: {
-    dataset: "noosa-sand-pumping-jetty-tide-gauge-archived-interval-recordings",
-    number: "101684",
-    note: "Noosa Sand Pumping Jetty, 2.3 km from the feed's position.",
   },
   portalma: {
     dataset: "port-alma-tide-gauge-archived-interval-recordings",
@@ -133,40 +116,15 @@ export const SITES: Record<string, { dataset: string; number: string; note: stri
     number: "101023",
     note: "Tangalooma Jetty, 1.3 km from the feed's position.",
   },
-  tewantinmb: {
-    dataset: "tewantin-noosa-river-tide-gauge-archived-interval-recordings",
-    number: "101465",
-    note: "Memorial Avenue Bridge - Noosa River, 1.6 km from the feed's position.",
-  },
-  thursdayisland: {
-    dataset: "thursday-island-tide-gauge-archived-interval-recordings",
-    number: "057022B",
-    note: "Thursday Island, 0.6 km from the feed's position.",
-  },
-  tincanbay: {
-    dataset: "tin-can-bay-snapper-creek-tide-gauge-archived-interval-recordings",
-    number: "013003A",
-    note: "Tin Can Bay Snapper Creek, 1.4 km from the feed's position.",
-  },
   townsville: {
     dataset: "townsville-tide-gauge-archived-interval-recordings",
     number: "100447",
     note: "Townsville Berth 1 Pumphouse, 2.1 km from the feed's position.",
   },
-  townsvillecard: {
-    dataset: "townsville-north-cardinal-beacon",
-    number: "101343",
-    note: "North Cardinal Beacon - Townsville, 1.5 km from the feed's position.",
-  },
   urangan: {
     dataset: "urangan-tide-gauge-archived-interval-recordings",
     number: "058009B",
     note: "Urangan Storm Surge, 1.8 km from the feed's position.",
-  },
-  weipanx: {
-    dataset: "weipa-tide-gauge-archived-interval-recordings",
-    number: "100281",
-    note: "Weipa (VTS), 1.4 km from the feed's position.",
   },
   whyteislandnx: {
     dataset: "brisbane-bar-tide-gauge-archived-interval-recordings",

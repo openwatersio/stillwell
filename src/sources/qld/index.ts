@@ -145,9 +145,11 @@ async function stations(): Promise<QldStation[]> {
   for (const d of found) {
     if (paired.has(d.name)) continue;
     const a = await newestArchive(d);
-    out.push(
-      listed(d.slug, placeOf(d), a.lat, a.lon, false, { dataset: d.name, number: a.number }),
-    );
+    // An archive whose slug is a feed site's name, as Karumba's, is another gauge than that site's,
+    // whether or not the feed carries the site today.
+    const taken = sites.has(d.slug) || NAMES[d.slug] || SITES[d.slug];
+    const id = taken ? `${d.slug}-${d.code.toLowerCase()}` : d.slug;
+    out.push(listed(id, placeOf(d), a.lat, a.lon, false, { dataset: d.name, number: a.number }));
   }
   const ids = new Set<string>();
   for (const s of out) {

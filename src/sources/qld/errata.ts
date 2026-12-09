@@ -4,7 +4,7 @@ import { NAMES, SITES } from "./sites.ts";
 const CATALOGUE =
   "https://www.data.qld.gov.au/api/3/action/package_search?q=%22archived+interval+recordings%22";
 
-/** The feed sites MSQ doesn't archive, whose levels are on Queensland Port Datum. */
+/** The feed sites paired with no MSQ archive, whose levels are on Queensland Port Datum. */
 const PORT_DATUM_SITES = Object.keys(NAMES)
   .filter((site) => !SITES[site])
   .map((site) => `qld/${site}`);
@@ -64,8 +64,8 @@ export default {
       id: "qld-storm-tide-datum",
       stations: PORT_DATUM_SITES,
       question:
-        "Your department gives Queensland Port Datum as the datum of every storm-tide site. At these sites, which MSQ doesn't archive, is Queensland Port Datum the same surface as Lowest Astronomical Tide, or a local zero?",
-      why: "Where it is LAT, the store relabels these sites' levels as LAT, so they can be compared with MSQ's gauges and converted to other datums.",
+        "Your department gives Queensland Port Datum as the datum of every storm-tide site. At these sites, is Queensland Port Datum the same surface as Lowest Astronomical Tide, or a local zero? At seven of them, Thursday Island, Kubin, Karumba, Weipa and three in the Noosa River, the feed sits 0.1 to 1.5 m from a fit to the nearby MSQ gauge's LAT archive.",
+      why: "Where it is LAT, the store relabels a site's levels as LAT, so they can be compared with MSQ's gauges and converted to other datums.",
       meanwhile: "The levels are kept under their own datum, QPD, and not converted to any other.",
     },
     {

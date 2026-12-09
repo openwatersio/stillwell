@@ -253,8 +253,9 @@ async function upstream(
   t: { after: (fn: () => void) => void },
   requests: string[] = [],
   editCatalogue: (text: string) => string = (text) => text,
+  editFeed: (text: string) => string = (text) => text,
 ) {
-  const feed = await fixture("qld-feed.csv");
+  const feed = editFeed(await fixture("qld-feed.csv"));
   const catalogue = editCatalogue(await fixture("qld-package-search.json"));
   const tangalooma = await fixture("qld-tangalooma-2025.csv");
   t.after(() => setTransport(fetchText));
@@ -308,6 +309,48 @@ test("stations name an archive-only gauge with single spaces", async (t) => {
     text.replace('"Lizard Island tide gauge', '"Lizard  Island tide gauge'),
   );
   assert.equal((await byId()).get("qld/lizard-island")!.name, "Lizard Island");
+});
+
+test("stations give an archive named like a feed site its station number", async (t) => {
+  // As Karumba's archive, which the feed's karumba doesn't match.
+  await upstream(t, [], (text) =>
+    text.replaceAll(
+      "lizard-island-tide-gauge-archived-interval-recordings",
+      "karumba-tide-gauge-archived-interval-recordings",
+    ),
+  );
+  const all = await byId();
+  assert.equal(all.get("qld/karumba")!.live, true);
+  const archive = all.get("qld/karumba-042002a")!;
+  assert.equal(archive.live, false);
+  assert.equal(archive.datum, "LAT");
+});
+
+test("stations keep that number while the feed lacks the site", async (t) => {
+  await upstream(
+    t,
+    [],
+    (text) =>
+      text.replaceAll(
+        "lizard-island-tide-gauge-archived-interval-recordings",
+        "karumba-tide-gauge-archived-interval-recordings",
+      ),
+    (text) =>
+      text
+        .split("\n")
+        .filter((line) => !line.startsWith("karumba,"))
+        .join("\n"),
+  );
+  const all = await byId();
+  assert.equal(all.has("qld/karumba"), false);
+  const archive = all.get("qld/karumba-042002a")!;
+  assert.equal(archive.live, false);
+  assert.equal(archive.datum, "LAT");
+});
+
+test("SITES leaves out pairs whose levels disagree", () => {
+  for (const site of ["karumba", "thursdayisland", "weipanx", "tewantinmb", "goldcoast"])
+    assert.equal(SITES[site], undefined);
 });
 
 test("stations list a paired gauge the feed lacks under its feed name", async (t) => {
