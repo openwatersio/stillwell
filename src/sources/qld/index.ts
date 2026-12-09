@@ -1,0 +1,313 @@
+import { getText } from "../../http.ts";
+import {
+  Flag,
+  stationDefaults,
+  type ListedStation,
+  type Observation,
+  type Source,
+  type SourceMetadata,
+  type Station,
+} from "../../schema.ts";
+import { parseArchive, type Archive } from "./archive.ts";
+import { datasets, type Dataset } from "./catalogue.ts";
+import { FEED_URL, LOCAL_OFFSET_MS, parseFeed } from "./feed.ts";
+import { defaultRefetch, yearOf } from "../schedule.ts";
+import { NAMES, SITES } from "./sites.ts";
+
+/** A table's own entry for a site, never one its prototype has, such as `constructor`'s. */
+const own = <T>(table: Record<string, T>, key: string): T | undefined =>
+  Object.hasOwn(table, key) ? table[key] : undefined;
+
+const DATASET_PAGE = "https://www.data.qld.gov.au/dataset/";
+const FEED_PAGE = `${DATASET_PAGE}coastal-data-system-near-real-time-storm-tide-data`;
+/** MSQ's archives refer every reading to LAT; a gauge paired with one is on it too. */
+const LAT = "LAT";
+/**
+ * Queensland Port Datum, which the environment department gives for every
+ * feed site. At a site MSQ doesn't archive, nothing ties it to LAT (question
+ * `qld-storm-tide-datum`).
+ */
+const QPD = "QPD";
+const INTERVAL_S = 600;
+/** Cached archive years can still be revised until the year after next. */
+const SETTLED_YEARS = 2;
+/** Years after a local year that MSQ may still publish its file: 2026's comes in early 2027. */
+const LATE_YEARS = 1;
+
+export const metadata: SourceMetadata = {
+  id: "qld",
+  name: "Queensland Government tide gauges",
+  url: FEED_PAGE,
+  // The catalogue gives CC-BY-4.0 as the `license_id` of the feed's dataset and of each archive dataset.
+  license: {
+    id: "CC-BY-4.0",
+    name: "Creative Commons Attribution 4.0",
+    url: "https://creativecommons.org/licenses/by/4.0/",
+    commercial_use: true,
+    redistribution: true,
+  },
+  attribution: "© State of Queensland",
+  // MSQ's tides page gives this mailbox for questions about its tide data.
+  contact: { email: "tides@msq.qld.gov.au", url: "https://www.msq.qld.gov.au/Tides" },
+  hourly: true,
+  // MSQ publishes each year's archive early in the next, which replaces the polled values.
+  finalizes: true,
+  utc_offsets: [10, 10],
+};
+
+/** A station with the archive it is read from, if any. */
+export type QldStation = ListedStation & {
+  /** MSQ's station number, from its archive. */
+  msq_number: string | null;
+  /** The catalogue dataset of the station's archive; null for a site only the feed carries. */
+  dataset: string | null;
+};
+
+const feed = async () => parseFeed(await getText(FEED_URL, { fresh: true }));
+
+let catalogue: { at: number; datasets: Promise<Dataset[]> } | undefined;
+/** The catalogue, read once in a while rather than for each station-year a backfill asks for. */
+function cachedDatasets(fresh = false): Promise<Dataset[]> {
+  if (fresh || !catalogue || Date.now() - catalogue.at > 3600_000) {
+    const read = datasets();
+    const entry = { at: Date.now(), datasets: read };
+    catalogue = entry;
+    // A failed read isn't kept, so the next call reads the catalogue again.
+    read.catch(() => {
+      if (catalogue === entry) catalogue = undefined;
+    });
+  }
+  return catalogue.datasets;
+}
+
+/**
+ * The header of a dataset's newest file, for a gauge's position; null, with a
+ * warning, where it can't be read, so one bad file leaves the rest of the list.
+ */
+async function newestArchive(d: Dataset): Promise<Archive | null> {
+  const year = Math.max(...d.years.keys());
+  try {
+    return await archiveYear(d, year);
+  } catch (e) {
+    console.warn(`qld: leaving ${d.name} out of the list: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+async function archiveYear(d: Dataset, year: number): Promise<Archive> {
+  const url = d.years.get(year)!;
+  const archive = parseArchive(
+    await getText(url, { fresh: year >= new Date().getUTCFullYear() - SETTLED_YEARS }),
+  );
+  if (archive.number !== d.code)
+    throw new Error(`MSQ's ${year} archive at ${url} is station ${archive.number}, not ${d.code}`);
+  // A file holds the local years the catalogue names it for, one or a range.
+  const span = new Set([...d.years].filter(([, u]) => u === url).map(([y]) => y));
+  const stray = archive.rows.find((r) => !span.has(localYear(r.time)));
+  if (stray)
+    throw new Error(
+      `MSQ's ${year} archive at ${url} has a reading in ${localYear(stray.time)}, at ${new Date(stray.time).toISOString()}`,
+    );
+  return archive;
+}
+
+/** A dataset's place name, from its title, such as "Lizard Island". */
+const placeOf = (d: Dataset) =>
+  d.title
+    .split(/\s*(?:tide gauge|—)/i)[0]!
+    .replace(/\s+/g, " ")
+    .trim();
+
+function listed(
+  site: string,
+  name: string,
+  lat: number,
+  lon: number,
+  live: boolean,
+  pair: { dataset: string; number: string } | null,
+): QldStation {
+  return {
+    ...stationDefaults(metadata),
+    id: `${metadata.id}/${site}`,
+    source_id: site,
+    name,
+    lat,
+    lon,
+    country_code: "AU",
+    kind: null,
+    interval_s: INTERVAL_S,
+    datum: pair ? LAT : QPD,
+    datums: {},
+    products: ["levels"],
+    first: null,
+    last: null,
+    tide_station: null,
+    same_as: [],
+    status: live ? "active" : "inactive",
+    live,
+    min_interval_s: 3600,
+    source_url: pair ? `${DATASET_PAGE}${pair.dataset}` : FEED_PAGE,
+    msq_number: pair?.number ?? null,
+    dataset: pair?.dataset ?? null,
+  };
+}
+
+/**
+ * Every feed site, every gauge `SITES` pairs with an archive under its feed
+ * name whether the feed carries it today or not, and every other archive as a
+ * gauge of its own.
+ */
+async function stations(): Promise<QldStation[]> {
+  const [sites, found] = await Promise.all([feed(), cachedDatasets(true)]);
+  const byName = new Map(found.map((d) => [d.name, d]));
+  // A paired gauge whose archive now holds another station number was replaced: its pair needs checking again.
+  for (const [site, pair] of Object.entries(SITES)) {
+    const d = byName.get(pair.dataset);
+    if (d && d.code !== pair.number)
+      throw new Error(
+        `qld/${site} is paired with MSQ ${pair.number}, but its archive is ${d.code}`,
+      );
+  }
+  const out: QldStation[] = [];
+  for (const f of sites.values()) {
+    // A site with no row that reads has no position. The refresh fails rather than drop it, which
+    // would stop its polling quietly; the list stands, and the poller reports the refusal.
+    if (!Number.isFinite(f.lat)) throw new Error(f.refusal ?? `qld/${f.site} has no position`);
+    out.push(
+      listed(f.site, own(NAMES, f.site) ?? f.site, f.lat, f.lon, true, own(SITES, f.site) ?? null),
+    );
+  }
+  for (const [site, pair] of Object.entries(SITES)) {
+    if (sites.has(site)) continue;
+    const d = byName.get(pair.dataset);
+    if (!d) continue;
+    const a = await newestArchive(d);
+    if (!a) continue;
+    out.push(listed(site, own(NAMES, site) ?? placeOf(d), a.lat, a.lon, false, pair));
+  }
+  const paired = new Set(Object.values(SITES).map((s) => s.dataset));
+  for (const d of found) {
+    if (paired.has(d.name)) continue;
+    const a = await newestArchive(d);
+    if (!a) continue;
+    // An archive whose slug is a known feed site's name, as Karumba's, is another gauge than that
+    // site's. The test is against NAMES, not today's feed, so the ID never moves; a new feed site
+    // named like an archive fails the list as two gauges with one ID until NAMES has it.
+    const id =
+      own(NAMES, d.slug) || own(SITES, d.slug) ? `${d.slug}-${d.code.toLowerCase()}` : d.slug;
+    out.push(listed(id, placeOf(d), a.lat, a.lon, false, { dataset: d.name, number: a.number }));
+  }
+  const ids = new Set<string>();
+  for (const s of out) {
+    if (ids.has(s.id)) throw new Error(`Two Queensland gauges would be ${s.id}`);
+    ids.add(s.id);
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function within(
+  rows: { time: number; level: number }[],
+  start: Date,
+  end: Date,
+  flag: Flag,
+): Observation[] {
+  const from = start.getTime();
+  const until = end.getTime();
+  return rows
+    .filter((r) => r.time >= from && r.time < until)
+    .map((r) => ({ time: r.time, level: r.level, flag }));
+}
+
+const expectedDatum = (s: Station) => ((s as QldStation).dataset ? LAT : QPD);
+
+async function recent(
+  stations: Station[],
+  start: Date,
+  end: Date,
+): Promise<Map<string, Observation[] | Error>> {
+  const out = new Map<string, Observation[] | Error>();
+  if (!stations.length) return out;
+  const sites = await feed();
+  for (const s of stations) {
+    const f = sites.get(s.source_id);
+    if (s.datum !== expectedDatum(s))
+      out.set(s.id, new Error(`Queensland ${s.id} is on ${expectedDatum(s)}, asked in ${s.datum}`));
+    else if (f?.refusal) out.set(s.id, new Error(f.refusal));
+    else out.set(s.id, f ? within(f.rows, start, end, Flag.preliminary) : []);
+  }
+  return out;
+}
+
+const localYear = (time: number) => new Date(time + LOCAL_OFFSET_MS).getUTCFullYear();
+
+/**
+ * A station's archived years over [start, end). A site only the feed carries
+ * has none: its values come from the poller, and a backfill that returned the
+ * feed's week would replace the polled values of the months it touches.
+ *
+ * A backfill replaces each UTC month the result has values in, and counts a
+ * UTC year whose last values are near its end as finished. A UTC December
+ * spans two local years, its last 10 hours falling on 1 January AEST, so
+ * while either year has no file, the month is left out: a paired site keeps
+ * its polled values meanwhile, and the UTC year stays unfinished, so a later
+ * backfill reads the month whole once the file is published. Once the year
+ * after the missing one has passed too, MSQ won't publish it, and the month
+ * is read as the archive has it. An archive year MSQ hosts where a script
+ * can't reach it throws, so a backfill never takes it for an empty year. A
+ * file of several years is read once.
+ */
+async function observations(station: Station, start: Date, end: Date): Promise<Observation[]> {
+  if (station.datum !== expectedDatum(station))
+    throw new Error(
+      `Queensland ${station.id} is on ${expectedDatum(station)}, asked in ${station.datum}`,
+    );
+  const { dataset: name, msq_number: number } = station as QldStation;
+  if (!name) return [];
+  const d = (await cachedDatasets()).find((x) => x.name === name);
+  if (!d) throw new Error(`The Queensland catalogue no longer lists ${name}`);
+  if (d.code !== number)
+    throw new Error(`${station.id} is MSQ ${number}, but its archive is now ${d.code}`);
+  const rows: Observation[] = [];
+  const read = new Set<string>();
+  for (let year = localYear(start.getTime()); year <= localYear(end.getTime() - 1); year++) {
+    const tmr = d.tmr.get(year);
+    if (tmr)
+      throw new Error(
+        `MSQ's ${year} archive for ${station.id} is at ${tmr}, whose files hold no header to state the datum or time zone, or refuse scripts`,
+      );
+    const url = d.years.get(year);
+    if (!url || read.has(url)) continue;
+    read.add(url);
+    rows.push(...within((await archiveYear(d, year)).rows, start, end, Flag.good));
+  }
+  // MSQ publishes a year's file early in the next, so a file is late, not abandoned, until the year after.
+  const pending = (year: number) =>
+    !d.years.has(year) && localYear(Date.now()) <= year + LATE_YEARS;
+  return rows.filter((r) => {
+    const month = new Date(r.time);
+    const first = Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1);
+    const next = Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1);
+    return !pending(localYear(first)) && !pending(localYear(next - 1));
+  });
+}
+
+export const source: Source = {
+  metadata,
+  stations,
+  recent,
+  observations,
+  pollOnly: (s) => !(s as QldStation).dataset,
+  // An archive that comes to hold another gauge's files, as when MSQ replaces one, starts a new record.
+  seriesChanged: (committed, listed) => {
+    const [was, is] = [(committed as QldStation).msq_number, (listed as QldStation).msq_number];
+    return was && is && was !== is ? `MSQ's archive is now station ${is}, not ${was}` : null;
+  },
+  schedule: {
+    // Archive-only gauges hold no preliminary values for the default refetch to find, and a December
+    // waits for the next year's file, so the last two years of every archive are read again.
+    refetch: (today) => [
+      ...defaultRefetch(today),
+      ["all", `${yearOf(today) - 2}`, `${yearOf(today) - 1}`, "--with-inactive"],
+    ],
+  },
+};

@@ -1,0 +1,160 @@
+import { getJson } from "../../http.ts";
+
+/** The Queensland open-data catalogue's search for MSQ's per-gauge archives. */
+export const CATALOGUE_URL =
+  "https://www.data.qld.gov.au/api/3/action/package_search?q=%22archived+interval+recordings%22&rows=1000";
+
+/** The agency that publishes MSQ's archives in the catalogue. */
+const PUBLISHER = "Transport and Main Roads";
+const SUFFIX = "-tide-gauge-archived-interval-recordings";
+
+/**
+ * One gauge's files in an archive dataset, a file per year or per range of
+ * years. A dataset can hold files of earlier gauges at the place under other
+ * station codes, and hourly files from before the ten-minute record; those
+ * are left out, so a station's files hold one gauge at one interval.
+ */
+export interface Dataset {
+  /** The catalogue's dataset name. */
+  name: string;
+  /** `name` without its suffix, such as `lizard-island`. */
+  slug: string;
+  title: string;
+  /** MSQ's station code on the dataset's newest file, such as `101023` or `051011A`. */
+  code: string;
+  /** Each year's file on the catalogue's own host. */
+  years: Map<number, string>;
+  /**
+   * Each year's file on `www.tmr.qld.gov.au`, which the store doesn't read: a
+   * year's file there holds bare `DDMMYYYYHHMM level` lines, with no header to
+   * state the gauge, datum or time zone, and a file of several years, `.ashx`,
+   * refuses scripted requests.
+   */
+  tmr: Map<number, string>;
+}
+
+interface Package {
+  name: string;
+  title: string;
+  organization: { title: string } | null;
+  resources: { name: string; url: string }[];
+}
+
+/**
+ * A resource's name opens with its year, `2025 — …`, or its years, `1996-2000—…`,
+ * before a dash of any kind. A digit right after the dash, as in `2001-10—…`,
+ * is a range it can't read, and doesn't match.
+ */
+const YEARS = /^\s*(\d{4})(?:\s*[-–]\s*(\d{4}))?\s*[—–-](?!\d)/;
+/** A name that opens with a year, which `YEARS` must read. */
+const OPENS_WITH_YEAR = /^\s*\d{4}/;
+/** A file's name opens with its station code, `r101023_…` or `H051011A_…`, and may give its interval, `_10min`. */
+const CODE = /^[rh]?(\d{6}[a-z]?)[-_.]/i;
+const INTERVAL = /_(\d+)min/;
+
+interface File {
+  first: number;
+  last: number;
+  url: string;
+  code: string;
+  tmr: boolean;
+}
+
+export async function datasets(): Promise<Dataset[]> {
+  const { success, result } = await getJson<{
+    success: boolean;
+    result: { count: number; results: Package[] } | null;
+  }>(CATALOGUE_URL, { fresh: true });
+  if (success !== true || !result)
+    throw new Error("The Queensland catalogue answered its search with a failure");
+  if (!result.results.length) throw new Error("The Queensland catalogue's search found no archive");
+  if (result.count > result.results.length)
+    throw new Error(
+      `The Queensland catalogue found ${result.count} archives but returned ${result.results.length}`,
+    );
+  const out: (Dataset & { named: boolean })[] = [];
+  for (const p of result.results) {
+    if (p.organization?.title !== PUBLISHER || !/archived interval recordings/i.test(p.title))
+      continue;
+    const files: File[] = [];
+    for (const r of p.resources) {
+      const m = YEARS.exec(r.name);
+      if (!m && OPENS_WITH_YEAR.test(r.name))
+        throw new Error(`Unreadable years in MSQ archive ${p.name}: ${r.name.trim()}`);
+      if (!m) continue;
+      const host = new URL(r.url).hostname;
+      if (host !== "www.data.qld.gov.au" && host !== "www.tmr.qld.gov.au")
+        throw new Error(`MSQ archive ${r.name.trim()} is on an unknown host: ${r.url}`);
+      const file = decodeURIComponent(r.url.split("/").pop()!);
+      const code = CODE.exec(file)?.[1]?.toUpperCase();
+      const interval = INTERVAL.exec(file)?.[1];
+      if (!code || (interval && interval !== "10")) continue;
+      const [first, last] = [Number(m[1]), Number(m[2] ?? m[1])];
+      if (last < first)
+        throw new Error(
+          `MSQ archive ${p.name} names a range that runs backwards: ${r.name.trim()}`,
+        );
+      files.push({
+        first,
+        last,
+        url: r.url,
+        code,
+        tmr: host === "www.tmr.qld.gov.au",
+      });
+    }
+    const readable = files.filter((f) => !f.tmr).sort((a, b) => b.last - a.last);
+    const newest = readable[0];
+    if (!newest) continue;
+    // Two gauges' files for the newest year leave the dataset's gauge to the catalogue's order.
+    const rival = readable.find((f) => f.last === newest.last && f.code !== newest.code);
+    if (rival)
+      throw new Error(
+        `MSQ archive ${p.name} holds ${newest.code} and ${rival.code} in ${newest.last}`,
+      );
+    const years = new Map<number, string>();
+    const tmr = new Map<number, string>();
+    // The catalogue's own copies first, so a year also listed on www.tmr.qld.gov.au is read from them.
+    for (const f of files.toSorted((a, b) => Number(a.tmr) - Number(b.tmr))) {
+      if (f.code !== newest.code) continue;
+      for (let year = f.first; year <= f.last; year++) {
+        if (f.tmr && years.has(year)) continue;
+        if (years.has(year) || tmr.has(year))
+          throw new Error(`MSQ archive ${p.name} lists ${newest.code} in ${year} twice`);
+        (f.tmr ? tmr : years).set(year, f.url);
+      }
+    }
+    const named = files.some((f) => f.code === newest.code && f.url.includes(slugOf(p.name)));
+    out.push({
+      named,
+      name: p.name,
+      slug: slugOf(p.name),
+      title: p.title,
+      code: newest.code,
+      years,
+      tmr,
+    });
+  }
+  return keepOnePerGauge(out);
+}
+
+const slugOf = (name: string) => (name.endsWith(SUFFIX) ? name.slice(0, -SUFFIX.length) : name);
+
+/**
+ * Where datasets share a station code, the one whose files are named for it
+ * holds the gauge, and the others serve its files under another place's name,
+ * as St Pauls (Moa Is) serves Kubin's (erratum `qld-st-pauls-holds-kubin`).
+ */
+function keepOnePerGauge(found: (Dataset & { named: boolean })[]): Dataset[] {
+  const byCode = Map.groupBy(found, (d) => d.code);
+  const out: Dataset[] = [];
+  for (const [code, group] of byCode) {
+    const kept = group.length === 1 ? group : group.filter((d) => d.named);
+    if (kept.length !== 1)
+      throw new Error(
+        `MSQ archives ${group.map((d) => d.name).join(", ")} share ${code}, and not one is named for it`,
+      );
+    const { named: _, ...dataset } = kept[0]!;
+    out.push(dataset);
+  }
+  return out;
+}
