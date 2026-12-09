@@ -234,7 +234,7 @@ test("datasets prefer the catalogue's own copy of a year listed on both hosts", 
     })
   ).get("bundaberg")!;
   assert.match(bundaberg.years.get(2019)!, /www\.data\.qld\.gov\.au/);
-  assert.equal(bundaberg.blocked.has(2019), false);
+  assert.equal(bundaberg.tmr.has(2019), false);
 });
 
 test("datasets read a year named with a hyphen or an en dash", async (t) => {
@@ -260,7 +260,7 @@ test("datasets read a range of years named with an en dash", async (t) => {
     })
   ).get("bundaberg")!;
   assert.deepEqual(
-    [2011, 2012, 2013, 2014].map((y) => bundaberg.blocked.has(y)),
+    [2011, 2012, 2013, 2014].map((y) => bundaberg.tmr.has(y)),
     [true, true, true, true],
   );
 });
@@ -295,19 +295,19 @@ test("datasets reads years", async (t) => {
   );
   for (const url of tangalooma.years.values())
     assert.match(url, /^https:\/\/www\.data\.qld\.gov\.au\/.*\/download\//);
-  assert.equal(tangalooma.blocked.size, 0);
+  assert.equal(tangalooma.tmr.size, 0);
 });
 
 test("datasets separates tmr-hosted years", async (t) => {
   const bundaberg = (await catalogue(t)).get("bundaberg")!;
   assert.deepEqual([...bundaberg.years.keys()].sort(), [2020, 2021, 2022, 2023, 2024, 2025]);
-  const blocked = [...bundaberg.blocked.keys()].sort((a, b) => a - b);
+  const tmr = [...bundaberg.tmr.keys()].sort((a, b) => a - b);
   assert.deepEqual(
-    blocked,
+    tmr,
     Array.from({ length: 24 }, (_, i) => 1996 + i),
   );
-  assert.equal(bundaberg.blocked.get(1997), bundaberg.blocked.get(2000));
-  assert.match(bundaberg.blocked.get(2019)!, /www\.tmr\.qld\.gov\.au/);
+  assert.equal(bundaberg.tmr.get(1997), bundaberg.tmr.get(2000));
+  assert.match(bundaberg.tmr.get(2019)!, /www\.tmr\.qld\.gov\.au/);
 });
 
 test("datasets keeps only TMR's datasets", async (t) => {

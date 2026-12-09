@@ -270,10 +270,10 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
   const rows: Observation[] = [];
   const read = new Set<string>();
   for (let year = localYear(start.getTime()); year <= localYear(end.getTime() - 1); year++) {
-    const blocked = d.blocked.get(year);
-    if (blocked)
+    const tmr = d.tmr.get(year);
+    if (tmr)
       throw new Error(
-        `MSQ's ${year} archive for ${station.id} is at ${blocked}, which refuses scripts`,
+        `MSQ's ${year} archive for ${station.id} is at ${tmr}, whose files hold no header to state the datum or time zone, or refuse scripts`,
       );
     const url = d.years.get(year);
     if (!url || read.has(url)) continue;

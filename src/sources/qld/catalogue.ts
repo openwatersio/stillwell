@@ -22,10 +22,15 @@ export interface Dataset {
   title: string;
   /** MSQ's station code on the dataset's newest file, such as `101023` or `051011A`. */
   code: string;
-  /** Each year's file on the catalogue's own host, which answers a script. */
+  /** Each year's file on the catalogue's own host. */
   years: Map<number, string>;
-  /** Each year's file on `www.tmr.qld.gov.au`, which refuses scripted requests. */
-  blocked: Map<number, string>;
+  /**
+   * Each year's file on `www.tmr.qld.gov.au`, which the store doesn't read: a
+   * year's file there holds bare `DDMMYYYYHHMM level` lines, with no header to
+   * state the gauge, datum or time zone, and a file of several years, `.ashx`,
+   * refuses scripted requests.
+   */
+  tmr: Map<number, string>;
 }
 
 interface Package {
@@ -52,7 +57,7 @@ interface File {
   last: number;
   url: string;
   code: string;
-  blocked: boolean;
+  tmr: boolean;
 }
 
 export async function datasets(): Promise<Dataset[]> {
@@ -94,10 +99,10 @@ export async function datasets(): Promise<Dataset[]> {
         last,
         url: r.url,
         code,
-        blocked: host === "www.tmr.qld.gov.au",
+        tmr: host === "www.tmr.qld.gov.au",
       });
     }
-    const readable = files.filter((f) => !f.blocked).sort((a, b) => b.last - a.last);
+    const readable = files.filter((f) => !f.tmr).sort((a, b) => b.last - a.last);
     const newest = readable[0];
     if (!newest) continue;
     // Two gauges' files for the newest year leave the dataset's gauge to the catalogue's order.
@@ -107,15 +112,15 @@ export async function datasets(): Promise<Dataset[]> {
         `MSQ archive ${p.name} holds ${newest.code} and ${rival.code} in ${newest.last}`,
       );
     const years = new Map<number, string>();
-    const blocked = new Map<number, string>();
+    const tmr = new Map<number, string>();
     // The catalogue's own copies first, so a year also listed on www.tmr.qld.gov.au is read from them.
-    for (const f of files.toSorted((a, b) => Number(a.blocked) - Number(b.blocked))) {
+    for (const f of files.toSorted((a, b) => Number(a.tmr) - Number(b.tmr))) {
       if (f.code !== newest.code) continue;
       for (let year = f.first; year <= f.last; year++) {
-        if (f.blocked && years.has(year)) continue;
-        if (years.has(year) || blocked.has(year))
+        if (f.tmr && years.has(year)) continue;
+        if (years.has(year) || tmr.has(year))
           throw new Error(`MSQ archive ${p.name} lists ${newest.code} in ${year} twice`);
-        (f.blocked ? blocked : years).set(year, f.url);
+        (f.tmr ? tmr : years).set(year, f.url);
       }
     }
     const named = files.some((f) => f.code === newest.code && f.url.includes(slugOf(p.name)));
@@ -126,7 +131,7 @@ export async function datasets(): Promise<Dataset[]> {
       title: p.title,
       code: newest.code,
       years,
-      blocked,
+      tmr,
     });
   }
   return keepOnePerGauge(out);

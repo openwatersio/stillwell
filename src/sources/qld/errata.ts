@@ -105,7 +105,7 @@ export default {
         "12 March 2019 to 2 February 2022 is flagged `suspect`. The adapter doesn't move the times, since the lag changes from day to day.",
       evidence:
         "December 2026. A `pair-check` of each year against BOM's Cape Ferguson record (`bom/995`), which runs on time, finds the best lag at 10 minutes in 2020, with 1.7 cm RMS against 6.1 at 0, and at 20 minutes in 2021, 3.3 cm against 9.0; in 2022, at 0 minutes, with 5.4 cm RMS, the late January included; in 2024 and 2025, at 0 minutes, with 1.9 and 2.2 cm. GESLA's erratum times the start and the end against UHSLC's and BOM's records.",
-      // The store holds no Cape Ferguson values before 2020, whose files refuse scripts, so the day before the span has none to read.
+      // The store holds no Cape Ferguson values before 2020, whose files it doesn't read, so the day before the span has none to read.
       check: (store, e) => flaggedSpan(store, e, e.stations ?? [], { sinceDay: false }),
     },
     {
@@ -155,9 +155,9 @@ export default {
       id: "qld-archive-route",
       stations: "every station",
       question:
-        "The archived interval recordings before about 2020 are hosted on www.tmr.qld.gov.au, which refuses scripted downloads, as do the catalogue's archived copies of them. Is there a route a script may use, or could those years be moved to data.qld.gov.au beside the later ones?",
+        "The archived interval recordings before about 2020, on www.tmr.qld.gov.au, have no header: each year's file is bare DDMMYYYYHHMM level lines. Are their readings on Lowest Astronomical Tide, in AEST, as the later files with headers say theirs are? And could the multi-year .ashx files, which refuse scripted downloads, be served as plain files, or moved to data.qld.gov.au beside the later ones?",
       why: "The store would backfill each gauge's record from the 1990s rather than from about 2020.",
-      meanwhile: "Those years aren't fetched.",
+      meanwhile: "Those years aren't read.",
     },
     {
       id: "qld-archive-gaps",
