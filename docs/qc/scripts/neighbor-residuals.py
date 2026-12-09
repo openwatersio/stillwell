@@ -181,6 +181,9 @@ def series(station, years):
 def run(target, train_years, test_year, neighbors, storm=None, take=None, clash=None):
     """`neighbors` in order of preference. With `take`, the first that many with enough training data are used,
     passing over one that `clash` puts at the place of a neighbor already used."""
+    # The training years are joined end to end and lagged as one series, which is right only where each follows the last.
+    if any(b - a != 1 for a, b in zip(train_years, train_years[1:])):
+        sys.exit("the training years must be consecutive")
     yt = series(target, train_years)
     ye = series(target, [test_year])
     preds = []
