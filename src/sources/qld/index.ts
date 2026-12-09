@@ -26,6 +26,8 @@ const QPD = "QPD";
 const INTERVAL_S = 600;
 /** Cached archive years can still be revised until the year after next. */
 const SETTLED_YEARS = 2;
+/** Years after a gauge's newest archive that its next file may still come in. */
+const LATE_YEARS = 2;
 
 export const metadata: SourceMetadata = {
   id: "qld",
@@ -155,12 +157,14 @@ async function stations(): Promise<QldStation[]> {
       );
   }
   const out: QldStation[] = [];
-  // A site with no row that reads has no position; it's left out, as a gauge the feed doesn't carry.
-  const placed = [...sites.values()].filter((f) => Number.isFinite(f.lat));
-  for (const f of placed)
+  for (const f of sites.values()) {
+    // A site with no row that reads has no position. The refresh fails rather than drop it, which
+    // would stop its polling quietly; the list stands, and the poller reports the refusal.
+    if (!Number.isFinite(f.lat)) throw new Error(f.refusal ?? `qld/${f.site} has no position`);
     out.push(listed(f.site, NAMES[f.site] ?? f.site, f.lat, f.lon, true, SITES[f.site] ?? null));
+  }
   for (const [site, pair] of Object.entries(SITES)) {
-    if (placed.some((f) => f.site === site)) continue;
+    if (sites.has(site)) continue;
     const d = byName.get(pair.dataset);
     if (!d) continue;
     const a = await newestArchive(d);
@@ -231,15 +235,16 @@ const monthOf = (time: number) => {
  * has none: its values come from the poller, and a backfill that returned the
  * feed's week would replace the polled values of the months it touches.
  *
- * A backfill replaces each UTC month the result has values in, so at a feed
- * site paired with an archive, a month whose last hours fall in a local year
- * MSQ hasn't archived yet, the 14:00 to 24:00 UTC of a 31 December, is left
- * out until that year's file is published, and keeps its polled values
- * meanwhile. Once that year has passed without a file, MSQ has stopped
- * archiving the gauge, and the month is read as the archive has it; an
- * archive-only gauge has no polled values, and is always read so. An archive
- * year MSQ hosts where a script can't reach it throws, so a backfill never
- * takes it for an empty year.
+ * A backfill replaces each UTC month the result has values in, and counts a
+ * UTC year whose last values are near its end as finished. So a month whose
+ * last hours fall in a local year MSQ hasn't archived yet, the 14:00 to 24:00
+ * UTC of a 31 December, is left out until that year's file is published: a
+ * paired site keeps its polled values meanwhile, and the UTC year stays
+ * unfinished, so a later backfill reads those hours from the new file. Once
+ * the year after that has passed too without a file, MSQ has stopped
+ * archiving the gauge, and the month is read as the archive has it. An
+ * archive year MSQ hosts where a script can't reach it throws, so a backfill
+ * never takes it for an empty year.
  */
 async function observations(station: Station, start: Date, end: Date): Promise<Observation[]> {
   if (station.datum !== expectedDatum(station))
@@ -263,8 +268,8 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
     if (!d.years.has(year)) continue;
     rows.push(...within((await archiveYear(d, year)).rows, start, end, Flag.good));
   }
-  const polled = Boolean(SITES[station.source_id]);
-  if (!polled || newest + 1 < localYear(Date.now())) return rows;
+  // MSQ publishes a year's file early in the next, so a file is late, not abandoned, until the year after.
+  if (localYear(Date.now()) > newest + LATE_YEARS) return rows;
   // The UTC month holding the first hours of the year after the newest archive.
   const pending = monthOf(Date.UTC(newest + 1, 0, 1) - LOCAL_OFFSET_MS);
   return rows.filter((r) => monthOf(r.time) !== pending);

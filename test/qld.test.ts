@@ -251,21 +251,40 @@ test("datasets read a year named with a hyphen or an en dash", async (t) => {
   assert.ok(tangalooma.years.has(2024));
 });
 
-test("datasets read a range of years named with an en dash, and not a range they can't read", async (t) => {
+test("datasets read a range of years named with an en dash", async (t) => {
   const bundaberg = (
     await catalogue(t, (json) => {
       const p = json.result.results.find((x) => x.name.startsWith("bundaberg"));
-      for (const r of p.resources) {
+      for (const r of p.resources)
         if (r.name.startsWith("2011-2014")) r.name = r.name.replace("2011-2014—", "2011–2014 — ");
-        if (r.name.startsWith("2001-2010")) r.name = r.name.replace("2001-2010—", "2001-10—");
-      }
     })
   ).get("bundaberg")!;
   assert.deepEqual(
     [2011, 2012, 2013, 2014].map((y) => bundaberg.blocked.has(y)),
     [true, true, true, true],
   );
-  assert.equal(bundaberg.blocked.has(2001), false);
+});
+
+test("datasets read a year named with a space and a digit after its dash", async (t) => {
+  const tangalooma = (
+    await catalogue(t, (json) => {
+      const p = json.result.results.find((x) => x.name.startsWith("tangalooma"));
+      for (const r of p.resources)
+        if (r.name.startsWith("2025")) r.name = "2025 — 10 minute readings";
+    })
+  ).get("tangalooma-jetty")!;
+  assert.ok(tangalooma.years.has(2025));
+});
+
+test("datasets refuse a year named in a way they can't read", async (t) => {
+  await assert.rejects(
+    catalogue(t, (json) => {
+      const p = json.result.results.find((x) => x.name.startsWith("bundaberg"));
+      for (const r of p.resources)
+        if (r.name.startsWith("2001-2010")) r.name = r.name.replace("2001-2010—", "2001-10—");
+    }),
+    /2001-10/,
+  );
 });
 
 test("datasets reads years", async (t) => {
@@ -574,25 +593,37 @@ test("observations of a poll-only station are empty, so a backfill keeps the pol
   assert.deepEqual(requests, []);
 });
 
-test("observations leave out a UTC December whose last hours are in a year not yet archived", async (t) => {
-  // Tangalooma's newest file is 2025, so 14:00 to 24:00 UTC on 31 December 2025 has no archive yet.
-  await upstream(t);
-  const tangalooma = await station("qld/tangalooma");
-  const rows = await source.observations!(
-    tangalooma,
-    new Date("2025-12-01T00:00:00Z"),
-    new Date("2026-01-01T00:00:00Z"),
-  );
-  assert.deepEqual(rows, []);
-});
-
 const december2025 = [new Date("2025-12-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z")] as const;
 
-test("observations keep the last December of an archive-only gauge, which has no polled values", async (t) => {
+/** December 2025's Tangalooma rows from observations, as of `now`, as `station` or as an archive-only gauge. */
+async function december(
+  t: Parameters<typeof upstream>[0] & { mock: any },
+  now: string,
+  archiveOnly = false,
+) {
   await upstream(t);
-  const archiveOnly = { ...(await station("qld/tangalooma")), source_id: "tangalooma-jetty" };
-  const rows = await source.observations!(archiveOnly, ...december2025);
-  assert.equal(rows.length, 5);
+  const tangalooma = await station("qld/tangalooma");
+  const asked = archiveOnly ? { ...tangalooma, source_id: "tangalooma-jetty" } : tangalooma;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+  return source.observations!(asked, ...december2025);
+}
+
+test("observations leave out a UTC December whose last hours are in a year not yet archived", async (t) => {
+  // Tangalooma's newest file is 2025, so 14:00 to 24:00 UTC on 31 December 2025 has no archive yet.
+  assert.deepEqual(await december(t, "2026-06-01T00:00:00Z"), []);
+});
+
+test("observations hold that December back while the next year's file is late", async (t) => {
+  // MSQ publishes a year's file early in the next, so 2026's may not be out in early 2027.
+  assert.deepEqual(await december(t, "2027-03-01T00:00:00Z"), []);
+});
+
+test("observations hold the last December of an archive-only gauge back too", async (t) => {
+  assert.deepEqual(await december(t, "2026-06-01T00:00:00Z", true), []);
+});
+
+test("observations keep the last December of a gauge whose archives stopped", async (t) => {
+  assert.equal((await december(t, "2028-06-01T00:00:00Z", true)).length, 5);
 });
 
 test("observations keep the last December of a paired gauge whose archives stopped", async (t) => {
@@ -601,6 +632,20 @@ test("observations keep the last December of a paired gauge whose archives stopp
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2028-06-01T00:00:00Z") });
   const rows = await source.observations!(tangalooma, ...december2025);
   assert.equal(rows.length, 5);
+});
+
+test("stations refuse a feed site none of whose rows read, rather than drop it", async (t) => {
+  await upstream(
+    t,
+    [],
+    (text) => text,
+    (text) =>
+      text
+        .split("\n")
+        .map((l) => (l.startsWith("bananabank,") ? l.replace(/,[^,]*,[^,]*$/, ",,") : l))
+        .join("\n"),
+  );
+  await assert.rejects(source.stations(), /bananabank/);
 });
 
 test("observations refuse an archive that is no longer the station's gauge", async (t) => {

@@ -59,6 +59,9 @@ export default {
       async check(store, e) {
         const rows = await store.levels(e.stations![0]!, "1996-01-01", "2015-01-01");
         if (rows.length) throw new Error("The store holds Brisbane Bar levels before 2015");
+        // The later years read, so the gauge was backfilled and the early ones refused.
+        const later = await store.levels(e.stations![0]!, "2020-01-01", "2021-01-01");
+        if (!later.length) throw new Error("The store holds no Brisbane Bar levels in 2020");
       },
     },
     {

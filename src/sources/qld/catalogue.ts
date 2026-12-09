@@ -37,10 +37,12 @@ interface Package {
 
 /**
  * A resource's name opens with its year, `2025 — …`, or its years, `1996-2000—…`,
- * before a dash of any kind. A name the dash is followed by a digit in, such as
- * `2001-10—…`, is a range it can't read, and doesn't match.
+ * before a dash of any kind. A digit right after the dash, as in `2001-10—…`,
+ * is a range it can't read, and doesn't match.
  */
-const YEARS = /^\s*(\d{4})(?:\s*[-–]\s*(\d{4}))?\s*[—–-](?!\s*\d)/;
+const YEARS = /^\s*(\d{4})(?:\s*[-–]\s*(\d{4}))?\s*[—–-](?!\d)/;
+/** A name that opens with a year, which `YEARS` must read. */
+const OPENS_WITH_YEAR = /^\s*\d{4}/;
 /** A file's name opens with its station code, `r101023_…` or `H051011A_…`, and may give its interval, `_10min`. */
 const CODE = /^[rh]?(\d{6}[a-z]?)[-_.]/i;
 const INTERVAL = /_(\d+)min/;
@@ -69,6 +71,8 @@ export async function datasets(): Promise<Dataset[]> {
     const files: File[] = [];
     for (const r of p.resources) {
       const m = YEARS.exec(r.name);
+      if (!m && OPENS_WITH_YEAR.test(r.name))
+        throw new Error(`Unreadable years in MSQ archive ${p.name}: ${r.name.trim()}`);
       if (!m) continue;
       const host = new URL(r.url).hostname;
       if (host !== "www.data.qld.gov.au" && host !== "www.tmr.qld.gov.au")
