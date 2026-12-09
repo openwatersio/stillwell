@@ -13,8 +13,10 @@ export interface Archive {
 
 /** `Ind` for a reading at the fixed interval; 1, -1 and 0 mark high water, low water and slack. */
 const INTERVAL_READING = "9";
+/** `01/01/2025 , 00:00 ,  9 ,   1.244`, or in the 2024 files `1/01/2024, 00:00 ,9,2.63`. */
 const ROW =
-  /^(\d{2})\/(\d{2})\/(\d{4})\s*,\s*(\d{2}):(\d{2})\s*,\s*(-?\d+)\s*,\s*(-?\d+(?:\.\d+)?)$/;
+  /^(\d{1,2})\/(\d{2})\/(\d{4})\s*,\s*(\d{2}):(\d{2})\s*,\s*(-?\d+)\s*,\s*(-?\d+(?:\.\d+)?)[,\s]*$/;
+const INTERVAL_MIN = 10;
 
 function degrees(value: string, label: string): number {
   const m = /^(-?)(\d+)\s+(\d+(?:\.\d+)?)$/.exec(value.trim());
@@ -24,31 +26,44 @@ function degrees(value: string, label: string): number {
 }
 
 /**
- * Reads an archive file in UTC, keeping interval readings only. It throws on a
- * file whose readings aren't on LAT at its station datum, aren't on UTC+10,
- * aren't at ten minutes, or whose rows don't add up to the count it states.
+ * Reads an archive file in UTC, keeping interval readings at ten-minute marks
+ * only, as from Mackay's one-minute 2020 file. It throws on a file whose
+ * readings aren't on LAT at its station datum, aren't on UTC+10, aren't at an
+ * interval that divides ten minutes, or whose rows don't add up to the count
+ * it states.
  */
 export function parseArchive(text: string): Archive {
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => /^Date\s*,\s*Time\s*,\s*Ind\s*,\s*Reading/.test(l));
   if (start < 0) throw new Error("MSQ archive has no Date, Time, Ind, Reading header");
   const header = lines.slice(0, start);
-  const value = (key: string): string => {
+  /** A header line's fields after its key, such as `["0.000", "ABOVE"]`; files from 2024 end each line in empty fields. */
+  const fields = (key: string): string[] => {
     const line = header.find((l) => l.trim().startsWith(key));
     if (line === undefined) throw new Error(`MSQ archive header has no "${key}"`);
     const at = line.indexOf("=,");
     const rest = at >= 0 ? line.slice(at + 2) : line.slice(line.indexOf(",", key.length) + 1);
-    return rest.replace(/,\s*$/, "").trim();
+    const out = rest.split(",").map((f) => f.trim());
+    while (out.length > 1 && !out.at(-1)) out.pop();
+    return out;
   };
+  const value = (key: string): string => fields(key)[0]!;
   const expect = (key: string, wanted: string) => {
     const got = value(key);
     if (got !== wanted) throw new Error(`MSQ archive gives ${key} as ${got}, not ${wanted}`);
   };
   expect("Time Zone", "1000E");
   expect("Data Class", "INTERVAL");
-  expect("The readings have a fixed interval minutes", "10");
   expect("Readings in this file are referred to", "LOWEST ASTRONOMICAL TIDE DATUM");
-  expect("which is the following height", "0.000");
+  // The height of that reference above or below the station datum, as `0.000`, `0.000 ,ABOVE` or `0`.
+  const height = value("which is the following height");
+  if (!/^-?\d+(?:\.\d+)?$/.test(height) || Number(height) !== 0)
+    throw new Error(`MSQ archive gives which is the following height as ${height}, not 0`);
+  const interval = Number(value("The readings have a fixed interval minutes"));
+  if (!Number.isInteger(interval) || interval < 1 || INTERVAL_MIN % interval)
+    throw new Error(
+      `MSQ archive gives The readings have a fixed interval minutes as ${value("The readings have a fixed interval minutes")}, which doesn't divide ${INTERVAL_MIN}`,
+    );
   const count = Number(value("Number of valid readings"));
 
   const rows: Archive["rows"] = [];
@@ -59,7 +74,7 @@ export function parseArchive(text: string): Archive {
     if (!m) throw new Error(`Unreadable MSQ archive row: ${line.slice(0, 100)}`);
     read++;
     const [, day, month, year, hour, minute, ind, level] = m as unknown as string[];
-    if (ind !== INTERVAL_READING) continue;
+    if (ind !== INTERVAL_READING || +minute! % INTERVAL_MIN) continue;
     const time = Date.UTC(+year!, +month! - 1, +day!, +hour!, +minute!) - LOCAL_OFFSET_MS;
     rows.push({ time, level: Number(level) });
   }

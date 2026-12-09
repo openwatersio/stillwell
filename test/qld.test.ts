@@ -77,6 +77,48 @@ test("parseArchive refuses another reference", async () => {
   assert.throws(() => parseArchive(text.replace("=,1000E", "=,0930E")), /0930E/);
 });
 
+test("parseArchive reads a header whose lines end in commas", async () => {
+  // As in the 2024 files: every line ends ",,", the height is "0", and days have one digit.
+  const text = (await fixture("qld-tangalooma-2025.csv"))
+    .split("\r\n")
+    .map((line) => (line.includes("=,") ? `${line.replace(/,\s*$/, "")},,` : line))
+    .join("\r\n")
+    .replace("=,0.000 ,,,", "=,0,,")
+    .replace("01/01/2025 , 00:00 ,  9 ,   1.244", "1/01/2025, 00:00 ,9,1.244");
+  const archive = parseArchive(text);
+  assert.equal(archive.number, "101023");
+  assert.deepEqual(archive.rows[0], { time: Date.parse("2024-12-31T14:00:00Z"), level: 1.244 });
+  assert.equal(archive.rows.length, 25);
+});
+
+test("parseArchive reads a height given as above the station datum", async () => {
+  // As in the 2020 to 2022 files.
+  const text = (await fixture("qld-tangalooma-2025.csv")).replace("=,0.000 ,", "=,0.000 ,ABOVE");
+  assert.equal(parseArchive(text).rows.length, 25);
+});
+
+test("parseArchive keeps the ten-minute readings of a one-minute file", async () => {
+  // As in Mackay's 2020 file.
+  const text = (await fixture("qld-tangalooma-2025.csv"))
+    .replace(/(fixed interval minutes\s*=,)10/, "$11")
+    .replace(/(Number of valid readings\s*=,)25/, "$126")
+    .replace(
+      "01/01/2025 , 00:10 ,  9 ,",
+      "01/01/2025 , 00:01 ,  9 ,   1.240\r\n01/01/2025 , 00:10 ,  9 ,",
+    );
+  const archive = parseArchive(text);
+  assert.equal(archive.rows.length, 25);
+  assert.equal(archive.rows[1]!.time, Date.parse("2024-12-31T14:10:00Z"));
+});
+
+test("parseArchive refuses an interval that isn't a divisor of ten minutes", async () => {
+  const text = (await fixture("qld-tangalooma-2025.csv")).replace(
+    /(fixed interval minutes\s*=,)10/,
+    "$115",
+  );
+  assert.throws(() => parseArchive(text), /15/);
+});
+
 test("parseArchive checks the count", async () => {
   const text = (await fixture("qld-tangalooma-2025.csv")).replace(
     "01/01/2025 , 00:10 ,  9 ,   1.178\r\n",

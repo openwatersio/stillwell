@@ -44,6 +44,20 @@ export default {
           throw new Error("The store reads an archive for St Pauls");
       },
     },
+    {
+      id: "qld-tangalooma-2020-holds-shorncliffe",
+      stations: ["qld/tangalooma"],
+      handling: "avoided",
+      error:
+        "Tangalooma Jetty's 2020 archive, r101023_tangalooma-jetty_2020_10min.csv, holds Shorncliffe Pier's readings: its header gives station 100903, SHORNCLIFFE PIER STORM SURGE.",
+      response:
+        "A backfill refuses the file, since its station number isn't Tangalooma's, and the store holds no Tangalooma levels for 2020.",
+      evidence: `The file read on 2026-12-09 from the tangalooma-jetty-tide-gauge-archived-interval-recordings dataset (${CATALOGUE}) opens with Tidal Station Number =,100903.`,
+      async check(store, e) {
+        const rows = await store.levels(e.stations![0]!, "2020-01-01", "2021-01-01");
+        if (rows.length) throw new Error("The store holds Tangalooma levels in 2020");
+      },
+    },
   ],
   questions: [
     {
