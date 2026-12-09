@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { fetchText, setTransport } from "../src/http.ts";
 import { parseArchive } from "../src/sources/qld/archive.ts";
 import { CATALOGUE_URL, datasets } from "../src/sources/qld/catalogue.ts";
+import { SITES } from "../src/sources/qld/sites.ts";
 import { parseFeed } from "../src/sources/qld/feed.ts";
 
 const fixture = (name: string) => readFile(new URL(`fixtures/${name}`, import.meta.url), "utf8");
@@ -135,4 +136,46 @@ test("datasets leave out other gauges' and hourly files", async (t) => {
   assert.ok(!tangalooma.years.has(2017));
   assert.ok(!tangalooma.years.has(2018));
   assert.ok(tangalooma.years.has(2019));
+});
+
+test("datasets keep archives named without the suffix", async (t) => {
+  const json = (await fixture("qld-package-search.json")).replace(
+    '"name": "lizard-island-tide-gauge-archived-interval-recordings"',
+    '"name": "lizard-island"',
+  );
+  t.after(() => setTransport(fetchText));
+  setTransport(async () => json);
+  const lizard = (await datasets()).find((d) => d.slug === "lizard-island");
+  assert.equal(lizard?.name, "lizard-island");
+});
+
+test("datasets drop a dataset that serves another gauge's files", async (t) => {
+  const json = JSON.parse(await fixture("qld-package-search.json"));
+  const tangalooma = json.result.results.find((p: { name: string }) =>
+    p.name.startsWith("tangalooma"),
+  );
+  json.result.results.push({
+    ...tangalooma,
+    name: "st-pauls-moa-is-tide-gauge-archived-interval-recordings",
+    title: "St Pauls (Moa Is) tide gauge—archived interval recordings",
+  });
+  t.after(() => setTransport(fetchText));
+  setTransport(async () => JSON.stringify(json));
+  const slugs = (await datasets()).map((d) => d.slug);
+  assert.ok(slugs.includes("tangalooma-jetty"));
+  assert.ok(!slugs.includes("st-pauls-moa-is"));
+});
+
+test("SITES maps each dataset once", () => {
+  const names = Object.values(SITES).map((s) => s.dataset);
+  assert.equal(new Set(names).size, names.length);
+});
+
+test("SITES maps Tangalooma", () => {
+  assert.equal(SITES.tangalooma?.dataset, "tangalooma-jetty-tide-gauge-archived-interval-recordings");
+  assert.equal(SITES.tangalooma?.number, "101023");
+});
+
+test("SITES leaves storm-tide-only sites out", () => {
+  for (const site of ["bananabank", "birkdale", "rabybay", "dalbay"]) assert.equal(SITES[site], undefined);
 });

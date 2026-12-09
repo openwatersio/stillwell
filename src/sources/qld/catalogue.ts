@@ -58,9 +58,10 @@ export async function datasets(): Promise<Dataset[]> {
     throw new Error(
       `The Queensland catalogue found ${result.count} archives but returned ${result.results.length}`,
     );
-  const out: Dataset[] = [];
+  const out: (Dataset & { named: boolean })[] = [];
   for (const p of result.results) {
-    if (p.organization?.title !== PUBLISHER || !p.name.endsWith(SUFFIX)) continue;
+    if (p.organization?.title !== PUBLISHER || !/archived interval recordings/i.test(p.title))
+      continue;
     const files: File[] = [];
     for (const r of p.resources) {
       const m = YEARS.exec(r.name);
@@ -92,14 +93,38 @@ export async function datasets(): Promise<Dataset[]> {
         (f.blocked ? blocked : years).set(year, f.url);
       }
     }
+    const named = files.some((f) => f.code === newest.code && f.url.includes(slugOf(p.name)));
     out.push({
+      named,
       name: p.name,
-      slug: p.name.slice(0, -SUFFIX.length),
+      slug: slugOf(p.name),
       title: p.title,
       code: newest.code,
       years,
       blocked,
     });
+  }
+  return keepOnePerGauge(out);
+}
+
+const slugOf = (name: string) => (name.endsWith(SUFFIX) ? name.slice(0, -SUFFIX.length) : name);
+
+/**
+ * Where datasets share a station code, the one whose files are named for it
+ * holds the gauge, and the others serve its files under another place's name,
+ * as St Pauls (Moa Is) serves Kubin's (erratum `qld-st-pauls-holds-kubin`).
+ */
+function keepOnePerGauge(found: (Dataset & { named: boolean })[]): Dataset[] {
+  const byCode = Map.groupBy(found, (d) => d.code);
+  const out: Dataset[] = [];
+  for (const [code, group] of byCode) {
+    const kept = group.length === 1 ? group : group.filter((d) => d.named);
+    if (kept.length !== 1)
+      throw new Error(
+        `MSQ archives ${group.map((d) => d.name).join(", ")} share ${code}, and not one is named for it`,
+      );
+    const { named: _, ...dataset } = kept[0]!;
+    out.push(dataset);
   }
   return out;
 }
