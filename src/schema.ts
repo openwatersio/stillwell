@@ -460,6 +460,12 @@ export interface Source {
    */
   sweepsWhole?: boolean;
   /**
+   * An ISO time: until a clean pass of a `sweepsWhole` source finishes after
+   * it, each pass reaches back as a first pass does, to take back days a
+   * pass made before such passes reached that far left out.
+   */
+  sweepAgain?: string;
+  /**
    * Observed levels over [start, end). Every product comes in `station.datum`,
    * and throws rather than return values in another, so a file never mixes two.
    */

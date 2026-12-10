@@ -196,7 +196,35 @@ describe("pollSource", () => {
     // A clean pass on record asks the usual hours, which delete what the snapshot lacks.
     assert.deepEqual(await times(NOW - HOUR), [NOW - HOUR]);
     assert.equal(asked.at(-1), NOW - 12 * HOUR);
-    // So does a pass that didn't read the last clean one.
+    // A source set to sweep again takes the reach until a clean pass finishes after the time it names.
+    const again = async (clean: number) => {
+      const store = memory();
+      await pollSource({
+        source: { ...sweep(true), sweepAgain: new Date(NOW - HOUR).toISOString() },
+        stations: [a],
+        store,
+        since: NOW - 12 * HOUR,
+        now: NOW,
+        clean,
+      });
+      return asked.at(-1);
+    };
+    assert.equal(await again(NOW - 2 * HOUR), reach);
+    assert.equal(await again(NOW - HOUR), reach);
+    assert.equal(await again(NOW - 30 * 60_000), NOW - 12 * HOUR);
+    // A time that isn't UTC ISO is refused, not quietly never reached.
+    await assert.rejects(
+      pollSource({
+        source: { ...sweep(true), sweepAgain: "2026-12-12T00:00:00" },
+        stations: [a],
+        store: memory(),
+        since: NOW - 12 * HOUR,
+        now: NOW,
+        clean: NOW,
+      }),
+      /isn't a UTC ISO time/,
+    );
+    // A pass that didn't read the last clean one asks the usual hours.
     assert.deepEqual(await times(undefined), [NOW - HOUR]);
     assert.equal(asked.at(-1), NOW - 12 * HOUR);
     // A sweep that pages by time asks the usual hours on its first pass too.
