@@ -227,7 +227,8 @@ export function missingYears(
  * only its years are judged, and a station that isn't live is judged through
  * its last. One with nothing stored whose stated record ends before `since`
  * has no year to judge, so it gets none. One its source serves only its last days of (`pollOnly`)
- * misses none once anything is stored, since no backfill can add to its past years. A station a run marked in the inventory may have files
+ * misses none once anything is stored, since no backfill can add to its past years, and with nothing stored is
+ * judged in the last year judged alone. A station a run marked in the inventory may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
  * has any. Null where the source has no inventory, so which years it holds
  * isn't known.
@@ -350,7 +351,8 @@ export async function backfillStatus(
           ),
         },
         source.metadata.empty_means_none ?? false,
-        since,
+        // No backfill can add a year before the last judged to one whose source serves only its last days.
+        !files.size && source.pollOnly?.(s as StoredStation) ? through : since,
         through,
       ),
     );

@@ -465,8 +465,8 @@ describe("backfillStatus", () => {
     );
     assert.deepEqual(status?.missing.get("test/window"), []);
     assert.deepEqual(status?.missing.get("test/archive"), [2026]);
-    // Nothing polled yet, so nothing says its record is whole.
-    assert.deepEqual(status?.missing.get("test/new"), [2025, 2026]);
+    // Nothing polled yet, so nothing says this year is whole, but no backfill can add a year before it.
+    assert.deepEqual(status?.missing.get("test/new"), [2026]);
   });
 
   it("is null for a source with no inventory", async () => {
