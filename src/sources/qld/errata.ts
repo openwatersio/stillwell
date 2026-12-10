@@ -224,6 +224,38 @@ export default {
       check: (store, e) => flaggedSpan(store, e, e.stations ?? []),
     },
     {
+      id: "qld-poruma-low-water-floor",
+      stations: ["qld/poruma"],
+      since: "2026-12-03",
+      until: null,
+      handling: "flagged",
+      error:
+        "The storm tide feed's Poruma gauge reads no lower than about 2.1 m. Whenever the tide falls below that, the feed holds the gauge's floor, 2.09 to 2.3 m, as the level, and at times it reads 5.176 m.",
+      response:
+        "Poruma's levels from 3 December 2026 on are flagged `suspect`. Those above about 2.4 m follow the feed's prediction, but a level near the floor can't be told from a low tide the gauge missed.",
+      evidence:
+        "Read from the feed on 2026-12-10, which held 3 to 10 December 2026. Poruma's lowest level each day was 2.09 to 2.18 m, while its prediction fell to 0.86 m and Warraber's gauge, about 10 km away, read down to 0.81 m. At the 189 readings whose prediction was below 1.5 m, Poruma read 1.14 m above it on average; at the 383 above 2.6 m, 0.04 m. No other feed site reads this much higher at low tide than at high tide, apart from Tewantin, upriver in the Noosa, by 0.35 m. The feed's first day, 3 December, already shows the floor, so it may start earlier.",
+      async check(store, e) {
+        await flaggedSpan(store, e, e.stations ?? []);
+        // The floor itself, over the span's first three weeks: Poruma stays above 2 m while Warraber's low tides fall below 1.2.
+        const [since, until] = [e.since!, "2026-12-24"];
+        const [poruma, warraber] = await Promise.all([
+          store.levels("qld/poruma", since, until),
+          store.levels("qld/warraber", since, until),
+        ]);
+        if (!poruma.length || !warraber.length)
+          throw new Error(`The store holds no Poruma or Warraber levels from ${since}`);
+        const lowest = (rows: { level: number }[]) =>
+          rows.reduce((m, o) => Math.min(m, o.level), Infinity);
+        if (lowest(warraber) >= 1.2)
+          throw new Error(`Warraber's lowest level from ${since} is ${lowest(warraber)} m`);
+        if (lowest(poruma) < 2)
+          throw new Error(
+            `Poruma reads ${lowest(poruma)} m from ${since}, below the floor this entry describes`,
+          );
+      },
+    },
+    {
       id: "qld-st-pauls-holds-kubin",
       stations: ["qld/stpauls"],
       handling: "avoided",
