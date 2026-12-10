@@ -306,4 +306,5 @@ export const source: Source = {
   pollOnly: () => true,
   recent,
   recentKeepsStored: true,
+  sweepsWhole: true,
 };

@@ -158,6 +158,95 @@ describe("pollSource", () => {
     );
   });
 
+  it("sweeps back as far as the folds reach on a whole-snapshot source's first clean pass, deleting nothing", async () => {
+    const a = station("a");
+    // The start of the fourth UTC day before today, 1 November.
+    const reach = Date.UTC(2026, 10, 1);
+    const [old, kept, stored] = [reach - HOUR, reach + HOUR, NOW - 2 * HOUR];
+    const asked: number[] = [];
+    const sweep = (sweepsWhole: boolean): Source => ({
+      ...source({}),
+      sweepsWhole,
+      recent: async (_stations, start) => {
+        asked.push(start.getTime());
+        return new Map([
+          [a.id, [at(old, 1), at(kept, 2), at(NOW - HOUR, 3)].filter((o) => o.time >= +start)],
+        ]);
+      },
+    });
+    const times = async (clean: number | null | undefined, sweepsWhole = true) => {
+      const store = memory();
+      // A value the snapshot lacks, in a month it covers.
+      await store.write([
+        { station: a.id, time: stored, level: 1, flag: Flag.preliminary, epoch: 1 },
+      ]);
+      await pollSource({
+        source: sweep(sweepsWhole),
+        stations: [a],
+        store,
+        since: NOW - 12 * HOUR,
+        now: NOW,
+        clean,
+      });
+      return [...store.rows.values()].map((r) => r.time).sort((x, y) => x - y);
+    };
+    // No clean pass on record: from the reach, keeping what the snapshot lacks.
+    assert.deepEqual(await times(null), [kept, stored, NOW - HOUR]);
+    assert.equal(asked.at(-1), reach);
+    // A clean pass on record asks the usual hours, which delete what the snapshot lacks.
+    assert.deepEqual(await times(NOW - HOUR), [NOW - HOUR]);
+    assert.equal(asked.at(-1), NOW - 12 * HOUR);
+    // A source set to sweep again takes the reach until a clean pass finishes after the time it names.
+    const again = async (clean: number) => {
+      const store = memory();
+      await pollSource({
+        source: { ...sweep(true), sweepAgain: new Date(NOW - HOUR).toISOString() },
+        stations: [a],
+        store,
+        since: NOW - 12 * HOUR,
+        now: NOW,
+        clean,
+      });
+      return asked.at(-1);
+    };
+    assert.equal(await again(NOW - 2 * HOUR), reach);
+    assert.equal(await again(NOW - HOUR), reach);
+    assert.equal(await again(NOW - 30 * 60_000), NOW - 12 * HOUR);
+    // A time that isn't UTC ISO is refused, not quietly never reached.
+    await assert.rejects(
+      pollSource({
+        source: { ...sweep(true), sweepAgain: "2026-12-12T00:00:00" },
+        stations: [a],
+        store: memory(),
+        since: NOW - 12 * HOUR,
+        now: NOW,
+        clean: NOW,
+      }),
+      /isn't a UTC ISO time/,
+    );
+    // A pass that didn't read the last clean one asks the usual hours.
+    assert.deepEqual(await times(undefined), [NOW - HOUR]);
+    assert.equal(asked.at(-1), NOW - 12 * HOUR);
+    // A sweep that pages by time asks the usual hours on its first pass too.
+    assert.deepEqual(await times(null, false), [NOW - HOUR]);
+    assert.equal(asked.at(-1), NOW - 12 * HOUR);
+    // And a source fetched station by station.
+    const starts: number[] = [];
+    await pollSource({
+      source: {
+        ...source({}),
+        sweepsWhole: true,
+        observations: async (_s, start) => (starts.push(start.getTime()), []),
+      },
+      stations: [a],
+      store: memory(),
+      since: NOW - 12 * HOUR,
+      now: NOW,
+      clean: null,
+    });
+    assert.deepEqual(starts, [NOW - 12 * HOUR]);
+  });
+
   it("says which station of a sweep sent only fill values", async () => {
     const [a, b] = [station("a"), station("b")];
     const swept = withinSpan({

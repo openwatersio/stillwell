@@ -1219,3 +1219,10 @@ test("pollOnly", async (t) => {
   assert.equal(source.pollOnly!(await station("qld/bananabank")), true);
   assert.equal(source.pollOnly!(await station("qld/tangalooma")), false);
 });
+
+test("the time Queensland's feed is swept again until is a UTC ISO time", () => {
+  assert.equal(
+    new Date(source.sweepAgain!).toISOString(),
+    source.sweepAgain!.replace(":00Z", ":00.000Z"),
+  );
+});
