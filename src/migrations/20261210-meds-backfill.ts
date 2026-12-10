@@ -35,21 +35,16 @@ const SAMPLES: Record<string, [year: number, hours: number]> = {
   "9950": [1980, 789],
 };
 
-const DAY_MS = 86_400_000;
-
 /**
- * The years a gauge's inventory covers by more than a day: the archive lists
- * local days, so a range's single day in a year can hold no UTC hour of it.
+ * Every year an inventory range reaches. The ranges give local days, and
+ * Canadian clocks run behind UTC, so each local day holds hours of the UTC day
+ * of the same date.
  */
 function coveredYears(coverage: string[][]): number[] {
   const years = new Set<number>();
-  for (const [begin, finish] of coverage) {
-    for (let year = Number(begin!.slice(0, 4)); year <= Number(finish!.slice(0, 4)); year++) {
-      const from = Math.max(Date.parse(begin!), Date.UTC(year, 0, 1));
-      const to = Math.min(Date.parse(finish!) + DAY_MS, Date.UTC(year + 1, 0, 1));
-      if (to - from > DAY_MS) years.add(year);
-    }
-  }
+  for (const [begin, finish] of coverage)
+    for (let year = Number(begin!.slice(0, 4)); year <= Number(finish!.slice(0, 4)); year++)
+      years.add(year);
   return [...years].sort((a, b) => a - b);
 }
 
@@ -91,9 +86,18 @@ export default {
           );
           if (Number(row.first?.slice(0, 4)) !== years[0])
             throw new Error(`${station.id} starts at ${row.first}, not in ${years[0]}`);
-          for (const year of years)
-            if (!(await exists(seriesPath(store, "levels", metadata.id, station.source_id, year))))
-              throw new Error(`${station.id} has no ${year} file, a year its inventory covers`);
+          // A few reads at a time, so the check reads hundreds of remote files within its timeout.
+          for (let i = 0; i < years.length; i += 16) {
+            const batch = years.slice(i, i + 16);
+            const found = await Promise.all(
+              batch.map((year) =>
+                exists(seriesPath(store, "levels", metadata.id, station.source_id, year)),
+              ),
+            );
+            const missing = batch.find((_, j) => !found[j]);
+            if (missing !== undefined)
+              throw new Error(`${station.id} has no ${missing} file, a year its inventory covers`);
+          }
           const [year, hours] = SAMPLES[station.source_id]!;
           const { rows, datums } = await readObservationFile(
             seriesPath(store, "levels", metadata.id, station.source_id, year),

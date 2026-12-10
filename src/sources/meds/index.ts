@@ -166,7 +166,7 @@ export const source: Source = {
           ([id, gauge]) =>
             [id, gauge.active, Number(gauge.coverage.at(-1)![1]!.slice(0, 4))] as const,
         )
-        .filter(([, active, last]) => active && last < from)
+        .filter(([id, active, last]) => active && last < from && !source.withheld?.(id))
         .map(([id, , last]) => [id, `${last}`, end, "--refetch"]);
       return [["all", `${from}`, end, "--refetch"], ...behind];
     },
