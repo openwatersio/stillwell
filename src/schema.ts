@@ -455,6 +455,11 @@ export interface Source {
   /** Whether a recent snapshot can omit readings that are still valid. */
   recentKeepsStored?: boolean;
   /**
+   * Whether `recent` reads the same snapshot whatever span it's asked for, so
+   * asking further back costs no more requests.
+   */
+  sweepsWhole?: boolean;
+  /**
    * Observed levels over [start, end). Every product comes in `station.datum`,
    * and throws rather than return values in another, so a file never mixes two.
    */

@@ -203,6 +203,7 @@ export async function refreshStation({
   now,
   keepFrom,
   gapsFrom,
+  addOnly = false,
   staleHours = 6,
   summary,
 }: {
@@ -215,6 +216,8 @@ export async function refreshStation({
   keepFrom: number;
   /** On a station's turn at a source that fills values in late: how far back a gap is asked again. */
   gapsFrom?: number;
+  /** Whether the fetch deletes no stored value it lacks, as a source's first wide sweep doesn't. */
+  addOnly?: boolean;
   staleHours?: number;
   summary: RunSummary;
 }): Promise<{ rows: StationObservation[]; fresh: number }> {
@@ -290,7 +293,7 @@ export async function refreshStation({
           window.from,
           now,
           now,
-          lookback < usual || source.recentKeepsStored,
+          lookback < usual || addOnly || source.recentKeepsStored,
         ),
         {
           ...opts,

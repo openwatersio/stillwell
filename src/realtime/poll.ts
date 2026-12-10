@@ -34,11 +34,15 @@ const BATCH = 100;
  * `refreshStation`, and only the values that changed are written. Values the source no longer sends are deleted, except by a fetch that reaches back for a gap (`gapStart`), which deletes none, and so is every
  * value of a station the adapter now withholds, within the limit every other
  * withholding keeps (`tooManyWithheld`). Only the stations `due` says are
- * fetched; by default every live one. A source swept in one request
- * (`recent`) with no clean pass on record, as on its first, is swept from the
- * window's start, so a station whose source serves only its last days keeps
- * them all; a source fetched station by station asks from `since`, as a long
- * first pass that timed out would never record a clean one.
+ * fetched; by default every live one. A source whose sweep reads one snapshot
+ * whatever it's asked for (`sweepsWhole`), with no clean pass on record, as
+ * on its first, is swept from the start of the `GAP_DAYS`th UTC day before
+ * today, as far back as a value can still be folded into its year file, so a
+ * station whose source serves only its last days keeps them; that pass only
+ * adds and replaces values, since a snapshot can't say a stored one is gone.
+ * Any other source asks from `since`, as a sweep that pages by time, or a
+ * station-by-station fetch, could run past its time limit and never record a
+ * clean pass.
  */
 export async function pollSource({
   source,
@@ -67,13 +71,17 @@ export async function pollSource({
   accept?: boolean;
   /** When the source's last pass started, for the turns of a source that fills values in late; null when unknown. */
   last?: number | null;
-  /** When the source's last clean pass finished: null with none on record, undefined when that isn't known. */
+  /** When the source's last clean pass finished: null with none on record, undefined when it wasn't read. */
   clean?: number | null;
 }): Promise<RunSummary> {
   const id = source.metadata.id;
   if (!source.observations && !source.recent) throw new Error(`${id} has no observations`);
   const keepFrom = now - keepDays * DAY_MS;
-  const since = source.recent && clean === null ? Math.min(usual, keepFrom) : usual;
+  // As far back as a value has folds left to reach its year file, as a gap is asked.
+  const wide = source.recent && source.sweepsWhole && clean === null;
+  const since = wide
+    ? Math.min(usual, Math.floor(now / DAY_MS) * DAY_MS - GAP_DAYS * DAY_MS)
+    : usual;
   // A withholding reaches the adapter as soon as it deploys, before the list's next refresh.
   const held = await store.stations(id);
   const withheld = held.filter((s) => withheldReason(source, s) !== null);
@@ -125,6 +133,7 @@ export async function pollSource({
         since,
         now,
         keepFrom,
+        addOnly: wide,
         gapsFrom:
           source.fillsLate && gapsDue(station.id, fetchedBy(station), now)
             ? Math.floor(now / DAY_MS) * DAY_MS - GAP_DAYS * DAY_MS

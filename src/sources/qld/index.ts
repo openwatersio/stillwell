@@ -370,6 +370,7 @@ export const source: Source = {
   metadata,
   stations,
   recent,
+  sweepsWhole: true,
   observations,
   pollOnly: (s) => !(s as QldStation).dataset,
   // An archive that comes to hold another gauge's files, as when MSQ replaces one, starts a new record.
