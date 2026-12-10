@@ -12,7 +12,8 @@ const SUFFIX = "-tide-gauge-archived-interval-recordings";
  * One gauge's files in an archive dataset, a file per year or per range of
  * years. A dataset can hold files of earlier gauges at the place under other
  * station codes, and hourly files from before the ten-minute record; those
- * are left out, so a station's files hold one gauge at one interval.
+ * are left out, so a station's files hold one gauge. An hourly file of the
+ * gauge is read only for a year `HOURLY_YEARS` lists, which no ten-minute file holds.
  */
 export interface Dataset {
   /** The catalogue's dataset name. */
@@ -54,6 +55,25 @@ const OPENS_WITH_YEAR = /^\s*\d{4}/;
 /** A file's name opens with its station code, `r101023_…` or `H051011A_…`, and may give its interval, `_10min`. */
 const CODE = /^[rh]?(\d{6}[a-z]?)[-_.]/i;
 const INTERVAL = /_(\d+)min/;
+/**
+ * The years, by station code, whose only file is hourly, `_60min`, and sits
+ * between the gauge's ten-minute years: No 2 Beacon Weipa's
+ * `r070019g_no-2-beacon-weipa_2000_60min.csv`, read on 2026-12-10, holds 437
+ * readings on the hour from 20 April to 8 May 2000 AEST, with a header that
+ * gives a 60-minute interval on LAT in AEST, between its 1998 and 2002
+ * ten-minute files, and no blank reading. Against GESLA's Weipa Humbug Point
+ * (BOM 63620), interpolated to ten-minute lags, they fit best 30 minutes late,
+ * with 5.1 cm RMS, as the gauge's own ten-minute readings on the hour do in
+ * 2002 (30 minutes, 4.9 cm) and 2004 (40 minutes, 5.6 cm). That rules out means
+ * labelled at either end of their hour, which would fit about 30 minutes
+ * earlier or later, but not means centred on it, which no fit can tell from a
+ * level at its time; GESLA's Queensland records come through BOM and may be
+ * MSQ's own, so the fit checks the clock but isn't independent of MSQ.
+ */
+export const HOURLY_YEARS: Record<string, number[]> = { "070019G": [2000] };
+/** `_60min` in a file's name. */
+export const isHourly = (url: string) =>
+  INTERVAL.exec(decodeURIComponent(url.split("/").pop()!))?.[1] === "60";
 /** A file of several years on `www.tmr.qld.gov.au`, such as `H051011A_2011to2014.ashx`. */
 const SEVERAL_YEARS = /\.ashx$/i;
 
@@ -88,6 +108,8 @@ export async function datasets(): Promise<Dataset[]> {
     if (p.organization?.title !== PUBLISHER || !/archived interval recordings/i.test(p.title))
       continue;
     const files: File[] = [];
+    /** The `_60min` files of a year `HOURLY_YEARS` lists. */
+    const hourly: File[] = [];
     for (const r of p.resources) {
       const m = YEARS.exec(r.name);
       if (!m && OPENS_WITH_YEAR.test(r.name))
@@ -99,20 +121,23 @@ export async function datasets(): Promise<Dataset[]> {
       const file = decodeURIComponent(r.url.split("/").pop()!);
       const code = codeOf(r.url);
       const interval = INTERVAL.exec(file)?.[1];
-      if (!code || (interval && interval !== "10")) continue;
+      if (!code) continue;
       const [first, last] = [Number(m[1]), Number(m[2] ?? m[1])];
       if (last < first)
         throw new Error(
           `MSQ archive ${p.name} names a range that runs backwards: ${r.name.trim()}`,
         );
-      files.push({
+      const entry = {
         first,
         last,
         url: r.url,
         code,
         tmr: host === "www.tmr.qld.gov.au",
         unreadable: SEVERAL_YEARS.test(file),
-      });
+      };
+      if (!interval || interval === "10") files.push(entry);
+      else if (interval === "60" && HOURLY_YEARS[code]?.includes(first) && first === last)
+        hourly.push(entry);
     }
     const readable = files.filter((f) => !f.tmr).sort((a, b) => b.last - a.last);
     const newest = readable[0];
@@ -124,6 +149,7 @@ export async function datasets(): Promise<Dataset[]> {
         `MSQ archive ${p.name} holds ${newest.code} and ${rival.code} in ${newest.last}`,
       );
     const years = new Map<number, string>();
+    const hourlyAt = new Map<number, string>();
     const own = new Set<number>();
     // The catalogue's own copies first, so a year also listed on www.tmr.qld.gov.au is read from them.
     for (const f of files.toSorted((a, b) => Number(a.tmr) - Number(b.tmr))) {
@@ -141,6 +167,15 @@ export async function datasets(): Promise<Dataset[]> {
       if (f.code === newest.code && f.unreadable)
         for (let year = f.first; year <= f.last; year++)
           if (!years.has(year)) unread.set(year, f.url);
+    // A listed hourly year is read from the catalogue's own copy, and only where no ten-minute file holds it.
+    for (const f of hourly) {
+      if (f.code !== newest.code || f.tmr || f.unreadable) continue;
+      if (years.has(f.first) || unread.has(f.first)) continue;
+      if (hourlyAt.has(f.first))
+        throw new Error(`MSQ archive ${p.name} lists ${newest.code}'s hourly ${f.first} twice`);
+      hourlyAt.set(f.first, f.url);
+    }
+    for (const [year, url] of hourlyAt) years.set(year, url);
     const named = files.some((f) => f.code === newest.code && f.url.includes(slugOf(p.name)));
     out.push({
       named,
