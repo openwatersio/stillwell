@@ -132,10 +132,18 @@ describe("fitSamples", () => {
   });
 
   it("uses the actual sparse sampling to drop a correlated comparison without rejecting the fit", () => {
-    const predictor = createTidePredictor([{ name: "M2", amplitude: 0.02, phase: 30 }], {
-      offset: false,
-      nodeCorrections: "schureman",
-    });
+    const predictor = createTidePredictor(
+      [
+        { name: "M2", amplitude: 0.02, phase: 30 },
+        // Both lines carry signal, so SNR does not settle the choice before
+        // the correlation bound tests whether the samples separate them.
+        { name: "MA2", amplitude: 0.00001, phase: 80 },
+      ],
+      {
+        offset: false,
+        nodeCorrections: "schureman",
+      },
+    );
     // The first month of each of 15 years gives a long calendar span but never
     // observes enough of MA2's one-cycle-a-year beat with M2 to separate it.
     const samples = Array.from({ length: 15 }, (_, i) => 2005 + i).flatMap((year) =>

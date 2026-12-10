@@ -46,7 +46,7 @@
     "@openwaters/almanac": "^0.15.0",
     "@slackwater/database": "^1.0.1-beta.20261107",
     "@slackwater/datums": "^0.1.0-beta.1",
-    "@slackwater/engine": "^1.0.0-beta.17",
+    "@slackwater/engine": "https://pkg.pr.new/openwatersio/slackwater/@slackwater/engine@629",
     "fzstd": "^0.1.1",
     "hyparquet": "^1.34.1",
     "ml-matrix": "^6.15.1",

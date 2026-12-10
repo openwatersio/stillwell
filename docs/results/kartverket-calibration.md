@@ -2,7 +2,7 @@
 
 Kartverket, the Norwegian Mapping Authority's Hydrographic Service, publishes harmonic constants for its gauges, analyzed from its own observations of them, which the store holds as `kartverket`. This report fits 24 of those gauges, every one in the store's list whose constants are from a period that ends with 2020 and starts before 2011, from the store the way that reproduces Kartverket's analysis, and compares the constants with Kartverket's, constituent by constituent. It is written by [`scripts/calibrate-kartverket.ts`](../../scripts/calibrate-kartverket.ts) (`npm run calibrate:kartverket`), with every number in [kartverket-calibration.json](kartverket-calibration.json), and is run again whenever the method changes. [Checks](../contributing/checks.md#kartverket) says how to run it, and the [calibration against NOAA](fit-calibration.md) is its companion. Kartverket's constants, which each gauge's table and the JSON carry, are © Norwegian Mapping Authority, Hydrographic Service, under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/), from [its tide and water-level data](https://kartverket.no/en/api-and-data/tides-and-water-level-data). Amplitudes are in meters where Kartverket gives centimeters, and phases are moved to UTC as the report says.
 
-These fits ran with @slackwater/engine@1.0.0-beta.17, method 4 of [`src/fit/`](../../src/fit/), and 2024 as the source's last year of final values.
+These fits ran with @slackwater/engine@1.0.0-beta.19, method 5 of [`src/fit/`](../../src/fit/), and 2024 as the source's last year of final values.
 
 ## What is compared
 
@@ -104,7 +104,7 @@ Three sets of constants for each gauge, scored on the year the store's own fit h
 | `kartverket/MSU` Mausund | 2024 | 99.41% | 99.41% | 99.43% | 42.6 | 42.6 | 41.9 |
 | `kartverket/NVK` Narvik | 2024 | 99.28% | 99.28% | 99.33% | 64.2 | 64.2 | 62.0 |
 | `kartverket/NYA` Ny-Ålesund | 2024 | 99.51% | 99.52% | 99.53% | 24.3 | 24.2 | 23.8 |
-| `kartverket/OSC` Oscarsborg | 2024 | 68.48% | 68.48% | 69.81% | 76.1 | 76.1 | 74.5 |
+| `kartverket/OSC` Oscarsborg | 2024 | 68.48% | 68.48% | 69.78% | 76.1 | 76.1 | 74.5 |
 | `kartverket/OSL` Oslo | 2024 | 68.73% | 68.64% | 70.21% | 80.2 | 80.3 | 78.3 |
 | `kartverket/RVK` Rørvik | 2024 | 99.32% | 99.32% | 99.34% | 49.0 | 49.0 | 48.3 |
 | `kartverket/SVG` Stavanger | 2024 | 88.01% | 88.07% | 88.89% | 46.9 | 46.8 | 45.1 |

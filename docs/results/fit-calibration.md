@@ -2,7 +2,7 @@
 
 NOAA CO-OPS publishes harmonic constants for its own gauges, analyzed from its own observations of them, which the store holds as `coops`, under Schureman's nodal corrections, which the [fits](../fits.md) use too. This report fits 20 of those gauges from the store and compares the constants with NOAA's, constituent by constituent. It is written by [`scripts/calibrate-fits.ts`](../../scripts/calibrate-fits.ts) (`npm run calibrate:fits`), with every number in [fit-calibration.json](fit-calibration.json), and is run again whenever the method changes. [Checks](../contributing/checks.md#fit-calibration) says how to run it.
 
-These fits ran with @slackwater/engine@1.0.0-beta.17, method 4 of [`src/fit/`](../../src/fit/), Schureman's nodal corrections, and 2025 as the source's last year of final values.
+These fits ran with @slackwater/engine@1.0.0-beta.19, method 5 of [`src/fit/`](../../src/fit/), Schureman's nodal corrections, and 2025 as the source's last year of final values.
 
 ## What is compared
 
@@ -27,7 +27,7 @@ A constituent is **outside** where its amplitude or phase differs from NOAA's by
 | Outside and over 1 mm apart | 100 | 293 |
 | Median vector difference | 0.52 mm | 0.79 mm |
 | Major constituents of 1 cm or more | 147, 28 outside | 147, 123 outside |
-| Their amplitude difference, median and largest | 0.50% and 13.74% | 1.09% and 11.95% |
+| Their amplitude difference, median and largest | 0.51% and 13.74% | 1.09% and 11.95% |
 | Their phase difference, median and largest | 0.21° and 6.76° | 0.53° and 9.08° |
 
 The major constituents are M2, S2, N2, K2, K1, O1, P1, Q1. Long-period constituents are left out of these counts and are in each station's table.
@@ -35,10 +35,10 @@ The major constituents are M2, S2, N2, K2, K1, O1, P1, Q1. Long-period constitue
 ### What agrees
 
 - **NOAA's method on the store's values gives NOAA's constants.** Fitted NOAA's way, 579 of 681 short-period constants are within 0.5 mm of NOAA's as vectors, which is half of NOAA's last digit, and 665 are within 1 mm. The major constituents of 1 cm or more differ by a median of 0.32% in amplitude and 0.04° in phase, and at most by 4.28% and 1.12°. Those constants score within 0.2 mm RMS of NOAA's own on the held-out year at each of the 20 stations. The comparison reads the store's hourly values with Schureman's corrections as the engine has them and Greenwich phase lags in UTC, so an error in any of the three would show here as a difference from NOAA.
-- **The store's method over NOAA's years, on the major constituents.** Their amplitudes differ by a median of 0.50% and their phases by 0.21°. 28 of 147 are outside the fit's interval, and the next section says which steps of the method move them.
+- **The store's method over NOAA's years, on the major constituents.** Their amplitudes differ by a median of 0.51% and their phases by 0.21°. 28 of 147 are outside the fit's interval, and the next section says which steps of the method move them.
 - **The standard fit predicts the held-out year better than NOAA's constants at 18 of 18 stations** whose NOAA analysis didn't read that year. It explains 72.1% to 99.9% of the tidal band's variance, the least at Baltimore.
 
-- **The rest of the catalog.** With every line of the catalog, over the standard window and on the held-out year, the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 81.3 mm. On the year before the window the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.3 mm. Over NOAA's years, 5 or 6 at a station, on the held-out year the RMS is lower at 13 and higher at 3 of 18 stations (Kwajalein, Marshall Islands +0.2 mm, The Battery +0.2 mm, San Diego +0.4 mm), and falls most at Anchorage, by 70.1 mm. A change under 0.1 mm counts as neither. [The first three lists alone](#the-first-three-lists-alone) has each station.
+- **The rest of the catalog.** With every line of the catalog, over the standard window and on the held-out year, the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 81.3 mm. On the year before the window the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.3 mm. Over NOAA's years, 5 or 6 at a station, on the held-out year the RMS is lower at 14 and higher at 3 of 18 stations (Kwajalein, Marshall Islands +0.1 mm, The Battery +0.2 mm, San Diego +0.4 mm), and falls most at Anchorage, by 70.1 mm. A change under 0.1 mm counts as neither. [The first three lists alone](#the-first-three-lists-alone) has each station.
 
 ### What differs, and why
 
@@ -96,8 +96,8 @@ The share of the tidal band's variance each set of constants explains on the sta
 | Station | Held-out year | Standard | NOAA's years | NOAA's constants | Standard RMS (mm) | NOAA's years RMS (mm) | NOAA's constants RMS (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `coops/1612340` Honolulu | 2025 | 98.50% | 98.41% | 98.44% | 23.5 | 24.2 | 24.0 |
-| `coops/1820000` Kwajalein, Marshall Islands | 2025 | 99.61% | 99.56% | 99.55% | 24.4 | 26.0 | 26.4 |
-| `coops/1770000` Pago Pago, American Samoa | 2025 | 99.61% | 99.58% | 99.58% | 17.3 | 17.8 | 17.9 |
+| `coops/1820000` Kwajalein, Marshall Islands | 2025 | 99.61% | 99.56% | 99.55% | 24.4 | 25.9 | 26.4 |
+| `coops/1770000` Pago Pago, American Samoa | 2025 | 99.61% | 99.59% | 99.58% | 17.3 | 17.7 | 17.9 |
 | `coops/8410140` Eastport | 2025 | 99.87% | 99.85% | 99.76% | 68.3 | 73.5 | 93.0 |
 | `coops/8443970` Boston | 2025 | 99.67% | 99.65% | 99.58% | 56.9 | 58.4 | 64.1 |
 | `coops/8518750` The Battery | 2025 | 97.94% | 97.82% | 97.68% | 71.4 | 73.5 | 75.9 |
@@ -110,11 +110,11 @@ The share of the tidal band's variance each set of constants explains on the sta
 | `coops/8761724` Grand Isle | 2025 | 96.22% | (96.39%) | (96.21%) | 28.5 | (27.9) | (28.5) |
 | `coops/8771450` Galveston Pier 21 | 2025 | 91.56% | (91.66%) | (91.43%) | 49.3 | (49.0) | (49.7) |
 | `coops/9410170` San Diego | 2025 | 99.88% | 99.85% | 99.79% | 18.1 | 20.5 | 24.2 |
-| `coops/9435380` South Beach | 2025 | 99.85% | 99.84% | 99.78% | 29.2 | 30.4 | 36.0 |
+| `coops/9435380` South Beach | 2025 | 99.85% | 99.84% | 99.78% | 29.2 | 30.3 | 36.0 |
 | `coops/9449880` Friday Harbor | 2025 | 99.76% | 99.73% | 99.52% | 40.1 | 43.0 | 57.3 |
 | `coops/9455920` Anchorage | 2025 | 99.79% | 99.73% | 99.57% | 122.1 | 139.6 | 175.9 |
 | `coops/9462620` Unalaska | 2025 | 99.23% | 99.08% | 98.96% | 34.0 | 37.1 | 39.5 |
-| `coops/9751639` Charlotte Amalie | 2025 | 96.80% | 96.59% | 96.33% | 16.2 | 16.8 | 17.4 |
+| `coops/9751639` Charlotte Amalie | 2025 | 96.80% | 96.59% | 96.33% | 16.3 | 16.8 | 17.4 |
 
 ## Constituents across stations
 
@@ -126,50 +126,50 @@ For each of NOAA's constituents, over the stations where NOAA's amplitude is abo
 | SSA | 13 | 4.93 | 9.1 | 2.65 | 5.55 | 3 | 15 | 5.51 | 8 | 7.20 | 5.65 |
 | MM | 1 | 4.20 | 8.2 | 4.50 | 5.69 | 0 | 5 | 4.45 | 0 | 8.01 | 1.46 |
 | MSF | 1 | 3.60 | 2.7 | 0.37 | 3.71 | 0 | 2 | 6.65 | 0 | 4.36 | 2.26 |
-| MF | 2 | 0.48 | 4.0 | 3.59 | 0.88 | 0 | 8 | 2.02 | 0 | 1.14 | 1.39 |
+| MF | 2 | 0.48 | 4.1 | 3.61 | 0.88 | 0 | 8 | 2.02 | 0 | 1.15 | 1.39 |
 | 2Q1 | 11 | 0.36 | 8.0 | 5.12 | 0.47 | 0 | 17 | 0.82 | 11 | 0.68 | 0.17 |
 | SIGMA1 | 1 | 6.98 | 14.9 | 8.31 | 9.40 | 1 | 1 | 7.92 | 1 | 2.05 | 0.28 |
-| Q1 | 20 | 0.44 | 2.0 | 0.77 | 0.57 | 1 | 20 | 0.94 | 15 | 0.67 | 0.28 |
+| Q1 | 20 | 0.44 | 2.0 | 0.76 | 0.57 | 1 | 20 | 0.94 | 15 | 0.67 | 0.28 |
 | RHO | 15 | 0.35 | 5.2 | 2.84 | 0.49 | 0 | 20 | 0.60 | 9 | 0.36 | 0.30 |
-| O1 | 20 | 0.42 | 0.5 | 0.15 | 0.56 | 4 | 20 | 1.09 | 17 | 0.93 | 0.36 |
+| O1 | 20 | 0.41 | 0.5 | 0.14 | 0.56 | 4 | 20 | 1.09 | 17 | 0.93 | 0.36 |
 | MP1 (as tau1) | 1 | 6.69 | 10.1 | 1.79 | 7.03 | 1 | 1 | 8.80 | 1 | 2.16 | 0.43 |
-| M1 | 20 | 0.51 | 8.8 | 21.90 | 1.83 | 18 | 20 | 2.30 | 20 | 0.71 | 0.28 |
+| M1 | 20 | 0.51 | 8.8 | 21.89 | 1.83 | 18 | 20 | 2.30 | 20 | 0.71 | 0.28 |
 | CHI1 | 1 | 1.56 | 22.3 | 17.95 | 2.87 | 1 | 1 | 3.59 | 1 | 0.72 | 0.30 |
 | TK1 (as pi1) | 1 | 1.31 | 14.6 | 3.97 | 1.47 | 0 | 1 | 1.35 | 1 | 0.63 | 1.40 |
 | P1 | 20 | 0.44 | 1.1 | 0.53 | 0.89 | 6 | 20 | 0.83 | 13 | 0.62 | 0.37 |
-| S1 | 17 | 0.79 | 9.0 | 3.41 | 1.25 | 8 | 20 | 1.61 | 17 | 0.77 | 0.26 |
+| S1 | 17 | 0.79 | 9.0 | 3.41 | 1.25 | 8 | 20 | 1.61 | 17 | 0.78 | 0.26 |
 | K1 | 20 | 0.38 | 0.2 | 0.14 | 0.63 | 3 | 20 | 1.62 | 16 | 1.57 | 0.27 |
 | KP1 (as phi1) | 1 | 3.43 | 85.8 | 26.55 | 4.25 | 1 | 1 | 1.48 | 1 | 3.50 | 1.53 |
 | THETA1 | 1 | 1.04 | 8.6 | 0.45 | 1.04 | 0 | 1 | 4.01 | 1 | 3.72 | 0.24 |
 | J1 | 17 | 0.33 | 5.4 | 1.39 | 0.45 | 0 | 19 | 0.73 | 13 | 0.63 | 0.25 |
 | 2PO1 | 1 | 0.72 | 4.0 | 6.49 | 2.12 | 0 | 1 | 4.85 | 1 | 3.70 | 0.21 |
 | SO1 | 1 | 0.43 | 0.6 | 2.58 | 3.35 | 1 | 1 | 2.87 | 1 | 5.12 | 0.23 |
-| OO1 | 15 | 0.39 | 4.7 | 1.45 | 0.43 | 1 | 19 | 0.56 | 7 | 0.48 | 0.28 |
+| OO1 | 15 | 0.39 | 4.7 | 1.46 | 0.43 | 1 | 19 | 0.56 | 7 | 0.48 | 0.28 |
 | 2NS2 | 1 | 1.57 | 17.4 | 6.13 | 1.79 | 0 | 1 | 1.08 | 0 | 0.80 | 0.53 |
 | MLN2S2 (as 3M2S2) | 1 | 1.83 | 4.7 | 179.23 | 79.82 | 1 | 1 | 83.56 | 1 | 3.88 | 0.11 |
 | OO2 | 1 | 0.30 | 1.2 | 1.84 | 0.85 | 0 | 1 | 1.91 | 1 | 2.30 | 0.07 |
 | MNS2 (as eps2) | 1 | 0.64 | 1.1 | 2.28 | 2.45 | 1 | 1 | 4.19 | 1 | 4.46 | 0.23 |
 | 2ML2S2 (as MnuS2) | 1 | 1.88 | 7.5 | 179.52 | 51.88 | 1 | 1 | 55.25 | 1 | 3.41 | 0.24 |
-| 2N2 | 19 | 0.45 | 2.7 | 0.68 | 0.45 | 4 | 19 | 1.42 | 13 | 0.71 | 0.26 |
+| 2N2 | 19 | 0.45 | 2.7 | 0.70 | 0.45 | 4 | 19 | 1.42 | 13 | 0.71 | 0.26 |
 | MU2 | 20 | 0.37 | 3.9 | 1.26 | 0.51 | 4 | 20 | 0.67 | 13 | 0.42 | 0.21 |
-| N2 | 20 | 0.22 | 0.3 | 0.11 | 0.31 | 1 | 20 | 1.28 | 17 | 1.32 | 0.26 |
-| NU2 | 20 | 0.43 | 3.4 | 0.77 | 0.52 | 5 | 20 | 0.65 | 11 | 0.33 | 0.24 |
+| N2 | 20 | 0.23 | 0.3 | 0.11 | 0.32 | 1 | 20 | 1.28 | 17 | 1.32 | 0.26 |
+| NU2 | 20 | 0.43 | 3.4 | 0.77 | 0.50 | 5 | 20 | 0.65 | 11 | 0.33 | 0.24 |
 | OP2 | 1 | 1.30 | 18.6 | 20.65 | 3.03 | 1 | 1 | 8.79 | 1 | 6.19 | 0.27 |
-| M2 | 20 | 0.78 | 0.3 | 0.16 | 1.03 | 10 | 20 | 2.02 | 20 | 2.50 | 0.41 |
+| M2 | 20 | 0.78 | 0.3 | 0.16 | 1.02 | 10 | 20 | 2.02 | 20 | 2.50 | 0.41 |
 | MKS2 | 1 | 3.34 | 20.9 | 0.25 | 3.34 | 1 | 1 | 3.33 | 1 | 6.33 | 0.53 |
 | M2KS2 | 0 |  |  |  |  | 0 | 1 | 7.35 | 1 |  | 0.30 |
-| LAM2 | 15 | 0.23 | 4.0 | 2.67 | 0.56 | 1 | 18 | 0.50 | 12 | 0.46 | 0.14 |
+| LAM2 | 15 | 0.22 | 4.0 | 2.67 | 0.56 | 1 | 18 | 0.50 | 12 | 0.46 | 0.14 |
 | L2 (as 2MN2) | 19 | 0.46 | 5.1 | 0.81 | 1.13 | 11 | 19 | 1.59 | 15 | 1.80 | 0.29 |
-| T2 | 19 | 0.32 | 4.4 | 1.42 | 0.38 | 3 | 20 | 0.80 | 12 | 0.60 | 0.25 |
-| S2 | 20 | 0.40 | 0.7 | 0.13 | 0.47 | 3 | 20 | 1.21 | 17 | 1.17 | 0.27 |
-| R2 | 9 | 0.45 | 15.3 | 7.49 | 0.95 | 3 | 16 | 0.74 | 12 | 0.40 | 0.33 |
+| T2 | 19 | 0.32 | 4.4 | 1.43 | 0.38 | 3 | 20 | 0.80 | 12 | 0.60 | 0.25 |
+| S2 | 20 | 0.40 | 0.7 | 0.13 | 0.48 | 3 | 20 | 1.21 | 17 | 1.17 | 0.27 |
+| R2 | 9 | 0.45 | 15.3 | 7.49 | 0.96 | 3 | 16 | 0.74 | 12 | 0.40 | 0.33 |
 | K2 | 20 | 0.32 | 1.0 | 0.44 | 0.46 | 0 | 20 | 1.20 | 15 | 0.90 | 0.28 |
 | MSN2 | 1 | 0.94 | 1.9 | 1.21 | 1.41 | 0 | 1 | 3.19 | 1 | 4.52 | 0.13 |
 | 2SM2 | 7 | 0.41 | 8.5 | 3.21 | 0.44 | 0 | 12 | 0.57 | 5 | 0.31 | 0.35 |
 | SKM2 | 1 | 0.12 | 0.5 | 1.68 | 0.71 | 0 | 1 | 1.89 | 1 | 1.61 | 0.36 |
 | NO3 | 1 | 0.41 | 1.0 | 0.06 | 0.42 | 0 | 1 | 2.41 | 1 | 2.81 | 0.34 |
 | 2MK3 (as MO3) | 15 | 0.38 | 9.0 | 2.87 | 0.48 | 8 | 16 | 0.57 | 13 | 0.59 | 0.38 |
-| M3 | 16 | 0.35 | 8.7 | 1.62 | 0.38 | 1 | 17 | 0.62 | 14 | 0.48 | 0.26 |
+| M3 | 16 | 0.35 | 8.7 | 1.65 | 0.38 | 1 | 17 | 0.62 | 14 | 0.48 | 0.26 |
 | SO3 | 1 | 0.70 | 1.3 | 0.07 | 0.71 | 0 | 1 | 6.88 | 1 | 6.64 | 0.34 |
 | MK3 | 17 | 0.28 | 12.1 | 1.08 | 0.37 | 4 | 18 | 0.35 | 9 | 0.29 | 0.21 |
 | SK3 | 1 | 0.38 | 0.9 | 0.78 | 0.69 | 0 | 1 | 2.42 | 1 | 1.81 | 0.34 |
@@ -177,10 +177,10 @@ For each of NOAA's constituents, over the stations where NOAA's amplitude is abo
 | 3MS4 | 1 | 0.41 | 1.1 | 1.30 | 0.94 | 0 | 1 | 3.09 | 1 | 2.32 | 0.50 |
 | MN4 | 19 | 0.18 | 3.5 | 1.32 | 0.37 | 4 | 19 | 0.36 | 11 | 0.31 | 0.13 |
 | 2MLS4 (as Mnu4) | 1 | 2.44 | 8.7 | 178.47 | 58.44 | 1 | 1 | 58.16 | 1 | 0.30 | 0.20 |
-| M4 | 20 | 0.28 | 2.3 | 0.98 | 0.38 | 8 | 20 | 0.58 | 18 | 0.45 | 0.22 |
+| M4 | 20 | 0.28 | 2.3 | 0.98 | 0.38 | 8 | 20 | 0.58 | 18 | 0.44 | 0.22 |
 | SN4 | 1 | 0.81 | 3.7 | 1.18 | 0.94 | 0 | 1 | 1.20 | 1 | 0.81 | 0.03 |
 | ML4 (as 3MN4) | 1 | 0.89 | 3.2 | 179.13 | 55.11 | 1 | 1 | 57.99 | 1 | 2.90 | 0.43 |
-| MS4 | 20 | 0.27 | 7.4 | 1.03 | 0.33 | 2 | 20 | 0.48 | 17 | 0.33 | 0.24 |
+| MS4 | 20 | 0.27 | 7.5 | 1.03 | 0.33 | 2 | 20 | 0.48 | 17 | 0.33 | 0.24 |
 | MK4 | 1 | 0.70 | 1.6 | 0.14 | 0.70 | 0 | 1 | 3.29 | 1 | 2.81 | 0.10 |
 | SL4 (as 2MSN4) | 1 | 1.39 | 6.6 | 179.02 | 40.61 | 1 | 1 | 43.70 | 1 | 3.10 | 0.10 |
 | S4 | 17 | 0.23 | 17.9 | 2.32 | 0.26 | 1 | 17 | 0.35 | 11 | 0.20 | 0.26 |
@@ -197,7 +197,7 @@ For each of NOAA's constituents, over the stations where NOAA's amplitude is abo
 | 2MLNS6 (as 4MS6) | 1 | 1.76 | 5.7 | 179.44 | 63.76 | 1 | 1 | 64.73 | 1 | 1.25 | 0.21 |
 | 2MN6 | 1 | 0.22 | 0.3 | 0.48 | 0.72 | 1 | 1 | 2.49 | 1 | 2.46 | 0.50 |
 | 3MLS6 (as 2Mnu6) | 1 | 1.75 | 5.8 | 179.90 | 61.75 | 1 | 1 | 61.75 | 1 | 0.37 | 0.10 |
-| M6 | 16 | 0.17 | 2.3 | 0.77 | 0.24 | 3 | 17 | 0.46 | 12 | 0.15 | 0.23 |
+| M6 | 16 | 0.17 | 2.3 | 0.94 | 0.24 | 3 | 17 | 0.46 | 12 | 0.15 | 0.23 |
 | MSN6 | 1 | 0.54 | 2.0 | 0.15 | 0.54 | 0 | 1 | 3.31 | 1 | 3.03 | 0.23 |
 | 2ML6 (as 4MN6) | 1 | 1.69 | 6.7 | 178.79 | 48.31 | 1 | 1 | 49.99 | 1 | 1.69 | 0.15 |
 | 2MS6 | 1 | 0.13 | 0.1 | 0.57 | 1.43 | 1 | 1 | 6.38 | 1 | 6.80 | 0.43 |
@@ -205,7 +205,7 @@ For each of NOAA's constituents, over the stations where NOAA's amplitude is abo
 | MSL6 (as 3MSN6) | 1 | 1.92 | 5.8 | 179.44 | 64.08 | 1 | 1 | 67.95 | 1 | 3.87 | 0.59 |
 | 2SM6 | 1 | 0.31 | 1.2 | 1.53 | 0.79 | 1 | 1 | 2.46 | 1 | 2.56 | 0.33 |
 | MSK6 | 1 | 0.13 | 0.8 | 0.54 | 0.21 | 0 | 1 | 2.58 | 1 | 2.70 | 0.21 |
-| S6 | 9 | 0.38 | 35.8 | 5.42 | 0.39 | 2 | 10 | 0.48 | 5 | 0.10 | 0.39 |
+| S6 | 9 | 0.38 | 35.6 | 5.42 | 0.39 | 2 | 10 | 0.48 | 5 | 0.10 | 0.39 |
 | 2MNO7 | 1 | 0.47 | 3.1 | 0.09 | 0.47 | 0 | 1 | 1.33 | 1 | 1.80 | 0.48 |
 | 2NMK7 | 1 | 0.03 | 0.7 | 7.38 | 0.52 | 0 | 1 | 0.48 | 0 | 0.92 | 0.30 |
 | 2MSO7 | 1 | 1.25 | 5.0 | 0.46 | 1.26 | 0 | 1 | 2.72 | 1 | 1.51 | 0.21 |
@@ -251,7 +251,7 @@ The store's fit of NOAA's years differs from NOAA's method in four ways, taken h
 | SIGMA1 | 1 | 0.28 | 0.31 | 0.48 | 1.70 | 7.93 | 9.40 |
 | Q1 | 20 | 0.28 | 0.04 | 0.12 | 0.48 | 0.10 | 0.57 |
 | RHO | 15 | 0.29 | 0.02 | 0.12 | 0.26 | 0.13 | 0.49 |
-| O1 | 20 | 0.36 | 0.07 | 0.15 | 0.68 | 0.12 | 0.56 |
+| O1 | 20 | 0.36 | 0.07 | 0.15 | 0.68 | 0.13 | 0.56 |
 | MP1 | 1 | 0.43 | 1.66 | 0.20 | 1.53 | 10.06 | 7.03 |
 | M1 | 20 | 0.28 | 1.60 | 0.32 | 0.24 | 0.11 | 1.83 |
 | CHI1 | 1 | 0.30 | 1.57 | 2.81 | 0.39 | 0.60 | 2.87 |
@@ -272,16 +272,16 @@ The store's fit of NOAA's years differs from NOAA's method in four ways, taken h
 | 2ML2S2 | 1 | 0.24 | 0.22 | 0.20 | 0.36 | 51.90 | 51.88 |
 | 2N2 | 19 | 0.26 | 0.02 | 0.07 | 0.37 | 0.29 | 0.45 |
 | MU2 | 20 | 0.21 | 0.01 | 0.18 | 0.44 | 0.12 | 0.51 |
-| N2 | 20 | 0.26 | 0.01 | 0.09 | 0.39 | 0.14 | 0.31 |
-| NU2 | 20 | 0.24 | 0.03 | 0.15 | 0.48 | 0.14 | 0.52 |
+| N2 | 20 | 0.26 | 0.01 | 0.09 | 0.39 | 0.14 | 0.32 |
+| NU2 | 20 | 0.24 | 0.03 | 0.15 | 0.48 | 0.15 | 0.50 |
 | OP2 | 1 | 0.27 | 3.94 | 2.29 | 4.16 | 4.52 | 3.03 |
-| M2 | 20 | 0.41 | 0.06 | 0.08 | 1.60 | 0.58 | 1.03 |
+| M2 | 20 | 0.41 | 0.06 | 0.08 | 1.60 | 0.57 | 1.02 |
 | MKS2 | 1 | 0.53 | 3.89 | 0.77 | 1.81 | 3.24 | 3.34 |
 | LAM2 | 15 | 0.17 | 0.40 | 0.38 | 0.41 | 0.20 | 0.56 |
 | L2 | 19 | 0.29 | 0.12 | 0.47 | 0.29 | 1.03 | 1.13 |
 | T2 | 19 | 0.25 | 0.09 | 0.04 | 0.31 | 0.18 | 0.38 |
-| S2 | 20 | 0.27 | 0.13 | 0.04 | 0.29 | 0.15 | 0.47 |
-| R2 | 9 | 0.32 | 0.83 | 0.05 | 0.22 | 0.29 | 0.95 |
+| S2 | 20 | 0.27 | 0.13 | 0.04 | 0.29 | 0.15 | 0.48 |
+| R2 | 9 | 0.32 | 0.83 | 0.05 | 0.22 | 0.30 | 0.96 |
 | K2 | 20 | 0.28 | 0.04 | 0.10 | 0.24 | 0.19 | 0.46 |
 | MSN2 | 1 | 0.13 | 0.15 | 0.06 | 0.67 | 0.71 | 1.41 |
 | 2SM2 | 7 | 0.27 | 0.04 | 0.07 | 0.34 | 0.13 | 0.44 |
@@ -296,7 +296,7 @@ The store's fit of NOAA's years differs from NOAA's method in four ways, taken h
 | 3MS4 | 1 | 0.50 | 0.06 | 0.98 | 1.21 | 1.74 | 0.94 |
 | MN4 | 19 | 0.13 | 0.00 | 0.02 | 0.21 | 0.08 | 0.37 |
 | 2MLS4 | 1 | 0.20 | 0.25 | 0.58 | 1.68 | 58.97 | 58.44 |
-| M4 | 20 | 0.22 | 0.00 | 0.02 | 0.31 | 0.12 | 0.38 |
+| M4 | 20 | 0.22 | 0.00 | 0.02 | 0.31 | 0.11 | 0.38 |
 | SN4 | 1 | 0.03 | 0.49 | 0.44 | 0.27 | 0.66 | 0.94 |
 | ML4 | 1 | 0.43 | 0.08 | 0.82 | 0.60 | 54.62 | 55.11 |
 | MS4 | 20 | 0.24 | 0.00 | 0.01 | 0.14 | 0.06 | 0.33 |
@@ -360,8 +360,8 @@ The same steps scored on the held-out year: the tidal-band RMS of observed minus
 | Station | NOAA's constants | NOAA's method | Node factors at each sample | One fit of all years | Robust weights | The store's constituents | Standard, 19 years |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `coops/1612340` Honolulu | 24.0 | 23.9 | 23.8 | 23.8 | 23.6 | 24.2 | 23.5 |
-| `coops/1820000` Kwajalein, Marshall Islands | 26.4 | 26.3 | 26.3 | 26.3 | 26.4 | 26.0 | 24.4 |
-| `coops/1770000` Pago Pago, American Samoa | 17.9 | 17.9 | 17.9 | 17.9 | 18.2 | 17.8 | 17.3 |
+| `coops/1820000` Kwajalein, Marshall Islands | 26.4 | 26.3 | 26.3 | 26.3 | 26.4 | 25.9 | 24.4 |
+| `coops/1770000` Pago Pago, American Samoa | 17.9 | 17.9 | 17.9 | 17.9 | 18.2 | 17.7 | 17.3 |
 | `coops/8410140` Eastport | 93.0 | 93.1 | 93.0 | 92.9 | 92.0 | 73.5 | 68.3 |
 | `coops/8443970` Boston | 64.1 | 64.3 | 64.1 | 64.0 | 63.8 | 58.4 | 56.9 |
 | `coops/8518750` The Battery | 75.9 | 75.9 | 75.8 | 75.7 | 75.7 | 73.5 | 71.4 |
@@ -374,11 +374,11 @@ The same steps scored on the held-out year: the tidal-band RMS of observed minus
 | `coops/8761724` Grand Isle | (28.5) | (28.5) | (28.4) | (28.4) | (28.4) | (27.9) | 28.5 |
 | `coops/8771450` Galveston Pier 21 | (49.7) | (49.7) | (49.7) | (49.7) | (49.7) | (49.0) | 49.3 |
 | `coops/9410170` San Diego | 24.2 | 24.2 | 23.0 | 22.9 | 22.9 | 20.5 | 18.1 |
-| `coops/9435380` South Beach | 36.0 | 35.8 | 34.7 | 34.7 | 35.0 | 30.4 | 29.2 |
+| `coops/9435380` South Beach | 36.0 | 35.8 | 34.7 | 34.7 | 35.0 | 30.3 | 29.2 |
 | `coops/9449880` Friday Harbor | 57.3 | 57.4 | 56.1 | 55.9 | 56.6 | 43.0 | 40.1 |
 | `coops/9455920` Anchorage | 175.9 | 175.8 | 174.0 | 172.8 | 172.0 | 139.6 | 122.1 |
 | `coops/9462620` Unalaska | 39.5 | 39.5 | 38.8 | 39.0 | 39.1 | 37.1 | 34.0 |
-| `coops/9751639` Charlotte Amalie | 17.4 | 17.3 | 17.4 | 17.4 | 17.3 | 16.8 | 16.2 |
+| `coops/9751639` Charlotte Amalie | 17.4 | 17.3 | 17.4 | 17.4 | 17.3 | 16.8 | 16.3 |
 
 From each step to the next, over the 18 stations whose NOAA years don't include the held-out one, the RMS is: with node factors at each sample, lower at 7 and higher at 1, from −1.8 to +0.1 mm; with one fit of all years, lower at 8 and higher at 1, from −1.2 to +0.2 mm; with robust weights, lower at 7 and higher at 6, from −1.7 to +0.8 mm; and with the store's constituents, lower at 17 and higher at 1, from −32.4 to +0.6 mm. A change under 0.1 mm counts as neither.
 
@@ -389,27 +389,27 @@ A fit starts from every line the engine's catalog names ([`LINES`](../../src/fit
 | Station | Standard: kept from the three lists | From the catalog | Held-out year: the three lists (mm) | The catalog (mm) | Year before | The three lists (mm) | The catalog (mm) | NOAA's years: kept from the three lists | From the catalog | Held-out year: the three lists (mm) | The catalog (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `coops/1612340` Honolulu | 54 | 77 | 23.5 | 23.5 | 2005 | 23.2 | 23.2 | 42 | 52 | 24.3 | 24.2 |
-| `coops/1820000` Kwajalein, Marshall Islands | 57 | 71 | 24.5 | 24.4 | 2005 | 24.9 | 24.7 | 43 | 49 | 25.8 | 26.0 |
-| `coops/1770000` Pago Pago, American Samoa | 53 | 71 | 17.5 | 17.3 | 2005 | 19.9 | 19.7 | 38 | 47 | 17.8 | 17.8 |
+| `coops/1820000` Kwajalein, Marshall Islands | 57 | 71 | 24.5 | 24.4 | 2005 | 24.9 | 24.7 | 43 | 48 | 25.8 | 25.9 |
+| `coops/1770000` Pago Pago, American Samoa | 53 | 71 | 17.5 | 17.3 | 2005 | 19.9 | 19.7 | 38 | 45 | 17.8 | 17.7 |
 | `coops/8410140` Eastport | 59 | 216 | 82.7 | 68.3 | 2005 | 80.4 | 70.0 | 43 | 147 | 82.4 | 73.5 |
 | `coops/8443970` Boston | 62 | 191 | 61.1 | 56.9 | 2005 | 61.8 | 58.0 | 48 | 134 | 61.2 | 58.4 |
-| `coops/8518750` The Battery | 61 | 177 | 72.5 | 71.4 | 2005 | 74.0 | 73.1 | 51 | 118 | 73.4 | 73.5 |
+| `coops/8518750` The Battery | 61 | 176 | 72.5 | 71.4 | 2005 | 74.0 | 73.1 | 51 | 118 | 73.4 | 73.5 |
 | `coops/8545240` Philadelphia | 63 | 231 | 106.3 | 97.8 | 2005 | 104.1 | 96.0 | 42 | 179 | 107.7 | 100.3 |
-| `coops/8574680` Baltimore | 53 | 109 | 77.6 | 77.3 | 2005 | 81.2 | 81.0 | 41 | 61 | 77.9 | 77.7 |
-| `coops/8638610` Sewells Point | 60 | 132 | 44.3 | 44.2 | 2005 | 47.8 | 47.7 | 47 | 86 | 44.9 | 44.8 |
-| `coops/8665530` Charleston | 64 | 181 | 55.6 | 54.1 | 2005 | 60.0 | 58.7 | 52 | 116 | 57.1 | 56.7 |
-| `coops/8724580` Key West | 69 | 190 | 20.1 | 19.7 | 2005 | 30.7 | 30.4 | 54 | 126 | 20.2 | 19.9 |
-| `coops/8729840` Pensacola | 58 | 108 | 30.6 | 30.2 | 2005 | 40.9 | 40.7 | 44 | 61 | 30.4 | 29.9 |
-| `coops/8761724` Grand Isle | 52 | 72 | 28.7 | 28.5 | 2005 | 38.8 | 38.6 | 37 | 44 | (28.0) | (27.9) |
-| `coops/8771450` Galveston Pier 21 | 52 | 88 | 49.8 | 49.3 | 2005 | 53.8 | 53.7 | 34 | 45 | (49.5) | (49.0) |
+| `coops/8574680` Baltimore | 53 | 108 | 77.6 | 77.3 | 2005 | 81.2 | 81.0 | 41 | 61 | 77.9 | 77.7 |
+| `coops/8638610` Sewells Point | 60 | 131 | 44.3 | 44.2 | 2005 | 47.8 | 47.7 | 47 | 86 | 44.9 | 44.8 |
+| `coops/8665530` Charleston | 64 | 181 | 55.6 | 54.1 | 2005 | 60.0 | 58.7 | 52 | 114 | 57.1 | 56.7 |
+| `coops/8724580` Key West | 69 | 189 | 20.1 | 19.7 | 2005 | 30.7 | 30.4 | 54 | 126 | 20.2 | 19.9 |
+| `coops/8729840` Pensacola | 58 | 107 | 30.6 | 30.2 | 2005 | 40.9 | 40.7 | 44 | 60 | 30.4 | 29.9 |
+| `coops/8761724` Grand Isle | 52 | 72 | 28.7 | 28.5 | 2005 | 38.8 | 38.6 | 37 | 43 | (28.0) | (27.9) |
+| `coops/8771450` Galveston Pier 21 | 52 | 87 | 49.8 | 49.3 | 2005 | 53.8 | 53.7 | 34 | 44 | (49.5) | (49.0) |
 | `coops/9410170` San Diego | 72 | 174 | 19.3 | 18.1 | 2005 | 18.9 | 17.4 | 66 | 109 | 20.1 | 20.5 |
-| `coops/9435380` South Beach | 71 | 192 | 31.7 | 29.2 | 2005 | 32.6 | 30.3 | 64 | 151 | 31.9 | 30.4 |
+| `coops/9435380` South Beach | 71 | 192 | 31.7 | 29.2 | 2005 | 32.6 | 30.3 | 64 | 148 | 31.9 | 30.3 |
 | `coops/9449880` Friday Harbor | 73 | 217 | 44.5 | 40.1 | 2005 | 42.5 | 38.3 | 65 | 170 | 46.6 | 43.0 |
 | `coops/9455920` Anchorage | 73 | 277 | 203.4 | 122.1 | 2005 | 206.2 | 125.8 | 65 | 250 | 209.7 | 139.6 |
-| `coops/9462620` Unalaska | 66 | 139 | 34.7 | 34.0 | 2005 | 31.8 | 30.9 | 57 | 89 | 37.7 | 37.1 |
-| `coops/9751639` Charlotte Amalie | 64 | 83 | 16.6 | 16.2 | 2005 | 17.3 | 17.3 | 46 | 55 | 16.9 | 16.8 |
+| `coops/9462620` Unalaska | 66 | 139 | 34.7 | 34.0 | 2005 | 31.8 | 30.9 | 57 | 87 | 37.7 | 37.1 |
+| `coops/9751639` Charlotte Amalie | 64 | 82 | 16.6 | 16.3 | 2005 | 17.3 | 17.3 | 46 | 52 | 16.9 | 16.8 |
 
-With every line of the catalog, over the standard window and on the held-out year, the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 81.3 mm. On the year before the window the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.3 mm. Over NOAA's years, 5 or 6 at a station, on the held-out year the RMS is lower at 13 and higher at 3 of 18 stations (Kwajalein, Marshall Islands +0.2 mm, The Battery +0.2 mm, San Diego +0.4 mm), and falls most at Anchorage, by 70.1 mm. A change under 0.1 mm counts as neither.
+With every line of the catalog, over the standard window and on the held-out year, the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 81.3 mm. On the year before the window the RMS is lower at 17 and higher at 0 of 20 stations, and falls most at Anchorage, by 80.3 mm. Over NOAA's years, 5 or 6 at a station, on the held-out year the RMS is lower at 14 and higher at 3 of 18 stations (Kwajalein, Marshall Islands +0.1 mm, The Battery +0.2 mm, San Diego +0.4 mm), and falls most at Anchorage, by 70.1 mm. A change under 0.1 mm counts as neither.
 
 ## Each station
 
@@ -461,7 +461,7 @@ NOAA: "Vector Average of 5 years, 2014-2018. Sa, Mm, and Mf from 17 years (1998-
 
 ### Kwajalein, Marshall Islands (`coops/1820000`)
 
-NOAA: "Vector Averaged from 5 years 2014-2018. Sa, Mm, and Mf from average of 15 years (2000-2018)" NOAA's years, 2014–2018: 43,824 hourly values, 49 constituents kept. Standard, 2006 to 2024: 163,476 hourly values, 71 kept.
+NOAA: "Vector Averaged from 5 years 2014-2018. Sa, Mm, and Mf from average of 15 years (2000-2018)" NOAA's years, 2014–2018: 43,824 hourly values, 48 constituents kept. Standard, 2006 to 2024: 163,476 hourly values, 71 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -470,42 +470,42 @@ NOAA: "Vector Averaged from 5 years 2014-2018. Sa, Mm, and Mf from average of 15
 | MM | 8 | 15.7 | snr |  |  |  |  |  |  | −0.1 | −1.8 | 0.3 | 0.1 | 0.7 |
 | MSF | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 3.1 |
 | MF | 11 | 16.5 | snr |  |  |  |  |  |  | +0.5 | −2.6 | 0.7 | 0.3 | 2.0 |
-| 2Q1 | 2 | 352.7 | +0.0 | +1.4 | +4.8 | 0.2 | 0.5 | 13.5 | 0.4 | −0.2 | +12.5 | 0.5 | **1.7** | 0.1 |
-| Q1 | 13 | 26.0 | +0.2 | +1.6 | −0.8 | 0.3 | 0.5 | 2.1 | 0.4 | +0.7 | +0.8 | 0.7 | **1.2** | 0.2 |
-| RHO | 3 | 29.2 | −0.3 | −10.8 | −1.8 | 0.3 | 0.5 | 10.2 | 0.5 | −0.6 | −0.5 | 0.6 | **1.1** | 0.3 |
+| 2Q1 | 2 | 352.7 | +0.0 | +1.4 | +4.9 | 0.2 | 0.5 | 13.5 | 0.4 | −0.2 | +12.5 | 0.5 | **1.7** | 0.1 |
+| Q1 | 13 | 26.0 | +0.2 | +1.5 | −0.8 | 0.3 | 0.5 | 2.1 | 0.4 | +0.7 | +0.8 | 0.7 | **1.2** | 0.2 |
+| RHO | 3 | 29.2 | −0.3 | −10.9 | −1.8 | 0.3 | 0.5 | 10.2 | 0.5 | −0.6 | −0.5 | 0.6 | **1.1** | 0.3 |
 | O1 | 65 | 39.6 | −0.2 | −0.2 | +0.2 | 0.2 | 0.5 | 0.4 | 0.4 | +0.2 | −0.5 | 0.6 | **2.5** | 0.4 |
-| M1 | 4 | 84.2 | +0.4 | +10.1 | −21.5 | 1.6 | 0.3 | 4.1 | **5.2** | −0.5 | −27.7 | 1.9 | **11.3** | 0.1 |
+| M1 | 4 | 84.2 | +0.4 | +10.0 | −21.6 | 1.6 | 0.3 | 4.1 | **5.2** | −0.5 | −27.7 | 1.9 | **11.3** | 0.1 |
 | P1 | 32 | 67.0 | +0.5 | +1.4 | +0.3 | 0.5 | 0.4 | 0.7 | 0.7 | +0.4 | −0.7 | 0.6 | **1.7** | 0.1 |
-| S1 | 5 | 249.8 | +1.3 | +25.2 | −0.7 | 1.3 | 0.4 | 3.7 | **2.0** | +0.5 | −4.0 | 0.6 | **1.6** | 0.2 |
+| S1 | 5 | 249.8 | +1.3 | +25.1 | −0.7 | 1.3 | 0.4 | 3.7 | **2.0** | +0.5 | −4.0 | 0.6 | **1.6** | 0.2 |
 | K1 | 101 | 65.9 | +0.2 | +0.2 | +0.1 | 0.3 | 0.4 | 0.3 | 0.4 | +0.3 | +1.2 | 2.2 | **8.6** | 0.1 |
-| J1 | 6 | 87.5 | −0.6 | −9.5 | −0.6 | 0.6 | 0.5 | 4.9 | 0.8 | −1.0 | +2.0 | 1.0 | **1.8** | 0.6 |
+| J1 | 6 | 87.5 | −0.6 | −9.5 | −0.5 | 0.6 | 0.5 | 4.9 | 0.8 | −1.0 | +2.0 | 1.0 | **1.8** | 0.6 |
 | OO1 | 4 | 126.6 | −0.0 | −0.1 | −5.4 | 0.4 | 0.7 | 10.1 | 0.5 | −0.4 | +1.3 | 0.5 | 0.8 | 0.2 |
-| 2N2 | 12 | 119.0 | +0.1 | +0.7 | +0.4 | 0.1 | 0.9 | 4.5 | 0.1 | +0.5 | +0.3 | 0.5 | 0.8 | 0.4 |
-| MU2 | 16 | 129.5 | +0.0 | +0.1 | −0.2 | 0.1 | 0.9 | 3.4 | 0.1 | +0.0 | −1.1 | 0.3 | 0.6 | 0.3 |
+| 2N2 | 12 | 119.0 | +0.1 | +0.8 | +0.4 | 0.1 | 0.9 | 4.4 | 0.1 | +0.5 | +0.3 | 0.5 | 0.8 | 0.4 |
+| MU2 | 16 | 129.5 | +0.0 | +0.1 | −0.1 | 0.0 | 0.9 | 3.4 | 0.0 | +0.0 | −1.1 | 0.3 | 0.6 | 0.3 |
 | N2 | 88 | 126.9 | +0.2 | +0.2 | −0.0 | 0.2 | 0.9 | 0.6 | 0.2 | +1.1 | +0.1 | 1.2 | **1.6** | 0.1 |
-| NU2 | 16 | 126.1 | −0.5 | −3.3 | +0.5 | 0.5 | 0.9 | 3.5 | 0.5 | +0.5 | −2.0 | 0.8 | **1.1** | 0.1 |
-| M2 | 467 | 128.0 | −0.9 | −0.2 | +0.1 | 1.1 | 0.9 | 0.1 | 0.8 | −0.0 | −0.5 | 3.9 | **6.0** | 0.6 |
-| LAM2 | 4 | 122.3 | −0.6 | −15.0 | −8.7 | 0.8 | 0.9 | 15.8 | 0.6 | +0.2 | −1.0 | 0.3 | 0.3 | 0.1 |
+| NU2 | 16 | 126.1 | −0.5 | −3.0 | +0.5 | 0.5 | 0.9 | 3.5 | 0.4 | +0.5 | −2.0 | 0.8 | **1.1** | 0.1 |
+| M2 | 467 | 128.0 | −0.9 | −0.2 | +0.1 | 1.1 | 0.9 | 0.1 | 0.9 | −0.0 | −0.5 | 3.9 | **6.0** | 0.6 |
+| LAM2 | 4 | 122.3 | −0.6 | −15.1 | −8.6 | 0.8 | 0.9 | 15.8 | 0.6 | +0.2 | −1.0 | 0.3 | 0.3 | 0.1 |
 | L2 | 15 | 125.0 | −1.3 (2MN2) | −8.9 | +0.2 | 1.3 | 0.9 | 3.7 | **1.3** | +0.4 (2MN2) | +1.7 | 0.6 | 0.9 | 0.3 |
-| T2 | 18 | 138.3 | +0.4 | +2.1 | +0.0 | 0.4 | 1.0 | 3.0 | 0.3 | −0.7 | +3.1 | 1.2 | **1.8** | 0.3 |
+| T2 | 18 | 138.3 | +0.4 | +2.1 | +0.1 | 0.4 | 1.0 | 3.0 | 0.3 | −0.7 | +3.1 | 1.2 | **1.8** | 0.3 |
 | S2 | 262 | 148.6 | +0.2 | +0.1 | +0.0 | 0.2 | 1.0 | 0.2 | 0.2 | +2.3 | −0.4 | 2.8 | **3.3** | 0.3 |
-| R2 | 2 | 114.6 | +0.9 | +46.6 | +0.6 | 0.9 | 1.0 | 19.0 | 0.9 | −0.4 | −19.4 | 0.7 | **1.1** | 0.4 |
+| R2 | 2 | 114.6 | +0.9 | +46.9 | +0.5 | 0.9 | 1.0 | 18.9 | 0.9 | −0.4 | −19.4 | 0.7 | **1.1** | 0.4 |
 | K2 | 72 | 144.9 | +0.5 | +0.7 | −0.0 | 0.5 | 1.2 | 1.0 | 0.4 | +1.5 | −1.7 | 2.6 | **4.5** | 0.6 |
 | 2SM2 | 1 | 9.7 | snr |  |  |  |  |  |  | +0.6 | +3.8 | 0.6 | 0.9 | 0.4 |
 | 2MK3 | 1 | 9.4 | rayleigh (MO3) |  |  |  |  |  |  | rayleigh (MO3) |  |  |  | 0.6 |
-| M3 | 2 | 320.4 | +0.3 | +16.2 | +1.5 | 0.3 | 0.3 | 6.4 | 0.6 | +0.4 | −3.2 | 0.4 | **1.0** | 0.2 |
+| M3 | 2 | 320.4 | +0.3 | +16.2 | +1.6 | 0.3 | 0.3 | 6.4 | 0.6 | +0.4 | −3.2 | 0.4 | **1.0** | 0.2 |
 | MK3 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.2 |
 | MN4 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.1 |
-| M4 | 1 | 46.0 | +0.1 | +8.5 | +6.3 | 0.1 | 0.4 | 20.6 | 0.3 | −0.2 | −15.7 | 0.3 | **1.0** | 0.1 |
-| MS4 | 1 | 129.1 | +0.4 | +43.4 | −2.6 | 0.4 | 0.4 | 16.1 | 0.7 | +0.7 | −24.4 | 0.9 | **3.6** | 0.4 |
+| M4 | 1 | 46.0 | +0.1 | +8.2 | +6.3 | 0.1 | 0.4 | 20.7 | 0.3 | −0.2 | −15.7 | 0.3 | **1.0** | 0.1 |
+| MS4 | 1 | 129.1 | +0.4 | +43.6 | −2.6 | 0.4 | 0.4 | 16.1 | 0.7 | +0.7 | −24.4 | 0.9 | **3.6** | 0.4 |
 | S4 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.3 |
-| M6 | 1 | 276.1 | −0.0 | −0.9 | +2.3 | 0.0 | 0.2 | 12.9 | 0.2 | −0.1 | +10.2 | 0.2 | **1.3** | 0.1 |
+| M6 | 1 | 276.1 | −0.0 | −1.1 | +2.3 | 0.0 | 0.2 | 12.9 | 0.2 | −0.1 | +10.2 | 0.2 | **1.3** | 0.1 |
 | S6 | 0 | 0.0 | snr |  |  |  |  |  |  | +0.4 |  | 0.4 | 0.7 | 0.3 |
 | M8 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.2 |
 
 ### Pago Pago, American Samoa (`coops/1770000`)
 
-NOAA: "Vector Averaged of 5 years (2016-2019, 2022). MM, MF from 18 year average (2000-2022) Sa and SSa from 20 year monthly means" NOAA's years, 2016–2019, 2022: 43,821 hourly values, 47 constituents kept. Standard, 2006 to 2024: 151,981 hourly values, 71 kept.
+NOAA: "Vector Averaged of 5 years (2016-2019, 2022). MM, MF from 18 year average (2000-2022) Sa and SSa from 20 year monthly means" NOAA's years, 2016–2019, 2022: 43,821 hourly values, 45 constituents kept. Standard, 2006 to 2024: 151,981 hourly values, 71 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -513,38 +513,38 @@ NOAA: "Vector Averaged of 5 years (2016-2019, 2022). MM, MF from 18 year average
 | SSA | 2 | 104.1 | seasonal |  |  |  |  |  |  | seasonal |  |  |  | 1.4 |
 | MM | 6 | 17.3 | snr |  |  |  |  |  |  | +0.9 | −3.5 | 1.0 | 0.3 | 2.3 |
 | MSF | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.7 |
-| MF | 10 | 23.8 | +0.4 | +4.4 | −6.1 | 1.2 | 4.1 | 22.4 | 0.3 | −0.9 | −0.5 | 0.9 | 0.3 | 0.4 |
+| MF | 10 | 23.8 | +0.4 | +4.5 | −6.1 | 1.2 | 4.1 | 22.4 | 0.3 | −0.9 | −0.5 | 0.9 | 0.3 | 0.4 |
 | 2Q1 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.3 |
-| Q1 | 6 | 53.4 | −0.4 | −6.0 | −1.3 | 0.4 | 0.4 | 4.5 | 0.5 | −0.3 | −3.5 | 0.5 | **1.6** | 0.4 |
-| RHO | 1 | 44.2 | +0.4 | +38.5 | +14.1 | 0.5 | 0.4 | 18.5 | 0.8 | +0.2 | +3.0 | 0.2 | 0.3 | 0.3 |
+| Q1 | 6 | 53.4 | −0.4 | −6.1 | −1.2 | 0.4 | 0.4 | 4.5 | 0.5 | −0.3 | −3.5 | 0.5 | **1.6** | 0.4 |
+| RHO | 1 | 44.2 | +0.4 | +38.6 | +14.3 | 0.5 | 0.4 | 18.4 | 0.8 | +0.2 | +3.0 | 0.2 | 0.3 | 0.3 |
 | O1 | 29 | 67.2 | +0.4 | +1.5 | +0.1 | 0.4 | 0.4 | 0.9 | 0.7 | −0.3 | +0.9 | 0.6 | **2.1** | 0.1 |
-| M1 | 1 | 96.9 | +0.6 | +56.1 | −27.6 | 0.8 | 0.3 | 12.5 | **2.2** | +0.4 | −28.8 | 0.7 | **4.9** | 0.5 |
-| P1 | 13 | 73.2 | −0.2 | −1.5 | −1.7 | 0.4 | 0.4 | 1.9 | 0.9 | −0.8 | −1.1 | 0.8 | **1.4** | 0.6 |
-| S1 | 3 | 240.2 | −0.2 | −6.8 | +3.2 | 0.3 | 0.4 | 8.7 | 0.4 | −0.0 | −6.0 | 0.3 | **1.4** | 0.3 |
+| M1 | 1 | 96.9 | +0.6 | +56.2 | −27.5 | 0.8 | 0.3 | 12.5 | **2.2** | +0.4 | −28.8 | 0.7 | **4.9** | 0.5 |
+| P1 | 13 | 73.2 | −0.2 | −1.6 | −1.6 | 0.4 | 0.4 | 1.9 | 0.9 | −0.8 | −1.1 | 0.8 | **1.4** | 0.6 |
+| S1 | 3 | 240.2 | −0.2 | −6.7 | +3.1 | 0.3 | 0.4 | 8.6 | 0.4 | −0.0 | −6.0 | 0.3 | **1.4** | 0.3 |
 | K1 | 43 | 81.9 | +0.7 | +1.6 | −0.5 | 0.8 | 0.4 | 0.6 | **1.0** | +0.6 | −0.6 | 0.7 | **2.0** | 0.2 |
-| J1 | 2 | 64.2 | −0.2 | −11.7 | +2.3 | 0.2 | 0.4 | 14.3 | 0.4 | −0.1 | +8.5 | 0.3 | **1.3** | 0.2 |
-| OO1 | 1 | 127.6 | +0.1 | +6.3 | +0.2 | 0.1 | 0.5 | 24.5 | 0.1 | −0.1 | −6.4 | 0.1 | 0.6 | 0.2 |
+| J1 | 2 | 64.2 | −0.2 | −11.8 | +2.2 | 0.2 | 0.4 | 14.3 | 0.4 | −0.1 | +8.5 | 0.3 | **1.3** | 0.2 |
+| OO1 | 1 | 127.6 | +0.1 | +6.2 | +0.0 | 0.1 | 0.5 | 24.5 | 0.1 | −0.1 | −6.4 | 0.1 | 0.6 | 0.2 |
 | 2N2 | 16 | 139.9 | −0.4 | −2.5 | −0.7 | 0.4 | 0.8 | 3.0 | 0.4 | +0.0 | +0.3 | 0.1 | 0.2 | 0.2 |
 | MU2 | 18 | 139.8 | +0.2 | +1.3 | +1.2 | 0.4 | 0.8 | 2.5 | 0.5 | +0.5 | +0.8 | 0.6 | 0.7 | 0.1 |
 | N2 | 106 | 160.4 | −0.2 | −0.2 | +0.1 | 0.3 | 0.8 | 0.4 | 0.3 | −0.8 | −0.0 | 0.8 | **1.1** | 0.3 |
-| NU2 | 20 | 161.3 | +0.4 | +2.1 | +0.4 | 0.4 | 0.8 | 2.3 | 0.4 | −0.5 | +1.3 | 0.6 | 0.9 | 0.2 |
-| M2 | 377 | 179.8 | +1.1 | +0.3 | +0.4 | 2.7 | 0.8 | 0.1 | **2.9** | −1.6 | +0.1 | 1.7 | **2.3** | 0.3 |
+| NU2 | 20 | 161.3 | +0.4 | +2.2 | +0.4 | 0.5 | 0.8 | 2.3 | 0.5 | −0.5 | +1.3 | 0.6 | 0.9 | 0.2 |
+| M2 | 377 | 179.8 | +1.2 | +0.3 | +0.4 | 2.8 | 0.8 | 0.1 | **2.9** | −1.6 | +0.1 | 1.7 | **2.3** | 0.3 |
 | LAM2 | 1 | 216.4 | snr |  |  |  |  |  |  | +0.5 | +8.8 | 0.5 | 0.7 | 0.1 |
-| L2 | 6 | 182.1 | −0.3 (2MN2) | −4.2 | +0.4 | 0.3 | 0.8 | 7.8 | 0.3 | −0.7 (2MN2) | +12.5 | 1.4 | **2.5** | 0.5 |
-| T2 | 3 | 157.5 | +0.5 | +18.1 | +1.6 | 0.6 | 0.8 | 13.3 | 0.6 | +0.6 | −9.5 | 0.8 | **1.3** | 0.3 |
+| L2 | 6 | 182.1 | −0.3 (2MN2) | −4.3 | +0.2 | 0.3 | 0.8 | 7.8 | 0.3 | −0.7 (2MN2) | +12.5 | 1.4 | **2.5** | 0.5 |
+| T2 | 3 | 157.5 | +0.5 | +17.7 | +1.6 | 0.5 | 0.8 | 13.2 | 0.6 | +0.6 | −9.5 | 0.8 | **1.3** | 0.3 |
 | S2 | 60 | 164.9 | −0.8 | −1.4 | −0.1 | 0.8 | 0.8 | 0.8 | 0.9 | +0.1 | −0.8 | 0.9 | **1.8** | 0.6 |
 | R2 | 1 | 183.9 | snr |  |  |  |  |  |  | snr |  |  |  | 0.6 |
-| K2 | 16 | 154.1 | −0.0 | −0.1 | −1.4 | 0.4 | 0.9 | 3.2 | 0.4 | +0.0 | −2.0 | 0.6 | **1.3** | 0.0 |
+| K2 | 16 | 154.1 | −0.0 | −0.1 | −1.3 | 0.4 | 0.9 | 3.2 | 0.4 | +0.0 | −2.0 | 0.6 | **1.3** | 0.0 |
 | 2SM2 | 1 | 203.1 | snr |  |  |  |  |  |  | snr |  |  |  | 0.4 |
 | 2MK3 | 0 | 0.0 | rayleigh (MO3) |  |  |  |  |  |  | +0.5 (MO3) |  | 0.5 | **1.0** | 0.2 |
-| M3 | 4 | 19.5 | +0.2 | +4.6 | +1.0 | 0.2 | 0.2 | 2.8 | 0.3 | +0.1 | −0.9 | 0.1 | 0.5 | 0.2 |
+| M3 | 4 | 19.5 | +0.2 | +4.7 | +1.1 | 0.2 | 0.2 | 2.8 | 0.4 | +0.1 | −0.9 | 0.1 | 0.5 | 0.2 |
 | MK3 | 0 | 0.0 | snr |  |  |  |  |  |  | +0.3 |  | 0.3 | 0.6 | 0.3 |
-| MN4 | 1 | 13.8 | +0.0 | +4.2 | +18.5 | 0.3 | 0.2 | 11.7 | **1.6** | −0.3 | +7.1 | 0.3 | 0.6 | 0.1 |
-| M4 | 3 | 80.6 | +0.5 | +17.4 | +4.0 | 0.6 | 0.2 | 3.5 | **1.2** | −0.1 | +7.8 | 0.4 | **2.7** | 0.1 |
-| MS4 | 1 | 174.3 | +0.7 | +69.0 | +6.9 | 0.7 | 0.2 | 7.3 | **1.3** | +0.3 | +29.5 | 0.7 | **4.7** | 0.4 |
-| S4 | 1 | 53.2 | −0.4 | −39.7 | −9.0 | 0.4 | 0.2 | 20.8 | 0.7 | −0.3 | −2.5 | 0.3 | 0.5 | 0.3 |
-| M6 | 0 | 0.0 | +0.6 |  |  | 0.6 | 0.2 | 16.5 | **1.1** | +0.5 |  | 0.5 | 0.9 | 0.5 |
-| S6 | 0 | 0.0 | +0.4 |  |  | 0.4 | 0.2 | 23.7 | 0.8 | +0.4 |  | 0.4 | 0.9 | 0.4 |
+| MN4 | 1 | 13.8 | +0.0 | +4.1 | +18.3 | 0.3 | 0.2 | 11.7 | **1.6** | −0.3 | +7.1 | 0.3 | 0.6 | 0.1 |
+| M4 | 3 | 80.6 | +0.5 | +17.9 | +3.6 | 0.6 | 0.2 | 3.4 | **1.0** | −0.1 | +7.8 | 0.4 | **2.7** | 0.1 |
+| MS4 | 1 | 174.3 | +0.7 | +69.3 | +6.8 | 0.7 | 0.2 | 7.3 | **1.3** | +0.3 | +29.5 | 0.7 | **4.7** | 0.4 |
+| S4 | 1 | 53.2 | −0.4 | −39.4 | −8.6 | 0.4 | 0.2 | 20.8 | 0.7 | −0.3 | −2.5 | 0.3 | 0.5 | 0.3 |
+| M6 | 0 | 0.0 | +0.5 |  |  | 0.5 | 0.2 | 17.1 | **1.0** | +0.5 |  | 0.5 | 0.9 | 0.5 |
+| S6 | 0 | 0.0 | +0.4 |  |  | 0.4 | 0.2 | 23.6 | 0.8 | +0.4 |  | 0.4 | 0.9 | 0.4 |
 | M8 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.1 |
 
 ### Eastport (`coops/8410140`)
@@ -637,7 +637,7 @@ NOAA: "Vector Average of 5 years (2015-2019). Sa and SSa from 20 year Analysis (
 
 ### The Battery (`coops/8518750`)
 
-NOAA: "Vector Average of 5 years 2018-2022. SA and SSA from an average of 16 years 2002-2022." NOAA's years, 2018–2022: 43,820 hourly values, 118 constituents kept. Standard, 2006 to 2024: 166,556 hourly values, 177 kept.
+NOAA: "Vector Average of 5 years 2018-2022. SA and SSA from an average of 16 years 2002-2022." NOAA's years, 2018–2022: 43,820 hourly values, 118 constituents kept. Standard, 2006 to 2024: 166,556 hourly values, 176 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -674,7 +674,7 @@ NOAA: "Vector Average of 5 years 2018-2022. SA and SSA from an average of 16 yea
 | MN4 | 11 | 265.9 | +0.3 | +2.7 | −1.3 | 0.4 | 0.8 | 3.8 | 0.3 | −0.1 | +3.0 | 0.6 | **1.5** | 0.2 |
 | M4 | 24 | 264.1 | +0.4 | +1.7 | −0.6 | 0.5 | 0.8 | 1.8 | 0.4 | +1.0 | +1.2 | 1.1 | **1.5** | 0.2 |
 | MS4 | 15 | 258.9 | −0.2 | −1.6 | −0.9 | 0.3 | 0.8 | 2.9 | 0.3 | −0.8 | −0.2 | 0.8 | **1.2** | 0.2 |
-| S4 | 11 | 20.8 | −0.0 | −0.3 | −0.2 | 0.1 | 0.8 | 4.0 | 0.1 | +0.1 | +1.6 | 0.3 | 0.8 | 0.3 |
+| S4 | 11 | 20.8 | −0.0 | −0.3 | −0.2 | 0.1 | 0.8 | 4.0 | 0.1 | +0.1 | +1.7 | 0.3 | 0.8 | 0.3 |
 | M6 | 23 | 150.4 | +0.1 | +0.5 | −0.6 | 0.3 | 0.3 | 0.7 | 0.8 | +0.8 | −0.4 | 0.8 | **1.5** | 0.1 |
 | S6 | 1 | 272.0 | −0.1 | −10.0 | +9.1 | 0.2 | 0.3 | 18.7 | 0.5 | +0.1 | +6.0 | 0.2 | 0.8 | 0.2 |
 | M8 | 2 | 332.2 | +0.5 | +26.1 | +0.7 | 0.5 | 0.2 | 3.6 | 1.0 | +0.9 | +1.1 | 0.9 | **1.7** | 0.6 |
@@ -725,7 +725,7 @@ NOAA: "Vector Average of 5 LSHQA (2016-2020). MM, SSA, Sa, MSF from average of 2
 
 ### Baltimore (`coops/8574680`)
 
-NOAA: "Vector Average of 5 years (2017-2021). Sa and SSa from average of 19 years (2001-2021). Other long period constituents are not stable." NOAA's years, 2017–2021: 43,819 hourly values, 61 constituents kept. Standard, 2006 to 2024: 166,383 hourly values, 109 kept.
+NOAA: "Vector Average of 5 years (2017-2021). Sa and SSa from average of 19 years (2001-2021). Other long period constituents are not stable." NOAA's years, 2017–2021: 43,819 hourly values, 61 constituents kept. Standard, 2006 to 2024: 166,383 hourly values, 108 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -762,14 +762,14 @@ NOAA: "Vector Average of 5 years (2017-2021). Sa and SSa from average of 19 year
 | MN4 | 4 | 212.6 | −0.4 | −9.0 | +4.0 | 0.4 | 0.3 | 3.9 | **1.0** | −0.7 | +3.3 | 0.8 | **1.5** | 0.5 |
 | M4 | 9 | 243.7 | +0.1 | +1.1 | +0.7 | 0.1 | 0.3 | 1.6 | 0.4 | −0.6 | +6.7 | 1.2 | **7.7** | 0.3 |
 | MS4 | 2 | 277.0 | +0.5 | +25.2 | +0.1 | 0.5 | 0.3 | 5.8 | 0.9 | +0.5 | +5.6 | 0.6 | **1.9** | 0.5 |
-| S4 | 1 | 39.5 | −0.3 | −26.2 | +2.3 | 0.3 | 0.3 | 19.8 | 0.5 | −0.4 | +3.6 | 0.4 | 0.8 | 0.3 |
+| S4 | 1 | 39.5 | −0.3 | −26.2 | +2.3 | 0.3 | 0.3 | 19.8 | 0.5 | −0.4 | +3.5 | 0.4 | 0.8 | 0.3 |
 | M6 | 3 | 356.4 | −0.0 | −0.9 | −1.5 | 0.1 | 0.2 | 3.5 | 0.4 | −0.1 | −0.9 | 0.1 | 0.5 | 0.2 |
 | S6 | 1 | 130.4 | snr |  |  |  |  |  |  | snr |  |  |  | 0.7 |
 | M8 | 1 | 197.5 | −0.3 | −30.0 | +6.2 | 0.3 | 0.1 | 11.6 | 0.6 | −0.3 | +10.0 | 0.3 | **2.4** | 0.4 |
 
 ### Sewells Point (`coops/8638610`)
 
-NOAA: "Vector Average of 5 years LSQHA (2015-2019). Sa and SSa from 19 vector average of 19 years (2000-2019)." NOAA's years, 2015–2019: 43,823 hourly values, 86 constituents kept. Standard, 2006 to 2024: 166,559 hourly values, 132 kept.
+NOAA: "Vector Average of 5 years LSQHA (2015-2019). Sa and SSa from 19 vector average of 19 years (2000-2019)." NOAA's years, 2015–2019: 43,823 hourly values, 86 constituents kept. Standard, 2006 to 2024: 166,559 hourly values, 131 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -805,7 +805,7 @@ NOAA: "Vector Average of 5 years LSQHA (2015-2019). Sa and SSa from 19 vector av
 | MK3 | 3 | 74.4 | +0.4 | +12.2 | −0.8 | 0.4 | 0.4 | 6.9 | 0.6 | +0.4 | −1.4 | 0.4 | 0.7 | 0.5 |
 | MN4 | 3 | 294.5 | +0.1 | +2.4 | −1.3 | 0.1 | 0.3 | 5.2 | 0.2 | −0.1 | +2.8 | 0.2 | 1.0 | 0.1 |
 | M4 | 4 | 308.9 | −0.6 | −14.6 | +3.5 | 0.6 | 0.3 | 4.7 | **1.0** | −0.5 | +3.7 | 0.5 | **1.6** | 0.4 |
-| MS4 | 2 | 221.7 | −0.6 | −27.8 | +1.2 | 0.6 | 0.3 | 11.4 | 1.0 | −0.5 | −1.6 | 0.5 | **1.0** | 0.5 |
+| MS4 | 2 | 221.7 | −0.6 | −27.8 | +1.2 | 0.6 | 0.3 | 11.4 | 1.0 | −0.5 | −1.7 | 0.5 | **1.0** | 0.5 |
 | S4 | 2 | 360.0 | −0.2 | −10.9 | +0.3 | 0.2 | 0.3 | 9.5 | 0.4 | +0.2 | +2.4 | 0.2 | 0.6 | 0.3 |
 | M6 | 2 | 3.2 | +0.3 | +14.5 | −1.8 | 0.3 | 0.1 | 3.4 | 0.6 | +0.6 | +2.6 | 0.6 | **1.5** | 0.3 |
 | S6 | 1 | 254.3 | −0.2 | −19.3 | +2.0 | 0.2 | 0.1 | 10.4 | 0.4 | −0.2 | +5.0 | 0.2 | 0.9 | 0.1 |
@@ -813,7 +813,7 @@ NOAA: "Vector Average of 5 years LSQHA (2015-2019). Sa and SSa from 19 vector av
 
 ### Charleston (`coops/8665530`)
 
-NOAA: "Vector Average of 5 years LSQHA (2017-2021). Sa and SSa from average of 18 years (2001-2021)." NOAA's years, 2017–2021: 43,823 hourly values, 116 constituents kept. Standard, 2006 to 2024: 166,559 hourly values, 181 kept.
+NOAA: "Vector Average of 5 years LSQHA (2017-2021). Sa and SSa from average of 18 years (2001-2021)." NOAA's years, 2017–2021: 43,823 hourly values, 114 constituents kept. Standard, 2006 to 2024: 166,559 hourly values, 181 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -852,12 +852,12 @@ NOAA: "Vector Average of 5 years LSQHA (2017-2021). Sa and SSa from average of 1
 | MS4 | 11 | 239.7 | −0.1 | −0.5 | −0.4 | 0.1 | 0.5 | 2.8 | 0.1 | −0.1 | +1.4 | 0.3 | **1.1** | 0.2 |
 | S4 | 3 | 333.8 | −0.5 | −17.9 | −7.9 | 0.7 | 0.5 | 12.6 | 0.7 | −0.5 | −7.1 | 0.6 | **1.3** | 0.2 |
 | M6 | 8 | 129.1 | −0.6 | −7.4 | +0.6 | 0.6 | 0.2 | 1.6 | **1.1** | −0.6 | +1.9 | 0.7 | **2.2** | 0.5 |
-| S6 | 1 | 284.2 | −0.4 | −44.9 | −6.2 | 0.5 | 0.2 | 21.9 | 0.8 | −0.4 | +15.8 | 0.5 | **1.5** | 0.5 |
+| S6 | 1 | 284.2 | −0.4 | −44.9 | −6.4 | 0.5 | 0.2 | 21.9 | 0.8 | −0.4 | +15.8 | 0.5 | **1.5** | 0.5 |
 | M8 | 1 | 123.8 | −0.6 | −57.6 | −8.7 | 0.6 | 0.2 | 21.0 | **1.1** | −0.3 | +7.9 | 0.3 | **1.2** | 0.6 |
 
 ### Key West (`coops/8724580`)
 
-NOAA: "Vector Average of 5 years (2018-2022). Sa and Ssa from 20 year monthly means analysis (2002-2022), Mf from average of 20 year annual analysis." NOAA's years, 2018–2022: 43,824 hourly values, 126 constituents kept. Standard, 2006 to 2024: 165,985 hourly values, 190 kept.
+NOAA: "Vector Average of 5 years (2018-2022). Sa and Ssa from 20 year monthly means analysis (2002-2022), Mf from average of 20 year annual analysis." NOAA's years, 2018–2022: 43,824 hourly values, 126 constituents kept. Standard, 2006 to 2024: 165,985 hourly values, 189 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -876,20 +876,20 @@ NOAA: "Vector Average of 5 years (2018-2022). Sa and Ssa from 20 year monthly me
 | K1 | 86 | 354.8 | −0.3 | −0.3 | −0.2 | 0.4 | 0.5 | 0.4 | 0.5 | −0.4 | +0.1 | 0.5 | 0.9 | 0.1 |
 | J1 | 4 | 353.4 | +0.2 | +5.3 | −0.3 | 0.2 | 0.5 | 7.1 | 0.3 | −0.1 | +2.8 | 0.2 | 0.8 | 0.1 |
 | OO1 | 2 | 2.1 | +0.4 | +19.6 | +4.4 | 0.4 | 0.5 | 11.3 | 0.6 | +0.3 | +4.8 | 0.4 | 0.9 | 0.4 |
-| 2N2 | 4 | 34.7 | +0.6 | +14.0 | +0.1 | 0.6 | 0.3 | 3.7 | 1.0 | +0.4 | +0.2 | 0.4 | 0.7 | 0.5 |
+| 2N2 | 4 | 34.7 | +0.6 | +14.0 | +0.1 | 0.6 | 0.3 | 3.7 | 1.0 | +0.4 | +0.3 | 0.4 | 0.7 | 0.5 |
 | MU2 | 5 | 9.1 | −0.4 | −8.2 | +0.3 | 0.4 | 0.3 | 3.6 | 0.7 | −0.6 | −1.6 | 0.6 | **1.1** | 0.4 |
 | N2 | 36 | 48.9 | +0.2 | +0.6 | −0.0 | 0.2 | 0.3 | 0.5 | 0.3 | −0.1 | −0.8 | 0.5 | **3.0** | 0.1 |
 | NU2 | 7 | 54.1 | +0.3 | +4.8 | +0.3 | 0.3 | 0.3 | 2.3 | 0.6 | +0.4 | +0.0 | 0.4 | 0.7 | 0.3 |
-| M2 | 179 | 66.9 | +0.1 | +0.1 | +0.1 | 0.3 | 0.3 | 0.1 | 0.7 | −0.6 | −0.3 | 1.2 | **4.6** | 0.0 |
-| LAM2 | 2 | 110.3 | −0.1 | −6.8 | −3.6 | 0.2 | 0.3 | 9.0 | 0.4 | −0.1 | −6.0 | 0.2 | **1.3** | 0.1 |
+| M2 | 179 | 66.9 | +0.1 | +0.1 | +0.1 | 0.3 | 0.3 | 0.1 | 0.7 | −0.6 | −0.3 | 1.2 | **4.7** | 0.0 |
+| LAM2 | 2 | 110.3 | −0.1 | −6.8 | −3.6 | 0.2 | 0.3 | 9.0 | 0.4 | −0.1 | −6.1 | 0.2 | **1.3** | 0.1 |
 | L2 | 6 | 85.6 | −0.0 (2MN2) | −0.4 | +0.6 | 0.1 | 0.3 | 2.8 | 0.2 | −0.6 (2MN2) | +7.7 | 1.0 | **4.7** | 0.1 |
 | T2 | 4 | 80.8 | −0.3 | −8.5 | +0.0 | 0.3 | 0.3 | 4.6 | 0.6 | −0.4 | −0.8 | 0.4 | 0.7 | 0.2 |
 | S2 | 51 | 89.4 | +0.4 | +0.7 | +0.2 | 0.4 | 0.3 | 0.3 | 0.7 | −0.7 | −0.9 | 1.1 | **4.8** | 0.4 |
-| R2 | 1 | 312.4 | snr |  |  |  |  |  |  | −0.4 | −2.3 | 0.4 | 0.7 | 0.7 |
+| R2 | 1 | 312.4 | snr |  |  |  |  |  |  | −0.4 | −2.4 | 0.4 | 0.7 | 0.7 |
 | K2 | 15 | 92.0 | −0.3 | −1.7 | −0.2 | 0.3 | 0.3 | 1.1 | 0.5 | −0.5 | −2.2 | 0.8 | **3.7** | 0.2 |
 | 2SM2 | 0 | 0.0 | snr |  |  |  |  |  |  | +0.4 |  | 0.4 | 0.8 | 0.4 |
 | 2MK3 | 2 | 118.8 | +0.7 (MO3) | +32.7 | +3.4 | 0.7 | 0.2 | 3.4 | **1.2** | +0.5 (MO3) | +0.7 | 0.5 | 0.9 | 0.6 |
-| M3 | 1 | 294.6 | −0.5 | −48.3 | −16.2 | 0.5 | 0.2 | 18.1 | 0.9 | −0.3 | −46.8 | 0.7 | **7.4** | 0.5 |
+| M3 | 1 | 294.6 | −0.5 | −48.3 | −16.2 | 0.5 | 0.2 | 18.1 | 0.9 | −0.3 | −46.7 | 0.7 | **7.4** | 0.5 |
 | MK3 | 2 | 122.7 | +0.4 | +18.8 | +1.3 | 0.4 | 0.2 | 3.9 | 0.7 | +0.3 | +0.5 | 0.3 | 0.6 | 0.3 |
 | MN4 | 5 | 223.9 | +0.0 | +0.8 | +0.3 | 0.0 | 0.2 | 2.2 | 0.1 | −0.1 | +2.3 | 0.2 | **2.0** | 0.1 |
 | M4 | 10 | 243.3 | +0.2 | +2.2 | +0.2 | 0.2 | 0.2 | 1.1 | 0.4 | −0.1 | +1.3 | 0.3 | **2.3** | 0.2 |
@@ -901,7 +901,7 @@ NOAA: "Vector Average of 5 years (2018-2022). Sa and Ssa from 20 year monthly me
 
 ### Pensacola (`coops/8729840`)
 
-NOAA: "Vector average of 5 years (2018-2022). Sa and Ssa from 20 year monthly analysis (2002-2022)." NOAA's years, 2018–2022: 43,822 hourly values, 61 constituents kept. Standard, 2006 to 2024: 164,200 hourly values, 108 kept.
+NOAA: "Vector average of 5 years (2018-2022). Sa and Ssa from 20 year monthly analysis (2002-2022)." NOAA's years, 2018–2022: 43,822 hourly values, 60 constituents kept. Standard, 2006 to 2024: 164,200 hourly values, 107 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -934,18 +934,18 @@ NOAA: "Vector average of 5 years (2018-2022). Sa and Ssa from 20 year monthly an
 | 2SM2 | 1 | 23.4 | snr |  |  |  |  |  |  | −0.6 | +1.9 | 0.6 | **1.1** | 0.6 |
 | 2MK3 | 2 | 171.7 | −0.2 (MO3) | −9.9 | +4.8 | 0.3 | 0.1 | 4.5 | **1.1** | −0.2 (MO3) | +3.7 | 0.3 | **1.6** | 0.2 |
 | M3 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.3 |
-| MK3 | 2 | 186.2 | −0.2 | −11.0 | +1.9 | 0.2 | 0.1 | 4.6 | 0.4 | −0.2 | +1.4 | 0.2 | 0.6 | 0.3 |
-| MN4 | 1 | 297.0 | −0.2 | −15.7 | +1.5 | 0.2 | 0.1 | 7.5 | 0.3 | −0.1 | +4.1 | 0.2 | **1.1** | 0.2 |
+| MK3 | 2 | 186.2 | −0.2 | −10.9 | +1.9 | 0.2 | 0.1 | 4.6 | 0.4 | −0.2 | +1.4 | 0.2 | 0.6 | 0.3 |
+| MN4 | 1 | 297.0 | −0.2 | −15.7 | +1.5 | 0.2 | 0.1 | 7.5 | 0.3 | −0.1 | +4.2 | 0.2 | **1.1** | 0.2 |
 | M4 | 2 | 320.0 | −0.5 | −26.8 | +1.0 | 0.5 | 0.1 | 4.3 | **1.0** | −0.4 | +2.4 | 0.4 | **1.2** | 0.5 |
 | MS4 | 1 | 324.3 | −0.2 | −20.3 | −3.7 | 0.2 | 0.1 | 7.9 | 0.5 | −0.2 | +2.4 | 0.2 | 0.6 | 0.2 |
 | S4 | 1 | 92.7 | −0.6 | −57.7 | −1.0 | 0.6 | 0.1 | 14.9 | **1.1** | −0.6 | +2.8 | 0.6 | **1.3** | 0.5 |
-| M6 | 1 | 105.8 | −0.2 | −20.8 | +0.9 | 0.2 | 0.1 | 6.4 | 0.4 | −0.2 | −2.1 | 0.2 | 0.5 | 0.2 |
+| M6 | 1 | 105.8 | −0.2 | −20.6 | +1.3 | 0.2 | 0.1 | 6.4 | 0.4 | −0.2 | −2.1 | 0.2 | 0.5 | 0.2 |
 | S6 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.0 |
 | M8 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.1 |
 
 ### Grand Isle (`coops/8761724`)
 
-NOAA: "Vector Average of 5 years (2021-2025). Sa and SSa from average of 16 years (2006-2025)." NOAA's years, 2021–2025: 43,824 hourly values, 44 constituents kept. Standard, 2006 to 2024: 162,992 hourly values, 72 kept.
+NOAA: "Vector Average of 5 years (2021-2025). Sa and SSa from average of 16 years (2006-2025)." NOAA's years, 2021–2025: 43,824 hourly values, 43 constituents kept. Standard, 2006 to 2024: 162,992 hourly values, 72 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -981,19 +981,19 @@ NOAA: "Vector Average of 5 years (2021-2025). Sa and SSa from average of 16 year
 | MK3 | 2 | 205.0 | −0.2 | −12.4 | −2.0 | 0.3 | 0.2 | 6.5 | 0.5 | −0.3 | +7.5 | 0.4 | **1.9** | 0.2 |
 | MN4 | 2 | 335.2 | −0.5 | −23.1 | +4.9 | 0.5 | 0.2 | 7.1 | 0.9 | −0.7 | +2.2 | 0.7 | **1.4** | 0.5 |
 | M4 | 3 | 1.6 | −0.1 | −1.7 | +1.0 | 0.1 | 0.2 | 3.7 | 0.3 | −0.3 | +3.8 | 0.4 | **1.8** | 0.1 |
-| MS4 | 2 | 6.4 | −0.3 | −17.5 | +2.2 | 0.4 | 0.2 | 6.5 | 0.7 | −0.6 | +2.1 | 0.6 | **1.1** | 0.4 |
-| S4 | 1 | 115.7 | −0.3 | −33.4 | +5.7 | 0.3 | 0.2 | 15.6 | 0.6 | −0.1 | +16.2 | 0.3 | **2.5** | 0.2 |
-| M6 | 1 | 16.0 | −0.1 | −12.5 | +13.2 | 0.2 | 0.2 | 14.8 | 0.9 | −0.2 | +13.8 | 0.3 | **1.7** | 0.2 |
+| MS4 | 2 | 6.4 | −0.4 | −17.5 | +2.2 | 0.4 | 0.2 | 6.5 | 0.7 | −0.6 | +2.1 | 0.6 | **1.1** | 0.4 |
+| S4 | 1 | 115.7 | −0.3 | −33.5 | +5.6 | 0.3 | 0.2 | 15.6 | 0.6 | −0.1 | +16.2 | 0.3 | **2.5** | 0.2 |
+| M6 | 1 | 16.0 | −0.1 | −12.4 | +13.2 | 0.2 | 0.2 | 14.7 | 0.9 | −0.2 | +13.8 | 0.3 | **1.7** | 0.2 |
 | S6 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.2 |
 | M8 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.2 |
 
 ### Galveston Pier 21 (`coops/8771450`)
 
-NOAA: "Vector average of 5 years (2021-2025). Ssa and Sa from 19 one-year LSQHA analyses between 2006-2025." NOAA's years, 2021–2025: 43,718 hourly values, 45 constituents kept. Standard, 2006 to 2024: 166,432 hourly values, 88 kept.
+NOAA: "Vector average of 5 years (2021-2025). Ssa and Sa from 19 one-year LSQHA analyses between 2006-2025." NOAA's years, 2021–2025: 43,718 hourly values, 44 constituents kept. Standard, 2006 to 2024: 166,432 hourly values, 87 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| SA | 88 | 154.9 | −25.6 | −29.1 | +3.9 | 26.1 | 12.6 | 11.7 | **2.0** | −6.9 | +4.2 | 9.3 | **1.1** | 15.4 |
+| SA | 88 | 154.9 | −25.6 | −29.1 | +3.9 | 26.1 | 12.6 | 11.6 | **2.0** | −6.9 | +4.2 | 9.3 | **1.1** | 15.4 |
 | SSA | 92 | 61.3 | +16.1 | +17.5 | +2.6 | 16.7 | 12.7 | 6.7 | **1.3** | +0.7 | +0.4 | 0.9 | 0.1 | 13.6 |
 | MM | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 14.7 |
 | MSF | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 11.1 |
@@ -1077,7 +1077,7 @@ NOAA: "Vector Average of 5 years (2017-2021). Sa from average of 20 years (2002-
 
 ### South Beach (`coops/9435380`)
 
-NOAA: "Mean of six 1-year LSQHA (2007-2012). Sa and Ssa from 20 years of MSL (1994-2013). Mf from mean of six LSQHA (2007-2012)." NOAA's years, 2007–2012: 52,608 hourly values, 151 constituents kept. Standard, 2006 to 2024: 166,462 hourly values, 192 kept.
+NOAA: "Mean of six 1-year LSQHA (2007-2012). Sa and Ssa from 20 years of MSL (1994-2013). Mf from mean of six LSQHA (2007-2012)." NOAA's years, 2007–2012: 52,608 hourly values, 148 constituents kept. Standard, 2006 to 2024: 166,462 hourly values, 192 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -1092,31 +1092,31 @@ NOAA: "Mean of six 1-year LSQHA (2007-2012). Sa and Ssa from 20 years of MSL (19
 | O1 | 263 | 221.4 | +2.1 | +0.8 | +0.0 | 2.1 | 0.6 | 0.1 | **2.8** | +1.0 | −0.0 | 1.0 | **1.7** | 0.6 |
 | M1 | 15 | 257.9 | +0.5 | +3.1 | −22.6 | 6.0 | 0.4 | 1.4 | **16.2** | +0.4 | −24.9 | 6.6 | **32.1** | 0.4 |
 | P1 | 134 | 233.9 | +0.2 | +0.1 | +0.7 | 1.6 | 0.6 | 0.3 | **2.5** | +0.9 | +1.2 | 3.0 | **8.3** | 0.3 |
-| S1 | 12 | 5.4 | −1.9 | −15.7 | +0.8 | 1.9 | 0.6 | 3.4 | **2.4** | −2.5 | +3.4 | 2.6 | **4.2** | 0.1 |
+| S1 | 12 | 5.4 | −1.9 | −15.7 | +0.7 | 1.9 | 0.6 | 3.4 | **2.4** | −2.5 | +3.4 | 2.6 | **4.2** | 0.1 |
 | K1 | 434 | 238.1 | +0.5 | +0.1 | −0.1 | 0.8 | 0.6 | 0.1 | 0.8 | −0.4 | +0.1 | 0.7 | **1.2** | 0.5 |
 | J1 | 24 | 256.0 | +0.3 | +1.2 | −0.7 | 0.4 | 0.6 | 1.3 | 0.5 | +0.7 | −1.1 | 0.8 | **1.5** | 0.1 |
-| OO1 | 14 | 274.4 | −0.1 | −0.6 | −0.3 | 0.1 | 0.5 | 1.9 | 0.2 | +0.5 | −1.1 | 0.6 | **1.0** | 0.0 |
+| OO1 | 14 | 274.4 | −0.1 | −0.6 | −0.4 | 0.1 | 0.5 | 1.9 | 0.2 | +0.5 | −1.1 | 0.6 | **1.0** | 0.0 |
 | 2N2 | 21 | 182.5 | +0.2 | +1.1 | +0.4 | 0.3 | 0.4 | 1.0 | 0.4 | −0.1 | +0.8 | 0.3 | **1.3** | 0.2 |
 | MU2 | 15 | 203.9 | −0.6 | −4.1 | +2.5 | 0.9 | 0.4 | 1.5 | **1.7** | −1.3 | +4.2 | 1.7 | **4.4** | 0.1 |
-| N2 | 184 | 207.5 | −0.0 | −0.0 | −0.1 | 0.2 | 0.4 | 0.1 | 0.4 | −0.7 | +0.3 | 1.1 | **3.1** | 0.0 |
+| N2 | 184 | 207.5 | −0.1 | −0.0 | −0.1 | 0.2 | 0.4 | 0.1 | 0.5 | −0.7 | +0.3 | 1.1 | **3.1** | 0.0 |
 | NU2 | 37 | 210.4 | −0.2 | −0.6 | +0.3 | 0.3 | 0.4 | 0.6 | 0.5 | −0.2 | +0.3 | 0.3 | 0.9 | 0.3 |
 | M2 | 887 | 231.2 | +1.0 | +0.1 | −0.0 | 1.0 | 0.4 | 0.0 | **1.5** | −1.5 | +0.2 | 3.2 | **3.5** | 1.1 |
-| LAM2 | 7 | 223.2 | −0.3 | −5.0 | +1.9 | 0.4 | 0.4 | 3.2 | 0.6 | −0.1 | +2.8 | 0.4 | **1.5** | 0.3 |
+| LAM2 | 7 | 223.2 | −0.3 | −4.9 | +1.8 | 0.4 | 0.4 | 3.2 | 0.6 | −0.1 | +2.8 | 0.4 | **1.5** | 0.3 |
 | L2 | 22 | 235.9 | +1.1 (2MN2) | +4.9 | −0.9 | 1.1 | 0.4 | 1.0 | **1.7** | +1.0 (2MN2) | +3.1 | 1.6 | **5.3** | 0.4 |
 | T2 | 15 | 251.7 | +0.0 | +0.1 | −1.4 | 0.4 | 0.4 | 1.4 | **1.0** | +0.1 | −0.2 | 0.1 | 0.2 | 0.1 |
 | S2 | 242 | 259.3 | +0.3 | +0.1 | −0.1 | 0.5 | 0.4 | 0.1 | 0.9 | −0.8 | +0.0 | 0.8 | **1.5** | 0.2 |
-| R2 | 2 | 213.6 | −0.5 | −22.5 | +27.5 | 0.9 | 0.4 | 13.6 | **2.0** | −0.1 | +27.6 | 0.9 | **3.9** | 0.3 |
+| R2 | 2 | 213.6 | −0.4 | −22.4 | +27.8 | 1.0 | 0.4 | 13.6 | **2.0** | −0.1 | +27.6 | 0.9 | **3.9** | 0.3 |
 | K2 | 64 | 250.6 | +0.5 | +0.8 | +0.1 | 0.5 | 0.3 | 0.3 | 0.8 | +1.2 | +0.3 | 1.3 | **2.2** | 0.4 |
-| 2SM2 | 2 | 54.2 | +0.4 | +21.3 | −2.8 | 0.4 | 0.4 | 8.8 | 0.7 | +0.5 | −6.8 | 0.6 | **1.3** | 0.3 |
+| 2SM2 | 2 | 54.2 | +0.4 | +21.3 | −2.9 | 0.4 | 0.4 | 8.8 | 0.7 | +0.5 | −6.8 | 0.6 | **1.3** | 0.3 |
 | 2MK3 | 2 | 349.0 | −0.2 (MO3) | −9.4 | +1.3 | 0.2 | 0.2 | 5.9 | 0.4 | +0.2 (MO3) | +13.0 | 0.5 | **5.6** | 0.2 |
 | M3 | 0 | 0.0 | +0.6 |  |  | 0.6 | 0.2 | 18.7 | **1.1** | +1.1 |  | 1.1 | **2.1** | 0.5 |
 | MK3 | 3 | 196.9 | +0.4 | +12.1 | −5.8 | 0.5 | 0.2 | 3.3 | **1.8** | +0.1 | −7.8 | 0.4 | **4.6** | 0.0 |
 | MN4 | 5 | 180.3 | +0.2 | +3.5 | −3.7 | 0.4 | 0.2 | 2.1 | **1.7** | +0.1 | −4.5 | 0.4 | **3.6** | 0.0 |
 | M4 | 12 | 198.8 | +1.0 | +8.4 | −1.3 | 1.0 | 0.2 | 0.9 | **1.9** | +0.6 | −0.7 | 0.6 | **1.4** | 0.7 |
 | MS4 | 7 | 239.9 | −0.1 | −0.7 | −0.8 | 0.1 | 0.2 | 1.6 | 0.5 | −0.4 | +1.2 | 0.5 | **1.3** | 0.2 |
-| S4 | 1 | 349.7 | +0.2 | +22.9 | −2.8 | 0.2 | 0.2 | 8.9 | 0.4 | +0.4 | −8.2 | 0.4 | **1.7** | 0.1 |
-| M6 | 8 | 298.3 | −0.1 | −1.7 | −0.2 | 0.1 | 0.1 | 1.0 | 0.3 | +0.3 | +2.3 | 0.5 | **3.9** | 0.3 |
-| S6 | 1 | 123.6 | −0.4 | −35.8 | +6.2 | 0.4 | 0.1 | 11.8 | 0.7 | −0.4 | −1.1 | 0.4 | 0.8 | 0.3 |
+| S4 | 1 | 349.7 | +0.2 | +23.0 | −2.8 | 0.2 | 0.2 | 8.9 | 0.4 | +0.4 | −8.2 | 0.4 | **1.7** | 0.1 |
+| M6 | 8 | 298.3 | −0.1 | −1.6 | −0.1 | 0.1 | 0.1 | 1.0 | 0.2 | +0.3 | +2.3 | 0.5 | **3.9** | 0.3 |
+| S6 | 1 | 123.6 | −0.4 | −35.6 | +6.2 | 0.4 | 0.1 | 12.0 | 0.7 | −0.4 | −1.1 | 0.4 | 0.8 | 0.3 |
 | M8 | 2 | 260.4 | −0.4 | −19.6 | −2.7 | 0.4 | 0.1 | 4.5 | 0.8 | −0.3 | −1.3 | 0.3 | 0.6 | 0.5 |
 
 ### Friday Harbor (`coops/9449880`)
@@ -1290,7 +1290,7 @@ NOAA: "5-year (2012-2016) Vector Averaged. Mm, Msf, Mf from average of 20 years 
 
 ### Unalaska (`coops/9462620`)
 
-NOAA: "Vector Average of 5 years (2020-2024). Sa and Mf from mean of 18 years (2005-2024)." NOAA's years, 2020–2024: 43,848 hourly values, 89 constituents kept. Standard, 2006 to 2024: 166,136 hourly values, 139 kept.
+NOAA: "Vector Average of 5 years (2020-2024). Sa and Mf from mean of 18 years (2005-2024)." NOAA's years, 2020–2024: 43,848 hourly values, 87 constituents kept. Standard, 2006 to 2024: 166,136 hourly values, 139 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -1305,12 +1305,12 @@ NOAA: "Vector Average of 5 years (2020-2024). Sa and Mf from mean of 18 years (2
 | O1 | 226 | 307.1 | +0.3 | +0.2 | −0.1 | 0.6 | 0.7 | 0.2 | 0.6 | +0.5 | +0.1 | 0.6 | 0.8 | 0.4 |
 | M1 | 13 | 331.3 | +0.0 | +0.3 | −21.8 | 4.9 | 0.4 | 2.0 | **11.2** | +0.2 | −20.0 | 4.5 | **16.7** | 0.3 |
 | P1 | 107 | 318.4 | −0.6 | −0.5 | +0.1 | 0.6 | 0.8 | 0.4 | 0.6 | −0.8 | −0.1 | 0.8 | **1.2** | 0.4 |
-| S1 | 10 | 121.8 | −1.6 | −16.5 | −7.9 | 2.1 | 0.8 | 5.4 | **1.8** | −1.9 | −22.9 | 4.0 | **7.5** | 0.2 |
+| S1 | 10 | 121.8 | −1.6 | −16.5 | −8.0 | 2.1 | 0.8 | 5.4 | **1.8** | −1.9 | −22.9 | 4.0 | **7.5** | 0.2 |
 | K1 | 335 | 318.9 | −0.2 | −0.1 | +0.0 | 0.2 | 0.7 | 0.1 | 0.2 | +0.4 | +0.3 | 1.7 | **3.2** | 0.1 |
 | J1 | 21 | 337.6 | −0.4 | −2.1 | +0.5 | 0.5 | 0.7 | 2.0 | 0.5 | −1.3 | −1.0 | 1.4 | **2.1** | 0.3 |
 | OO1 | 12 | 336.4 | −0.2 | −1.3 | −0.4 | 0.2 | 0.5 | 2.5 | 0.2 | +0.1 | +1.6 | 0.3 | 1.0 | 0.1 |
 | 2N2 | 20 | 352.0 | −0.4 | −2.2 | +0.1 | 0.5 | 0.4 | 1.2 | 0.7 | −1.6 | −0.7 | 1.6 | **2.8** | 0.5 |
-| MU2 | 17 | 331.6 | +0.1 | +0.5 | −0.2 | 0.1 | 0.4 | 1.3 | 0.1 | −0.3 | +1.2 | 0.5 | **1.2** | 0.2 |
+| MU2 | 17 | 331.6 | +0.1 | +0.4 | −0.2 | 0.1 | 0.4 | 1.3 | 0.1 | −0.3 | +1.2 | 0.5 | **1.2** | 0.2 |
 | N2 | 107 | 32.5 | +0.3 | +0.3 | −0.1 | 0.4 | 0.4 | 0.2 | 0.5 | −3.9 | +0.8 | 4.2 | **6.7** | 0.4 |
 | NU2 | 20 | 42.3 | −0.8 | −3.8 | +0.8 | 0.8 | 0.4 | 1.2 | **1.2** | −0.6 | +0.5 | 0.7 | **1.1** | 0.3 |
 | M2 | 269 | 80.1 | −0.4 | −0.2 | −0.0 | 0.4 | 0.4 | 0.1 | 0.7 | −0.7 | +0.6 | 2.9 | **7.3** | 0.3 |
@@ -1324,17 +1324,17 @@ NOAA: "Vector Average of 5 years (2020-2024). Sa and Mf from mean of 18 years (2
 | 2MK3 | 2 | 218.5 | +0.3 (MO3) | +15.1 | +4.4 | 0.3 | 0.2 | 5.3 | 0.8 | +0.5 (MO3) | −10.7 | 0.6 | **4.3** | 0.3 |
 | M3 | 4 | 170.2 | −0.3 | −7.8 | −3.0 | 0.4 | 0.2 | 3.7 | 0.8 | −0.1 | −1.7 | 0.1 | **1.1** | 0.4 |
 | MK3 | 2 | 221.1 | +0.3 | +14.0 | +0.7 | 0.3 | 0.2 | 5.5 | 0.5 | +0.2 | +1.4 | 0.2 | 0.5 | 0.2 |
-| MN4 | 1 | 64.0 | −0.2 | −17.6 | +0.6 | 0.2 | 0.3 | 17.9 | 0.3 | −0.3 | −10.3 | 0.3 | **1.1** | 0.1 |
-| M4 | 1 | 88.8 | +0.1 | +12.7 | +6.2 | 0.2 | 0.3 | 13.1 | 0.5 | +0.3 | +1.8 | 0.3 | 0.6 | 0.1 |
-| MS4 | 2 | 210.1 | −0.1 | −7.2 | +1.7 | 0.2 | 0.3 | 7.8 | 0.3 | −0.3 | −1.0 | 0.3 | 0.7 | 0.2 |
-| S4 | 1 | 315.5 | −0.1 | −13.2 | −5.6 | 0.2 | 0.2 | 16.3 | 0.3 | −0.3 | −5.0 | 0.3 | 0.6 | 0.3 |
+| MN4 | 1 | 64.0 | −0.2 | −18.0 | +0.9 | 0.2 | 0.3 | 18.0 | 0.3 | −0.3 | −10.3 | 0.3 | **1.1** | 0.1 |
+| M4 | 1 | 88.8 | +0.1 | +12.6 | +6.0 | 0.2 | 0.3 | 13.1 | 0.5 | +0.3 | +1.8 | 0.3 | 0.6 | 0.1 |
+| MS4 | 2 | 210.1 | −0.2 | −7.6 | +1.7 | 0.2 | 0.3 | 7.8 | 0.3 | −0.3 | −1.0 | 0.3 | 0.7 | 0.2 |
+| S4 | 1 | 315.5 | −0.1 | −13.0 | −5.3 | 0.2 | 0.2 | 16.3 | 0.3 | −0.3 | −5.0 | 0.3 | 0.6 | 0.3 |
 | M6 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.2 |
-| S6 | 1 | 0.1 | −0.6 | −55.5 | +4.7 | 0.6 | 0.2 | 26.6 | **1.0** | −0.6 | −7.6 | 0.6 | **1.2** | 0.4 |
+| S6 | 1 | 0.1 | −0.6 | −55.5 | +4.5 | 0.6 | 0.2 | 26.6 | **1.0** | −0.6 | −7.6 | 0.6 | **1.2** | 0.4 |
 | M8 | 1 | 72.6 | −0.2 | −19.8 | +6.4 | 0.2 | 0.2 | 11.5 | 0.6 | −0.3 | +11.0 | 0.3 | **2.1** | 0.2 |
 
 ### Charlotte Amalie (`coops/9751639`)
 
-NOAA: "Average of 6 LSQHA (2007-2012). Sa and SSa from 20 year analyses (1993-2012). Mm and Msf are not used." NOAA's years, 2007–2012: 52,047 hourly values, 55 constituents kept. Standard, 2006 to 2024: 154,797 hourly values, 83 kept.
+NOAA: "Average of 6 LSQHA (2007-2012). Sa and SSa from 20 year analyses (1993-2012). Mm and Msf are not used." NOAA's years, 2007–2012: 52,047 hourly values, 52 constituents kept. Standard, 2006 to 2024: 154,797 hourly values, 82 kept.
 
 | Constituent | NOAA A (mm) | NOAA g (°) | NOAA's years: ΔA (mm) | ΔA (%) | Δg (°) | Vector (mm) | ±A (mm) | ±g (°) | Ratio | Standard: ΔA (mm) | Δg (°) | Vector (mm) | Ratio | NOAA's method: vector (mm) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -1343,35 +1343,35 @@ NOAA: "Average of 6 LSQHA (2007-2012). Sa and SSa from 20 year analyses (1993-20
 | MM | 0 | 0.0 | snr |  |  |  |  |  |  | +6.8 |  | 6.8 | **3.3** | 6.2 |
 | MSF | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 1.1 |
 | MF | 14 | 358.7 | +0.5 | +3.7 | +1.1 | 0.6 | 3.0 | 12.0 | 0.2 | +0.1 | −0.8 | 0.2 | 0.1 | 0.4 |
-| 2Q1 | 1 | 196.8 | +0.5 | +46.8 | +7.0 | 0.5 | 0.4 | 14.7 | 0.7 | +0.3 | −2.6 | 0.3 | 0.5 | 0.6 |
+| 2Q1 | 1 | 196.8 | +0.5 | +46.7 | +7.1 | 0.5 | 0.4 | 14.7 | 0.7 | +0.3 | −2.6 | 0.3 | 0.5 | 0.6 |
 | Q1 | 11 | 208.8 | +0.1 | +0.5 | −0.5 | 0.1 | 0.4 | 1.9 | 0.3 | +0.1 | −3.5 | 0.7 | **3.1** | 0.0 |
 | RHO | 2 | 214.8 | +0.0 | +1.7 | −8.8 | 0.3 | 0.4 | 10.6 | 0.8 | +0.3 | −4.6 | 0.3 | 0.8 | 0.2 |
 | O1 | 60 | 221.6 | +0.4 | +0.7 | −0.1 | 0.4 | 0.4 | 0.4 | 0.6 | +0.3 | +0.4 | 0.5 | **2.1** | 0.3 |
-| M1 | 4 | 240.8 | −0.4 | −9.9 | −16.0 | 1.1 | 0.3 | 4.0 | **4.0** | −0.8 | −12.7 | 1.1 | **5.0** | 0.4 |
+| M1 | 4 | 240.8 | −0.4 | −9.9 | −16.0 | 1.1 | 0.2 | 4.0 | **4.0** | −0.8 | −12.8 | 1.1 | **5.0** | 0.4 |
 | P1 | 24 | 231.2 | +0.9 | +3.6 | +0.6 | 0.9 | 0.4 | 0.9 | **1.3** | +1.3 | +0.9 | 1.4 | **2.4** | 0.3 |
-| S1 | 3 | 201.1 | −0.5 | −15.4 | −10.0 | 0.7 | 0.4 | 9.1 | **1.1** | −0.5 | −3.7 | 0.6 | 1.0 | 0.5 |
+| S1 | 3 | 201.1 | −0.5 | −15.3 | −10.0 | 0.7 | 0.4 | 9.1 | **1.1** | −0.5 | −3.7 | 0.6 | 1.0 | 0.5 |
 | K1 | 80 | 229.5 | +0.5 | +0.6 | +0.1 | 0.5 | 0.4 | 0.3 | 0.8 | +0.8 | +0.9 | 1.5 | **5.6** | 0.6 |
 | J1 | 5 | 235.1 | +0.4 | +8.6 | −1.4 | 0.4 | 0.4 | 4.0 | 0.7 | +0.1 | −4.4 | 0.4 | **1.8** | 0.4 |
-| OO1 | 4 | 236.2 | −0.5 | −12.7 | +1.4 | 0.5 | 0.3 | 4.9 | 0.9 | −0.5 | −0.4 | 0.5 | 0.9 | 0.5 |
-| 2N2 | 1 | 9.1 | +0.1 | +14.8 | −4.7 | 0.2 | 0.3 | 13.7 | 0.3 | +0.2 | −1.9 | 0.2 | 0.4 | 0.4 |
-| MU2 | 2 | 80.8 | −0.4 | −22.2 | +2.0 | 0.4 | 0.3 | 10.1 | 0.8 | −0.7 | +2.1 | 0.7 | **1.4** | 0.6 |
-| N2 | 9 | 13.7 | −0.2 | −2.5 | +0.4 | 0.2 | 0.3 | 1.8 | 0.4 | −0.3 | +0.1 | 0.3 | 0.6 | 0.2 |
-| NU2 | 2 | 6.6 | +0.3 | +14.4 | +1.8 | 0.3 | 0.3 | 6.9 | 0.5 | −0.0 | −0.1 | 0.0 | 0.0 | 0.2 |
+| OO1 | 4 | 236.2 | −0.5 | −12.7 | +1.5 | 0.5 | 0.3 | 4.9 | 0.9 | −0.5 | −0.4 | 0.5 | 0.9 | 0.5 |
+| 2N2 | 1 | 9.1 | +0.1 | +14.0 | −4.7 | 0.2 | 0.3 | 14.2 | 0.3 | +0.2 | −2.0 | 0.2 | 0.4 | 0.4 |
+| MU2 | 2 | 80.8 | −0.4 | −21.7 | +2.3 | 0.4 | 0.3 | 10.4 | 0.8 | −0.7 | +2.2 | 0.7 | **1.4** | 0.6 |
+| N2 | 9 | 13.7 | −0.2 | −2.5 | +0.4 | 0.2 | 0.3 | 1.9 | 0.4 | −0.3 | +0.1 | 0.3 | 0.6 | 0.2 |
+| NU2 | 2 | 6.6 | +0.3 | +15.7 | +1.7 | 0.3 | 0.3 | 7.0 | 0.5 | −0.0 | −0.2 | 0.0 | 0.0 | 0.2 |
 | M2 | 41 | 23.1 | +0.7 | +1.6 | +0.6 | 0.8 | 0.3 | 0.4 | **1.5** | +1.2 | +1.6 | 1.7 | **6.9** | 0.3 |
-| LAM2 | 1 | 27.4 | −0.2 | −23.0 | +3.5 | 0.2 | 0.3 | 20.4 | 0.4 | −0.3 | +0.8 | 0.3 | 0.5 | 0.1 |
-| L2 | 2 | 41.6 | −0.0 (2MN2) | −1.4 | +1.3 | 0.1 | 0.3 | 8.2 | 0.2 | −0.2 (2MN2) | −8.9 | 0.3 | **1.7** | 0.5 |
-| T2 | 1 | 306.1 | snr |  |  |  |  |  |  | −0.5 | −12.0 | 0.5 | 0.9 | 0.5 |
-| S2 | 9 | 9.9 | −0.0 | −0.5 | +0.7 | 0.1 | 0.3 | 1.7 | 0.4 | +0.0 | +0.0 | 0.0 | 0.1 | 0.2 |
+| LAM2 | 1 | 27.4 | −0.2 | −22.1 | +3.0 | 0.2 | 0.3 | 20.8 | 0.4 | −0.3 | +0.8 | 0.3 | 0.5 | 0.1 |
+| L2 | 2 | 41.6 | −0.0 (2MN2) | −1.7 | +1.4 | 0.1 | 0.3 | 8.4 | 0.2 | −0.2 (2MN2) | −8.8 | 0.3 | **1.7** | 0.5 |
+| T2 | 1 | 306.1 | snr |  |  |  |  |  |  | −0.4 | −12.0 | 0.5 | 0.9 | 0.5 |
+| S2 | 9 | 9.9 | −0.0 | −0.4 | +0.7 | 0.1 | 0.3 | 1.8 | 0.4 | +0.0 | +0.0 | 0.0 | 0.1 | 0.2 |
 | R2 | 0 | 0.0 | snr |  |  |  |  |  |  | +0.8 |  | 0.8 | **1.5** | 0.3 |
-| K2 | 3 | 5.0 | −0.3 | −11.1 | −2.4 | 0.4 | 0.2 | 5.2 | 0.6 | −0.3 | +2.4 | 0.3 | 0.7 | 0.3 |
+| K2 | 3 | 5.0 | −0.3 | −11.0 | −2.4 | 0.4 | 0.3 | 5.4 | 0.6 | −0.3 | +2.4 | 0.3 | 0.7 | 0.3 |
 | 2SM2 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.3 |
 | 2MK3 | 0 | 0.0 | rayleigh (MO3) |  |  |  |  |  |  | +0.4 (MO3) |  | 0.4 | 0.8 | 0.3 |
-| M3 | 1 | 38.6 | +0.1 | +7.4 | −4.7 | 0.1 | 0.1 | 7.9 | 0.6 | +0.1 | −7.5 | 0.2 | **1.8** | 0.1 |
-| MK3 | 1 | 179.6 | −0.3 | −25.3 | −4.6 | 0.3 | 0.1 | 10.9 | 0.5 | −0.5 | −10.3 | 0.5 | **1.2** | 0.3 |
-| MN4 | 1 | 203.6 | −0.5 | −48.0 | +6.1 | 0.5 | 0.1 | 16.5 | 0.9 | −0.4 | −0.7 | 0.4 | 0.7 | 0.4 |
+| M3 | 1 | 38.6 | +0.1 | +7.5 | −4.7 | 0.1 | 0.1 | 7.9 | 0.6 | +0.1 | −7.5 | 0.2 | **1.7** | 0.1 |
+| MK3 | 1 | 179.6 | −0.3 | −25.2 | −4.6 | 0.3 | 0.1 | 10.8 | 0.5 | −0.5 | −10.3 | 0.5 | **1.2** | 0.3 |
+| MN4 | 1 | 203.6 | −0.5 | −48.1 | +6.0 | 0.5 | 0.1 | 16.6 | 0.9 | −0.4 | −0.7 | 0.4 | 0.7 | 0.4 |
 | M4 | 2 | 302.0 | −0.0 | −0.7 | −2.0 | 0.1 | 0.1 | 4.3 | 0.5 | +0.1 | −0.3 | 0.1 | 0.1 | 0.1 |
-| MS4 | 1 | 3.2 | +0.1 | +5.7 | +2.6 | 0.1 | 0.1 | 8.1 | 0.3 | +0.1 | +5.0 | 0.2 | **1.1** | 0.1 |
-| S4 | 1 | 106.3 | −0.4 | −40.1 | +10.0 | 0.4 | 0.1 | 14.1 | 0.8 | −0.5 | +24.2 | 0.6 | **2.2** | 0.4 |
+| MS4 | 1 | 3.2 | +0.1 | +5.5 | +2.7 | 0.1 | 0.1 | 8.1 | 0.3 | +0.1 | +5.0 | 0.2 | **1.1** | 0.1 |
+| S4 | 1 | 106.3 | −0.4 | −40.2 | +10.0 | 0.4 | 0.1 | 14.1 | 0.8 | −0.5 | +24.3 | 0.6 | **2.2** | 0.4 |
 | M6 | 0 | 0.0 | snr |  |  |  |  |  |  | +0.3 |  | 0.3 | 0.7 | 0.2 |
 | S6 | 0 | 0.0 | snr |  |  |  |  |  |  | snr |  |  |  | 0.2 |
 | M8 | 0 | 0.0 | snr |  |  |  |  |  |  | +0.2 |  | 0.2 | 0.4 | 0.1 |
