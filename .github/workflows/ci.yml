@@ -83,10 +83,13 @@ jobs:
 
   # Deploys the Workers (workers/) on every push to main, the live Worker's poller image included, once the
   # `cloudflare` environment holds CLOUDFLARE_API_TOKEN and the repository variable CLOUDFLARE_ACCOUNT_ID is set;
-  # until then it's skipped and they're deployed by hand (workers/live/README.md).
+  # until then it's skipped and they're deployed by hand (workers/live/README.md). It names its needs' results,
+  # since on a push `rehearse` is skipped, and a skipped job anywhere up the chain skips one that doesn't.
   deploy:
     needs: [test, lockfile]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    if: >-
+      !cancelled() && needs.test.result == 'success' && needs.lockfile.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
     runs-on: ubuntu-latest
     environment: cloudflare
     # One at a time, and a newer push waits rather than cancel a deploy partway.
