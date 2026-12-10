@@ -36,6 +36,7 @@ describe("sourcesFor", () => {
       "kartverket",
       "linz",
       "marine-institute",
+      "meds",
       "pegelonline",
       "qld",
       "refmar",

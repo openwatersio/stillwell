@@ -13,6 +13,11 @@ const archiveNotice = [
   'Please contact <a href="mailto:CHSInfo@dfo-mpo.gc.ca">CHSInfo@dfo-mpo.gc.ca</a> for information on licensing.',
 ].join(" ");
 
+/** A download link for `csv`, giving its size in bytes as MEDS's links do. */
+function linkTo(name: string, csv: string): string {
+  return `download-telecharger.asp?File=example&amp;Name=${name}&amp;Size=${Buffer.byteLength(csv)}`;
+}
+
 function downloadPage(link: string, notice = archiveNotice): string {
   return `<p><a href="${link}">Download</a></p>
 <p>${notice}</p>`;
@@ -34,9 +39,7 @@ test("MEDS archive reads chart-datum UTC levels and preserves non-commercial ter
       assert.equal(form.get("time_zone"), "u");
       assert.equal(form.get("start_period"), "1909/02/17");
       assert.equal(form.get("end_period"), "1909/02/19");
-      return downloadPage(
-        "download-telecharger.asp?File=example&amp;Name=7120-18-FEB-1909_slev.csv&amp;Size=770",
-      );
+      return downloadPage(linkTo("7120-18-FEB-1909_slev.csv", csv));
     }
     assert.equal(new URL(url).searchParams.get("Name"), "7120-18-FEB-1909_slev.csv");
     return csv;
@@ -49,10 +52,9 @@ test("MEDS archive reads chart-datum UTC levels and preserves non-commercial ter
     ),
     [{ time: Date.parse("1909-02-18T09:00:00Z"), level: 1.25, flag: Flag.good }],
   );
+  const igld = csv.replace("Datum,CD", "Datum,IGLD85");
   setTransport(async (_url, options) =>
-    options.method === "POST"
-      ? downloadPage("download-telecharger.asp?Name=7120-18-FEB-1909_slev.csv")
-      : csv.replace("Datum,CD", "Datum,IGLD85"),
+    options.method === "POST" ? downloadPage(linkTo("7120-18-FEB-1909_slev.csv", igld)) : igld,
   );
   await assert.rejects(
     adapter.observations(
@@ -107,12 +109,14 @@ test("MEDS preserves a half-hour UTC timestamp and the link to UHSLC at St. John
   const station = (await adapter.stations()).find((item) => item.id === "meds/905");
   assert.ok(station?.datum);
   assert.ok(station.same_as.includes("uhslc/276"));
+  const body =
+    "Station_Number,905\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n1935/08/02 19:30,1.25,";
   setTransport(async (url, options) => {
     if (options.method === "POST") {
       assert.equal(new URL(url).searchParams.get("region"), "ATL");
-      return downloadPage("download-telecharger.asp?Name=905.csv");
+      return downloadPage(linkTo("905.csv", body));
     }
-    return "Station_Number,905\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n1935/08/02 19:30,1.25,";
+    return body;
   });
   assert.deepEqual(
     await adapter.observations!(
@@ -122,6 +126,90 @@ test("MEDS preserves a half-hour UTC timestamp and the link to UHSLC at St. John
     ),
     [{ time: Date.parse("1935-08-02T19:30:00Z"), level: 1.25, flag: Flag.good }],
   );
+});
+
+test("MEDS reads a row repeated exactly once and refuses a repeated hour with another level", async () => {
+  const adapter = meds;
+  const station = (await adapter.stations()).find((item) => item.id === "meds/3765")!;
+  const datum = station.datum;
+  assert.ok(datum);
+  const header = "Station_Number,3765\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n";
+  const fetchWith = (rows: string, head = header) => {
+    setTransport(async (_url, options) =>
+      options.method === "POST" ? downloadPage(linkTo("3765.csv", head + rows)) : head + rows,
+    );
+    return adapter.observations!(
+      { ...station, datum },
+      new Date("2019-08-23T05:00:00Z"),
+      new Date("2019-08-23T08:00:00Z"),
+    );
+  };
+  assert.deepEqual(
+    await fetchWith(
+      "2019/08/23 05:00,0.53,\n2019/08/23 06:00,0.57,\n2019/08/23 06:00,0.57,\n2019/08/23 07:00,0.59,\n2019/08/23 07:00,0.59,\n",
+    ),
+    [
+      { time: Date.parse("2019-08-23T05:00:00Z"), level: 0.53, flag: Flag.good },
+      { time: Date.parse("2019-08-23T06:00:00Z"), level: 0.57, flag: Flag.good },
+      { time: Date.parse("2019-08-23T07:00:00Z"), level: 0.59, flag: Flag.good },
+    ],
+  );
+  await assert.rejects(
+    fetchWith("2019/08/23 06:00,0.57,\n2019/08/23 06:00,0.58,\n"),
+    /Invalid MEDS archive row: 2019\/08\/23 06:00,0.58,/,
+  );
+  await assert.rejects(
+    fetchWith("2019/08/23 06:00,0.57,\n2019/08/23 07:00,0.59,\n2019/08/23 06:00,0.57,\n"),
+    /Invalid MEDS archive row/,
+  );
+  // A repeat on a day the erratum doesn't list fails the file.
+  await assert.rejects(
+    fetchWith("2019/08/23 06:00,0.57,\n2019/08/26 06:00,0.41,\n2019/08/26 06:00,0.41,\n"),
+    /Invalid MEDS archive row: 2019\/08\/26 06:00,0.41,/,
+  );
+  await assert.rejects(fetchWith("\n2019/08/23 06:00,0.57,\n"), /Invalid MEDS archive row: $/);
+  await assert.rejects(
+    fetchWith("2019/08/23 06:00,0.57,\n", header.replace("Datum,CD\n", "Datum,IGLD85\nDatum,CD\n")),
+    /Unexpected MEDS archive station/,
+  );
+});
+
+test("MEDS refuses a repeated row at a station the erratum doesn't list", async () => {
+  const station = (await meds.stations()).find((item) => item.id === "meds/7120")!;
+  const datum = station.datum;
+  assert.ok(datum);
+  const body =
+    "Station_Number,7120\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n2019/08/23 06:00,1.57,\n2019/08/23 06:00,1.57,\n";
+  setTransport(async (_url, options) =>
+    options.method === "POST" ? downloadPage(linkTo("7120.csv", body)) : body,
+  );
+  await assert.rejects(
+    meds.observations!(
+      { ...station, datum },
+      new Date("2019-08-23T00:00:00Z"),
+      new Date("2019-08-24T00:00:00Z"),
+    ),
+    /Invalid MEDS archive row/,
+  );
+});
+
+test("MEDS refuses a CSV shorter than the size its download link gives", async () => {
+  const station = (await meds.stations()).find((item) => item.id === "meds/7120")!;
+  const datum = station.datum;
+  assert.ok(datum);
+  const whole =
+    "Station_Number,7120\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n2019/08/23 06:00,1.57,\n2019/08/23 07:00,1.61,\n";
+  const cut = whole.slice(0, whole.indexOf("2019/08/23 07:00"));
+  const fetchWith = (link: string) => {
+    setTransport(async (_url, options) => (options.method === "POST" ? downloadPage(link) : cut));
+    return meds.observations!(
+      { ...station, datum },
+      new Date("2019-08-23T00:00:00Z"),
+      new Date("2019-08-24T00:00:00Z"),
+    );
+  };
+  await assert.rejects(fetchWith(linkTo("7120.csv", whole)), /is \d+ bytes, not \d+/);
+  await assert.rejects(fetchWith("download-telecharger.asp?Name=7120.csv"), /not null/);
 });
 
 test("MEDS retains the full download notice and refuses a changed navigation condition", async () => {
@@ -134,7 +222,7 @@ test("MEDS retains the full download notice and refuses a changed navigation con
   setTransport(async (_url, options) => {
     assert.equal(options.method, "POST", "A changed notice must stop before downloading the CSV");
     return downloadPage(
-      "download-telecharger.asp?Name=7120.csv",
+      linkTo("7120.csv", ""),
       archiveNotice.replace("requires a licence", "is prohibited"),
     );
   });
@@ -146,4 +234,13 @@ test("MEDS retains the full download notice and refuses a changed navigation con
     ),
     /download terms changed/,
   );
+});
+
+test("MEDS reads the active gauges' unsettled years again each month", async () => {
+  assert.equal(meds.metadata.settles_after_months, 24);
+  assert.deepEqual(await meds.schedule?.lists?.(new Date("2027-01-02Z")), [
+    ["all", "2024", "2028", "--refetch"],
+    // Halifax is active, and its inventory ends in 2014.
+    ["490", "2014", "2028", "--refetch"],
+  ]);
 });
