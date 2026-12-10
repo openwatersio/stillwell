@@ -36,6 +36,21 @@ describe("publishing jobs", () => {
     });
 });
 
+describe("CI", () => {
+  it("deploys on a push though a pull-request-only job up its chain is skipped, and only after its needs pass", () => {
+    type Job = { needs?: string | string[]; if?: string };
+    const jobs: Record<string, Job> = parse(readFileSync(".github/workflows/ci.yml", "utf8")).jobs;
+    const needs = (name: string) => [jobs[name]?.needs ?? []].flat();
+    const chain = (name: string): string[] => needs(name).flatMap((n) => [n, ...chain(n)]);
+    const deploy = jobs.deploy!;
+    // A job skipped on a push anywhere up the chain skips deploy unless its condition sets a status function.
+    if (chain("deploy").some((n) => jobs[n]?.if?.includes("pull_request")))
+      assert.match(deploy.if ?? "", /^!cancelled\(\) && /);
+    for (const n of needs("deploy"))
+      assert.ok(deploy.if?.includes(`needs.${n}.result == 'success'`), `deploy waits on ${n}`);
+  });
+});
+
 describe("Compact daily", () => {
   it("drops each source's misplaced rows after its compaction, a failed one too", () => {
     const workflow = parse(readFileSync(".github/workflows/compact-daily.yml", "utf8"));
