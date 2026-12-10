@@ -1,15 +1,27 @@
 import { LOCAL_OFFSET_MS } from "./feed.ts";
 
-/** One of MSQ's archived interval recordings files: a year, or a range of years, of one gauge. */
-export interface Archive {
+/** A gauge's readings from one of MSQ's archive files, with or without a header. */
+export interface Readings {
   /** MSQ's station number, such as `101023`. */
   number: string;
+  rows: { time: number; level: number }[];
+  /** The times the file lists with no reading, 9.999, so a check of the file's years or of another file's copy still sees them. */
+  blank: number[];
+}
+
+/** One of MSQ's archived interval recordings files with its header: a year, or a range of years, of one gauge. */
+export interface Archive extends Readings {
   name: string;
   /** Given to the minute in the header. */
   lat: number;
   lon: number;
-  rows: { time: number; level: number }[];
 }
+
+/** The level MSQ's files give where the gauge had no reading, as through Townsville's 2020. */
+const NO_READING = 9.999;
+
+/** The line above a headed file's readings, which a headerless file lacks. */
+export const HEADED = /^Date\s*,\s*Time\s*,\s*Ind\s*,\s*Reading/m;
 
 /** `Ind` for a reading at the fixed interval; 1, -1 and 0 mark high water, low water and slack. */
 const INTERVAL_READING = "9";
@@ -33,11 +45,12 @@ function degrees(value: string, label: string, limit: number): number {
  * interval that divides ten minutes, or whose rows don't add up to the count
  * it states, and on an interval reading off that interval, a position that
  * isn't one, or a row whose time doesn't exist or is listed twice with two
- * values. A time listed twice with one value is read once.
+ * values. A time listed twice with one value is read once, and a level of
+ * 9.999 is no reading.
  */
 export function parseArchive(text: string): Archive {
   const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((l) => /^Date\s*,\s*Time\s*,\s*Ind\s*,\s*Reading/.test(l));
+  const start = lines.findIndex((l) => HEADED.test(l));
   if (start < 0) throw new Error("MSQ archive has no Date, Time, Ind, Reading header");
   const header = lines.slice(0, start);
   /** A header line's fields after its key, such as `["0.000", "ABOVE"]`; files from 2024 end each line in empty fields. */
@@ -70,6 +83,7 @@ export function parseArchive(text: string): Archive {
   const count = Number(value("Number of valid readings"));
 
   const rows: Archive["rows"] = [];
+  const blank: number[] = [];
   /** Each time read; Townsville's 2020 file lists a day twice, with the same values, counted twice. */
   const seen = new Map<number, number>();
   let read = 0;
@@ -94,6 +108,7 @@ export function parseArchive(text: string): Archive {
     if (+minute! % INTERVAL_MIN) continue;
     const time = local.getTime() - LOCAL_OFFSET_MS;
     const value = Number(level);
+    if (!Number.isFinite(value)) throw new Error(`MSQ archive row has no level: ${line.trim()}`);
     const earlier = seen.get(time);
     if (earlier !== undefined) {
       if (earlier !== value)
@@ -103,7 +118,8 @@ export function parseArchive(text: string): Archive {
       continue;
     }
     seen.set(time, value);
-    rows.push({ time, level: value });
+    if (value !== NO_READING) rows.push({ time, level: value });
+    else blank.push(time);
   }
   rows.sort((a, b) => a.time - b.time);
   if (read !== count)
@@ -114,5 +130,68 @@ export function parseArchive(text: string): Archive {
     lat: degrees(value("Latitude"), "latitude", 90),
     lon: degrees(value("Longitude"), "longitude", 180),
     rows,
+    blank,
   };
+}
+
+/**
+ * `010120190000  0.662`: a reading's day, month, year, hour and minute in AEST,
+ * then its level, to the millimetre, as every line of these files gives it,
+ * so a file cut off inside its last line doesn't read as a shorter level.
+ */
+const BARE_ROW = /^(\d{2})(\d{2})(\d{4})(\d{2})(\d{2})\s+(-?\d+\.\d{3})$/;
+
+/**
+ * Reads a file of bare `DDMMYYYYHHMM level` lines, as MSQ's files before
+ * about 2020 are, for the gauge `number` its file name gives, and gives its
+ * readings in UTC. With no header to say so, the readings are taken to be on
+ * LAT in AEST, as the gauges' later files state theirs are (erratum
+ * `qld-years-without-header`). It throws on a line it can't read, a blank
+ * line before the last reading, a time that doesn't exist or isn't at a
+ * ten-minute mark, a time listed twice with two values, and a file with no
+ * readings. A time listed twice with one value is read once, and a level of
+ * 9.999 is no reading.
+ */
+export function parseBare(text: string, number: string): Readings {
+  const seen = new Map<number, number>();
+  const rows: Readings["rows"] = [];
+  const blank: number[] = [];
+  let gap = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      gap = true;
+      continue;
+    }
+    if (gap && seen.size) throw new Error("MSQ archive file has a blank line among its readings");
+    gap = false;
+    const m = BARE_ROW.exec(line);
+    if (!m) throw new Error(`Unreadable MSQ archive line: ${line.slice(0, 100)}`);
+    const [, day, month, year, hour, minute, level] = m as unknown as string[];
+    const local = new Date(Date.UTC(+year!, +month! - 1, +day!, +hour!, +minute!));
+    if (
+      local.getUTCFullYear() !== +year! ||
+      local.getUTCMonth() !== +month! - 1 ||
+      local.getUTCDate() !== +day! ||
+      local.getUTCHours() !== +hour! ||
+      local.getUTCMinutes() !== +minute!
+    )
+      throw new Error(`MSQ archive line has a time that doesn't exist: ${line}`);
+    if (+minute! % INTERVAL_MIN)
+      throw new Error(`MSQ archive line is off a ${INTERVAL_MIN}-minute mark: ${line}`);
+    const time = local.getTime() - LOCAL_OFFSET_MS;
+    const value = Number(level);
+    const earlier = seen.get(time);
+    if (earlier !== undefined) {
+      if (earlier !== value)
+        throw new Error(`MSQ archive lists ${line.slice(0, 12)} twice, as ${earlier} and ${value}`);
+      continue;
+    }
+    seen.set(time, value);
+    if (value !== NO_READING) rows.push({ time, level: value });
+    else blank.push(time);
+  }
+  if (!seen.size) throw new Error("MSQ archive file holds no readings");
+  rows.sort((a, b) => a.time - b.time);
+  return { number, rows, blank };
 }

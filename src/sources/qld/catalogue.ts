@@ -22,15 +22,18 @@ export interface Dataset {
   title: string;
   /** MSQ's station code on the dataset's newest file, such as `101023` or `051011A`. */
   code: string;
-  /** Each year's file on the catalogue's own host. */
+  /**
+   * Each year's file: on the catalogue's own host where it has one, or else a
+   * year's file on `www.tmr.qld.gov.au`, which holds bare `DDMMYYYYHHMM level`
+   * lines.
+   */
   years: Map<number, string>;
   /**
-   * Each year's file on `www.tmr.qld.gov.au`, which the store doesn't read: a
-   * year's file there holds bare `DDMMYYYYHHMM level` lines, with no header to
-   * state the gauge, datum or time zone, and a file of several years, `.ashx`,
-   * refuses scripted requests.
+   * The years only a file of several years on `www.tmr.qld.gov.au`, `.ashx`,
+   * holds, by that file: it refuses scripted requests, so they can't be read
+   * (question `qld-archive-route`).
    */
-  tmr: Map<number, string>;
+  unread: Map<number, string>;
 }
 
 interface Package {
@@ -51,6 +54,12 @@ const OPENS_WITH_YEAR = /^\s*\d{4}/;
 /** A file's name opens with its station code, `r101023_…` or `H051011A_…`, and may give its interval, `_10min`. */
 const CODE = /^[rh]?(\d{6}[a-z]?)[-_.]/i;
 const INTERVAL = /_(\d+)min/;
+/** A file of several years on `www.tmr.qld.gov.au`, such as `H051011A_2011to2014.ashx`. */
+const SEVERAL_YEARS = /\.ashx$/i;
+
+/** The station code a file's name opens with, such as `051011A`; undefined for none. */
+export const codeOf = (url: string) =>
+  CODE.exec(decodeURIComponent(url.split("/").pop()!))?.[1]?.toUpperCase();
 
 interface File {
   first: number;
@@ -58,6 +67,8 @@ interface File {
   url: string;
   code: string;
   tmr: boolean;
+  /** An `.ashx` file of several years, which refuses scripted requests. */
+  unreadable: boolean;
 }
 
 export async function datasets(): Promise<Dataset[]> {
@@ -86,7 +97,7 @@ export async function datasets(): Promise<Dataset[]> {
       if (host !== "www.data.qld.gov.au" && host !== "www.tmr.qld.gov.au")
         throw new Error(`MSQ archive ${r.name.trim()} is on an unknown host: ${r.url}`);
       const file = decodeURIComponent(r.url.split("/").pop()!);
-      const code = CODE.exec(file)?.[1]?.toUpperCase();
+      const code = codeOf(r.url);
       const interval = INTERVAL.exec(file)?.[1];
       if (!code || (interval && interval !== "10")) continue;
       const [first, last] = [Number(m[1]), Number(m[2] ?? m[1])];
@@ -100,6 +111,7 @@ export async function datasets(): Promise<Dataset[]> {
         url: r.url,
         code,
         tmr: host === "www.tmr.qld.gov.au",
+        unreadable: SEVERAL_YEARS.test(file),
       });
     }
     const readable = files.filter((f) => !f.tmr).sort((a, b) => b.last - a.last);
@@ -112,17 +124,23 @@ export async function datasets(): Promise<Dataset[]> {
         `MSQ archive ${p.name} holds ${newest.code} and ${rival.code} in ${newest.last}`,
       );
     const years = new Map<number, string>();
-    const tmr = new Map<number, string>();
+    const own = new Set<number>();
     // The catalogue's own copies first, so a year also listed on www.tmr.qld.gov.au is read from them.
     for (const f of files.toSorted((a, b) => Number(a.tmr) - Number(b.tmr))) {
-      if (f.code !== newest.code) continue;
+      if (f.code !== newest.code || f.unreadable) continue;
       for (let year = f.first; year <= f.last; year++) {
-        if (f.tmr && years.has(year)) continue;
-        if (years.has(year) || tmr.has(year))
+        if (f.tmr && own.has(year)) continue;
+        if (years.has(year))
           throw new Error(`MSQ archive ${p.name} lists ${newest.code} in ${year} twice`);
-        (f.tmr ? tmr : years).set(year, f.url);
+        years.set(year, f.url);
+        if (!f.tmr) own.add(year);
       }
     }
+    const unread = new Map<number, string>();
+    for (const f of files)
+      if (f.code === newest.code && f.unreadable)
+        for (let year = f.first; year <= f.last; year++)
+          if (!years.has(year)) unread.set(year, f.url);
     const named = files.some((f) => f.code === newest.code && f.url.includes(slugOf(p.name)));
     out.push({
       named,
@@ -131,7 +149,7 @@ export async function datasets(): Promise<Dataset[]> {
       title: p.title,
       code: newest.code,
       years,
-      tmr,
+      unread,
     });
   }
   return keepOnePerGauge(out);
