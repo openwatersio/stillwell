@@ -474,6 +474,11 @@ describe("backfillStatus", () => {
     // Early in a year, the source still serves last year's last days.
     const january = await backfillStatus(store, polled, stations, Date.UTC(2027, 0, 10));
     assert.deepEqual(january?.missing.get("test/new"), [2026, 2027]);
+    // On the 31st day of the year, 31 days back is still last year; on the 32nd it isn't.
+    const lastDay = await backfillStatus(store, polled, stations, Date.UTC(2027, 0, 31, 12));
+    assert.deepEqual(lastDay?.missing.get("test/new"), [2026, 2027]);
+    const firstOut = await backfillStatus(store, polled, stations, Date.UTC(2027, 1, 1, 12));
+    assert.deepEqual(firstOut?.missing.get("test/new"), [2027]);
     const february = await backfillStatus(store, polled, stations, Date.UTC(2027, 1, 10));
     assert.deepEqual(february?.missing.get("test/new"), [2027]);
   });
