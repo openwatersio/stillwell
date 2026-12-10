@@ -27,11 +27,13 @@ The public store aims to hold any source that publishes water level data and all
 - [Environment Agency](src/sources/ea/README.md): real-time 15-minute tidal levels around England and the UK network.
 - [GESLA](src/sources/gesla/README.md): GESLA 4.1's static release of sea level records from more than 40 agencies.
 - [ISPRA](src/sources/ispra/README.md): 10-minute levels from Italy's national tide gauge network, 2010 to 2023, from the open monthly files.
+- [IWLS](src/sources/iwls/README.md): hourly levels from the Canadian Hydrographic Service's live water level service, for non-commercial research.
 - [JMA](src/sources/jma/README.md): hourly tide levels at Japanese gauges.
 - [JODC](src/sources/jodc/README.md): hourly tide levels back to 1910 at Japanese gauges of the Japan Coast Guard, GSI and port authorities.
 - [Kartverket](src/sources/kartverket/README.md): 10-minute levels at Norway's and Svalbard's permanent tide gauges.
 - [LINZ](src/sources/linz/README.md): 1-minute levels at 19 of Land Information New Zealand's tsunami gauges, and 5-minute and 1-minute levels at its two Antarctic gauges, from 2007.
 - [Marine Institute](src/sources/marine-institute/README.md): 5-minute levels from the Irish National Tide Gauge Network.
+- [MEDS](src/sources/meds/README.md): the Canadian Hydrographic Service's historical hourly levels at Canadian gauges, back to 1895, for non-commercial use.
 - [PEGELONLINE](src/sources/pegelonline/README.md): observed levels at German federal gauges on the coast and the rivers.
 - [Queensland Government](src/sources/qld/README.md): 10-minute levels at Maritime Safety Queensland's port gauges and the Coastal Data System's storm-tide sites, with MSQ's yearly archives.
 - [REFMAR](src/sources/refmar/README.md): SHOM's and its partners' tide gauges in France and its overseas territories.
