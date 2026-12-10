@@ -58,6 +58,7 @@ export default {
   touches: [metadata.id],
   steps: [
     { ingest: `stations ${metadata.id} --no-publish` },
+    // A local run of this backfill took well under an hour, with no failed year.
     { ingest: `backfill ${metadata.id} all 1895 2027 --with-inactive`, timeout: 360 },
     { ingest: `compact ${metadata.id} --rebuild-bounds` },
     { ingest: "publish" },
