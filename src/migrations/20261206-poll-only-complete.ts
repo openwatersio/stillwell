@@ -51,6 +51,8 @@ export default {
                 `${s.id} lists ${JSON.stringify(listed)}, not ${JSON.stringify(want)}`,
               );
             if (listed && !listed.length) {
+              // One with no file lists none once it isn't live, since nothing can add to it.
+              if (!stored.has(s.id) && !s.live) continue;
               if (!stored.has(s.id))
                 throw new Error(`${s.id} has no file and lists no missing year`);
               judged++;

@@ -98,12 +98,12 @@ export function mergeBackfilled(record: Backfilled, added: Backfilled): Backfill
   return record;
 }
 
-/** Whether [from, to), in milliseconds, reaches into UTC `year`. */
 const DAY_MS = 86_400_000;
 
-/** The most days a source serves a station's last days of (`pollOnly`), as PEGELONLINE's 31. */
-export const RECENT_DAYS = 31;
+/** The longest any source serves a station's last days for (`pollOnly`), in days: PEGELONLINE's 31. */
+export const POLL_ONLY_DAYS = 31;
 
+/** Whether [from, to), in milliseconds, reaches into UTC `year`. */
 const into = (from: number, to: number, year: number) =>
   from < Date.UTC(year + 1, 0, 1) && to > Date.UTC(year, 0, 1);
 
@@ -234,7 +234,7 @@ export function missingYears(
  * its last. One with nothing stored whose stated record ends before `since`
  * has no year to judge, so it gets none. One its source serves only its last days of (`pollOnly`)
  * misses none once anything is stored, since no backfill can add to its past years. With nothing stored, a live one
- * is judged only from the year `RECENT_DAYS` back, and one that isn't live misses none. A station a run marked in the inventory may have files
+ * is judged only from the year `POLL_ONLY_DAYS` back, and one that isn't live misses none. A station a run marked in the inventory may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
  * has any. Null where the source has no inventory, so which years it holds
  * isn't known.
@@ -359,11 +359,11 @@ export async function backfillStatus(
           ),
         },
         source.metadata.empty_means_none ?? false,
-        // One whose source serves only its last days can gain no year before the one `RECENT_DAYS` back.
+        // One whose source serves only its last days can gain no year before the one `POLL_ONLY_DAYS` back.
         pollOnly
           ? Math.max(
               since,
-              Math.min(through, new Date(now - RECENT_DAYS * DAY_MS).getUTCFullYear()),
+              Math.min(through, new Date(now - POLL_ONLY_DAYS * DAY_MS).getUTCFullYear()),
             )
           : since,
         through,

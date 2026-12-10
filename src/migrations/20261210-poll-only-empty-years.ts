@@ -4,7 +4,7 @@ import { readRows, readStationList } from "../store/parquet.ts";
 import { readYears } from "../store/years.ts";
 import { sourceOf } from "../sources/index.ts";
 import { withoutWithheld } from "../refresh.ts";
-import { backfillStatus, RECENT_DAYS } from "../backfilled.ts";
+import { backfillStatus, POLL_ONLY_DAYS } from "../backfilled.ts";
 import type { Migration } from "../jobs/migrations.ts";
 
 /** A list as DuckDB reads it from Parquet. */
@@ -25,7 +25,7 @@ export default {
     { ingest: "publish" },
     {
       check:
-        "each station served only its last days with nothing stored is published and lists what this build judges: nothing where it isn't live, and otherwise only years from the one RECENT_DAYS back, never the source's first",
+        "each station served only its last days with nothing stored is published and lists what this build judges: nothing where it isn't live, and otherwise only years from the one POLL_ONLY_DAYS back",
       async verify(store) {
         const published = new Map(
           (await readRows(stationsPath(store))).map((r) => [
@@ -35,7 +35,7 @@ export default {
         );
         const now = Date.now();
         // The years a live station with nothing stored can be missing; never earlier.
-        const recent = new Date(now - RECENT_DAYS * 86_400_000).getUTCFullYear();
+        const recent = new Date(now - POLL_ONLY_DAYS * 86_400_000).getUTCFullYear();
         let judged = 0;
         for (const id of SOURCES) {
           const source = sourceOf(id);
