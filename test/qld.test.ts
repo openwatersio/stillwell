@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fetchText, setTransport } from "../src/http.ts";
 import { parseArchive } from "../src/sources/qld/archive.ts";
 import { CATALOGUE_URL, datasets } from "../src/sources/qld/catalogue.ts";
-import { source } from "../src/sources/qld/index.ts";
+import { MISFILED, source } from "../src/sources/qld/index.ts";
 import { FEED_URL } from "../src/sources/qld/feed.ts";
 import { NAMES, SITES } from "../src/sources/qld/sites.ts";
 import { Flag, type Station } from "../src/schema.ts";
@@ -742,6 +742,140 @@ test("observations read a file of several years once", async (t) => {
   assert.equal(new Set(rows.map((r) => r.time)).size, rows.length);
 });
 
+/** Tangalooma's fixture as a file of `year`, its readings moved to that year. */
+const tangaloomaIn = (text: string, year: number) => text.replaceAll("2025", `${year}`);
+
+/** A file holding the readings of both files, its count their sum. */
+function joined(a: string, b: string) {
+  const readings = (text: string) => text.split(/Reading\r?\n/)[1]!;
+  const count = (text: string) => Number(/valid readings\s*=,(\d+)/.exec(text)![1]);
+  return (a + readings(b)).replace(/(valid readings\s*=,)\d+/, `$1${count(a) + count(b)}`);
+}
+
+/** Tangalooma's archive with the given files served in place of the fixture's, by year. */
+async function tangaloomaFiles(t: Parameters<typeof upstream>[0], files: Record<number, string>) {
+  const inner = await upstream(t);
+  setTransport(async (url) => {
+    const year = /r101023_tangalooma-jetty_(\d{4})_/.exec(url)?.[1];
+    return year && files[+year] !== undefined ? files[+year]! : inner(url);
+  });
+  return station("qld/tangalooma");
+}
+
+/** Lists Tangalooma's file for `year` as holding `years` for the test, as the erratum lists Pinkenba's or Munna Point's. */
+function misfiled(t: Parameters<typeof upstream>[0], year: number, years: number[]) {
+  const entry = MISFILED["101023"]!;
+  const was = entry[year];
+  entry[year] = years;
+  t.after(() => {
+    if (was) entry[year] = was;
+    else delete entry[year];
+  });
+}
+
+test("observations take a year from another year's file where its own is another gauge's, as an erratum says", async (t) => {
+  // Tangalooma's 2020 file is Shorncliffe's (100903), and its 2021 file holds 2020; 2019's isn't read.
+  const text = await fixture("qld-tangalooma-2025.csv");
+  const tangalooma = await tangaloomaFiles(t, {
+    2019: "not an archive",
+    2020: headerFor(tangaloomaIn(text, 2020), "100903", "SHORNCLIFFE", "-27 20", "153 05"),
+    2021: tangaloomaIn(text, 2020),
+  });
+  const rows = await source.observations!(
+    tangalooma,
+    new Date("2019-12-31T14:00Z"),
+    new Date("2020-01-01T14:00Z"),
+  );
+  assert.equal(rows.length, 20);
+  assert.equal(rows[0]!.time, Date.parse("2019-12-31T14:00Z"));
+});
+
+test("observations refuse a file of another gauge that no erratum names", async (t) => {
+  const text = await fixture("qld-tangalooma-2025.csv");
+  const tangalooma = await tangaloomaFiles(t, {
+    2024: headerFor(tangaloomaIn(text, 2024), "100903", "SHORNCLIFFE", "-27 20", "153 05"),
+  });
+  await assert.rejects(
+    source.observations!(tangalooma, new Date("2023-12-31T14:00Z"), new Date("2024-01-01T14:00Z")),
+    /100903/,
+  );
+});
+
+test("observations keep a listed file's copy of another year where that year's own file agrees", async (t) => {
+  // As Munna Point's 2020 file holds 2020 and a copy of 2021.
+  misfiled(t, 2024, [2024, 2025]);
+  const text = await fixture("qld-tangalooma-2025.csv");
+  const tangalooma = await tangaloomaFiles(t, { 2024: joined(tangaloomaIn(text, 2024), text) });
+  const rows = await source.observations!(
+    tangalooma,
+    new Date("2024-12-31T00:00Z"),
+    new Date("2025-01-01T00:00Z"),
+  );
+  assert.equal(new Set(rows.map((r) => r.time)).size, rows.length);
+  assert.ok(rows.some((r) => r.time === Date.parse("2024-12-31T13:50Z")));
+  assert.ok(rows.some((r) => r.time === Date.parse("2024-12-31T14:00Z")));
+});
+
+test("observations refuse two files that hold one time at two levels", async (t) => {
+  misfiled(t, 2024, [2024, 2025]);
+  const text = await fixture("qld-tangalooma-2025.csv");
+  const other = text.replace(
+    "01/01/2025 , 00:00 ,  9 ,   1.244",
+    "01/01/2025 , 00:00 ,  9 ,   1.250",
+  );
+  const tangalooma = await tangaloomaFiles(t, { 2024: joined(tangaloomaIn(text, 2024), other) });
+  await assert.rejects(
+    source.observations!(tangalooma, new Date("2024-12-31T00:00Z"), new Date("2025-01-01T00:00Z")),
+    /1\.25.*1\.244|1\.244.*1\.25/,
+  );
+});
+
+test("observations give a year whose file is listed as another year's copy no values", async (t) => {
+  // As Pinkenba's 2017 file is a copy of its 2016 file, and no other file holds 2017.
+  misfiled(t, 2024, [2023]);
+  const text = await fixture("qld-tangalooma-2025.csv");
+  const tangalooma = await tangaloomaFiles(t, {
+    2023: tangaloomaIn(text, 2023),
+    2024: tangaloomaIn(text, 2023),
+  });
+  const rows = await source.observations!(
+    tangalooma,
+    new Date("2024-01-01T00:00Z"),
+    new Date("2024-02-01T00:00Z"),
+  );
+  assert.deepEqual(rows, []);
+  const copied = await source.observations!(
+    tangalooma,
+    new Date("2022-12-31T14:00Z"),
+    new Date("2023-01-01T00:00Z"),
+  );
+  assert.equal(copied.length, 20);
+});
+
+test("observations read a year from a listed file when its own is missing from the catalogue", async (t) => {
+  misfiled(t, 2024, [2024, 2025]);
+  const text = await fixture("qld-tangalooma-2025.csv");
+  const inner = await upstream(t, [], (c) => {
+    const edited = c.replace(/\{\s*"name": "2025 \\u2014 Tangalooma[^}]*\},/, "");
+    assert.notEqual(edited, c);
+    return edited;
+  });
+  setTransport(async (url) =>
+    url.includes("r101023_tangalooma-jetty_2024_")
+      ? joined(tangaloomaIn(text, 2024), text)
+      : inner(url),
+  );
+  const tangalooma = await station("qld/tangalooma");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-06-01T00:00:00Z") });
+  // Local 1 January 2025, which only the 2024 file holds now.
+  const rows = await source.observations!(
+    tangalooma,
+    new Date("2024-12-31T14:00Z"),
+    new Date("2025-01-01T00:00Z"),
+  );
+  assert.equal(rows.length, 20);
+});
+
 test("observations refuse a row outside its file's year", async (t) => {
   const inner = await upstream(t);
   const tangalooma = await station("qld/tangalooma");
@@ -753,6 +887,15 @@ test("observations refuse a row outside its file's year", async (t) => {
   await assert.rejects(
     source.observations!(tangalooma, new Date("2025-01-01Z"), new Date("2025-02-01Z")),
     /2024/,
+  );
+});
+
+test("observations refuse a file holding only another year that no erratum lists", async (t) => {
+  const text = await fixture("qld-tangalooma-2025.csv");
+  const tangalooma = await tangaloomaFiles(t, { 2024: tangaloomaIn(text, 2023) });
+  await assert.rejects(
+    source.observations!(tangalooma, new Date("2024-01-01T00:00Z"), new Date("2024-02-01T00:00Z")),
+    /reading in 2023/,
   );
 });
 
@@ -801,7 +944,8 @@ test("seriesChanged reports an archive that now holds another station number", (
 
 test("the monthly refetch reads the last two years of every archive, stopped gauges too", async () => {
   const runs = await source.schedule!.refetch!(new Date("2027-03-15T00:00:00Z"));
-  assert.deepEqual(runs.at(-1), ["all", "2025", "2026", "--with-inactive"]);
+  // The end year is exclusive, so 2025 and 2026.
+  assert.deepEqual(runs.at(-1), ["all", "2025", "2027", "--with-inactive"]);
   assert.equal(runs[0]![0], "preliminary");
 });
 

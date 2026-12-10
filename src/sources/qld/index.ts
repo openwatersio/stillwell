@@ -87,22 +87,55 @@ function cachedDatasets(fresh = false): Promise<Dataset[]> {
 async function newestArchive(d: Dataset): Promise<Archive | null> {
   const year = Math.max(...d.years.keys());
   try {
-    return await archiveYear(d, year);
+    const archive = await archiveYear(d, year);
+    if (!archive) throw new Error(`its ${year} file is another gauge's`);
+    return archive;
   } catch (e) {
     console.warn(`qld: leaving ${d.name} out of the list: ${(e as Error).message}`);
     return null;
   }
 }
 
-async function archiveYear(d: Dataset, year: number): Promise<Archive> {
+/**
+ * Files MSQ names for one gauge's year that hold another gauge's readings, by
+ * the gauge's number, then the year, then the number the file holds (erratum
+ * `qld-tangalooma-2020-holds-shorncliffe`).
+ */
+const ANOTHER_GAUGE: Record<string, Record<number, string>> = {
+  // Tangalooma Jetty's 2020 file is Shorncliffe's.
+  "101023": { 2020: "100903" },
+};
+
+/**
+ * Files MSQ names for one year that hold other local years, by the gauge's
+ * number, then the year the file is named for, then the years it holds
+ * (erratum `qld-years-filed-under-another`). Exported for tests.
+ */
+export const MISFILED: Record<string, Record<number, number[]>> = {
+  // Pinkenba's 2017 file is a copy of its 2016 file.
+  "046047A": { 2017: [2016] },
+  // Tangalooma Jetty's 2021 file holds 2020.
+  "101023": { 2021: [2020] },
+  // Munna Point's 2020 file holds 2020 and a copy of its 2021 file.
+  "101484": { 2020: [2020, 2021] },
+};
+
+/** The local years the file a dataset names for `year` holds. */
+const holds = (d: Dataset, year: number) => own(MISFILED, d.code)?.[year] ?? [year];
+
+/** The file a dataset names for `year`; null where an erratum names it as another gauge's. */
+async function archiveYear(d: Dataset, year: number): Promise<Archive | null> {
   const url = d.years.get(year)!;
   const archive = parseArchive(
     await getText(url, { fresh: year >= new Date().getUTCFullYear() - SETTLED_YEARS }),
   );
-  if (archive.number !== d.code)
+  // A file holds the local years the catalogue names it for, one or a range, or those an erratum lists.
+  const named = [...d.years].filter(([, u]) => u === url).map(([y]) => y);
+  if (archive.number !== d.code) {
+    if (named.some((y) => own(ANOTHER_GAUGE, d.code)?.[y] === archive.number)) return null;
     throw new Error(`MSQ's ${year} archive at ${url} is station ${archive.number}, not ${d.code}`);
-  // A file holds the local years the catalogue names it for, one or a range.
-  const span = new Set([...d.years].filter(([, u]) => u === url).map(([y]) => y));
+  }
+  const span = new Set(named.flatMap((y) => holds(d, y)));
   const stray = archive.rows.find((r) => !span.has(localYear(r.time)));
   if (stray)
     throw new Error(
@@ -254,7 +287,9 @@ const localYear = (time: number) => new Date(time + LOCAL_OFFSET_MS).getUTCFullY
  * after the missing one has passed too, MSQ won't publish it, and the month
  * is read as the archive has it. An archive year MSQ hosts where a script
  * can't reach it throws, so a backfill never takes it for an empty year. A
- * file of several years is read once.
+ * file of several years is read once. A file holding a year other than the
+ * catalogue's throws, except one the erratum `qld-years-filed-under-another`
+ * lists, whose years are read from it.
  */
 async function observations(station: Station, start: Date, end: Date): Promise<Observation[]> {
   if (station.datum !== expectedDatum(station))
@@ -267,22 +302,40 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
   if (!d) throw new Error(`The Queensland catalogue no longer lists ${name}`);
   if (d.code !== number)
     throw new Error(`${station.id} is MSQ ${number}, but its archive is now ${d.code}`);
-  const rows: Observation[] = [];
-  const read = new Set<string>();
-  for (let year = localYear(start.getTime()); year <= localYear(end.getTime() - 1); year++) {
+  const first = localYear(start.getTime());
+  const last = localYear(end.getTime() - 1);
+  for (let year = first; year <= last; year++) {
     const tmr = d.tmr.get(year);
     if (tmr)
       throw new Error(
         `MSQ's ${year} archive for ${station.id} is at ${tmr}, whose files hold no header to state the datum or time zone, or refuse scripts`,
       );
-    const url = d.years.get(year);
-    if (!url || read.has(url)) continue;
-    read.add(url);
-    rows.push(...within((await archiveYear(d, year)).rows, start, end, Flag.good));
   }
+  // Each file that holds a year asked for, once: a file of several years, or one an erratum lists as holding another year.
+  const files = new Map<string, Archive | null>();
+  for (const [named, url] of d.years) {
+    if (files.has(url) || !holds(d, named).some((y) => y >= first && y <= last)) continue;
+    files.set(url, await archiveYear(d, named));
+  }
+  // Where two files hold a time, as a copy of another year's file does, they must agree.
+  const held = new Map<number, { level: number; url: string }>();
+  for (const [url, file] of files) {
+    for (const r of within(file?.rows ?? [], start, end, Flag.good)) {
+      const other = held.get(r.time);
+      if (other && other.level !== r.level)
+        throw new Error(
+          `MSQ's files ${other.url} and ${url} hold ${station.id} at ${new Date(r.time).toISOString()} as ${other.level} and ${r.level} m`,
+        );
+      held.set(r.time, { level: r.level, url });
+    }
+  }
+  const rows: Observation[] = [...held]
+    .sort((a, b) => a[0] - b[0])
+    .map(([time, { level }]) => ({ time, level, flag: Flag.good }));
   // MSQ publishes a year's file early in the next, so a file is late, not abandoned, until the year after.
   const pending = (year: number) =>
-    !d.years.has(year) && localYear(Date.now()) <= year + LATE_YEARS;
+    ![...d.years.keys()].some((y) => holds(d, y).includes(year)) &&
+    localYear(Date.now()) <= year + LATE_YEARS;
   return rows.filter((r) => {
     const month = new Date(r.time);
     const first = Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1);
@@ -304,10 +357,10 @@ export const source: Source = {
   },
   schedule: {
     // Archive-only gauges hold no preliminary values for the default refetch to find, and a December
-    // waits for the next year's file, so the last two years of every archive are read again.
+    // waits for the next year's file, so the last two years of every archive are read again (the end year is exclusive).
     refetch: (today) => [
       ...defaultRefetch(today),
-      ["all", `${yearOf(today) - 2}`, `${yearOf(today) - 1}`, "--with-inactive"],
+      ["all", `${yearOf(today) - 2}`, `${yearOf(today)}`, "--with-inactive"],
     ],
   },
 };
