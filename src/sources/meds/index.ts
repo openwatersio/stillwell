@@ -121,7 +121,11 @@ function parseLevels(csv: string, id: string, from: number, until: number): Obse
 
   const rows: Observation[] = [];
   let previous = -Infinity;
+  let previousLine = "";
   for (const line of lines.slice(header + 1)) {
+    // Erratum `meds-repeated-hours`: a row can repeat the one before it exactly.
+    if (line === previousLine) continue;
+    previousLine = line;
     const [stamp, value, ...rest] = csvFields(line);
     const time =
       stamp && /^\d{4}\/\d\d\/\d\d \d\d:\d\d$/.test(stamp)

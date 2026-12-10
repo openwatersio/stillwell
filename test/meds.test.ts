@@ -124,6 +124,44 @@ test("MEDS preserves a half-hour UTC timestamp and the link to UHSLC at St. John
   );
 });
 
+test("MEDS reads a row repeated exactly once and refuses a repeated hour with another level", async () => {
+  const adapter = meds;
+  const station = (await adapter.stations()).find((item) => item.id === "meds/3765")!;
+  const datum = station.datum;
+  assert.ok(datum);
+  const header = "Station_Number,3765\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n";
+  const fetchWith = (rows: string) => {
+    setTransport(async (_url, options) =>
+      options.method === "POST"
+        ? downloadPage("download-telecharger.asp?Name=3765.csv")
+        : header + rows,
+    );
+    return adapter.observations!(
+      { ...station, datum },
+      new Date("2019-08-23T05:00:00Z"),
+      new Date("2019-08-23T08:00:00Z"),
+    );
+  };
+  assert.deepEqual(
+    await fetchWith(
+      "2019/08/23 05:00,0.53,\n2019/08/23 06:00,0.57,\n2019/08/23 06:00,0.57,\n2019/08/23 07:00,0.59,\n2019/08/23 07:00,0.59,\n",
+    ),
+    [
+      { time: Date.parse("2019-08-23T05:00:00Z"), level: 0.53, flag: Flag.good },
+      { time: Date.parse("2019-08-23T06:00:00Z"), level: 0.57, flag: Flag.good },
+      { time: Date.parse("2019-08-23T07:00:00Z"), level: 0.59, flag: Flag.good },
+    ],
+  );
+  await assert.rejects(
+    fetchWith("2019/08/23 06:00,0.57,\n2019/08/23 06:00,0.58,\n"),
+    /Invalid MEDS archive row: 2019\/08\/23 06:00,0.58,/,
+  );
+  await assert.rejects(
+    fetchWith("2019/08/23 06:00,0.57,\n2019/08/23 07:00,0.59,\n2019/08/23 06:00,0.57,\n"),
+    /Invalid MEDS archive row/,
+  );
+});
+
 test("MEDS retains the full download notice and refuses a changed navigation condition", async () => {
   const adapter = meds;
   const station = (await adapter.stations()).find((item) => item.id === "meds/7120")!;
