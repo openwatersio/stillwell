@@ -93,8 +93,11 @@ export interface Station {
    * The years of levels not accounted for, from its source's earliest year
    * on, as far as `backfillStatus` in `src/backfilled.ts` judges the station.
    * Empty when every year judged is accounted for, or the source serves the
-   * station only its last days (`pollOnly`) and some of it is stored; null
-   * where it isn't known.
+   * station only its last days (`pollOnly`) and some of it is stored, or it
+   * has nothing stored and isn't live; only the years of its last 31 days, the
+   * longest any such source serves, where such a live station has nothing
+   * stored; null where it isn't
+   * known.
    * Set as `stations.parquet` is built, never by an adapter.
    */
   missing_years?: number[] | null;

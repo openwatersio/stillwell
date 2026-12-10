@@ -98,6 +98,11 @@ export function mergeBackfilled(record: Backfilled, added: Backfilled): Backfill
   return record;
 }
 
+const DAY_MS = 86_400_000;
+
+/** The longest any source serves a station's last days for (`pollOnly`), in days: PEGELONLINE's 31. */
+export const POLL_ONLY_DAYS = 31;
+
 /** Whether [from, to), in milliseconds, reaches into UTC `year`. */
 const into = (from: number, to: number, year: number) =>
   from < Date.UTC(year + 1, 0, 1) && to > Date.UTC(year, 0, 1);
@@ -188,7 +193,8 @@ export type StationYears = {
  *   before the station's first stored year or, for an inactive station, after
  *   its last, outside its record. At a source whose empty answer isn't sure,
  *   an empty year within the record may be an outage, so it stays missing, and
- *   so does every year of a station with nothing stored. An outage that answers empty at either end of a record
+ *   so does every year of a station with nothing stored, unless its source
+ *   serves it only its last days (see `backfillStatus`). An outage that answers empty at either end of a record
  *   goes unnoticed.
  *
  * A file of a `thin` year doesn't count: it may hold only a neighbouring
@@ -227,7 +233,8 @@ export function missingYears(
  * only its years are judged, and a station that isn't live is judged through
  * its last. One with nothing stored whose stated record ends before `since`
  * has no year to judge, so it gets none. One its source serves only its last days of (`pollOnly`)
- * misses none once anything is stored, since no backfill can add to its past years. A station a run marked in the inventory may have files
+ * misses none once anything is stored, since no backfill can add to its past years. With nothing stored, a live one
+ * is judged only from the year `POLL_ONLY_DAYS` back, and one that isn't live misses none. A station a run marked in the inventory may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
  * has any. Null where the source has no inventory, so which years it holds
  * isn't known.
@@ -305,8 +312,10 @@ export async function backfillStatus(
         hours.set(year, (hours.get(year) ?? 0) + h);
       }
     }
-    // The poller's files are all the record a backfill can't add to, so with any of them in its series it's whole.
-    if (files.size && source.pollOnly?.(s as StoredStation)) {
+    const pollOnly = source.pollOnly?.(s as StoredStation) ?? false;
+    // The poller's files are all the record a backfill can't add to, so with any of them in its series it's whole,
+    // and one the poller no longer polls, with none, has nothing it can gain.
+    if (pollOnly && (files.size || !s.live)) {
       missing.set(s.id, []);
       continue;
     }
@@ -350,7 +359,13 @@ export async function backfillStatus(
           ),
         },
         source.metadata.empty_means_none ?? false,
-        since,
+        // One whose source serves only its last days can gain no year before the one `POLL_ONLY_DAYS` back.
+        pollOnly
+          ? Math.max(
+              since,
+              Math.min(through, new Date(now - POLL_ONLY_DAYS * DAY_MS).getUTCFullYear()),
+            )
+          : since,
         through,
       ),
     );

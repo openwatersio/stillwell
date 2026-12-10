@@ -457,16 +457,30 @@ describe("backfillStatus", () => {
       row("test/archive", 2025),
       row("test/archive", 2026),
     ]);
-    const status = await backfillStatus(
-      store,
-      { ...source(), pollOnly: (s) => s.id !== "test/archive" },
-      [station("test/window", true), station("test/archive", true), station("test/new", true)],
-      NOW,
-    );
+    const polled = { ...source(), pollOnly: (s: { id: string }) => s.id !== "test/archive" };
+    const stations = [
+      station("test/window", true),
+      station("test/archive", true),
+      station("test/new", true),
+      station("test/gone"),
+    ];
+    const status = await backfillStatus(store, polled, stations, NOW);
     assert.deepEqual(status?.missing.get("test/window"), []);
     assert.deepEqual(status?.missing.get("test/archive"), [2026]);
-    // Nothing polled yet, so nothing says its record is whole.
-    assert.deepEqual(status?.missing.get("test/new"), [2025, 2026]);
+    // Nothing polled yet, so nothing says this year is whole, but no backfill can add a year before it.
+    assert.deepEqual(status?.missing.get("test/new"), [2026]);
+    // One no longer polled, with nothing stored, has nothing it can gain.
+    assert.deepEqual(status?.missing.get("test/gone"), []);
+    // Early in a year, the source still serves last year's last days.
+    const january = await backfillStatus(store, polled, stations, Date.UTC(2027, 0, 10));
+    assert.deepEqual(january?.missing.get("test/new"), [2026, 2027]);
+    // On the 31st day of the year, 31 days back is still last year; on the 32nd it isn't.
+    const lastDay = await backfillStatus(store, polled, stations, Date.UTC(2027, 0, 31, 12));
+    assert.deepEqual(lastDay?.missing.get("test/new"), [2026, 2027]);
+    const firstOut = await backfillStatus(store, polled, stations, Date.UTC(2027, 1, 1, 12));
+    assert.deepEqual(firstOut?.missing.get("test/new"), [2027]);
+    const february = await backfillStatus(store, polled, stations, Date.UTC(2027, 1, 10));
+    assert.deepEqual(february?.missing.get("test/new"), [2027]);
   });
 
   it("is null for a source with no inventory", async () => {
