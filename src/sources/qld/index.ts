@@ -376,9 +376,6 @@ export const source: Source = {
   stations,
   recent,
   sweepsWhole: true,
-  // The first pass, on 9 December 2026, asked 12 hours, so the feed-only sites' days before it are taken back while
-  // the feed and the nightly folds still reach them: a deploy by 13 December still reaches 9 December.
-  sweepAgain: "2026-12-14T00:00:00Z",
   observations,
   pollOnly: (s) => !(s as QldStation).dataset,
   // An archive that comes to hold another gauge's files, as when MSQ replaces one, starts a new record.
