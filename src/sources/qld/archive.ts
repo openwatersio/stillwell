@@ -40,15 +40,16 @@ function degrees(value: string, label: string, limit: number): number {
 
 /**
  * Reads an archive file in UTC, keeping interval readings at ten-minute marks
- * only, as from Mackay's one-minute 2020 file. It throws on a file whose
+ * only, as from Mackay's one-minute 2020 file, or, where `hourly`, each of
+ * an hourly file's readings on the hour. It throws on a file whose
  * readings aren't on LAT at its station datum, aren't on UTC+10, aren't at an
- * interval that divides ten minutes, or whose rows don't add up to the count
+ * interval that divides ten minutes, or at 60 where `hourly`, or whose rows don't add up to the count
  * it states, and on an interval reading off that interval, a position that
  * isn't one, or a row whose time doesn't exist or is listed twice with two
  * values. A time listed twice with one value is read once, and a level of
  * 9.999 is no reading.
  */
-export function parseArchive(text: string): Archive {
+export function parseArchive(text: string, hourly = false): Archive {
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => HEADED.test(l));
   if (start < 0) throw new Error("MSQ archive has no Date, Time, Ind, Reading header");
@@ -76,9 +77,13 @@ export function parseArchive(text: string): Archive {
   if (!/^-?\d+(?:\.\d+)?$/.test(height) || Number(height) !== 0)
     throw new Error(`MSQ archive gives which is the following height as ${height}, not 0`);
   const interval = Number(value("The readings have a fixed interval minutes"));
-  if (!Number.isInteger(interval) || interval < 1 || INTERVAL_MIN % interval)
+  if (
+    hourly
+      ? interval !== 60
+      : !Number.isInteger(interval) || interval < 1 || INTERVAL_MIN % interval
+  )
     throw new Error(
-      `MSQ archive gives The readings have a fixed interval minutes as ${value("The readings have a fixed interval minutes")}, which doesn't divide ${INTERVAL_MIN}`,
+      `MSQ archive gives The readings have a fixed interval minutes as ${value("The readings have a fixed interval minutes")}, ${hourly ? "not 60" : `which doesn't divide ${INTERVAL_MIN}`}`,
     );
   const count = Number(value("Number of valid readings"));
 

@@ -9,7 +9,7 @@ import {
   type Station,
 } from "../../schema.ts";
 import { HEADED, parseArchive, parseBare, type Archive, type Readings } from "./archive.ts";
-import { codeOf, datasets, type Dataset } from "./catalogue.ts";
+import { codeOf, datasets, isHourly, type Dataset } from "./catalogue.ts";
 import { FEED_URL, LOCAL_OFFSET_MS, parseFeed } from "./feed.ts";
 import { defaultRefetch, yearOf } from "../schedule.ts";
 import { NAMES, SITES } from "./sites.ts";
@@ -136,8 +136,13 @@ async function archiveYear(d: Dataset, year: number): Promise<Archive | Readings
   const text = await getText(url, {
     fresh: year >= new Date().getUTCFullYear() - SETTLED_YEARS,
   });
-  // A headerless file's gauge is the code its name opens with.
-  const archive = HEADED.test(text) ? parseArchive(text) : parseBare(text, codeOf(url) ?? "");
+  // A headerless file's gauge is the code its name opens with; an hourly one must state its interval.
+  const hourly = isHourly(url);
+  if (hourly && !HEADED.test(text))
+    throw new Error(`MSQ's hourly ${year} archive at ${url} has no header`);
+  const archive = HEADED.test(text)
+    ? parseArchive(text, hourly)
+    : parseBare(text, codeOf(url) ?? "");
   // A file holds the local years the catalogue names it for, one or a range, or those an erratum lists.
   const named = [...d.years].filter(([, u]) => u === url).map(([y]) => y);
   if (archive.number !== d.code) {

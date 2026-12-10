@@ -3,7 +3,13 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fetchText, setTransport } from "../src/http.ts";
 import { parseArchive, parseBare } from "../src/sources/qld/archive.ts";
-import { CATALOGUE_URL, datasets } from "../src/sources/qld/catalogue.ts";
+import {
+  CATALOGUE_URL,
+  codeOf,
+  datasets,
+  HOURLY_YEARS,
+  isHourly,
+} from "../src/sources/qld/catalogue.ts";
 import { MISFILED, source } from "../src/sources/qld/index.ts";
 import { FEED_URL } from "../src/sources/qld/feed.ts";
 import { NAMES, SITES } from "../src/sources/qld/sites.ts";
@@ -202,6 +208,48 @@ test("parseArchive keeps the ten-minute readings of a one-minute file", async ()
   const archive = parseArchive(text);
   assert.equal(archive.rows.length, 25);
   assert.equal(archive.rows[1]!.time, Date.parse("2024-12-31T14:10:00Z"));
+});
+
+/** The Tangalooma fixture cut to its readings on the hour, with a 60-minute interval, as an hourly file's header gives. */
+async function hourlyFixture() {
+  const text = (await fixture("qld-tangalooma-2025.csv"))
+    .replace(/(fixed interval minutes\s*=,)10/, "$160")
+    .split(/\r?\n/)
+    .filter((l) => !/^\d{1,2}\/\d{2}\/\d{4}\s*,\s*\d{2}:[1-5]\d/.test(l.trim()))
+    .join("\r\n");
+  const rows = (text.match(/^\d{1,2}\/\d{2}\/\d{4}\s*,/gm) ?? []).length;
+  return text.replace(/(Number of valid readings\s*=,)\s*\d+/, `$1${rows}`);
+}
+
+test("parseArchive reads every reading of an hourly file", async () => {
+  const text = await hourlyFixture();
+  const readings = text.match(/^\d{1,2}\/\d{2}\/\d{4}\s*,\s*\d{2}:00\s*,\s*9\s*,/gm)!.length;
+  const archive = parseArchive(text, true);
+  assert.ok(readings > 1);
+  assert.equal(archive.rows.length + archive.blank.length, readings);
+  assert.ok(archive.rows.every((r) => new Date(r.time).getUTCMinutes() === 0));
+});
+
+test("parseArchive refuses an hourly header unless an hourly file is expected", async () => {
+  const text = await hourlyFixture();
+  assert.throws(() => parseArchive(text), /60, which doesn't divide 10/);
+});
+
+test("parseArchive refuses an expected hourly file at another interval", async () => {
+  const text = await fixture("qld-tangalooma-2025.csv");
+  assert.throws(() => parseArchive(text, true), /10, not 60/);
+  assert.throws(
+    () => parseArchive(text.replace(/(fixed interval minutes\s*=,)10/, "$1120"), true),
+    /120, not 60/,
+  );
+});
+
+test("parseArchive refuses an hourly reading off the hour", async () => {
+  const text = (await fixture("qld-tangalooma-2025.csv")).replace(
+    /(fixed interval minutes\s*=,)10/,
+    "$160",
+  );
+  assert.throws(() => parseArchive(text, true), /off its 60-minute interval/);
 });
 
 test("parseArchive refuses an interval that isn't a divisor of ten minutes", async () => {
@@ -446,7 +494,76 @@ test("datasets name each gauge by its newest file's code", async (t) => {
   assert.equal(all.get("bundaberg")!.code, "051011A");
 });
 
-test("datasets leave out other gauges' and hourly files", async (t) => {
+test("datasets read an hourly file only for a year HOURLY_YEARS lists", async (t) => {
+  // As No 2 Beacon Weipa's r070019g_no-2-beacon-weipa_2000_60min.csv, between its 1998 and 2002 ten-minute files.
+  const json = (await fixture("qld-package-search.json"))
+    .replace("r101023_tangalooma-jetty_2023_10min.csv", "r101023_tangalooma-jetty_2023_60min.csv")
+    .replace("r101023_tangalooma-jetty_2021_10min.csv", "r101023_tangalooma-jetty_2021_60min.csv");
+  HOURLY_YEARS["101023"] = [2023];
+  t.after(() => {
+    delete HOURLY_YEARS["101023"];
+    setTransport(fetchText);
+  });
+  setTransport(async () => json);
+  const tangalooma = (await datasets()).find((d) => d.slug === "tangalooma-jetty")!;
+  assert.match(tangalooma.years.get(2023)!, /_2023_60min\.csv$/);
+  // An hourly year the list doesn't name isn't read.
+  assert.ok(!tangalooma.years.has(2021));
+});
+
+test("HOURLY_YEARS names No 2 Beacon Weipa's 2000 by the code its file name gives", () => {
+  const url =
+    "https://www.data.qld.gov.au/dataset/922a4913-9c26-4913-9ce2-cd393c6fe2b6/resource/20c44855-0701-4b82-9d2a-ae6bff0f5e16/download/r070019g_no-2-beacon-weipa_2000_60min.csv";
+  assert.ok(isHourly(url));
+  assert.deepEqual(HOURLY_YEARS[codeOf(url)!], [2000]);
+});
+
+test("datasets read a listed hourly year only where no ten-minute file holds it", async (t) => {
+  const parsed = JSON.parse(await fixture("qld-package-search.json"));
+  const p = parsed.result.results.find((x: { name: string }) => x.name.startsWith("tangalooma"));
+  const r2023 = p.resources.find((r: { url: string }) => r.url.includes("_2023_10min"));
+  p.resources.push({ ...r2023, url: r2023.url.replace("_2023_10min", "_2023_60min") });
+  HOURLY_YEARS["101023"] = [2023];
+  t.after(() => {
+    delete HOURLY_YEARS["101023"];
+    setTransport(fetchText);
+  });
+  const json = JSON.stringify(parsed);
+  setTransport(async () => json);
+  const tangalooma = (await datasets()).find((d) => d.slug === "tangalooma-jetty")!;
+  assert.match(tangalooma.years.get(2023)!, /_2023_10min\.csv$/);
+});
+
+test("datasets refuse a listed hourly year listed twice, and leave out one on www.tmr.qld.gov.au", async (t) => {
+  const edit = (twice: boolean) => {
+    const parsed = JSON.parse(json0);
+    const p = parsed.result.results.find((x: { name: string }) => x.name.startsWith("tangalooma"));
+    const r = p.resources.find((x: { url: string }) => x.url.includes("_2023_10min"));
+    r.url = r.url.replace("_2023_10min", "_2023_60min");
+    p.resources.push(
+      twice
+        ? { ...r, url: r.url.replace("60min.csv", "60min-copy.csv") }
+        : { ...r, url: "https://www.tmr.qld.gov.au/x/r101023_tangalooma-jetty_2023_60min.csv" },
+    );
+    if (!twice) p.resources.splice(p.resources.indexOf(r), 1);
+    return JSON.stringify(parsed);
+  };
+  const json0 = await fixture("qld-package-search.json");
+  HOURLY_YEARS["101023"] = [2023];
+  t.after(() => {
+    delete HOURLY_YEARS["101023"];
+    setTransport(fetchText);
+  });
+  const twice = edit(true);
+  setTransport(async () => twice);
+  await assert.rejects(datasets(), /hourly 2023 twice/);
+  const tmr = edit(false);
+  setTransport(async () => tmr);
+  const tangalooma = (await datasets()).find((d) => d.slug === "tangalooma-jetty")!;
+  assert.ok(!tangalooma.years.has(2023));
+});
+
+test("datasets leave out other gauges' and hourly files before the ten-minute record", async (t) => {
   const json = (await fixture("qld-package-search.json"))
     .replace("r101023_tangalooma-jetty_2017_10min.csv", "r999999_tangalooma-jetty_2017_10min.csv")
     .replace("r101023_tangalooma-jetty_2018_10min.csv", "r101023_tangalooma-jetty_2018_60min.csv");
@@ -757,6 +874,37 @@ test("observations read a headerless file on the catalogue's own host", async (t
     new Date("2019-02-01Z"),
   );
   assert.deepEqual(rows, [{ time: Date.parse("2019-01-31T14:00Z"), level: 0.9, flag: Flag.good }]);
+});
+
+test("observations read a listed hourly year's readings on the hour, and refuse one without a header", async (t) => {
+  // The fixture's readings on the hour fall on 1 January 2025 AEST, UTC 2024, so they're moved to 1 June.
+  const hourly = (await hourlyFixture()).replaceAll("01/01/2025 ,", "01/06/2025 ,");
+  const inner = await upstream(t, [], (text) =>
+    text.replace(
+      "r101023_tangalooma-jetty_2025_10min.csv",
+      "r101023_tangalooma-jetty_2025_60min.csv",
+    ),
+  );
+  HOURLY_YEARS["101023"] = [2025];
+  t.after(() => delete HOURLY_YEARS["101023"]);
+  let body = hourly;
+  setTransport(async (url) => (url.includes("_2025_60min") ? body : inner(url)));
+  const tangalooma = await station("qld/tangalooma");
+  const year = [new Date("2025-01-01Z"), new Date("2026-01-01Z")] as const;
+  const rows = await source.observations!(tangalooma, ...year);
+  const expected = parseArchive(hourly, true).rows.filter(
+    (r) => r.time >= year[0].getTime() && r.time < year[1].getTime(),
+  );
+  assert.ok(expected.length > 1);
+  assert.deepEqual(
+    rows.map((r) => [r.time, r.level]),
+    expected.map((r) => [r.time, r.level]),
+  );
+  body = "010120250000  0.900\r\n";
+  await assert.rejects(
+    source.observations!(tangalooma, ...year),
+    /hourly 2025 archive .* has no header/,
+  );
 });
 
 test("observations of a poll-only station are empty, so a backfill keeps the polled values", async (t) => {
