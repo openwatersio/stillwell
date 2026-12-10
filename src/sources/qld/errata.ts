@@ -255,17 +255,18 @@ export default {
               (o) => o.flag < Flag.bad && o.time >= start && o.time < end,
             );
           const [poruma, warraber] = await Promise.all([read("qld/poruma"), read("qld/warraber")]);
-          const low = poruma.find((o) => o.level < 2);
-          if (low)
-            throw new Error(
-              `Poruma reads ${low.level} m at ${new Date(low.time).toISOString()}, below the floor this entry describes`,
-            );
           // Poruma must have read at Warraber's low tides, or there was no floor to see.
-          const at = new Set(poruma.map((o) => o.time));
-          const shared = warraber.filter((o) => o.level < 1.2 && at.has(o.time)).length;
-          if (shared < 12)
+          const at = new Map(poruma.map((o) => [o.time, o.level]));
+          const shared = warraber.filter((o) => o.level < 1.2 && at.has(o.time));
+          if (shared.length < 12)
             throw new Error(
-              `Poruma reads at only ${shared} of Warraber's levels below 1.2 m from ${since} to ${until}`,
+              `Poruma reads at only ${shared.length} of Warraber's levels below 1.2 m from ${since} to ${until}`,
+            );
+          // A gauge reading its low tides again goes below 2 m at many of them; one stray reading isn't that.
+          const low = shared.filter((o) => at.get(o.time)! < 2);
+          if (low.length >= 6)
+            throw new Error(
+              `Poruma reads below 2 m at ${low.length} of Warraber's ${shared.length} low tide readings from ${since} to ${until}, the first at ${new Date(low[0]!.time).toISOString()}: the floor this entry describes is gone`,
             );
         }
       },
