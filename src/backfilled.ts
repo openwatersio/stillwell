@@ -162,10 +162,10 @@ export type StationYears = {
   /** Whether the source is polled hourly, so compaction may have written the station's files from `COMPACTED_SINCE` on. */
   compacted: boolean;
   /**
-   * Years between the station's first and last stored ones whose files hold
-   * no more hours than a local-time source's offset from UTC puts in them
-   * from a neighbouring local year, at a source whose empty answer isn't
-   * sure: the year's own local year has no values.
+   * Years between the first and last of the station's series whose files in it
+   * hold no more hours than a local-time source's offset from UTC puts
+   * in them from a neighbouring local year, at a source whose empty answer
+   * isn't sure: the year's own local year may have no values.
    */
   thin?: Set<number>;
 };
@@ -191,8 +191,8 @@ export type StationYears = {
  *   so does every year of a station with nothing stored. An outage that answers empty at either end of a record
  *   goes unnoticed.
  *
- * A file of a `thin` year doesn't count: it holds only a neighbouring local
- * year's hours, so the year is judged as one with no file.
+ * A file of a `thin` year doesn't count: it may hold only a neighbouring
+ * local year's hours, so the year is judged as one with no file.
  */
 export function missingYears(
   station: StationYears,
@@ -299,10 +299,11 @@ export async function backfillStatus(
     const hours = new Map<number, number>();
     for (const { epoch, year, hours: h } of byFile.get(s.id) ?? []) {
       stored.add(year);
-      hours.set(year, (hours.get(year) ?? 0) + h);
       // A file outside the span a walk of its epoch reaches, as after a split, isn't in the station's series.
-      if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year)))
+      if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year))) {
         files.add(year);
+        hours.set(year, (hours.get(year) ?? 0) + h);
+      }
     }
     // The poller's files are all the record a backfill can't add to, so with any of them in its series it's whole.
     if (files.size && source.pollOnly?.(s as StoredStation)) {
@@ -336,14 +337,14 @@ export async function backfillStatus(
           reachable: (y) => spans.some((span) => into(span.from, span.to, y)),
           closed: s.status === "inactive",
           compacted: source.metadata.hourly,
-          // The first and last stored years' few hours are the record's ends, not a gap, and a source whose empty
-          // answer is sure has only what it sent.
+          // The series' first and last years' few hours are the record's ends, not a gap, a source whose empty
+          // answer is sure has only what it sent, and a source on UTC has no neighbouring local year.
           thin: new Set(
-            source.metadata.empty_means_none
+            source.metadata.empty_means_none || offset === 0
               ? []
               : [...hours]
                   .filter(
-                    ([y, h]) => h <= offset && y > Math.min(...stored) && y < Math.max(...stored),
+                    ([y, h]) => h <= offset && y > Math.min(...files) && y < Math.max(...files),
                   )
                   .map(([y]) => y),
           ),

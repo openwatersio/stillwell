@@ -218,13 +218,42 @@ describe("backfillStatus", () => {
     const behind = { ...source(), metadata: { ...source().metadata, utc_offsets: [-6, -6] } };
     const end = await backfillStatus(store, behind as never, [station("test/t")], NOW);
     assert.deepEqual(end?.missing.get("test/t"), [2021]);
+    // A file outside the station's series, an epoch it no longer has, adds no hours to the year's.
+    await writeYears(store, "test", [
+      ...[2019, 2020, 2022].map((y) => hours(row("test/t", y), 8000)),
+      hours(row("test/t", 2021), 6),
+      hours(row("test/t", 2021, 2), 8000),
+      hours(row("test/t", 2023), 6),
+    ]);
+    const outside = await backfillStatus(store, behind as never, [station("test/t")], NOW);
+    assert.deepEqual(outside?.missing.get("test/t"), [2021]);
+    // A file outside the series doesn't move its first year, whose few hours are its record's end.
+    await writeYears(store, "test", [
+      hours(row("test/t", 2015, 2), 8000),
+      hours(row("test/t", 2021), 6),
+      ...[2022, 2023].map((y) => hours(row("test/t", y), 8000)),
+    ]);
+    const first = await backfillStatus(store, behind as never, [station("test/t")], NOW);
+    assert.ok(!first?.missing.get("test/t")?.includes(2021), "2021 starts the series");
+    // An hour more than the offset is the year's own.
+    await writeYears(store, "test", [
+      ...[2019, 2020, 2022].map((y) => hours(row("test/t", y), 8000)),
+      hours(row("test/t", 2021), 7),
+      hours(row("test/t", 2023), 6),
+    ]);
+    const over = await backfillStatus(store, behind as never, [station("test/t")], NOW);
+    assert.deepEqual(over?.missing.get("test/t"), []);
     // A source whose empty answer is sure counts what it sent.
     const sure = { ...source(true), metadata: { ...source(true).metadata, utc_offsets: [10, 10] } };
     assert.deepEqual(
       (await backfillStatus(store, sure as never, [station("test/t")], NOW))?.missing.get("test/t"),
       [],
     );
-    // A source on UTC counts every file.
+    // A source on UTC counts every file, even one with no hours.
+    await writeYears(store, "test", [
+      ...[2019, 2020, 2022, 2023].map((y) => hours(row("test/t", y), 8000)),
+      hours(row("test/t", 2021), 0),
+    ]);
     const utc = await backfillStatus(store, source(), [station("test/t")], NOW);
     assert.deepEqual(utc?.missing.get("test/t"), []);
   });
