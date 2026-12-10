@@ -1393,6 +1393,16 @@ export async function checkFile(path: string, file: ParquetFile): Promise<string
       problems.push(`columns in the order ${order.join(", ")}, not ${expected.join(", ")}`);
     if (problems.length) return problems;
 
+    const evidenceColumns = [
+      "constituents_count",
+      "constituents_digest",
+      "candidates_count",
+      "candidates_digest",
+    ];
+    const missingEvidence = evidenceColumns.filter((name) => !actual.has(name));
+    const incompleteEvidence = missingEvidence.length
+      ? "TRUE"
+      : `(${evidenceColumns.map((name) => `${name} IS NULL`).join(" OR ")})`;
     const counts = [
       ...columns
         .filter((c) => !c.nullable)
@@ -1411,6 +1421,14 @@ export async function checkFile(path: string, file: ParquetFile): Promise<string
         "sort",
         `(SELECT count(*) FROM (SELECT file_row_number, row_number() OVER (ORDER BY ${file.sort.join(", ")}, file_row_number) - 1 AS sorted FROM ${source}) WHERE file_row_number != sorted)`,
       ],
+      ...(file === FILES.fits && actual.has("evidence_version")
+        ? [
+            [
+              "fit evidence",
+              `count(*) FILTER (WHERE (evidence_version IS NOT NULL AND evidence_version != 1) OR (evidence_version = 1 AND version IS NOT NULL AND ${incompleteEvidence}))`,
+            ],
+          ]
+        : []),
     ];
     const [row] = (
       await db.runAndReadAll(
@@ -1419,7 +1437,14 @@ export async function checkFile(path: string, file: ParquetFile): Promise<string
     ).getRowObjects();
     for (const [name] of counts) {
       const n = Number(row![name!]);
-      if (n) problems.push(name === "sort" ? `${n} rows out of order` : `${n} nulls in ${name}`);
+      if (n)
+        problems.push(
+          name === "sort"
+            ? `${n} rows out of order`
+            : name === "fit evidence"
+              ? `${n} invalid fit evidence rows`
+              : `${n} nulls in ${name}`,
+        );
     }
     return problems;
   });

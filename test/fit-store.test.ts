@@ -8,7 +8,7 @@ import { createTidePredictor, fitVersion } from "@slackwater/engine";
 import type { Erratum } from "../src/errata.ts";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import type { Fit, FittedCandidate } from "../src/fit/fit.ts";
-import { engineVersion, fitStation } from "../src/fit/fit.ts";
+import { candidatesDigest, constituentsDigest, engineVersion, fitStation } from "../src/fit/fit.ts";
 import { emptyInputs, finalYear, inputsDigest, readSeries } from "../src/fit/series.ts";
 import { MAX_GAP_HOURS } from "../src/fit/scores.ts";
 import {
@@ -132,6 +132,68 @@ describe("a fit is due", () => {
     assert.equal(due(fit(), "d", []), true);
     assert.equal(due(fit(), "d", rows("older")), true);
     assert.equal(due(fit({ reason: "too short", version: null }), "d", rows("v")), true);
+  });
+
+  it("when the exact constituent inventory is partial or belongs to another fitted snapshot", () => {
+    const candidate = {
+      id: "test/a",
+      version: "v",
+      fitted: NOW.toISOString(),
+      name: "M2",
+      rank: 1,
+      doodson: [2, 0, 0, 0, 0, 0, 0],
+      speed: 28.9841042,
+      kept: true,
+      inferred: false,
+      reason: null,
+      conflict: null,
+      amplitude_m: 1,
+      phase_deg: 0,
+      amplitude_ci_m: null,
+      phase_ci_deg: null,
+      snr: 100,
+      yearly_amplitude_sd_m: null,
+      yearly_phase_sd_deg: null,
+      yearly_se_m: null,
+    } satisfies FittedCandidate;
+    const current = fit({
+      constituents_count: 1,
+      constituents_digest: constituentsDigest([candidate]),
+      candidates_count: 1,
+      candidates_digest: candidatesDigest([candidate]),
+    });
+    assert.equal(due(current, "d", [candidate]), false);
+    assert.equal(due(current, "d", []), true);
+    assert.equal(due(current, "d", [{ ...candidate, fitted: "2026-11-24T00:00:00Z" }]), true);
+    assert.equal(due(current, "d", [{ ...candidate, amplitude_m: 2 }]), true);
+  });
+
+  it("uses the documented cross-language kept-inventory digest", () => {
+    const candidate = {
+      id: "x/a",
+      version: "v",
+      fitted: "2026-01-01T00:00:00.000Z",
+      name: "M2",
+      rank: 1,
+      doodson: [2, 0, 0, 0, 0, 0, 0],
+      speed: 28.9841042,
+      kept: true,
+      inferred: false,
+      reason: null,
+      conflict: null,
+      amplitude_m: 1,
+      phase_deg: -0,
+      amplitude_ci_m: null,
+      phase_ci_deg: null,
+      snr: null,
+      yearly_amplitude_sd_m: null,
+      yearly_phase_sd_deg: null,
+      yearly_se_m: null,
+    } satisfies FittedCandidate;
+    assert.equal(
+      constituentsDigest([candidate]),
+      "976850ac48c80c4eb1d5b1aee82ef53a33897c532a15a6b33a2c5516463b9395",
+    );
   });
 
   it("when the inputs it recorded can't be read", () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { constituents, createTidePredictor } from "@slackwater/engine";
+import { constituentsDigest } from "../src/fit/fit.ts";
 import { fitDatumShift, readHarmonicFit, type FitSummary } from "../site/src/lib/harmonic-fit.ts";
 import { harmonicCurve, harmonicPredictor } from "../site/src/lib/harmonic-prediction.ts";
 
@@ -9,7 +10,7 @@ const station = { id: "test/one", source: "test", epochs: [epoch] };
 const fit: FitSummary = {
   id: station.id,
   version: "one",
-  fitted: "2026-01-01T00:00:00Z",
+  fitted: "2026-01-01T00:00:00.000Z",
   reason: null,
   since: "2006-01-01T00:00:00Z",
   until: "2025-01-01T00:00:00Z",
@@ -20,12 +21,18 @@ const fit: FitSummary = {
   held_out_rms_m: null,
   variance_explained: null,
   inputs: JSON.stringify({ epochs: [epoch], versions: { "1 2024": "file" } }),
+  evidence_version: undefined,
+  constituents_count: undefined,
+  constituents_digest: undefined,
 };
 const row = {
   id: station.id,
-  version: fit.version,
+  version: "one",
+  fitted: fit.fitted,
   name: "M2",
+  rank: 1,
   kept: true,
+  inferred: false,
   amplitude_m: 1,
   phase_deg: 40,
   speed: constituents.M2.speed,
@@ -49,6 +56,24 @@ describe("station harmonic fit", () => {
     );
     assert.equal(inferred.model?.constituents[0].inferred, true);
   });
+  it("reads legacy files that lack the new optional identity and evidence columns", async () => {
+    const { fitted: _, ...legacyRow } = row;
+    const result = await readHarmonicFit(station, async (path) =>
+      path.endsWith("/fits.parquet") ? [fit] : [legacyRow],
+    );
+    assert.ok(result.model);
+  });
+  it("never downgrades a failed evidence read to legacy validation", async () => {
+    let reads = 0;
+    const result = await readHarmonicFit(station, async (_path, columns) => {
+      reads++;
+      if (columns.includes("evidence_version")) throw new Error("evidence read failed");
+      return [row];
+    });
+    assert.equal(result.model, undefined);
+    assert.match(result.message!, /evidence read failed/);
+    assert.equal(reads, 1);
+  });
   it("rereads both files on a version mismatch, but never mixes versions", async () => {
     let calls = 0;
     const r = await readHarmonicFit(station, async (path) => {
@@ -61,7 +86,29 @@ describe("station harmonic fit", () => {
     assert.equal(calls, 4);
     const mismatch = await readHarmonicFit(station, read(fit, [{ ...row, version: "old" }]));
     assert.equal(mismatch.model, undefined);
-    assert.match(mismatch.message!, /matching versions/);
+    assert.match(mismatch.message!, /matching snapshot/);
+  });
+  it("refuses an incomplete or differently fitted evidence snapshot", async () => {
+    const k1 = {
+      ...row,
+      name: "K1",
+      rank: 2,
+      amplitude_m: 0.5,
+      speed: constituents.K1.speed,
+    };
+    const f = {
+      ...fit,
+      evidence_version: 1,
+      constituents_count: 2,
+      constituents_digest: constituentsDigest([row, k1]),
+    };
+    assert.ok((await readHarmonicFit(station, read(f, [row, k1]))).model);
+    assert.equal((await readHarmonicFit(station, read(f, [row]))).model, undefined);
+    assert.equal(
+      (await readHarmonicFit(station, read(f, [row, { ...k1, fitted: "2026-01-02T00:00:00Z" }])))
+        .model,
+      undefined,
+    );
   });
   it("distinguishes absent, unfittable and unreadable fits without breaking observations", async () => {
     assert.match((await readHarmonicFit(station, async () => [])).message!, /No harmonic fit/);

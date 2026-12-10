@@ -12,7 +12,9 @@ import {
 import { poolUntil } from "../store/recent.ts";
 import { readYears, type YearRow } from "../store/years.ts";
 import {
+  constituentInventoryMatches,
   engineVersion,
+  FIT_EVIDENCE_VERSION,
   fitStation,
   type Fit,
   type FitContext,
@@ -41,6 +43,21 @@ const text = (value: unknown) => (value === null || value === undefined ? null :
 
 const FIT_NUMBERS = [
   "hours",
+  "evidence_version",
+  "calendar_hours",
+  "coverage_fraction",
+  "months_observed",
+  "longest_run_hours",
+  "largest_gap_hours",
+  "condition_number",
+  "max_pair_correlation",
+  "observations_per_parameter",
+  "fitted_score_hours",
+  "fitted_variance_explained",
+  "observed_tidal_sd_m",
+  "largest_amplitude_m",
+  "constituents_count",
+  "candidates_count",
   "z0_m",
   "rms_m",
   "fitted_rms_m",
@@ -82,6 +99,13 @@ export async function readFits(store: string, source: string): Promise<Map<strin
         engine: String(r.engine),
         settled_before: iso(r.settled_before),
         source_qc_start: iso(r.source_qc_start),
+        max_pair_correlation_between:
+          r.max_pair_correlation_between === null || r.max_pair_correlation_between === undefined
+            ? null
+            : (r.max_pair_correlation_between as { items: unknown[] }).items.map(String),
+        largest_amplitude_constituent: text(r.largest_amplitude_constituent),
+        constituents_digest: text(r.constituents_digest),
+        candidates_digest: text(r.candidates_digest),
         inputs: String(r.inputs),
         ...Object.fromEntries(FIT_NUMBERS.map((name) => [name, number(r[name])])),
       } as Fit;
@@ -97,6 +121,7 @@ export async function readConstituents(store: string, source: string): Promise<F
   return (await readRows(path)).map((r) => ({
     id: String(r.id),
     version: String(r.version),
+    fitted: iso(r.fitted),
     name: String(r.name),
     rank: Number(r.rank),
     // DuckDB returns a list as a value holding its items.
@@ -241,7 +266,7 @@ export async function dropFits(
 export function due(
   previous: Fit | undefined,
   digest: string,
-  rows: readonly Pick<FittedCandidate, "version">[] = [],
+  rows: readonly (Pick<FittedCandidate, "version"> & Partial<FittedCandidate>)[] = [],
 ): boolean {
   if (!previous) return true;
   let stored: string | undefined;
@@ -251,9 +276,19 @@ export function due(
     // Inputs that can't be read can't show the fit is current.
   }
   if (stored !== digest) return true;
-  return previous.version === null
-    ? rows.length > 0
-    : !rows.length || rows.some((r) => r.version !== previous.version);
+  if (previous.version === null) return rows.length > 0;
+  if (!rows.length || rows.some((r) => r.version !== previous.version)) return true;
+  // Files written before the exact inventory fields came due through METHOD's
+  // digest change. Keep the legacy comparison useful to callers reading one
+  // before that refit; new rows are checked exactly.
+  if (
+    previous.constituents_count == null ||
+    previous.constituents_digest == null ||
+    previous.candidates_count == null ||
+    previous.candidates_digest == null
+  )
+    return false;
+  return !constituentInventoryMatches(previous, rows as FittedCandidate[]);
 }
 
 /**
@@ -618,12 +653,17 @@ const blank = (id: string, now: Date, engine: string, digest: string): Fit => ({
   since: null,
   until: null,
   node_corrections: null,
+  max_pair_correlation_between: null,
+  largest_amplitude_constituent: null,
+  constituents_digest: null,
+  candidates_digest: null,
   engine,
   settled_before: null,
   source_qc_start: null,
   inputs: JSON.stringify({ ...emptyInputs(), digest }),
-  ...(Object.fromEntries(FIT_NUMBERS.map((name) => [name, null])) as Pick<
+  ...(Object.fromEntries(FIT_NUMBERS.map((name) => [name, null])) as unknown as Pick<
     Fit,
     (typeof FIT_NUMBERS)[number]
   >),
+  evidence_version: FIT_EVIDENCE_VERSION,
 });

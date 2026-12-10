@@ -24,16 +24,24 @@ A fit is a measurement, published whatever its size. No row says whether a gauge
 
 ## Constituents
 
-`<source>/constituents.parquet` has a row for each candidate constituent of each station with constants, in the order of the fit's list of candidates. The rows with `kept` true are the fit's constants. The others say why they were left out. The two files are written one after the other, so join them on `id` and `version`, as the query below does: a station's candidate rows can be a fit ahead of its row in the other file for as long as one run takes to write both.
+`<source>/constituents.parquet` has a row for each candidate constituent of each station with constants, in the order of the fit's list of candidates. The rows with `kept` true are the fit's constants. The others say why they were left out. The two files are written one after the other, so join evidence-versioned rows on `id`, `version` and `fitted`, as the query below does: a station's candidate rows can be a fit ahead of its row in the other file for as long as one run takes to write both. Legacy rows can have no `fitted` value and join only on `id` and `version` until they are refitted.
 
 An optional `inferred` field identifies constants inferred from other constituents rather than fitted independently; these can still have `kept` true. A candidate with `reason = named` was considered under the name in `conflict`; that does not by itself mean the other name was kept. Select by `kept` and `name`, not a fixed candidate count or `rank`. Older files can lack optional fields. Earlier fits used 79 candidates and a selection SNR threshold of 2; current selection is described in the [overview](/docs/guides/harmonics/#constituent-selection).
 
 Kungsvik's ten largest constants:
 
 <QueryResult
-  sql={`SELECT c.name, round(c.amplitude_m * 1000, 1) AS amplitude_mm, round(c.phase_deg, 2) AS phase_deg, round(c.snr) AS snr
-FROM 'https://stillwell.openwaters.io/smhi/constituents.parquet' c
-JOIN 'https://stillwell.openwaters.io/smhi/fits.parquet' f USING (id, version)
+  sql={`WITH c AS (
+  SELECT * FROM 'https://stillwell.openwaters.io/smhi/constituents.parquet'
+  UNION ALL BY NAME SELECT NULL::TIMESTAMPTZ AS fitted WHERE false
+), f AS (
+  SELECT * FROM 'https://stillwell.openwaters.io/smhi/fits.parquet'
+  UNION ALL BY NAME SELECT NULL::INTEGER AS evidence_version WHERE false
+)
+SELECT c.name, round(c.amplitude_m * 1000, 1) AS amplitude_mm, round(c.phase_deg, 2) AS phase_deg, round(c.snr) AS snr
+FROM c
+JOIN f ON c.id = f.id AND c.version = f.version
+  AND (c.fitted = f.fitted OR (c.fitted IS NULL AND f.evidence_version IS NULL))
 WHERE c.id = 'smhi/2130' AND c.kept
 ORDER BY c.amplitude_m DESC
 LIMIT 10`}
@@ -43,7 +51,7 @@ LIMIT 10`}
 
 ## Predicting from a fit
 
-1. Read the fit and its constituent rows joined on `id` and `version`. If the versions differ during publication, read them again later; don't combine them.
+1. Read the fit and its constituent rows joined on `id`, `version` and `fitted`. For an evidence-versioned fit, verify its kept-row count and digest before predicting. If the snapshot differs during publication, read both files again later; don't combine them. A legacy fit with no evidence version can have constituent rows without `fitted` and joins on `id` and `version` only.
 2. Use every constituent with `kept` true, including inferred ones. Amplitudes are in meters and phases are Greenwich lags in degrees, with time in UTC.
 3. Use a predictor that supports the constituent names and the fit's `node_corrections`. Stillwell fits under Schureman's corrections. Preserve names as well as Doodson numbers: lines sharing numbers can have different corrections, such as NO1 and M1.
 4. Sum the predicted constituents and add `z0_m` once. It is the fitted mean level in the station's datum when the fit ran, not a chart-datum offset.

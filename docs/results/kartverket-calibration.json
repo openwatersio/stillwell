@@ -1,7 +1,7 @@
 {
-  "engine": "@slackwater/engine@1.0.0-beta.17",
+  "engine": "@slackwater/engine@1.0.0-beta.19",
   "inputs": "90802606c4df5c5c",
-  "method": 4,
+  "method": 5,
   "final_year": 2024,
   "filter": {
     "order": 4,
@@ -39,8 +39,8 @@
         "since": "2005-01-01T00:00:00.000Z",
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
-        "variance": 0.987357,
-        "rms": 0.052881,
+        "variance": 0.987356,
+        "rms": 0.052882,
         "kept": 192
       },
       "scores": {
@@ -3004,8 +3004,8 @@
         "since": "2005-01-01T00:00:00.000Z",
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
-        "variance": 0.986759,
-        "rms": 0.039657,
+        "variance": 0.986761,
+        "rms": 0.039653,
         "kept": 214
       },
       "scores": {
@@ -4427,8 +4427,8 @@
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
         "variance": 0.992895,
-        "rms": 0.055479,
-        "kept": 192
+        "rms": 0.05548,
+        "kept": 191
       },
       "scores": {
         "kartverket": {
@@ -7446,7 +7446,7 @@
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
         "variance": 0.994213,
-        "rms": 0.044488,
+        "rms": 0.044487,
         "kept": 206
       },
       "scores": {
@@ -8868,8 +8868,8 @@
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
         "variance": 0.996658,
-        "rms": 0.038006,
-        "kept": 210
+        "rms": 0.038007,
+        "kept": 209
       },
       "scores": {
         "kartverket": {
@@ -10589,9 +10589,9 @@
         "since": "2005-01-01T00:00:00.000Z",
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
-        "variance": 0.663775,
+        "variance": 0.663776,
         "rms": 0.067133,
-        "kept": 148
+        "kept": 147
       },
       "scores": {
         "kartverket": {
@@ -11837,7 +11837,7 @@
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
         "variance": 0.996839,
-        "rms": 0.035873,
+        "rms": 0.03587,
         "kept": 194
       },
       "scores": {
@@ -13433,9 +13433,9 @@
         "since": "2005-01-01T00:00:00.000Z",
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
-        "variance": 0.992711,
-        "rms": 0.059929,
-        "kept": 199
+        "variance": 0.99271,
+        "rms": 0.059933,
+        "kept": 197
       },
       "scores": {
         "kartverket": {
@@ -17846,7 +17846,7 @@
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
         "variance": 0.994265,
-        "rms": 0.0419,
+        "rms": 0.041901,
         "kept": 186
       },
       "scores": {
@@ -19292,9 +19292,9 @@
         "since": "2005-01-01T00:00:00.000Z",
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
-        "variance": 0.993265,
-        "rms": 0.062034,
-        "kept": 212
+        "variance": 0.993263,
+        "rms": 0.062045,
+        "kept": 211
       },
       "scores": {
         "kartverket": {
@@ -20787,7 +20787,7 @@
         "held_out": 2024,
         "variance": 0.995341,
         "rms": 0.023775,
-        "kept": 170
+        "kept": 169
       },
       "scores": {
         "kartverket": {
@@ -22282,9 +22282,9 @@
         "since": "2005-01-01T00:00:00.000Z",
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
-        "variance": 0.698131,
-        "rms": 0.074475,
-        "kept": 162
+        "variance": 0.697753,
+        "rms": 0.074521,
+        "kept": 160
       },
       "scores": {
         "kartverket": {
@@ -23529,7 +23529,7 @@
         "held_out": 2024,
         "variance": 0.702103,
         "rms": 0.078304,
-        "kept": 162
+        "kept": 161
       },
       "scores": {
         "kartverket": {
@@ -24725,7 +24725,7 @@
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
         "variance": 0.993406,
-        "rms": 0.048267,
+        "rms": 0.048269,
         "kept": 206
       },
       "scores": {
@@ -26171,7 +26171,7 @@
         "since": "2005-01-01T00:00:00.000Z",
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
-        "variance": 0.888939,
+        "variance": 0.888935,
         "rms": 0.045115,
         "kept": 208
       },
@@ -30514,7 +30514,7 @@
         "held_out": 2024,
         "variance": 0.624477,
         "rms": 0.057563,
-        "kept": 169
+        "kept": 168
       },
       "scores": {
         "kartverket": {
@@ -31681,7 +31681,7 @@
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
         "variance": 0.997201,
-        "rms": 0.039856,
+        "rms": 0.039855,
         "kept": 205
       },
       "scores": {
@@ -33252,9 +33252,9 @@
         "since": "2005-01-01T00:00:00.000Z",
         "until": "2024-01-01T00:00:00.000Z",
         "held_out": 2024,
-        "variance": 0.668837,
-        "rms": 0.068791,
-        "kept": 167
+        "variance": 0.668778,
+        "rms": 0.068797,
+        "kept": 166
       },
       "scores": {
         "kartverket": {

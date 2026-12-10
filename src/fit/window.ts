@@ -38,6 +38,14 @@ export const SEASONAL_SIGNIFICANCE = 2;
  */
 export const MIN_SNR = 12;
 /**
+ * The largest coefficient correlation allowed between a candidate and the
+ * line it is tested against. Foreman, Cherniawsky and Ballantyne (2009)
+ * accepted correlations around 0.2 in their irregular analyses and rejected
+ * a pair at 0.82. This is Stillwell's selection limit, not a consumer quality
+ * limit: a fit row publishes the correlation it ends with.
+ */
+export const MAX_PAIR_CORRELATION = 0.8;
+/**
  * The most each fit keeps of its design rows between passes, in bytes: all of
  * a short record's, and most of a 19-year record's under the rule, so the
  * engine doesn't build them again on each pass. The rows are held outside the
@@ -52,13 +60,23 @@ export const FIT_OPTIONS: FitOptions = {
   rowCacheBytes: ROW_CACHE_BYTES,
 };
 
+/** Refuse an estimated basis whose strongest coefficient pair exceeds the selection limit. */
+export function checkBasisCorrelation(
+  worst: { correlation: number; constituents: [string, string] } | null | undefined,
+): void {
+  if (worst && worst.correlation > MAX_PAIR_CORRELATION)
+    throw new Unfit(
+      `final basis coefficient correlation ${worst.correlation} between ${worst.constituents.join(" and ")} exceeds ${MAX_PAIR_CORRELATION}`,
+    );
+}
+
 /** What selection decided for one candidate of a fit. */
 export interface Verdict {
   name: string;
   kept: boolean;
   /** Why it wasn't kept, as a candidate row's `reason`. */
   reason: string | null;
-  /** The constituent a `rayleigh` candidate couldn't be separated from. */
+  /** The constituent a `rayleigh` or `correlation` candidate couldn't be separated from. */
   conflict: string | null;
   /** The signal-to-noise ratio selection measured in its plain fit; null for Sa and Ssa, which selection leaves out. */
   snr: number | null;
@@ -79,6 +97,12 @@ export interface WindowFit {
   inferred: string[];
   /** The fits of each calendar year by itself: the scatter of the major constituents and the spread of Sa and Ssa. */
   yearly: YearlyScatter;
+  /** Exact engine diagnostics for the final estimated coefficients, Sa and Ssa included where kept; inferred constants add no coefficients. */
+  conditionNumber: number;
+  maxCoefficientCorrelation: {
+    correlation: number;
+    constituents: [string, string];
+  } | null;
 }
 
 /** Whether `samples` are too few to fit: the span and the count both, so a few values far apart aren't a record. */
@@ -161,6 +185,7 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
       ),
       nodeCorrections: NODE_CORRECTIONS,
       minSnr,
+      maxCoefficientCorrelation: MAX_PAIR_CORRELATION,
       rowCacheBytes: ROW_CACHE_BYTES,
     });
 
@@ -220,20 +245,42 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
     const spread = yearly.seasonal?.[name];
     return !!spread && amplitude >= SEASONAL_SIGNIFICANCE * spread.se;
   };
-  const kept = [
+  const retained = [
     ...fitted.constituents.filter(
       (c) => !seasonal.includes(c.name) || seasonalKept(c.name, c.amplitude),
     ),
     ...held,
   ];
+  // Selection does not see Sa or Ssa. Refit the retained estimated basis so
+  // its constants, offset, residual and diagnostics all describe one robust
+  // solve, and refuse one that reintroduces a strongly correlated pair.
+  // Inferred constants are fixed from M2 and N2 rather than estimated
+  // coefficients; adding their design columns here would measure a fit the
+  // method did not perform and make their deliberately close residual lines
+  // look dependent.
+  const inferredSet = new Set(held.map((c) => c.name));
+  const estimated = retained.filter((c) => !inferredSet.has(c.name)).map((c) => c.name);
+  const finalFit = engineFit(harmonicSamples(work), estimated, {
+    ...FIT_OPTIONS,
+    confidence: true,
+    dropDependent: true,
+  });
+  if (
+    finalFit.constituents.length !== estimated.length ||
+    finalFit.constituents.some((c) => !estimated.includes(c.name))
+  )
+    throw new Unfit("the final basis is rank deficient");
+  const kept = [...finalFit.constituents, ...held];
   // Constants that aren't numbers predict nothing, and would read as missing in a file.
   if (kept.some((c) => !Number.isFinite(c.amplitude) || !Number.isFinite(c.phase)))
     throw new Error("the fit gave a constant that isn't a number");
+  const worst = finalFit.maxCoefficientCorrelation;
+  checkBasisCorrelation(worst);
 
   const verdicts = new Map(selection.map((s) => [s.name, s]));
   const names = new Set(kept.map((c) => c.name));
   const fittedNames = new Set(fitted.constituents.map((c) => c.name));
-  const inferredNames = new Set(held.map((c) => c.name));
+  const inferredNames = inferredSet;
   // A short record with no M2 or N2 infers nothing. Its L2 stands as 2MN2, the same line, and its
   // 2N2 as 2MK2, a line beside it the record can't separate it from.
   const uninferred = !!rules?.inferred.length && !held.length;
@@ -242,12 +289,14 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
   const none = { conflict: null, snr: null };
   return {
     hours: samples.length,
-    z0: fitted.offset,
-    rms: fitted.rms,
+    z0: finalFit.offset,
+    rms: finalFit.rms,
     constituents: kept,
     fitted: [...fitted.constituents, ...held],
     yearly,
     inferred: [...inferredNames],
+    conditionNumber: finalFit.conditionNumber,
+    maxCoefficientCorrelation: worst ?? null,
     verdicts: published.map(({ name }): Verdict => {
       if (inferredNames.has(name)) return { name, kept: true, reason: null, ...none };
       const other = replaced(name);

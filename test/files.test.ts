@@ -110,6 +110,25 @@ const FIT: Fit = {
   since: "2005-01-01T00:00:00.000Z",
   until: "2024-01-01T00:00:00.000Z",
   hours: 160000,
+  evidence_version: 1,
+  calendar_hours: 166536,
+  coverage_fraction: 160000 / 166536,
+  months_observed: 228,
+  longest_run_hours: 5000,
+  largest_gap_hours: 48,
+  condition_number: 2.1,
+  max_pair_correlation: 0.12,
+  max_pair_correlation_between: ["M2", "S2"],
+  observations_per_parameter: 160000 / 101,
+  fitted_score_hours: 159930,
+  fitted_variance_explained: 0.95,
+  observed_tidal_sd_m: 0.7,
+  largest_amplitude_m: 1.02,
+  largest_amplitude_constituent: "M2",
+  constituents_count: 1,
+  constituents_digest: "a".repeat(64),
+  candidates_count: 1,
+  candidates_digest: "b".repeat(64),
   z0_m: 5.02,
   rms_m: 0.1,
   fitted_rms_m: 0.04,
@@ -141,6 +160,7 @@ const FIT: Fit = {
 const CANDIDATE: FittedCandidate = {
   id: "test/a",
   version: "0123456789abcdef",
+  fitted: "2026-11-25T00:00:00.000Z",
   name: "M2",
   rank: 35,
   doodson: [2, 0, 0, 0, 0, 0, 0],
@@ -211,6 +231,8 @@ const DATUMS: FitDatums = {
   predicted_since: "2007-01-01T00:00:00.000Z",
   predicted_until: "2026-01-01T00:00:00.000Z",
   predicted: { HAT: 4.963, MSL: 2.762, LAT: 0.483 },
+  has_predicted_datums: true,
+  predicted_msl_minus_observed_msl_m: -0.036,
   ignored: ["MA2"],
   package: "@slackwater/datums@0.1.0-beta.0",
   digest: "780821be9bbecc96",
@@ -563,6 +585,53 @@ describe("published file definitions", () => {
     assert.deepEqual([...(await readFits(store, "test")).values()], [FIT]);
     assert.deepEqual(await readConstituents(store, "test"), [CANDIDATE]);
     assert.deepEqual(await readReferences(store, "test"), [REFERENCE]);
+  });
+
+  it("accepts retained legacy rows in a partially upgraded fit file", async () => {
+    const legacy = {
+      ...FIT,
+      id: "test/legacy",
+      evidence_version: undefined,
+      constituents_count: undefined,
+      constituents_digest: undefined,
+      candidates_count: undefined,
+      candidates_digest: undefined,
+    };
+    const oldCandidate = { ...CANDIDATE, id: legacy.id, fitted: null };
+    await writeFits(store, "mixed", [FIT, legacy], [CANDIDATE, oldCandidate], []);
+    assert.deepEqual(await checkFile(join(store, "mixed/fits.parquet"), FILES.fits), []);
+    assert.deepEqual(
+      await checkFile(join(store, "mixed/constituents.parquet"), FILES.constituents),
+      [],
+    );
+
+    await writeFits(store, "invalid", [{ ...legacy, evidence_version: 1 }], [oldCandidate], []);
+    assert.deepEqual(await checkFile(join(store, "invalid/fits.parquet"), FILES.fits), [
+      "1 invalid fit evidence rows",
+    ]);
+
+    const withoutDigests = Object.fromEntries(
+      Object.entries(columnTypes(FILES.fits)).filter(
+        ([name]) =>
+          ![
+            "constituents_count",
+            "constituents_digest",
+            "candidates_count",
+            "candidates_digest",
+          ].includes(name),
+      ),
+    );
+    const oldPath = join(store, "legacy-fits.parquet");
+    await writeRows(oldPath, [legacy], withoutDigests, FILES.fits.sort.join(", "));
+    assert.deepEqual(await checkFile(oldPath, FILES.fits), []);
+    const incompletePath = join(store, "incomplete-fits.parquet");
+    await writeRows(
+      incompletePath,
+      [{ ...legacy, evidence_version: 1 }],
+      withoutDigests,
+      FILES.fits.sort.join(", "),
+    );
+    assert.deepEqual(await checkFile(incompletePath, FILES.fits), ["1 invalid fit evidence rows"]);
   });
 
   it("writes more candidate rows than it sends DuckDB at a time", async () => {

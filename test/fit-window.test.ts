@@ -3,11 +3,17 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { createTidePredictor } from "@slackwater/engine";
+import { createTidePredictor, fit as engineFit } from "@slackwater/engine";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import { engineVersion, fitStation, type FitContext } from "../src/fit/fit.ts";
 import { emptyInputs, readSeries, Unfit } from "../src/fit/series.ts";
-import { fitSamples } from "../src/fit/window.ts";
+import { harmonicSamples } from "../src/fit/scores.ts";
+import {
+  checkBasisCorrelation,
+  FIT_OPTIONS,
+  MAX_PAIR_CORRELATION,
+  fitSamples,
+} from "../src/fit/window.ts";
 import { Flag, type Observation, type SourceMetadata, type StoredStation } from "../src/schema.ts";
 import { readYearStats, writeObservations } from "../src/store/parquet.ts";
 import { seriesPath } from "../src/store/paths.ts";
@@ -55,6 +61,16 @@ function yearOfValues(year: number): Observation[] {
 }
 
 describe("fitSamples", () => {
+  it("refuses a final basis above the coefficient-correlation limit", () => {
+    assert.doesNotThrow(() =>
+      checkBasisCorrelation({ correlation: MAX_PAIR_CORRELATION, constituents: ["Sa", "Ssa"] }),
+    );
+    assert.throws(
+      () => checkBasisCorrelation({ correlation: 0.81, constituents: ["Sa", "Ssa"] }),
+      Unfit,
+    );
+  });
+
   it("is the fit fitStation publishes: the same constants, intervals and verdicts in its rows", async () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-fit-window-"));
     const years = new Map<string, YearRow>();
@@ -83,9 +99,22 @@ describe("fitSamples", () => {
       { ...context, inputs: emptyInputs() },
     );
     const window = fitSamples(samples);
+    const direct = engineFit(
+      harmonicSamples(samples),
+      window.constituents.filter((c) => !window.inferred.includes(c.name)).map((c) => c.name),
+      { ...FIT_OPTIONS, confidence: true, dropDependent: true },
+    );
     assert.equal(window.hours, fit.hours);
     assert.equal(window.z0, fit.z0_m);
     assert.equal(window.rms, fit.rms_m);
+    assert.equal(window.z0, direct.offset);
+    assert.equal(window.rms, direct.rms);
+    assert.equal(window.conditionNumber, direct.conditionNumber);
+    assert.deepEqual(window.maxCoefficientCorrelation, direct.maxCoefficientCorrelation);
+    assert.deepEqual(
+      window.constituents.filter((c) => !window.inferred.includes(c.name)),
+      direct.constituents,
+    );
     assert.deepEqual(
       window.constituents.map((c) => [
         c.name,
@@ -129,6 +158,71 @@ describe("fitSamples", () => {
     );
     assert.ok(window.constituents.every((c) => list.some((x) => x.name === c.name)));
     assert.ok(window.constituents.some((c) => c.name === "M2"));
+  });
+
+  it("uses the actual sparse sampling to drop a correlated comparison without rejecting the fit", () => {
+    const predictor = createTidePredictor(
+      [
+        { name: "M2", amplitude: 0.02, phase: 30 },
+        // Both lines carry signal, so SNR does not settle the choice before
+        // the correlation bound tests whether the samples separate them.
+        { name: "MA2", amplitude: 0.00001, phase: 80 },
+      ],
+      {
+        offset: false,
+        nodeCorrections: "schureman",
+      },
+    );
+    // The first month of each of 15 years gives a long calendar span but never
+    // observes enough of MA2's one-cycle-a-year beat with M2 to separate it.
+    const samples = Array.from({ length: 15 }, (_, i) => 2005 + i).flatMap((year) =>
+      Array.from({ length: 31 * 24 }, (_, hour) => {
+        const time = Date.UTC(year, 0, 1) + hour * HOUR;
+        return {
+          time,
+          level: predictor.getWaterLevelAtTime({ time: new Date(time) }).level,
+        };
+      }),
+    );
+    const list = CANDIDATES.filter((c) => ["M2", "MA2"].includes(c.name));
+    const result = fitSamples(samples, { list, minSnr: 2 });
+    const m2 = result.constituents.find((c) => c.name === "M2")!;
+    assert.ok(Math.abs(m2.amplitude - 0.02) < 1e-4);
+    assert.deepEqual(
+      result.verdicts.find((v) => v.name === "MA2"),
+      { name: "MA2", kept: false, reason: "correlation", conflict: "M2", snr: null },
+    );
+    assert.ok(
+      result.maxCoefficientCorrelation === null ||
+        result.maxCoefficientCorrelation.correlation <= MAX_PAIR_CORRELATION,
+    );
+  });
+
+  it("keeps a valid sparse, microtidal fit instead of rejecting it for coverage", () => {
+    const predictor = createTidePredictor(
+      [
+        { name: "M2", amplitude: 0.02, phase: 30 },
+        { name: "K1", amplitude: 0.01, phase: 120 },
+      ],
+      { offset: false, nodeCorrections: "schureman" },
+    );
+    // Two different months rotate through the year. Coverage is sparse, but
+    // the actual sample times separate and recover the offered constituents.
+    const samples = Array.from({ length: 10 }, (_, i) => 2010 + i).flatMap((year, i) =>
+      [i % 6, (i % 6) + 6].flatMap((month) =>
+        Array.from({ length: 20 * 24 }, (_, hour) => {
+          const time = Date.UTC(year, month, 1) + hour * HOUR;
+          return {
+            time,
+            level: predictor.getWaterLevelAtTime({ time: new Date(time) }).level,
+          };
+        }),
+      ),
+    );
+    const list = CANDIDATES.filter((c) => ["M2", "K1", "MA2"].includes(c.name));
+    const result = fitSamples(samples, { list, minSnr: 2 });
+    assert.ok(result.constituents.some((c) => c.name === "M2"));
+    assert.ok(result.constituents.some((c) => c.name === "K1"));
   });
 
   it("refuses a record under half a year", () => {

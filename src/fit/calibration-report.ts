@@ -667,7 +667,7 @@ export function render(report: Report): string {
 
   p("## Each station");
   p(
-    "NOAA's constants, then each fit's difference from them, the fit's minus NOAA's. ±A and ±g are the half-widths of the fit's 95% intervals. A ratio in bold is outside the interval. Where a fit holds a line under another name, the name is in brackets. A fit without the constituent says why: `snr` is under the signal-to-noise limit, `rayleigh` names the constituent the record can't separate it from, and `seasonal` is Sa or Ssa under twice the standard error of its yearly fits.",
+    "NOAA's constants, then each fit's difference from them, the fit's minus NOAA's. ±A and ±g are the half-widths of the fit's 95% intervals. A ratio in bold is outside the interval. Where a fit holds a line under another name, the name is in brackets. A fit without the constituent says why: `snr` is under the signal-to-noise limit, `rayleigh` names a constituent the record's span can't separate it from, `correlation` names one the actual sample times can't separate it from, and `seasonal` is Sa or Ssa under twice the standard error of its yearly fits.",
   );
   for (const r of results) {
     p(`### ${r.name} (\`${r.id}\`)`);

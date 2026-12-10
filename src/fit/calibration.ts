@@ -74,15 +74,17 @@ export function fittedFor(
   // A line the naming rules fit under another name is held under that name, as one a tie gave to an earlier candidate is.
   const held =
     verdict?.reason === "named" ||
-    (verdict?.reason === "rayleigh" && other && sameLine(candidate, other));
+    ((verdict?.reason === "rayleigh" || verdict?.reason === "correlation") &&
+      other &&
+      sameLine(candidate, other));
   if (held && other) {
     const fitted = constituents.find((c) => c.name === other.name);
     if (fitted) return { fitted, sameLine: other.name };
   }
   return {
     reason:
-      verdict?.reason === "rayleigh" && verdict.conflict
-        ? `rayleigh (${verdict.conflict})`
+      (verdict?.reason === "rayleigh" || verdict?.reason === "correlation") && verdict.conflict
+        ? `${verdict.reason} (${verdict.conflict})`
         : (verdict?.reason ?? "not fitted"),
   };
 }
