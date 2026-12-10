@@ -159,7 +159,7 @@ export default {
         "Townsville's 2020 archive gives 9.999 m, its stated maximum height, at 2,795 times where the gauge had no reading, among them every time from 23 to 25 June, 27 to 30 September and 27 November to 2 December local time.",
       response:
         "The adapter reads a level of 9.999 as no reading, so the store holds none of those times.",
-      evidence: `The 2020 file of townsville-tide-gauge-archived-interval-recordings (${CATALOGUE}), h100447_2020.csv, read on 2026-12-09, holds 2,795 rows of 9.999 from 27 January to 18 December, as runs of whole days and single readings; the gauge's levels around them are 0 to 4 m. Of the catalogue's 611 files, no other holds a 9.999.`,
+      evidence: `The 2020 file of townsville-tide-gauge-archived-interval-recordings (${CATALOGUE}), h100447_2020.csv, read on 2026-12-09, holds 2,795 rows of 9.999 from 27 January to 18 December, as runs of whole days and single readings; the gauge's levels around them are 0 to 4 m. Of the 611 files the catalogue lists that aren't .ashx, no other holds a 9.999.`,
       async check(store, e) {
         const rows = await store.levels(e.stations![0]!, "2020-01-01", "2021-01-01");
         const bad = rows.filter((r) => r.level === 9.999).length;

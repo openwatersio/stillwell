@@ -53,7 +53,10 @@ const WHOLE = [
   "whyteislandnx",
 ].join(",");
 
-/** The gauges whose years up to 2014 only an .ashx file holds, which throw, so they're read from 2015. */
+/**
+ * The gauges whose first readable year is 2015 or 2016, with an .ashx file before it whose
+ * years throw, so they're read from 2015: the catalogue lists no other file of theirs before 2015.
+ */
 const FROM_2015 = [
   "bundaberg",
   "cairns",
