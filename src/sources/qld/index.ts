@@ -8,8 +8,8 @@ import {
   type SourceMetadata,
   type Station,
 } from "../../schema.ts";
-import { parseArchive, type Archive } from "./archive.ts";
-import { datasets, type Dataset } from "./catalogue.ts";
+import { HEADED, parseArchive, parseBare, type Archive, type Readings } from "./archive.ts";
+import { codeOf, datasets, type Dataset } from "./catalogue.ts";
 import { FEED_URL, LOCAL_OFFSET_MS, parseFeed } from "./feed.ts";
 import { defaultRefetch, yearOf } from "../schedule.ts";
 import { NAMES, SITES } from "./sites.ts";
@@ -89,6 +89,7 @@ async function newestArchive(d: Dataset): Promise<Archive | null> {
   try {
     const archive = await archiveYear(d, year);
     if (!archive) throw new Error(`its ${year} file is another gauge's`);
+    if (!("lat" in archive)) throw new Error(`its ${year} file has no header to give its position`);
     return archive;
   } catch (e) {
     console.warn(`qld: leaving ${d.name} out of the list: ${(e as Error).message}`);
@@ -123,12 +124,18 @@ export const MISFILED: Record<string, Record<number, number[]>> = {
 /** The local years the file a dataset names for `year` holds. */
 const holds = (d: Dataset, year: number) => own(MISFILED, d.code)?.[year] ?? [year];
 
-/** The file a dataset names for `year`; null where an erratum names it as another gauge's. */
-async function archiveYear(d: Dataset, year: number): Promise<Archive | null> {
+/**
+ * The file a dataset names for `year`, with its header or, as MSQ's files
+ * before about 2020 are, without one; null where an erratum names it as
+ * another gauge's.
+ */
+async function archiveYear(d: Dataset, year: number): Promise<Archive | Readings | null> {
   const url = d.years.get(year)!;
-  const archive = parseArchive(
-    await getText(url, { fresh: year >= new Date().getUTCFullYear() - SETTLED_YEARS }),
-  );
+  const text = await getText(url, {
+    fresh: year >= new Date().getUTCFullYear() - SETTLED_YEARS,
+  });
+  // A headerless file's gauge is the code its name opens with.
+  const archive = HEADED.test(text) ? parseArchive(text) : parseBare(text, codeOf(url) ?? "");
   // A file holds the local years the catalogue names it for, one or a range, or those an erratum lists.
   const named = [...d.years].filter(([, u]) => u === url).map(([y]) => y);
   if (archive.number !== d.code) {
@@ -285,9 +292,10 @@ const localYear = (time: number) => new Date(time + LOCAL_OFFSET_MS).getUTCFullY
  * its polled values meanwhile, and the UTC year stays unfinished, so a later
  * backfill reads the month whole once the file is published. Once the year
  * after the missing one has passed too, MSQ won't publish it, and the month
- * is read as the archive has it. An archive year MSQ hosts where a script
- * can't reach it throws, so a backfill never takes it for an empty year. A
- * file of several years is read once. A file holding a year other than the
+ * is read as the archive has it. A year only an `.ashx` file on
+ * `www.tmr.qld.gov.au` holds, which refuses scripts, gives no values, and a
+ * backfill's empty answer leaves what the store holds (question
+ * `qld-archive-route`). A file of several years is read once. A file holding a year other than the
  * catalogue's throws, except one the erratum `qld-years-filed-under-another`
  * lists, whose years are read from it.
  */
@@ -304,15 +312,8 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
     throw new Error(`${station.id} is MSQ ${number}, but its archive is now ${d.code}`);
   const first = localYear(start.getTime());
   const last = localYear(end.getTime() - 1);
-  for (let year = first; year <= last; year++) {
-    const tmr = d.tmr.get(year);
-    if (tmr)
-      throw new Error(
-        `MSQ's ${year} archive for ${station.id} is at ${tmr}, whose files hold no header to state the datum or time zone, or refuse scripts`,
-      );
-  }
   // Each file that holds a year asked for, once: a file of several years, or one an erratum lists as holding another year.
-  const files = new Map<string, Archive | null>();
+  const files = new Map<string, Readings | null>();
   for (const [named, url] of d.years) {
     if (files.has(url) || !holds(d, named).some((y) => y >= first && y <= last)) continue;
     files.set(url, await archiveYear(d, named));
