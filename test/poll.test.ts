@@ -158,6 +158,52 @@ describe("pollSource", () => {
     );
   });
 
+  it("sweeps a source's whole window on its first clean pass", async () => {
+    const a = station("a");
+    const old = NOW - 5 * 24 * HOUR;
+    const asked: number[] = [];
+    const swept: Source = {
+      ...source({}),
+      recent: async (_stations, start) => {
+        asked.push(start.getTime());
+        return new Map([[a.id, [at(old, 1), at(NOW - HOUR, 2)].filter((o) => o.time >= +start)]]);
+      },
+    };
+    const times = async (clean: number | null | undefined) => {
+      const store = memory();
+      await pollSource({
+        source: swept,
+        stations: [a],
+        store,
+        since: NOW - 12 * HOUR,
+        now: NOW,
+        clean,
+      });
+      return [...store.rows.values()].map((r) => r.time);
+    };
+    // No clean pass on record: the sweep reaches back to the window's start, 7 days.
+    assert.deepEqual(await times(null), [old, NOW - HOUR]);
+    assert.equal(asked.at(-1), NOW - 7 * 24 * HOUR);
+    // A clean pass on record, or none known, asks the usual hours.
+    assert.deepEqual(await times(NOW - HOUR), [NOW - HOUR]);
+    assert.deepEqual(await times(undefined), [NOW - HOUR]);
+    // A source fetched station by station asks the usual hours on its first pass too.
+    const starts: number[] = [];
+    const each: Source = {
+      ...source({}),
+      observations: async (_s, start) => (starts.push(start.getTime()), []),
+    };
+    await pollSource({
+      source: each,
+      stations: [a],
+      store: memory(),
+      since: NOW - 12 * HOUR,
+      now: NOW,
+      clean: null,
+    });
+    assert.deepEqual(starts, [NOW - 12 * HOUR]);
+  });
+
   it("says which station of a sweep sent only fill values", async () => {
     const [a, b] = [station("a"), station("b")];
     const swept = withinSpan({

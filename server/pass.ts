@@ -45,6 +45,8 @@ try {
   groups = [...new Set(polled(source, stations ?? []).map((s) => intervalOf(source, s)))];
   // Only a source that fills values in late takes turns by its last pass.
   const last = source.fillsLate ? await store.lastPass(id).catch(() => null) : null;
+  // A swept source with no clean pass on record takes its whole window; a failed read takes the usual hours.
+  const clean = source.recent ? await store.lastCleanPass(id).catch(() => undefined) : undefined;
   summary = await pollSource({
     source,
     stations: stations ?? [],
@@ -54,6 +56,7 @@ try {
     due: (s) => due === null || due.has(intervalOf(source, s)),
     accept: process.env.STILLWELL_ACCEPT_WITHHELD === "1",
     last,
+    clean,
   });
 } catch (error) {
   // A pass that fails still leaves a row, so a source whose passes all fail shows in `polls`.

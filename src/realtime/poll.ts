@@ -34,19 +34,24 @@ const BATCH = 100;
  * `refreshStation`, and only the values that changed are written. Values the source no longer sends are deleted, except by a fetch that reaches back for a gap (`gapStart`), which deletes none, and so is every
  * value of a station the adapter now withholds, within the limit every other
  * withholding keeps (`tooManyWithheld`). Only the stations `due` says are
- * fetched; by default every live one.
+ * fetched; by default every live one. A source swept in one request
+ * (`recent`) with no clean pass on record, as on its first, is swept from the
+ * window's start, so a station whose source serves only its last days keeps
+ * them all; a source fetched station by station asks from `since`, as a long
+ * first pass that timed out would never record a clean one.
  */
 export async function pollSource({
   source,
   stations: all,
   store,
-  since,
+  since: usual,
   now,
   keepDays = 7,
   concurrency = 4,
   due = () => true,
   accept = false,
   last = null,
+  clean,
 }: {
   source: Source;
   /** The source's list from the store, withheld stations already left out. */
@@ -62,10 +67,13 @@ export async function pollSource({
   accept?: boolean;
   /** When the source's last pass started, for the turns of a source that fills values in late; null when unknown. */
   last?: number | null;
+  /** When the source's last clean pass finished: null with none on record, undefined when that isn't known. */
+  clean?: number | null;
 }): Promise<RunSummary> {
   const id = source.metadata.id;
   if (!source.observations && !source.recent) throw new Error(`${id} has no observations`);
   const keepFrom = now - keepDays * DAY_MS;
+  const since = source.recent && clean === null ? Math.min(usual, keepFrom) : usual;
   // A withholding reaches the adapter as soon as it deploys, before the list's next refresh.
   const held = await store.stations(id);
   const withheld = held.filter((s) => withheldReason(source, s) !== null);
