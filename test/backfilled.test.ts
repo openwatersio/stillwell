@@ -156,6 +156,11 @@ describe("missingYears", () => {
     assert.deepEqual(missingYears(s, false, 1998, 2006), [2005]);
   });
 
+  it("doesn't count a file that holds only a neighbouring local year's first hours", () => {
+    const s = { ...station([2001, 2002, 2003], [[2000, 2004]]), thin: new Set([2002]) };
+    assert.deepEqual(missingYears(s, false, 2000, 2003), [2002]);
+  });
+
   it("counts a file from compaction's first year on only where a range covers it", () => {
     const files = [2025, 2026, 2027];
     assert.deepEqual(missingYears(station(files, [[2020, 2026]]), false, 2020, 2027), [2026, 2027]);
@@ -188,6 +193,40 @@ describe("backfillStatus", () => {
     hours: 1,
     flags: [1, 0, 0, 0, 0],
     version: "v",
+  });
+
+  it("lists a year whose file holds no more hours than a local-time source's offset, after the first", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    const hours = (r: ReturnType<typeof row>, h: number) => ({ ...r, hours: h });
+    await writeYears(store, "test", [
+      // 2018 holds only 2019's first 10 local hours, as the start of the record does.
+      hours(row("test/t", 2018), 10),
+      ...[2019, 2020, 2022, 2023].map((y) => hours(row("test/t", y), 8000)),
+      // 2021's local year has no file, so its UTC year holds 2022's first 10 hours.
+      hours(row("test/t", 2021), 10),
+    ]);
+    await writeBackfilled(store, "test", new Map([["test/t", new Map([[1, [[2018, 2025]]]])]]));
+    const local = { ...source(), metadata: { ...source().metadata, utc_offsets: [10, 10] } };
+    const status = await backfillStatus(store, local as never, [station("test/t")], NOW);
+    assert.deepEqual(status?.missing.get("test/t"), [2021]);
+    // As does the last, whose few hours, behind UTC, are the record's end.
+    await writeYears(store, "test", [
+      ...[2019, 2020, 2022].map((y) => hours(row("test/t", y), 8000)),
+      hours(row("test/t", 2021), 6),
+      hours(row("test/t", 2023), 6),
+    ]);
+    const behind = { ...source(), metadata: { ...source().metadata, utc_offsets: [-6, -6] } };
+    const end = await backfillStatus(store, behind as never, [station("test/t")], NOW);
+    assert.deepEqual(end?.missing.get("test/t"), [2021]);
+    // A source whose empty answer is sure counts what it sent.
+    const sure = { ...source(true), metadata: { ...source(true).metadata, utc_offsets: [10, 10] } };
+    assert.deepEqual(
+      (await backfillStatus(store, sure as never, [station("test/t")], NOW))?.missing.get("test/t"),
+      [],
+    );
+    // A source on UTC counts every file.
+    const utc = await backfillStatus(store, source(), [station("test/t")], NOW);
+    assert.deepEqual(utc?.missing.get("test/t"), []);
   });
 
   it("judges each station with levels from the source's first year", async () => {

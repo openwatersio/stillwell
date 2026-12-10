@@ -161,6 +161,13 @@ export type StationYears = {
   closed: boolean;
   /** Whether the source is polled hourly, so compaction may have written the station's files from `COMPACTED_SINCE` on. */
   compacted: boolean;
+  /**
+   * Years between the station's first and last stored ones whose files hold
+   * no more hours than a local-time source's offset from UTC puts in them
+   * from a neighbouring local year, at a source whose empty answer isn't
+   * sure: the year's own local year has no values.
+   */
+  thin?: Set<number>;
 };
 
 /**
@@ -183,6 +190,9 @@ export type StationYears = {
  *   an empty year within the record may be an outage, so it stays missing, and
  *   so does every year of a station with nothing stored. An outage that answers empty at either end of a record
  *   goes unnoticed.
+ *
+ * A file of a `thin` year doesn't count: it holds only a neighbouring local
+ * year's hours, so the year is judged as one with no file.
  */
 export function missingYears(
   station: StationYears,
@@ -190,7 +200,7 @@ export function missingYears(
   since: number,
   through: number,
 ): number[] {
-  const { files, stored, asked, reachable, closed, compacted } = station;
+  const { files, stored, asked, reachable, closed, compacted, thin } = station;
   const first = Math.min(...stored);
   const last = Math.max(...stored);
   const sure = (y: number) =>
@@ -199,7 +209,7 @@ export function missingYears(
   for (let y = since; y <= through; y++) {
     const had = !reachable(y)
       ? true
-      : files.has(y)
+      : files.has(y) && !thin?.has(y)
         ? y < COMPACTED_SINCE || !compacted || asked(y)
         : asked(y) && sure(y);
     if (!had) missing.push(y);
@@ -234,10 +244,10 @@ export async function backfillStatus(
   const record = await readBackfilled(store, id);
   // Only the listed stations', so one withheld or removed doesn't move `since`.
   const byId = new Map(stations.map((s) => [s.id, s]));
-  const byFile = new Map<string, { epoch: number; year: number }[]>();
+  const byFile = new Map<string, { epoch: number; year: number; hours: number }[]>();
   const marked = new Set<string>();
   let first = Infinity;
-  for (const { id: station, epoch, year } of rows.values()) {
+  for (const { id: station, epoch, year, hours } of rows.values()) {
     if (!byId.has(station)) continue;
     if (year === null || epoch === null) {
       marked.add(station);
@@ -245,8 +255,12 @@ export async function backfillStatus(
     }
     first = Math.min(first, year);
     if (!byFile.has(station)) byFile.set(station, []);
-    byFile.get(station)!.push({ epoch, year });
+    // A row without hours isn't known to be thin.
+    byFile.get(station)!.push({ epoch, year, hours: hours ?? Infinity });
   }
+  // A source on local time puts the first hours of each local year in the UTC year before, ahead of UTC, or its
+  // last hours in the UTC year after, behind it.
+  const offset = Math.max(0, ...(source.metadata.utc_offsets ?? [0, 0]).map(Math.abs));
   const since = Number.isFinite(first) ? first : null;
   const missing = new Map<string, number[]>();
   if (since === null) return { since, missing };
@@ -282,8 +296,10 @@ export async function backfillStatus(
     const ranges = record.get(s.id) ?? new Map<number, Ranges>();
     const files = new Set<number>();
     const stored = new Set<number>();
-    for (const { epoch, year } of byFile.get(s.id) ?? []) {
+    const hours = new Map<number, number>();
+    for (const { epoch, year, hours: h } of byFile.get(s.id) ?? []) {
       stored.add(year);
+      hours.set(year, (hours.get(year) ?? 0) + h);
       // A file outside the span a walk of its epoch reaches, as after a split, isn't in the station's series.
       if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year)))
         files.add(year);
@@ -320,6 +336,17 @@ export async function backfillStatus(
           reachable: (y) => spans.some((span) => into(span.from, span.to, y)),
           closed: s.status === "inactive",
           compacted: source.metadata.hourly,
+          // The first and last stored years' few hours are the record's ends, not a gap, and a source whose empty
+          // answer is sure has only what it sent.
+          thin: new Set(
+            source.metadata.empty_means_none
+              ? []
+              : [...hours]
+                  .filter(
+                    ([y, h]) => h <= offset && y > Math.min(...stored) && y < Math.max(...stored),
+                  )
+                  .map(([y]) => y),
+          ),
         },
         source.metadata.empty_means_none ?? false,
         since,
