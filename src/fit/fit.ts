@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createTidePredictor, type HarmonicConstituent } from "@slackwater/engine";
 import type { StoredStation } from "../schema.ts";
 import type { Sample } from "../types.ts";
+import { constituentsDigest } from "./evidence.ts";
 import { LINES } from "./names.ts";
 import {
   othersOf,
@@ -294,8 +295,8 @@ export function coverageEvidence(samples: readonly Sample[], start: number, end:
     calendarHours,
     coverageFraction: calendarHours ? observed.length / calendarHours : null,
     monthsObserved: new Set(
-      samples.map((s) => {
-        const d = new Date(s.time);
+      observed.map((hour) => {
+        const d = new Date(hour * HOUR_MS);
         return `${d.getUTCFullYear()}-${d.getUTCMonth()}`;
       }),
     ).size,
@@ -306,27 +307,7 @@ export function coverageEvidence(samples: readonly Sample[], start: number, end:
 
 const zero = (value: number | null) => (value === 0 ? 0 : value);
 
-/** Digest of the kept prediction basis, not of candidates the fit left out. */
-export const constituentsDigest = (rows: readonly FittedCandidate[]) =>
-  createHash("sha256")
-    .update(
-      JSON.stringify(
-        rows
-          .filter((r) => r.kept)
-          .sort((a, b) => a.rank - b.rank)
-          .map((r) => [
-            r.id,
-            r.version,
-            r.fitted,
-            r.name,
-            r.rank,
-            r.inferred,
-            zero(r.amplitude_m),
-            zero(r.phase_deg),
-          ]),
-      ),
-    )
-    .digest("hex");
+export { constituentsDigest } from "./evidence.ts";
 
 /** Digest of every candidate's diagnostics, kept or not. */
 export const candidatesDigest = (rows: readonly FittedCandidate[]) =>
@@ -485,7 +466,10 @@ export async function fitStation(
       .update(JSON.stringify([start, end, NODE_CORRECTIONS, constants]))
       .digest("hex")
       .slice(0, 16);
-    const byName = new Map(fitted.fitted.map((c) => [c.name, c]));
+    // Keep diagnostics for candidates the seasonal test left out, but publish
+    // every kept coefficient from the final solve that produced the fit row's
+    // offset, RMS and conditioning evidence.
+    const byName = new Map([...fitted.fitted, ...fitted.constituents].map((c) => [c.name, c]));
     const inferred = new Set(fitted.inferred);
     const fittedAt = context.now.toISOString();
     const rows: FittedCandidate[] = LINES.map((candidate, index) => {

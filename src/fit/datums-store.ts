@@ -202,7 +202,7 @@ export async function datumsSource(
             fit.candidates_digest != null) &&
           !constituentInventoryMatches(fit, inventory)
         )
-          throw new Error(`${station.id}: its constituent inventory does not match its fit`);
+          throw new Error("its constituent inventory does not match its fit");
         const constants = constantsOf(inventory, fit.version!);
         const row = await reduce(station, fit, constants, context);
         rows.set(station.id, row);

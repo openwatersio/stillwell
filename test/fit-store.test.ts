@@ -168,6 +168,34 @@ describe("a fit is due", () => {
     assert.equal(due(current, "d", [{ ...candidate, amplitude_m: 2 }]), true);
   });
 
+  it("uses the documented cross-language kept-inventory digest", () => {
+    const candidate = {
+      id: "x/a",
+      version: "v",
+      fitted: "2026-01-01T00:00:00.000Z",
+      name: "M2",
+      rank: 1,
+      doodson: [2, 0, 0, 0, 0, 0, 0],
+      speed: 28.9841042,
+      kept: true,
+      inferred: false,
+      reason: null,
+      conflict: null,
+      amplitude_m: 1,
+      phase_deg: -0,
+      amplitude_ci_m: null,
+      phase_ci_deg: null,
+      snr: null,
+      yearly_amplitude_sd_m: null,
+      yearly_phase_sd_deg: null,
+      yearly_se_m: null,
+    } satisfies FittedCandidate;
+    assert.equal(
+      constituentsDigest([candidate]),
+      "976850ac48c80c4eb1d5b1aee82ef53a33897c532a15a6b33a2c5516463b9395",
+    );
+  });
+
   it("when the inputs it recorded can't be read", () => {
     assert.equal(due(fit({ inputs: "not json" }), "d", rows("v")), true);
   });

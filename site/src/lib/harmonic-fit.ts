@@ -1,3 +1,4 @@
+import { constituentsDigest } from "../../../src/fit/evidence.ts";
 import type { Fit } from "../../../src/fit/fit.ts";
 
 type Row = Record<string, any>;
@@ -16,6 +17,9 @@ export type FitSummary = Pick<
   | "held_out_rms_m"
   | "variance_explained"
   | "inputs"
+  | "evidence_version"
+  | "constituents_count"
+  | "constituents_digest"
 >;
 export interface HarmonicModel {
   constituents: {
@@ -49,11 +53,16 @@ const FIT_COLUMNS = [
   "held_out_rms_m",
   "variance_explained",
   "inputs",
+  "evidence_version",
+  "constituents_count",
+  "constituents_digest",
 ];
 const CONSTANT_COLUMNS = [
   "id",
   "version",
+  "fitted",
   "name",
+  "rank",
   "kept",
   "amplitude_m",
   "phase_deg",
@@ -123,10 +132,36 @@ export async function readHarmonicFit(
       if (fit.node_corrections !== "schureman" && fit.node_corrections !== "iho")
         throw new Error("The fit uses nodal corrections this chart does not support.");
       const rows = await read(`${station.source}/constituents.parquet`, CONSTANT_COLUMNS);
-      if (!rows.length || rows.some((r) => r.id !== station.id || r.version !== fit!.version)) {
+      const fitted = time(fit.fitted);
+      const inventory = rows.map((r) => ({
+        id: r.id,
+        version: r.version,
+        fitted: r.fitted == null ? null : new Date(r.fitted).toISOString(),
+        name: r.name,
+        rank: r.rank,
+        kept: r.kept,
+        inferred: r.inferred === true,
+        amplitude_m: r.amplitude_m,
+        phase_deg: r.phase_deg,
+      }));
+      const evidenceMatches =
+        fit.evidence_version == null ||
+        (fit.evidence_version === 1 &&
+          fitted !== null &&
+          Number.isFinite(fitted) &&
+          Number.isInteger(fit.constituents_count) &&
+          typeof fit.constituents_digest === "string" &&
+          rows.every((r) => time(r.fitted) === fitted) &&
+          rows.filter((r) => r.kept === true).length === fit.constituents_count &&
+          constituentsDigest(inventory) === fit.constituents_digest);
+      if (
+        !rows.length ||
+        rows.some((r) => r.id !== station.id || r.version !== fit!.version) ||
+        !evidenceMatches
+      ) {
         if (attempt === 0) continue;
         throw new Error(
-          "The fit and constants are being updated and do not yet have matching versions. Reload later.",
+          "The fit and constants are being updated and do not yet have a complete matching snapshot. Reload later.",
         );
       }
       const kept = rows.filter((r) => r.kept === true);

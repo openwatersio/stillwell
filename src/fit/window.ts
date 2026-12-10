@@ -60,6 +60,16 @@ export const FIT_OPTIONS: FitOptions = {
   rowCacheBytes: ROW_CACHE_BYTES,
 };
 
+/** Refuse an estimated basis whose strongest coefficient pair exceeds the selection limit. */
+export function checkBasisCorrelation(
+  worst: { correlation: number; constituents: [string, string] } | null | undefined,
+): void {
+  if (worst && worst.correlation > MAX_PAIR_CORRELATION)
+    throw new Unfit(
+      `final basis coefficient correlation ${worst.correlation} between ${worst.constituents.join(" and ")} exceeds ${MAX_PAIR_CORRELATION}`,
+    );
+}
+
 /** What selection decided for one candidate of a fit. */
 export interface Verdict {
   name: string;
@@ -235,33 +245,37 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
     const spread = yearly.seasonal?.[name];
     return !!spread && amplitude >= SEASONAL_SIGNIFICANCE * spread.se;
   };
-  const kept = [
+  const retained = [
     ...fitted.constituents.filter(
       (c) => !seasonal.includes(c.name) || seasonalKept(c.name, c.amplitude),
     ),
     ...held,
   ];
+  // Selection does not see Sa or Ssa. Refit the retained estimated basis so
+  // its constants, offset, residual and diagnostics all describe one robust
+  // solve, and refuse one that reintroduces a strongly correlated pair.
+  // Inferred constants are fixed from M2 and N2 rather than estimated
+  // coefficients; adding their design columns here would measure a fit the
+  // method did not perform and make their deliberately close residual lines
+  // look dependent.
+  const inferredSet = new Set(held.map((c) => c.name));
+  const estimated = retained.filter((c) => !inferredSet.has(c.name)).map((c) => c.name);
+  const finalFit = engineFit(harmonicSamples(work), estimated, {
+    ...FIT_OPTIONS,
+    confidence: true,
+    dropDependent: true,
+  });
+  if (
+    finalFit.constituents.length !== estimated.length ||
+    finalFit.constituents.some((c) => !estimated.includes(c.name))
+  )
+    throw new Unfit("the final basis is rank deficient");
+  const kept = [...finalFit.constituents, ...held];
   // Constants that aren't numbers predict nothing, and would read as missing in a file.
   if (kept.some((c) => !Number.isFinite(c.amplitude) || !Number.isFinite(c.phase)))
     throw new Error("the fit gave a constant that isn't a number");
-
-  // Selection does not see Sa or Ssa. Ask the engine for the exact
-  // diagnostics of every coefficient the final robust fit estimated, and
-  // refuse a basis that reintroduces a strongly correlated pair. Inferred
-  // constants are fixed from M2 and N2 rather than estimated coefficients;
-  // adding their design columns here would measure a fit the method did not
-  // perform and make their deliberately close residual lines look dependent.
-  const inferredSet = new Set(held.map((c) => c.name));
-  const basis = engineFit(
-    harmonicSamples(work),
-    kept.filter((c) => !inferredSet.has(c.name)).map((c) => c.name),
-    FIT_OPTIONS,
-  );
-  const worst = basis.maxCoefficientCorrelation;
-  if (worst && worst.correlation > MAX_PAIR_CORRELATION)
-    throw new Unfit(
-      `final basis coefficient correlation ${worst.correlation} between ${worst.constituents.join(" and ")} exceeds ${MAX_PAIR_CORRELATION}`,
-    );
+  const worst = finalFit.maxCoefficientCorrelation;
+  checkBasisCorrelation(worst);
 
   const verdicts = new Map(selection.map((s) => [s.name, s]));
   const names = new Set(kept.map((c) => c.name));
@@ -275,13 +289,13 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
   const none = { conflict: null, snr: null };
   return {
     hours: samples.length,
-    z0: fitted.offset,
-    rms: fitted.rms,
+    z0: finalFit.offset,
+    rms: finalFit.rms,
     constituents: kept,
     fitted: [...fitted.constituents, ...held],
     yearly,
     inferred: [...inferredNames],
-    conditionNumber: basis.conditionNumber,
+    conditionNumber: finalFit.conditionNumber,
     maxCoefficientCorrelation: worst ?? null,
     verdicts: published.map(({ name }): Verdict => {
       if (inferredNames.has(name)) return { name, kept: true, reason: null, ...none };

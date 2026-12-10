@@ -21,6 +21,8 @@ on:
       - "src/sources/*/README.md"
       # The retry of a rewritten file, which the build and the Worker import.
       - "src/store/rewrite.ts"
+      # The fit-inventory digest the station chart imports.
+      - "src/fit/evidence.ts"
   push:
     branches: [main]
     paths:
@@ -31,6 +33,8 @@ on:
       - "src/sources/*/README.md"
       # The retry of a rewritten file, which the build and the Worker import.
       - "src/store/rewrite.ts"
+      # The fit-inventory digest the station chart imports.
+      - "src/fit/evidence.ts"
   workflow_run:
     workflows: [Reports, Publish]
     types: [completed]

@@ -3,11 +3,17 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { createTidePredictor } from "@slackwater/engine";
+import { createTidePredictor, fit as engineFit } from "@slackwater/engine";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import { engineVersion, fitStation, type FitContext } from "../src/fit/fit.ts";
 import { emptyInputs, readSeries, Unfit } from "../src/fit/series.ts";
-import { MAX_PAIR_CORRELATION, fitSamples } from "../src/fit/window.ts";
+import { harmonicSamples } from "../src/fit/scores.ts";
+import {
+  checkBasisCorrelation,
+  FIT_OPTIONS,
+  MAX_PAIR_CORRELATION,
+  fitSamples,
+} from "../src/fit/window.ts";
 import { Flag, type Observation, type SourceMetadata, type StoredStation } from "../src/schema.ts";
 import { readYearStats, writeObservations } from "../src/store/parquet.ts";
 import { seriesPath } from "../src/store/paths.ts";
@@ -55,6 +61,16 @@ function yearOfValues(year: number): Observation[] {
 }
 
 describe("fitSamples", () => {
+  it("refuses a final basis above the coefficient-correlation limit", () => {
+    assert.doesNotThrow(() =>
+      checkBasisCorrelation({ correlation: MAX_PAIR_CORRELATION, constituents: ["Sa", "Ssa"] }),
+    );
+    assert.throws(
+      () => checkBasisCorrelation({ correlation: 0.81, constituents: ["Sa", "Ssa"] }),
+      Unfit,
+    );
+  });
+
   it("is the fit fitStation publishes: the same constants, intervals and verdicts in its rows", async () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-fit-window-"));
     const years = new Map<string, YearRow>();
@@ -83,9 +99,22 @@ describe("fitSamples", () => {
       { ...context, inputs: emptyInputs() },
     );
     const window = fitSamples(samples);
+    const direct = engineFit(
+      harmonicSamples(samples),
+      window.constituents.filter((c) => !window.inferred.includes(c.name)).map((c) => c.name),
+      { ...FIT_OPTIONS, confidence: true, dropDependent: true },
+    );
     assert.equal(window.hours, fit.hours);
     assert.equal(window.z0, fit.z0_m);
     assert.equal(window.rms, fit.rms_m);
+    assert.equal(window.z0, direct.offset);
+    assert.equal(window.rms, direct.rms);
+    assert.equal(window.conditionNumber, direct.conditionNumber);
+    assert.deepEqual(window.maxCoefficientCorrelation, direct.maxCoefficientCorrelation);
+    assert.deepEqual(
+      window.constituents.filter((c) => !window.inferred.includes(c.name)),
+      direct.constituents,
+    );
     assert.deepEqual(
       window.constituents.map((c) => [
         c.name,

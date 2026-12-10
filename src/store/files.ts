@@ -1094,9 +1094,10 @@ export const FILES = {
       {
         name: "evidence_version",
         type: "INTEGER",
+        nullable: true,
         optional: true,
         description:
-          "The version of the coverage, conditioning and fit evidence in this row: 1. Its definitions can change only under another version.",
+          "The version of the coverage, conditioning and fit evidence in this row: 1. Null on a legacy row retained during a partial refit. Its definitions can change only under another version.",
       },
       {
         name: "calendar_hours",
@@ -1639,9 +1640,10 @@ export const FILES = {
       {
         name: "fitted",
         type: "TIMESTAMPTZ",
+        nullable: true,
         optional: true,
         description:
-          "The `fitted` instant of the row's fit. A missing or different value is a mismatched snapshot. Older files have no value and come due for another fit.",
+          "The `fitted` instant of the row's fit. A missing or different value is a mismatched snapshot. Null on a legacy row retained during a partial refit; that row comes due for another fit.",
       },
       {
         name: "name",

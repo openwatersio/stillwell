@@ -229,6 +229,17 @@ describe("coverageEvidence", () => {
         largestGapHours: 2,
       },
     );
+    assert.equal(
+      coverageEvidence(
+        [
+          { time: Date.UTC(2025, 0, 1), level: 0 },
+          { time: Date.UTC(2025, 0, 31, 23, 45), level: 0 },
+        ],
+        Date.UTC(2025, 0, 1),
+        Date.UTC(2025, 1, 2),
+      ).monthsObserved,
+      2,
+    );
   });
 });
 

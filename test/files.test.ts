@@ -587,6 +587,53 @@ describe("published file definitions", () => {
     assert.deepEqual(await readReferences(store, "test"), [REFERENCE]);
   });
 
+  it("accepts retained legacy rows in a partially upgraded fit file", async () => {
+    const legacy = {
+      ...FIT,
+      id: "test/legacy",
+      evidence_version: undefined,
+      constituents_count: undefined,
+      constituents_digest: undefined,
+      candidates_count: undefined,
+      candidates_digest: undefined,
+    };
+    const oldCandidate = { ...CANDIDATE, id: legacy.id, fitted: null };
+    await writeFits(store, "mixed", [FIT, legacy], [CANDIDATE, oldCandidate], []);
+    assert.deepEqual(await checkFile(join(store, "mixed/fits.parquet"), FILES.fits), []);
+    assert.deepEqual(
+      await checkFile(join(store, "mixed/constituents.parquet"), FILES.constituents),
+      [],
+    );
+
+    await writeFits(store, "invalid", [{ ...legacy, evidence_version: 1 }], [oldCandidate], []);
+    assert.deepEqual(await checkFile(join(store, "invalid/fits.parquet"), FILES.fits), [
+      "1 invalid fit evidence rows",
+    ]);
+
+    const withoutDigests = Object.fromEntries(
+      Object.entries(columnTypes(FILES.fits)).filter(
+        ([name]) =>
+          ![
+            "constituents_count",
+            "constituents_digest",
+            "candidates_count",
+            "candidates_digest",
+          ].includes(name),
+      ),
+    );
+    const oldPath = join(store, "legacy-fits.parquet");
+    await writeRows(oldPath, [legacy], withoutDigests, FILES.fits.sort.join(", "));
+    assert.deepEqual(await checkFile(oldPath, FILES.fits), []);
+    const incompletePath = join(store, "incomplete-fits.parquet");
+    await writeRows(
+      incompletePath,
+      [{ ...legacy, evidence_version: 1 }],
+      withoutDigests,
+      FILES.fits.sort.join(", "),
+    );
+    assert.deepEqual(await checkFile(incompletePath, FILES.fits), ["1 invalid fit evidence rows"]);
+  });
+
   it("writes more candidate rows than it sends DuckDB at a time", async () => {
     // A source's rows are written in parts of 50,000, since joined they can pass a string's length.
     const rows = Array.from({ length: 100_001 }, (_, i) => ({
