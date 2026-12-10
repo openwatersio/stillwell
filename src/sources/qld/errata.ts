@@ -1,4 +1,4 @@
-import { dayAfter, flaggedSpan, type ErrataFile } from "../../errata.ts";
+import { dayAfter, flaggedSpan, span, type ErrataFile } from "../../errata.ts";
 import { Flag } from "../../schema.ts";
 import { NAMES, SITES } from "./sites.ts";
 
@@ -239,14 +239,21 @@ export default {
         "Read from the feed on 2026-12-10, which held 3 to 10 December 2026 AEST, and compared with the feed's own prediction for Poruma and with Warraber's gauge, about 30 km away; no other record of Poruma exists. Poruma's lowest level each day was 2.09 to 2.18 m, while its prediction fell to 0.86 m and Warraber read down to 0.81 m. At the 189 readings whose prediction was below 1.5 m, Poruma read 1.14 m above it on average; at the 383 above 2.6 m, 0.04 m. Of the other feed sites, the next largest such difference between low and high tide is Tewantin's, upriver in the Noosa, at 0.35 m. Apart from the floor, 17 readings from 10:10 to 13:50 UTC on 9 December are 5.176 m, which QC flags. The feed's first reading already shows the floor, and the feed keeps only seven days, so it may have started earlier.",
       async check(store, e) {
         await flaggedSpan(store, e, e.stations ?? []);
-        // The floor, over the span's first three weeks and over the last 30 days, so a repaired gauge fails the check.
+        // The floor over the span's first three weeks and, while the span is open, the last 30 days, so a repaired
+        // gauge fails the check until the entry is closed.
         const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-        for (const [since, until] of [
-          [e.since!, dayAfter(e.since!, 21)],
-          [day(Date.now() - 30 * 86_400_000), day(Date.now() + 86_400_000)],
-        ] as const) {
+        const [start, end] = span(e);
+        const first = dayAfter(e.since!, 21);
+        const windows: [string, string][] = [
+          [e.since!, e.until && e.until < first ? e.until : first],
+        ];
+        if (!e.until)
+          windows.push([day(Date.now() - 30 * 86_400_000), day(Date.now() + 86_400_000)]);
+        for (const [since, until] of windows) {
           const read = async (id: string) =>
-            (await store.levels(id, since, until)).filter((o) => o.flag < Flag.bad);
+            (await store.levels(id, since, until)).filter(
+              (o) => o.flag < Flag.bad && o.time >= start && o.time < end,
+            );
           const [poruma, warraber] = await Promise.all([read("qld/poruma"), read("qld/warraber")]);
           const low = poruma.find((o) => o.level < 2);
           if (low)
