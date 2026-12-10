@@ -9,8 +9,51 @@ import { FEED_URL } from "../src/sources/qld/feed.ts";
 import { NAMES, SITES } from "../src/sources/qld/sites.ts";
 import { Flag, type Station } from "../src/schema.ts";
 import { parseFeed } from "../src/sources/qld/feed.ts";
+import { errata } from "../src/sources/index.ts";
 
 const fixture = (name: string) => readFile(new URL(`fixtures/${name}`, import.meta.url), "utf8");
+
+test("Poruma's floor check fails on a repaired gauge only while its span is open", async () => {
+  const entry = errata.find((e) => e.id === "qld-poruma-low-water-floor")!;
+  const STEP = 600_000;
+  const DAY = 86_400_000;
+  // Warraber's tide, 0.9 to 2.9 m, and Poruma reading it 0.3 m higher, or its floor of 2.1 m where that's lower.
+  const tide = (t: number) => 1.9 + Math.sin((2 * Math.PI * t) / (12.42 * 3_600_000));
+  const series = (from: number, to: number) => {
+    const times: number[] = [];
+    for (let t = Math.ceil(from / STEP) * STEP; t < to; t += STEP) times.push(t);
+    return times;
+  };
+  const times = [
+    ...series(Date.UTC(2026, 11, 9), Date.UTC(2026, 11, 16)),
+    ...series(Date.now() - 7 * DAY, Date.now()),
+  ];
+  const repairedFrom = Date.now() - 3 * DAY;
+  const store = (poruma: (t: number) => number) => ({
+    levels: async (id: string, since: string, until: string) =>
+      times
+        .filter((t) => t >= Date.parse(since) && t < Date.parse(until))
+        .map((time) => ({
+          time,
+          level: id === "qld/poruma" ? poruma(time) : tide(time),
+          flag: Flag.suspect,
+          epoch: 1,
+        })),
+  });
+  const floor = (t: number) => Math.max(2.1, tide(t) + 0.3);
+  const check = (e: typeof entry, poruma: (t: number) => number) =>
+    entry.check!(store(poruma) as never, e);
+  await check(entry, floor);
+  // One stray low reading isn't a repair.
+  const stray = times.find((t) => tide(t) < 1.2 && t < Date.UTC(2026, 11, 16))!;
+  await check(entry, (t) => (t === stray ? 0 : floor(t)));
+  // A gauge reading its low tides again fails the check while the span is open.
+  const repaired = (t: number) => (t >= repairedFrom ? tide(t) + 0.3 : floor(t));
+  await assert.rejects(check(entry, repaired), /the floor this entry describes is gone/);
+  // Once the entry ends before the repair, the check reads only up to its end.
+  const ended = new Date(repairedFrom - DAY).toISOString().slice(0, 10);
+  await check({ ...entry, until: ended }, repaired);
+});
 
 test("parseFeed reads sites in UTC", async () => {
   const mooloolaba = parseFeed(await fixture("qld-feed.csv")).get("mooloolaba")!;

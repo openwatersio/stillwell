@@ -1,4 +1,5 @@
-import { flaggedSpan, type ErrataFile } from "../../errata.ts";
+import { dayAfter, flaggedSpan, span, type ErrataFile } from "../../errata.ts";
+import { Flag } from "../../schema.ts";
 import { NAMES, SITES } from "./sites.ts";
 
 const CATALOGUE =
@@ -222,6 +223,53 @@ export default {
       evidence:
         "December 2026. A `pair-check` of each year against BOM's Cape Ferguson record (`bom/995`), which runs on time, finds the best lag at 10 minutes in 2020, with 1.7 cm RMS against 6.1 at 0, and at 20 minutes in 2021, 3.3 cm against 9.0; in 2022, at 0 minutes, with 5.4 cm RMS, the late January included; in 2024 and 2025, at 0 minutes, with 1.9 and 2.2 cm. GESLA's erratum times the start and the end against UHSLC's and BOM's records.",
       check: (store, e) => flaggedSpan(store, e, e.stations ?? []),
+    },
+    {
+      id: "qld-poruma-low-water-floor",
+      stations: ["qld/poruma"],
+      since: "2026-12-02",
+      from: "2026-12-02T14:00Z",
+      until: null,
+      handling: "flagged",
+      error:
+        "The storm tide feed's Poruma gauge reads no lower than about 2.1 m. Whenever the tide falls below that, the feed gives the gauge's floor, 2.09 to 2.3 m, as the level.",
+      response:
+        "Poruma's levels from 14:00 UTC on 2 December 2026 (3 December AEST) on are flagged `suspect`, since a level near the floor can't be told from a low tide the gauge missed.",
+      evidence:
+        "Read from the feed on 2026-12-10, which held 3 to 10 December 2026 AEST, and compared with the feed's own prediction for Poruma and with Warraber's gauge, about 30 km away; no other record of Poruma exists. Poruma's lowest level each day was 2.09 to 2.18 m, while its prediction fell to 0.86 m and Warraber read down to 0.81 m. At the 189 readings whose prediction was below 1.5 m, Poruma read 1.14 m above it on average; at the 383 above 2.6 m, 0.04 m. Of the other feed sites, the next largest such difference between low and high tide is Tewantin's, upriver in the Noosa, at 0.35 m. Apart from the floor, 17 readings from 10:10 to 13:50 UTC on 9 December are 5.176 m, which QC flags. The feed's first reading already shows the floor, and the feed keeps only seven days, so it may have started earlier.",
+      async check(store, e) {
+        await flaggedSpan(store, e, e.stations ?? []);
+        // The floor over the span's first three weeks and, while the span is open, the last 30 days, so a repaired
+        // gauge fails the check until the entry is closed.
+        const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+        const [start, end] = span(e);
+        const first = dayAfter(e.since!, 21);
+        const windows: [string, string][] = [
+          [e.since!, e.until && e.until < first ? e.until : first],
+        ];
+        if (!e.until)
+          windows.push([day(Date.now() - 30 * 86_400_000), day(Date.now() + 86_400_000)]);
+        for (const [since, until] of windows) {
+          const read = async (id: string) =>
+            (await store.levels(id, since, until)).filter(
+              (o) => o.flag < Flag.bad && o.time >= start && o.time < end,
+            );
+          const [poruma, warraber] = await Promise.all([read("qld/poruma"), read("qld/warraber")]);
+          // Poruma must have read at Warraber's low tides, or there was no floor to see.
+          const at = new Map(poruma.map((o) => [o.time, o.level]));
+          const shared = warraber.filter((o) => o.level < 1.2 && at.has(o.time));
+          if (shared.length < 12)
+            throw new Error(
+              `Poruma reads at only ${shared.length} of Warraber's levels below 1.2 m from ${since} to ${until}`,
+            );
+          // A gauge reading its low tides again goes below 2 m at many of them; one stray reading isn't that.
+          const low = shared.filter((o) => at.get(o.time)! < 2);
+          if (low.length >= 6)
+            throw new Error(
+              `Poruma reads below 2 m at ${low.length} of Warraber's ${shared.length} low tide readings from ${since} to ${until}, the first at ${new Date(low[0]!.time).toISOString()}: the floor this entry describes is gone`,
+            );
+        }
+      },
     },
     {
       id: "qld-st-pauls-holds-kubin",
