@@ -196,9 +196,27 @@ describe("pollSource", () => {
     // A clean pass on record asks the usual hours, which delete what the snapshot lacks.
     assert.deepEqual(await times(NOW - HOUR), [NOW - HOUR]);
     assert.equal(asked.at(-1), NOW - 12 * HOUR);
+    // So does a pass that didn't read the last clean one.
+    assert.deepEqual(await times(undefined), [NOW - HOUR]);
+    assert.equal(asked.at(-1), NOW - 12 * HOUR);
     // A sweep that pages by time asks the usual hours on its first pass too.
     assert.deepEqual(await times(null, false), [NOW - HOUR]);
     assert.equal(asked.at(-1), NOW - 12 * HOUR);
+    // And a source fetched station by station.
+    const starts: number[] = [];
+    await pollSource({
+      source: {
+        ...source({}),
+        sweepsWhole: true,
+        observations: async (_s, start) => (starts.push(start.getTime()), []),
+      },
+      stations: [a],
+      store: memory(),
+      since: NOW - 12 * HOUR,
+      now: NOW,
+      clean: null,
+    });
+    assert.deepEqual(starts, [NOW - 12 * HOUR]);
   });
 
   it("says which station of a sweep sent only fill values", async () => {

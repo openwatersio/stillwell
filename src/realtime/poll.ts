@@ -37,7 +37,7 @@ const BATCH = 100;
  * fetched; by default every live one. A source whose sweep reads one snapshot
  * whatever it's asked for (`sweepsWhole`), with no clean pass on record, as
  * on its first, is swept from the start of the `GAP_DAYS`th UTC day before
- * today, as far back as a value can still be folded into its year file, so a
+ * today, as far back as a gap is asked again, which leaves two nightly folds, so a
  * station whose source serves only its last days keeps them; that pass only
  * adds and replaces values, since a snapshot can't say a stored one is gone.
  * Any other source asks from `since`, as a sweep that pages by time, or a
@@ -77,7 +77,7 @@ export async function pollSource({
   const id = source.metadata.id;
   if (!source.observations && !source.recent) throw new Error(`${id} has no observations`);
   const keepFrom = now - keepDays * DAY_MS;
-  // As far back as a value has folds left to reach its year file, as a gap is asked.
+  // As far back as a gap is asked again, which leaves a value two folds to reach its year file.
   const wide = source.recent && source.sweepsWhole && clean === null;
   const since = wide
     ? Math.min(usual, Math.floor(now / DAY_MS) * DAY_MS - GAP_DAYS * DAY_MS)
