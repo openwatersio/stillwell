@@ -81,16 +81,18 @@ function cachedDatasets(fresh = false): Promise<Dataset[]> {
 }
 
 /**
- * The header of a dataset's newest file, for a gauge's position; null, with a
- * warning, where it can't be read, so one bad file leaves the rest of the list.
+ * The header of a dataset's newest file with one, for a gauge's position;
+ * null, with a warning, where it can't be read or no file has a header, so one
+ * bad file leaves the rest of the list.
  */
 async function newestArchive(d: Dataset): Promise<Archive | null> {
-  const year = Math.max(...d.years.keys());
   try {
-    const archive = await archiveYear(d, year);
-    if (!archive) throw new Error(`its ${year} file is another gauge's`);
-    if (!("lat" in archive)) throw new Error(`its ${year} file has no header to give its position`);
-    return archive;
+    for (const year of [...d.years.keys()].sort((a, b) => b - a)) {
+      const archive = await archiveYear(d, year);
+      if (!archive) throw new Error(`its ${year} file is another gauge's`);
+      if ("lat" in archive) return archive;
+    }
+    throw new Error("none of its files has a header to give its position");
   } catch (e) {
     console.warn(`qld: leaving ${d.name} out of the list: ${(e as Error).message}`);
     return null;
@@ -143,10 +145,12 @@ async function archiveYear(d: Dataset, year: number): Promise<Archive | Readings
     throw new Error(`MSQ's ${year} archive at ${url} is station ${archive.number}, not ${d.code}`);
   }
   const span = new Set(named.flatMap((y) => holds(d, y)));
-  const stray = archive.rows.find((r) => !span.has(localYear(r.time)));
-  if (stray)
+  const stray = [...archive.rows.map((r) => r.time), ...archive.blank].find(
+    (t) => !span.has(localYear(t)),
+  );
+  if (stray !== undefined)
     throw new Error(
-      `MSQ's ${year} archive at ${url} has a reading in ${localYear(stray.time)}, at ${new Date(stray.time).toISOString()}`,
+      `MSQ's ${year} archive at ${url} has a reading in ${localYear(stray)}, at ${new Date(stray).toISOString()}`,
     );
   return archive;
 }
@@ -293,9 +297,11 @@ const localYear = (time: number) => new Date(time + LOCAL_OFFSET_MS).getUTCFullY
  * backfill reads the month whole once the file is published. Once the year
  * after the missing one has passed too, MSQ won't publish it, and the month
  * is read as the archive has it. A year only an `.ashx` file on
- * `www.tmr.qld.gov.au` holds, which refuses scripts, gives no values, and a
- * backfill's empty answer leaves what the store holds (question
- * `qld-archive-route`). A file of several years is read once. A file holding a year other than the
+ * `www.tmr.qld.gov.au` holds, which refuses scripts, throws, so a backfill
+ * leaves it missing (question `qld-archive-route`); the UTC year before is
+ * read without its first 10 hours. Where two files hold a time, a reading
+ * against no reading throws, as two readings that differ do. A file of
+ * several years is read once. A file holding a year other than the
  * catalogue's throws, except one the erratum `qld-years-filed-under-another`
  * lists, whose years are read from it.
  */
@@ -312,25 +318,40 @@ async function observations(station: Station, start: Date, end: Date): Promise<O
     throw new Error(`${station.id} is MSQ ${number}, but its archive is now ${d.code}`);
   const first = localYear(start.getTime());
   const last = localYear(end.getTime() - 1);
+  // A year only an .ashx file holds fails, so a backfill leaves it missing, but not for its first 10
+  // hours, which fall in the UTC year before: that year is read without them.
+  for (const [year, url] of d.unread)
+    if (year >= first && year <= last && end.getTime() > Date.UTC(year, 0, 1))
+      throw new Error(
+        `MSQ's ${year} for ${station.id} is only in ${url}, which refuses scripted requests (question qld-archive-route)`,
+      );
   // Each file that holds a year asked for, once: a file of several years, or one an erratum lists as holding another year.
   const files = new Map<string, Readings | null>();
   for (const [named, url] of d.years) {
     if (files.has(url) || !holds(d, named).some((y) => y >= first && y <= last)) continue;
     files.set(url, await archiveYear(d, named));
   }
-  // Where two files hold a time, as a copy of another year's file does, they must agree.
-  const held = new Map<number, { level: number; url: string }>();
+  // Where two files hold a time, as a copy of another year's file does, they must agree, a
+  // reading against no reading (null) too.
+  const held = new Map<number, { level: number | null; url: string }>();
+  const inRange = (t: number) => t >= start.getTime() && t < end.getTime();
   for (const [url, file] of files) {
-    for (const r of within(file?.rows ?? [], start, end, Flag.good)) {
-      const other = held.get(r.time);
-      if (other && other.level !== r.level)
+    const times: [number, number | null][] = [
+      ...(file?.rows ?? []).map((r): [number, number] => [r.time, r.level]),
+      ...(file?.blank ?? []).map((t): [number, null] => [t, null]),
+    ];
+    for (const [time, level] of times) {
+      if (!inRange(time)) continue;
+      const other = held.get(time);
+      if (other && other.level !== level)
         throw new Error(
-          `MSQ's files ${other.url} and ${url} hold ${station.id} at ${new Date(r.time).toISOString()} as ${other.level} and ${r.level} m`,
+          `MSQ's files ${other.url} and ${url} hold ${station.id} at ${new Date(time).toISOString()} as ${other.level ?? "no reading"} and ${level ?? "no reading"}`,
         );
-      held.set(r.time, { level: r.level, url });
+      held.set(time, { level, url });
     }
   }
   const rows: Observation[] = [...held]
+    .filter((e): e is [number, { level: number; url: string }] => e[1].level !== null)
     .sort((a, b) => a[0] - b[0])
     .map(([time, { level }]) => ({ time, level, flag: Flag.good }));
   // MSQ publishes a year's file early in the next, so a file is late, not abandoned, until the year after.

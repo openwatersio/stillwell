@@ -25,10 +25,15 @@ export interface Dataset {
   /**
    * Each year's file: on the catalogue's own host where it has one, or else a
    * year's file on `www.tmr.qld.gov.au`, which holds bare `DDMMYYYYHHMM level`
-   * lines. The files there of several years, `.ashx`, refuse scripted
-   * requests, and are left out (question `qld-archive-route`).
+   * lines.
    */
   years: Map<number, string>;
+  /**
+   * The years only a file of several years on `www.tmr.qld.gov.au`, `.ashx`,
+   * holds, by that file: it refuses scripted requests, so they can't be read
+   * (question `qld-archive-route`).
+   */
+  unread: Map<number, string>;
 }
 
 interface Package {
@@ -62,6 +67,8 @@ interface File {
   url: string;
   code: string;
   tmr: boolean;
+  /** An `.ashx` file of several years, which refuses scripted requests. */
+  unreadable: boolean;
 }
 
 export async function datasets(): Promise<Dataset[]> {
@@ -92,7 +99,7 @@ export async function datasets(): Promise<Dataset[]> {
       const file = decodeURIComponent(r.url.split("/").pop()!);
       const code = codeOf(r.url);
       const interval = INTERVAL.exec(file)?.[1];
-      if (!code || (interval && interval !== "10") || SEVERAL_YEARS.test(file)) continue;
+      if (!code || (interval && interval !== "10")) continue;
       const [first, last] = [Number(m[1]), Number(m[2] ?? m[1])];
       if (last < first)
         throw new Error(
@@ -104,6 +111,7 @@ export async function datasets(): Promise<Dataset[]> {
         url: r.url,
         code,
         tmr: host === "www.tmr.qld.gov.au",
+        unreadable: SEVERAL_YEARS.test(file),
       });
     }
     const readable = files.filter((f) => !f.tmr).sort((a, b) => b.last - a.last);
@@ -119,7 +127,7 @@ export async function datasets(): Promise<Dataset[]> {
     const own = new Set<number>();
     // The catalogue's own copies first, so a year also listed on www.tmr.qld.gov.au is read from them.
     for (const f of files.toSorted((a, b) => Number(a.tmr) - Number(b.tmr))) {
-      if (f.code !== newest.code) continue;
+      if (f.code !== newest.code || f.unreadable) continue;
       for (let year = f.first; year <= f.last; year++) {
         if (f.tmr && own.has(year)) continue;
         if (years.has(year))
@@ -128,6 +136,11 @@ export async function datasets(): Promise<Dataset[]> {
         if (!f.tmr) own.add(year);
       }
     }
+    const unread = new Map<number, string>();
+    for (const f of files)
+      if (f.code === newest.code && f.unreadable)
+        for (let year = f.first; year <= f.last; year++)
+          if (!years.has(year)) unread.set(year, f.url);
     const named = files.some((f) => f.code === newest.code && f.url.includes(slugOf(p.name)));
     out.push({
       named,
@@ -136,6 +149,7 @@ export async function datasets(): Promise<Dataset[]> {
       title: p.title,
       code: newest.code,
       years,
+      unread,
     });
   }
   return keepOnePerGauge(out);

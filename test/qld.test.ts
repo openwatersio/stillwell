@@ -347,6 +347,34 @@ test("parseBare refuses a file with no readings", () => {
   assert.throws(() => parseBare("\r\n", "061007A"), /no readings/);
 });
 
+test("parseBare keeps the times of 9.999 as blanks", () => {
+  const got = parseBare("010120190000  9.999\n010120190010  0.701\n", "061007A");
+  assert.deepEqual(got.blank, [Date.parse("2018-12-31T14:00Z")]);
+});
+
+test("parseBare refuses a level not to the millimetre, as a file cut inside its last line ends", () => {
+  assert.throws(
+    () => parseBare("311220192340  2.647\n311220192350  2\n", "061007A"),
+    /311220192350  2$/,
+  );
+  assert.throws(() => parseBare(`010220190000  ${"9".repeat(309)}\n`, "061007A"), /Unreadable/);
+});
+
+test("parseBare refuses a blank line among its readings", () => {
+  assert.throws(
+    () => parseBare("010120190000  0.662\n\n010120190010  0.701\n", "061007A"),
+    /blank line/,
+  );
+});
+
+test("parseArchive refuses a level that isn't a number it can hold", async () => {
+  const text = (await fixture("qld-tangalooma-2025.csv")).replace(
+    "01/01/2025 , 00:10 ,  9 ,   1.178",
+    `01/01/2025 , 00:10 ,  9 ,   ${"9".repeat(309)}`,
+  );
+  assert.throws(() => parseArchive(text), /no level/);
+});
+
 test("parseArchive reads 9.999 as no reading, still counting its row", async () => {
   // Townsville's 2020 file holds 2,795 of them where the gauge had no reading.
   const text = (await fixture("qld-tangalooma-2025.csv")).replace(
@@ -639,18 +667,38 @@ test("observations read a tmr year's headerless file in AEST", async (t) => {
   ]);
 });
 
-test("observations give a year only an .ashx file holds no values, and don't ask for it", async (t) => {
+test("observations throw for a year only an .ashx file holds, without asking for it", async (t) => {
+  // So a backfill leaves the year missing, not answered empty.
   const requests: string[] = [];
   await upstream(t, requests);
   const bundaberg = await station("qld/bundaberg");
   requests.length = 0;
+  await assert.rejects(
+    source.observations!(bundaberg, new Date("2005-01-01Z"), new Date("2006-01-01Z")),
+    /2005 .*H051011A_2001to2010\.ashx/,
+  );
+  assert.ok(!requests.some((u) => u.includes(".ashx")));
+});
+
+test("observations read the UTC year before an .ashx-only year without its first 10 hours", async (t) => {
+  // Bundaberg's 2016 served only as an .ashx file, after a readable 2015.
+  const inner = await upstream(t, [], (text) =>
+    text.replace("H051011A_2016.csv", "H051011A_2016.ashx"),
+  );
+  setTransport(async (url) =>
+    url.endsWith("H051011A_2015.csv") ? "311220152350  1.300\r\n" : inner(url),
+  );
+  const bundaberg = await station("qld/bundaberg");
   const rows = await source.observations!(
     bundaberg,
-    new Date("2005-01-01Z"),
-    new Date("2006-01-01Z"),
+    new Date("2015-01-01Z"),
+    new Date("2016-01-01Z"),
   );
-  assert.deepEqual(rows, []);
-  assert.ok(!requests.some((u) => u.includes(".ashx")));
+  assert.deepEqual(rows, [{ time: Date.parse("2015-12-31T13:50Z"), level: 1.3, flag: Flag.good }]);
+  await assert.rejects(
+    source.observations!(bundaberg, new Date("2016-01-01Z"), new Date("2017-01-01Z")),
+    /2016 .*\.ashx/,
+  );
 });
 
 test("observations read a headerless file on the catalogue's own host", async (t) => {
@@ -779,6 +827,25 @@ test("stations leave out an archive-only gauge whose newest file can't be read",
   const all = await byId();
   assert.equal(all.has("qld/lizard-island"), false);
   assert.ok(all.has("qld/mooloolaba"));
+});
+
+test("stations take an archive-only gauge's position from its newest file with a header", async (t) => {
+  // Lizard Island's 2010 file has a header; a 2011 file on tmr's host has none.
+  const inner = await upstream(t, [], (text) => {
+    const edited = text.replace(
+      /(\{\s*"name": "2010[^}]*"url": ")([^"]*r042002a_lizard-island_2010[^"]*)("[^}]*\})/,
+      (_, open, url, close) =>
+        `${open}${url}${close}, ${open.replace("2010", "2011")}http://www.tmr.qld.gov.au/x/H042002A_2011.csv${close}`,
+    );
+    assert.notEqual(edited, text);
+    return edited;
+  });
+  setTransport(async (url) =>
+    url.endsWith("H042002A_2011.csv") ? "010220110000  1.100\r\n" : inner(url),
+  );
+  const lizard = (await byId()).get("qld/lizard-island");
+  assert.ok(lizard);
+  assert.equal(lizard.lat, -(14 + 40 / 60));
 });
 
 test("observations read the catalogue again after a failed read", async (t) => {
@@ -916,6 +983,20 @@ test("observations refuse two files that hold one time at two levels", async (t)
   );
 });
 
+test("observations refuse two files where one holds a reading and the other no reading", async (t) => {
+  misfiled(t, 2024, [2024, 2025]);
+  const text = await fixture("qld-tangalooma-2025.csv");
+  const other = text.replace(
+    "01/01/2025 , 00:00 ,  9 ,   1.244",
+    "01/01/2025 , 00:00 ,  9 ,   9.999",
+  );
+  const tangalooma = await tangaloomaFiles(t, { 2024: joined(tangaloomaIn(text, 2024), other) });
+  await assert.rejects(
+    source.observations!(tangalooma, new Date("2024-12-31T00:00Z"), new Date("2025-01-01T00:00Z")),
+    /no reading/,
+  );
+});
+
 test("observations give a year whose file is listed as another year's copy no values", async (t) => {
   // As Pinkenba's 2017 file is a copy of its 2016 file, and no other file holds 2017.
   misfiled(t, 2024, [2023]);
@@ -973,6 +1054,20 @@ test("observations refuse a row outside its file's year", async (t) => {
   await assert.rejects(
     source.observations!(tangalooma, new Date("2025-01-01Z"), new Date("2025-02-01Z")),
     /2024/,
+  );
+});
+
+test("observations refuse a no-reading row outside its file's year", async (t) => {
+  const inner = await upstream(t);
+  const tangalooma = await station("qld/tangalooma");
+  const text = (await fixture("qld-tangalooma-2025.csv")).replace(
+    "01/01/2025 , 00:10 ,  9 ,   1.178",
+    "01/01/2024 , 00:10 ,  9 ,   9.999",
+  );
+  setTransport(async (url) => (url.includes("r101023_tangalooma-jetty_2025") ? text : inner(url)));
+  await assert.rejects(
+    source.observations!(tangalooma, new Date("2025-01-01Z"), new Date("2025-02-01Z")),
+    /reading in 2024/,
   );
 });
 

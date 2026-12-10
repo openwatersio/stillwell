@@ -82,8 +82,9 @@ export default {
         "MSQ's archive files from 1996 to about 2019, on www.tmr.qld.gov.au and some on www.data.qld.gov.au, hold bare DDMMYYYYHHMM level lines, with no header to state the gauge, datum or time zone.",
       response:
         "The adapter reads them as the gauge their file name's station number gives, on LAT, in AEST, as each gauge's later files with headers state theirs are. Question `qld-archive-route` asks MSQ to confirm this. A level of 9.999 would be read as no reading, as in the files with headers; none of these files holds one.",
-      evidence: `December 2026. The 144 headerless files of the tide-gauge-archived-interval-recordings datasets (${CATALOGUE}) and the www.tmr.qld.gov.au year files they link, read on 2026-12-09, hold 15,639,112 lines, every one a reading at a ten-minute mark, with no time listed twice and no 9.999. Each gauge's mean level in its last headerless year is within 3 cm of its first headed year's, but at Karumba (7 cm) and Weipa (6 cm), whose yearly means in the Gulf move by as much from one headed year to the next. Year by year at one-minute steps, Fishermans Landing's best lag against Port Alma is 4 minutes early to 2 late from 1998 to 2012 and 3 to 6 minutes early from 2013 to 2024, and South Trees' is within 3 minutes of its median in every year from 1996 to 2024, so no year holds a ten-minute clock error.`,
-      // Whole local years, each a file of 52,560 times less the gaps MSQ's file leaves.
+      evidence: `December 2026. The 144 headerless files of the tide-gauge-archived-interval-recordings datasets (${CATALOGUE}) and the www.tmr.qld.gov.au year files they link, read on 2026-12-09, hold 15,639,112 lines, every one a reading to the millimetre at a ten-minute mark, with no time listed twice, no 9.999, and no year's readings the same as another gauge's.\n\nOther records of these gauges, read from the store with \`pair-check\` at the lag that fits best: UHSLC's Cape Ferguson (\`uhslc/343a\`), on UTC, at 0 minutes in 1997, 2003, 2009, 2014, 2017 and 2019, with 1.3 to 3.2 cm RMS, and BOM's own Cape Ferguson gauge (\`bom/995\`) the same in 2009, 2014 and 2019; BOM's own Rosslyn Bay gauge (\`bom/996\`) at 0 minutes in 2019, with 3.6 cm RMS. GESLA's copies of Cardwell, Cooktown, Fishermans Landing, Half Tide Tug Harbour, South Trees and Thursday Island, which BOM supplied on UTC before 2020, hold the same values at the same times, with 0.0 cm RMS and mean difference, in each of 1998, 2006, 2013 and 2018 that both have, so the readings are in AEST, on the datum of those copies, and are the gauge the file is named for. Each gauge's mean level in its last headerless year is within 3 cm of its first headed year's, but at Karumba (7 cm) and Weipa (6 cm), whose yearly means in the Gulf move by as much from one headed year to the next. Year by year at one-minute steps, Fishermans Landing's best lag against Port Alma is 4 minutes early to 2 late from 1998 to 2012 and 3 to 6 minutes early from 2013 to 2024, and South Trees' is within 3 minutes of its median in every year from 1996 to 2024, so no year holds a ten-minute clock error. Lags between two MSQ gauges can't test the time zone, which the UHSLC and GESLA records do.`,
+      // Whole local years, each a file of 52,560 times less the gaps MSQ's file leaves; and GESLA's
+      // copy of Cardwell, on UTC, holding the same values at the same times, as read in AEST.
       async check(store) {
         const local = async (id: string, year: number) =>
           (await store.levels(id, `${year - 1}-12-31`, `${year + 1}-01-01`)).filter(
@@ -99,7 +100,56 @@ export default {
           if (n !== count)
             throw new Error(`The store holds ${n} ${id} levels in ${year} AEST, not ${count}`);
         }
+        const [from, to] = ["2006-03-01", "2006-03-08"];
+        const gesla = new Map(
+          (await store.levels("gesla/cardwell-h035012a-aus-bom", from, to)).map((r) => [
+            r.time,
+            r.level,
+          ]),
+        );
+        const shared = (await store.levels("qld/cardwell", from, to)).filter((r) =>
+          gesla.has(r.time),
+        );
+        // A week holds 1,008 ten-minute times.
+        if (shared.length < 1_000)
+          throw new Error(`Cardwell and GESLA's copy share ${shared.length} times from ${from}`);
+        const differ = shared.filter((r) => Math.abs(gesla.get(r.time)! - r.level) > 0.0005);
+        if (differ.length)
+          throw new Error(
+            `${differ.length} of Cardwell's levels from ${from} to ${to} differ from GESLA's copy at the same time`,
+          );
       },
+    },
+    {
+      id: "qld-fishermans-landing-2012-lone-reading",
+      stations: ["qld/fishermans-landing"],
+      since: "2012-06-01",
+      until: "2012-06-02",
+      from: "2012-06-01T22:20Z",
+      to: "2012-06-01T22:30Z",
+      handling: "flagged",
+      error:
+        "Fishermans Landing's archive gives −2.577 m at 08:20 AEST on 2 June 2012, after two hours with no reading and between readings of 3.864 and 3.710 m.",
+      response:
+        "The reading, at 22:20 UTC on 1 June, is flagged `suspect`, up to 22:30. The store's QC doesn't catch it, since the gap before it leaves it no close neighbour on that side.",
+      evidence: `The file H052003B_2011-2015.csv of fishermans-landing-tide-gauge-archived-interval-recordings (${CATALOGUE}), read on 2026-12-09. Of every file from before 2020, it's the only level below −0.3 m; LAT at the gauge is 0, and its other levels in 2011 to 2015 run from 0 to 5.251 m. GESLA's copy (\`gesla/fishermans_landing-h052003b-aus-bom\`) holds the same value, flagged \`suspect\` there.`,
+      check: (store, e) => flaggedSpan(store, e, e.stations ?? []),
+    },
+    {
+      id: "qld-sweers-island-1999-last-reading",
+      stations: ["qld/inscription-point-sweers-island"],
+      since: "1999-11-22",
+      until: "1999-11-23",
+      from: "1999-11-22T03:50Z",
+      to: "1999-11-22T04:00Z",
+      handling: "flagged",
+      error:
+        "Sweers Island's archive, which holds only 1999, ends with a reading of 9.81 m at 13:50 AEST on 22 November, after readings of 1.97 and 2.05 m.",
+      response:
+        "The reading, at 03:50 UTC, is flagged `suspect`, up to 04:00. The store's QC doesn't catch it, since as the last reading it has no neighbour after it.",
+      evidence: `The file r100036_inscription-point-sweers-island_1999_10min.csv of sweers-island-tide-gauge-archived-interval-recordings (${CATALOGUE}), read on 2026-12-09. Its other 8,012 levels run from 0.61 to 4 m.`,
+      // The file's last day: the readings before 13:50 AEST are sound.
+      check: (store, e) => flaggedSpan(store, e, e.stations ?? [], { untilDay: false }),
     },
     {
       id: "qld-townsville-2020-no-reading",
@@ -109,7 +159,7 @@ export default {
         "Townsville's 2020 archive gives 9.999 m, its stated maximum height, at 2,795 times where the gauge had no reading, among them every time from 23 to 25 June, 27 to 30 September and 27 November to 2 December local time.",
       response:
         "The adapter reads a level of 9.999 as no reading, so the store holds none of those times.",
-      evidence: `The 2020 file of townsville-tide-gauge-archived-interval-recordings (${CATALOGUE}), h100447_2020.csv, read on 2026-12-09, holds 2,795 rows of 9.999 from 27 January to 18 December, as runs of whole days and single readings; the gauge's levels around them are 0 to 4 m.`,
+      evidence: `The 2020 file of townsville-tide-gauge-archived-interval-recordings (${CATALOGUE}), h100447_2020.csv, read on 2026-12-09, holds 2,795 rows of 9.999 from 27 January to 18 December, as runs of whole days and single readings; the gauge's levels around them are 0 to 4 m. Of the catalogue's 611 files, no other holds a 9.999.`,
       async check(store, e) {
         const rows = await store.levels(e.stations![0]!, "2020-01-01", "2021-01-01");
         const bad = rows.filter((r) => r.level === 9.999).length;
@@ -119,8 +169,9 @@ export default {
           (r) => r.time >= Date.UTC(2020, 0, 27, 14) && r.time < Date.UTC(2020, 0, 28, 14),
         ).length;
         if (day) throw new Error(`The store holds ${day} Townsville levels on 28 January 2020`);
-        if (rows.length < 40_000)
-          throw new Error(`The store holds ${rows.length} Townsville levels in 2020`);
+        // Every other time the 2020 and 2021 files hold in UTC 2020.
+        if (rows.length !== 49_909)
+          throw new Error(`The store holds ${rows.length} Townsville levels in 2020, not 49,909`);
       },
     },
     {
@@ -233,10 +284,10 @@ export default {
       id: "qld-archive-route",
       stations: "every station",
       question:
-        "The archived interval recordings before about 2020, on www.tmr.qld.gov.au, have no header: each file is bare DDMMYYYYHHMM level lines. Are their readings on Lowest Astronomical Tide, in AEST, as the later files with headers say theirs are? And could the multi-year .ashx files, which refuse scripted downloads, be served as plain files, or moved to data.qld.gov.au beside the later ones? Twelve gauges, among them Townsville, Cairns, Mackay and Gladstone, have only an .ashx file for 1996 to 2014, and Bowen and Rosslyn Bay for 2001 to 2014.",
-      why: "The store reads the headerless files as LAT in AEST (erratum `qld-years-without-header`), and would backfill the .ashx-only gauges from the 1990s rather than from about 2015.",
+        "The archived interval recordings before about 2020, on www.tmr.qld.gov.au, have no header: each file is bare DDMMYYYYHHMM level lines. Are their readings on Lowest Astronomical Tide, in AEST, as the later files with headers say theirs are? And could the multi-year .ashx files, which refuse scripted downloads, be served as plain files, or moved to data.qld.gov.au beside the later ones? Twelve gauges have years only in an .ashx file: Bundaberg, Gladstone, Karumba, Mooloolaba and Mourilyan 1996 to 2014, Southport 1999 to 2014, Bowen, Rosslyn Bay and Urangan 2001 to 2014, Cairns 2009 to 2014, and Townsville and Weipa 2011 to 2014.",
+      why: "The store reads the headerless files as LAT in AEST (erratum `qld-years-without-header`), and would fill those twelve gauges' records back to the years the .ashx files hold.",
       meanwhile:
-        "The headerless files are read as LAT in AEST. Years only an .ashx file holds give no values.",
+        "The headerless files are read as LAT in AEST. A year only an .ashx file holds fails, so a backfill leaves it missing, and the first 10 hours of the next local year, which fall in it, aren't read.",
     },
     {
       id: "qld-archive-gaps",
