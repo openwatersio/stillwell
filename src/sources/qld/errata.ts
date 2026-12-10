@@ -1,4 +1,5 @@
-import { flaggedSpan, type ErrataFile } from "../../errata.ts";
+import { dayAfter, flaggedSpan, type ErrataFile } from "../../errata.ts";
+import { Flag } from "../../schema.ts";
 import { NAMES, SITES } from "./sites.ts";
 
 const CATALOGUE =
@@ -226,33 +227,40 @@ export default {
     {
       id: "qld-poruma-low-water-floor",
       stations: ["qld/poruma"],
-      since: "2026-12-03",
+      since: "2026-12-02",
+      from: "2026-12-02T14:00Z",
       until: null,
       handling: "flagged",
       error:
-        "The storm tide feed's Poruma gauge reads no lower than about 2.1 m. Whenever the tide falls below that, the feed holds the gauge's floor, 2.09 to 2.3 m, as the level, and at times it reads 5.176 m.",
+        "The storm tide feed's Poruma gauge reads no lower than about 2.1 m. Whenever the tide falls below that, the feed gives the gauge's floor, 2.09 to 2.3 m, as the level.",
       response:
-        "Poruma's levels from 3 December 2026 on are flagged `suspect`. Those above about 2.4 m follow the feed's prediction, but a level near the floor can't be told from a low tide the gauge missed.",
+        "Poruma's levels from 14:00 UTC on 2 December 2026 (3 December AEST) on are flagged `suspect`, since a level near the floor can't be told from a low tide the gauge missed.",
       evidence:
-        "Read from the feed on 2026-12-10, which held 3 to 10 December 2026. Poruma's lowest level each day was 2.09 to 2.18 m, while its prediction fell to 0.86 m and Warraber's gauge, about 10 km away, read down to 0.81 m. At the 189 readings whose prediction was below 1.5 m, Poruma read 1.14 m above it on average; at the 383 above 2.6 m, 0.04 m. No other feed site reads this much higher at low tide than at high tide, apart from Tewantin, upriver in the Noosa, by 0.35 m. The feed's first day, 3 December, already shows the floor, so it may start earlier.",
+        "Read from the feed on 2026-12-10, which held 3 to 10 December 2026 AEST, and compared with the feed's own prediction for Poruma and with Warraber's gauge, about 30 km away; no other record of Poruma exists. Poruma's lowest level each day was 2.09 to 2.18 m, while its prediction fell to 0.86 m and Warraber read down to 0.81 m. At the 189 readings whose prediction was below 1.5 m, Poruma read 1.14 m above it on average; at the 383 above 2.6 m, 0.04 m. Of the other feed sites, the next largest such difference between low and high tide is Tewantin's, upriver in the Noosa, at 0.35 m. Apart from the floor, 17 readings from 10:10 to 13:50 UTC on 9 December are 5.176 m, which QC flags. The feed's first reading already shows the floor, and the feed keeps only seven days, so it may have started earlier.",
       async check(store, e) {
         await flaggedSpan(store, e, e.stations ?? []);
-        // The floor itself, over the span's first three weeks: Poruma stays above 2 m while Warraber's low tides fall below 1.2.
-        const [since, until] = [e.since!, "2026-12-24"];
-        const [poruma, warraber] = await Promise.all([
-          store.levels("qld/poruma", since, until),
-          store.levels("qld/warraber", since, until),
-        ]);
-        if (!poruma.length || !warraber.length)
-          throw new Error(`The store holds no Poruma or Warraber levels from ${since}`);
-        const lowest = (rows: { level: number }[]) =>
-          rows.reduce((m, o) => Math.min(m, o.level), Infinity);
-        if (lowest(warraber) >= 1.2)
-          throw new Error(`Warraber's lowest level from ${since} is ${lowest(warraber)} m`);
-        if (lowest(poruma) < 2)
-          throw new Error(
-            `Poruma reads ${lowest(poruma)} m from ${since}, below the floor this entry describes`,
-          );
+        // The floor, over the span's first three weeks and over the last 30 days, so a repaired gauge fails the check.
+        const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+        for (const [since, until] of [
+          [e.since!, dayAfter(e.since!, 21)],
+          [day(Date.now() - 30 * 86_400_000), day(Date.now() + 86_400_000)],
+        ] as const) {
+          const read = async (id: string) =>
+            (await store.levels(id, since, until)).filter((o) => o.flag < Flag.bad);
+          const [poruma, warraber] = await Promise.all([read("qld/poruma"), read("qld/warraber")]);
+          const low = poruma.find((o) => o.level < 2);
+          if (low)
+            throw new Error(
+              `Poruma reads ${low.level} m at ${new Date(low.time).toISOString()}, below the floor this entry describes`,
+            );
+          // Poruma must have read at Warraber's low tides, or there was no floor to see.
+          const at = new Set(poruma.map((o) => o.time));
+          const shared = warraber.filter((o) => o.level < 1.2 && at.has(o.time)).length;
+          if (shared < 12)
+            throw new Error(
+              `Poruma reads at only ${shared} of Warraber's levels below 1.2 m from ${since} to ${until}`,
+            );
+        }
       },
     },
     {
