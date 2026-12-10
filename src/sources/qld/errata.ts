@@ -73,23 +73,35 @@ export default {
     {
       id: "qld-years-filed-under-another",
       stations: ["qld/pinkenba", "qld/tangalooma", "qld/munna-point-noosa-river"],
-      handling: "avoided",
+      handling: "corrected",
       error:
-        "Three archive files hold readings from years other than the one they're named for: Pinkenba's 2017 file holds 2016, Tangalooma Jetty's 2021 file holds 2020, and Munna Point's 2020 file holds 2020 and 2021.",
+        "Three archive files hold readings from years other than the one they're named for: Pinkenba's 2017 file holds a copy of 2016, Tangalooma Jetty's 2021 file holds 2020, and Munna Point's 2020 file holds 2020 and a copy of 2021. No file holds Pinkenba's 2017 or Tangalooma's 2021.",
       response:
-        "A backfill refuses a file with a reading outside its year, and with it each UTC year that reads it: the store holds no Pinkenba levels for 2016 and 2017, Tangalooma levels for 2020 and 2021, or Munna Point levels for 2019 and 2020.",
-      evidence: `The files r046047a_gateway-bridge-brisbane-river_2017_10min.csv, r101023_tangalooma-jetty_2021_10min.csv and r101484_munna-point-bridge-noosa-river_2020_10min.csv of their datasets (${CATALOGUE}), read on 2026-12-09, run through 2016, through 2020, and from 1 January 2020 to 31 December 2021, AEST.`,
+        "The adapter reads each of these files as holding the years listed here (`MISFILED` in index.ts), and refuses any other file with a reading outside its year. Where two files hold one time, their levels must agree. The store holds Pinkenba's 2016, Tangalooma's 2020 and Munna Point's 2020 and 2021, and no Pinkenba levels for 2017 or Tangalooma levels for 2021.",
+      evidence: `The files r046047a_gateway-bridge-brisbane-river_2017_10min.csv, r101023_tangalooma-jetty_2021_10min.csv and r101484_munna-point-bridge-noosa-river_2020_10min.csv of their datasets (${CATALOGUE}), read on 2026-12-09, run through 2016 AEST, through 2020, and from 4 February 2020 to 31 December 2021. Pinkenba's 2017 file holds the same 50,235 readings of 2016 as its 2016 file, time for time and level for level, and Munna Point's 2020 file the same 52,540 readings of 2021 as its 2021 file. Tangalooma's 2020 readings, 52,526, fit a harmonic fit to its own 2024 file best at lag 0, with 8.4 cm RMS hourly, as its 2019 (8.6 cm) and 2022 (8.8 cm) do; the Shorncliffe readings filed as its 2020 fit it best 20 minutes late.`,
       async check(store) {
-        const refused = [
-          ["qld/pinkenba", "2016-01-01", "2018-01-01"],
-          ["qld/tangalooma", "2020-01-01", "2022-01-01"],
-          ["qld/munna-point-noosa-river", "2019-01-01", "2021-01-01"],
+        // Each local year (AEST) in UTC, from 14:00 on 31 December before.
+        const local = async (id: string, year: number) =>
+          (await store.levels(id, `${year - 1}-12-31`, `${year + 1}-01-01`)).filter(
+            (r) => r.time >= Date.UTC(year - 1, 11, 31, 14) && r.time < Date.UTC(year, 11, 31, 14),
+          );
+        // Most of what each file holds of the year, which gaps the poller can't fill leave short.
+        const held = [
+          ["qld/pinkenba", 2016, 49_000],
+          ["qld/tangalooma", 2020, 51_000],
+          ["qld/munna-point-noosa-river", 2020, 46_000],
+          ["qld/munna-point-noosa-river", 2021, 51_000],
         ] as const;
-        for (const [id, from, to] of refused) {
-          const rows = await store.levels(id, from, to);
-          if (rows.length) throw new Error(`The store holds ${id} levels from ${from} to ${to}`);
-          const later = await store.levels(id, "2023-01-01", "2024-01-01");
-          if (!later.length) throw new Error(`The store holds no ${id} levels in 2023`);
+        for (const [id, year, least] of held) {
+          const n = (await local(id, year)).length;
+          if (n < least) throw new Error(`The store holds ${n} ${id} levels in ${year} AEST`);
+        }
+        for (const [id, year] of [
+          ["qld/pinkenba", 2017],
+          ["qld/tangalooma", 2021],
+        ] as const) {
+          const n = (await local(id, year)).length;
+          if (n) throw new Error(`The store holds ${n} ${id} levels in ${year} AEST`);
         }
       },
     },
@@ -132,13 +144,27 @@ export default {
       error:
         "Tangalooma Jetty's 2020 archive, r101023_tangalooma-jetty_2020_10min.csv, holds Shorncliffe Pier's readings: its header gives station 100903, SHORNCLIFFE PIER STORM SURGE.",
       response:
-        "A backfill refuses the file, since its station number isn't Tangalooma's, and the store holds no Tangalooma levels for 2020.",
+        "The adapter leaves this one file out (`ANOTHER_GAUGE` in index.ts), and refuses any other file whose station number isn't its gauge's. Tangalooma's 2020 levels come from its 2021 file, which holds them (erratum `qld-years-filed-under-another`).",
       evidence: `The file read on 2026-12-09 from the tangalooma-jetty-tide-gauge-archived-interval-recordings dataset (${CATALOGUE}) opens with Tidal Station Number =,100903.`,
-      async check(store, e) {
-        const rows = await store.levels(e.stations![0]!, "2020-01-01", "2021-01-01");
-        if (rows.length) throw new Error("The store holds Tangalooma levels in 2020");
-        const later = await store.levels(e.stations![0]!, "2023-01-01", "2024-01-01");
-        if (!later.length) throw new Error("The store holds no Tangalooma levels in 2023");
+      async check(store) {
+        const [from, to] = ["2020-03-01", "2020-03-08"];
+        const tangalooma = await store.levels("qld/tangalooma", from, to);
+        if (!tangalooma.length)
+          throw new Error(`The store holds no Tangalooma levels from ${from} to ${to}`);
+        const shorncliffe = new Map(
+          (await store.levels("qld/shorncliffe", from, to)).map((r) => [r.time, r.level]),
+        );
+        const shared = tangalooma.filter((r) => shorncliffe.has(r.time));
+        // A week holds 1,008 ten-minute times; too few shared can't tell the gauges apart.
+        if (shared.length < 500)
+          throw new Error(
+            `Tangalooma and Shorncliffe share ${shared.length} times from ${from} to ${to}`,
+          );
+        const same = shared.filter((r) => shorncliffe.get(r.time) === r.level).length;
+        if (same > shared.length / 2)
+          throw new Error(
+            `${same} of Tangalooma's ${tangalooma.length} levels from ${from} to ${to} are Shorncliffe's`,
+          );
       },
     },
   ],
