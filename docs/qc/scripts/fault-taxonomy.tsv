@@ -1,0 +1,187 @@
+id	source	n_stations	class	size_m	clock_min	duration	found_by	revealing_signal	second_signal	confusable_with	notes
+bodc-holyhead-2026-january-18	bodc	2	offset_block	0.66-0.71		hours	copy	tide_fit	duplicate	storm_surge	12 sparse readings; second sensor ASLVBG02 and Port Erin residuals show it
+bom-majuro-2005-2008-values	bom	1	wrong_series			years	copy	tide_fit	duplicate	none	Not the gauge's tide: M2 0.30 vs 0.50 m, mean 0.3 m low, uncorrelated with UHSLC
+bom-stony-point-november-2007-timing	bom	2	clock		12	months	copy	duplicate	neighbor	none	Two copies disagree by minutes; tide fit and neighbors can't choose which is wrong
+cco-repeated-hour	cco	15	clock		60	hours	copy	own_series	tide_fit	none	UK autumn DST hour folded onto one UTC hour; other hour empty; every station (15 CCO gauges)
+cco-west-bay-floor	cco	2	attenuation			days	tide_fit	tide_fit	duplicate	none	Gauge floors near chart datum at low water; secondary stuck; natural spring lows reach 0 m smoothly
+cco-lymington-sensor-failures	cco	4	stuck	2-9.5		weeks	agency_metadata	own_series		none	Held impossible values, whole-value steps, 2 m high blocks; secondary offset_block
+cdec-lib-early-zero-moves	cdec	2	datum_step	0.07-4.6		years	neighbor	neighbor	own_series	real_datum_change	Repeated unmarked zero moves; small ones need neighbors, 4.6 m jump visible alone
+cdec-lib-july-2020-offset	cdec	2	offset_block	1.14		weeks	copy	own_series	duplicate	river_flood	Sharp 1.14 m step in and out; USGS record of same gauge clean
+cmems-list-2024-level	cmems	2	datum_step	0.06-0.25		open	neighbor	neighbor		real_datum_change	Same step in PEGELONLINE's record, so duplicate doesn't help; grows over two days
+cmems-wangerooge-west-2026-dropout	cmems	1	stuck			days	copy	own_series	duplicate	none	Placeholder -7.45 m (PEGELONLINE's -2.40 m); CMEMS flags most
+cmems-holyhead-2026-erratic	cmems	2	spike	0.5-5.5		weeks	copy	own_series	duplicate	none	Erratic readings to 12 m carried from EA record
+cmems-holyhead-2026-april-erratic	cmems	2	spike	1.4-3.9		values	copy	own_series	duplicate	none	Four impossible values carried from EA record
+cmems-kornwerderzand-2025-10-05-ramp	cmems	2	stuck	1.1-1.2		hours	copy	tide_fit	neighbor	storm_surge	Slow ramp (interpolation-like) through a storm high water; secondary attenuation
+cmems-kornwerderzand-2026-07-26-off	cmems	2	spike	0.13-0.27		values	neighbor	own_series	duplicate	seiche	Isolated 10-min values off tide; RWS's own record clean
+cmems-buesum-spikes	cmems	2	spike	0.34-3		years	rule_scan	own_series	duplicate	none	Spikes to 3 m plus held values (3 cm RMS) only a duplicate shows; secondary stuck
+cmems-kilrush-2025-01-09-offset	cmems	2	offset_block	6		hours	copy	own_series	duplicate	none	Four values 6 m low, the drop in Marine Institute's own record
+cmems-west-bay-harbour-offset	cmems	2	offset_block	0.093		years	copy	duplicate	neighbor	real_datum_change	9 cm block, starts in a data gap; CCO's record clean
+cmems-cco-repeated-hour	cmems	26	clock		60	hours	copy	own_series	tide_fit	none	Copies carry cco-repeated-hour DST fold
+coops-boston-light-2001-offset	coops	2	offset_block	1.6		months	rule_scan	own_series	neighbor	none	Found by GESLA datum-jump rule
+coops-boston-light-2004-offset	coops	1	offset_block	1		weeks	rule_scan	own_series	neighbor	none	Found by GESLA datum-jump rule
+coops-brandywine-shoal-1998-datum	coops	1	datum_step	4.2-6.8		open	rule_scan	own_series	neighbor	real_datum_change	Older years on two other zeros
+coops-burlington-2002-datum	coops	2	datum_step	3.9		open	rule_scan	own_series	neighbor	real_datum_change	Pre-2002 values on another zero
+coops-kiptopeke-2001-offset	coops	1	offset_block	0.6-1.4		months	rule_scan	own_series	duplicate	none	Two-level offset block; GESLA's NOAA copy clean
+coops-wachapreague-2008-offset	coops	1	drift	0.3-1.6		months	rule_scan	own_series	duplicate	none	Grows over span then 0.8 m step back; secondary offset_block
+coops-bradmoor-island-2004-offset	coops	1	offset_block	1.3		weeks	rule_scan	own_series	neighbor	none	Found by datum-jump rule
+coops-wachapreague-2009-winter-offset	coops	1	offset_block	0.1-2		months	copy	tide_fit	duplicate	storm_surge	Preliminary 6-min above verified hourly by varying amount; secondary drift
+coops-wachapreague-2009-april-offset	coops	1	offset_block	0.67-1.5		days	copy	own_series	duplicate	none	Preliminary 6-min vs verified hourly
+coops-cypremort-point-2007-offset	coops	1	offset_block	0.103		months	copy	duplicate	neighbor	wind_setup	Constant 10 cm preliminary-vs-verified offset
+coops-st-helens-2002-offset	coops	1	offset_block	1.35		days	copy	own_series	duplicate	river_flood	Preliminary vs verified, Columbia River gauge
+coops-harvest-2004-offset	coops	1	offset_block	1.5-7.5		months	copy	own_series	duplicate	none	1.5 m block then climbs 6 m until record stops; secondary drift
+coops-bangor-2004-flat-preliminary	coops	1	stuck			months	rule_scan	own_series		none	Flat stepped levels, tide lost; secondary attenuation
+coops-battery-2004-flat-preliminary	coops	1	stuck			months	rule_scan	own_series		none	Flat for four months, tide lost
+coops-fort-point-2004-flat-preliminary	coops	1	stuck			weeks	rule_scan	own_series		none	Flat preliminary levels
+coops-conimicut-2004-flat-preliminary	coops	1	stuck			weeks	rule_scan	own_series		none	Flat stepped preliminary levels
+coops-mattituck-2004-flat-preliminary	coops	1	stuck			weeks	rule_scan	own_series		none	Flat preliminary levels, 1 cm daily range
+coops-mattituck-2005-flat-preliminary	coops	1	stuck			weeks	rule_scan	own_series		none	Flat preliminary levels, 2 cm daily range
+coops-south-jamesport-2005-flat-preliminary	coops	1	stuck			weeks	rule_scan	own_series		none	Flat preliminary levels at two values
+coops-mccreadys-creek-2004-flat-preliminary	coops	1	stuck			weeks	rule_scan	own_series		none	Steps between flat levels; secondary attenuation (18 cm range)
+coops-fort-mchenry-marsh-2004-flat-preliminary	coops	1	stuck			weeks	rule_scan	own_series	neighbor	none	Floor clipping at 1.07 m, isolated spikes; Baltimore 0.75 km confirms
+coops-wachapreague-2001-ceiling-flat-preliminary	coops	1	stuck			months	rule_scan	own_series		storm_surge	Ceiling clipping near 2.07 m, repeatedly for hours or days
+coops-chesapeake-light-2003-flat-preliminary	coops	1	stuck			months	rule_scan	own_series		none	Placeholder 0.000 m for seven months
+coops-galveston-jetty-2002-flat-preliminary	coops	1	stuck			months	rule_scan	own_series		none	Sparse values on a 1.39 m floor; secondary attenuation
+crms-0626-marsh-well	crms	1	wrong_series			years	agency_metadata	duplicate	metadata	none	Marsh-well (soil water) rows under surface-water code; equal W01 exactly
+dwr-tom-paine-intake-1996	dwr	2	wrong_series	0.8		years	neighbor	neighbor		none	Holds neighbor gauge B95420's values for a year, then on old zero; secondary datum_step
+dwr-a02100-zero-change-day	dwr	1	datum_step			hours	own_series	own_series	metadata	real_datum_change	Real zero change mid-day; whole-day epoch puts morning on wrong zero
+dwr-b91511-zero-change-day	dwr	1	datum_step			hours	own_series	own_series	duplicate	real_datum_change	Real zero change mid-day; whole-day epoch puts morning on wrong zero
+ea-holyhead-2026-january	ea	3	drift	0.1-1.05		weeks	copy	neighbor	duplicate	storm_surge	Readings drift from tide; one of two sensors; residual vs Port Erin shows it
+ea-holyhead-2026-erratic	ea	1	spike	0.5-5.5		weeks	rule_scan	own_series	duplicate	none	Erratic readings to 8.94 m and at -3.05 m floor; secondary stuck
+ea-holyhead-2026-april-erratic	ea	1	spike	0.5-4.8		days	own_series	own_series	duplicate	none	Erratic readings above any tide or at floor
+ea-washpile-2026-offset	ea	1	datum_step	3.1-3.2		open	rule_scan	own_series	neighbor	real_datum_change	3.2 m shift across a six-week gap
+ea-dover-2026-offset	ea	1	offset_block	4.6		weeks	rule_scan	own_series	neighbor	none	Found by datum-jump rule
+ea-immingham-aod-offset	ea	1	offset_block	1.46		days	copy	own_series	duplicate	none	AOD series steps 1.46 m and back; chart-datum series of same gauge clean
+gesla-dwr-antioch-before-1995	gesla	1	datum_step	0.075		open	copy	neighbor		real_datum_change	Copy carries DWR's 7.5 cm zero change; DWR file has it too, so duplicate can't
+gesla-dwr-miner-slough-before-1996	gesla	1	datum_step	1.2		open	copy	own_series	neighbor	real_datum_change	Copy carries DWR's 1.2 m zero change
+gesla-dwr-bryte-before-1988	gesla	1	datum_step	0.58		open	copy	own_series	duplicate	river_flood	Copy steps 0.58 m at a river gauge; amount unmeasured
+gesla-dwr-antioch-zero-day-early	gesla	1	datum_step	0.91		days	copy	duplicate	metadata	real_datum_change	Copy applies a real zero change one day early
+gesla-dwr-union-point-zero-day-early	gesla	1	datum_step	0.91		days	copy	duplicate	metadata	real_datum_change	Copy applies a real zero change one day early
+gesla-dwr-old-river-head-zero-early	gesla	1	datum_step	0.91		months	copy	duplicate	metadata	real_datum_change	Copy applies a real zero change ten weeks early
+gesla-dwr-san-andreas-low	gesla	1	datum_step	1.5		open	copy	own_series	duplicate	real_datum_change	Copy 1.5 m low after a gap; DWR falls only 0.17 m
+gesla-dwr-middle-river-high	gesla	1	datum_step	0.85		open	copy	own_series	duplicate	real_datum_change	Copy 0.85 m above DWR from a day on
+gesla-dwr-i-street-before-2016	gesla	1	datum_step	0.073		open	copy	duplicate	neighbor	real_datum_change	Copy applied wrong datum adjustment (0.649 vs 0.722 m) to older values
+gesla-cape-ferguson-clock-drift	gesla	1	clock		0-38	years	copy	tide_fit	duplicate	none	Wandering clock, lag growing over three years; two other copies clean
+gesla-datum-jumps	gesla	9	datum_step	1-26		years	own_series	own_series	neighbor	real_datum_change	Nine records mix zeros meters apart; some are bounded offset blocks
+gesla-usgs-nj-2003-daylight-time	gesla	6	clock		60	months	rule_scan	tide_fit	neighbor	none	DST hour applied to six NJ tide gauges for five weeks
+gesla-crms0008-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Marsh-well series served as surface water under one record
+gesla-crms0058-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Marsh-well (soil water) series served as surface water, then H01
+gesla-crms0059-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Marsh-well (soil water) series served as surface water, then H01
+gesla-crms0065-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Marsh-well (soil water) series served as surface water, then H01
+gesla-crms0089-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Marsh-well (soil water) series served as surface water, then H01
+gesla-crms0090-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Whole record is the marsh well; also an hour early (secondary clock)
+gesla-crms0114-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Marsh-well (soil water) series served as surface water, then H01
+gesla-crms0115-marsh-well	gesla	1	wrong_series			months	copy	duplicate	metadata	none	Marsh-well (soil water) series served as surface water, then H01
+gesla-crms0117-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Marsh-well (soil water) series served as surface water, then H01
+gesla-crms0120-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Marsh-well (soil water) series served as surface water, then H01
+gesla-crms0128-marsh-well	gesla	1	wrong_series			years	copy	duplicate	metadata	none	Whole record is the marsh well; also an hour early (secondary clock)
+gesla-kornwerderzand-2025-10-05-ramp	gesla	2	stuck	1.1-1.2		hours	copy	tide_fit	neighbor	storm_surge	Copies carry CMEMS's slow ramp through a storm high water
+gesla-scott-base-ttw-clock-2024-10	gesla	1	clock		60	days	tide_fit	tide_fit	duplicate	none	UTC+13 to UTC+12 change on an unsettled day; daily fits can't choose
+gesla-scott-base-ttw-held-2016	gesla	1	stuck			weeks	own_series	own_series	duplicate	ice	One value held 643 hours after gauge failed
+gesla-scott-base-ttw-held-2022	gesla	1	stuck			months	own_series	own_series	duplicate	ice	One value held 5,662 hours, flagged good
+gesla-scott-base-ttw-held-2023-08	gesla	1	stuck			months	own_series	own_series	duplicate	ice	Near-constant slow ramp through gauge failure
+gesla-scott-base-ttw-held-2023-12	gesla	1	stuck			months	own_series	own_series	duplicate	ice	Linear fall 0.0005 m/h, not measurements
+gesla-scott-base-ttw-failed-2016	gesla	1	stuck			days	copy	own_series		none	Failed sensor readings 0.01-0.4 m carried from LINZ file
+gesla-scott-base-ttw-failed-2018-12	gesla	1	stuck			days	copy	own_series		none	Constant 2.10 m and spikes carried from LINZ file; secondary spike
+gesla-scott-base-ttw-failed-2019	gesla	1	stuck			months	copy	own_series		none	0.01 m with spells of 7.999 m placeholder
+gesla-scott-base-ttw-failed-2020	gesla	1	stuck			months	copy	own_series		none	Failed readings at fixed small values
+gesla-scott-base-ttw-failed-2021	gesla	1	drift	1.4		months	copy	tide_fit	own_series	ice	Drift 1.5 to 0.1 m with shrunken tide; secondary attenuation
+gesla-scott-base-ttw-failed-2022	gesla	1	stuck			days	copy	own_series		none	Failed readings near 0.01 m and 8.0 m spell
+gesla-liberty-island-2015-2019-zero	gesla	1	datum_step	5.19		years	copy	own_series	neighbor	real_datum_change	Copy carries CDEC's earlier zero, handled at CDEC by an epoch
+gesla-soma-2011-zero	gesla	1	datum_step			years	copy	neighbor	duplicate	earthquake_land_motion	Copy carries JODC's post-tsunami zero moves
+jodc-ominato-1952-offset	jodc	1	offset_block	2.1		months	own_series	own_series	neighbor	none	First five months of record 2.1 m high; GESLA metadata notes datum issue
+linz-kaikoura-uplift	linz	1	datum_step	0.88-1.0		open	agency_metadata	own_series	metadata	earthquake_land_motion	Real coseismic uplift carried without datum note
+linz-owenga-sensor-41-spikes	linz	1	spike	1.7-13		days	own_series	own_series	duplicate	none	Spikes to 16.2 m on backup sensor
+linz-korotiti-bay-sensors	linz	2	offset_block	0.2-9		years	copy	own_series	duplicate	none	Two sensors disagree; sensor 40 erratic and meters high from 2023; secondary spike
+linz-devonport-sensor-fault-2012	linz	2	spike	0.3-4.8		months	copy	own_series	duplicate	none	Erratic sensor 40, daily ranges to 5.8 m
+linz-boat-cove-sensor-fault-2013	linz	2	spike			months	copy	own_series	duplicate	none	Erratic sensor 40, ranges to 11.7 m, stuck days; secondary stuck
+linz-boat-cove-sensor-fault-2014	linz	1	stuck			months	own_series	own_series		none	Both sensors fail: constants 4.85, -4.85, 34.5 m and spikes; secondary spike
+linz-fishing-rock-sensor-fault	linz	1	stuck			months	own_series	own_series	duplicate	none	Sensor 40 near -4.84 m floor with wide scatter; sensor 41 later sticks
+linz-napier-sensor-fault-2010-12	linz	2	spike	0.3-25		weeks	copy	own_series	duplicate	none	Erratic sensor 40, medians to 27.9 m
+linz-cape-roberts-unreliable-2009	linz	1	drift	2.4		months	agency_metadata	own_series	neighbor	ice	Level climbs 2.4 m with unchanged tide; README marks unreliable
+linz-scott-base-step-2018	linz	1	datum_step	0.088		days	agency_metadata	neighbor	metadata	ice	TG0 drift then sharp 8 cm offset per README; Cape Roberts confirms
+linz-scott-base-steps-2019-01	linz	2	offset_block	0.07-0.19		days	agency_metadata	neighbor	metadata	ice	Three logged TG0 shifts within two days, nearly cancelling
+linz-scott-base-unreliable-2021	linz	2	drift	0.2-0.3		months	agency_metadata	neighbor	metadata	ice	TG0 drift and six logged shifts; tide intact
+marine-institute-castletownbere-2026-offsets	marine-institute	2	offset_block	0.4-4.5		months	rule_scan	own_series	duplicate	none	Far too low on and off for three months; CMEMS copy flags them
+marine-institute-kilrush-2024-offset	marine-institute	2	offset_block	5.6		weeks	rule_scan	own_series	neighbor	none	5.6 m low, flat at first; secondary stuck
+marine-institute-kilrush-2025-offsets	marine-institute	2	offset_block	0.5-4.7		months	rule_scan	own_series	neighbor	none	Repeated on-off steps, same gauge as other Kilrush offsets
+marine-institute-malin-head-2026-offset	marine-institute	2	offset_block	0.6-4.1		months	rule_scan	own_series	neighbor	none	Stalls then low and high blocks of varying size; secondary stuck
+marine-institute-malin-head-2026-may-offset	marine-institute	2	offset_block	1.7-3.0		days	neighbor	own_series	neighbor	none	Stall then 1.7-3.0 m low; secondary stuck
+marine-institute-sligo-2026-offset	marine-institute	2	offset_block	4		weeks	rule_scan	own_series	neighbor	none	4 m low for a week; CMEMS copy follows
+marine-institute-dublin-port-2020-offset	marine-institute	2	offset_block	5.8		weeks	rule_scan	own_series	neighbor	none	5.8 m low; CMEMS copy differs differently
+marine-institute-kilrush-2025-01-09-offset	marine-institute	2	offset_block	7		hours	own_series	own_series	duplicate	none	Four-hour 7 m drop and return
+marine-institute-kilrush-2025-08-offsets	marine-institute	2	offset_block	4-5.5		days	neighbor	own_series	neighbor	none	Drifts down then 4-5.5 m low; secondary drift
+marine-institute-kilrush-2025-08-09-offset	marine-institute	2	offset_block	1.5-4.6		days	neighbor	own_series	neighbor	none	1.5-4.6 m low for a day and a half
+marine-institute-skerries-2017-327m	marine-institute	1	spike	325		values	own_series	own_series		none	Two values of 327.73 m between missing values
+pegelonline-wangerooge-ost-filled	pegelonline	1	wrong_series	0.01-0.08		months	rule_scan	neighbor		none	Filled with neighbor Wangerooge West's values less a stepping offset
+pegelonline-helgoland-suedhafen-2013-clock	pegelonline	4	clock		13-19	months	rule_scan	tide_fit	neighbor	none	Tide late 19 min semidiurnal; every copy carries it
+pegelonline-bake-z-2004-offset	pegelonline	2	offset_block	0.5-1.0		months	rule_scan	tide_fit	neighbor	storm_surge	Winter offset ending with 0.95 m step; GESLA carries it
+pegelonline-helgoland-binnenhafen-2000-offset	pegelonline	3	datum_step	0.25		open	rule_scan	neighbor		real_datum_change	Unrecorded 25 cm zero change; all copies carry it
+pegelonline-helgoland-suedhafen-2001-offset	pegelonline	4	datum_step	0.29-0.75		open	neighbor	neighbor		real_datum_change	29 cm older zero plus two monthly blocks; step hidden in flagged years
+pegelonline-mittelgrund-2012-offset	pegelonline	2	offset_block	0.13		months	rule_scan	neighbor		storm_surge	13 cm block against Cuxhaven
+pegelonline-borkum-suedstrand-2014-offset	pegelonline	2	offset_block	0.11		months	rule_scan	neighbor		storm_surge	11 cm winter block against Fischerbalje
+pegelonline-schillig-2006-offset	pegelonline	2	offset_block	0.09		months	rule_scan	neighbor		wind_setup	9 cm block against Wilhelmshaven
+pegelonline-list-2024-level	pegelonline	2	datum_step	0.04-0.22		open	rule_scan	neighbor		real_datum_change	Lower since August 2024 by a varying amount, no zero change recorded; secondary drift
+pegelonline-bake-z-2002-offset	pegelonline	2	offset_block	0.8-2.4		weeks	rule_scan	own_series	neighbor	none	Two-level offset block
+pegelonline-wangerooge-west-2026-dropout	pegelonline	1	stuck			days	own_series	own_series	neighbor	storm_surge	Placeholder -2.40 m below 7.1 m after storm surge
+pegelonline-schillig-2026-dropout	pegelonline	1	stuck			weeks	own_series	own_series	neighbor	storm_surge	Placeholder -2.50 m after storm surge
+pegelonline-mellumplate-2026-dropout	pegelonline	1	stuck			days	own_series	own_series	neighbor	none	Same -2.50 m placeholder as Schillig, runs under QC's 6-hour flatline rule
+pegelonline-rechtenfleth-2026-11-11	pegelonline	1	stuck			hours	own_series	own_series	neighbor	none	Drop then holds at 0.56 m and 10.56 m for hours; secondary spike
+pegelonline-nienburg-2026-11-06	pegelonline	1	offset_block	1.9		hours	copy	neighbor	duplicate	river_flood	REST API values disagree with raw download; secondary duplicate_or_copy_artifact
+refmar-pointe-a-pitre-clock	refmar	4	clock		30-90	years	rule_scan	tide_fit	duplicate	none	Clock lag varies by half-year; 2024 barely fits at all
+refmar-nuku-hiva-old-clock-and-datum	refmar	1	clock		60-120	years	copy	tide_fit	duplicate	none	UTC read as French legal time; also 3.9-4.5 m off (secondary datum_step)
+refmar-socoa-1998-2001-raw-zero	refmar	1	offset_block	0.4		months	neighbor	neighbor		storm_surge	Unvalidated raw values wander off zero by up to 0.4 m; secondary drift
+refmar-socoa-2018-clock-and-zero	refmar	4	offset_block	0.24		months	neighbor	neighbor	tide_fit	storm_surge	0.24 m low for a year after a month of erratic clock (up to 12 h); secondary clock
+refmar-pont-du-brault-2017-2018-zero	refmar	1	offset_block	0.75		years	neighbor	tide_fit	neighbor	barrier_closure	0.75 m high at all tide states, so not river or locks
+refmar-ciboure-2023-2024-offsets	refmar	1	offset_block	0.4-1		weeks	neighbor	neighbor	tide_fit	river_flood	Sudden offsets fading over days, three times
+refmar-le-precheur-low-spans	refmar	1	offset_block	0.4-2.3		months	neighbor	own_series	neighbor	none	Four low spells starting with steps, last growing to 2 m; secondary drift
+refmar-deshaies-2026-offset	refmar	2	datum_step	1.2-2.7		open	neighbor	own_series	neighbor	real_datum_change	About 2 m high since June 2026, varying; CMEMS copy flags it
+refmar-la-cotiniere-offsets-2016-2020	refmar	1	offset_block	0.12-1.7		months	neighbor	neighbor	own_series	storm_surge	Two short 1.7 m spells plus a 14-month 0.12 m low spell
+refmar-cancale-vigicrues-2021-2025-datum	refmar	1	offset_block	1.4-2.8		years	rule_scan	own_series	neighbor	real_datum_change	Bounded other zero with 0.8 m drift inside; secondary drift
+refmar-rikitea-2007-datum	refmar	1	datum_step	5-6		years	rule_scan	own_series	duplicate	real_datum_change	Early record on two other zeros 5-6 m off
+refmar-papeete-uhslc-2010-offset	refmar	1	offset_block	0.95		years	rule_scan	own_series	duplicate	none	One-year 0.95 m block, also in GESLA's CMEMS copy
+refmar-dumont-durville-2024-station-fault	refmar	1	spike	1-2		years	own_series	own_series	tide_fit	ice	Off-tide single values and short blocks after ice damage; times up to 5 min early
+refmar-le-havre-tgb-2026-08-dropouts	refmar	1	stuck			months	neighbor	own_series	neighbor	none	Drops toward 0 m for hours on most days, macrotidal port
+refmar-le-havre-tgb-2026-09-dropouts	refmar	1	stuck			days	neighbor	own_series	neighbor	none	Drops toward 0 m again
+refmar-port-2000-2023-2025-dropouts	refmar	1	stuck			months	neighbor	own_series	neighbor	none	Sits near -3.0 m or 0 m for hours to days through whole tides
+refmar-vigie-le-havre-2024-12-readings	refmar	1	scale_or_unit	10-74		hours	neighbor	own_series	neighbor	none	Tide at about ten times its height, up to 74 m
+refmar-hiva-oa-2024-10-low	refmar	1	offset_block	0.7		weeks	neighbor	own_series	neighbor	none	0.7 m low between two gaps, with spikes
+refmar-le-havre-2024-2026-drops	refmar	1	offset_block	1.5-4.8		hours	neighbor	own_series	neighbor	none	Sudden drops around high water for hours; SHOM validated values carry them
+refmar-le-havre-2026-10-21-drop	refmar	2	offset_block	4.5		hours	neighbor	own_series	neighbor	none	Same high-water drop; CMEMS copy carries it
+refmar-urt-legal-time	refmar	2	clock		60-120	years	neighbor	tide_fit	neighbor	none	French legal time labels, seasonal 1 or 2 h
+refmar-bayonne-lesseps-legal-time	refmar	1	clock		60-120	years	neighbor	tide_fit	neighbor	none	French legal time labels, seasonal 1 or 2 h
+refmar-seine-1985-summer-clock	refmar	3	clock		60-70	months	neighbor	tide_fit	neighbor	none	Summer time applied in 1985 only
+refmar-crozet-1997-2004-clock-and-zero	refmar	3	offset_block	0.45-1.1		years	copy	own_series	tide_fit	none	Raw values above validated zero; 1998-2001 an hour late (secondary clock)
+rws-petten-meetraai3-2012-zero	rws	2	stuck			months	own_series	own_series	neighbor	none	0.00 fill values, then swings twice IJmuiden's; secondary scale_or_unit
+rws-petten-meetraai3-2013-march-zero	rws	2	stuck			days	own_series	own_series		none	0.00 m fill far too often
+rws-petten-meetraai3-2013-april-zero	rws	2	stuck			weeks	own_series	own_series		none	0.00 m fill in runs up to 5 hours
+rws-eemshaven-waddenzee-2016-offset	rws	2	offset_block	0.15-0.2		months	rule_scan	neighbor		wind_setup	15-20 cm block against Delfzijl
+rws-petten-transects-2000	rws	10	clock		49-64	months	neighbor	tide_fit	neighbor	none	Hour-early stamps; until December also 1-16 m above sea (secondary offset_block)
+rws-petten-transects-2001-clock	rws	8	clock		10-16	months	neighbor	tide_fit	neighbor	none	Drifting clock across transect series
+rws-petten-meetraai3-2002-september-clock	rws	2	clock		10-11	weeks	neighbor	tide_fit	neighbor	none	Single series late before its siblings
+rws-petten-transects-2002-october-clock	rws	8	clock		10-12	weeks	neighbor	tide_fit	neighbor	none	Transect series 10-12 min late for a month
+rws-petten-transects-2002-november-clock	rws	10	clock		35-63	weeks	neighbor	tide_fit	neighbor	none	About an hour late for a week
+rws-petten-zuid-2010-may-clock	rws	3	clock		14-20	days	neighbor	tide_fit	neighbor	none	Reference gauge late two days
+rws-petten-zuid-2011-lag	rws	3	attenuation			months	neighbor	tide_fit	neighbor	none	Growing lag (10-100 min) and shrinking range, a fouled-well signature; secondary clock
+rws-petten-zuid-2013-clock	rws	5	clock		10-18	weeks	neighbor	tide_fit	neighbor	none	Zuid and meetraai 03 late three weeks
+rws-petten-foreshore	rws	4	attenuation	0.3		years	neighbor	tide_fit	neighbor	none	Foreshore sensors left dry at low water hold above sea
+rws-borndiep-three-series	rws	2	wrong_series	1.2		months	own_series	own_series	neighbor	none	Two or three series interleaved under one code, 20-60 min apart
+rws-petten-meetraai6-1998-levels	rws	2	offset_block	1.1-1.7		days	neighbor	tide_fit	neighbor	none	Sparse values on three days stand above sea
+rws-petten-meetraai18-1999-value	rws	2	spike	9.4		values	neighbor	own_series	neighbor	none	One isolated value of 8.99 m NAP
+rws-petten-meetraai3-1998-clock	rws	1	clock		59	days	neighbor	tide_fit	neighbor	none	One day an hour late
+sfwmd-mbts-1992-datum	sfwmd	1	datum_step	1		open	rule_scan	own_series	neighbor	real_datum_change	Older values on a zero 1 m lower
+sfwmd-tpts-2001-offset	sfwmd	1	offset_block	1.1		months	rule_scan	own_series	neighbor	none	1.1 m low block
+smhi-eriksberg-2018-tingstadstunneln	smhi	2	wrong_series	0.03-0.07		months	rule_scan	neighbor		none	Holds neighbor Tingstadstunneln's values for ten months
+uhslc-suva-2023-august-offset	uhslc	2	offset_block	0.079		weeks	copy	duplicate	neighbor	none	8 cm block against BOM's record of same gauge
+uhslc-honiara-2023-offsets	uhslc	2	offset_block	0.029-0.09		months	copy	duplicate	tide_fit	none	Two small steps against BOM's record
+uhslc-honiara-2024-march	uhslc	2	offset_block	0.06-0.14		months	copy	duplicate	tide_fit	none	One month 10 cm high against BOM's record
+uhslc-goteborg-2007-hour-early	uhslc	3	clock		60	months	rule_scan	tide_fit	duplicate	none	Hour-early stamps at a microtidal gauge
+uhslc-goteborg-2011-hour-early	uhslc	3	clock		60	months	rule_scan	tide_fit	duplicate	none	Hour-early stamps at a microtidal gauge
+uhslc-cuxhaven-2024-march	uhslc	2	wrong_series	0.38-0.56		months	rule_scan	tide_fit	duplicate	none	Month matches no German Bight gauge even with a 45 min lag; secondary clock
+uhslc-cuxhaven-2024-summer	uhslc	2	wrong_series	0.26-0.54		months	rule_scan	tide_fit	duplicate	none	Two months match no gauge even with a 50 min lag; secondary clock
+uhslc-esperanza-1998-datum	uhslc	1	datum_step	3.3		open	rule_scan	own_series	duplicate	real_datum_change	Older RQ values on zero 3.3 m off; FD copy keeps one zero
+uhslc-milolii-2025-datum	uhslc	1	datum_step	1		open	rule_scan	own_series	neighbor	real_datum_change	Older values on zero about 1 m off
+uhslc-inhambane-2012-datum	uhslc	2	datum_step	1		open	rule_scan	own_series	duplicate	real_datum_change	Older values on FD zero, 1 m off RQ
+uhslc-qaqortoq-1996-reading	uhslc	2	spike	4.4		values	agency_metadata	own_series		none	Single value in a documented gap
+uhslc-hiva-oa-2024-zero-drift	uhslc	3	drift	0.7		years	neighbor	neighbor		real_datum_change	All three records drift low over 14 months then return; copies share it
+usace-ihnc-lock-low-readings	usace	1	offset_block	1.4-1.9		months	neighbor	own_series	neighbor	barrier_closure	Repeated drops to -1.4 m between normal readings, holds between; secondary spike
+usace-calcasieu-lock-2025-readings	usace	2	stuck			weeks	own_series	own_series		barrier_closure	West gage 16-17.6 m, east exactly 0.0 m for a month
