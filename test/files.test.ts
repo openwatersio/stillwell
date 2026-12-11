@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import { writeDays, writeSteps, type StepRow } from "../src/store/days.ts";
 import { HANDLING, published } from "../src/errata.ts";
 import { writeLinks } from "../src/links.ts";
 import { writeMatches } from "../src/matches.ts";
@@ -101,6 +102,16 @@ const STATION: Required<StoredStation> = {
 
 const HOUR = 3_600_000;
 const T = Date.UTC(2026, 0, 1);
+
+const STEP: StepRow = {
+  station: "test/a",
+  epoch: 1,
+  rule: "level_across_gap",
+  since: "2023-10-05T00:00:00.000Z",
+  before: "2014-09-30T00:00:00.000Z",
+  step_m: -1.08,
+  threshold_m: 0.5,
+};
 
 const FIT: Fit = {
   id: "test/a",
@@ -358,6 +369,12 @@ describe("published file definitions", () => {
                 },
               ],
             },
+            undefined,
+            {
+              found: [{ ...STEP, step_m: 0.81, rule: "datum_jump", threshold_m: 0.75 }, STEP],
+              unread: new Map([["test", ["test/a", "test/b"]]]),
+              unscanned: new Map([["test", ["test/b"]]]),
+            },
           ).rows,
           { rows: [], past: [] },
           NOW,
@@ -378,6 +395,20 @@ describe("published file definitions", () => {
         { id: "test/b", epoch: null, year: null },
         { id: "test/a", epoch: 1, year: 2024, hours: 10, flags: [1, 2, 3, 4, 5], version: "y" },
       ]),
+    days: () =>
+      writeDays(store, "test", [
+        {
+          id: "test/a",
+          epoch: 1,
+          year: 2025,
+          version: "x",
+          days: [20089, 20090],
+          median: [1.25, 1.5],
+          mean: [1.2, null],
+        },
+        { id: "test/a", epoch: 1, year: 2024, version: "y", days: [], median: [], mean: [] },
+      ]),
+    steps: () => writeSteps(store, "test", [{ ...STEP, epoch: 2 }, STEP]),
     analysis: () =>
       writeAnalysis(store, "test", [
         {

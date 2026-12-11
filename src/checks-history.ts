@@ -29,7 +29,7 @@ export type SeenRow = CheckRow & Seen;
 /** What says which finding a row is: its kind and what it is about. */
 export type Identity = Pick<
   CheckRow,
-  "finding" | "station" | "other" | "stations" | "how" | "record" | "datum"
+  "finding" | "station" | "other" | "stations" | "how" | "record" | "datum" | "epoch" | "since"
 >;
 
 /**
@@ -79,6 +79,10 @@ const KEYS: Record<Finding, (row: Identity) => (string | null)[]> = {
   datum_differs_from_fit: (r) => [r.station, r.datum],
   out_of_span: (r) => [r.station],
   inventory_unread: (r) => [sourceOf(r.station)],
+  level_across_gap: (r) => [r.station, String(r.epoch), r.since?.slice(0, 10) ?? null],
+  datum_jump: (r) => [r.station, String(r.epoch), r.since?.slice(0, 10) ?? null],
+  steps_unread: (r) => [sourceOf(r.station)],
+  steps_unscanned: (r) => [sourceOf(r.station)],
 };
 
 /** A kind this build doesn't have, as a file another build wrote can hold: everything it could be about. */

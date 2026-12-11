@@ -251,6 +251,23 @@ describe("Monthly workflow", () => {
     assert.match(lists, /--full "\* \]\]; then fit \|\| status=1; fi/);
   });
 
+  it("scans for zero steps before the fit, after the steps that rewrite year files, with a budget", () => {
+    const steps = jobs.lists!.steps;
+    const at = steps.findIndex((s) => s.run?.includes("monthly.sh steps"));
+    const index = (text: string) => steps.findIndex((s) => s.run?.includes(text));
+    assert.ok(at > index("monthly.sh list-backfills") && at > index("monthly.sh requalify-recent"));
+    assert.ok(at < index("monthly.sh fit"));
+    // Not on a refresh of named sources, as the fit isn't.
+    assert.equal(steps[at]!.if, "${{ !cancelled() && !inputs.sources }}");
+    const script = readFileSync("scripts/monthly.sh", "utf8");
+    // With no time left it still runs, reading nothing, so stations it can't reach are marked.
+    assert.match(script, /ingest steps "\$SOURCE" --budget "\$\(\(budget < 0 \? 0 : budget\)\)"/);
+    assert.doesNotMatch(script.slice(script.indexOf("steps() {")), /^\s+return 0/m);
+    const lists = script.slice(script.indexOf("  lists)"));
+    assert.ok(lists.indexOf("backfills lists ||") < lists.indexOf("then steps ||"));
+    assert.ok(lists.indexOf("then steps ||") < lists.indexOf("then fit ||"));
+  });
+
   it("runs every source's list backfills after its refresh, with the refresh's source keys", () => {
     const steps = jobs.lists!.steps;
     const at = steps.findIndex((s) => s.run?.includes("monthly.sh list-backfills"));

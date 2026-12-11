@@ -118,6 +118,8 @@ checks-history.parquet                        the findings of checks.parquet the
 <source>/.state/backfill.json                 stations each budgeted backfill … all walked, by its arguments, which a run with --resume leaves out
 <source>/.state/requalify.json                stations a requalify --budget run didn't finish, with their years, which the next starts with
 <source>/analysis.parquet                     what analyze measures from each station's levels, such as whether they carry a tide
+<source>/days.parquet                         each year file's daily median and mean of the levels QC passes, by the monthly steps scan
+<source>/steps.parquet                        the zero steps the monthly scan found in each station epoch, and the stations it didn't reach
 <source>/fits.parquet                         each station's harmonic fit: its window, its scores and what it read
 <source>/constituents.parquet                 each fit's candidate constituents, with their constants
 <source>/references.parquet                   slackwater-database's constants for each fitted gauge, scored on the fit's held-out year

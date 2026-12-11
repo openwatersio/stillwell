@@ -3,7 +3,7 @@ import { deletesFiles } from "./sources/gesla/dropped.ts";
 /**
  * Stations withheld from the store, because their owner refused republication
  * or their values aren't water levels (`Source.withheld`). A refresh drops them from the source's list and their
- * rows from its bounds, years, daily files, empty-years record, backfilled years, budgeted backfills' records, requalify list and analysis, and publishing
+ * rows from its bounds, years, daily files, empty-years record, backfilled years, budgeted backfills' records, requalify list, analysis, and zero-step days and steps, and publishing
  * leaves them out of stations.parquet. `ingest withhold <source>` deletes
  * their series files, and their rows, from a store that still holds them.
  */
@@ -45,6 +45,7 @@ import type { Source } from "./schema.ts";
 import { readCampaigns } from "./jobs/backfill-left.ts";
 import { dropYears } from "./store/years.ts";
 import { dropFits } from "./fit/store.ts";
+import { dropZeroSteps } from "./store/days.ts";
 
 /** Why a station, by its store ID, is withheld, or null; null for another source's station. */
 export function withheldReason(source: Source, id: string): string | null {
@@ -55,7 +56,7 @@ export function withheldReason(source: Source, id: string): string | null {
 
 /**
  * Drop withheld stations' rows from the source's bounds, years, daily files,
- * empty-years record, backfilled years, budgeted backfills' records, requalify list, analysis, with its history, and fits, in `store`, rewriting only a file that holds one. Returns
+ * empty-years record, backfilled years, budgeted backfills' records, requalify list, analysis, with its history, fits, and zero-step days and steps, in `store`, rewriting only a file that holds one. Returns
  * the station IDs it dropped rows for.
  */
 export async function dropWithheldRows(store: string, source: Source): Promise<string[]> {
@@ -119,6 +120,8 @@ export async function dropWithheldRows(store: string, source: Source): Promise<s
   for (const station of await dropAnalysis(store, id, held)) dropped.add(station);
   // Constants fitted to a station's values leave with them.
   for (const station of await dropFits(store, id, held)) dropped.add(station);
+  // The days read from a station's values, and the steps found in them, leave with them too.
+  for (const station of await dropZeroSteps(store, id, held)) dropped.add(station);
   // Last, so the values themselves are gone even if this file can't be written.
   for (const station of await dropYears(store, id, held)) dropped.add(station);
   return [...dropped].sort();
@@ -279,7 +282,7 @@ export async function removePrefixes(store: string, prefixes: string[]): Promise
  * their rows in the inventory and the analysis, and the backfilled years of
  * every station `drop` names, files or not, so a run after an earlier one
  * clears what that left; `cleared` lists those, or with `dryRun` would. The
- * rows of every station `drop` names go from the fit files too, files or not. Deletes only the directories that have files, and with `dryRun`
+ * rows of every station `drop` names go from the fit files and the zero-step days and steps too, files or not. Deletes only the directories that have files, and with `dryRun`
  * deletes nothing, returning what it would delete. The bounds keep them until
  * `compact --rebuild-bounds`.
  */
@@ -314,6 +317,7 @@ export async function dropFiles(
     );
   // Before the files and whether or not any are left, so a drop stopped after deleting them still takes these on its next run.
   await dropFits(store, source, (id) => dropped.has(id));
+  await dropZeroSteps(store, source, (id) => dropped.has(id));
   if (!ids.length) return { ids, prefixes, cleared };
   await remove(store, prefixes);
   const gone = new Set(ids);

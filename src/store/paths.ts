@@ -19,6 +19,8 @@ import type { Product } from "../schema.ts";
  *   <source>/stations.parquet                             one source's list, with datum epochs
  *   <source>/inventory.parquet                                each year file of levels: hours, values by flag and a version
  *   <source>/analysis.parquet                             what analysis measures from each station's levels, such as whether they carry a tide
+ *   <source>/days.parquet                                 each year file's daily median and mean of the levels QC passes
+ *   <source>/steps.parquet                                the zero steps the monthly scan found, and the stations it didn't reach
  *   <source>/fits.parquet                                 each station's harmonic fit: its window, the files it read and its scores
  *   <source>/constituents.parquet                         each fit's candidate constituents, kept or not, with their constants
  *   <source>/datums.parquet                               each fit's tidal datums: observed from its levels, and predicted from its constants
@@ -232,6 +234,16 @@ export function referencesPath(root: string, source: string): string {
 
 export function fitDatumsPath(root: string, source: string): string {
   return sourceFile(root, source, "datums.parquet");
+}
+
+/** Each year file's days of values QC passes, which the zero-step rules read (src/store/days.ts). */
+export function daysPath(root: string, source: string): string {
+  return sourceFile(root, source, "days.parquet");
+}
+
+/** The zero steps the Monthly `steps` command found in a source's station epochs (src/store/days.ts). */
+export function stepsPath(root: string, source: string): string {
+  return sourceFile(root, source, "steps.parquet");
 }
 
 export function yearsPath(root: string, source: string): string {

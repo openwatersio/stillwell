@@ -88,7 +88,7 @@ const id = (name: string) => `column-${name.replaceAll(".", "-")}`;
     <code>{r.pattern ?? r.path}</code>
     {r.sort && (
       <span>
-        , sorted by {r.sort.map((s: string) => s.replace(/ NULLS FIRST$/, "")).join(", ")}
+        , sorted by {r.sort.map((s: string) => s.replace(/ NULLS (FIRST|LAST)$/, "")).join(", ")}
       </span>
     )}
   </p>
