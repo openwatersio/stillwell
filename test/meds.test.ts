@@ -15,7 +15,13 @@ const archiveNotice = [
 
 /** A download link for `csv`, giving its size in bytes as MEDS's links do. */
 function linkTo(name: string, csv: string): string {
-  return `download-telecharger.asp?File=example&amp;Name=${name}&amp;Size=${Buffer.byteLength(csv)}`;
+  return `download-telecharger.asp?File=example&amp;Name=${name}&amp;Size=${Buffer.byteLength(csv, "latin1")}`;
+}
+
+/** `csv` as MEDS sends it, in Latin-1, given as the base64 the adapter asks for. */
+function file(csv: string, options: { base64?: boolean }): string {
+  assert.equal(options.base64, true, "The adapter reads the CSV's bytes");
+  return Buffer.from(csv, "latin1").toString("base64");
 }
 
 function downloadPage(link: string, notice = archiveNotice): string {
@@ -42,7 +48,7 @@ test("MEDS archive reads chart-datum UTC levels and preserves non-commercial ter
       return downloadPage(linkTo("7120-18-FEB-1909_slev.csv", csv));
     }
     assert.equal(new URL(url).searchParams.get("Name"), "7120-18-FEB-1909_slev.csv");
-    return csv;
+    return file(csv, options);
   });
   assert.deepEqual(
     await adapter.observations(
@@ -54,7 +60,9 @@ test("MEDS archive reads chart-datum UTC levels and preserves non-commercial ter
   );
   const igld = csv.replace("Datum,CD", "Datum,IGLD85");
   setTransport(async (_url, options) =>
-    options.method === "POST" ? downloadPage(linkTo("7120-18-FEB-1909_slev.csv", igld)) : igld,
+    options.method === "POST"
+      ? downloadPage(linkTo("7120-18-FEB-1909_slev.csv", igld))
+      : file(igld, options),
   );
   await assert.rejects(
     adapter.observations(
@@ -85,11 +93,11 @@ test("MEDS includes only verified gauges and keeps inventory gaps out of request
   assert.equal(station.commercial_use, false);
   assert.deepEqual(station.same_as, ["gesla/abbotts_harbour-382-can-meds"]);
   assert.equal(
-    stations.some((item) => item.id === "meds/65865"),
+    stations.some((item) => item.id === "meds/7955"),
     false,
   );
   assert.equal(
-    stations.some((item) => item.id === "meds/11995"),
+    stations.some((item) => item.id === "meds/4029"),
     false,
   );
 
@@ -116,7 +124,7 @@ test("MEDS preserves a half-hour UTC timestamp and the link to UHSLC at St. John
       assert.equal(new URL(url).searchParams.get("region"), "ATL");
       return downloadPage(linkTo("905.csv", body));
     }
-    return body;
+    return file(body, options);
   });
   assert.deepEqual(
     await adapter.observations!(
@@ -128,7 +136,7 @@ test("MEDS preserves a half-hour UTC timestamp and the link to UHSLC at St. John
   );
 });
 
-test("MEDS reads a row repeated exactly once and refuses a repeated hour with another level", async () => {
+test("MEDS keeps an hour's first row on an erratum's days and refuses a repeat elsewhere", async () => {
   const adapter = meds;
   const station = (await adapter.stations()).find((item) => item.id === "meds/3765")!;
   const datum = station.datum;
@@ -136,7 +144,9 @@ test("MEDS reads a row repeated exactly once and refuses a repeated hour with an
   const header = "Station_Number,3765\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n";
   const fetchWith = (rows: string, head = header) => {
     setTransport(async (_url, options) =>
-      options.method === "POST" ? downloadPage(linkTo("3765.csv", head + rows)) : head + rows,
+      options.method === "POST"
+        ? downloadPage(linkTo("3765.csv", head + rows))
+        : file(head + rows, options),
     );
     return adapter.observations!(
       { ...station, datum },
@@ -154,9 +164,15 @@ test("MEDS reads a row repeated exactly once and refuses a repeated hour with an
       { time: Date.parse("2019-08-23T07:00:00Z"), level: 0.59, flag: Flag.good },
     ],
   );
-  await assert.rejects(
-    fetchWith("2019/08/23 06:00,0.57,\n2019/08/23 06:00,0.58,\n"),
-    /Invalid MEDS archive row: 2019\/08\/23 06:00,0.58,/,
+  // As at Collingwood, the rows after an hour's first can give other levels; the first is GESLA's.
+  assert.deepEqual(
+    await fetchWith(
+      "2019/08/23 06:00,0.57,\n2019/08/23 06:00,0.58,\n2019/08/23 06:00,0.56,\n2019/08/23 07:00,0.59,\n",
+    ),
+    [
+      { time: Date.parse("2019-08-23T06:00:00Z"), level: 0.57, flag: Flag.good },
+      { time: Date.parse("2019-08-23T07:00:00Z"), level: 0.59, flag: Flag.good },
+    ],
   );
   await assert.rejects(
     fetchWith("2019/08/23 06:00,0.57,\n2019/08/23 07:00,0.59,\n2019/08/23 06:00,0.57,\n"),
@@ -174,6 +190,55 @@ test("MEDS reads a row repeated exactly once and refuses a repeated hour with an
   );
 });
 
+test("MEDS keeps Collingwood's first 05:00 row on a day its own erratum lists", async () => {
+  const station = (await meds.stations()).find((item) => item.id === "meds/11500")!;
+  const datum = station.datum;
+  assert.ok(datum);
+  const fetchDay = (
+    day: string,
+    rows = `${day} 05:00,-0.24,\n${day} 05:00,-0.26,\n${day} 05:00,-0.25,\n${day} 06:00,-0.21,\n`,
+  ) => {
+    const body = `Station_Number,11500\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n${rows}`;
+    setTransport(async (_url, options) =>
+      options.method === "POST" ? downloadPage(linkTo("11500.csv", body)) : file(body, options),
+    );
+    const start = Date.parse(`${day.replaceAll("/", "-")}T00:00:00Z`);
+    return meds.observations!({ ...station, datum }, new Date(start), new Date(start + 86_400_000));
+  };
+  assert.deepEqual(await fetchDay("2011/02/03"), [
+    { time: Date.parse("2011-02-03T05:00:00Z"), level: -0.24, flag: Flag.good },
+    { time: Date.parse("2011-02-03T06:00:00Z"), level: -0.21, flag: Flag.good },
+  ]);
+  // A repeat's level is checked too.
+  await assert.rejects(
+    fetchDay("2011/02/03", "2011/02/03 05:00,-0.24,\n2011/02/03 05:00,broken,\n"),
+    /Invalid MEDS archive level: 2011\/02\/03 05:00,broken,/,
+  );
+  // A repeat with a level where the first row gave none leaves the hour's level unknown.
+  await assert.rejects(
+    fetchDay("2011/02/03", "2011/02/03 05:00,,\n2011/02/03 05:00,-0.26,\n"),
+    /Invalid MEDS archive row: 2011\/02\/03 05:00,-0.26,/,
+  );
+  // So does a repeat with no level field at all.
+  await assert.rejects(
+    fetchDay("2011/02/03", "2011/02/03 05:00,-0.24,\n2011/02/03 05:00\n"),
+    /Invalid MEDS archive (row|level): 2011\/02\/03 05:00$/,
+  );
+  // An empty repeat of an empty first row gives the hour no level, as one empty row does.
+  assert.deepEqual(
+    await fetchDay(
+      "2011/02/03",
+      "2011/02/03 05:00,,\n2011/02/03 05:00,,\n2011/02/03 06:00,-0.21,\n",
+    ),
+    [{ time: Date.parse("2011-02-03T06:00:00Z"), level: -0.21, flag: Flag.good }],
+  );
+  // 7 February has no repeats, so its erratum doesn't list it.
+  await assert.rejects(
+    fetchDay("2011/02/07"),
+    /Invalid MEDS archive row: 2011\/02\/07 05:00,-0.26,/,
+  );
+});
+
 test("MEDS refuses a repeated row at a station the erratum doesn't list", async () => {
   const station = (await meds.stations()).find((item) => item.id === "meds/7120")!;
   const datum = station.datum;
@@ -181,7 +246,7 @@ test("MEDS refuses a repeated row at a station the erratum doesn't list", async 
   const body =
     "Station_Number,7120\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n2019/08/23 06:00,1.57,\n2019/08/23 06:00,1.57,\n";
   setTransport(async (_url, options) =>
-    options.method === "POST" ? downloadPage(linkTo("7120.csv", body)) : body,
+    options.method === "POST" ? downloadPage(linkTo("7120.csv", body)) : file(body, options),
   );
   await assert.rejects(
     meds.observations!(
@@ -201,7 +266,9 @@ test("MEDS refuses a CSV shorter than the size its download link gives", async (
     "Station_Number,7120\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n2019/08/23 06:00,1.57,\n2019/08/23 07:00,1.61,\n";
   const cut = whole.slice(0, whole.indexOf("2019/08/23 07:00"));
   const fetchWith = (link: string) => {
-    setTransport(async (_url, options) => (options.method === "POST" ? downloadPage(link) : cut));
+    setTransport(async (_url, options) =>
+      options.method === "POST" ? downloadPage(link) : file(cut, options),
+    );
     return meds.observations!(
       { ...station, datum },
       new Date("2019-08-23T00:00:00Z"),
@@ -210,6 +277,25 @@ test("MEDS refuses a CSV shorter than the size its download link gives", async (
   };
   await assert.rejects(fetchWith(linkTo("7120.csv", whole)), /is \d+ bytes, not \d+/);
   await assert.rejects(fetchWith("download-telecharger.asp?Name=7120.csv"), /not null/);
+});
+
+test("MEDS reads a Latin-1 CSV whose size counts each accented letter as one byte", async () => {
+  const station = (await meds.stations()).find((item) => item.id === "meds/7120")!;
+  const datum = station.datum;
+  assert.ok(datum);
+  const body =
+    "Station_Name,Verchères\nStation_Number,7120\nDatum,CD\nTime_zone,UTC\nObs_date,SLEV(metres)\n2019/08/23 06:00,1.57,\n";
+  setTransport(async (_url, options) =>
+    options.method === "POST" ? downloadPage(linkTo("7120.csv", body)) : file(body, options),
+  );
+  assert.deepEqual(
+    await meds.observations!(
+      { ...station, datum },
+      new Date("2019-08-23T00:00:00Z"),
+      new Date("2019-08-24T00:00:00Z"),
+    ),
+    [{ time: Date.parse("2019-08-23T06:00:00Z"), level: 1.57, flag: Flag.good }],
+  );
 });
 
 test("MEDS retains the full download notice and refuses a changed navigation condition", async () => {
@@ -240,7 +326,18 @@ test("MEDS reads the active gauges' unsettled years again each month", async () 
   assert.equal(meds.metadata.settles_after_months, 24);
   assert.deepEqual(await meds.schedule?.lists?.(new Date("2027-01-02Z")), [
     ["all", "2024", "2028", "--refetch"],
-    // Halifax is active, and its inventory ends in 2014.
+    // Halifax is active, and its inventory ends in 2014. So do others, earlier or later.
     ["490", "2014", "2028", "--refetch"],
+    ["1640", "1962", "2028", "--refetch"],
+    ["1650", "1975", "2028", "--refetch"],
+    ["1680", "2007", "2028", "--refetch"],
+    ["3075", "2023", "2028", "--refetch"],
+    ["7260", "2019", "2028", "--refetch"],
+    ["9422", "1963", "2028", "--refetch"],
+    ["15220", "2020", "2028", "--refetch"],
+    ["15330", "2020", "2028", "--refetch"],
+    ["15860", "1976", "2028", "--refetch"],
+    ["16005", "2020", "2028", "--refetch"],
+    ["16105", "1982", "2028", "--refetch"],
   ]);
 });
