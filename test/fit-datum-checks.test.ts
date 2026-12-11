@@ -309,6 +309,7 @@ describe("checkRows with fit gaps", () => {
     far: [],
     unused: {},
     apart: [],
+    offLevels: [],
     above: [],
   };
 

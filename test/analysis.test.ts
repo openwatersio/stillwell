@@ -10,6 +10,7 @@ import {
   RULES_HISTORY,
   reaches,
   analyze,
+  standingLevel,
   judge,
   markRequalified,
   modalStep,
@@ -616,7 +617,11 @@ describe("analyze", () => {
     const now = new Date(Date.UTC(2026, 3, 1));
     const first = await analyze(store, source, stations, { now });
     assert.deepEqual(first.failed, []);
-    assert.equal((await readAnalysis(store, "test")).get("test/1")!.tidal, true);
+    const measured = (await readAnalysis(store, "test")).get("test/1")!;
+    assert.equal(measured.tidal, true);
+    // The level is kept with the epoch it was measured in.
+    assert.ok(measured.level_m !== null);
+    assert.equal(measured.level_epoch, 1);
     // A year later its values span 20 days, too few to say, and come hourly.
     await writeObservations(
       path,
@@ -631,6 +636,9 @@ describe("analyze", () => {
     assert.equal(kept.analyzed, now.toISOString());
     // The step is measured whatever the values say about the tide.
     assert.equal(kept.step_s, 3600);
+    // The last level that could be measured stands, with its epoch.
+    assert.equal(kept.level_m, measured.level_m);
+    assert.equal(kept.level_epoch, 1);
     // New rules its options don't use leave it requalified under the verdict it keeps: a tidal river's QC leaves outliers off.
     await writeAnalysis(store, "test", [
       { ...kept, rules: RULES_HISTORY.at(-2)!.rules, requalified: now.toISOString() },
@@ -651,6 +659,64 @@ describe("analyze", () => {
     await analyze(store, source, stations, { now: new Date(Date.UTC(2027, 3, 3)) });
     const bumped = (await readAnalysis(store, "test")).get("test/1")!;
     assert.deepEqual([bumped.tidal, bumped.rules, bumped.requalified], [true, RULES, null]);
+  });
+});
+
+describe("a level and its epoch", () => {
+  const split = [
+    { id: 1, datum: "NAVD88", state: "closed" },
+    { id: 2, datum: "NAVD88", state: "open" },
+  ];
+
+  it("lets a level stand only on the zero it was measured on", () => {
+    const row = (level_epoch: number | null) => ({ level_m: 1.5, level_epoch });
+    assert.equal(standingLevel(row(1), river("1")), 1.5);
+    assert.equal(standingLevel(row(1), river("1", { epochs: split } as never)), null);
+    assert.equal(standingLevel(row(2), river("1", { epochs: split } as never)), 1.5);
+    // A row that names no epoch stands at a station that has had only one.
+    assert.equal(standingLevel(row(null), river("1")), 1.5);
+    assert.equal(standingLevel(row(null), river("1", { epochs: split } as never)), null);
+    assert.equal(standingLevel({ level_m: null, level_epoch: null }, river("1")), null);
+    assert.equal(standingLevel(undefined, river("1")), null);
+  });
+
+  it("judges a station again once its epoch changes, and keeps no level from the old zero", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-analysis-"));
+    await writeObservations(
+      seriesPath(store, "levels", "test", "1", 2026),
+      series(90, tide(0.5)),
+      "NAVD88",
+    );
+    await writeStationBounds(boundsPath(store, "test"), [
+      { id: "test/1", first: "2026-01-01T00:00:00Z", last: "2026-03-31T00:00:00Z" },
+    ]);
+    const now = new Date(Date.UTC(2026, 3, 1));
+    await analyze(store, source, [river("1")], { now });
+    const first = (await readAnalysis(store, "test")).get("test/1")!;
+    assert.deepEqual([first.tidal, first.level_epoch], [true, 1]);
+    // Nothing is due the next day.
+    const next = new Date(Date.UTC(2026, 3, 2));
+    assert.equal((await analyze(store, source, [river("1")], { now: next })).judged, 0);
+    // A new epoch with 20 days of values can't say, so the verdict stands and the level doesn't.
+    const moved = river("1", { epochs: split } as never);
+    await writeObservations(
+      seriesPath(store, "levels", "test", "1", 2026, 2),
+      series(20, tide(0.5)),
+      "NAVD88",
+    );
+    assert.equal((await analyze(store, source, [moved], { now: next })).judged, 1);
+    const kept = (await readAnalysis(store, "test")).get("test/1")!;
+    assert.deepEqual([kept.tidal, kept.level_m, kept.level_epoch], [true, null, null]);
+    // With 90 days the level is the new epoch's.
+    await writeObservations(
+      seriesPath(store, "levels", "test", "1", 2026, 2),
+      series(90, (h) => 3 + tide(0.5)(h)),
+      "NAVD88",
+    );
+    await analyze(store, source, [moved], { now: next });
+    const measured = (await readAnalysis(store, "test")).get("test/1")!;
+    assert.equal(measured.level_epoch, 2);
+    assert.ok(Math.abs(measured.level_m! - 3) < 0.1);
   });
 });
 

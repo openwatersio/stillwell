@@ -1028,7 +1028,16 @@ export const FILES = {
         // A file written before it was kept has no such column.
         optional: true,
         description:
-          "The middle level of the last year's usable values, in meters above the zero of the station's current epoch; null with under 30 days of them, or in a row judged before it was kept. Publish doesn't take a fit's tidal datums where their mean sea level stands more than 0.5 m from it.",
+          "The middle level of the last year's usable values, in meters above the zero of the epoch it was measured in (`level_epoch`); null with under 30 days of them, or in a row judged before it was kept. Publish doesn't take a set of tidal datums, a fit's or a linked series', where its mean sea level stands more than 0.5 m from it.",
+      },
+      {
+        name: "level_epoch",
+        type: "INTEGER",
+        nullable: true,
+        // A file written before it was kept has no such column.
+        optional: true,
+        description:
+          "The ID of the epoch `level_m` was measured in; null with no `level_m`, or in a row written before it was kept. Publish sets `level_m` beside a set of tidal datums only while that epoch is the station's current one, or, where the row names none, at a station with one epoch; `analyze` judges any other station again.",
       },
       {
         name: "sea_level",

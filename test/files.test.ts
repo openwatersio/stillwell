@@ -250,7 +250,16 @@ describe("published file definitions", () => {
       shifted: [],
       far: [],
     },
-    { joined: 0, fromFit: 0, unused: {}, apart: [], computed: 0, far: [], above: [] },
+    {
+      joined: 0,
+      fromFit: 0,
+      unused: {},
+      apart: [],
+      offLevels: [],
+      computed: 0,
+      far: [],
+      above: [],
+    },
     new Set(["test"]),
   ).rows;
 
@@ -322,6 +331,7 @@ describe("published file definitions", () => {
               fromFit: 0,
               unused: {},
               apart: [],
+              offLevels: [],
               computed: 0,
               far: [{ station: "test/a", record: "ticon/a", km: NaN }],
               above: [
@@ -391,6 +401,7 @@ describe("published file definitions", () => {
           drains: null,
           step_s: null,
           level_m: null,
+          level_epoch: null,
           sea_level: null,
           requalified: null,
         },

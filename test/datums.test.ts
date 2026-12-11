@@ -142,6 +142,7 @@ describe("withDatums against operators' published levels", () => {
 
       unused: {},
       apart: [],
+      offLevels: [],
       above: [],
     });
   });
@@ -621,6 +622,78 @@ describe("withDatums with terms and epochs", () => {
     assert.equal(byId(out, "rws/x").datums_source!.MHW, "computed");
     // The chart datum is chosen after the carry, among what the station then has.
     assert.equal(byId(out, "rws/x").chart_datum, "LAT");
+  });
+
+  it("carries no set to a series whose last year of levels stands over the limit from its mean sea level", () => {
+    const [a, b] = [
+      station("rws/x", { datum: "NAP", country_code: "NL", same_as: ["gesla/x-1-nld-rws"] }),
+      station("gesla/x-1-nld-rws", {
+        same_as: ["rws/x"],
+        datum_information: "Normal Amsterdam Level",
+      } as Partial<StoredStation>),
+    ];
+    const fit = fits(fitted("gesla/x-1-nld-rws", { MSL: 2, MHW: 3, LAT: 0.5 }));
+    const built = (level: number) =>
+      withDatums([a, b], [], NONE, fit, undefined, new Map([["rws/x", level]]));
+    // The set's mean sea level is 2 m above the gauge's zero, and its levels stand at 1.49 m.
+    const far = built(1.49);
+    assert.deepEqual(byId(far.stations, "rws/x").datums, {});
+    assert.deepEqual(far.report.offLevels, ["rws/x"]);
+    // The copy keeps its own fit's set, which `stationFit` tests against the copy's levels.
+    assert.equal(byId(far.stations, "gesla/x-1-nld-rws").datums.MSL, -2);
+    // At the limit the set is carried.
+    const near = built(1.5);
+    assert.deepEqual(byId(near.stations, "rws/x").datums, { MSL: -2, MHW: -3, LAT: -0.5 });
+    assert.deepEqual(near.report.offLevels, []);
+  });
+
+  it("carries no agency's tidal chart datum to a series whose levels refuse its set", () => {
+    const coops = station("coops/1", {
+      datums: { MSL: -2, MLLW: -1 },
+      same_as: ["gesla/h-1-usa-noaa"],
+    });
+    const copy = station("gesla/h-1-usa-noaa", { same_as: ["coops/1"] });
+    const shifts = new Map([["gesla/h-1-usa-noaa coops/1", 0]]);
+    const built = (level: number) =>
+      byId(
+        withDatums([coops, copy], [], shifts, undefined, undefined, new Map([[copy.id, level]]))
+          .stations,
+        copy.id,
+      );
+    const far = built(1.4);
+    assert.deepEqual(far.datums, {});
+    assert.equal(far.chart_datum, null);
+    assert.equal(far.official_chart_datum_offset_m, null);
+    const near = built(1.6);
+    assert.equal(near.chart_datum, "MLLW");
+    assert.equal(near.datums.MLLW, -1);
+  });
+
+  it("tests an agency's tidal chart datum that came through a series with no mean sea level", () => {
+    const ids = ["coops/1", "gesla/h-1-usa-noaa", "uhslc/9"];
+    const linked = (id: string) => ids.filter((other) => other !== id);
+    const coops = station("coops/1", { datums: { MSL: -2, MLLW: -1 }, same_as: linked("coops/1") });
+    // Its own source gives a set without a mean sea level, so it takes none and passes the chart datum on.
+    const between = station("uhslc/9", {
+      datums: { MHW: -3, MLW: -1 },
+      same_as: linked("uhslc/9"),
+    });
+    const copy = station("gesla/h-1-usa-noaa", { same_as: linked("gesla/h-1-usa-noaa") });
+    const shifts = new Map(
+      ids.flatMap((a) => linked(a).map((b): [string, number] => [`${a} ${b}`, 0])),
+    );
+    const { stations, report } = withDatums(
+      [coops, between, copy],
+      [],
+      shifts,
+      undefined,
+      undefined,
+      new Map([[copy.id, 1.4]]),
+    );
+    assert.equal(byId(stations, "uhslc/9").chart_datum, "MLLW");
+    assert.equal(byId(stations, copy.id).official_chart_datum_offset_m, null);
+    assert.notEqual(byId(stations, copy.id).chart_datum, "MLLW");
+    assert.deepEqual(report.offLevels, [copy.id]);
   });
 
   it("carries no part of a set to a series that has one", () => {

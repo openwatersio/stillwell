@@ -89,6 +89,7 @@ const NO_DATUMS = {
   far: [],
   unused: {},
   apart: [],
+  offLevels: [],
   above: [],
 };
 const REPORT: LinkReport = {
