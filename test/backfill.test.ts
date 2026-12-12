@@ -25,12 +25,14 @@ import {
 } from "../src/backfill.ts";
 import {
   listYears,
+  readExtremes,
   readJsonArray,
   readObservationFile,
   readObservations,
   readStationBounds,
   readTimeBounds,
   readYearFiles,
+  writeExtremes,
   writeJsonArray,
   writeObservations,
   writeStationBounds,
@@ -1716,7 +1718,7 @@ describe("backfillYear", () => {
     );
   });
 
-  it("reads each year file at most once, and none the listing didn't find", async () => {
+  it("reads each target once, including a year missing from the listing", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     await seed(store);
     const reads: string[] = [];
@@ -1726,8 +1728,11 @@ describe("backfillYear", () => {
     };
     const files = seriesFiles(dirOf(store), await listYears(dirOf(store)), counting);
     await walk(store, 0, async () => files);
-    // Five years written, from the three seeded files read once each.
-    assert.deepEqual(reads.sort(), ["1999.parquet", "2002.parquet", "2005.parquet"]);
+    // Five targets and two neighbors. An unlisted neighbor becomes a target on the next step.
+    assert.deepEqual(
+      reads.sort(),
+      [1999, ...years, 2005].map((y) => `${y}.parquet`),
+    );
     reads.length = 0;
     const again = seriesFiles(dirOf(store), await listYears(dirOf(store)), counting);
     await walk(store, 0.01, async () => again);
@@ -1735,6 +1740,98 @@ describe("backfillYear", () => {
       reads.sort(),
       [1999, ...years, 2005].map((y) => `${y}.parquet`),
     );
+  });
+
+  describe("when the listing omits the target year", () => {
+    const january = { time: +Y2024, level: 1, flag: Flag.good };
+    const july = { ...january, time: Date.UTC(2024, 6, 1), level: 2 };
+    const december = { ...january, time: Date.UTC(2024, 11, 1), level: 3 };
+    const fill = (dir: string) =>
+      backfillYear(
+        { ...source(0), keepsStored: true, observations: async () => [december] },
+        station,
+        "levels",
+        new Date(december.time),
+        Y2025,
+        epoch,
+        seriesFiles(dir, new Set([2023]), readObservationFile),
+        new Map(),
+      );
+
+    it("creates a genuinely absent file even if a glob matches another station", async () => {
+      const store = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const dir = join(store, "a*");
+      await writeObservations(join(store, "ab", "2024.parquet"), [january], "MLLW");
+      assert.equal(await fill(dir), 1);
+      assert.deepEqual(
+        (await readObservations(join(dir, "2024.parquet"))).map((r) => r.time),
+        [december.time],
+      );
+    });
+
+    it("keeps earlier levels", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const path = join(dir, "2024.parquet");
+      await writeObservations(path, [january, july], "STND");
+      assert.equal(await fill(dir), 3);
+      assert.deepEqual(
+        (await readObservations(path)).map((r) => r.time),
+        [january.time, july.time, december.time],
+      );
+    });
+
+    it("refuses a different datum and leaves the file intact", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const path = join(dir, "2024.parquet");
+      await writeObservations(path, [january], "MLLW");
+      await assert.rejects(fill(dir), /holds MLLW, not STND/);
+      assert.deepEqual(await readObservationFile(path), { rows: [january], datums: ["MLLW"] });
+    });
+
+    it("does not overwrite an unreadable file", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const path = join(dir, "2024.parquet");
+      writeFileSync(path, "truncated");
+      await assert.rejects(fill(dir), /parquet/i);
+      assert.equal(readFileSync(path, "utf8"), "truncated");
+    });
+
+    it("refuses a glob that matches another file and misses the target itself", async () => {
+      const store = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const dir = join(store, "a[bc]");
+      const path = join(dir, "2024.parquet");
+      await writeObservations(path, [january], "STND");
+      await writeObservations(join(store, "ab", "2024.parquet"), [july], "STND");
+      const before = readFileSync(path);
+      await assert.rejects(fill(dir), /no exact match/);
+      assert.deepEqual(readFileSync(path), before);
+    });
+
+    it("merges only the station's own extremes when its ID has a glob character", async () => {
+      const store = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const own = coopsStation("a*", "active");
+      const dir = seriesDir(store, "extremes", "coops", own.source_id);
+      const path = join(dir, "2024.parquet");
+      const low = { ...january, type: "low" as const };
+      const high = { ...december, type: "high" as const };
+      await writeExtremes(path, [low], "STND");
+      await writeExtremes(
+        seriesPath(store, "extremes", "coops", "ab", 2024),
+        [{ ...low, time: july.time }],
+        "MLLW",
+      );
+      await backfillYear(
+        { ...source(0), extremes: async () => [high] },
+        { ...own, products: ["extremes"] },
+        "extremes",
+        new Date(december.time),
+        Y2025,
+        epoch,
+        seriesFiles(dir, new Set([2023]), readerOf("extremes")),
+        new Map(),
+      );
+      assert.deepEqual(await readExtremes(path), [low, high]);
+    });
   });
 
   it("reads a year again after its read fails", async () => {
@@ -1763,19 +1860,18 @@ describe("backfillYear", () => {
   it("reads a year again after its write fails", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     await seed(store);
-    const reads: string[] = [];
-    const counting = (path: string) => {
-      reads.push(relative(dirOf(store), path));
-      return readObservationFile(path);
+    let reads = 0;
+    const counting = async (path: string) => {
+      const file = await readObservationFile(path);
+      // Create the directory after the read so only the write fails.
+      if (path.endsWith("2004.parquet") && ++reads === 1) mkdirSync(path);
+      return file;
     };
     const files = seriesFiles(dirOf(store), await listYears(dirOf(store)), counting);
-    // A directory where 2004's file goes fails its write; 2003 has read 2004 as empty.
-    mkdirSync(join(dirOf(store), "2004.parquet"));
     await assert.rejects(walk(store, 0, async () => files));
-    assert.ok(!reads.includes("2004.parquet"));
     rmSync(join(dirOf(store), "2004.parquet"), { recursive: true });
     await files.get(2004);
-    assert.ok(reads.includes("2004.parquet"));
+    assert.equal(reads, 2);
   });
 
   it("keeps every stored value of a keepsStored source, such as a day it fetched nothing for", async () => {
@@ -2033,7 +2129,7 @@ describe("backfillYear", () => {
     });
   });
 
-  it("reads extremes once, for their datum and rows", async () => {
+  it("reads each target's extremes once, for their datum and rows", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     const dir = seriesDir(store, "extremes", "coops", "8000001");
     let reads = 0;
@@ -2056,7 +2152,7 @@ describe("backfillYear", () => {
         files,
         new Map(),
       );
-    assert.equal(reads, 1);
+    assert.equal(reads, 2);
   });
 });
 

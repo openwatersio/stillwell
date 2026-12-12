@@ -468,17 +468,25 @@ export function scanObservationsBetween(
   });
 }
 
+/** read_parquet expands glob characters in station IDs. Merge only this file's rows. */
+async function seriesRows(path: string, select: string) {
+  if (!/[*?[]/.test(path)) return read(path, select);
+  const rows = await read(path, select, "time", "", "", true);
+  const own = posix.normalize(path);
+  const exact = rows.filter((r) => posix.normalize(String(r.filename)) === own);
+  // Patterns such as a[bc] don't even match themselves. Only on disk can
+  // we confirm that a glob which missed the file means it doesn't exist.
+  if (!exact.length && (isRemote(path) || existsSync(path)))
+    throw new Error(`${path}: no exact match for the year file`);
+  return exact;
+}
+
 /** A series file's observations and the datums it holds, in one read. */
 export async function readObservationFile(
   path: string,
 ): Promise<{ rows: Observation[]; datums: string[] }> {
   // Every column, since a file written before `source_flag` was kept has none.
-  // read_parquet globs, so a station ID with a glob character reads only its own file.
-  const glob = /[*?[]/.test(path);
-  const rows = (await read(path, OBSERVATION_COLUMNS, "time", "", "", glob)).filter(
-    (r) => !glob || posix.normalize(String(r.filename)) === posix.normalize(path),
-  );
-  for (const r of rows) delete r.filename;
+  const rows = await seriesRows(path, OBSERVATION_COLUMNS);
   const datums = new Set<string>();
   return {
     rows: rows.map((r) => {
@@ -526,7 +534,7 @@ export async function readExtremes(path: string): Promise<PublishedExtreme[]> {
 export async function readExtremeFile(
   path: string,
 ): Promise<{ rows: PublishedExtreme[]; datums: string[] }> {
-  const rows = await read(path, "SELECT epoch_ms(time) AS time, * EXCLUDE (time)");
+  const rows = await seriesRows(path, "SELECT epoch_ms(time) AS time, * EXCLUDE (time)");
   const datums = [...new Set(rows.map((r) => String(r.datum)))];
   const extremes = rows.map((r) => {
     const e = {
