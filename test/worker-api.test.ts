@@ -535,6 +535,7 @@ describe("the Worker", () => {
   });
 
   it("abandons a year read when a sibling D1 lookup fails", async () => {
+    const cancel = mock.fn();
     const held = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     const read = env.STORE.get;
@@ -544,7 +545,7 @@ describe("the Worker", () => {
       if (!key.endsWith("2025.parquet")) return read(key, options);
       started.resolve();
       await held.promise;
-      return { ...year!, arrayBuffer: body };
+      return { ...year!, body: new ReadableStream({ cancel }), arrayBuffer: body };
     });
     const prepare = env.LIVE.prepare;
     mock.method(env.LIVE, "prepare", (sql: string) => {
@@ -562,6 +563,7 @@ describe("the Worker", () => {
     assert.equal(reply.status, 503);
     held.resolve();
     await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(cancel.mock.callCount(), 1);
     assert.equal(body.mock.callCount(), 0);
   });
 
@@ -898,6 +900,7 @@ describe("the Worker", () => {
   it("discards a cold hit if a replacement fails while the cache is answering", async () => {
     await levels("");
     resetCatalog();
+    const cancel = mock.fn();
     const started = Promise.withResolvers<void>();
     const hold = Promise.withResolvers<void>();
     const edge = edgeCache();
@@ -907,6 +910,7 @@ describe("the Worker", () => {
       if (hit) {
         started.resolve();
         await hold.promise;
+        return new Response(new ReadableStream({ cancel }), { headers: hit.headers });
       }
       return hit;
     });
@@ -926,6 +930,7 @@ describe("the Worker", () => {
       hold.resolve();
     }
     assert.equal((await pending).status, 503);
+    assert.equal(cancel.mock.callCount(), 1);
   });
 
   for (const stalled of [false, true]) {
@@ -1208,16 +1213,58 @@ describe("the Worker", () => {
     assert.equal((await get(PATH + "?" + range)).status, 503);
   });
 
+  it("cancels a year reply arriving exactly as the catalogue expires", async () => {
+    await levels("");
+    const read = env.STORE.get;
+    const cancel = mock.fn();
+    const consume = mock.fn(async () => new ArrayBuffer(1));
+    mock.method(env.STORE, "get", async (key: string, options: Parameters<Bucket["get"]>[1]) => {
+      if (!key.endsWith("2025.parquet")) return read(key, options);
+      mock.timers.setTime(NOW + 30 * 60_000);
+      return { etag: "old", size: 1, body: new ReadableStream({ cancel }), arrayBuffer: consume };
+    });
+    assert.equal((await get(PATH + "?start=2025-06-01&end=2025-06-02")).status, 503);
+    assert.equal(consume.mock.callCount(), 0);
+    assert.equal(cancel.mock.callCount(), 1);
+  });
+
+  it("cancels expired cache entries", async () => {
+    await levels("");
+    const cancel = mock.fn();
+    mock.method(edgeCache(), "match", async () => new Response(new ReadableStream({ cancel })));
+    assert.equal((await get(PATH)).status, 200);
+    assert.equal(cancel.mock.callCount(), 1);
+  });
+
   it("checks the age limit again after a cache lookup", async () => {
     await levels("");
     r2Down.yes = true;
     mock.timers.setTime(NOW + 30 * 60_000 - 1);
     const edge = edgeCache();
+    const cancel = mock.fn();
     mock.method(edge, "match", async () => {
       mock.timers.setTime(NOW + 30 * 60_000);
-      return undefined;
+      return new Response(new ReadableStream({ cancel }), {
+        headers: { "X-Levels-Expires": String(NOW + 31 * 60_000) },
+      });
     });
     assert.equal((await get("https://api.openwaters.io/water-levels/stations")).status, 503);
+    assert.equal(cancel.mock.callCount(), 1);
+  });
+
+  it("cancels a last good hit when the catalogue expires during lookup", async () => {
+    await levels("");
+    d1Down.yes = true;
+    const cancel = mock.fn();
+    mock.method(edgeCache(), "match", async (key: Request) => {
+      if (!key.url.includes("last-good=")) return;
+      mock.timers.setTime(NOW + 30 * 60_000);
+      return new Response(new ReadableStream({ cancel }), {
+        headers: { "X-Levels-Expires": String(NOW + 31 * 60_000) },
+      });
+    });
+    assert.equal((await get(PATH)).status, 503);
+    assert.equal(cancel.mock.callCount(), 1);
   });
 
   it("stops answering from a station list whose reads have failed for 30 minutes", async () => {
@@ -1548,9 +1595,34 @@ describe("the station list", () => {
 });
 
 describe("year files on R2", () => {
+  for (const ranged of [false, true]) {
+    it(`cancels the ${ranged ? "range" : "tail"} body if the request ended during GET`, async () => {
+      let active = true;
+      const cancel = mock.fn();
+      const consume = mock.fn(async () => new ArrayBuffer(1));
+      const bucket: Bucket = {
+        async get(_, options) {
+          if (ranged && options?.range && "suffix" in options.range)
+            return { etag: "a", size: 2, arrayBuffer: async () => new ArrayBuffer(1) };
+          active = false;
+          return { etag: "a", size: 2, body: new ReadableStream({ cancel }), arrayBuffer: consume };
+        },
+      };
+      await assert.rejects(async () => {
+        const file = await r2File(bucket, "year", () => {
+          if (!active) throw new Error("retired");
+        });
+        if (ranged) await file!.slice(0, 1);
+      }, /retired/);
+      assert.equal(consume.mock.callCount(), 0);
+      assert.equal(cancel.mock.callCount(), 1);
+    });
+  }
+
   it("reads every range from the version the first read found, and fails when the file changes", async () => {
     const bytes = new Uint8Array(3 << 20).map((_, i) => i % 251);
     let etag = "v1";
+    const cancel = mock.fn();
     const fake: Bucket = {
       async get(_key, options) {
         if (options?.onlyIf && options.onlyIf.etagMatches !== etag)
@@ -1563,12 +1635,14 @@ describe("year files on R2", () => {
         return {
           size: bytes.length,
           etag,
+          body: new ReadableStream({ cancel }),
           arrayBuffer: async () => bytes.slice(start, end).buffer,
         };
       },
     };
     const file = (await r2File(fake, "x/1/levels/1/2025.parquet"))!;
     assert.deepEqual(new Uint8Array(await file.slice(0, 3)), new Uint8Array([0, 1, 2]));
+    assert.equal(cancel.mock.callCount(), 0);
     etag = "v2";
     await assert.rejects(Promise.resolve(file.slice(0, 3)), /changed while it was read/);
   });

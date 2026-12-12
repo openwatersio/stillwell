@@ -79,9 +79,18 @@ export async function r2File(
   key: string,
   check?: () => void,
 ): Promise<AsyncBuffer | null> {
+  // The catalogue or a sibling query can retire this read while R2 answers.
+  function checkReply(reply: Awaited<ReturnType<Bucket["get"]>>) {
+    try {
+      check?.();
+    } catch (error) {
+      if (reply?.body && !reply.body.locked) void reply.body.cancel().catch(() => {});
+      throw error;
+    }
+  }
   check?.();
   const tail = await bucket.get(key, { range: { suffix: TAIL_BYTES } });
-  check?.();
+  checkReply(tail);
   if (!tail?.arrayBuffer) return null;
   const end = await tail.arrayBuffer();
   check?.();
@@ -95,7 +104,7 @@ export async function r2File(
         range: { offset: start, length: stop - start },
         onlyIf: { etagMatches: tail.etag },
       });
-      check?.();
+      checkReply(part);
       if (!part) throw new Error(`${key} is gone`);
       // R2 answers a failed condition with the object's metadata and no body.
       if (!part.arrayBuffer) throw new Error(`${key} changed while it was read`);

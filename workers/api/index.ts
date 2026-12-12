@@ -145,6 +145,7 @@ export default {
         const hit = await cached(cache, keyFor(version.etag));
         if (hit && observed === version && Date.now() - checked < CATALOG_MAX_AGE_MS)
           return hit.response;
+        discard(hit?.response);
       }
     }
     // A warm hit starts a due reload too. Pin the request to a single catalogue.
@@ -155,12 +156,14 @@ export default {
           ? "The station list is unavailable; try again shortly"
           : "Levels are unavailable; try again shortly",
       });
-    const replaced = () =>
-      stations.catalog !== catalog || Date.now() - stations.read >= CATALOG_MAX_AGE_MS;
+    const replaced = () => expired(catalog);
     const retry = () => json(503, { message: "The station list changed. Try again shortly" });
     const key = keyFor(catalog.etag);
     const hit = await cached(cache, key);
-    if (replaced()) return retry();
+    if (replaced()) {
+      discard(hit?.response);
+      return retry();
+    }
     if (hit) return hit.response;
 
     // A daily publish can update unrelated stations or the list's first and
@@ -192,7 +195,10 @@ export default {
 
     if (list) return json(503, { message: "The station list is unavailable; try again shortly" });
     const last = lastKey && (await cached(cache, lastKey));
-    if (replaced()) return retry();
+    if (replaced()) {
+      discard(last?.response);
+      return retry();
+    }
     const kept = last && ((await track(last.response.json()).catch(() => null)) as object | null);
     if (replaced()) return retry();
     const remaining = last ? last.expires - Date.now() : 0;
@@ -205,6 +211,14 @@ export default {
     );
   },
 };
+
+function expired(catalog: Catalog) {
+  return stations.catalog !== catalog || Date.now() - stations.read >= CATALOG_MAX_AGE_MS;
+}
+
+function discard(hit?: Response) {
+  if (hit?.body && !hit.body.locked) void hit.body.cancel().catch(() => {});
+}
 
 /** A failed cache lookup is a miss. The store may still be able to answer. */
 async function cached(cache: Cache, key: Request) {
@@ -219,6 +233,7 @@ async function cached(cache: Cache, key: Request) {
         expires,
         response: new Response(hit.body, { headers: headers(`public, max-age=${left}`) }),
       };
+    discard(hit);
   } catch (error) {
     console.error(`levels cache read failed: ${(error as Error).message}`);
   }
@@ -247,7 +262,7 @@ async function ask(
 ): Promise<{ status: number; body: string; cacheControl: string } | undefined> {
   let active = true;
   function check() {
-    if (!active || stations.catalog !== catalog) throw new Error("range no longer active");
+    if (!active || expired(catalog)) throw new Error("range no longer active");
   }
   try {
     check();
