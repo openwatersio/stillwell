@@ -186,6 +186,34 @@ const STATION_COLUMNS = [
 
 export type VersionedCatalog = Catalog & { etag: string };
 
+// In workerd an aborted pipe may still be waiting for the next chunk.
+// Cancel the reader itself so that a stalled transfer releases its slot.
+async function readStationBody(
+  body: ReadableStream<Uint8Array>,
+  size: number,
+  signal: AbortSignal,
+) {
+  const reader = body.getReader();
+  const cancel = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+    if (offset !== size) throw new Error("incomplete stations.parquet");
+    return bytes.buffer;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    reader.releaseLock();
+  }
+}
+
 /**
  * A publish can stop between offsets.parquet and stations.parquet. Take each
  * station and its offsets from the same row, with the publisher's offsetRows.
@@ -196,6 +224,7 @@ export async function loadCatalog(
   previous?: VersionedCatalog | null,
   reload?: {
     signal: AbortSignal;
+    observed(etag: string | null): void;
     body(readBody: () => Promise<ArrayBuffer>): Promise<ArrayBuffer>;
     check(): void;
   },
@@ -204,22 +233,29 @@ export async function loadCatalog(
     stationsPath(""),
     previous ? { onlyIf: { etagDoesNotMatch: previous.etag } } : undefined,
   );
-  // An unchanged object has metadata alone when the condition fails.
-  if (previous && previous.etag === object?.etag) return previous;
-  if (!object?.arrayBuffer) throw new Error("no stations.parquet in the store");
-  // A timed-out GET can still return an object. Only the current attempt
-  // may start a transfer. Cancel a streaming body when its budget expires.
-  reload?.check();
-  const file = reload
-    ? await reload.body(() =>
-        object.body
-          ? new Response(
-              object.body.pipeThrough(new TransformStream(), { signal: reload.signal }),
-            ).arrayBuffer()
-          : object.arrayBuffer!(),
-      )
-    : await object.arrayBuffer();
-  reload?.check();
+  let file: ArrayBuffer;
+  try {
+    // Even a late reply can confirm a withdrawal. A thrown read cannot.
+    reload?.observed(object?.etag ?? null);
+    // An unchanged object has metadata alone when the condition fails.
+    if (previous && previous.etag === object?.etag) return previous;
+    if (!object?.arrayBuffer) throw new Error("no stations.parquet in the store");
+    // A timed-out GET can still return an object. Only the current attempt
+    // may start a transfer. Cancel a streaming body when its budget expires.
+    reload?.check();
+    file = reload
+      ? await reload.body(() =>
+          object.body
+            ? readStationBody(object.body, object.size, reload.signal)
+            : object.arrayBuffer!(),
+        )
+      : await object.arrayBuffer();
+    reload?.check();
+  } catch (error) {
+    // A late reply can be discarded before a reader ever takes the stream.
+    if (object?.body && !object.body.locked) void object.body.cancel().catch(() => {});
+    throw error;
+  }
   type Epoch = OffsetStation["epochs"][number] & {
     since: number | null;
     until: number | null;
@@ -370,6 +406,7 @@ export function storeData(
         .prepare("SELECT rows FROM live WHERE station = ? ORDER BY day DESC")
         .bind(station)
         .all<{ rows: string }>();
+      check?.();
       for (const { rows } of results) {
         const values = JSON.parse(rows) as LiveValue[];
         for (let i = values.length - 1; i >= 0; i--) {

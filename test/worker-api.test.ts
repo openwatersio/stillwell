@@ -218,6 +218,12 @@ describe("the Worker", () => {
   const r2Down = { yes: false };
   const d1Down = { yes: false };
   let env: { LIVE: D1; STORE: Bucket };
+  const edgeCache = () =>
+    (
+      globalThis as unknown as {
+        caches: { default: { match(key: Request): Promise<Response | undefined> } };
+      }
+    ).caches.default;
   const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p) };
   const get = async (url: string) => {
     const response = await worker.fetch(new Request(url), env, ctx);
@@ -458,14 +464,9 @@ describe("the Worker", () => {
   });
 
   it("can serve levels from storage when the cache is unavailable", async () => {
-    mock.method(
-      (globalThis as unknown as { caches: { default: { match(): Promise<Response> } } }).caches
-        .default,
-      "match",
-      async () => {
-        throw new Error("cache unavailable");
-      },
-    );
+    mock.method(edgeCache(), "match", async () => {
+      throw new Error("cache unavailable");
+    });
     assert.equal((await levels("")).status, "reporting");
     d1Down.yes = true;
     assert.equal((await get(PATH)).status, 503);
@@ -492,6 +493,8 @@ describe("the Worker", () => {
 
   it("retires old ranges and cached answers as soon as R2 reports a replacement", async () => {
     await levels("");
+    mock.timers.reset();
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
     const read = env.STORE.get;
     const started = Promise.withResolvers<void>();
     const hold = Promise.withResolvers<void>();
@@ -519,7 +522,10 @@ describe("the Worker", () => {
     env.STORE.head = undefined;
     const list = "https://api.openwaters.io/water-levels/stations";
     try {
-      assert.equal((await get(list)).status, 503);
+      const reload = get(list);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      mock.timers.tick(10_000);
+      assert.equal((await reload).status, 503);
       assert.equal((await get(PATH)).status, 503);
     } finally {
       hold.resolve();
@@ -631,6 +637,38 @@ describe("the Worker", () => {
     assert.equal((await get(PATH)).status, 200);
   });
 
+  it("retires a missing catalogue even when the old list is still recent", async () => {
+    await levels("");
+    mock.timers.setTime(NOW + 11 * 60_000);
+    mock.method(env.STORE, "get", async () => null);
+    assert.equal((await get("https://api.openwaters.io/water-levels/stations")).status, 503);
+  });
+
+  it("retires a warm list without downloading a late replacement", async () => {
+    await levels("");
+    mock.timers.reset();
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW + 11 * 60_000 });
+    const late = Promise.withResolvers<Awaited<ReturnType<Bucket["get"]>>>();
+    const body = mock.fn(async () => new ArrayBuffer(0));
+    mock.method(env.STORE, "get", () => late.promise);
+    const url = "https://api.openwaters.io/water-levels/stations";
+    const response = worker.fetch(new Request(url), env, ctx);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    mock.timers.tick(27_000);
+    assert.equal((await response).status, 503);
+    await Promise.all(waits);
+    // The runtime can end this invocation now, before the GET ever settles.
+    env.STORE.head = undefined;
+    assert.equal((await get(url)).status, 503);
+    const cancel = mock.fn();
+    const stream = new ReadableStream<Uint8Array>({ cancel });
+    late.resolve({ etag: "replacement", size: 0, body: stream, arrayBuffer: body });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal((await get(url)).status, 503);
+    assert.equal(body.mock.callCount(), 0);
+    assert.equal(cancel.mock.callCount(), 1);
+  });
+
   it("never reads a late replacement body after the shared reload times out", async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
@@ -703,6 +741,240 @@ describe("the Worker", () => {
     assert.deepEqual(await levels(""), fresh);
     assert.equal(read.mock.callCount(), 0);
   });
+
+  it("reloads when a delayed HEAD sees a change just after an unchanged refresh", async () => {
+    await levels("");
+    mock.timers.setTime(NOW + 30 * 60_000);
+    const list = "https://api.openwaters.io/water-levels/stations";
+    const head = env.STORE.head!;
+    const late = Promise.withResolvers<{ etag: string }>();
+    env.STORE.head = () => late.promise;
+    const pending = get(list);
+    env.STORE.head = head;
+    assert.equal((await get(list)).status, 200);
+    const current = await env.STORE.get("stations.parquet");
+    const reload = mock.method(env.STORE, "get", async () => ({ ...current!, etag: "new" }));
+    late.resolve({ etag: "new" });
+    assert.equal((await pending).status, 200);
+    assert.equal(reload.mock.callCount(), 1);
+  });
+
+  it("checks the length of a catalogue streamed in chunks", async () => {
+    const object = await env.STORE.get("stations.parquet");
+    const bytes = new Uint8Array(await object!.arrayBuffer!());
+    const list = "https://api.openwaters.io/water-levels/stations";
+    for (const delta of [-1, 1, 0]) {
+      resetCatalog();
+      env.STORE.get = async () => ({
+        etag: "streamed",
+        size: bytes.length + delta,
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes.subarray(0, 100));
+            controller.enqueue(bytes.subarray(100));
+            controller.close();
+          },
+        }),
+        arrayBuffer: async () => {
+          throw new Error("expected stream");
+        },
+      });
+      assert.equal((await get(list)).status, delta ? 503 : 200);
+    }
+  });
+
+  it("retires a pending cold hit when a timed-out HEAD confirms deletion", async () => {
+    await levels("");
+    resetCatalog();
+    mock.timers.reset();
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+    const started = Promise.withResolvers<void>();
+    const hold = Promise.withResolvers<void>();
+    const edge = edgeCache();
+    const match = edge.match;
+    mock.method(edge, "match", async (key: Request) => {
+      const hit = await match(key);
+      started.resolve();
+      await hold.promise;
+      return hit;
+    });
+    const pending = worker.fetch(new Request(PATH), env, ctx);
+    await started.promise;
+    const late = Promise.withResolvers<null>();
+    env.STORE.head = () => late.promise;
+    r2Down.yes = true;
+    const other = worker.fetch(new Request(PATH), env, ctx);
+    mock.timers.tick(501);
+    assert.equal((await other).status, 503);
+    late.resolve(null);
+    await Promise.all(waits);
+    hold.resolve();
+    assert.equal((await pending).status, 503);
+  });
+
+  for (const fallback of [false, true]) {
+    it(`waits for a pending ${fallback ? "last-good body" : "newest reading"} after a storage failure`, async () => {
+      const url = PATH + "?start=2025-06-01&end=2025-06-02";
+      await levels("");
+      const hold = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const object = await env.STORE.get("stations.parquet");
+      const download = mock.fn(object!.arrayBuffer!);
+      const rows = mock.fn(() => "[]");
+      env.STORE.get = async (key) =>
+        key === "stations.parquet" ? { ...object!, etag: "next", arrayBuffer: download } : null;
+      if (fallback) {
+        d1Down.yes = true;
+        mock.method(edgeCache(), "match", async (key: Request) => {
+          if (!key.url.includes("last-good=")) return;
+          return new Response(
+            new ReadableStream(
+              {
+                async pull(controller) {
+                  started.resolve();
+                  await hold.promise;
+                  controller.enqueue(new TextEncoder().encode("{}"));
+                  controller.close();
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+            { headers: { "X-Levels-Expires": String(NOW + DAY) } },
+          );
+        });
+      } else {
+        mock.method(env.LIVE, "prepare", () => ({
+          bind: () => ({
+            async all() {
+              started.resolve();
+              await hold.promise;
+              return {
+                results: [
+                  {
+                    get rows() {
+                      return rows();
+                    },
+                  },
+                ],
+              };
+            },
+            async first() {
+              throw new Error("polls unavailable");
+            },
+          }),
+        }));
+      }
+      const pending = worker.fetch(new Request(url), env, ctx);
+      await started.promise;
+      if (!fallback) assert.equal((await pending).status, 503);
+      mock.timers.setTime(NOW + 11 * 60_000);
+      const reload = get("https://api.openwaters.io/water-levels/stations");
+      try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.equal(download.mock.callCount(), 0);
+      } finally {
+        hold.resolve();
+      }
+      assert.equal((await pending).status, 503);
+      assert.equal((await reload).status, 200);
+      assert.equal(download.mock.callCount(), 1);
+      assert.equal(rows.mock.callCount(), 0);
+    });
+  }
+
+  it("rechecks conflicting HEAD replies that both started on a cold isolate", async () => {
+    const first = env.STORE.head!;
+    const later = Promise.withResolvers<{ etag: string }>();
+    const list = "https://api.openwaters.io/water-levels/stations";
+    env.STORE.head = () => later.promise;
+    const pending = get(list);
+    env.STORE.head = first;
+    assert.equal((await get(list)).status, 200);
+    env.STORE.get = async () => null;
+    later.resolve({ etag: "withdrawn" });
+    assert.equal((await pending).status, 503);
+  });
+
+  it("discards a cold hit if a replacement fails while the cache is answering", async () => {
+    await levels("");
+    resetCatalog();
+    const started = Promise.withResolvers<void>();
+    const hold = Promise.withResolvers<void>();
+    const edge = edgeCache();
+    const match = edge.match;
+    mock.method(edge, "match", async (key: Request) => {
+      const hit = await match(key);
+      if (hit) {
+        started.resolve();
+        await hold.promise;
+      }
+      return hit;
+    });
+    const pending = get(PATH);
+    await started.promise;
+    env.STORE.head = async () => ({ etag: "replacement" });
+    mock.method(env.STORE, "get", async () => ({
+      size: 1,
+      etag: "replacement",
+      arrayBuffer: async () => {
+        throw new Error("interrupted");
+      },
+    }));
+    try {
+      assert.equal((await get(PATH + "?step=1h")).status, 503);
+    } finally {
+      hold.resolve();
+    }
+    assert.equal((await pending).status, 503);
+  });
+
+  for (const stalled of [false, true]) {
+    it(`waits for an active year body before replacement${stalled ? " up to the grace period" : ""}`, async () => {
+      await levels("");
+      mock.timers.reset();
+      mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+      const read = env.STORE.get;
+      const year = await read("coops/9447130/levels/1/2025.parquet");
+      const next = await read("stations.parquet");
+      const download = mock.fn(next!.arrayBuffer!);
+      const started = Promise.withResolvers<void>();
+      const hold = Promise.withResolvers<void>();
+      env.STORE.get = async (key, options) => {
+        if (key === "stations.parquet") return { ...next!, etag: "new", arrayBuffer: download };
+        if (!key.endsWith("2025.parquet")) return read(key, options);
+        return {
+          ...year!,
+          async arrayBuffer() {
+            started.resolve();
+            await hold.promise;
+            return year!.arrayBuffer!();
+          },
+        };
+      };
+      const range = worker.fetch(new Request(PATH + "?start=2025-06-01&end=2025-06-02"), env, ctx);
+      await started.promise;
+      mock.timers.setTime(NOW + 11 * 60_000);
+      const list = "https://api.openwaters.io/water-levels/stations";
+      const reload = worker.fetch(new Request(list), env, ctx);
+      try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        mock.timers.tick(4000);
+        assert.equal((await reload).status, 503);
+        assert.equal(download.mock.callCount(), 0);
+        if (stalled) {
+          mock.timers.tick(6000);
+          await Promise.all(waits);
+          assert.equal(download.mock.callCount(), 1);
+        }
+      } finally {
+        hold.resolve();
+      }
+      assert.equal((await range).status, 503);
+      await Promise.all(waits);
+      assert.equal(download.mock.callCount(), 1);
+      assert.equal((await get(list)).status, 200);
+    });
+  }
 
   it("requires a verified catalogue for every datum during a cold R2 outage", async (t) => {
     const file = join(store, "stations.parquet");
@@ -849,6 +1121,31 @@ describe("the Worker", () => {
     assert.equal(((await (await get(PATH)).json()) as { status: string }).status, "stale");
   });
 
+  it("limits a last good response to its remaining life after reading the body", async () => {
+    await levels("");
+    d1Down.yes = true;
+    mock.method(edgeCache(), "match", async (key: Request) => {
+      if (!key.url.includes("last-good=")) return;
+      return new Response(
+        new ReadableStream(
+          {
+            pull(controller) {
+              mock.timers.setTime(Date.now() + 2000);
+              controller.enqueue(new TextEncoder().encode("{}"));
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        { headers: { "X-Levels-Expires": String(NOW + 3500) } },
+      );
+    });
+    const stale = await get(PATH);
+    assert.equal(stale.status, 200);
+    assert.equal(stale.headers.get("cache-control"), "public, max-age=1");
+    assert.equal((await get(PATH)).status, 503);
+  });
+
   it("serves the last good copy as stale when D1 or R2 fails, and 503 without one", async () => {
     const fresh = await levels("");
     d1Down.yes = true;
@@ -909,6 +1206,18 @@ describe("the Worker", () => {
     resetCatalog();
     mock.timers.setTime(NOW + 17 * 60_000);
     assert.equal((await get(PATH + "?" + range)).status, 503);
+  });
+
+  it("checks the age limit again after a cache lookup", async () => {
+    await levels("");
+    r2Down.yes = true;
+    mock.timers.setTime(NOW + 30 * 60_000 - 1);
+    const edge = edgeCache();
+    mock.method(edge, "match", async () => {
+      mock.timers.setTime(NOW + 30 * 60_000);
+      return undefined;
+    });
+    assert.equal((await get("https://api.openwaters.io/water-levels/stations")).status, 503);
   });
 
   it("stops answering from a station list whose reads have failed for 30 minutes", async () => {

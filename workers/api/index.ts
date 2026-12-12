@@ -41,6 +41,42 @@ const RELOAD_MS = 10 * MINUTE;
 const RETRY_MS = 30_000;
 // Bound each caller's wait separately from the shared reload.
 const READ_MS = 3000;
+const DRAIN_MS = 10_000;
+
+// A failed D1 lookup can finish the handler while its year read continues.
+// A slow D1 lookup can also keep a completed range alive.
+const ranges = new Set<Promise<void>>();
+async function track<T>(work: Promise<T>): Promise<T> {
+  const done = Promise.withResolvers<void>();
+  ranges.add(done.promise);
+  try {
+    return await work;
+  } finally {
+    ranges.delete(done.promise);
+    done.resolve();
+  }
+}
+
+// A cold cache lookup and a conditional GET can finish in either order.
+// Remember a change even when the new list never finishes downloading.
+let observed: { etag?: string | null } = {};
+function observe(start: typeof observed, etag: string | null) {
+  if (observed.etag === etag) return observed;
+  // Don't inherit a successful renewal's ten-minute wait when a late
+  // reply retires the list. A failed read keeps its shorter retry delay.
+  if (stations.catalog && !stations.loading && stations.next > Date.now() + RETRY_MS)
+    stations.next = 0;
+  stations.catalog = null;
+  // Concurrent replies with different ETags can't establish their order.
+  // Invalidate both and require another read before answering.
+  if (observed !== start) {
+    observed = {};
+    if (!stations.loading) stations.next = 0;
+    return null;
+  }
+  observed = { etag };
+  return observed;
+}
 
 /** This isolate's station list, when its read began, and when to read it again. */
 const stations: {
@@ -93,9 +129,23 @@ export default {
     // A cold hit only needs the current ETag. A shared cache entry cannot tell
     // us which list is current because isolates can finish writes out of order.
     if (env.STORE.head && (!stations.catalog || Date.now() - stations.read >= CATALOG_MAX_AGE_MS)) {
-      const object = await within(env.STORE.head(stationsPath("")), 500).catch(() => null);
-      const hit = object && (await cached(cache, keyFor(object.etag)));
-      if (hit) return hit;
+      const start = observed;
+      const checked = Date.now();
+      // Even after this caller gives up, a late deletion must invalidate
+      // other requests that are still waiting on the cache.
+      const metadata = env.STORE.head(stationsPath("")).then(
+        (object) => observe(start, object?.etag ?? null),
+        () => null,
+      );
+      const version = await within(metadata, 500).catch(() => {
+        ctx.waitUntil(metadata);
+        return null;
+      });
+      if (version?.etag && version === observed) {
+        const hit = await cached(cache, keyFor(version.etag));
+        if (hit && observed === version && Date.now() - checked < CATALOG_MAX_AGE_MS)
+          return hit.response;
+      }
     }
     // A warm hit starts a due reload too. Pin the request to a single catalogue.
     const catalog = await catalogFor(env, ctx);
@@ -105,12 +155,13 @@ export default {
           ? "The station list is unavailable; try again shortly"
           : "Levels are unavailable; try again shortly",
       });
-    const replaced = () => stations.catalog !== catalog;
+    const replaced = () =>
+      stations.catalog !== catalog || Date.now() - stations.read >= CATALOG_MAX_AGE_MS;
     const retry = () => json(503, { message: "The station list changed. Try again shortly" });
     const key = keyFor(catalog.etag);
     const hit = await cached(cache, key);
     if (replaced()) return retry();
-    if (hit) return hit;
+    if (hit) return hit.response;
 
     // A daily publish can update unrelated stations or the list's first and
     // last dates without invalidating a station's last good answer.
@@ -121,7 +172,7 @@ export default {
             `${path}?${lastParams}&last-good=${encodeURIComponent(await stationVersion(station))}`,
           )
         : undefined;
-    const answer = await ask(`${url.pathname}?${canonical}`, env, catalog);
+    const answer = await track(ask(`${url.pathname}?${canonical}`, env, catalog));
     if (replaced()) return retry();
     if (answer) {
       const reply = respond(answer.status, answer.body, answer.cacheControl);
@@ -141,10 +192,17 @@ export default {
 
     if (list) return json(503, { message: "The station list is unavailable; try again shortly" });
     const last = lastKey && (await cached(cache, lastKey));
-    const kept = last && ((await last.json().catch(() => null)) as object | null);
     if (replaced()) return retry();
-    if (!kept) return json(503, { message: "Levels are unavailable; try again shortly" });
-    return json(200, { ...kept, status: "stale" }, "public, max-age=60");
+    const kept = last && ((await track(last.response.json()).catch(() => null)) as object | null);
+    if (replaced()) return retry();
+    const remaining = last ? last.expires - Date.now() : 0;
+    if (!kept || remaining <= 0)
+      return json(503, { message: "Levels are unavailable; try again shortly" });
+    return json(
+      200,
+      { ...kept, status: "stale" },
+      `public, max-age=${Math.min(60, Math.floor(remaining / 1000))}`,
+    );
   },
 };
 
@@ -153,9 +211,14 @@ async function cached(cache: Cache, key: Request) {
   try {
     const hit = await cache.match(key);
     // The zone's Browser Cache TTL can raise max-age to 4 hours. Respect the original expiry.
-    const left = hit && Math.ceil((Number(hit.headers.get(EXPIRES)) - Date.now()) / 1000);
-    if (hit && left && left > 0)
-      return new Response(hit.body, { headers: headers(`public, max-age=${left}`) });
+    if (!hit) return;
+    const expires = Number(hit.headers.get(EXPIRES));
+    const left = Math.ceil((expires - Date.now()) / 1000);
+    if (left > 0)
+      return {
+        expires,
+        response: new Response(hit.body, { headers: headers(`public, max-age=${left}`) }),
+      };
   } catch (error) {
     console.error(`levels cache read failed: ${(error as Error).message}`);
   }
@@ -188,8 +251,13 @@ async function ask(
   }
   try {
     check();
+    const data = storeData(env.LIVE, env.STORE, Date.now, check);
     const handle = apiHandler({
-      data: storeData(env.LIVE, env.STORE, Date.now, check),
+      data: {
+        readLevels: (...args) => track(data.readLevels(...args)),
+        newest: (...args) => track(data.newest(...args)),
+        lastPass: (...args) => track(data.lastPass(...args)),
+      },
       catalog: () => catalog,
     });
     const answer = await handle("GET", path);
@@ -222,23 +290,38 @@ async function catalogFor(env: Env, ctx: Context): Promise<VersionedCatalog | nu
   const now = Date.now();
   if (now >= stations.next && !stations.buffering) {
     const controller = new AbortController();
+    let version = observed;
     const reload = async () => {
       const read = Date.now();
       const catalog = await loadCatalog(env.STORE, stations.catalog, {
         signal: controller.signal,
+        observed(etag) {
+          const current = observe(version, etag);
+          if (!current) throw new Error("station list changed during reload");
+          version = current;
+        },
         async body(readBody) {
-          // R2 has confirmed replacement. Never fall back to the superseded
-          // list if the new body is unreadable or fails its checks.
-          stations.catalog = null;
           stations.buffering = true;
           try {
+            // The old list is already retired. Give its readers time to
+            // release their buffers, but don't let a lost request block reloads.
+            if (ranges.size) {
+              const pending = Promise.all(ranges);
+              ranges.clear();
+              await within(pending, DRAIN_MS).catch(() => {});
+              this.check();
+            }
             return await readBody();
           } finally {
             stations.buffering = false;
           }
         },
         check() {
-          if (stations.loading !== loading || Date.now() >= now + RETRY_MS - READ_MS)
+          if (
+            version !== observed ||
+            stations.loading !== loading ||
+            Date.now() >= now + RETRY_MS - READ_MS
+          )
             throw new Error("station list reload expired");
         },
       });
@@ -249,10 +332,16 @@ async function catalogFor(env: Env, ctx: Context): Promise<VersionedCatalog | nu
     const loading = within(reload(), RETRY_MS - READ_MS)
       .then(
         ({ catalog, read }) => {
-          if (stations.loading !== loading) return;
+          if (stations.loading !== loading || version !== observed) return;
           Object.assign(stations, { catalog, read, next: Date.now() + RELOAD_MS });
         },
         (error: Error) => {
+          // Once waitUntil ends, the runtime can discard a late deletion.
+          // Invalidate pending hits as well as the list until a fresh check.
+          if (stations.loading === loading && error instanceof ReadTimeout) {
+            stations.catalog = null;
+            observed = {};
+          }
           console.error(`station list not read: ${error.message}`);
         },
       )
@@ -277,14 +366,14 @@ async function catalogFor(env: Env, ctx: Context): Promise<VersionedCatalog | nu
     : null;
 }
 
-/** A late read has no access to the isolate's catalogue or retry state. */
+class ReadTimeout extends Error {}
 async function within<T>(read: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       read,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("station list timed out")), ms);
+        timer = setTimeout(() => reject(new ReadTimeout("station list timed out")), ms);
       }),
     ]);
   } finally {
@@ -294,6 +383,8 @@ async function within<T>(read: Promise<T>, ms: number): Promise<T> {
 
 /** Forgets this isolate's station list, for tests. */
 export function resetCatalog(): void {
+  ranges.clear();
+  observed = {};
   Object.assign(stations, { catalog: null, read: 0, next: 0, loading: null, buffering: false });
 }
 
