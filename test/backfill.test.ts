@@ -1168,6 +1168,23 @@ describe("backfill script", () => {
     assert.equal(after.filter((p) => p === null).length, 100);
   });
 
+  it("keeps only the backfill station with an unreported write marked", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    const stations = ["1", "2"].map((id) => coopsStation(id, "active"));
+    await writeStationList(stationListPath(store, "coops"), stations);
+    await writeYears(store, "coops", []);
+    const run = backfillCoops(store, ["all", "2023", "2025", "--concurrency", "1"], {}, [
+      "./test/fixtures/fail-year-stats.ts",
+    ]);
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /coops\/1 levels 2023: failed after year COPY/);
+    assert.ok((await readObservations(seriesPath(store, "levels", "coops", "1", 2023))).length);
+    assert.deepEqual(
+      [...(await readYears(store, "coops"))!.keys()],
+      ["coops/1 1 2024", "coops/1 null null", "coops/2 1 2023", "coops/2 1 2024"],
+    );
+  });
+
   it("keeps the levels outside the span each fetch sent, by month, on the year's row, and a refetch replaces them", async () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
     const store = join(root, "store");
@@ -2313,6 +2330,34 @@ describe("requalify script", () => {
     await writeJsonArray(left, [{ id: "coops/2001", start: 2024, end: 2025 }]);
     return { store, left };
   };
+
+  it("keeps a requalification worker's station marked when a write throws after COPY", async () => {
+    const { store } = await seed();
+    const path = seriesPath(store, "levels", "coops", "2001", 2024);
+    await writeObservations(
+      path,
+      [{ time: Date.UTC(2024, 0, 1), level: 1, flag: Flag.good }],
+      "STND",
+    );
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "./test/fixtures/fail-year-stats.ts",
+        "scripts/ingest.ts",
+        "requalify",
+        "coops",
+        "2001",
+        "2024",
+        "2025",
+      ],
+      { encoding: "utf8", env: { ...process.env, STILLWELL_STORE: store } },
+    );
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stdout + result.stderr, /failed after year COPY/);
+    assert.equal((await readObservations(path))[0]!.source_flag, Flag.good);
+    assert.ok((await readYears(store, "coops"))!.has("coops/2001 null null"));
+  });
 
   it("takes the stations with a year in range, the last budgeted run's left first", async () => {
     const { store, left } = await seed();

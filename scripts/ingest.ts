@@ -191,7 +191,7 @@ import {
   requalifyCounts,
   type Counts,
 } from "../src/jobs/chain.ts";
-import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
+import { requalifyInWorker } from "../src/store/requalify.ts";
 import {
   analyze,
   markRequalified,
@@ -950,6 +950,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // ends. Before the bounds are lowered, so a batch skipped here leaves them alone.
     const ids = batch.filter((s) => s.products.includes("levels")).map((s) => s.id);
     const written = new Map<string, YearStats>();
+    const uncertain = new Set<string>();
     // Each fetched year file's levels outside the span by month, which its row keeps.
     const counted = new Map<string, MonthCounts>();
     let marked: string[];
@@ -1060,8 +1061,8 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
             }
             const label = `${station.id} ${product} ${from.getUTCFullYear()}${epoch.id === current ? "" : ` (epoch ${epoch.id})`}`;
             if (ownEpoch) fetched.add(station.id);
+            const report: YearReport = { dropped: new Dropped(), allOutOfSpan: false };
             try {
-              const report: YearReport = { dropped: new Dropped(), allOutOfSpan: false };
               const rows = await backfillYear(
                 source,
                 station,
@@ -1114,7 +1115,8 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               } else if (rows !== undefined && !report.dropped.count)
                 console.log(`${label}: ${rows} rows`);
             } catch (error) {
-              // A failed year writes nothing, so its file keeps what it had.
+              // A failed fetch writes nothing. A failed write can leave a new file with the old row.
+              if (report.writeFailed) uncertain.add(station.id);
               if (error instanceof Blocked) stopped ??= error;
               else fail(label, error);
               unfinished = true;
@@ -1161,7 +1163,13 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         batchSaved = false;
       }
     try {
-      await commitYears(store, sourceId, marked, written, counted);
+      await commitYears(
+        store,
+        sourceId,
+        marked.filter((id) => !uncertain.has(id)),
+        written,
+        counted,
+      );
     } catch (error) {
       fail("inventory", error);
       batchSaved = false;
@@ -1486,7 +1494,7 @@ async function requalifyStations(
           );
         continue;
       }
-      const died = new Set<string>();
+      const uncertain = new Set<string>();
       const late = await poolUntil(batch, positive("concurrency"), until, async (station) => {
         try {
           const { files, changed, dropped, warnings } = await requalifyInWorker(
@@ -1507,19 +1515,18 @@ async function requalifyStations(
           for (const w of warnings) (s.warned ??= []).push(`${station.id}: ${w}`);
         } catch (error) {
           s.failed.push(`${station.id}: ${error instanceof Error ? error.message : error}`);
-          if (error instanceof WorkerDied) died.add(station.id);
+          uncertain.add(station.id);
           return;
         }
         await finished?.(station.id);
       });
       left.push(...late.map((station) => station.id));
       try {
-        // A station whose worker died stays marked, so the next reconcile reads
-        // its files: the worker may have written one it couldn't report.
+        // Both a worker that dies and a write that throws can leave an unreported file.
         await commitYears(
           store,
           sourceId,
-          marked.filter((id) => !died.has(id)),
+          marked.filter((id) => !uncertain.has(id)),
           written,
         );
       } catch (error) {

@@ -28,7 +28,7 @@ import { reaches, type SpanFile } from "../span.ts";
  * read the files of marked stations (left by a run that stopped partway) or
  * with no row. `delete-years` marks its station, deletes the files, then drops their rows and its mark. `withhold` and each refresh drop withheld stations' rows, and
  * reconcile leaves them out. A source without one gets none until `ingest
- * years <source>` reads every file. A writer that doesn't keep it, such as an
+ * inventory <source>` reads every file. A writer that doesn't keep it, such as an
  * older build after a rollback, leaves rows out of date until `ingest inventory
  * <source> --rebuild-inventory`.
  */
@@ -55,8 +55,7 @@ export type YearRow = {
  *
  * Some counts can be missing or stale until the year is fetched again: a
  * backfill stopped after writing a file and before setting its row leaves the
- * counts of the fetch before; a reconcile
- * that can't read a file drops its row and with it the counts; and a build
+ * counts of the fetch before, and a build
  * from before the columns that rewrites the inventory leaves them out, which
  * reads as not counted, never as a wrong count.
  */
@@ -275,8 +274,9 @@ export async function writeYears(store: string, source: string, rows: YearRow[])
 
 /**
  * Mark stations as being written, before a run writes their files. Returns
- * the stations it marked, which the run's `commitYears` clears: not one a
- * stopped run left marked, whose files the next reconcile reads. Does nothing
+ * the stations it marked. Leave out any whose write may have failed when
+ * passing these to `commitYears`. The next reconcile reads their files
+ * and those of any station an earlier run left marked. Does nothing
  * for a source without the file, which `ingest inventory` starts.
  */
 export async function markYears(store: string, source: string, ids: string[]): Promise<string[]> {
@@ -330,7 +330,7 @@ export async function commitYears(
  * `rebuild` reads every file, and replaces an inventory it can't read. It
  * reads at most `limit` files and every 5,000 writes what it has, with the
  * stations it hasn't finished marked, so the next run resumes where it was.
- * A file that can't be read gets no row and keeps its station marked, so it's
+ * A file that can't be read keeps any old row and its station marked, so it's
  * read again next time. Returns how many files it read and the ones it
  * couldn't, or null when the source has no file and it didn't start one.
  */
@@ -378,8 +378,10 @@ export async function reconcileYears(
     const at = fileKey(source, file);
     if (!at || !keep(at.id)) continue;
     const row = had?.get(key(at));
-    if (!rebuild && row?.version && !marked.has(at.id)) rows.set(key(at), row);
-    else {
+    // A failed read or a save partway keeps the last fetch's counts under
+    // the station's mark. The file can't tell us what the fetch left out.
+    if (row) rows.set(key(at), row);
+    if (rebuild || !row?.version || marked.has(at.id)) {
       unread.push(file);
       pending.set(at.id, (pending.get(at.id) ?? 0) + 1);
     }
@@ -387,12 +389,8 @@ export async function reconcileYears(
   const failed = new Set<string>();
   // A station's files together, so a limit cuts few stations short.
   unread.sort();
-  // Files past the limit keep the row they had, and their station's mark says it may be out of date.
-  for (const file of unread.splice(limit)) {
-    const at = fileKey(source, file)!;
-    const row = had?.get(key(at));
-    if (row) rows.set(key(at), row);
-  }
+  // Files past the limit keep their station pending.
+  unread.splice(limit);
   const save = () =>
     time("reconcile: write years", () =>
       writeYears(store, source, [

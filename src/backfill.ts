@@ -485,6 +485,8 @@ export function readerOf(product: Product) {
 export interface YearReport {
   dropped: Dropped;
   allOutOfSpan: boolean;
+  /** The write may have reached the store without returning its stats. */
+  writeFailed?: boolean;
   /** The fetch's levels outside the span by month, for the file's inventory row; none when the source sent nothing. */
   months?: MonthCounts;
 }
@@ -650,6 +652,7 @@ export async function backfillYear(
     try {
       stats = await writeObservations(path, merged, station.datum);
     } catch (error) {
+      if (product === "levels") report.writeFailed = true;
       series.wrote(year);
       throw error;
     }

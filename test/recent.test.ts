@@ -14,12 +14,14 @@ import {
   readObservations,
   type StationObservation,
   readStationBounds,
+  readYearStats,
   setConnections,
   writeObservations,
   writeRecent,
   writeStationBounds,
 } from "../src/store/parquet.ts";
 import { boundsPath, recentDayPath, seriesPath } from "../src/store/paths.ts";
+import { readYears, reconcileYears } from "../src/store/years.ts";
 import {
   compactRecent,
   formatSummary,
@@ -585,6 +587,45 @@ describe("compactRecent", () => {
       ["2026-11-04T00:00:00.000Z", "2026-11-05T00:00:00.000Z"],
     );
     assert.equal(new Date(lastDays(NOW, 6)[0]).toISOString(), "2026-10-30T00:00:00.000Z");
+  });
+
+  it("reconciles a fold whose file was written before its stats failed", async () => {
+    const root = store();
+    const a = station("a");
+    const b = station("b");
+    const day = Date.UTC(2027, 0, 1);
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    await writeObservations(file, [at(day - 2 * DAY, 1)], "NAP");
+    await reconcileYears(root, "test", { start: true });
+    await writeDays(root, [
+      [
+        { ...at(day - HOUR, 2), station: a.id, epoch: 1 },
+        { ...at(day, 3), station: a.id, epoch: 1 },
+        { ...at(day, 4), station: b.id, epoch: 1 },
+      ],
+    ]);
+    const fold = () =>
+      compactRecent({
+        source: source({}),
+        stations: [a, b],
+        storeFor: () => root,
+        start: day - DAY,
+        end: day + DAY,
+        concurrency: 1,
+      });
+    await import("./fixtures/fail-year-stats.ts");
+    const first = await fold();
+    assert.deepEqual(first.failed, ["test/a 2026: failed after year COPY"]);
+    assert.equal(first.files, 2);
+    // Retrying the identical fold won't rewrite any files to fix the stale row.
+    const next = await fold();
+    assert.deepEqual(next.failed, []);
+    assert.equal(next.files, 0);
+    const actual = (await readYearStats([file])).get(file)!;
+    assert.equal(actual.hours, 2);
+    const rows = await readYears(root, "test");
+    assert.deepEqual(rows!.get("test/a 1 2026"), { id: a.id, epoch: 1, year: 2026, ...actual });
+    assert.deepEqual([...rows!.keys()], ["test/a 1 2026", "test/a 1 2027", "test/b 1 2027"]);
   });
 
   it("records a year it folds a station's values from its first hour of, and no other", async () => {

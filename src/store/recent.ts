@@ -330,8 +330,8 @@ export async function refreshStation({
  * Fold the values in [start, end) from the daily files of the days that range
  * touches into each station's year
  * files, each row into its own datum epoch's, carrying `received`, as `upsert`
- * merges them. A year file is read, merged and written whole, so a failed run
- * leaves the file it had; one the fold doesn't change isn't written. Inactive
+ * merges them. A year file is read, merged and written whole. One the fold
+ * doesn't change isn't written. Inactive
  * stations are folded too, so the last values of a station retired since they
  * arrived still reach its files, as are those of a station whose list no
  * longer has `levels`. A live, active station with levels and no values in the
@@ -396,6 +396,7 @@ export async function compactRecent({
       );
       const folding = [...window.keys()];
       const written = new Map<string, YearStats>();
+      const uncertain = new Set<string>();
       // A batch that can't be marked still folds, since its rows age out of
       // the window; the reconcile below reads its stations' files instead.
       let marked: string[] = [];
@@ -521,6 +522,9 @@ export async function compactRecent({
               summary.values += added;
               changed = true;
             } catch (error) {
+              // COPY may have completed before the fold failed to return its stats.
+              // Leave the station marked for the reconcile, even if another year succeeded.
+              uncertain.add(station.id);
               summary.failed.push(`${label}: ${message(error)}`);
             }
           }
@@ -528,7 +532,14 @@ export async function compactRecent({
         }),
       );
       try {
-        await time("commit years", () => commitYears(store, id, marked, written));
+        await time("commit years", () =>
+          commitYears(
+            store,
+            id,
+            marked.filter((station) => !uncertain.has(station)),
+            written,
+          ),
+        );
       } catch (error) {
         summary.failed.push(`years: ${message(error)}`);
         unmarked.push(...folding);

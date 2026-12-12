@@ -361,6 +361,22 @@ describe("the source's years", () => {
     );
   });
 
+  it("preserve a marked file's fetch counts when the first reread fails", async () => {
+    const root = store();
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const counts = withMonths(undefined, new Map([[0, [3, 1]]]));
+    const row = { id: "test/a", epoch: 1, year: 2024, ...counts };
+    const before = await writeObservations(file, rows(2), "NAP");
+    await writeYears(root, "test", [{ ...row, ...before }]);
+    await markYears(root, "test", ["test/a"]);
+    writeFileSync(file, "not parquet");
+    assert.deepEqual(await reconcileYears(root, "test"), { read: 0, failed: [file] });
+    assert.ok((await inventory(root)).some((r) => r.id === row.id && r.year === null));
+    const after = await writeObservations(file, rows(4, Flag.suspect), "NAP");
+    assert.deepEqual(await reconcileYears(root, "test"), { read: 1, failed: [] });
+    assert.deepEqual(await inventory(root), [{ ...row, ...after }]);
+  });
+
   it("count UTC hours before 1970 as after it", async () => {
     const root = store();
     const file = seriesPath(root, "levels", "test", "a", 1969);
