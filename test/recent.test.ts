@@ -1611,6 +1611,7 @@ describe("compactRecent", () => {
     ];
     const file = seriesPath(root, "levels", "test", "a", 2026);
     await writeObservations(file, [at(start - DAY, 0.5)], "MSL");
+    await reconcileYears(root, "test", { start: true });
     await writeDays(root, [[{ ...at(start + HOUR, 1, start + HOUR), station: a.id, epoch: 1 }]]);
     const summary = await compactRecent({
       source: source({}),
@@ -1620,6 +1621,8 @@ describe("compactRecent", () => {
       end,
     });
     assert.match(summary.failed[0]!, /^test\/a 2026: .* holds MSL, not NAP; resolve by hand$/);
+    // A datum refusal never starts a write or spends the nightly reread budget.
+    assert.equal(summary.seconds?.["reconcile: read files"], undefined);
     assert.deepEqual(summary.stale, ["test/quiet"]);
     assert.deepEqual(
       (await readObservations(file)).map((r) => r.level),

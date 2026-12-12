@@ -327,7 +327,7 @@ export async function commitYears(
  * file is gone or whose station `keep` refuses, such as a withheld one, and
  * read the files with no row, or whose station is marked or in `reread`,
  * then clear every mark. A source without the file gets none unless `start`;
- * `rebuild` reads every file, and replaces an inventory it can't read. It
+ * `rebuild` reads every file, keeping counts from the previous inventory. It
  * reads at most `limit` files and every 5,000 writes what it has, with the
  * stations it hasn't finished marked, so the next run resumes where it was.
  * A file that can't be read keeps any old row and its station marked, so it's
@@ -355,12 +355,8 @@ export async function reconcileYears(
     time?: Timer;
   } = {},
 ): Promise<{ read: number; failed: string[] } | null> {
-  const had = await time("reconcile: read years", () => readYears(store, source)).catch(
-    (error: unknown) => {
-      if (rebuild) return null;
-      throw error;
-    },
-  );
+  // A transient read error during a rebuild mustn't erase fetch-only counts.
+  const had = await time("reconcile: read years", () => readYears(store, source));
   if (!had && !start && !rebuild) return null;
   const rows = new Map<string, YearRow>();
   const marked = new Set([
@@ -371,6 +367,24 @@ export async function reconcileYears(
   // A listing that finds nothing when there are rows is a wrong path or a failed list, not a store emptied.
   if (!files.length && [...(had?.values() ?? [])].some((r) => r.year !== null))
     throw new Error(`no ${source} files listed in ${store}, yet it has years; keeping them`);
+  // A partial listing can omit a live file. Dropping its row also loses
+  // the last fetch's counts, which a subsequent file read can't recover.
+  const listed = new Set(files);
+  for (const row of had?.values() ?? []) {
+    if (row.year === null || row.epoch === null || !keep(row.id)) continue;
+    const file = seriesPath(
+      store,
+      "levels",
+      source,
+      row.id.slice(source.length + 1),
+      row.year,
+      row.epoch,
+    );
+    if (listed.has(file)) continue;
+    if (/[*?[]/.test(file))
+      throw new Error(`can't confirm removal of ${file}, which has a glob character`);
+    if (await exists(file)) files.push(file);
+  }
   const unread: string[] = [];
   // Files left to read, by station, so a write partway marks the unfinished ones.
   const pending = new Map<string, number>();

@@ -211,7 +211,7 @@ export function foldObservationFile(
           .getRowObjects()
           .map((r) => String(r.type));
         const own = names.filter((n) => posix.normalize(n) === posix.normalize(path));
-        // With none of its own, every row read is another file's: the file is missing.
+        requireExactTarget(path, own.length > 0);
         await db.run(
           own.length
             ? `DELETE FROM ${read} WHERE type NOT IN (${own.map(quote).join(", ")})`
@@ -360,6 +360,7 @@ export async function readYearStats(files: string[]): Promise<Map<string, YearSt
       else if (batch.length > 1 || !glob(batch[0]!))
         throw new Error(`read ${file}, which wasn't asked for`);
     }
+    if (glob(batch[0]!)) requireExactTarget(batch[0]!, stats.has(batch[0]!));
   }
   return stats;
 }
@@ -468,16 +469,19 @@ export function scanObservationsBetween(
   });
 }
 
+/** A glob like a[bc] can miss its own file. Only on disk can we verify its absence. */
+function requireExactTarget(path: string, matches: boolean): void {
+  if (!matches && (isRemote(path) || existsSync(path)))
+    throw new Error(`${path}: no exact match for the year file`);
+}
+
 /** read_parquet expands glob characters in station IDs. Merge only this file's rows. */
 async function seriesRows(path: string, select: string) {
   if (!/[*?[]/.test(path)) return read(path, select);
   const rows = await read(path, select, "time", "", "", true);
   const own = posix.normalize(path);
   const exact = rows.filter((r) => posix.normalize(String(r.filename)) === own);
-  // Patterns such as a[bc] don't even match themselves. Only on disk can
-  // we confirm that a glob which missed the file means it doesn't exist.
-  if (!exact.length && (isRemote(path) || existsSync(path)))
-    throw new Error(`${path}: no exact match for the year file`);
+  requireExactTarget(path, exact.length > 0);
   return exact;
 }
 

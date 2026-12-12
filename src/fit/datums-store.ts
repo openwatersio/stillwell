@@ -99,7 +99,7 @@ export async function datumsSource(
     clock?: () => number;
     /** Reduces one station: on a worker thread, unless a caller gives another way. */
     reduce?: typeof reduceDatums;
-    /** After each saved batch, report the reductions that remain for later batches. */
+    /** Report the queue before work starts and after each saved batch. */
     checkpoint?: (progress: DatumsReport) => Promise<void>;
     log?: (line: string) => void;
   },
@@ -171,6 +171,9 @@ export async function datumsSource(
     if (changed) await save();
     return report;
   }
+  // Older fits can owe reductions too. Replace the estimate from the
+  // last saved fit batch before the first reduction can fail.
+  await options.checkpoint?.({ ...report, left: todo.length });
 
   const candidates = new Map<string, FittedCandidate[]>();
   for (const row of await readConstituents(store, metadata.id)) {

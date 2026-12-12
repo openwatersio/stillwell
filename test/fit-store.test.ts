@@ -1007,8 +1007,8 @@ describe("ingest fit", () => {
     assert.equal(counts("inventory", "kartverket"), "");
     assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\nwaiting=0\n");
 
-    // An unwritable summary fails the CLI between saving the fits and reducing
-    // their datums. The runner can already read the saved batch's counts.
+    // An unwritable summary fails the CLI but lets it report the saved
+    // fit batch and then the actual remaining work after checking datums.
     writeFileSync(output, "");
     const stopped = spawnSync(process.execPath, ["scripts/ingest.ts", "fit", "kartverket"], {
       encoding: "utf8",
@@ -1021,7 +1021,7 @@ describe("ingest fit", () => {
     });
     assert.notEqual(stopped.status, 0);
     assert.match(stopped.stderr, /EISDIR/);
-    assert.equal(readFileSync(output, "utf8"), "left=0\ndone=2\nwaiting=0\n");
+    assert.equal(readFileSync(output, "utf8"), "left=0\ndone=2\nwaiting=0\n".repeat(2));
     assert.equal(counts("fit", "kartverket"), "left=0\ndone=0\nwaiting=0\n");
   });
 

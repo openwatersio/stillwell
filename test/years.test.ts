@@ -192,6 +192,31 @@ describe("the source's years", () => {
     await assert.rejects(reconcileYears(root, "test"), /no test files listed/);
   });
 
+  it("keep the inventory when a transient read failure interrupts a rebuild", async () => {
+    const root = store();
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const stats = await writeObservations(file, rows(2), "NAP");
+    const row = {
+      id: "test/a",
+      epoch: 1,
+      year: 2024,
+      ...stats,
+      ...withMonths(undefined, new Map([[0, [1, 2]]])),
+    };
+    await writeYears(root, "test", [row]);
+    await assert.rejects(
+      reconcileYears(root, "test", {
+        rebuild: true,
+        time: async (step, work) => {
+          if (step === "reconcile: read years") throw new Error("timed out");
+          return work();
+        },
+      }),
+      /timed out/,
+    );
+    assert.deepEqual(await inventory(root), [row]);
+  });
+
   it("mark a station while a run writes it, and a later run reads what a stopped one left", async () => {
     const root = store();
     await writeYears(root, "test", []);
@@ -359,6 +384,28 @@ describe("the source's years", () => {
         ["test/b", null],
       ],
     );
+  });
+
+  it("reread a marked file omitted by a partial listing without losing its fetch counts", async () => {
+    const root = store();
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const counts = withMonths(undefined, new Map([[0, [3, 1]]]));
+    const row = { id: "test/a", epoch: 1, year: 2024, ...counts };
+    const before = await writeObservations(file, rows(2), "NAP");
+    await writeYears(root, "test", [{ ...row, ...before }]);
+    await markYears(root, "test", ["test/a"]);
+    const after = await writeObservations(file, rows(4), "NAP");
+    await writeObservations(seriesPath(root, "levels", "test", "b", 2024), rows(2), "NAP");
+    await reconcileYears(root, "test", {
+      time: async (step, work) => {
+        const result = await work();
+        if (step === "reconcile: list files" && Array.isArray(result))
+          result.splice(result.indexOf(file), 1);
+        return result;
+      },
+    });
+    assert.deepEqual((await readYears(root, "test"))?.get("test/a 1 2024"), { ...row, ...after });
+    assert.equal((await readYears(root, "test"))?.has("test/a null null"), false);
   });
 
   it("preserve a marked file's fetch counts when the first reread fails", async () => {

@@ -441,6 +441,7 @@ export async function compactRecent({
             const [epochId, year] = key.split(" ").map(Number) as [number, number];
             const label =
               epochId === 1 ? `${station.id} ${year}` : `${station.id} epoch ${epochId} ${year}`;
+            let writing = false;
             try {
               // Rows of an epoch the list doesn't have, such as after a restore,
               // have no datum to be written in.
@@ -494,6 +495,7 @@ export async function compactRecent({
                     const before = had.get(r.time);
                     return !before || !sameRows([before], [r]);
                   }).length;
+                  writing = true;
                   return merged;
                 },
               );
@@ -524,7 +526,7 @@ export async function compactRecent({
             } catch (error) {
               // COPY may have completed before the fold failed to return its stats.
               // Leave the station marked for the reconcile, even if another year succeeded.
-              uncertain.add(station.id);
+              if (writing) uncertain.add(station.id);
               summary.failed.push(`${label}: ${message(error)}`);
             }
           }

@@ -421,8 +421,8 @@ export type YearRead<T> = { rows: T[]; datums: string[] };
 
 /**
  * One series' year files as a backfill walk reads them, each at most once.
- * A short listing can leave a neighbor out of QC. It can't say a write
- * target is empty, since that would lose its rows and skip its datum check.
+ * A short listing can't tell whether a target or either neighbor is empty.
+ * Missing a neighbor can change the flags QC sets at New Year.
  * Backfill walks the years in order and QCs each with the years
  * either side, so the year it read as one year's neighbor is the next it merges
  * into, and the year it just wrote is the next one's context. It holds the
@@ -433,12 +433,7 @@ export type YearRead<T> = { rows: T[]; datums: string[] };
  * one job at a time; a local run must not overlap another that writes the
  * same source, which would race a read-then-write without the cache too.
  */
-export function seriesFiles<T>(
-  dir: string,
-  listed: Set<number>,
-  read: (path: string) => Promise<YearRead<T>>,
-) {
-  listed = new Set(listed);
+export function seriesFiles<T>(dir: string, read: (path: string) => Promise<YearRead<T>>) {
   const held = new Map<number, Promise<YearRead<T>>>();
   const path = (year: number) => `${dir}/${year}.parquet`;
   return {
@@ -455,13 +450,8 @@ export function seriesFiles<T>(
       }
       return file;
     },
-    /** Don't cache an unlisted neighbor as empty. It may be the next write target. */
-    async neighbor(year: number): Promise<T[]> {
-      return listed.has(year) || held.has(year) ? (await this.get(year)).rows : [];
-    },
     /** What a write left in the year's file, or `undefined` when that isn't known. */
     wrote(year: number, file?: YearRead<T>): void {
-      listed.add(year);
       if (file) held.set(year, Promise.resolve(file));
       else held.delete(year);
     },
@@ -642,7 +632,7 @@ export async function backfillYear(
         rows,
         ...range,
         qcFor(station),
-        [...(await series.neighbor(year - 1)), ...(await series.neighbor(year + 1))],
+        [...(await series.get(year - 1)).rows, ...(await series.get(year + 1)).rows],
         keepAll,
       );
     // Fill values such as 999,999.06 don't survive the file's FLOAT, so they're compared as it reads them back.

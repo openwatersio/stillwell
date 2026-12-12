@@ -689,7 +689,23 @@ describe("datumsSource", () => {
     await assert.rejects(
       datumsSource(dir, source, stations, {
         ...run,
+        checkpoint: async (planned) => {
+          assert.deepEqual(fitCounts({ ...fit, rescored: ["test/0"] }, planned), {
+            left: 27,
+            done: 1,
+            waiting: 0,
+          });
+          throw new Error("stopped before reducing");
+        },
+      }),
+      /stopped before reducing/,
+    );
+    assert.deepEqual(seen, []);
+    await assert.rejects(
+      datumsSource(dir, source, stations, {
+        ...run,
         checkpoint: async (saved) => {
+          if (!saved.reduced.length) return;
           assert.equal((await readFitDatums(dir, "test")).size, 25);
           assert.deepEqual(fitCounts(fit, saved), { left: 2, done: 25, waiting: 0 });
           throw new Error("stopped after saving");

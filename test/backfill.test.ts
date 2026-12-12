@@ -621,6 +621,12 @@ function backfillCoops(
 }
 
 describe("backfill script", () => {
+  it("refuses a date that would roll over into the next month", () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    const run = backfillCoops(store, ["all", "2019-02-31", "2019-03-04", "--budget", "10"]);
+    assert.match(run.stderr, /Not a date: 2019-02-31/);
+  });
+
   it("walks a station named twice, by either form of its ID, once", async () => {
     // Each in its own store, since a run's responses are cached beside it.
     const fetches = async (ids: string) => {
@@ -904,6 +910,29 @@ describe("backfill script", () => {
     const run = backfillCoops(store, ["9", "2026", "2027"], { EMPTY_YEARS: "2026" });
     assert.equal(run.status, 0, run.stderr);
     assert.equal((await readBackfilled(store, "coops")).get("coops/9"), undefined);
+    const missed = backfillCoops(store, ["9", "2026", "2027"], { EMPTY_YEARS: "2026" }, [
+      "./test/fixtures/omit-listed-year.ts",
+    ]);
+    assert.equal(missed.status, 0, missed.stderr);
+    assert.equal((await readBackfilled(store, "coops")).get("coops/9"), undefined);
+  });
+
+  it("doesn't cache an empty answer when the listing missed the stored year", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("9", "active")]);
+    await writeObservations(
+      seriesPath(store, "levels", "coops", "9", 2021),
+      [{ time: Date.UTC(2021, 10, 1), level: 1, flag: Flag.good }],
+      "STND",
+    );
+    const run = backfillCoops(
+      store,
+      ["9", "2021", "2022", "--skip-written"],
+      { EMPTY_YEARS: "2021" },
+      ["./test/fixtures/omit-listed-year.ts"],
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal((await readEmptyYears(store, "coops", Date.UTC(2027, 0, 2))).size, 0);
   });
 
   it("refetches every station with preliminary values, active or not, and reads them again", async () => {
@@ -1166,6 +1195,24 @@ describe("backfill script", () => {
     assert.equal(run.status, 9, run.stderr);
     const after = [...(await readStationBounds(path)).values()].map((b) => b.preliminary);
     assert.equal(after.filter((p) => p === null).length, 100);
+  });
+
+  it("keeps the latest fetch counts on an existing year after a reported write error", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
+    const file = seriesPath(store, "levels", "coops", "1", 2023);
+    const stats = await writeObservations(
+      file,
+      [{ time: Date.UTC(2023, 0, 1), level: 0, flag: Flag.good }],
+      "STND",
+    );
+    await writeYears(store, "coops", [{ id: "coops/1", epoch: 1, year: 2023, ...stats }]);
+    const run = backfillCoops(store, ["1", "2023", "2024"], { FILL_YEARS: "2023" }, [
+      "./test/fixtures/fail-year-stats.ts",
+    ]);
+    assert.match(run.stderr, /failed after year COPY/);
+    const row = (await readYears(store, "coops"))!.get("coops/1 1 2023")!;
+    assert.ok((row.below_span?.[0] ?? 0) > 0);
   });
 
   it("keeps only the backfill station with an unreported write marked", async () => {
@@ -1713,16 +1760,11 @@ describe("backfillYear", () => {
     await seed(uncached!);
     // A new history, then a revised one over the files it wrote.
     for (const shift of [0, 0.01]) {
-      const walkFiles = seriesFiles(
-        dirOf(cached!),
-        await listYears(dirOf(cached!)),
-        readObservationFile,
-      );
+      // Even an empty listing mustn't drop the adjacent years from QC.
+      const walkFiles = seriesFiles(dirOf(cached!), readObservationFile);
       await walk(cached!, shift, async () => walkFiles);
       // As before the cache: every read made again, every year.
-      await walk(uncached!, shift, async (dir) =>
-        seriesFiles(dir, await listYears(dir), readObservationFile),
-      );
+      await walk(uncached!, shift, async (dir) => seriesFiles(dir, readObservationFile));
       assert.deepEqual(bytes(cached!), bytes(uncached!));
     }
     // The flags QC set lean on the neighbors, so the comparison means something.
@@ -1743,7 +1785,7 @@ describe("backfillYear", () => {
       reads.push(relative(dirOf(store), path));
       return readObservationFile(path);
     };
-    const files = seriesFiles(dirOf(store), await listYears(dirOf(store)), counting);
+    const files = seriesFiles(dirOf(store), counting);
     await walk(store, 0, async () => files);
     // Five targets and two neighbors. An unlisted neighbor becomes a target on the next step.
     assert.deepEqual(
@@ -1751,7 +1793,7 @@ describe("backfillYear", () => {
       [1999, ...years, 2005].map((y) => `${y}.parquet`),
     );
     reads.length = 0;
-    const again = seriesFiles(dirOf(store), await listYears(dirOf(store)), counting);
+    const again = seriesFiles(dirOf(store), counting);
     await walk(store, 0.01, async () => again);
     assert.deepEqual(
       reads.sort(),
@@ -1771,7 +1813,7 @@ describe("backfillYear", () => {
         new Date(december.time),
         Y2025,
         epoch,
-        seriesFiles(dir, new Set([2023]), readObservationFile),
+        seriesFiles(dir, readObservationFile),
         new Map(),
       );
 
@@ -1844,7 +1886,7 @@ describe("backfillYear", () => {
         new Date(december.time),
         Y2025,
         epoch,
-        seriesFiles(dir, new Set([2023]), readerOf("extremes")),
+        seriesFiles(dir, readerOf("extremes")),
         new Map(),
       );
       assert.deepEqual(await readExtremes(path), [low, high]);
@@ -1864,7 +1906,7 @@ describe("backfillYear", () => {
       }
       return readObservationFile(path);
     };
-    const files = seriesFiles(dirOf(store), await listYears(dirOf(store)), flaky);
+    const files = seriesFiles(dirOf(store), flaky);
     // 2001's read of its neighbor 2002 fails, so 2001 fails; 2002 reads it again.
     await assert.rejects(
       walk(store, 0, async () => files),
@@ -1884,7 +1926,7 @@ describe("backfillYear", () => {
       if (path.endsWith("2004.parquet") && ++reads === 1) mkdirSync(path);
       return file;
     };
-    const files = seriesFiles(dirOf(store), await listYears(dirOf(store)), counting);
+    const files = seriesFiles(dirOf(store), counting);
     await assert.rejects(walk(store, 0, async () => files));
     rmSync(join(dirOf(store), "2004.parquet"), { recursive: true });
     await files.get(2004);
@@ -1918,7 +1960,7 @@ describe("backfillYear", () => {
       new Date(from),
       new Date(to),
       epoch,
-      seriesFiles(dirOf(store), await listYears(dirOf(store)), readObservationFile),
+      seriesFiles(dirOf(store), readObservationFile),
       new Map(),
     );
     const rows = await readObservations(path);
@@ -1957,7 +1999,7 @@ describe("backfillYear", () => {
       new Date(from),
       new Date(to),
       epoch,
-      seriesFiles(dirOf(store), await listYears(dirOf(store)), readObservationFile),
+      seriesFiles(dirOf(store), readObservationFile),
       new Map(),
     );
     const rows = await readObservations(path);
@@ -1985,7 +2027,7 @@ describe("backfillYear", () => {
         new Date(from),
         new Date(to),
         epoch,
-        seriesFiles(dirOf(store), await listYears(dirOf(store)), readObservationFile),
+        seriesFiles(dirOf(store), readObservationFile),
         new Map(),
         report,
       );
@@ -2151,7 +2193,7 @@ describe("backfillYear", () => {
     const dir = seriesDir(store, "extremes", "coops", "8000001");
     let reads = 0;
     const read = readerOf("extremes");
-    const files = seriesFiles(dir, new Set([2000]), (path: string) => (reads++, read(path)));
+    const files = seriesFiles(dir, (path: string) => (reads++, read(path)));
     const extremes = {
       metadata: { id: "coops" },
       extremes: async (_: Station, from: Date) => [
@@ -2416,6 +2458,8 @@ describe("requalify script", () => {
     const { status, stdout, stderr } = run(store, ["coops/2000", "2026", "2027"]);
     assert.equal(status, 1, stderr);
     assert.match(stdout, /coops\/2000: /);
+    // The neighboring year failed before any write, so no file needs a reread.
+    assert.equal((await readYears(store, "coops"))!.has("coops/2000 null null"), false);
   });
 
   it("takes every listed station without a budget", async () => {

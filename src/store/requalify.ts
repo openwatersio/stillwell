@@ -132,7 +132,14 @@ export async function requalify(
           else count.cleared++;
       }
       dropped.merge(out);
-      if (!dryRun) written.set(path(year), await writeObservations(path(year), next, datums[0]!));
+      if (!dryRun)
+        try {
+          written.set(path(year), await writeObservations(path(year), next, datums[0]!));
+        } catch (error) {
+          throw new UnreportedWrite(error instanceof Error ? error.message : String(error), {
+            cause: error,
+          });
+        }
       files++;
     }
   }
@@ -247,7 +254,10 @@ function spawn(): Pooled {
     }
     pooled.tasks.delete(message.id);
     if (!pooled.tasks.size) worker.unref();
-    if ("error" in message) task.reject(new Error(message.error));
+    if ("error" in message)
+      task.reject(
+        message.writeFailed ? new UnreportedWrite(message.error) : new Error(message.error),
+      );
     // A worker's reply is plain data, so the tally is rebuilt as the class the caller expects.
     else task.resolve({ ...message.result, dropped: new Dropped().merge(message.result.dropped) });
   });
@@ -263,11 +273,11 @@ function spawn(): Pooled {
   return pooled;
 }
 
-/**
- * A station failed because its worker died, as on running out of memory,
- * which may have written a file without reporting it.
- */
-export class WorkerDied extends Error {}
+/** A year file may have changed without its statistics reaching the inventory. */
+export class UnreportedWrite extends Error {}
+
+/** A dead worker cannot tell us how far it got. */
+export class WorkerDied extends UnreportedWrite {}
 
 /** The memory each worker's DuckDB may use, in MB. */
 export const DUCKDB_MB = 1024;
@@ -276,7 +286,7 @@ export const DUCKDB_MB = 1024;
 export type Reply = { id: number } & (
   | { written: [string, YearStats] }
   | { result: Awaited<ReturnType<typeof requalify>> }
-  | { error: string }
+  | { error: string; writeFailed: boolean }
 );
 
 /** Rows with the values in `spans` flagged at least `suspect`, keeping every other flag. */
