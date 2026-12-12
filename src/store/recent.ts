@@ -2,7 +2,7 @@ import { commitYears, markYears, reconcileYears } from "./years.ts";
 import { readBackfilled, recordYear, writeBackfilled } from "../backfilled.ts";
 import { withheldReason } from "../withhold.ts";
 import { Blocked } from "../http.ts";
-import { FLATLINE_S, fromSource, qc, withSourceFlag, type QcOptions } from "../qc.ts";
+import { FLATLINE_S, fromSource, qc, withSourceFlag, withSpans, type QcOptions } from "../qc.ts";
 import { Dropped, leaveOutInto, possible, tallying } from "../span.ts";
 import { currentEpoch, DatumChanged, isHeld, recentWindow } from "../epochs.ts";
 import {
@@ -453,7 +453,11 @@ export async function compactRecent({
                 year,
                 epochId,
               );
-              const incoming = values.map(({ station: _, epoch: __, ...r }) => r as Observation);
+              // A daily export can predate a correction already applied to the year.
+              const incoming = withSpans(
+                values.map(({ station: _, epoch: __, ...r }) => r as Observation),
+                source.flaggedSpans?.(station) ?? [],
+              );
               const window = epochWindow(station.epochs, epochId);
               // The fold changes rows from its earliest on; the file's earlier rows stay as they are.
               let from = Infinity;

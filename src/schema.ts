@@ -164,6 +164,8 @@ export type ListedStation = Omit<Station, "datum"> & {
    * keep them as it does for offsets the source left out.
    */
   no_datums?: boolean;
+  /** A decision the refresh must flag after saving the list. Only the report keeps it. */
+  review?: string;
 };
 
 /**
@@ -417,6 +419,8 @@ export interface Source {
    * does, though its datum's name is unchanged; null when it still does.
    */
   seriesChanged?(committed: Station, listed: ListedStation): string | null;
+  /** Why all and preliminary skip this station and named or erratum requests fail, preserving its bound. */
+  backfillHold?(station: Station): string | null;
   /**
    * Whether the source's own record of `station`, as its list holds it, names
    * `id`, an ID in the station's `same_as`, rather than the adapter deriving
@@ -491,6 +495,8 @@ export interface Source {
    * its values stopped.
    */
   fillsLate?: boolean;
+  /** Explicit errata spans for live rows, daily files and saved analysis, available without the whole record. */
+  flaggedSpans?(station: Pick<Station, "id">): [number, number][];
   /**
    * Spans of a station's values that the store's own errata flag `suspect`,
    * beyond the spans its `errata.ts` names, which the registry adds, worked

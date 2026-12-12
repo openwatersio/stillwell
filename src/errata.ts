@@ -3,9 +3,10 @@
  * wrong clock or day, positions far from the gauge, metadata that contradicts
  * the data, two endpoints that disagree. Each source's errata are in
  * `src/sources/<source>/errata.ts`, which the adapter registry imports,
- * reviewed with the code that handles them. A `flagged` erratum with stations and a span is flagged `suspect` by
- * `withErrata` wherever the store fetches or requalifies those values; other
- * handling is the adapter's, which cites the ID (`erratum \`<id>\``) where it
+ * reviewed with the code that handles them. The registry supplies the spans
+ * that mark readings suspect on fetch, polling of retained live rows,
+ * compaction and requalification.
+ * Other handling is the adapter's, which cites the ID (`erratum \`<id>\``) where it
  * works around it. `publish` lists each station's errata in the `errata`
  * column of `stations.parquet` and writes them to `errata.json`. An entry
  * also records its report to the agency, which `npm run errata` drafts.
@@ -341,7 +342,9 @@ async function yearsOfSpan(
  * levels, such as one in a gap or a dropped span, isn't judged, and a station with
  * none in the span fails. An entry with `days` has every run read whole, and the
  * days outside the first and last. `stations` defaults to every station the entry
- * lists. Pass `untilDay: false` for a record whose values the day the span ends are
+ * lists. A station protected ahead of its first backfill can opt into `allowEmpty`.
+ * Use `requireSourceFlag` when the source flags are known to have been kept.
+ * Pass `untilDay: false` for a record whose values the day the span ends are
  * suspect for a reason of their own, such as a datum jump GESLA's rule finds there,
  * and `sinceDay: false` where the day before it starts is, and so the rest of a
  * narrowed first or last day; the other is judged still. A first or last day the
@@ -352,7 +355,17 @@ export async function flaggedSpan(
   store: StoreReader,
   e: Pick<Erratum, "id" | "stations" | "since" | "until" | "days" | "from" | "to">,
   stations: string[] = e.stations ?? [],
-  { sinceDay = true, untilDay = true }: { sinceDay?: boolean; untilDay?: boolean } = {},
+  {
+    sinceDay = true,
+    untilDay = true,
+    allowEmpty = false,
+    requireSourceFlag = false,
+  }: {
+    sinceDay?: boolean;
+    untilDay?: boolean;
+    allowEmpty?: boolean;
+    requireSourceFlag?: boolean;
+  } = {},
 ): Promise<void> {
   if (!e.since && !e.until) throw new Error(`${e.id} has no span`);
   if (!stations.length) throw new Error(`${e.id} names no station to read`);
@@ -379,6 +392,8 @@ export async function flaggedSpan(
         ? all.filter((o) => runs.some(([a, b]) => o.time >= a && o.time < b))
         : all.filter((o) => o.time >= start && o.time < end);
       read += rows.length;
+      if (requireSourceFlag && rows.some((r) => r.source_flag === undefined))
+        throw new Error(`${station} from ${from} lost a source flag`);
       const missed = rows.filter((o) => o.flag < Flag.suspect);
       if (missed.length) {
         const first = new Date(missed[0]!.time).toISOString().slice(0, 10);
@@ -387,7 +402,7 @@ export async function flaggedSpan(
         );
       }
     }
-    if (!read)
+    if (!read && !allowEmpty)
       throw new Error(
         `the store holds no ${station} levels from ${spans[0]![0]} to ${spans.at(-1)![1]}`,
       );
@@ -408,9 +423,9 @@ export async function flaggedSpan(
 }
 
 /**
- * The median of `other`'s level minus `station`'s at the hours both hold from
- * `since` to before `until` (UTC days). Throws where they share under 300
- * hours, so an empty read never passes.
+ * The median of `other`'s level minus `station`'s at all matching instants
+ * from `since` to before `until` (UTC days). The matches must cover at least
+ * 300 distinct UTC hours, whatever the sampling interval.
  */
 export async function medianGap(
   store: StoreReader,
@@ -425,12 +440,16 @@ export async function medianGap(
   ]);
   const theirs = new Map(b.map((o) => [o.time, o.level]));
   const mine = new Map(a.map((o) => [o.time, o.level]));
-  const gaps = [...mine].flatMap(([time, level]) =>
-    theirs.has(time) ? [theirs.get(time)! - level] : [],
-  );
-  if (gaps.length < 300)
+  const gaps: number[] = [];
+  const hours = new Set<number>();
+  for (const [time, level] of mine) {
+    if (!theirs.has(time)) continue;
+    gaps.push(theirs.get(time)! - level);
+    hours.add(Math.floor(time / 3_600_000));
+  }
+  if (hours.size < 300)
     throw new Error(
-      `${station} and ${other} share only ${gaps.length} hours from ${since} to ${until}`,
+      `${station} and ${other} share only ${hours.size} hours from ${since} to ${until}`,
     );
   return median(gaps);
 }
@@ -927,7 +946,7 @@ export function spans(station: { id: string }, errata: Erratum[]): [number, numb
 
 /**
  * The source with its errata's spans flagged: added to the spans `suspect`
- * returns, which `recent` and `requalify` apply to stored values, and marked
+ * returns, exposed to polling, compaction and analysis as `flaggedSpans`, and marked
  * in the levels `observations` and `recent` fetch, keeping the source's own
  * flag as `source_flag`.
  */
@@ -949,6 +968,7 @@ export function withErrata(source: Source, errata: Erratum[]): Source {
   const { suspect, observations, recent } = source;
   return {
     ...source,
+    flaggedSpans: (station) => spans(station, own),
     suspect: async (station, record) => {
       let adapter: [number, number][];
       // The adapter judges the values outside the errata spans: an erratic span
