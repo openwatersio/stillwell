@@ -6,7 +6,10 @@ import { mock } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
 const minute = 60_000;
-mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-01-01T00:00Z") });
+const midnight = Date.parse("2026-01-01T00:00Z");
+const firstExport = Number(process.env.TEST_FIRST_EXPORT_MINUTES);
+// A restart at 23:51 starts the export ten minutes later, at 00:01.
+mock.timers.enable({ apis: ["Date", "setTimeout"], now: firstExport ? midnight - 9 * minute : midnight });
 const ready = Promise.withResolvers<void>();
 let claims = 0;
 globalThis.fetch = async (url) => {
@@ -35,10 +38,18 @@ mock.method(
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
     });
+    const exporting = file.endsWith("export.ts");
+    const first = firstExport && exporting && source === "cco" && Date.now() < midnight + 5 * minute;
+    if (firstExport && exporting) console.log("starting", source, new Date().toISOString().slice(11, 16));
     setTimeout(() => {
-      if (file.endsWith("export.ts")) {
+      if (exporting) {
         console.log("export", source, days);
         console.log("temporary", options.env?.TMPDIR ?? "");
+        if (firstExport) {
+          if (!first) child.stdout.emit("data", days.replaceAll(",", "\n") + "\n");
+          child.emit("close", first ? 1 : 0);
+          return;
+        }
         // CCO has no list. EA completed one day and died mid-line on the second.
         if (source === "ea") child.stdout.emit("data", "2025-12-27\n2025-12-28");
         child.emit("close", source === "ea" ? 1 : 0);
@@ -53,7 +64,7 @@ mock.method(
         child.stdout.emit("data", JSON.stringify({ summary, intervals, seeded: true }));
         child.emit("close", 0);
       }
-    }, 1000);
+    }, first ? firstExport * minute : 1000);
     return child;
   },
 );

@@ -3,6 +3,8 @@ import { recentDays } from "../store/paths.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
+const EXPORT_OFFSET = 5 * MINUTE_MS;
+const FOLD_OFFSET = 40 * MINUTE_MS;
 /** A station that gives no `min_interval_s` is asked hourly, as the hourly workflow asked it. */
 const DEFAULT_INTERVAL_S = 3600;
 /** How long a source rests after its pass was blocked, rather than probe the block every pass. */
@@ -160,6 +162,15 @@ export function seconds(interval: number): number {
   return Math.max(60, interval || DEFAULT_INTERVAL_S);
 }
 
+/** Delay until five past the hour. Catch up a missed 00:05 once while the final fold is still ahead. */
+export function exportDelay(started: number, now: number): number {
+  const midnight = now - (now % (24 * HOUR_MS));
+  const scheduled = midnight + EXPORT_OFFSET;
+  if (started < scheduled && now >= scheduled && now < midnight + FOLD_OFFSET) return 0;
+  const next = (Math.floor((now - EXPORT_OFFSET) / HOUR_MS) + 1) * HOUR_MS + EXPORT_OFFSET;
+  return next - now;
+}
+
 /**
  * Export today every hour and the previous days once a UTC day. Compact daily starts at 00:40 UTC
  * and folds the previous six whole days. A later upload of the sixth day misses its final fold.
@@ -173,16 +184,20 @@ export function dailyExports(
     const last = previous.get(source);
     const week = recentDays(now, 7);
     const today = week.at(-1)!;
-    const beforeFold = now < Date.parse(today) + 40 * MINUTE_MS;
+    const midnight = Date.parse(today);
+    const beforeFold = now < midnight + FOLD_OFFSET;
     const due = beforeFold ? week : week.slice(1);
     const warn = (day: string) =>
       log(
         `${source} ${day}: export missed its last scheduled fold, check the day and recover it manually`,
       );
     for (const day of last?.pending ?? []) if (!due.includes(day)) warn(day);
-    // A new day already includes every outstanding retry. Give the oldest its last chance first.
+    // A new day already includes every outstanding retry.
     const retry = last?.pending.filter((day) => due.includes(day)) ?? [];
     const days = last?.day !== today ? due : retry.includes(today) ? retry : [today, ...retry];
+    // Put the day about to expire ahead of any other day that might time out.
+    const oldest = days.indexOf(week[0]!);
+    if (oldest > 0) days.unshift(...days.splice(oldest, 1));
     let written: string[] | null;
     try {
       written = await write(source, days);
@@ -197,6 +212,9 @@ export function dailyExports(
     }
     // A restart can leave another export before the fold, even for the sixth day back.
     const pending = days.filter((day) => !written.includes(day));
+    // A restart before the next round would lose the warning about a missed fold.
+    if (now >= midnight + EXPORT_OFFSET && pending.includes(week[0]!))
+      log(`${source} ${week[0]}: export still pending for the final fold at 00:40 UTC`);
     // Rotate the retries so a day that kills the process can't keep cutting off the same later days.
     if (pending.length > 1) pending.push(pending.shift()!);
     previous.set(source, { day: today, pending });

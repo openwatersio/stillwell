@@ -31,10 +31,10 @@ Containers have no bindings of their own, so the poller reaches D1 and R2 throug
 
 - **Today's file** is rewritten at 5 past each hour, so it's up to an hour behind the API.
 - **The previous 6 days** are rewritten on the first run after midnight UTC and on restart so late revisions reach them. From 00:40 UTC, when the fold starts, the poller excludes the sixth day back. A day with no values writes an empty file.
-- **Failed uploads** leave the other days to run unless a request times out. A timeout ends that source's export to free a poll slot. The poller retries unfinished days alongside today's file while another nightly fold can still read them.
+- **Failed uploads** leave the other days to run unless a request times out. A timeout ends that source's export to free a poll slot. The poller retries unfinished days alongside today's file while another nightly fold can still read them. If a round started before 00:05 UTC and ran past it, the poller catches up once as soon as that round finishes, provided it's still before 00:40. For each source it tries the sixth day back first if still due.
 - **Files of days more than 30 days old** are deleted by the cron at 03:45 UTC, which lists the store's folders and each one's `recent/`, so a source added needs nothing here. The year files are the archive.
 
-Compact daily folds the previous 6 whole UTC days into the year files. On the first export after a day's final fold starts, the poller warns if the day is still pending. It also warns about uploads that finish after that fold starts. A restart loses pending days held in memory. An outage through the last fold can leave a missing day without a warning. The site's level chart and source page, the station refresh's epoch discovery, withholding and `scripts/check-files.ts` also read the daily files. The whole export of 7 days for every source takes about 12 minutes.
+Compact daily folds the previous 6 whole UTC days into the year files. The poller warns if the sixth day back is still pending after the 00:05 export, and reports a missed fold on the next pass after 00:40 if that day is still pending. It also warns about uploads that finish after that fold starts. A restart loses pending days held in memory. An outage through the last fold can leave a missing day without a warning. The site's level chart and source page, the station refresh's epoch discovery, withholding and `scripts/check-files.ts` also read the daily files. The whole export of 7 days for every source takes about 12 minutes.
 
 ### Recovering a missed fold
 

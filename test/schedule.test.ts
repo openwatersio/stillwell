@@ -625,7 +625,7 @@ describe("schedule", () => {
   });
 });
 
-function runPoller(healthy = false) {
+function runPoller({ healthy = false, firstExportMinutes = 0 } = {}) {
   return spawnSync(process.execPath, ["test/fixtures/poller.ts", "cco", "ea"], {
     encoding: "utf8",
     env: {
@@ -635,15 +635,36 @@ function runPoller(healthy = false) {
       STILLWELL_LIVE: "https://live.invalid",
       STILLWELL_RESTART: "1",
       TEST_HEALTHY_HOURLY: healthy ? "1" : "",
+      TEST_FIRST_EXPORT_MINUTES: String(firstExportMinutes),
     },
   });
 }
 
 it("lets a healthy hourly pass complete before another source restarts the poller", () => {
-  const result = runPoller(true);
+  const result = runPoller({ healthy: true });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /pass cco 3/);
   assert.match(result.stderr, /restarting.*ea.*2 passes/);
+});
+
+it("catches up a missed 00:05 export once, only before the final fold", () => {
+  for (const [firstExportMinutes, starts] of [
+    [12, ["00:01", "00:13"]],
+    [1, ["00:01", "00:05"]],
+    [40, ["00:01"]],
+  ] as const) {
+    const result = runPoller({ firstExportMinutes });
+    assert.equal(result.status, 0, result.stderr);
+    const lines = result.stdout.trim().split("\n");
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith("starting cco")),
+      starts.map((start) => `starting cco ${start}`),
+      result.stderr,
+    );
+    const batches = lines.filter((line) => line.startsWith("export cco "));
+    assert.equal(batches.length, starts.length);
+    for (const batch of batches) assert.match(batch, /^export cco 2025-12-26,/);
+  }
 });
 
 it("waits for an hourly claim and counts unreachable passes across a deferral", () => {

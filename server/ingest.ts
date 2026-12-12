@@ -29,6 +29,7 @@ import { refresh } from "../src/realtime/refresh.ts";
 import {
   BLOCKED_MS,
   dailyExports,
+  exportDelay,
   PassError,
   reserveHour,
   schedule,
@@ -42,8 +43,6 @@ const HOUR_MS = 3_600_000;
 const PASS_TIMEOUT_MS = 50 * MINUTE_MS;
 const PASS = fileURLToPath(new URL("pass.ts", import.meta.url));
 const EXPORT = fileURLToPath(new URL("export.ts", import.meta.url));
-/** Minutes past each hour when the daily files are written: today's every hour, the 6 days before after midnight. */
-const EXPORT_MINUTE = 5;
 /** How many passes run at once: each is a process of its own, holding up to about 800 MB. */
 const PASSES_AT_ONCE = 2;
 /** How long a due restart waits for a running pass of a source polled hourly by agreement, which takes seconds. */
@@ -108,13 +107,14 @@ await Promise.all([
 health?.close();
 
 /**
- * Write the daily files at `EXPORT_MINUTE`, in a pass slot so each export shares the passes' memory budget.
+ * Write the daily files in a pass slot so each export shares the passes' memory budget.
  */
 async function exports(): Promise<void> {
   // After the first passes, so a start doesn't export an empty today.
   await sleep(10 * MINUTE_MS);
   const write = dailyExports(exportSource);
   while (!stopping) {
+    const started = Date.now();
     for (const { metadata } of chosen) {
       if (stopping) break;
       await passSlots.acquire();
@@ -125,10 +125,7 @@ async function exports(): Promise<void> {
         passSlots.release();
       }
     }
-    const next =
-      Math.ceil((Date.now() - EXPORT_MINUTE * MINUTE_MS) / HOUR_MS) * HOUR_MS +
-      EXPORT_MINUTE * MINUTE_MS;
-    await sleep(next - Date.now());
+    await sleep(exportDelay(started, Date.now()));
   }
 }
 

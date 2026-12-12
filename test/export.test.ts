@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { dailyExports } from "../src/realtime/schedule.ts";
+import { dailyExports, exportDelay } from "../src/realtime/schedule.ts";
 import { readRecent, writeRecent, writeStationList } from "../src/store/parquet.ts";
 import { recentDayPath, recentDays, stationListPath } from "../src/store/paths.ts";
 
@@ -188,6 +188,18 @@ it("a day that kills the exporter cannot keep later days waiting on every retry"
   assert.deepEqual(calls.at(-1)!.toSorted(), ["2025-12-27", "2026-01-01"]);
 });
 
+it("catches up only the 00:05 round, from 00:05 inclusive until 00:40 exclusive", () => {
+  const minute = 60_000;
+  const midnight = Date.parse("2026-01-01T00:00Z");
+  const start = midnight + minute;
+  assert.equal(exportDelay(start, now - 1), 1);
+  assert.equal(exportDelay(start, now), 0);
+  assert.equal(exportDelay(now, now), 60 * minute);
+  assert.equal(exportDelay(start, midnight + 40 * minute - 1), 0);
+  assert.equal(exportDelay(start, midnight + 40 * minute), 25 * minute);
+  assert.equal(exportDelay(start, midnight + 70 * minute), 55 * minute);
+});
+
 it("retries the sixth day at 00:05 after an earlier restart export failed", async () => {
   const calls: string[][] = [];
   const log: string[] = [];
@@ -201,10 +213,7 @@ it("retries the sixth day at 00:05 after an earlier restart export failed", asyn
   await write("eccc", Date.parse("2026-01-01T00:01Z"));
   await write("eccc", now);
   await write("eccc", Date.parse("2026-01-01T00:40Z"));
-  assert.deepEqual(
-    calls.map((days) => days.toSorted()),
-    [week, [week[0], "2026-01-01"], ["2026-01-01"]],
-  );
+  assert.deepEqual(calls, [week, [week[0], "2026-01-01"], ["2026-01-01"]]);
   assert.deepEqual(log, []);
 });
 
@@ -219,7 +228,8 @@ it("stops retrying before the last scheduled fold and reports the missing day", 
     (line) => log.push(line),
   );
   await write("eccc", now);
-  assert.deepEqual(log, []);
+  assert.equal(log.length, 1);
+  assert.match(log[0]!, /eccc.*2025-12-26.*pending.*00:40/);
   await write("eccc", now + 3_600_000);
   await write("eccc", now + 86_400_000);
   await write("eccc", now + 86_400_000 + 3_600_000);
@@ -227,9 +237,10 @@ it("stops retrying before the last scheduled fold and reports the missing day", 
     calls.map((days) => days.toSorted()),
     [week, ["2025-12-27", "2026-01-01"], recentDays(now + 86_400_000, 7), ["2026-01-02"]],
   );
-  assert.match(log.join("\n"), /eccc.*2025-12-26.*manual/);
-  assert.match(log.join("\n"), /eccc.*2025-12-27.*manual/);
-  assert.equal(log.length, 2);
+  const missed = log.filter((line) => line.includes("missed"));
+  assert.match(missed.join("\n"), /eccc.*2025-12-26.*manual/);
+  assert.match(missed.join("\n"), /eccc.*2025-12-27.*manual/);
+  assert.equal(missed.length, 2);
   const restarted = dailyExports(async (_, days) => {
     calls.push(days);
     return days;
