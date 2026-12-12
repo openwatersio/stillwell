@@ -68,7 +68,7 @@ export interface Applied {
    * An attempted removal keeps the old span pending even if the code reverts
    * to that same spec. Only verification clears it.
    */
-  pending: Spec[];
+  pending: (Spec & { retired?: true })[];
   /** `publishedHash` of the source's errata as `stations.parquet` and `errata.json` were last published with them. */
   published: string;
   time: string;
@@ -168,15 +168,12 @@ export interface Work {
  * Every difference between what the store's flags may hold, the record's
  * applied and pending specs, and what the code says, either way.
  */
-export function workOf(applied: Spec[], pending: Spec[], specs: Spec[]): Work[] {
+export function workOf(applied: Spec[], pending: Applied["pending"], specs: Spec[]): Work[] {
   const now = new Map(specs.map((s) => [s.id, s]));
-  const ids = new Set([...applied, ...pending, ...specs].map((s) => s.id));
+  const prior = [...applied, ...pending.map(({ retired: _, ...spec }) => spec)];
+  const ids = new Set([...prior, ...specs].map((s) => s.id));
   return [...ids].sort().flatMap((id) => {
-    const old = [
-      ...new Map(
-        [...applied, ...pending].filter((s) => s.id === id).map((s) => [sha(s), s]),
-      ).values(),
-    ];
+    const old = [...new Map(prior.filter((s) => s.id === id).map((s) => [sha(s), s])).values()];
     const next = now.get(id) ?? null;
     // Even a pending spec identical to the applied one may have had its flags cleared.
     const done =
@@ -333,7 +330,9 @@ export function withPending(record: Applied | null, plan: SourcePlan, now = new 
     ...base,
     pending: bySpec([
       ...(base.pending ?? []),
-      ...plan.work.flatMap((w) => (w.new ? [w.new] : w.old)),
+      // Older planners compare a pending spec with the applied one by hash.
+      // Keep a removal distinct so a code rollback still restores its flags.
+      ...plan.work.flatMap((w) => (w.new ? [w.new] : w.old.map((s) => ({ ...s, retired: true })))),
     ]),
   };
 }

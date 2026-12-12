@@ -436,6 +436,11 @@ describe("pending specs", () => {
     for (const changed of [[], kept]) {
       const remove = planSource("rws", applied, changed, new Map())!;
       const pending = withPending(applied, remove);
+      // Even the old planner must see a different spec after a code rollback.
+      assert.deepEqual(
+        pending.pending,
+        applied.errata.map((s) => ({ ...s, retired: true })),
+      );
       assert.deepEqual(withPending(pending, remove), pending);
       const rollback = planSource("rws", pending, narrow, new Map());
       assert.ok(rollback);
@@ -840,7 +845,13 @@ describe("apply-errata.ts on a local store", () => {
         "nothing written",
       );
       assert.equal(recordOf(root).held?.report.length, 1);
+      const pending = recordOf(root).pending;
+      assert.ok(
+        pending.some((s) => s.retired),
+        "other jobs can still write flags",
+      );
       assert.match(run(root, "run").stdout, /- sfwmd: held: 1 station-years/, "not tried again");
+      assert.deepEqual(recordOf(root).pending, pending, "a skipped plan preserves earlier work");
       assert.match(run(root, "held").stdout, /^held=sfwmd since .*: 1 station-years/m);
       assert.equal(run(root, "accept", "sfwmd").status, 0);
       const accepted = run(root, "run");
@@ -911,6 +922,7 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(missing.status, 1);
       assert.match(missing.stdout, /- sfwmd: not verified, its apply job left no outcome/);
       assert.equal(recordOf(root).held, null);
+      assert.ok(recordOf(root).pending.some((s) => s.retired));
       // A plan made before a refresh listed the station: apply works its stations out again.
       const stale = JSON.parse(readFileSync(plan, "utf8"));
       for (const s of stale.sources) if (s.source === "sfwmd") s.reach[0].id = "sfwmd/gone";
@@ -927,6 +939,10 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(applied.status, 0, applied.stderr);
       // Every value released from February 2000 on counts inside the old open-ended span.
       assert.match(applied.stdout, /0 station-years change outside them/);
+      assert.deepEqual(
+        recordOf(root).pending.map((spec) => spec.id),
+        ["sfwmd-tpts-2001-offset", "sfwmd-zz-retired"],
+      );
       spawnSync(process.execPath, ["scripts/ingest.ts", "publish"], {
         env: { ...process.env, STILLWELL_STORE: root },
       });
@@ -961,10 +977,23 @@ describe("apply-errata.ts on a local store", () => {
     }
   });
 
+  it("records a retirement before reading a broken list, since a backfill can still clear flags", async () => {
+    const root = await store();
+    try {
+      writeFileSync(stationListPath(root, "sfwmd"), "bad parquet");
+      const plan = run(root, "plan");
+      assert.match(plan.stdout, /sfwmd: not planned/);
+      assert.ok(recordOf(root).pending.some((s) => s.id === "sfwmd-zz-retired" && s.retired));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("waits for a migration that starts after the plan, and refuses a baseline while one isn't done", async () => {
     const root = await store();
     const plan = join(root, "plan.json");
     try {
+      const original = recordOf(root);
       assert.equal(run(root, "plan", "--out", plan).status, 0);
       const record = JSON.parse(readFileSync(migrationsPath(root), "utf8"));
       record.migrations.push({
@@ -979,6 +1008,10 @@ describe("apply-errata.ts on a local store", () => {
       const out = join(root, "outcome", "sfwmd.json");
       assert.equal(run(root, "apply", "sfwmd", "--plan", plan, "--out", out).status, 0);
       assert.match(readFileSync(out, "utf8"), /"status":"waiting"/);
+      // The migration was already running before a fresh plan.
+      writeFileSync(appliedPath(root, "sfwmd"), JSON.stringify(original));
+      assert.match(run(root, "plan").stdout, /sfwmd: waits for migration/);
+      assert.deepEqual(recordOf(root).pending, []);
       rmSync(appliedBaselinePath(root));
       const baseline = run(root, "baseline");
       assert.notEqual(baseline.status, 0);

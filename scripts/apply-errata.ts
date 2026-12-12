@@ -165,13 +165,18 @@ async function plan(): Promise<Plan> {
       const record = await readRecord(source);
       const found = planSource(source, record, errata, waits);
       if (!found) {
-        if (record && (record.held || record.pending.length)) {
+        if (record?.held) {
           await writeRecord(settled(record));
-          lines.push(`- ${source}: nothing left to do, so its hold or pending specs are cleared`);
+          lines.push(`- ${source}: nothing left to do, so its hold is cleared`);
         }
         checked.push(source);
         continue;
       }
+      // Backfill and compaction also apply the current definitions. Preserve
+      // a retirement even if this run can't read the list or pass its dry run.
+      const pending = !found.skipped && found.work.length ? withPending(record, found) : null;
+      if (pending && record && toJson(pending.pending) !== toJson(record.pending))
+        await writeRecord(pending);
       // A new source has no list until a refresh starts it, and publish leaves its errata out until then.
       const list = found.skipped ? [] : await startedListOf(STORE, sourceOf(source));
       if (!list) {
@@ -185,11 +190,7 @@ async function plan(): Promise<Plan> {
             list.map((s) => s.id),
             thisYear,
           );
-      // Before anything can write, since a write may reach the flags and fail before it's verified.
-      if (found.work.length) {
-        const pending = withPending(record, found);
-        if (toJson(pending.pending) !== toJson(record?.pending ?? [])) await writeRecord(pending);
-      }
+      if (pending && !record) await writeRecord(pending);
       checked.push(source);
       out.push({ ...found, reach: stations, unlisted });
       lines.push(
