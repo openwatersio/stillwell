@@ -87,12 +87,15 @@ export function slots(n: number): { acquire(): Promise<void>; release(): void } 
 export async function schedule({
   pass,
   refresh,
+  hourly = false,
   clock = Date.now,
   sleep,
   stopped,
   log = console.error,
 }: {
   pass: (due: number[] | null, seeding: boolean) => Promise<PassResult>;
+  /** Leave an hour after the last station request, even when the next pass runs faster. */
+  hourly?: boolean;
   /** Next attempt time, or null to check the plan again in an hour. */
   refresh: () => Promise<number | null>;
   clock?: () => number;
@@ -128,6 +131,7 @@ export async function schedule({
         if (!result.ok && !intervals) notBefore = clock() + RETRY_MS;
         // A list with nothing to poll, such as a new source's, is read again hourly.
         if (result.ok && !result.intervals.length) notBefore = clock() + seconds(0) * 1000;
+        if (hourly) notBefore = clock() + HOUR_MS;
         if (result.summary?.blocked) {
           log("blocked; resting for an hour");
           notBefore = clock() + BLOCKED_MS;
@@ -147,7 +151,8 @@ export async function schedule({
         if (error instanceof Deferred) notBefore = clock() + error.wait;
         else {
           began(error instanceof PassError ? error.started : undefined);
-          if (!intervals) notBefore = clock() + RETRY_MS;
+          if (hourly && error instanceof PassError) notBefore = clock() + HOUR_MS;
+          else if (!intervals) notBefore = clock() + RETRY_MS;
         }
       }
     }
@@ -162,11 +167,18 @@ export function seconds(interval: number): number {
   return Math.max(60, interval || DEFAULT_INTERVAL_S);
 }
 
+/** The 00:05 retry gets a second pass before any routine files. */
+export function exportWindow(now: number) {
+  const since = now % (24 * HOUR_MS);
+  return since < EXPORT_OFFSET ? "early" : since < FOLD_OFFSET ? "final" : "regular";
+}
+
 /** Delay until five past the hour. Catch up a missed 00:05 once while the final fold is still ahead. */
 export function exportDelay(started: number, now: number): number {
   const midnight = now - (now % (24 * HOUR_MS));
   const scheduled = midnight + EXPORT_OFFSET;
   if (started < scheduled && now >= scheduled && now < midnight + FOLD_OFFSET) return 0;
+  if (started < now && (now - EXPORT_OFFSET) % HOUR_MS === 0) return 0;
   const next = (Math.floor((now - EXPORT_OFFSET) / HOUR_MS) + 1) * HOUR_MS + EXPORT_OFFSET;
   return next - now;
 }
@@ -178,23 +190,44 @@ export function exportDelay(started: number, now: number): number {
 export function dailyExports(
   write: (source: string, days: string[]) => Promise<string[] | null>,
   log: (message: string) => void = console.error,
-): (source: string, now: number) => Promise<void> {
+  clock?: () => number,
+): (source: string, now: number, phase?: "final" | "regular") => Promise<void> {
   const previous = new Map<string, { day: string; pending: string[] }>();
-  return async (source, now) => {
+  return async (source, now, phase) => {
     const last = previous.get(source);
     const week = recentDays(now, 7);
     const today = week.at(-1)!;
     const midnight = Date.parse(today);
     const beforeFold = now < midnight + FOLD_OFFSET;
     const due = beforeFold ? week : week.slice(1);
+    const final = week[0]!;
     const warn = (day: string) =>
       log(
         `${source} ${day}: export missed its last scheduled fold, check the day and recover it manually`,
       );
+    if (phase === "final") {
+      // A final round started before the fold but another source used the rest of the window.
+      if (!beforeFold) {
+        if (last?.day !== "" && last?.day !== today && !last?.pending.includes(final))
+          log(
+            `${source} ${final}: this process missed the last scheduled fold, check for an earlier upload before recovery`,
+          );
+        return;
+      }
+      if (last?.day === today && !last.pending.includes(final)) return;
+    }
     for (const day of last?.pending ?? []) if (!due.includes(day)) warn(day);
     // A new day already includes every outstanding retry.
     const retry = last?.pending.filter((day) => due.includes(day)) ?? [];
-    const days = last?.day !== today ? due : retry.includes(today) ? retry : [today, ...retry];
+    const planned = last?.day !== today ? due : retry.includes(today) ? retry : [today, ...retry];
+    // Finish the expiring day across all sources before routine uploads.
+    const days =
+      phase === "final"
+        ? [final]
+        : phase === "regular" && last?.day === today
+          ? planned.filter((day) => day !== final)
+          : planned;
+    const deferred = planned.filter((day) => !days.includes(day));
     // Put the day about to expire ahead of any other day that might time out.
     const oldest = days.indexOf(week[0]!);
     if (oldest > 0) days.unshift(...days.splice(oldest, 1));
@@ -210,13 +243,19 @@ export function dailyExports(
       previous.set(source, { day: "", pending: retry });
       return;
     }
-    // A restart can leave another export before the fold, even for the sixth day back.
-    const pending = days.filter((day) => !written.includes(day));
-    // A restart before the next round would lose the warning about a missed fold.
-    if (now >= midnight + EXPORT_OFFSET && pending.includes(week[0]!))
-      log(`${source} ${week[0]}: export still pending for the final fold at 00:40 UTC`);
+    const finished = clock?.() ?? now;
+    const pending = [...deferred, ...days.filter((day) => !written?.includes(day))];
+    if (pending.includes(final) && finished >= midnight + FOLD_OFFSET) {
+      warn(final);
+      pending.splice(pending.indexOf(final), 1);
+    } else if (
+      days.includes(final) &&
+      pending.includes(final) &&
+      finished >= midnight + EXPORT_OFFSET
+    )
+      log(`${source} ${final}: export still pending for the final fold at 00:40 UTC`);
     // Rotate the retries so a day that kills the process can't keep cutting off the same later days.
-    if (pending.length > 1) pending.push(pending.shift()!);
+    if (phase !== "final" && pending.length > 1) pending.push(pending.shift()!);
     previous.set(source, { day: today, pending });
   };
 }

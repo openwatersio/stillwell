@@ -52,7 +52,7 @@ globalThis.fetch = async (input, init) => {
     const file = join(process.env.STILLWELL_STORE!, path.slice("/files/".length));
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, init.body as Uint8Array);
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, ...(fail === "slow-clock" && {uploaded:Date.parse("2026-01-01T00:40Z")}) });
   }
   throw new Error(`unexpected export request to ${path}`);
 };

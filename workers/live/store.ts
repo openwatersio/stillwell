@@ -58,7 +58,7 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
       if (!date || !liveDay(date, Date.now()))
         return json({ error: `not a current daily file: ${key}` }, 400);
       await env.STORE.put(key, request.body);
-      return json({ ok: true });
+      return json({ ok: true, uploaded: Date.now() });
     }
     if (request.method === "GET" && url.pathname === "/last-pass")
       return json({ started: await lastPass(env.LIVE, url.searchParams.get("source") ?? "") });
@@ -85,8 +85,22 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
       case "/polls":
         await insertPoll(env.LIVE, body as unknown as PollRow);
         return json({ ok: true });
+      case "/start-hour":
       case "/reserve-hour":
-        return json({ wait: await reserveHour(env.LIVE, body.source as string, Date.now()) });
+        if (
+          typeof body.source !== "string" ||
+          !body.source ||
+          (url.pathname === "/start-hour" && body.source.includes("/"))
+        )
+          return json({ error: "invalid source" }, 400);
+        return json({
+          wait: await reserveHour(
+            env.LIVE,
+            body.source as string,
+            Date.now(),
+            url.pathname === "/start-hour",
+          ),
+        });
       case "/day":
         return json(
           await day(
@@ -242,21 +256,33 @@ export async function stations(db: LiveDb, source: string): Promise<string[]> {
  * The conditional write also checks passes from before reservations and the
  * rest from the end of a blocked pass. Only its RETURNING row permits a poll.
  */
-export async function reserveHour(db: LiveDb, source: string, now: number): Promise<number> {
+export async function reserveHour(
+  db: LiveDb,
+  source: string,
+  now: number,
+  starting = false,
+): Promise<number> {
   const hour = 3_600_000;
   const history =
     "SELECT max(CASE WHEN blocked = 1 THEN finished ELSE started END) AS last FROM polls WHERE source = ?1";
-  // Without a completed pass we don't know when the reply reached the poller.
-  // Allow for the entire request timeout before counting the hour. Refresh
-  // cooldowns run from the attempt and don't have a corresponding pass.
+  // The child and Worker clocks can differ. Even a recorded start
+  // cannot shorten the allowance for delivering the reservation.
   const reserved = source.startsWith("refresh/")
     ? "poll_reservations.started"
-    : `CASE WHEN (${history}) >= poll_reservations.started THEN poll_reservations.started
-       ELSE poll_reservations.started + ${STORE_TIMEOUT_MS} END`;
+    : `poll_reservations.started + ${STORE_TIMEOUT_MS}`;
   const claim = async () => {
-    // A deploy may have stopped a legacy child before it could write its pass.
-    // An established source's first reservation covers that uncertainty. Future
-    // attempts leave it alone, including when the response to this batch is lost.
+    // An interrupted legacy pass can leave neither a recorded start nor
+    // any change to a reservation from before rollback.
+    if (starting) {
+      await db
+        .prepare(
+          `INSERT INTO poll_reservations (source, started) VALUES (?1, ?2)
+        ON CONFLICT(source) DO UPDATE SET started = max(started, excluded.started)`,
+        )
+        .bind(source, now)
+        .run();
+      return false;
+    }
     const [, result] = await db.batch([
       db
         .prepare(

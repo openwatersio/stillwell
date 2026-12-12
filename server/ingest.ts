@@ -30,6 +30,7 @@ import {
   BLOCKED_MS,
   dailyExports,
   exportDelay,
+  exportWindow,
   PassError,
   reserveHour,
   schedule,
@@ -86,10 +87,11 @@ const stop = () => {
   for (const resume of wake) resume();
 };
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
-// Hold egress restarts while a blocked source or a failed hourly pass rests.
+// Hold egress restarts through startup and while a blocked source or failed hourly pass rests.
 const resting = new Map<string, number>();
 // Let an hourly pass finish if possible, since its reservation survives a restart.
 let agreed = 0;
+const startedHourly = new Set<string>();
 
 const began = Date.now();
 // Logged at each start, so the log shows which addresses a source that drops some of them answers.
@@ -112,19 +114,36 @@ health?.close();
 async function exports(): Promise<void> {
   // After the first passes, so a start doesn't export an empty today.
   await sleep(10 * MINUTE_MS);
-  const write = dailyExports(exportSource);
-  while (!stopping) {
+  const write = dailyExports(exportSource, console.error, Date.now);
+  round: while (!stopping) {
     const started = Date.now();
-    for (const { metadata } of chosen) {
-      if (stopping) break;
-      await passSlots.acquire();
-      try {
-        // Both a stop and midnight can come during the wait for a slot.
-        if (!stopping) await write(metadata.id, Date.now());
-      } finally {
-        passSlots.release();
+    const window = exportWindow(started);
+    const phases =
+      window === "regular"
+        ? (["regular"] as const)
+        : window === "early"
+          ? (["final"] as const)
+          : (["final", "regular"] as const);
+    for (const phase of phases) {
+      for (const { metadata } of chosen) {
+        if (stopping) break;
+        await passSlots.acquire();
+        try {
+          if (stopping) break;
+          const now = Date.now();
+          // If a slot opened on a new day, give every source its final day first.
+          if (
+            phase === "regular" &&
+            Math.floor(now / (24 * HOUR_MS)) !== Math.floor(started / (24 * HOUR_MS))
+          )
+            continue round;
+          await write(metadata.id, now, phase);
+        } finally {
+          passSlots.release();
+        }
       }
     }
+    if (window === "early" && exportWindow(Date.now()) === "regular") continue;
     await sleep(exportDelay(started, Date.now()));
   }
 }
@@ -163,6 +182,7 @@ async function run(source: Source): Promise<void> {
   // The source's passes in a row that its host answered no connection of.
   let silent = 0;
   await schedule({
+    hourly: source.metadata.poller === "hourly",
     pass: async (due, seeding) => {
       const hourly = source.metadata.poller === "hourly";
       const result = await pass(id, due, seeding, hourly).catch((error: unknown) => {
@@ -251,7 +271,20 @@ async function pass(
     passSlots.release();
   };
   try {
-    if (hourly && !stopping) await reserveHour(() => live.reserveHour(id));
+    if (hourly && !stopping)
+      await reserveHour(async () => {
+        if (startedHourly.has(id)) {
+          if (resting.get(id) === Infinity) resting.delete(id);
+          const wait = await live.reserveHour(id);
+          return wait;
+        }
+        const wait = await live.reserveHour(id, "start");
+        if (!Number.isSafeInteger(wait) || wait <= 0) throw new Error("missing startup delay");
+        startedHourly.add(id);
+        // Hold through the queue for the first poll. Once admitted, agreed covers the child.
+        resting.set(id, Infinity);
+        return wait;
+      });
     if (stopping) throw new Error("stopping");
   } catch (error) {
     release();

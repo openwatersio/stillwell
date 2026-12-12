@@ -57,7 +57,7 @@ export function liveStore(
   token = process.env.STILLWELL_LIVE_TOKEN ?? "",
 ): ObservationStore & {
   poll(row: PollRow): Promise<void>;
-  reserveHour(source: string, kind?: "refresh"): Promise<number>;
+  reserveHour(source: string, kind?: "refresh" | "start"): Promise<number>;
   lastPass(source: string): Promise<number | null>;
   lastCleanPass(source: string): Promise<number | null>;
   day(
@@ -66,7 +66,7 @@ export function liveStore(
     after: string,
     limit: number,
   ): Promise<{ rows: StationObservation[]; next: string | null }>;
-  put(key: string, body: Uint8Array): Promise<void>;
+  put(key: string, body: Uint8Array): Promise<number | void>;
 } {
   async function call<T>(path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
     const response = await fetch(`${base}${path}`, {
@@ -119,7 +119,10 @@ export function liveStore(
       // Source IDs never contain a slash. Refresh attempts have a separate clock.
       const key = kind === "refresh" ? `refresh/${source}` : source;
       const started = Date.now();
-      const { wait } = await call<{ wait: number }>("/reserve-hour", { source: key });
+      const { wait } = await call<{ wait: number }>(
+        kind === "start" ? "/start-hour" : "/reserve-hour",
+        { source: key },
+      );
       if (Date.now() - started >= STORE_TIMEOUT_MS)
         throw new Error("reservation reply arrived late");
       return wait;
@@ -156,6 +159,8 @@ export function liveStore(
         signal: AbortSignal.timeout(300_000),
       });
       if (!response.ok) throw new Error(`put ${key}: ${response.status} ${await response.text()}`);
+      const { uploaded } = (await response.json()) as { uploaded?: number };
+      return uploaded;
     },
   };
 }

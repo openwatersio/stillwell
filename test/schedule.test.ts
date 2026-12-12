@@ -625,7 +625,7 @@ describe("schedule", () => {
   });
 });
 
-function runPoller({ healthy = false, firstExportMinutes = 0 } = {}) {
+function runPoller({ healthy = false, firstExportMinutes = 0, startup = "" } = {}) {
   return spawnSync(process.execPath, ["test/fixtures/poller.ts", "cco", "ea"], {
     encoding: "utf8",
     env: {
@@ -636,6 +636,7 @@ function runPoller({ healthy = false, firstExportMinutes = 0 } = {}) {
       STILLWELL_RESTART: "1",
       TEST_HEALTHY_HOURLY: healthy ? "1" : "",
       TEST_FIRST_EXPORT_MINUTES: String(firstExportMinutes),
+      TEST_STARTUP: startup,
     },
   });
 }
@@ -645,6 +646,13 @@ it("lets a healthy hourly pass complete before another source restarts the polle
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /pass cco 3/);
   assert.match(result.stderr, /restarting.*ea.*2 passes/);
+});
+
+it("keeps the first poll queued through a missing startup route and the quiet hour", () => {
+  const result = runPoller({ startup: "missing" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /404/);
+  assert.ok(Number(/elapsed (\d+)/.exec(result.stdout)?.[1]) >= 67 * 60_000, result.stdout);
 });
 
 it("catches up a missed 00:05 export once, only before the final fold", () => {
@@ -657,13 +665,22 @@ it("catches up a missed 00:05 export once, only before the final fold", () => {
     assert.equal(result.status, 0, result.stderr);
     const lines = result.stdout.trim().split("\n");
     assert.deepEqual(
-      lines.filter((line) => line.startsWith("starting cco")),
+      lines
+        .filter((line) => line.startsWith("starting cco") && line.endsWith(" final"))
+        .map((line) => line.slice(0, -6)),
       starts.map((start) => `starting cco ${start}`),
       result.stderr,
     );
-    const batches = lines.filter((line) => line.startsWith("export cco "));
-    assert.equal(batches.length, starts.length);
-    for (const batch of batches) assert.match(batch, /^export cco 2025-12-26,/);
+    assert.equal(lines.filter((line) => line === "export cco 2025-12-26").length, starts.length);
+    if (firstExportMinutes === 40) {
+      assert.match(result.stderr, /cco.*2025-12-26.*missed/);
+      assert.match(result.stderr, /ea.*2025-12-26.*missed/);
+    } else {
+      const routine = lines.findIndex((line) => line.startsWith("export cco 2025-12-27"));
+      const final = lines.indexOf("export ea 2025-12-26");
+      assert.ok(final >= 0 && final < routine);
+      assert.ok(lines.lastIndexOf("export cco 2025-12-26") < routine);
+    }
   }
 });
 
@@ -683,8 +700,9 @@ it("waits for an hourly claim and counts unreachable passes across a deferral", 
     lines
       .filter((line) => line.startsWith(`export ${source} `))
       .map((line) => line.split(" ")[2]!.split(",").sort());
-  assert.deepEqual(writes("cco"), [week, week.slice(1)], result.stderr);
-  assert.deepEqual(writes("ea"), [week, week.slice(2)], result.stderr);
+  assert.doesNotMatch(result.stderr, /cco.*2025-12-26.*(missed|pending)/);
+  assert.deepEqual(writes("cco"), [week.slice(0, 1), week, week.slice(1)], result.stderr);
+  assert.deepEqual(writes("ea"), [week.slice(0, 1), week.slice(1), week.slice(2)], result.stderr);
   for (const line of lines.filter((line) => line.startsWith("temporary "))) {
     const dir = line.slice("temporary ".length);
     assert.ok(dir);

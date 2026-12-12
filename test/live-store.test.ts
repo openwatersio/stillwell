@@ -234,12 +234,32 @@ describe("the live store", () => {
     db.db.exec(`UPDATE polls SET started = ${first - 1}, finished = ${first + 2000}`);
     assert.equal(await reserveHour(db, "ea", first + hour), 120_000);
     db.db.exec(`UPDATE polls SET started = ${first + 1000}, finished = ${first + 2000}`);
-    assert.equal(await reserveHour(db, "ea", first + hour), 1000);
-    assert.equal(await reserveHour(db, "ea", first + hour + 1000), 0);
+    // The poller's clock can trail the Worker by less than the reply delay.
+    assert.equal(await reserveHour(db, "ea", first + hour), 120_000);
+    assert.equal(await reserveHour(db, "ea", first + hour + 120_000), 0);
     db.db.exec(`UPDATE polls SET started = ${T}, finished = ${T + 1000}`);
     db.db.exec("UPDATE polls SET source = 'blocked', blocked = 1, ok = 0");
     db.db.exec(`INSERT INTO poll_reservations VALUES ('blocked', ${T})`);
-    assert.equal(await reserveHour(db, "blocked", T + hour), 1000);
+    assert.equal(await reserveHour(db, "blocked", T + hour), 120_000);
+  });
+
+  it("renews the quiet hour at startup even after an interrupted legacy pass", async (t) => {
+    const env = { LIVE: d1(), STORE: bucket([]) };
+    t.mock.timers.enable({ apis: ["Date"], now: T });
+    t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) =>
+      handleStore(new Request(url, init), env),
+    );
+    const live = liveStore("https://live.invalid");
+    const hour = DAY / 24;
+    await assert.rejects(live.reserveHour("refresh/cco", "start"), /400/);
+    await assert.rejects(live.reserveHour("", "start"), /400/);
+    assert.equal(await live.reserveHour("cco", "start"), hour + 120_000);
+    t.mock.timers.setTime(T + 3 * hour);
+    assert.equal(await live.reserveHour("cco", "start"), hour + 120_000);
+    t.mock.timers.setTime(T + 4 * hour);
+    assert.equal(await live.reserveHour("cco"), 120_000);
+    t.mock.timers.setTime(T + 4 * hour + 120_000);
+    assert.equal(await live.reserveHour("cco"), 0);
   });
 
   it("keeps a refresh cooldown across restarts without spending a poll reservation", async (t) => {

@@ -12,6 +12,7 @@ const firstExport = Number(process.env.TEST_FIRST_EXPORT_MINUTES);
 mock.timers.enable({ apis: ["Date", "setTimeout"], now: firstExport ? midnight - 9 * minute : midnight });
 const ready = Promise.withResolvers<void>();
 let claims = 0;
+let starting = 0;
 globalThis.fetch = async (url) => {
   switch (new URL(String(url)).pathname) {
     case "/cdn-cgi/trace":
@@ -19,6 +20,9 @@ globalThis.fetch = async (url) => {
       return new Response("ip=192.0.2.1");
     case "/last-clean-pass":
       return Response.json({ finished: Date.now() - 45 * minute });
+    case "/start-hour":
+      if (process.env.TEST_STARTUP === "missing" && starting++ === 0) return new Response(null,{status:404});
+      return Response.json({ wait: process.env.TEST_STARTUP ? 62 * minute : 5000 });
     case "/reserve-hour":
       claims++;
       // Between two unreachable passes, D1 defers the poll for five minutes.
@@ -39,8 +43,9 @@ mock.method(
       stderr: new EventEmitter(),
     });
     const exporting = file.endsWith("export.ts");
-    const first = firstExport && exporting && source === "cco" && Date.now() < midnight + 5 * minute;
-    if (firstExport && exporting) console.log("starting", source, new Date().toISOString().slice(11, 16));
+    const final = days === "2025-12-26";
+    const first = firstExport && exporting && final && source === "cco" && Date.now() < midnight + 5 * minute;
+    if (firstExport && exporting) console.log("starting", source, new Date().toISOString().slice(11, 16), final ? "final" : "regular");
     setTimeout(() => {
       if (exporting) {
         console.log("export", source, days);
@@ -51,10 +56,11 @@ mock.method(
           return;
         }
         // CCO has no list. EA completed one day and died mid-line on the second.
-        if (source === "ea") child.stdout.emit("data", "2025-12-27\n2025-12-28");
+        if (source === "ea" && days.includes("2025-12-27")) child.stdout.emit("data", "2025-12-27\n2025-12-28");
         child.emit("close", source === "ea" ? 1 : 0);
       } else {
         console.log("pass", source, claims);
+        if (source==="cco") console.log("elapsed",Date.now()-midnight);
         const healthy = source === "cco" && process.env.TEST_HEALTHY_HOURLY === "1";
         const summary = {
           stations: 1,
@@ -73,7 +79,7 @@ syncBuiltinESMExports();
 let done = false;
 const run = import("../../server/ingest.ts").then(() => (done = true));
 await Promise.race([ready.promise, run]);
-for (let seconds = 0; seconds < 70 * 60 && !done; seconds++) {
+for (let seconds = 0; seconds < (process.env.TEST_STARTUP ? 145 : 70) * 60 && !done; seconds++) {
   await setImmediate();
   mock.timers.tick(1000);
 }

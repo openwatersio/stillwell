@@ -54,9 +54,9 @@ try {
       const local = join(dir, `${day}.parquet`);
       try {
         await writeRecent(local, pages());
-        await store.put(recentDayPath("", source, day), readFileSync(local));
+        const uploaded = await store.put(recentDayPath("", source, day), readFileSync(local));
         // The last scheduled fold can start while the upload is in flight.
-        if (Date.now() >= Date.parse(day) + 6 * 86_400_000 + 40 * 60_000)
+        if (Math.max(Date.now(), uploaded ?? 0) >= Date.parse(day) + 6 * 86_400_000 + 40 * 60_000)
           console.error(
             `${source} ${day}: export may have missed its last fold, run compact manually`,
           );

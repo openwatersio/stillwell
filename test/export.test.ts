@@ -102,6 +102,8 @@ it("warns when an upload finishes at the final fold's deadline", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "stillwell-export-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   await writeStationList(stationListPath(root, "eccc"), []);
+  const slow = run(root, ["2025-12-26"], "slow-clock");
+  assert.match(slow.stderr, /2025-12-26.*run compact manually/);
   const out = run(root, ["2025-12-26", "2025-12-27"], "late");
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stderr, /2025-12-26.*run compact manually/);
@@ -215,6 +217,53 @@ it("retries the sixth day at 00:05 after an earlier restart export failed", asyn
   await write("eccc", Date.parse("2026-01-01T00:40Z"));
   assert.deepEqual(calls, [week, [week[0], "2026-01-01"], ["2026-01-01"]]);
   assert.deepEqual(log, []);
+});
+
+it("catches an exact hourly export tick and skips a known missing list after the deadline", async () => {
+  assert.equal(exportDelay(now, now + 3_600_000), 0);
+  const log: string[] = [];
+  const write = dailyExports(
+    async () => null,
+    (message) => log.push(message),
+  );
+  await write("cco", now, "final");
+  await write("cco", Date.parse("2026-01-01T00:41Z"), "final");
+  assert.deepEqual(log, []);
+});
+
+it("includes the expiring day if a list appears between phases", async () => {
+  const calls: string[][] = [];
+  const write = dailyExports(async (_, days) => {
+    calls.push(days);
+    return calls.length === 1 ? null : days;
+  });
+  await write("cco", now, "final");
+  await write("cco", now, "regular");
+  assert.deepEqual(calls, [[week[0]], week]);
+});
+
+it("retries every source's expiring day before rewriting today", async () => {
+  const calls: string[] = [];
+  const write = dailyExports(async (source, days) => {
+    calls.push(source + " " + days.join(","));
+    return days;
+  });
+  await write("cco", now);
+  calls.length = 0;
+  for (const phase of ["final", "regular"] as const)
+    for (const id of ["cco", "ea"]) await write(id, now, phase);
+  assert.deepEqual(calls, ["ea " + week[0], "cco " + week.at(-1), "ea " + week.slice(1).join(",")]);
+});
+
+it("warns at completion when an early export fails after the last fold", async () => {
+  const log: string[] = [];
+  const write = dailyExports(
+    async () => [],
+    (line) => log.push(line),
+    () => Date.parse("2026-01-01T00:41Z"),
+  );
+  await write("ea", Date.parse("2026-01-01T00:01Z"));
+  assert.match(log.join("\n"), /ea.*2025-12-26.*missed.*manual/);
 });
 
 it("stops retrying before the last scheduled fold and reports the missing day", async () => {
