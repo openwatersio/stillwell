@@ -3974,6 +3974,9 @@ describe("usgs", () => {
           series("02037500", "00065"),
           // A site whose only series has no begin or end has no values; one with a dated series besides keeps its site.
           series("02130700", "00065", { begin: null, end: null }),
+          // A contradictory series cannot establish that its undated sibling has data.
+          series("02130700", "00065", { id: "conflict" }),
+          series("02130700", "00065", { id: "conflict", statistic_id: "00003" }),
           series("02130800", "00065", { begin: null, end: null }),
           series("09469000", "00065"),
           series("08000001", "00065"),
@@ -4496,8 +4499,9 @@ describe("usgs", () => {
     const bulkErratum = backfill(`erratum:${erratum}`, "--refetch");
     assert.match(bulkErratum.stdout, /usgs-unsurveyed-altitudes: 1 stations/);
     assert.deepEqual(await readStationBounds(path), before, "erratum keeps the preliminary value");
-    assert.equal(bulkErratum.status, 0, bulkErratum.stderr);
-    assert.match(bulkErratum.stderr, /03612600.*sublocation.*skipped/);
+    assert.equal(bulkErratum.status, 1);
+    assert.match(bulkErratum.stderr, /03612600.*sublocation/);
+    assert.match(bulkErratum.stdout, /backfilling 0 stations/);
     const named = backfill(site);
     assert.equal(named.status, 1);
     assert.match(named.stderr, /sublocation/);
@@ -4506,6 +4510,20 @@ describe("usgs", () => {
       before,
       "named failure keeps the preliminary value",
     );
+    // A datum hold normally skips the station. It cannot hide a paused
+    // channel from an explicit request for that station or its erratum.
+    await writeStationList(stationListPath(paused, "usgs"), [
+      {
+        ...held,
+        epochs: [...held.epochs, { ...held.epochs[0]!, id: 2, state: "held" }],
+      },
+    ]);
+    for (const selector of [site, `erratum:${erratum}`]) {
+      const result = backfill(selector);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /03612600.*sublocation/);
+      assert.deepEqual(await readStationBounds(path), before);
+    }
     // A bad retry fails the refresh and leaves the station paused.
     retry = "{}";
     await assert.rejects(refresh(12), /not a feature collection/);
@@ -4562,12 +4580,23 @@ describe("usgs", () => {
     assert.equal(firstDated.sublocation, "Headwater");
     assert.equal(firstDated.status, "active");
     const previous = (await readStationList(stationListPath(store, "usgs")))!;
-    // The same ID names a daily mean in bulk and instantaneous levels on retry.
+    // Mean and instantaneous statistic codes can both appear in Points metadata.
     bulk = [{ ...head, properties: { ...head.properties, statistic_id: "00003" } }];
     retry = collection([head]);
     const ambiguous = await usgs.stations(previous);
     assert.ok(ambiguous.find((s) => s.id === held.id)!.sublocation_missing);
     bulk = [];
+    // A non-level response cannot be selected, but its ID still matters.
+    retry = collection([
+      head,
+      series(site, "00060", {
+        id: "head",
+        unit_of_measure: "ft3/s",
+        sublocation_identifier: "Headwater",
+      }),
+    ]);
+    const discharge = await usgs.stations(previous);
+    assert.ok(discharge.find((s) => s.id === held.id)!.sublocation_missing);
     // A retry can make the bulk reply's other station ambiguous, too.
     retry = collection([
       series(site, "00065", { id: other.properties.id, sublocation_identifier: "Headwater" }),
@@ -4619,16 +4648,36 @@ describe("usgs", () => {
     }
   });
 
-  it("refuses conflicting statistics for one USGS ID but allows both instantaneous codes", () => {
-    const instant = series("01208760", "00065").properties;
+  it("refuses conflicting statistics for one USGS ID and lets a complete response fill an omission", () => {
+    const instant = series("01411175", "00065").properties;
     const unmarked = { ...instant, statistic_id: null };
     const daily = { ...instant, statistic_id: "00003" };
     for (const sample of [instant, unmarked]) {
       assert.equal(usgs.choose([sample, daily]).size, 0);
       assert.equal(usgs.choose([daily, sample]).size, 0);
     }
-    assert.equal(usgs.choose([instant, unmarked]).size, 1);
-    assert.equal(usgs.choose([unmarked, instant]).size, 1);
+    assert.equal(usgs.choose([unmarked]).size, 1);
+    assert.equal(usgs.choose([instant, unmarked]).size, 0);
+    assert.equal(usgs.choose([unmarked, instant]).size, 0);
+    const omitted = { ...instant, statistic_id: undefined };
+    assert.equal(usgs.choose([omitted]).size, 0);
+    for (const complete of [instant, unmarked]) {
+      assert.deepEqual([...usgs.choose([omitted, complete]).values()], [complete]);
+      assert.deepEqual([...usgs.choose([complete, omitted]).values()], [complete]);
+      assert.equal(usgs.choose([omitted, daily, complete]).size, 0);
+    }
+  });
+
+  it("keeps the latest end when dates for one USGS series disagree within a reporting class", () => {
+    const now = Date.now();
+    const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
+    const older = series("01467200", "00065", { end: ago(30) }).properties;
+    const newer = { ...older, end: ago(15) };
+    for (const rows of [
+      [older, newer],
+      [newer, older],
+    ])
+      assert.equal(usgs.choose(rows).get("USGS-01467200")!.end, newer.end);
   });
 
   it("allows a confirmed USGS label to fill a missing field without accepting an ambiguous ID", () => {
@@ -4742,6 +4791,9 @@ describe("usgs", () => {
     // Older writers stored a missing field as an empty label. If the held
     // ID now says otherwise, picking a different gage is unsafe.
     assert.equal(usgs.choose([headwater, unnamed], holds, gage).size, 0);
+    const contradictory = { ...headwater, statistic_id: "00003" };
+    assert.equal(usgs.choose([headwater, contradictory, unnamed], holds, gage).size, 0);
+    assert.equal(usgs.choose([contradictory, headwater, unnamed], holds, gage).size, 0);
     assert.equal(
       usgs.choose([{ ...unnamed, sublocation_identifier: undefined } as never], holds, gage).size,
       0,

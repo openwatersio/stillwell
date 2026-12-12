@@ -330,7 +330,7 @@ interface ApiSeries {
   id: string;
   monitoring_location_id: string;
   parameter_code: string;
-  statistic_id: string | null;
+  statistic_id?: string | null;
   begin: string | null;
   end: string | null;
   sublocation_identifier: string | null;
@@ -405,7 +405,7 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
     if (!listed.length) throw new Error(`USGS listed no ${parameter} series`);
     series.push(...listed);
   }
-  const { chosen, paused } = await selectSeries(series, [...stored.values()]);
+  const { chosen, paused, consistent } = await selectSeries(series, [...stored.values()]);
   // Daily tidal highs and lows (statistic 00021) are computed only at tidal
   // sites, and so are the tidal-only parameters, whichever series a site uses.
   const tidal = new Set(
@@ -419,7 +419,7 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
   );
   // Without it, every site typed as a plain stream would drop out.
   if (!tidal.size) throw new Error("USGS listed no daily tidal statistics");
-  for (const s of series)
+  for (const s of consistent)
     if (TIDAL_PARAMETERS.has(s.parameter_code)) tidal.add(s.monitoring_location_id);
   // A series USGS has ended can go on listing a recent end date, filled with empty rows qualified DISCONTINUED, so
   // each series' newest row says whether it's over (erratum `usgs-discontinued-series-end`). An empty value for any other reason, such as a season or broken
@@ -469,7 +469,9 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
   // station stored for it is listed inactive by the merge. It's listed again at the first refresh that finds a
   // series dated. A site with a dated series keeps the one `choose` picked.
   const dated = new Set(
-    series.filter((s) => eligible(s) && (s.begin || s.end)).map((s) => s.monitoring_location_id),
+    consistent
+      .filter((s) => eligible(s) && (s.begin || s.end))
+      .map((s) => s.monitoring_location_id),
   );
   const dropped: string[] = [];
   const out: UsgsStation[] = paused;
@@ -546,11 +548,13 @@ async function selectSeries(series: ApiSeries[], previous: (Station & Partial<Us
       .map((p) => [p.id, p.time_series_id]),
   );
   const labels = new Map(previous.map((p) => [p.id, p.sublocation]));
-  let chosen = choose(series, held, labels);
+  let selection = choices(series, held, labels);
   // Named and preliminary backfills can still read inactive stations.
-  const missing = previous.filter((p) => p.time_series_id && !chosen.has(`USGS-${p.source_id}`));
+  const missing = previous.filter(
+    (p) => p.time_series_id && !selection.chosen.has(`USGS-${p.source_id}`),
+  );
   const paused: UsgsStation[] = [];
-  if (!missing.length) return { chosen, paused };
+  if (!missing.length) return { ...selection, paused };
   for (let i = 0; i < missing.length; i += LOCATION_BATCH) {
     const batch = new Set(missing.slice(i, i + LOCATION_BATCH).map((s) => `USGS-${s.source_id}`));
     const params = new URLSearchParams({
@@ -560,15 +564,15 @@ async function selectSeries(series: ApiSeries[], previous: (Station & Partial<Us
     });
     // A failed recheck can't confirm withdrawal. Leave the stored list intact.
     const retry = await items<ApiSeries>("time-series-metadata", params, { fresh: true });
-    for (const s of retry)
-      if (batch.has(s.monitoring_location_id) && DATUM_OF.has(s.parameter_code)) series.push(s);
+    // Even discharge can contradict a level's ID. Only eligible series can win.
+    for (const s of retry) if (batch.has(s.monitoring_location_id)) series.push(s);
   }
-  chosen = choose(series, held, labels);
+  selection = choices(series, held, labels);
   const bySite = Map.groupBy(series, (s) => s.monitoring_location_id);
   // A duplicate ID in the recheck can also invalidate an earlier match.
   for (const p of previous) {
     const site = `USGS-${p.source_id}`;
-    if (!p.time_series_id || chosen.has(site)) continue;
+    if (!p.time_series_id || selection.chosen.has(site)) continue;
     const name = (label: string | undefined) => (label === undefined ? "unknown" : label || "gage");
     const atSite = bySite.get(site) ?? [];
     const seen = new Set(atSite.map((s) => `${s.id} (${name(sublocation(s))})`));
@@ -593,7 +597,7 @@ async function selectSeries(series: ApiSeries[], previous: (Station & Partial<Us
       }),
     });
   }
-  return { chosen, paused };
+  return { ...selection, paused };
 }
 
 /**
@@ -633,9 +637,6 @@ const normalize = (label: string | null | undefined) =>
 const sublocation = (s: Pick<ApiSeries, "sublocation_identifier">) =>
   normalize(s.sublocation_identifier);
 
-// USGS also uses a null code for instantaneous readings, as at 01411175 in December 2026.
-const statistic = (s: ApiSeries) => (s.statistic_id === null ? "00011" : s.statistic_id);
-
 /** A documented wrong choice, whether the list kept its label or only its ID. */
 function barred(site: string, id: string | undefined, label: string | undefined): boolean {
   const other = OTHER_WATER[site];
@@ -649,7 +650,7 @@ function barred(site: string, id: string | undefined, label: string | undefined)
 /**
  * Each site's series. A station that holds one stays on its sublocation, since
  * another is another water level, however long the held one has been quiet.
- * Among those, the series of its most preferred parameter: instantaneous values,
+ * Among those, the series of its most preferred parameter: eligible point values,
  * the primary series before others, the gage itself before a headwater or
  * tailwater sublocation, one reporting now before one that isn't, one that
  * reported in the last year before one that ended earlier (the latest first),
@@ -664,41 +665,55 @@ export function choose(
   stored: Map<string, string | undefined> = new Map(),
   storedSublocations: Map<string, string | undefined> = new Map(),
 ): Map<string, ApiSeries> {
+  return choices(series, stored, storedSublocations).chosen;
+}
+
+function choices(
+  series: ApiSeries[],
+  stored: Map<string, string | undefined>,
+  storedSublocations: Map<string, string | undefined>,
+) {
   const now = Date.now();
   const order = PARAMETERS.map(([code]) => code);
   const station = (s: ApiSeries) => `usgs/${s.monitoring_location_id.replace(/^USGS-/, "")}`;
   const holds = (s: ApiSeries) => stored.get(station(s)) === s.id;
-  // A series ID that names two channels, even across a retry, can't identify either.
-  const listed = new Map<string, ApiSeries | null>();
-  for (const s of series) {
-    const first = listed.get(s.id);
-    if (first === undefined) listed.set(s.id, s);
-    else if (first) {
-      const a = sublocation(first);
-      const b = sublocation(s);
-      if (
-        first.monitoring_location_id !== s.monitoring_location_id ||
-        first.parameter_code !== s.parameter_code ||
-        statistic(first) !== statistic(s) ||
-        first.unit_of_measure !== s.unit_of_measure ||
-        (a !== undefined && b !== undefined && a !== b)
+  // A contradictory ID supplies no levels or dates. It can still show that a
+  // legacy gauge's ID has been seen on another channel.
+  const named = new Set<string>();
+  const conflicts = new Set<string>();
+  for (const [id, rows] of Map.groupBy(series, (s) => s.id)) {
+    if (rows.some((s) => sublocation(s))) named.add(id);
+    if (rows.length === 1) continue;
+    const first = rows[0]!;
+    // A complete row can repair an omitted field. An explicit null is a value.
+    const labels = new Set(rows.map(sublocation));
+    const statistics = new Set(rows.map((s) => s.statistic_id));
+    labels.delete(undefined);
+    statistics.delete(undefined);
+    if (
+      labels.size > 1 ||
+      statistics.size > 1 ||
+      rows.some(
+        (s) =>
+          first.monitoring_location_id !== s.monitoring_location_id ||
+          first.parameter_code !== s.parameter_code ||
+          first.unit_of_measure !== s.unit_of_measure,
       )
-        listed.set(s.id, null);
-      else if (a === undefined && b !== undefined) listed.set(s.id, s);
-    }
+    )
+      conflicts.add(id);
   }
+  const consistent = series.filter((s) => !conflicts.has(s.id));
   const sameWater = (s: ApiSeries) => {
     const site = s.monitoring_location_id.replace(/^USGS-/, "");
     const held = stored.get(station(s));
     const label = normalize(storedSublocations.get(station(s)));
     // Today's channel can't identify a legacy station if its ID was reused.
-    const old = held && listed.get(held);
     const other = OTHER_WATER[site];
     if (other && (label === undefined || barred(site, held, label)))
       return sublocation(s) === other.use;
     // Older lists encoded an omitted label as an empty one. Don't switch to
     // another ID at the gage when the held series now names a channel.
-    if (label === "" && old && sublocation(old)) return false;
+    if (label === "" && held && named.has(held)) return false;
     return label === undefined ? !held : sublocation(s) === label;
   };
   const rank = (s: ApiSeries): (number | string)[] => [
@@ -715,25 +730,27 @@ export function choose(
     s.begin ? Date.parse(s.begin) : Infinity,
     holds(s) ? 0 : 1,
     s.id,
+    // For two versions of the same series, keep the later coverage end.
+    s.end ? -Date.parse(s.end) : Infinity,
   ];
   const chosen = new Map<string, ApiSeries>();
-  for (const s of series) {
-    if (!eligible(s) || !listed.get(s.id) || !sameWater(s)) continue;
+  for (const s of consistent) {
+    if (!eligible(s) || !sameWater(s)) continue;
     if (s.begin !== null) seriesTime(s.begin);
     if (s.end !== null) seriesTime(s.end);
     const best = chosen.get(s.monitoring_location_id);
     if (!best || before(rank(s), rank(best))) chosen.set(s.monitoring_location_id, s);
   }
-  return chosen;
+  return { chosen, consistent };
 }
 
-/** Whether `choose` may pick a series: gage height or another water-level parameter, instantaneous, in feet. */
+/** Keep previously accepted uncoded point series. Their computation can differ from 00011. */
 function eligible(s: ApiSeries): boolean {
   return (
     !!s.id &&
     sublocation(s) !== undefined &&
     DATUM_OF.has(s.parameter_code) &&
-    statistic(s) === "00011" &&
+    (s.statistic_id === "00011" || s.statistic_id === null) &&
     s.unit_of_measure === "ft" &&
     !barred(s.monitoring_location_id.replace(/^USGS-/, ""), s.id, sublocation(s))
   );

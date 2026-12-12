@@ -753,13 +753,13 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     console.error(`failed: ${line}`);
   };
   // Even a failed fetch can advance the preliminary bound on read-back.
-  // Exclude paused stations before the batch, failing explicit requests.
+  // A migration may name its targets directly or through an erratum.
+  const targeted = ids !== "all" && ids !== "preliminary";
   const available = (s: StoredStation) => {
     const reason = source.backfillHold?.(s);
     if (!reason) return true;
-    if (ids === "all" || ids === "preliminary" || ids.startsWith("erratum:"))
-      console.error(`  ${s.id}: ${reason}; skipped`);
-    else fail(s.id, `${reason}; refresh the station list`);
+    if (targeted) fail(s.id, `${reason}; refresh the station list`);
+    else console.error(`  ${s.id}: ${reason}; skipped`);
     return false;
   };
   if (ids === "preliminary") {
@@ -816,6 +816,8 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   }
   // A station whose new epoch is held for a decision gets nothing, in either datum.
   let wanted = named.filter((s) => {
+    // A datum hold mustn't hide a channel failure from a targeted request.
+    if (targeted && !available(s)) return false;
     if (isHeld(s.epochs)) console.error(`  ${s.id}: held for a datum change; skipped`);
     return !isHeld(s.epochs);
   });
@@ -823,7 +825,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     throw new Error("--shard splits `all` or `preliminary`, not named stations");
   // `preliminary` took its shard before picking stations, so the cutoff list is the shard's too.
   if (values.shard && ids === "all") wanted = shard(wanted, ...parseShard(values.shard));
-  if (ids !== "preliminary") wanted = wanted.filter(available);
+  if (ids === "all") wanted = wanted.filter(available);
   if (values["with-inactive"] && ids !== "all") throw new Error("--with-inactive goes with `all`");
   if (values["skip-written"] && values.refetch)
     throw new Error("--skip-written and --refetch contradict each other");
