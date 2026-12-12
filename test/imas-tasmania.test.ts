@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -56,21 +56,26 @@ test("IMAS archives observed AHD-TAS83 levels at a fixed UTC+10 offset", async (
   );
 });
 
-test("the first backfill and its retry cover the selected stations and UTC years", async () => {
+test("the first backfill and its retry cover the selected stations and UTC years", async (t) => {
   const id = "imas-tasmania";
   const expected = (station: string) => [
-    [`${id}/${station}`, 2020, [["2020-12-31T23:54:00.000Z", 0.209]]],
+    [
+      `${id}/${station}`,
+      2020,
+      [["2020-12-31T23:54:00.000Z", station === "SYNTHETIC" ? 0.309 : 0.209]],
+    ],
     [
       `${id}/${station}`,
       2021,
       [
-        ["2021-01-01T00:00:00.000Z", 0.2],
-        ["2021-01-01T00:06:00.000Z", 0.192],
+        ["2021-01-01T00:00:00.000Z", station === "SYNTHETIC" ? 0.3 : 0.2],
+        ["2021-01-01T00:06:00.000Z", station === "SYNTHETIC" ? 0.292 : 0.192],
       ],
     ],
   ];
   for (const mixed of [false, true]) {
     const root = mkdtempSync(join(tmpdir(), "stillwell-imas-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
     const store = join(root, "store");
     const summary = join(root, "summary.md");
     const run = (...args: string[]) =>
@@ -110,7 +115,7 @@ test("the first backfill and its retry cover the selected stations and UTC years
     };
 
     run("stations", id, "--no-publish");
-    const active = mixed ? expected("ACTIVE") : [];
+    const active = mixed ? expected("SYNTHETIC") : [];
     const first = load();
     assert.deepEqual(await readings(), active);
     assert.match(first, mixed ? /1 active, 1 inactive/ : /0 active, 1 inactive/);
@@ -119,10 +124,14 @@ test("the first backfill and its retry cover the selected stations and UTC years
     if (!mixed)
       assert.doesNotMatch(load("--existing-only", "--refetch"), /::warning|--with-inactive/);
 
-    const all = [...active, ...expected("DE_OLDBEACH")];
-    // An empty shard has nothing to do. Together the shards must cover both years.
-    for (const part of ["1/2", "2/2"])
-      assert.doesNotMatch(load("--with-inactive", "--shard", part), /::warning/);
+    const beach = expected("DE_OLDBEACH");
+    const all = [...beach, ...active];
+    assert.doesNotMatch(load("--with-inactive", "--shard", "1/2"), /::warning/);
+    assert.deepEqual(await readings(), active);
+    // Old Beach belongs to the second shard. Resume with only its first year stored.
+    run("backfill", id, "all", "2020", "2021", "--with-inactive", "--shard", "2/2");
+    assert.deepEqual(await readings(), [beach[0], ...active]);
+    assert.doesNotMatch(load("--with-inactive", "--shard", "2/2"), /::warning/);
     assert.deepEqual(await readings(), all);
     load("--with-inactive");
     assert.deepEqual(await readings(), all);
