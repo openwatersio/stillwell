@@ -178,7 +178,7 @@ export type VersionedCatalog = Catalog & { etag: string };
 export async function loadCatalog(
   bucket: Bucket,
   previous?: VersionedCatalog | null,
-  beforeDecode?: () => Promise<void>,
+  reload?: { beforeDecode(): Promise<void>; check(): void },
 ): Promise<VersionedCatalog> {
   const object = await bucket.get(
     stationsPath(""),
@@ -187,8 +187,13 @@ export async function loadCatalog(
   // An unchanged object has metadata alone when the condition fails.
   if (previous && previous.etag === object?.etag) return previous;
   if (!object?.arrayBuffer) throw new Error("no stations.parquet in the store");
-  if (beforeDecode) await beforeDecode();
+  // A timeout cannot cancel R2 I/O. Ignore late results before allocating
+  // the file or the next row group.
+  reload?.check();
+  if (reload) await reload.beforeDecode();
+  reload?.check();
   const file = await object.arrayBuffer();
+  reload?.check();
   type Epoch = OffsetStation["epochs"][number] & {
     since: number | null;
     until: number | null;
@@ -198,7 +203,7 @@ export async function loadCatalog(
   const seconds = (t: unknown) => iso((t as number | null) ?? null)?.replace(".000Z", "Z") ?? null;
   const catalog: Catalog = new Map();
   // Keep only the finished entries. On a reload, the previous list also has to fit in memory.
-  const expected = await eachRow(file, STATION_COLUMNS, (s) => {
+  const addStation = (s: ParquetRow) => {
     const list = s.epochs as Epoch[];
     if (
       !Array.isArray(list) ||
@@ -238,7 +243,12 @@ export async function loadCatalog(
       offsets,
       catalog,
     );
+  };
+  const expected = await eachRow(file, STATION_COLUMNS, addStation, () => {
+    reload?.check();
+    return true;
   });
+  reload?.check();
   if (!catalog.size) throw new Error("no stations in stations.parquet");
   if (catalog.size !== expected)
     throw new Error("station count differs from stations.parquet footer");

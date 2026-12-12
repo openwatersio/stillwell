@@ -522,13 +522,39 @@ describe("the Worker", () => {
       assert.equal(body.mock.callCount(), 0);
       mock.timers.tick(1);
       await Promise.all(waits);
-      assert.equal(body.mock.callCount(), 1);
+      // Do not allocate the replacement alongside the earlier range. A
+      // cancelled request may never finish, so it cannot block the retry.
+      assert.equal(body.mock.callCount(), 0);
       assert.equal((await get(list)).status, 200);
+      mock.timers.tick(20_000);
+      assert.equal((await get(list + "?source=coops")).status, 200);
+      assert.equal(body.mock.callCount(), 1);
     } finally {
       hold.resolve();
       mock.timers.tick(10_000);
       await range;
     }
+  });
+
+  it("never reads a late replacement body after the shared reload times out", async () => {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+    env.STORE.head = undefined;
+    const object = await env.STORE.get("stations.parquet");
+    const body = mock.fn(object!.arrayBuffer!);
+    const late = Promise.withResolvers<typeof object>();
+    const read = mock.method(env.STORE, "get", () => late.promise);
+    const reply = worker.fetch(new Request(PATH), env, ctx);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    mock.timers.tick(27_000);
+    assert.equal((await reply).status, 503);
+    await Promise.all(waits);
+    late.resolve({ ...object!, arrayBuffer: body });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(body.mock.callCount(), 0);
+    read.mock.restore();
+    mock.timers.tick(3000);
+    assert.equal((await get(PATH)).status, 200);
   });
 
   it("bounds an unresponsive catalogue read and retries after the cooldown", async () => {

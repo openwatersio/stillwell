@@ -209,13 +209,20 @@ async function catalogFor(env: Env, ctx: Context): Promise<VersionedCatalog | nu
   const now = Date.now();
   if (now >= stations.next) {
     // A conditional read can finish immediately. Only a changed list needs
-    // room for a second catalogue. An older range may outlive this wait.
+    // room for a second catalogue. A range can delay one attempt. A
+    // disconnected caller must not prevent all subsequent attempts.
     const draining = [...answering];
     answering.clear();
     const reload = async () => {
       const read = Date.now();
-      const catalog = await loadCatalog(env.STORE, stations.catalog, async () => {
-        if (draining.length) await within(Promise.all(draining), 10_000).catch(() => {});
+      const catalog = await loadCatalog(env.STORE, stations.catalog, {
+        async beforeDecode() {
+          if (draining.length) await within(Promise.all(draining), 10_000);
+        },
+        check() {
+          if (stations.loading !== loading || Date.now() >= now + RETRY_MS - READ_MS)
+            throw new Error("station list reload expired");
+        },
       });
       return { catalog, read };
     };
