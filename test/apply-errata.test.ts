@@ -1011,7 +1011,16 @@ describe("apply-errata.ts on a local store", () => {
       // The migration was already running before a fresh plan.
       writeFileSync(appliedPath(root, "sfwmd"), JSON.stringify(original));
       assert.match(run(root, "plan").stdout, /sfwmd: waits for migration/);
-      assert.deepEqual(recordOf(root).pending, []);
+      // Its backfill can clear a retired flag and set a new one. If both
+      // changes revert before the migration finishes, restore both spans.
+      const pending = recordOf(root).pending;
+      assert.deepEqual(
+        workOf(original.errata, pending, original.errata).map((w) => w.id),
+        ["sfwmd-tpts-2001-offset", "sfwmd-zz-retired"],
+      );
+      assert.ok(pending.some((s) => s.id === "sfwmd-zz-retired" && s.retired));
+      assert.match(run(root, "plan").stdout, /sfwmd: waits for migration/);
+      assert.deepEqual(recordOf(root).pending, pending);
       rmSync(appliedBaselinePath(root));
       const baseline = run(root, "baseline");
       assert.notEqual(baseline.status, 0);

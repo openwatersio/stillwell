@@ -172,9 +172,10 @@ async function plan(): Promise<Plan> {
         checked.push(source);
         continue;
       }
-      // Backfill and compaction also apply the current definitions. Preserve
-      // a retirement even if this run can't read the list or pass its dry run.
-      const pending = !found.skipped && found.work.length ? withPending(record, found) : null;
+      // A migration's backfill can change flags while this job waits. Keep
+      // those spans for a rollback even before reading the list or dry run.
+      const track = !found.skipped || (record && waits.has(source));
+      const pending = track && found.work.length ? withPending(record, found) : null;
       if (pending && record && toJson(pending.pending) !== toJson(record.pending))
         await writeRecord(pending);
       // A new source has no list until a refresh starts it, and publish leaves its errata out until then.
