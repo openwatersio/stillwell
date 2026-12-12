@@ -1881,11 +1881,9 @@ function parseYear(value: string): number {
 }
 
 function parseDate(value: string): Date {
-  const date = new Date(/^\d{4}$/.test(value) ? `${value}-01-01T00:00:00Z` : value);
-  if (
-    Number.isNaN(date.getTime()) ||
-    (/^\d{4}-\d{2}-\d{2}$/.test(value) && date.toISOString().slice(0, 10) !== value)
-  )
+  const day = /^\d{4}$/.test(value) ? `${value}-01-01` : value;
+  const date = new Date(day);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day)
     throw new Error(`Not a date: ${value}`);
   return date;
 }

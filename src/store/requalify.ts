@@ -76,24 +76,19 @@ export async function requalify(
           warnings.push(`epoch ${epoch.id}: ${error.message}; its flags are kept`);
           return error.spans;
         })) ?? [];
-    plans.push({ years, wanted, path, suspect, unjudged });
+    plans.push({ wanted, path, suspect, unjudged });
   }
   const opts = qcFor(station);
   let files = 0;
   let changed = 0;
   const dropped = new Dropped();
   const counts = new Map<number, YearChanges>();
-  for (const { years, wanted, path, suspect, unjudged } of plans) {
+  for (const { wanted, path, suspect, unjudged } of plans) {
     // Each year once, and only the three a step needs.
     const cache = new Map<number, Promise<{ rows: Observation[]; datums: string[] }>>();
     const read = (year: number) => {
-      if (!cache.has(year))
-        cache.set(
-          year,
-          years.includes(year)
-            ? readObservationFile(path(year))
-            : Promise.resolve({ rows: [], datums: [] }),
-        );
+      // A short listing can miss a neighbor that changes QC across New Year.
+      if (!cache.has(year)) cache.set(year, readObservationFile(path(year)));
       return cache.get(year)!;
     };
     for (const year of wanted) {

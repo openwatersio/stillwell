@@ -669,6 +669,8 @@ describe("an Ingest chain", () => {
     assert.match(budgeted("analyze smhi --requalify", "180").stdout, /^budget=120$/m);
     assert.equal(budgeted("fit smhi --budget 120", "5").status, 1);
     assert.equal(budgeted("backfill smhi all 2024 2026 --budget=60", "60").status, 1);
+    assert.equal(budgeted("fit smhi --budget 179", "180").status, 1);
+    assert.equal(budgeted("analyze smhi --requalify --budget 45", "60").status, 0);
     assert.match(budgeted("analyze smhi --requalify", "60").stdout, /^budget=30$/m);
     assert.doesNotMatch(budgeted("analyze smhi --requalify --budget 45", "60").stdout, /^budget=/m);
     assert.match(budgeted("backfill smhi all 2024 2026", "360").stdout, /^budget=120$/m);

@@ -367,30 +367,12 @@ export async function reconcileYears(
   // A listing that finds nothing when there are rows is a wrong path or a failed list, not a store emptied.
   if (!files.length && [...(had?.values() ?? [])].some((r) => r.year !== null))
     throw new Error(`no ${source} files listed in ${store}, yet it has years; keeping them`);
-  // A partial listing can omit a live file. Dropping its row also loses
-  // the last fetch's counts, which a subsequent file read can't recover.
-  const listed = new Set(files);
-  for (const row of had?.values() ?? []) {
-    if (row.year === null || row.epoch === null || !keep(row.id)) continue;
-    const file = seriesPath(
-      store,
-      "levels",
-      source,
-      row.id.slice(source.length + 1),
-      row.year,
-      row.epoch,
-    );
-    if (listed.has(file)) continue;
-    if (/[*?[]/.test(file))
-      throw new Error(`can't confirm removal of ${file}, which has a glob character`);
-    if (await exists(file)) files.push(file);
-  }
   const unread: string[] = [];
   // Files left to read, by station, so a write partway marks the unfinished ones.
   const pending = new Map<string, number>();
-  for (const file of files) {
+  const consider = (file: string) => {
     const at = fileKey(source, file);
-    if (!at || !keep(at.id)) continue;
+    if (!at || !keep(at.id)) return;
     const row = had?.get(key(at));
     // A failed read or a save partway keeps the last fetch's counts under
     // the station's mark. The file can't tell us what the fetch left out.
@@ -399,7 +381,33 @@ export async function reconcileYears(
       unread.push(file);
       pending.set(at.id, (pending.get(at.id) ?? 0) + 1);
     }
+  };
+  for (const file of files) consider(file);
+  // A short listing can omit a live file. Compare inventory keys because
+  // DuckDB normalizes directory paths. A dropped row loses its fetch counts.
+  const missing: string[] = [];
+  for (const [id, row] of had ?? []) {
+    if (rows.has(id) || row.year === null || row.epoch === null || !keep(row.id)) continue;
+    const file = seriesPath(
+      store,
+      "levels",
+      source,
+      row.id.slice(source.length + 1),
+      row.year,
+      row.epoch,
+    );
+    if (/[*?[]/.test(file))
+      throw new Error(`can't confirm removal of ${file}, which has a glob character`);
+    missing.push(file);
   }
+  if (missing.length)
+    await time("reconcile: check missing", async () => {
+      for (let i = 0; i < missing.length; i += concurrency) {
+        const batch = missing.slice(i, i + concurrency);
+        const present = await Promise.all(batch.map(exists));
+        for (const [j, file] of batch.entries()) if (present[j]) consider(file);
+      }
+    });
   const failed = new Set<string>();
   // A station's files together, so a limit cuts few stations short.
   unread.sort();

@@ -386,6 +386,16 @@ describe("the source's years", () => {
     );
   });
 
+  it("finishes a marked file within a one-file budget when the listing normalizes its path", async () => {
+    const root = store() + "/";
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const stats = await writeObservations(file, rows(2), "NAP");
+    await reconcileYears(root, "test", { start: true });
+    await markYears(root, "test", ["test/a"]);
+    assert.deepEqual(await reconcileYears(root, "test", { limit: 1 }), { read: 1, failed: [] });
+    assert.deepEqual(await inventory(root), [{ id: "test/a", epoch: 1, year: 2024, ...stats }]);
+  });
+
   it("reread a marked file omitted by a partial listing without losing its fetch counts", async () => {
     const root = store();
     const file = seriesPath(root, "levels", "test", "a", 2024);
@@ -396,8 +406,10 @@ describe("the source's years", () => {
     await markYears(root, "test", ["test/a"]);
     const after = await writeObservations(file, rows(4), "NAP");
     await writeObservations(seriesPath(root, "levels", "test", "b", 2024), rows(2), "NAP");
+    const phases: string[] = [];
     await reconcileYears(root, "test", {
       time: async (step, work) => {
+        phases.push(step);
         const result = await work();
         if (step === "reconcile: list files" && Array.isArray(result))
           result.splice(result.indexOf(file), 1);
@@ -405,6 +417,7 @@ describe("the source's years", () => {
       },
     });
     assert.deepEqual((await readYears(root, "test"))?.get("test/a 1 2024"), { ...row, ...after });
+    assert.ok(phases.includes("reconcile: check missing"));
     assert.equal((await readYears(root, "test"))?.has("test/a null null"), false);
   });
 

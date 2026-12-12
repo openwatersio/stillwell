@@ -623,8 +623,10 @@ function backfillCoops(
 describe("backfill script", () => {
   it("refuses a date that would roll over into the next month", () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
-    const run = backfillCoops(store, ["all", "2019-02-31", "2019-03-04", "--budget", "10"]);
-    assert.match(run.stderr, /Not a date: 2019-02-31/);
+    for (const invalid of ["2019-02-31", "2019-02-31T00:00Z", "2019-2-31"]) {
+      const run = backfillCoops(store, ["all", invalid, "2019-03-04", "--budget", "10"]);
+      assert.ok(run.stderr.includes(`Not a date: ${invalid}`), run.stderr);
+    }
   });
 
   it("walks a station named twice, by either form of its ID, once", async () => {

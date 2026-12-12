@@ -99,8 +99,9 @@ jobs:
                 --all) budget= ;;
               esac
             done
-            if [ "$CHAIN" = true ] && [[ "$given" =~ ^[0-9]{1,3}$ ]] && [[ "$TIMEOUT" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$((10#$given))" -ge "$TIMEOUT" ]; then
-              echo "::error::A chained run needs a budget shorter than its job timeout to save progress"
+            # The CLI starts its budget after setup and finishes work already in progress.
+            if [ "$CHAIN" = true ] && [[ "$given" =~ ^[0-9]{1,3}$ ]] && [[ "$TIMEOUT" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$((10#$given + 15))" -gt "$TIMEOUT" ]; then
+              echo "::error::A chained run needs at least 15 minutes beyond its budget for setup and saving progress"
               exit 1
             fi
             # The arguments' own budget is left as it is, so with `reread` it has to leave the
