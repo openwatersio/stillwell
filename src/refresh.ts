@@ -108,7 +108,7 @@ import {
 import type { SpanFile } from "./span.ts";
 import { unwrittenSplits } from "./store/splits.ts";
 import { spanWindow } from "./store/recent.ts";
-import { readAnalysis, withAnalysis } from "./store/analysis.ts";
+import { currentAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
   dropWithheldRows,
@@ -598,7 +598,7 @@ async function linkedStations(
     }
     listed.push(source);
     const bounds = await readStationBounds(boundsPath(store, source.metadata.id));
-    const analysis = await readAnalysis(store, source.metadata.id);
+    const analysis = await currentAnalysis(store, source.metadata.id, source.flaggedSpans, bounds);
     let kept = withoutWithheld(source, list).map((s) => ({
       ...s,
       ...bounds.get(s.id),
@@ -883,7 +883,7 @@ export async function listOf(store: string, source: Source): Promise<StoredStati
     throw new Error(
       `No station list for ${sourceId} in ${store}; run \`stations ${sourceId}\` to start it`,
     );
-  return withAnalysis(store, sourceId, withoutWithheld(source, list));
+  return withAnalysis(store, sourceId, withoutWithheld(source, list), source.flaggedSpans);
 }
 
 /** A list without withheld stations, which one not refreshed since they were withheld still has. */
@@ -903,7 +903,8 @@ export async function startedListOf(
 ): Promise<StoredStation[] | null> {
   const sourceId = source.metadata.id;
   const list = await readStationList(stationListPath(store, sourceId));
-  if (list) return withAnalysis(store, sourceId, withoutWithheld(source, list));
+  if (list)
+    return withAnalysis(store, sourceId, withoutWithheld(source, list), source.flaggedSpans);
   // HTTP can't list the history or series files, so a reader there checks the published list and the daily
   // files; a list lost before its source was first published reads as never started.
   if (!listable(store)) {

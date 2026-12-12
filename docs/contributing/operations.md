@@ -41,7 +41,7 @@ A change with work the job doesn't do still carries a migration, with a `touches
 
 The record says what the job last verified, not what every year file holds:
 
-- Compact daily folds up to 6 days of the poller's daily files into the year files, and a daily file written before a change keeps its flags, so it can fold an old flag back over a requalified day within that window, as after a migration's requalify.
+- Compact daily folds up to 6 days of the poller's daily files into the year files. It applies the registry's current explicit flag spans to each incoming reading. Outside those spans an incoming row can replace a requalified row with the same source flag. An older export can therefore restore a suspect flag after a span narrows or retires.
 - A revert to a build without this job, whose writers flag by its own errata, leaves the record ahead of the data, and the job doesn't see it.
 - Requalify reads the years a station's directory lists, so a short listing hides a year from it, and the release check reads from the station's first year in the inventory.
 - The dry run and the requalify share one job of up to 360 minutes, so a source too large for both in that time ends with no outcome and isn't verified.

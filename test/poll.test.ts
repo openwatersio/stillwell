@@ -11,7 +11,7 @@ import type { StationObservation } from "../src/store/parquet.ts";
 import type { ObservationStore } from "../src/realtime/live.ts";
 import { difference, gapsDue, intervalOf, pollSource } from "../src/realtime/poll.ts";
 import { formatSummary } from "../src/store/recent.ts";
-import { withinSpan } from "../src/sources/index.ts";
+import { sourceOf, withinSpan } from "../src/sources/index.ts";
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 5, 12);
@@ -267,6 +267,40 @@ describe("pollSource", () => {
     assert.deepEqual([...summary.droppedBy!.keys()], [a.id]);
     assert.deepEqual(summary.stale, [a.id]);
     assert.match(formatSummary(summary), /test\/a: its fetch left out 1 level outside/);
+  });
+
+  it("corrects retained USGS readings after a pause without fetching the gauge", async () => {
+    const gauge = station("03291585", {
+      source: "usgs",
+      id: "usgs/03291585",
+      live: false,
+      status: "inactive",
+    });
+    const store = memory();
+    const time = Date.UTC(2026, 9, 29);
+    const row = { ...at(time, 1), station: gauge.id, epoch: 1, received: time + HOUR };
+    await store.write([row, { ...row, station: "usgs/other" }]);
+    const poll = () =>
+      pollSource({
+        source: {
+          ...sourceOf("usgs"),
+          recent: async (stations) => {
+            assert.deepEqual(stations, []);
+            return new Map();
+          },
+        },
+        stations: [gauge],
+        store,
+        since: NOW - HOUR,
+        now: NOW,
+      });
+    assert.equal((await poll()).values, 0);
+    assert.deepEqual(await store.read([gauge.id], 0), [
+      { ...row, flag: Flag.suspect, source_flag: Flag.preliminary },
+    ]);
+    assert.equal((await store.read(["usgs/other"], 0))[0]!.flag, Flag.preliminary);
+    await poll();
+    assert.equal(store.written, 3);
   });
 
   it("writes a value whose source flag changed, keeping when it first arrived", async () => {

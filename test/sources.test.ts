@@ -4439,25 +4439,41 @@ describe("usgs", () => {
     assert.match(String((await usgs.recent([station], ...range)).get(station.id)), /statistic/);
     const store = await mkdtemp(join(tmpdir(), "usgs-coded-"));
     t.after(() => rm(store, { recursive: true, force: true }));
-    const coded = series("03291585", "00065", {
+    let coded = series("03291585", "00065", {
       id: "f929232e08d340f1bb68ccfa59092067",
       statistic_id: "00011",
     });
     serve([
       [/latest-continuous/, collection([{ type: "Feature", properties: {}, geometry: null }])],
-      [/time-series-metadata/, collection([coded])],
+      [/time-series-metadata/, () => collection([coded])],
       [/monitoring-locations/, collection([location("03291585", -90, 35, {})])],
     ]);
-    await refreshSource(store, usgs.source, { now: "2026-12-14T00:00:00Z" });
+    const first = await refreshSource(store, usgs.source, { now: "2026-12-14T00:00:00Z" });
+    assert.equal(first.report.review, undefined);
     const path = stationListPath(store, "usgs");
     const [old] = (await readStationList(path))! as (StoredStation & usgs.UsgsStation)[];
     delete old!.statistic_id;
     await writeStationList(path, [old!]);
     assert.match(usgs.source.backfillHold!(old!) ?? "", /statistic/);
-    await refreshSource(store, usgs.source, { now: "2026-12-15T00:00:00Z" });
+    const codedAgain = await refreshSource(store, usgs.source, { now: "2026-12-15T00:00:00Z" });
+    assert.match(codedAgain.report.review?.join(" ") ?? "", /03291585.*usgs-uncoded-point-series/);
+    const reminders: string[] = [];
+    t.mock.method(console, "warn", (message: string) => reminders.push(message));
+    const repeat = await refreshSource(store, usgs.source, { now: "2026-12-16T00:00:00Z" });
+    assert.equal(repeat.report.review, undefined);
+    assert.match(reminders.join(" "), /03291585.*usgs-uncoded-point-series/);
     const [refreshed] = (await readStationList(path))!;
     assert.equal(refreshed!.id, station.id);
     assert.equal(usgs.source.backfillHold!(refreshed!), null);
+    const [resumed] = await usgs.stations([
+      { ...refreshed!, sublocation_missing: true } as Station,
+    ]);
+    assert.match(resumed!.review ?? "", /usgs-uncoded-point-series/);
+    coded = series("03291585", "00065", { id: "verified-replacement" });
+    const replacement = await usgs.stations([refreshed!]);
+    assert.equal(replacement[0]!.time_series_id, "verified-replacement");
+    assert.match(replacement[0]!.review ?? "", /usgs-uncoded-point-series/);
+    assert.equal((await usgs.stations(replacement as Station[]))[0]!.review, undefined);
   });
 
   it("checks a missing sublocation once, pauses just its station and resumes on the same water", async (t) => {

@@ -495,6 +495,8 @@ export interface Source {
    * its values stopped.
    */
   fillsLate?: boolean;
+  /** Explicit errata spans for live rows, daily files and saved analysis, available without the whole record. */
+  flaggedSpans?(station: Pick<Station, "id">): [number, number][];
   /**
    * Spans of a station's values that the store's own errata flag `suspect`,
    * beyond the spans its `errata.ts` names, which the registry adds, worked

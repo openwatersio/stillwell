@@ -751,6 +751,27 @@ describe("publishStations", () => {
     ]);
     // The list ingest reads keeps the source's null.
     assert.equal((await listOf(store, sourceOf([])))[0]!.interval_s, null);
+    // A correction can withdraw the tide estimate without losing the measured interval.
+    const [a] = await listOf(store, sourceOf([]));
+    await writeStations(boundsPath(store, "test"), [
+      { ...a!, first: "2026-01-01T00:00:00Z", last: "2026-03-31T00:00:00Z" },
+    ]);
+    const flagged: Source = {
+      ...sourceOf([]),
+      flaggedSpans: ({ id }) => (id === "test/a" ? [[Date.UTC(2026, 0, 1), Infinity]] : []),
+    };
+    assert.equal((await listOf(store, flagged))[0]!.tidal, null);
+    assert.equal((await startedListOf(store, flagged))![0]!.tide_m, null);
+    await publishStations(store, [flagged], ["test"], []);
+    const published = (
+      await db.runAndReadAll(
+        `SELECT id, interval_s, tidal, tide_m FROM '${stationsPath(store)}' ORDER BY id`,
+      )
+    ).getRowObjectsJson();
+    assert.deepEqual(published, [
+      { id: "test/a", interval_s: 10800, tidal: null, tide_m: null },
+      { id: "test/b", interval_s: 600, tidal: true, tide_m: 1 },
+    ]);
   });
 
   /** Writes `test/a`'s fit and its datums to the store, as the fits job leaves them. */

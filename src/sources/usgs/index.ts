@@ -2,6 +2,7 @@ import { parseInstant } from "../../api/levels.ts";
 import { firstOfMonth, REFETCH_YEARS, yearOf } from "../schedule.ts";
 import { getJson, type RequestOptions } from "../../http.ts";
 import { overrides } from "./overrides.ts";
+import { uncodedHistory } from "./errata.ts";
 import {
   Flag,
   stationDefaults,
@@ -517,6 +518,15 @@ export async function stations(previous: Station[] = []): Promise<UsgsStation[]>
       stored,
       ended,
     );
+    // A code today cannot date the first instantaneous observation in the archive.
+    const prior = stored.get(selected.id);
+    if (uncodedHistory[selected.id] && prior) {
+      const review =
+        "check the first verified instantaneous reading before narrowing usgs-uncoded-point-series";
+      if (!prior.statistic_id || prior.time_series_id !== s.id || prior.sublocation_missing)
+        selected.review = review;
+      else console.warn(`${selected.id}: ${review}`);
+    }
     if (waiting.has(id)) selected.confirm_series = true;
     out.push(selected);
   }
@@ -983,7 +993,9 @@ function toStation(
     min_interval_s: 900,
     source_url: `https://waterdata.usgs.gov/monitoring-location/${location.id}/`,
     time_series_id: series.id,
-    ...(UNCODED.has(series.id) && { statistic_id: "00011" as const }),
+    ...((UNCODED.has(series.id) || uncodedHistory[`usgs/${site}`]) && {
+      statistic_id: "00011" as const,
+    }),
     parameter_code: series.parameter_code,
     sublocation: series.sublocation_identifier ?? "",
     ...(sublocation(series) === "" && { confirmed_gage: true as const }),

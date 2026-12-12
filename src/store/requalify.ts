@@ -1,8 +1,8 @@
 import { availableParallelism, totalmem } from "node:os";
 import { Worker } from "node:worker_threads";
-import { fromSource, nearContext, qc, withSourceFlag, type QcOptions } from "../qc.ts";
+import { fromSource, nearContext, qc, withSourceFlag, withSpans, type QcOptions } from "../qc.ts";
 import { Dropped, leaveOutInto } from "../span.ts";
-import { Flag, Unjudged, type StoredStation, type Observation, type Source } from "../schema.ts";
+import { Unjudged, type StoredStation, type Observation, type Source } from "../schema.ts";
 import { mergeFetched, sameRows } from "./merge.ts";
 import {
   listYears,
@@ -278,20 +278,6 @@ export type Reply = { id: number } & (
   | { result: Awaited<ReturnType<typeof requalify>> }
   | { error: string }
 );
-
-/** Rows with the values in `spans` flagged at least `suspect`, keeping every other flag. */
-function withSpans(rows: Observation[], spans: [number, number][]): Observation[] {
-  return rows.map((r) =>
-    spans.some(([from, to]) => r.time >= from && r.time < to)
-      ? {
-          ...r,
-          flag: Math.max(r.flag, Flag.suspect) as Flag,
-          // A suspect or bad flag from before `source_flag` was kept may be QC's, as `fromSource` knows.
-          source_flag: r.source_flag ?? (r.flag < Flag.suspect ? r.flag : undefined),
-        }
-      : r,
-  );
-}
 
 /**
  * Backfill's fetched levels merged into the year they're written to, then the

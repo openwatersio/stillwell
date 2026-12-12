@@ -185,7 +185,7 @@ async function steppedAt(store: StoreReader, id: string, step: number) {
 
 // Minimum rows by UTC year in the 35 files inventoried on 12 December 2026.
 // Late exports can add rows. Losing a file or its original flags needs review.
-const uncodedHistory: Record<string, Record<number, number>> = {
+export const uncodedHistory: Record<string, Record<number, number>> = {
   "usgs/01411175": {
     2008: 1,
     2009: 2,
@@ -215,6 +215,7 @@ const uncodedHistory: Record<string, Record<number, number>> = {
   },
   "usgs/07380125": { 2009: 1, 2011: 1, 2012: 1, 2013: 1, 2014: 1, 2015: 1, 2016: 1 },
   "usgs/09429070": { 2022: 21214, 2023: 35152, 2024: 35448, 2025: 39002, 2026: 37179 },
+  "usgs/02492200": {},
 };
 
 export default {
@@ -222,39 +223,37 @@ export default {
     {
       id: "usgs-uncoded-point-series",
       stations: Object.keys(uncodedHistory),
-      since: "2008-01-01",
-      until: "2026-12-13",
+      since: "1951-01-01",
       handling: "flagged",
       error:
-        "The USGS Points collection includes gage heights with no statistic code. USGS describes the computation as Max At Event Time at 01411175 and 07380125 and Unknown at 03291585 and 09429070.",
+        "The USGS Points collection includes gage heights with no statistic code. USGS describes the computation as Max At Event Time at 01411175, 02492200 and 07380125 and Unknown at 03291585 and 09429070.",
       response:
-        "Stillwell marks the stored history through 12 December 2026 suspect. Both held and new series need statistic 00011. When no eligible series remains on the same channel the gauge pauses, including polling and preliminary refetches.",
+        "Stillwell flags archived readings from 1951 onward suspect until the first verified instantaneous time is known at each gauge. A poll corrects the eight UTC days served from live storage, but older daily files can show their original flags until rewritten or expired after 30 days.",
       evidence:
-        "On 12 December 2026 the USGS time-series-metadata fields computation_identifier and statistic_id for parameter 00065 gave these computations and a null statistic for the series in the station list. The event series 10fd46bb988849c2a6e96366dfd88d4d and b40fa7b782db4935a64fc081b2e50357 had 19 and 7 stored readings. The other series f929232e08d340f1bb68ccfa59092067 and 412061c5ea3447cf882d70a38f122d00 had frequent readings but no confirmed instantaneous statistic. Each station had one epoch and no linked copies. The inventory began in 2008 across these stations. A fifth uncoded series c38a570dae5a488395a9014a6ab3a3dd at 02492200 ended in 1965 and had no stored year.",
+        "On 12 December 2026 the USGS time-series-metadata fields computation_identifier and statistic_id for parameter 00065 gave these computations and a null statistic for the series in the station list. The event series 10fd46bb988849c2a6e96366dfd88d4d and b40fa7b782db4935a64fc081b2e50357 had 19 and 7 stored readings. The other series f929232e08d340f1bb68ccfa59092067 and 412061c5ea3447cf882d70a38f122d00 had frequent readings but no confirmed instantaneous statistic. Each station had one epoch and no linked copies. The inventory began in 2008 across these stations. A fifth uncoded series c38a570dae5a488395a9014a6ab3a3dd at 02492200 ended in 1965 and had no stored year. USGS also served approved event maxima outside the inventory at 02492200 on 21 April 1951, 07380125 on 19 May 1980 and 01411175 on 11 December 1992.",
       reported: null,
-      report:
-        "Not sent. Which computation and time convention apply to these uncoded point series?",
-      check: (store, e) =>
-        flaggedSpan(
-          {
-            ...store,
-            async levels(id, from, to) {
-              const rows = await store.levels(id, from, to);
-              // flaggedSpan also reads a day outside each end.
-              if (from >= e.since! && from < e.until!) {
-                const expected = uncodedHistory[id]![Number(from.slice(0, 4))] ?? 0;
-                if (rows.length < expected)
-                  throw new Error(
-                    `${id} from ${from} has ${rows.length} readings, expected at least ${expected}`,
-                  );
-                if (rows.some((r) => r.source_flag === undefined))
-                  throw new Error(`${id} from ${from} lost a source flag`);
-              }
-              return rows;
-            },
-          },
-          e,
-        ),
+      async check(store, e) {
+        for (const id of e.stations!) {
+          // The inventory counts whole years, even when the span ends partway through a day.
+          for (const [year, expected] of Object.entries(uncodedHistory[id] ?? {})) {
+            const rows = await store.levels(
+              id,
+              year + "-01-01",
+              String(Number(year) + 1) + "-01-01",
+            );
+            if (rows.length < expected)
+              throw new Error(
+                `${id} from ${year} has ${rows.length} readings, expected at least ${expected}`,
+              );
+            if (rows.some((r) => r.source_flag === undefined))
+              throw new Error(`${id} from ${year} lost a source flag`);
+          }
+          await flaggedSpan(store, e, [id], {
+            allowEmpty: id === "usgs/02492200",
+            requireSourceFlag: true,
+          });
+        }
+      },
     },
     {
       id: "usgs-fill-values",
@@ -649,6 +648,17 @@ export default {
         if (liberty?.epochs[0]?.to_current !== -5.188)
           throw new Error("usgs/11455315's earlier epoch doesn't convert by −5.188 m");
       },
+    },
+  ],
+  questions: [
+    {
+      id: "usgs-point-computation",
+      stations: Object.keys(uncodedHistory),
+      question:
+        "Which computation and time convention apply to each of the five series listed in usgs-uncoded-point-series? If any report instantaneous gage height, when did those readings begin in UTC?",
+      why: "We can then distinguish instantaneous readings from event maxima and narrow the suspect interval at each gauge.",
+      meanwhile:
+        "We keep the archived readings flagged suspect and require statistic 00011 for new readings.",
     },
   ],
   retired: ["usgs-gila-painted-rock-high-readings"],
