@@ -626,19 +626,23 @@ describe("schedule", () => {
 });
 
 function runPoller({ healthy = false, firstExportMinutes = 0, startup = "" } = {}) {
-  return spawnSync(process.execPath, ["test/fixtures/poller.ts", "cco", "ea"], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      PORT: "",
-      STILLWELL_STORE: "https://store.invalid",
-      STILLWELL_LIVE: "https://live.invalid",
-      STILLWELL_RESTART: "1",
-      TEST_HEALTHY_HOURLY: healthy ? "1" : "",
-      TEST_FIRST_EXPORT_MINUTES: String(firstExportMinutes),
-      TEST_STARTUP: startup,
+  return spawnSync(
+    process.execPath,
+    ["test/fixtures/poller.ts", "cco", "ea", ...(startup === "duplicate" ? ["cco"] : [])],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PORT: "",
+        STILLWELL_STORE: "https://store.invalid",
+        STILLWELL_LIVE: "https://live.invalid",
+        STILLWELL_RESTART: "1",
+        TEST_HEALTHY_HOURLY: healthy ? "1" : "",
+        TEST_FIRST_EXPORT_MINUTES: String(firstExportMinutes),
+        TEST_STARTUP: startup,
+      },
     },
-  });
+  );
 }
 
 it("lets a healthy hourly pass complete before another source restarts the poller", () => {
@@ -653,6 +657,41 @@ it("keeps the first poll queued through a missing startup route and the quiet ho
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /404/);
   assert.ok(Number(/elapsed (\d+)/.exec(result.stdout)?.[1]) >= 67 * 60_000, result.stdout);
+});
+
+it("holds restarts until the first hourly claim succeeds after a wait or failure", () => {
+  for (const startup of ["error", "deferred"]) {
+    const result = runPoller({ startup });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /restart held/);
+    assert.match(result.stdout, /pass cco 3/, result.stdout);
+  }
+});
+
+it("runs one scheduler per source even when named twice", () => {
+  const result = runPoller({ startup: "duplicate" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.match(/hourly scheduler/g)?.length, 1);
+  assert.doesNotMatch(result.stderr, /early duplicate scheduler/);
+});
+
+it("holds a restart through repeated startup failures until a poll runs", () => {
+  const result = runPoller({ startup: "late" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /restart held/);
+  assert.match(result.stdout, /pass cco/);
+});
+
+it("allows egress recovery after sustained reservation failures without starting a child", () => {
+  for (const startup of ["offline", "unavailable"]) {
+    const result = runPoller({ startup });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /restart held/);
+    assert.match(result.stderr, /restarting.*ea.*3 passes/);
+    const elapsed = Number(/stopped after (\d+)/.exec(result.stdout)?.[1]);
+    assert.ok(elapsed >= 180 * 60_000 && elapsed < 181 * 60_000, result.stdout);
+    assert.doesNotMatch(result.stdout, /pass cco/);
+  }
 });
 
 it("catches up a missed 00:05 export once, only before the final fold", () => {

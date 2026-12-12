@@ -52,7 +52,7 @@ export function restartDue({
   /**
    * Whether a restart would ask a source sooner than it allows: one is resting after a block, which the next start
    * wouldn't know, or a pass of a source polled hourly by agreement is running or ended in the last hour without
-   * recording itself, or the first hourly poll is waiting for its slot after startup.
+   * recording itself, or the first hourly poll is still waiting for a grant during the startup hold.
    */
   held?: boolean;
 }): boolean {

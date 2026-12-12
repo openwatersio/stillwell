@@ -21,10 +21,17 @@ globalThis.fetch = async (url) => {
     case "/last-clean-pass":
       return Response.json({ finished: Date.now() - 45 * minute });
     case "/start-hour":
+      if (process.env.TEST_STARTUP === "duplicate") console.log("hourly scheduler");
+      if (process.env.TEST_STARTUP === "offline") return new Response(null,{status:503});
+      if (process.env.TEST_STARTUP === "late" && Date.now()<midnight+66*minute) return new Response(null,{status:404});
       if (process.env.TEST_STARTUP === "missing" && starting++ === 0) return new Response(null,{status:404});
       return Response.json({ wait: process.env.TEST_STARTUP ? 62 * minute : 5000 });
     case "/reserve-hour":
+      if (process.env.TEST_STARTUP === "duplicate" && Date.now()<midnight+62*minute) throw new Error("early duplicate scheduler");
       claims++;
+      if(process.env.TEST_STARTUP==="unavailable")return new Response(null,{status:503});
+      if (claims === 1 && process.env.TEST_STARTUP === "error") return new Response(null,{status:503});
+      if (claims === 1 && process.env.TEST_STARTUP === "deferred") return Response.json({wait:10*minute});
       // Between two unreachable passes, D1 defers the poll for five minutes.
       // On retry the reply is still in flight when EA becomes due for a restart.
       if (claims === 3) await new Promise((resolve) => setTimeout(resolve, 45_000));
@@ -66,7 +73,8 @@ mock.method(
           stations: 1,
           failed: healthy ? [] : ["station (fetch failed: ETIMEDOUT)"],
         };
-        const intervals = [source === "cco" ? 0 : 65 * 60];
+        const offline = ["offline", "unavailable"].includes(process.env.TEST_STARTUP ?? "");
+        const intervals = source === "cco" ? [0] : offline ? [179 * 60, 180 * 60] : [65 * 60];
         child.stdout.emit("data", JSON.stringify({ summary, intervals, seeded: true }));
         child.emit("close", 0);
       }
@@ -79,9 +87,10 @@ syncBuiltinESMExports();
 let done = false;
 const run = import("../../server/ingest.ts").then(() => (done = true));
 await Promise.race([ready.promise, run]);
-for (let seconds = 0; seconds < (process.env.TEST_STARTUP ? 145 : 70) * 60 && !done; seconds++) {
+for (let seconds = 0; seconds < (process.env.TEST_STARTUP ? 220 : 70) * 60 && !done; seconds++) {
   await setImmediate();
   mock.timers.tick(1000);
 }
 if (!done) throw new Error("Poller did not restart");
 await run;
+console.log("stopped after", Date.now() - midnight);

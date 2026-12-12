@@ -49,7 +49,7 @@ const PASSES_AT_ONCE = 2;
 /** How long a due restart waits for a running pass of a source polled hourly by agreement, which takes seconds. */
 const AGREED_WAIT_MS = 2 * MINUTE_MS;
 
-const names = process.argv.slice(2);
+const names = [...new Set(process.argv.slice(2))];
 // The live store and the daily files are public, so a source whose terms bar republishing isn't polled.
 const chosen = (names.length ? names.map(sourceOf) : Object.values(sources)).filter(
   (s) => s.metadata.hourly && s.metadata.license.redistribution,
@@ -94,6 +94,11 @@ let agreed = 0;
 const startedHourly = new Set<string>();
 
 const began = Date.now();
+// Allow two complete reservation windows and time in the slot queue.
+// A prolonged store outage must not disable recovery for every other source.
+const startupUntil = began + 3 * HOUR_MS;
+for (const { metadata } of chosen)
+  if (metadata.poller === "hourly") resting.set(metadata.id, startupUntil);
 // Logged at each start, so the log shows which addresses a source that drops some of them answers.
 const address = await egress().catch(
   (error: unknown) => `unknown (${error instanceof Error ? error.message : String(error)})`,
@@ -274,15 +279,13 @@ async function pass(
     if (hourly && !stopping)
       await reserveHour(async () => {
         if (startedHourly.has(id)) {
-          if (resting.get(id) === Infinity) resting.delete(id);
           const wait = await live.reserveHour(id);
+          if (wait === 0 && resting.get(id) === startupUntil) resting.delete(id);
           return wait;
         }
         const wait = await live.reserveHour(id, "start");
         if (!Number.isSafeInteger(wait) || wait <= 0) throw new Error("missing startup delay");
         startedHourly.add(id);
-        // Hold through the queue for the first poll. Once admitted, agreed covers the child.
-        resting.set(id, Infinity);
         return wait;
       });
     if (stopping) throw new Error("stopping");
