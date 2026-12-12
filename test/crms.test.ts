@@ -1,19 +1,23 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { after, afterEach, beforeEach, describe, it } from "node:test";
 import { crc32, deflateRawSync } from "node:zlib";
 import { firstEpochs } from "../src/epochs.ts";
 import { fetchText, setTransport, type RequestOptions } from "../src/http.ts";
 import { Flag, type Station } from "../src/schema.ts";
 import { originatorIds } from "../src/sources/gesla/index.ts";
 import { crmsOf } from "../src/sources/usgs/index.ts";
-import { originatorSeries, type TiconRecord } from "../src/ticon.ts";
+import type { TiconRecord } from "../src/ticon.ts";
 
-// The split export goes to the cache, read when the module loads.
-process.env.STILLWELL_CACHE = mkdtempSync(join(tmpdir(), "crms-"));
+// TICON also imports the adapter through the registry. Set the cache before
+// either import so a previous run's split ZIP can't skip the range requests.
+const cache = mkdtempSync(join(tmpdir(), "crms-"));
+process.env.STILLWELL_CACHE = cache;
+after(() => rmSync(cache, { recursive: true, force: true }));
 const crms = await import("../src/sources/crms/index.ts");
+const { originatorSeries } = await import("../src/ticon.ts");
 const { forget, header, tuning } = await import("../src/sources/crms/export.ts");
 
 const fixture = (name: string) => readFileSync(new URL(`fixtures/${name}`, import.meta.url));
