@@ -223,7 +223,8 @@ describe("lineIn", () => {
   // A curve made with NOAA's SIGMA1, on a datum 1.5 m off, with its other constituents taken out.
   const line = { name: "sigma1", amplitude: 0.047, phase: 24.4 };
   const rest = [{ name: "M2", amplitude: 3.5, phase: 100 }];
-  const left = curve([...rest, line]).map((level, i) => level + 1.5 - curve(rest)[i]!);
+  const baseCurve = curve(rest);
+  const left = curve([...rest, line]).map((level, i) => level + 1.5 - baseCurve[i]!);
 
   it("gives a line's constant back under the definition the curve was made with, and another under another", () => {
     const own = lineIn(left, unit(0, true), unit(90, true))!;
