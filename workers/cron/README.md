@@ -12,7 +12,7 @@ GitHub's `schedule` trigger runs this repo's workflows hours late, or skips them
 
 Each workflow keeps its `schedule` as a backup, five minutes after the Worker's. Compact daily and Monthly check first whether a dispatched one on `main` already started (in the last 23 hours, or day, with Monthly's matching its title, Monthly or Refetch for every source) and if so run nothing. A failed check runs the backup. Without that check, the second run would queue in each source's `store-<source>` group and run each source's jobs again. When the Worker fails, the schedule still runs, late as it may be.
 
-Canary's dispatch sets `weekly`. Both weekly triggers use the same queue on `main`, so a probe still running at 07:05 finishes before its backup checks the result. A successful or cancelled Weekly Canary since Monday 07:00 UTC stops the second trigger. A failure, a timeout, or a failed lookup lets the backup run. A manual dispatch with the default inputs and an explicit rerun always run and a Manual Canary doesn't count as the weekly probe.
+Canary's dispatch sets `weekly`. Both weekly triggers use the same queue on `main`, so a probe still running at 07:05 finishes before its backup checks the result. A successful or cancelled Weekly Canary since Monday 07:00 UTC stops the second trigger. A failure, a step timeout, or a failed lookup lets the backup run. Only `main` runs probes with source credentials. A manual dispatch there with the default inputs and an explicit rerun always run. A Manual Canary doesn't count as the weekly probe.
 
 The Bucket check workflow stays on GitHub's schedule only: it writes nothing, and a late weekly run is fine.
 
@@ -67,6 +67,8 @@ Deploy only once the workflows' checks for a dispatched run are on `main`. Witho
    The Worker's page in the Cloudflare dashboard lists each cron event under Settings, Triggers, and its log under Observability. A failed dispatch shows there with GitHub's response, such as `401 Bad credentials` for an expired token.
 
 ## Changing it
+
+Land `canary.yml` with the `weekly` input on `main` before deploying a Worker that sends it. Until then the old Worker starts a Manual Canary, so the backup can probe too. To roll back, stop sending the input before removing it from the workflow or GitHub will reject the dispatch.
 
 Redeploy with `npx wrangler@4 deploy` from this directory after changing the crons or `DISPATCHES`, keeping each Worker cron a few minutes before the workflow's own schedule. A cron that starts a workflow at the same minute as its schedule races it, and the two may both run.
 

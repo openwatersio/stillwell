@@ -37,14 +37,18 @@ jobs:
       run: ${{ steps.gate.outputs.run }}
     steps:
       - id: gate
+        timeout-minutes: 3
         run: |
           run=true
           # A re-run of every job is someone asking for this run, so it runs.
           if [ "$WEEKLY" = true ] && [ "$ATTEMPT" = 1 ]; then
-            weekday=$(date -u +%u)
-            since=$(date -u -d "$((weekday - 1)) days ago" +%Y-%m-%dT07:00:00Z)
-            if result=$(gh run list --workflow canary.yml --branch main --status completed --created ">=$since" \
-              --json displayTitle,conclusion --jq 'map(select(.displayTitle == "Weekly Canary")) | .[0].conclusion // ""'); then
+            # The week starts at 07:00 UTC, including for a Monday dispatch before 07:00.
+            read -r today weekday <<<"$(date -u -d '7 hours ago' '+%F %u')"
+            since=$(date -u -d "$today $((weekday - 1)) days ago" +%Y-%m-%dT07:00:00Z)
+            if runs=$(timeout 90s gh api --method GET --paginate "repos/$GH_REPO/actions/workflows/canary.yml/runs" \
+              -f branch=main -f status=completed -f created=">=$since" -F per_page=100 \
+              --jq '.workflow_runs[] | select(.display_title == "Weekly Canary") | .conclusion'); then
+              result=${runs%%$'\n'*}
               case "$result" in
                 success | cancelled)
                   echo "Weekly Canary since $since ended with $result"
@@ -63,18 +67,24 @@ jobs:
 
   canary:
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
-    # A USGS rate limit can ask for up to an hour's wait.
-    timeout-minutes: 75
+    # A step timeout fails the probe. A job timeout can look like a cancellation
+    # and suppress the backup, so allow time for every step and runner cleanup.
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
       - uses: actions/setup-node@v7.1.0
+        timeout-minutes: 5
         with:
           node-version-file: .mise.toml
           cache: npm
       - run: npm ci
+        timeout-minutes: 5
+      # A USGS rate limit can ask for up to an hour's wait.
       - run: node scripts/canary.ts
+        timeout-minutes: 75
         env:
           USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
           CCO_API_KEY: ${{ secrets.CCO_API_KEY }}

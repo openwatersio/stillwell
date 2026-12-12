@@ -282,7 +282,7 @@ jobs:
       - run: |
           status=0
           node scripts/ingest.ts matches --concurrency 16 | tee matches.txt || status=$?
-          { echo '## Level matches'; echo '```'; cat matches.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '## Level matches'; echo '```'; cat matches.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || exit 1
           exit "$status"
         shell: bash -o pipefail {0}
         env:
