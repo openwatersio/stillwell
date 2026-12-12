@@ -721,7 +721,7 @@ export async function recentEpochs(paths: string | string[]): Promise<Map<string
 
 /**
  * Recent files' rows, or just the named stations', sorted by station and
- * time. A file that doesn't exist, such as a day with no values, has none.
+ * time. A file missing before its first export contributes no rows.
  */
 export async function readRecent(
   paths: string | string[],
