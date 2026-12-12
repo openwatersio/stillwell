@@ -96,6 +96,62 @@ const at = (time: number, level: number, flag: Flag = Flag.preliminary): Observa
 });
 
 describe("pollSource", () => {
+  it("never moves a partial day's first live reading ahead of the archive's coverage", async () => {
+    const a = station("a");
+    const first = at(NOW - 18 * HOUR, 1);
+    const isolated = at(NOW - 30 * HOUR, 2);
+    const store = memory();
+    await store.write([{ ...first, station: a.id, epoch: 1 }]);
+    await pollSource({
+      source: {
+        ...source({}),
+        sweepsWhole: true,
+        recentKeepsStored: true,
+        recent: async (_, start) => new Map([[a.id, [isolated].filter((r) => r.time >= +start)]]),
+      },
+      stations: [a],
+      store,
+      since: NOW - 12 * HOUR,
+      now: NOW,
+      clean: NOW - HOUR,
+    });
+    // The API consults the year file for 09:00 only while D1 starts later than that.
+    assert.deepEqual(
+      (await store.read([a.id], 0)).map((r) => r.time),
+      [first.time],
+    );
+  });
+
+  it("doesn't resurrect a withdrawn reading when an older snapshot replays it", async () => {
+    const a = station("a");
+    const store = memory();
+    const old = at(NOW - 2 * HOUR, 1);
+    const newer = at(NOW - HOUR, 3);
+    let snapshot = [old, newer];
+    const poll = (now: number) =>
+      pollSource({
+        source: {
+          ...source({}),
+          sweepsWhole: true,
+          recent: async (_, start) => new Map([[a.id, snapshot.filter((r) => r.time >= +start)]]),
+        },
+        stations: [a],
+        store,
+        since: now - 12 * HOUR,
+        now,
+        clean: now - HOUR,
+      });
+    await poll(NOW);
+    snapshot = [newer];
+    await poll(NOW + HOUR);
+    snapshot = [at(old.time, 2), newer];
+    await poll(NOW + 24 * HOUR);
+    assert.deepEqual(
+      (await store.read([a.id], 0)).map((r) => r.time),
+      [newer.time],
+    );
+  });
+
   it("keeps earlier readings that a partial recent snapshot omits", async () => {
     const a = station("a");
     const first = at(NOW - 2 * HOUR, 1);

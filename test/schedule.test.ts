@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { parse } from "yaml";
+import { recentDays } from "../src/store/paths.ts";
 import {
   BLOCKED_MS,
   PassError,
   RETRY_MS,
+  reserveHour,
   schedule,
   slots,
   type PassResult,
 } from "../src/realtime/schedule.ts";
 import { emptySummary } from "../src/store/recent.ts";
+import { refresh } from "../src/realtime/refresh.ts";
 
 const MINUTE = 60_000;
 
@@ -32,7 +38,7 @@ async function simulate(
     log: () => {},
     refresh: async () => {
       refreshes.push(now / MINUTE);
-      return true;
+      return now + 24 * 60 * MINUTE;
     },
     pass: async (due, seeding) => {
       const at = now;
@@ -92,6 +98,72 @@ describe("schedule", () => {
     );
   });
 
+  it("reserves an hourly pass before a child can die, including across a restart", async () => {
+    let now = 0;
+    let until = 0;
+    const starts: number[] = [];
+    const run = (end: number) =>
+      schedule({
+        clock: () => now,
+        sleep: async (ms) => {
+          now = Math.min(end * MINUTE, now + ms);
+        },
+        stopped: () => now >= end * MINUTE,
+        log: () => {},
+        refresh: async () => null,
+        pass: async () => {
+          await reserveHour(async () => {
+            if (now < until) return until - now;
+            until = now + 60 * MINUTE;
+            return 0;
+          });
+          starts.push(now / MINUTE);
+          if (starts.length === 1) {
+            const started = now;
+            now += 10 * MINUTE;
+            throw new PassError("killed", started);
+          }
+          return ok([0]);
+        },
+      });
+    await run(30);
+    await run(121);
+    assert.deepEqual(starts, [0, 60, 120]);
+  });
+
+  it("defers a poll on a store error without consuming a known hourly interval", async () => {
+    let now = 0;
+    let attempts = 0;
+    const starts: number[] = [];
+    await schedule({
+      clock: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+      stopped: () => now >= 75 * MINUTE,
+      log: () => {},
+      refresh: async () => null,
+      pass: async () => {
+        await reserveHour(async () => {
+          if (++attempts % 2) throw new Error("D1 unavailable");
+          return 0;
+        });
+        starts.push(now / MINUTE);
+        return ok([0]);
+      },
+    });
+    assert.deepEqual(starts, [5, 70]);
+  });
+
+  it("requires an explicit zero wait before a pass", async () => {
+    for (const invalid of [NaN, -1, Infinity, 0.2]) {
+      await assert.rejects(
+        reserveHour(async () => invalid),
+        /invalid reservation reply/,
+      );
+    }
+  });
+
   it("fetches a group new to the list at once", async () => {
     const calls = await simulate(8, (call) => ok(call === 1 ? [3600] : [3600, 60]));
     // The second pass runs at the hour; the 60-second group it reports runs a minute later.
@@ -137,7 +209,7 @@ describe("schedule", () => {
     );
   });
 
-  it("starts a refresh for a datum change at most once a day", async () => {
+  it("honors a confirmed refresh's full day of cooldown", async () => {
     const refreshes: number[] = [];
     const changed = { ...emptySummary("poll test", 1), datumChanged: true };
     await simulate(25 * 60, () => ({ ...ok([3600]), summary: changed }), refreshes);
@@ -157,11 +229,251 @@ describe("schedule", () => {
       log: () => {},
       refresh: async () => {
         refreshes.push(now / MINUTE);
-        return false;
+        return null;
       },
       pass: async () => ({ ...ok([360]), summary: changed }),
     });
     assert.deepEqual(refreshes, [0, 60, 120]);
+  });
+
+  it("waits an hour after a rejected refresh without delaying the next poll", async () => {
+    let now = 0;
+    const attempts: number[] = [];
+    const polls: number[] = [];
+    const changed = { ...emptySummary("poll test", 1), datumChanged: true };
+    await schedule({
+      clock: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+      stopped: () => now >= 70 * MINUTE,
+      log: () => {},
+      refresh: async () => {
+        attempts.push(now / MINUTE);
+        throw new Error("timeout");
+      },
+      pass: async () => {
+        polls.push(now / MINUTE);
+        return { ...ok([360]), summary: changed };
+      },
+    });
+    assert.deepEqual(attempts, [0, 60]);
+    assert.deepEqual(
+      polls,
+      Array.from({ length: 12 }, (_, i) => i * 6),
+    );
+  });
+
+  it("rechecks a dispatched plan, retries its failure and honors a later successful plan", async (t) => {
+    const start = Date.parse("2026-01-01T00:00Z");
+    const hour = 60 * MINUTE;
+    t.mock.timers.enable({ apis: ["Date"], now: start });
+    const posts: number[] = [];
+    const lookups: number[] = [];
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      const elapsed = (Date.now() - start) / hour;
+      if (init.method === "POST") {
+        posts.push(elapsed);
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/jobs?")) {
+        const planned = elapsed === 1 ? null : elapsed === 2 ? "failure" : "success";
+        return Response.json({ jobs: [{ name: "plan", conclusion: planned }], total_count: 1 });
+      }
+      lookups.push(elapsed);
+      const last = posts.at(-1);
+      const runs =
+        last === undefined
+          ? []
+          : [
+              {
+                id: posts.length,
+                display_title: "Refresh eccc",
+                conclusion: elapsed === 2 ? "failure" : elapsed === 1 ? null : "success",
+                created_at: new Date(start + last * hour).toISOString(),
+              },
+            ];
+      return Response.json({ workflow_runs: runs, total_count: runs.length });
+    });
+    const changed = { ...emptySummary("poll test", 1), datumChanged: true };
+    await schedule({
+      sleep: async (ms) => {
+        t.mock.timers.setTime(Date.now() + ms);
+      },
+      stopped: () => Date.now() >= start + 26 * hour,
+      refresh: () => refresh("eccc", "token"),
+      pass: async () => ({ ...ok([3600]), summary: changed }),
+    });
+    assert.deepEqual(posts, [0, 2]);
+    assert.deepEqual(lookups, [0, 1, 2, 3]);
+  });
+
+  it("finds a refresh whose acknowledgement was lost before dispatching another", async (t) => {
+    let posted = 0;
+    const created_at = new Date().toISOString();
+    const unrelated = [
+      { id: 7, display_title: "Refresh test", conclusion: "cancelled" },
+      { display_title: "Refresh test-other", conclusion: "success" },
+      { display_title: "Refetch test", conclusion: null },
+    ];
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posted++;
+        throw new Error("lost acknowledgement");
+      }
+      if (url.includes("/runs/7/jobs")) return Response.json({ jobs: [], total_count: 0 });
+      if (!posted)
+        return Response.json({ workflow_runs: unrelated, total_count: unrelated.length });
+      const page = new URL(url).searchParams.get("page");
+      return Response.json({
+        total_count: 101,
+        workflow_runs:
+          page === "2"
+            ? [{ display_title: "Refresh ea test", conclusion: "success", created_at }]
+            : Array(100).fill(unrelated[1]),
+      });
+    });
+    await assert.rejects(refresh("test", "token"), /lost acknowledgement/);
+    assert.equal(await refresh("test", "token"), Date.parse(created_at) + 24 * 3_600_000);
+    assert.equal(posted, 1);
+  });
+
+  it("doesn't mistake a failed plan for a refresh or reset a prior run's clock", async (t) => {
+    let planned = false;
+    let posts = 0;
+    const prior = Date.now() - 23 * 3_600_000;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts++;
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/runs/12/jobs") && new URL(url).searchParams.get("page") !== "2")
+        return Response.json({
+          jobs: Array(100).fill({ name: "unrelated", conclusion: "success" }),
+          total_count: 101,
+        });
+      if (url.includes("/runs/12/jobs"))
+        return Response.json({
+          jobs: [{ name: "plan", conclusion: planned ? "success" : "failure" }],
+          total_count: 101,
+        });
+      return Response.json({
+        total_count: 1,
+        workflow_runs: [
+          {
+            id: 12,
+            display_title: "Refresh eccc qld2",
+            conclusion: "failure",
+            created_at: new Date(prior).toISOString(),
+          },
+        ],
+      });
+    });
+    assert.equal(await refresh("eccc", "token"), null);
+    planned = true;
+    assert.equal(await refresh("eccc", "token"), prior + 24 * 3_600_000);
+    assert.equal(posts, 1);
+  });
+
+  it("retries a failed Monthly plan while keepalive is still running", async (t) => {
+    let outcome: string | null | undefined;
+    let posts = 0;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts++;
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/runs/12/jobs")) {
+        const jobs: { name: string; conclusion: string | null }[] = [
+          { name: "keepalive", conclusion: null },
+        ];
+        if (outcome !== undefined) jobs.push({ name: "plan", conclusion: outcome });
+        return Response.json({ jobs, total_count: jobs.length });
+      }
+      return Response.json({
+        workflow_runs: [{ id: 12, display_title: "Monthly", conclusion: null }],
+        total_count: 1,
+      });
+    });
+    for (outcome of [undefined, null, "success", "unknown", "failure"]) {
+      assert.equal(await refresh("eccc", "token"), null);
+      assert.equal(posts, outcome === "failure" ? 1 : 0);
+    }
+  });
+
+  it("counts a completed source refresh even when Monthly was later cancelled", async (t) => {
+    // GitHub derives the job name from the job ID and matrix, and the step name from its command.
+    const { jobs } = parse(readFileSync(".github/workflows/monthly.yml", "utf8"));
+    assert.equal(jobs.plan.name, undefined);
+    assert.equal(jobs.lists.name, undefined);
+    assert.deepEqual(Object.keys(jobs.lists.strategy.matrix), ["source"]);
+    const steps: { name?: string; run?: string }[] = jobs.lists.steps;
+    const step = steps.find((s) => s.run?.includes("scripts/monthly.sh refresh"));
+    assert.ok(step?.run);
+    const created_at = new Date().toISOString();
+    let completed = false;
+    let posts = 0;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts++;
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/runs/12/jobs"))
+        return Response.json({
+          jobs: [
+            { name: "lists (ea)", conclusion: "success" },
+            {
+              name: "lists (eccc)",
+              conclusion: "cancelled",
+              steps: [
+                {
+                  name: step.name ?? `Run ${step.run}`,
+                  conclusion: completed ? "success" : "skipped",
+                },
+              ],
+            },
+          ],
+          total_count: 2,
+        });
+      return Response.json({
+        workflow_runs: [
+          { id: 12, display_title: "Refresh ea eccc", conclusion: "cancelled", created_at },
+        ],
+        total_count: 1,
+      });
+    });
+    const until = Date.parse(created_at) + 24 * 3_600_000;
+    assert.equal(await refresh("ea", "token"), until);
+    assert.equal(await refresh("eccc", "token"), null);
+    completed = true;
+    assert.equal(await refresh("eccc", "token"), until);
+    assert.equal(posts, 1);
+  });
+
+  it("defers dispatch when the second page of Monthly jobs fails", async (t) => {
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      assert.notEqual(init.method, "POST");
+      if (url.includes("/runs/12/jobs"))
+        return new URL(url).searchParams.get("page") === "2"
+          ? new Response("down", { status: 503 })
+          : Response.json({
+              jobs: Array(100).fill({ name: "other", conclusion: "success" }),
+              total_count: 101,
+            });
+      return Response.json({
+        workflow_runs: [{ id: 12, display_title: "Monthly", conclusion: "failure" }],
+        total_count: 1,
+      });
+    });
+    await assert.rejects(refresh("ea", "token"), /503/);
+  });
+
+  it("doesn't dispatch on an incomplete list of previous refreshes", async (t) => {
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+      assert.notEqual(init.method, "POST");
+      return Response.json({ workflow_runs: [], total_count: 1 });
+    });
+    await assert.rejects(refresh("test", "token"), /Incomplete list/);
   });
 
   it("counts intervals from when a pass began, after a wait for a slot, and rests from when it ended", async () => {
@@ -175,7 +487,7 @@ describe("schedule", () => {
       },
       stopped: () => now >= 120 * MINUTE,
       log: () => {},
-      refresh: async () => true,
+      refresh: async () => null,
       pass: async () => {
         // Each pass waits 20 minutes for a slot, then runs 5.
         now += 20 * MINUTE;
@@ -202,7 +514,7 @@ describe("schedule", () => {
       },
       stopped: () => now >= 60 * MINUTE,
       log: () => {},
-      refresh: async () => true,
+      refresh: async () => null,
       pass: async () => {
         // The first pass waits 30 minutes for a slot, then is stopped 10 minutes in.
         if (!calls.length) {
@@ -231,6 +543,52 @@ describe("schedule", () => {
       ],
     );
   });
+});
+
+function runPoller(healthy = false) {
+  return spawnSync(process.execPath, ["test/fixtures/poller.ts", "cco", "ea"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PORT: "",
+      STILLWELL_STORE: "https://store.invalid",
+      STILLWELL_LIVE: "https://live.invalid",
+      STILLWELL_RESTART: "1",
+      TEST_HEALTHY_HOURLY: healthy ? "1" : "",
+    },
+  });
+}
+
+it("lets a healthy hourly pass complete before another source restarts the poller", () => {
+  const result = runPoller(true);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /pass cco 3/);
+  assert.match(result.stderr, /restarting.*ea.*2 passes/);
+});
+
+it("waits for an hourly claim and counts unreachable passes across a deferral", () => {
+  const result = runPoller();
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.stdout.trim().split("\n");
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith("pass cco")),
+    ["pass cco 1", "pass cco 3"],
+  );
+  assert.match(result.stderr, /restarting.*cco.*2 passes/);
+
+  // The first week's exports had no list for CCO and one complete line for EA.
+  const week = recentDays(Date.parse("2026-01-01"), 7);
+  const writes = (source: string) =>
+    lines
+      .filter((line) => line.startsWith(`export ${source} `))
+      .map((line) => line.split(" ")[2]!.split(",").sort());
+  assert.deepEqual(writes("cco"), [week, week.slice(1)]);
+  assert.deepEqual(writes("ea"), [week, week.slice(2)]);
+  for (const line of lines.filter((line) => line.startsWith("temporary "))) {
+    const dir = line.slice("temporary ".length);
+    assert.ok(dir);
+    assert.equal(existsSync(dir), false);
+  }
 });
 
 describe("slots", () => {

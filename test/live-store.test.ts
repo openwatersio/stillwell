@@ -15,6 +15,7 @@ import {
   read,
   remove,
   removeStations,
+  reserveHour,
   stations,
   write,
   type Bucket,
@@ -22,6 +23,7 @@ import {
   type Statement,
 } from "../workers/live/store.ts";
 import { RECENT_DAYS, recentDayPath } from "../src/store/paths.ts";
+import { liveStore } from "../src/realtime/live.ts";
 import { sources } from "../src/sources/index.ts";
 import { alert, STALE_MS } from "../workers/live/alert.ts";
 import type { LiveCell } from "../workers/live/types.ts";
@@ -176,6 +178,128 @@ describe("the live store", () => {
     ]);
   });
 
+  it("reserves an hour only once and never counts the reservation as a finished pass", async () => {
+    const db = d1();
+    const hour = DAY / 24;
+    const grace = 120_000;
+    assert.deepEqual(await Promise.all([reserveHour(db, "ea", T), reserveHour(db, "ea", T)]), [
+      0,
+      hour + grace,
+    ]);
+    assert.equal(await lastPass(db, "ea"), null);
+    assert.equal(await lastCleanPass(db, "ea"), null);
+    assert.equal(await reserveHour(db, "other", T), 0);
+    // A successful reply can take up to two minutes to reach a child that dies unrecorded.
+    assert.equal(await reserveHour(db, "ea", T + hour), grace);
+    assert.equal(await reserveHour(db, "ea", T + hour + grace - 1), 1);
+    assert.equal(await reserveHour(db, "ea", T + hour + grace), 0);
+  });
+
+  it("bootstraps old stores without losing an hour already recorded in polls", async () => {
+    const db = d1();
+    const hour = DAY / 24;
+    const definition = () =>
+      db.db
+        .prepare("SELECT sql FROM sqlite_schema WHERE name = 'poll_reservations'")
+        .get()
+        ?.sql?.toString()
+        .replace(/\s+/g, " ");
+    const expected = definition();
+    db.db.exec("DROP TABLE IF EXISTS poll_reservations");
+    await insertPoll(db, {
+      source: "ea",
+      started: T,
+      finished: T + 1000,
+      intervals: [],
+      ok: true,
+      stations: 1,
+      updated: 1,
+      values: 1,
+      stale: [],
+      failed: [],
+      blocked: false,
+      datum_changed: false,
+    });
+    // Deployment can interrupt an unrecorded legacy pass while its predecessor
+    // is already an hour old. Reserve a full hour from cutover just once.
+    const upgrade = T + hour + 1000;
+    const first = upgrade + hour + 120_000;
+    assert.equal(await reserveHour(db, "ea", upgrade), hour + 120_000);
+    assert.equal(definition(), expected);
+    assert.equal(await lastPass(db, "ea"), T);
+    assert.equal(await reserveHour(db, "ea", first - 1), 1);
+    assert.equal(await reserveHour(db, "ea", first), 0);
+    assert.equal(await reserveHour(db, "ea", first), hour + 120_000);
+    // When the container clock trails D1, retain the safety margin.
+    db.db.exec(`UPDATE polls SET started = ${first - 1}, finished = ${first + 2000}`);
+    assert.equal(await reserveHour(db, "ea", first + hour), 120_000);
+    db.db.exec(`UPDATE polls SET started = ${first + 1000}, finished = ${first + 2000}`);
+    assert.equal(await reserveHour(db, "ea", first + hour), 1000);
+    assert.equal(await reserveHour(db, "ea", first + hour + 1000), 0);
+    db.db.exec(`UPDATE polls SET started = ${T}, finished = ${T + 1000}`);
+    db.db.exec("UPDATE polls SET source = 'blocked', blocked = 1, ok = 0");
+    db.db.exec(`INSERT INTO poll_reservations VALUES ('blocked', ${T})`);
+    assert.equal(await reserveHour(db, "blocked", T + hour), 1000);
+  });
+
+  it("keeps a refresh cooldown across restarts without spending a poll reservation", async (t) => {
+    const env = { LIVE: d1(), STORE: bucket([]) };
+    env.LIVE.db.exec("DROP TABLE poll_reservations");
+    t.mock.timers.enable({ apis: ["Date"], now: T });
+    t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) =>
+      handleStore(new Request(url, init), env),
+    );
+    const start = () => liveStore("https://live.invalid", "test");
+    assert.equal(await start().reserveHour("ea", "refresh"), 0);
+    t.mock.timers.setTime(T + 60_000);
+    assert.equal(await start().reserveHour("ea", "refresh"), 3_540_000);
+    assert.equal(await start().reserveHour("ea"), 0);
+    assert.equal(await start().lastPass("ea"), null);
+    assert.equal(await start().lastCleanPass("ea"), null);
+    t.mock.timers.setTime(T + 3_600_000);
+    assert.equal(await start().reserveHour("ea", "refresh"), 0);
+  });
+
+  it("refuses to reserve when the existing poll history cannot be read", async () => {
+    const db = d1();
+    db.db.exec("DROP TABLE polls");
+    await assert.rejects(reserveHour(db, "ea", T), /no such table.*polls/);
+  });
+
+  it("refuses to reserve if an old store cannot create the table", async () => {
+    const db = d1();
+    db.db.exec("DROP TABLE poll_reservations; PRAGMA query_only = ON");
+    await assert.rejects(reserveHour(db, "ea", T), /readonly/);
+  });
+
+  it("rejects even a granted reservation at the reply deadline", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: T });
+    t.mock.method(globalThis, "fetch", async () => {
+      t.mock.timers.setTime(T + 120_000);
+      return Response.json({ wait: 0 });
+    });
+    await assert.rejects(liveStore("https://live.invalid").reserveHour("ea"), /arrived late/);
+  });
+
+  it("keeps a reservation after the worker's reply is lost", async (t) => {
+    const env = { LIVE: d1(), STORE: bucket([]) };
+    const store = liveStore("https://live.invalid", "test");
+    let lost = true;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      const reply = await handleStore(new Request(url, init), env);
+      if (lost) {
+        lost = false;
+        throw new Error("timeout");
+      }
+      return reply;
+    });
+    await assert.rejects(store.reserveHour("ea"), /timeout/);
+    assert.ok((await store.reserveHour("ea")) > 0);
+    assert.equal(await store.reserveHour("other"), 0);
+    env.LIVE.db.exec("DROP TABLE polls");
+    await assert.rejects(store.reserveHour("third"), /no such table.*polls/);
+  });
+
   /** An R2 bucket holding `keys`, listing `page` keys at a time. */
   function bucket(keys: string[], page = 1000) {
     const held = new Set(keys);
@@ -206,11 +330,15 @@ describe("the live store", () => {
     return store;
   }
 
-  it("puts only daily files on R2", async () => {
+  it("puts only daily files inside the D1 window on R2", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: T });
     const env = { LIVE: d1(), STORE: bucket([]) };
     const send = (key: string) =>
       handleStore(new Request(`http://live/files/${key}`, { method: "PUT", body: "x" }), env);
     assert.equal((await send("ea/recent/2026-11-20.parquet")).status, 200);
+    assert.equal((await send("ea/recent/2026-11-31.parquet")).status, 400);
+    assert.equal((await send("ea/recent/2026-11-11.parquet")).status, 400);
+    assert.equal((await send("ea/recent/2026-11-21.parquet")).status, 400);
     assert.equal((await send("marine-institute/recent/2026-11-20.parquet")).status, 200);
     assert.equal((await send("recent/ea/2026-11-20.parquet")).status, 400);
     assert.equal((await send("ea/1/levels/1/2026.parquet")).status, 400);

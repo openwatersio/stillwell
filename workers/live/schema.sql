@@ -26,3 +26,9 @@ CREATE TABLE IF NOT EXISTS polls (
   datum_changed INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS polls_source_finished ON polls (source, finished);
+
+-- Source IDs reserve hourly polls. Keys refresh/<source> reserve attempts to dispatch Monthly.
+CREATE TABLE IF NOT EXISTS poll_reservations (
+  source TEXT PRIMARY KEY,
+  started INTEGER NOT NULL
+) WITHOUT ROWID;

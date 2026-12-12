@@ -1,4 +1,5 @@
 import type { RunSummary } from "../store/recent.ts";
+import { recentDays } from "../store/paths.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -29,6 +30,27 @@ export class PassError extends Error {
     super(message);
     this.started = started;
   }
+}
+
+/** No pass began. The station groups are still due when the wait ends. */
+class Deferred extends Error {
+  readonly wait: number;
+  constructor(message: string, wait: number) {
+    super(message);
+    this.wait = wait;
+  }
+}
+
+/** Take the hour after getting a pass slot and before starting the child. */
+export async function reserveHour(reserve: () => Promise<number>): Promise<void> {
+  let wait;
+  try {
+    wait = await reserve();
+    if (!Number.isSafeInteger(wait) || wait < 0) throw new Error("invalid reservation reply");
+  } catch (error) {
+    throw new Deferred(`can't reserve the hour: ${error}`, RETRY_MS);
+  }
+  if (wait > 0) throw new Deferred(`hour reserved, waiting ${Math.ceil(wait / 1000)}s`, wait);
 }
 
 /** At most `n` holders at once: `acquire` waits for a slot, and `release` hands it to the next in line. */
@@ -69,8 +91,8 @@ export async function schedule({
   log = console.error,
 }: {
   pass: (due: number[] | null, seeding: boolean) => Promise<PassResult>;
-  /** Start the source's station refresh, after a datum change; whether one started or already had. */
-  refresh: () => Promise<boolean>;
+  /** Next attempt time, or null to check the plan again in an hour. */
+  refresh: () => Promise<number | null>;
   clock?: () => number;
   sleep: (ms: number) => Promise<void>;
   stopped: () => boolean;
@@ -89,11 +111,9 @@ export async function schedule({
     if (now >= notBefore && (!due || due.length)) {
       // A pass that waited for a slot counts from when it began.
       const began = (started: number | undefined) => {
-        if (started === undefined || started <= now) return;
-        now = started;
+        if (started !== undefined && started > now) now = started;
         for (const i of due ?? []) ran.set(i, now);
       };
-      for (const i of due ?? []) ran.set(i, now);
       try {
         const result = await pass(due, !seeded);
         began(result.started);
@@ -110,14 +130,23 @@ export async function schedule({
           log("blocked; resting for an hour");
           notBefore = clock() + BLOCKED_MS;
         }
-        // At most once a day, so a station that stays changed doesn't ask GitHub every pass;
-        // an hour after a refresh that couldn't start.
-        if (result.summary?.datumChanged && now >= refreshAfter)
-          refreshAfter = now + ((await refresh()) ? 24 : 1) * HOUR_MS;
+        if (result.summary?.datumChanged && clock() >= refreshAfter) {
+          // A timeout may mean GitHub started the refresh but lost its reply.
+          refreshAfter = clock() + HOUR_MS;
+          try {
+            const until = await refresh();
+            if (until !== null) refreshAfter = until;
+          } catch (error) {
+            log(`refresh: ${error instanceof Error ? error.message : error}`);
+          }
+        }
       } catch (error) {
-        if (error instanceof PassError) began(error.started);
         log(error instanceof Error ? error.message : String(error));
-        if (!intervals) notBefore = clock() + RETRY_MS;
+        if (error instanceof Deferred) notBefore = clock() + error.wait;
+        else {
+          began(error instanceof PassError ? error.started : undefined);
+          if (!intervals) notBefore = clock() + RETRY_MS;
+        }
       }
     }
     const next = intervals
@@ -129,4 +158,48 @@ export async function schedule({
 
 export function seconds(interval: number): number {
   return Math.max(60, interval || DEFAULT_INTERVAL_S);
+}
+
+/**
+ * Export today every hour and the previous days once a UTC day. Compact daily starts at 00:40 UTC
+ * and folds the previous six whole days. A later upload of the sixth day misses its final fold.
+ */
+export function dailyExports(
+  write: (source: string, days: string[]) => Promise<string[] | null>,
+  log: (message: string) => void = console.error,
+): (source: string, now: number) => Promise<void> {
+  const previous = new Map<string, { day: string; pending: string[] }>();
+  return async (source, now) => {
+    const last = previous.get(source);
+    const week = recentDays(now, 7);
+    const today = week.at(-1)!;
+    const final = week[0]!;
+    const beforeFold = now < Date.parse(today) + 40 * MINUTE_MS;
+    const due = beforeFold ? week : week.slice(1);
+    const warn = (day: string) =>
+      log(
+        `${source} ${day}: export missed its last scheduled fold, check the day and recover it manually`,
+      );
+    for (const day of last?.pending ?? []) if (!due.includes(day)) warn(day);
+    // A new day already includes every outstanding retry. Give the oldest its last chance first.
+    const retry = last?.pending.filter((day) => due.includes(day)) ?? [];
+    const days = last?.day !== today ? due : retry.includes(today) ? retry : [today, ...retry];
+    let written: string[] | null;
+    try {
+      written = await write(source, days);
+    } catch (error) {
+      log(`${source}: export failed: ${error instanceof Error ? error.message : error}`);
+      written = [];
+    }
+    // No station list yet. The first export with a list still needs the whole week.
+    if (written === null) {
+      previous.set(source, { day: "", pending: retry });
+      return;
+    }
+    // Rotate the retries so a day that kills the process can't keep cutting off the same later days.
+    if (days.includes(final) && !written.includes(final)) warn(final);
+    const pending = days.filter((day) => day !== final && !written.includes(day));
+    if (pending.length > 1) pending.push(pending.shift()!);
+    previous.set(source, { day: today, pending });
+  };
 }

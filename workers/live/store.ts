@@ -1,8 +1,8 @@
-// The live store's endpoint: D1's `live` and `polls` tables (schema.sql) and the daily files on R2, which the poller's
+// The live store's endpoint: D1 (schema.sql) and the daily files on R2, which the poller's
 // container reaches under /store/ on the live Worker (index.ts), so it holds no D1 token or R2 key. The client is
 // liveStore in src/realtime/live.ts.
 
-import type { LiveCell, PollRow } from "./types.ts";
+import { liveDay, STORE_TIMEOUT_MS, type LiveCell, type PollRow } from "./types.ts";
 
 /** What the store uses of a D1 statement, so tests can run it on SQLite. */
 export interface Statement {
@@ -54,7 +54,9 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
     if (request.method === "PUT" && url.pathname.startsWith("/files/")) {
       const key = decodeURIComponent(url.pathname.slice("/files/".length));
       // The poller writes only the daily files.
-      if (!DAILY_FILE.test(key)) return json({ error: `not a daily file: ${key}` }, 400);
+      const date = DAILY_FILE.exec(key)?.[2];
+      if (!date || !liveDay(date, Date.now()))
+        return json({ error: `not a current daily file: ${key}` }, 400);
       await env.STORE.put(key, request.body);
       return json({ ok: true });
     }
@@ -83,6 +85,8 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
       case "/polls":
         await insertPoll(env.LIVE, body as unknown as PollRow);
         return json({ ok: true });
+      case "/reserve-hour":
+        return json({ wait: await reserveHour(env.LIVE, body.source as string, Date.now()) });
       case "/day":
         return json(
           await day(
@@ -231,6 +235,74 @@ export async function stations(db: LiveDb, source: string): Promise<string[]> {
     .bind(...range(source))
     .all<{ station: string }>();
   return results.map((r) => r.station);
+}
+
+/**
+ * Zero if this caller reserved the hour, otherwise how many ms to wait.
+ * The conditional write also checks passes from before reservations and the
+ * rest from the end of a blocked pass. Only its RETURNING row permits a poll.
+ */
+export async function reserveHour(db: LiveDb, source: string, now: number): Promise<number> {
+  const hour = 3_600_000;
+  const history =
+    "SELECT max(CASE WHEN blocked = 1 THEN finished ELSE started END) AS last FROM polls WHERE source = ?1";
+  // Without a completed pass we don't know when the reply reached the poller.
+  // Allow for the entire request timeout before counting the hour. Refresh
+  // cooldowns run from the attempt and don't have a corresponding pass.
+  const reserved = source.startsWith("refresh/")
+    ? "poll_reservations.started"
+    : `CASE WHEN (${history}) >= poll_reservations.started THEN poll_reservations.started
+       ELSE poll_reservations.started + ${STORE_TIMEOUT_MS} END`;
+  const claim = async () => {
+    // A deploy may have stopped a legacy child before it could write its pass.
+    // An established source's first reservation covers that uncertainty. Future
+    // attempts leave it alone, including when the response to this batch is lost.
+    const [, result] = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO poll_reservations (source, started)
+         SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM polls WHERE source = ?1)
+         ON CONFLICT(source) DO NOTHING`,
+        )
+        .bind(source, now),
+      db
+        .prepare(
+          `INSERT INTO poll_reservations (source, started)
+         SELECT ?1, ?2 WHERE coalesce((${history}), ?3) <= ?3
+         ON CONFLICT(source) DO UPDATE SET started = excluded.started
+         WHERE ${reserved} <= ?3 RETURNING started`,
+        )
+        .bind(source, now, now - hour),
+    ]);
+    return (result?.results[0] as { started: number } | undefined)?.started === now;
+  };
+  let result;
+  try {
+    result = await claim();
+  } catch (error) {
+    // Deploys update the Worker without applying schema.sql to existing databases.
+    if (!(error instanceof Error) || !/no such table: poll_reservations\b/.test(error.message))
+      throw error;
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS poll_reservations (
+          source TEXT PRIMARY KEY,
+          started INTEGER NOT NULL
+        ) WITHOUT ROWID`,
+      )
+      .run();
+    result = await claim();
+  }
+  if (result) return 0;
+  const { results } = await db
+    .prepare(
+      `SELECT max(last) AS last FROM (${history} UNION ALL SELECT ${reserved} FROM poll_reservations WHERE source = ?1)`,
+    )
+    .bind(source)
+    .all<{ last: number | null }>();
+  const last = results[0]?.last;
+  if (last == null || last <= now - hour) throw new Error(`No poll reservation for ${source}`);
+  return last + hour - now;
 }
 
 /** When the source's last recorded pass started, or null with none. */

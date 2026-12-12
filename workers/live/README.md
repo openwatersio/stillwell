@@ -12,16 +12,16 @@ The container, `Poller`, is a `standard-1` instance (½ vCPU, 4 GiB) built from 
 - **Load:** a pass so asks only a few stations for days of values. The first pass after the poller was down for more than 6 hours asks every station, where the last pass's time is known.
 - **Repeats:** a gap the source never fills, and the days before a new station's first value, are fetched again each turn until they are older than the reach. A pass that fails, or fails the station, uses up the turn it was past.
 
-Every pass that ends writes a row to `polls`, clean when it ran to the end, wasn't blocked, and some station it asked had new values.
+Every pass that ends writes a row to `polls`. A clean pass ran to the end without a block and had at least one station that neither failed nor went stale.
 
-- **A source whose metadata sets `poller: "hourly"`**, as CCO does, whose key covers one read of each site an hour, has every station in one hourly group, and after a restart waits for the hour since its last recorded pass.
-- **A station in another datum** fails its pass, and the poller starts that source's Monthly refresh through the GitHub API, at most once a day.
+- **A source whose metadata sets `poller: "hourly"`**, as CCO does, has every station in one hourly group. Before starting its pass, the poller reserves the hour in D1's `poll_reservations`. A killed pass, a lost reply or an external stop between reservation and launch consumes the hour. When no finished pass confirms the start time, the reservation allows two minutes for the reply to reach the poller. This can space passes 62 minutes apart if the container clock trails the Worker. The reservation respects earlier passes in `polls` and the hour after a blocked pass ends. If the store can't confirm a reservation, the poller tries the store again in five minutes without contacting the source.
+- **A station in another datum** fails its pass and prompts the poller to start that source's Monthly refresh. A separate `refresh/<source>` reservation in D1 spaces attempts at least an hour apart across restarts. If the station still fails, the poller checks the past day's dispatched runs again. It waits for a pending plan, retries a failed plan and counts a successful plan for 24 hours from the run's original start, even if a later job failed. A cancelled run counts for a source only when its refresh already succeeded.
 - **A station a source withholds** has its live values deleted, within the limit every other withholding keeps; the Worker's `ACCEPT_WITHHELD` variable set to `1` accepts more, as `--accept-withheld` does.
 - **Its output.** It answers `GET /health` and `GET /log`, its last 300 lines. The Worker serves `/log` to holders of `STORE_TOKEN`, and logs it every 10 minutes.
 
 ## The live store
 
-D1's `stillwell-live` database ([schema.sql](schema.sql)) holds the last 8 days, one row per station per UTC day, the day's values as a JSON array, and a row per pass in `polls`. A pass reads the station-days it covers, merges and QCs them as `refreshStation` does, and writes back only those that changed. A day leaves as one delete per station. The window is about 15 million values, a few hundred MB against D1's 10 GB limit: the live stations send about 1.92 million values a day, most from USGS's gages every 15 minutes.
+D1's `stillwell-live` database ([schema.sql](schema.sql)) holds today and the previous 8 UTC days, one row per station per UTC day, the day's values as a JSON array, and a row per pass in `polls`. A pass reads the station-days it covers, merges and QCs them as `refreshStation` does, and writes back only those that changed. A day leaves as one delete per station. The window is about 15 million values, a few hundred MB against D1's 10 GB limit: the live stations send about 1.92 million values a day, most from USGS's gages every 15 minutes.
 
 Containers have no bindings of their own, so the poller reaches D1 and R2 through this Worker, which answers [store.ts](store.ts) under `/store/` on its workers.dev address to requests bearing `STORE_TOKEN`, so no D1 token or R2 key sits in the container. The store puts only daily files on R2, and the Worker deletes them once they're 30 days old.
 
@@ -30,10 +30,23 @@ Containers have no bindings of their own, so the poller reaches D1 and R2 throug
 `<source>/recent/<YYYY-MM-DD>.parquet` holds a source's live stations' values for one UTC day, with the year files' columns plus `station` and `epoch`, written from D1 by [server/export.ts](../../server/export.ts):
 
 - **Today's file** is rewritten at 5 past each hour, so it's up to an hour behind the API.
-- **The 7 days up to today** are rewritten on the first run after midnight UTC, and when the poller starts, so values a source revises late reach them. A day is final once it's 6 days old. A day with no values writes an empty file.
+- **The previous 6 days** are rewritten on the first run after midnight UTC and on restart so late revisions reach them. From 00:40 UTC, when the fold starts, the poller excludes the sixth day back. A day with no values writes an empty file.
+- **Failed uploads** leave the other days to run unless a request times out. A timeout ends that source's export to free a poll slot. The poller retries unfinished days alongside today's file while another nightly fold can still read them.
 - **Files of days more than 30 days old** are deleted by the cron at 03:45 UTC, which lists the store's folders and each one's `recent/`, so a source added needs nothing here. The year files are the archive.
 
-Compaction folds them into the year files, and the site's level chart and source page, the station refresh's epoch discovery, withholding and `scripts/check-files.ts` read them. The whole export of 7 days for every source takes about 12 minutes.
+Compact daily folds the previous 6 whole UTC days into the year files. The poller logs a failure on the last scheduled attempt and warns about uploads that finish after that fold starts. A restart loses pending days held in memory. An outage through the last fold can leave a missing day without a warning. The site's level chart and source page, the station refresh's epoch discovery, withholding and `scripts/check-files.ts` also read the daily files. The whole export of 7 days for every source takes about 12 minutes.
+
+### Recovering a missed fold
+
+First check the day's file. If it is current, skip straight to compaction. If the upload failed, a maintainer can repeat the poller's export while D1 still holds that UTC day. Do this only after the last scheduled fold and once any withholding, migration or upload for that source has finished.
+
+Use the deployed revision and the poller's service credentials. From the repository root, with `ORIGIN` and `STORE_TOKEN` from the live Worker in the environment, set `source_id` to the hourly source's ID and `day` to its UTC date (`YYYY-MM-DD`). Run only the poller's exporter. It writes the one daily file through the authenticated Worker. It needs no R2 credentials or container shell.
+
+```bash
+STILLWELL_STORE=https://stillwell.openwaters.io STILLWELL_LIVE="$ORIGIN/store" STILLWELL_LIVE_TOKEN="$STORE_TOKEN" node server/export.ts "$source_id" "$day"
+```
+
+Check that the exporter printed the requested day. Dispatch [Compact daily](../../.github/workflows/compact-daily.yml) on `main` with `days` covering that day through yesterday, up to 30 days. Check the source's job and read back the year file.
 
 ## The cron
 
@@ -43,10 +56,10 @@ Compaction folds them into the year files, and the site's level chart and source
 
 ## Limits
 
-- **Egress.** The container's outbound address isn't documented as fixed, and a host can drop every connection from one address while answering another. The poller logs the address Cloudflare's trace page sees it come from at each start. When every station a pass asks gets no answer to a connection, for two of a source's passes in a row, the poller stops, and the cron's next start may leave from another address ([`src/realtime/egress.ts`](../../src/realtime/egress.ts)). It stops only once it has run for half the time since that source's last clean pass, at least 30 minutes and at most 6 hours, and never for a source with no clean pass in 2 days. So one unbroken outage at a source restarts it at most 11 times, while a source that answers between outages can restart it every 30 minutes. A restart ends the running passes and export, as a deploy does, and each source's first pass after the start catches up; so it waits up to 2 minutes for a running pass of a source polled hourly by agreement, and holds until the source's next unreachable pass, with a line in the log, while one still runs or failed in the last hour, or while a source whose finished pass was blocked rests. A pass too long to finish in its 50 minutes with no connection answered reports nothing, so it restarts nothing. Workers can't reach SFWMD, which is why the poller runs in a container.
+- **Egress.** The container's outbound address isn't documented as fixed, and a host can drop every connection from one address while answering another. The poller logs the address Cloudflare's trace page sees it come from at each start. When every station a pass asks gets no answer to a connection, for two of a source's passes in a row, the poller stops, and the cron's next start may leave from another address ([`src/realtime/egress.ts`](../../src/realtime/egress.ts)). It stops only once it has run for half the time since that source's last clean pass, at least 30 minutes and at most 6 hours, and never for a source with no clean pass in 2 days. So one unbroken outage at a source restarts it at most 11 times, while a source that answers between outages can restart it every 30 minutes. A restart ends the running passes and export, as a deploy does, and each source's first pass after the start catches up; so it waits up to 2 minutes for an hourly reservation or pass in progress, and holds until the source's next unreachable pass, with a line in the log, while one still runs or failed in the last hour, or while a source whose finished pass was blocked rests. A pass too long to finish in its 50 minutes with no connection answered reports nothing, so it restarts nothing. Workers can't reach SFWMD, which is why the poller runs in a container.
 - **D1's 10 GB** can't be raised. A longer window or more sources still fit, but the history doesn't.
-- **Schema changes** are applied by hand with `wrangler d1 execute`; nothing migrates D1 on deploy.
-- **A CCO pass that dies before it records itself** lets a restart read CCO again within the hour.
+- **Schema changes** are normally applied by hand with `wrangler d1 execute`. On both CI and manual deploys to an older database, the first hourly reservation creates only the missing `poll_reservations` table from [schema.sql](schema.sql) and tries once more. If creation fails, agreed hourly polls and datum refreshes wait until the table is available. Check the poller log for reservation errors when bringing a source online. A source with neither live data nor recorded passes is invisible to the per-source alert.
+- **Changing versions.** The first deployment with reservations can interrupt an old poll before it records a pass. When a source has poll history but no reservation, the first claim starts a one-time wait of up to 62 minutes. Polls with no history start immediately. A version without reservations ignores earlier claims. Its passes leave the old reservation in place, so rolling forward again skips the one-time wait. A deploy that interrupts a legacy pass before it records can then poll the same source twice within minutes. Allow a full hour without requests to that source before starting either a rollback to such a version or the subsequent roll-forward. CI deploys automatically and the cron restarts stopped pollers. If you cannot guarantee that quiet hour, use a version that supports reservations instead.
 
 ## Cost
 

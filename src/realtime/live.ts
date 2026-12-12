@@ -1,6 +1,7 @@
 import type { Flag } from "../schema.ts";
 import type { StationObservation } from "../store/parquet.ts";
 import type { LiveCell, PollRow } from "../../workers/live/types.ts";
+import { STORE_TIMEOUT_MS } from "../../workers/live/types.ts";
 
 export type { LiveCell, PollRow };
 
@@ -56,6 +57,7 @@ export function liveStore(
   token = process.env.STILLWELL_LIVE_TOKEN ?? "",
 ): ObservationStore & {
   poll(row: PollRow): Promise<void>;
+  reserveHour(source: string, kind?: "refresh"): Promise<number>;
   lastPass(source: string): Promise<number | null>;
   lastCleanPass(source: string): Promise<number | null>;
   day(
@@ -74,7 +76,7 @@ export function liveStore(
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
       ...init,
     });
     if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
@@ -112,6 +114,15 @@ export function liveStore(
     },
     async poll(row) {
       await call("/polls", row);
+    },
+    async reserveHour(source, kind) {
+      // Source IDs never contain a slash. Refresh attempts have a separate clock.
+      const key = kind === "refresh" ? `refresh/${source}` : source;
+      const started = Date.now();
+      const { wait } = await call<{ wait: number }>("/reserve-hour", { source: key });
+      if (Date.now() - started >= STORE_TIMEOUT_MS)
+        throw new Error("reservation reply arrived late");
+      return wait;
     },
     async lastPass(source) {
       return (
