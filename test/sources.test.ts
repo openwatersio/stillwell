@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   Blocked,
@@ -8,7 +11,10 @@ import {
   setTransport as setHttpTransport,
   type Transport,
 } from "../src/http.ts";
-import { Flag, type Station } from "../src/schema.ts";
+import { refreshSource } from "../src/refresh.ts";
+import { Flag, type Station, type StoredStation } from "../src/schema.ts";
+import { readStationList } from "../src/store/parquet.ts";
+import { stationListPath } from "../src/store/paths.ts";
 import * as bsh from "../src/sources/bsh/index.ts";
 import * as coops from "../src/sources/coops/index.ts";
 import * as ea from "../src/sources/ea/index.ts";
@@ -4383,6 +4389,86 @@ describe("usgs", () => {
     assert.equal(listed.get("01010000")!.sublocation, "");
   });
 
+  it("checks a missing sublocation once, pauses just its station and resumes on the same water", async (t) => {
+    const store = await mkdtemp(join(tmpdir(), "usgs-"));
+    t.after(() => rm(store, { recursive: true, force: true }));
+    const site = "03612600";
+    const head = series(site, "00065", { id: "head", sublocation_identifier: "Headwater" });
+    const tail = series(site, "00065", { id: "tail", sublocation_identifier: "Tailwater" });
+    const other = series("01010000", "00065");
+    let bulk = [head, tail];
+    let retry = collection([tail]);
+    let checks = 0;
+    const warnings: string[] = [];
+    t.mock.method(console, "warn", (message: string) => warnings.push(message));
+    serve([
+      [/latest-continuous/, collection([{ type: "Feature", properties: {}, geometry: null }])],
+      [/statistic_id=00021/, collection([other])],
+      [
+        /time-series-metadata.*filter=monitoring_location_id.*USGS-03612600/,
+        () => {
+          checks++;
+          return retry;
+        },
+      ],
+      [/time-series-metadata.*parameter_code=00065/, () => collection([...bulk, other])],
+      [/time-series-metadata/, collection([series("01010000", "63160")])],
+      [/monitoring-locations/, collection([site, "01010000"].map((s) => location(s, -90, 35, {})))],
+    ]);
+    const refresh = async (day: number, withdrawal = false) => {
+      const { report } = await refreshSource(store, usgs.source, {
+        now: `2026-12-${day}T00:00:00Z`,
+      });
+      const saved = (await readStationList(stationListPath(store, "usgs"))) as (StoredStation &
+        usgs.UsgsStation)[];
+      const first = saved.find((s) => s.source_id === "01010000")!;
+      assert.equal(first.status, "active");
+      assert.equal(first.live, true);
+      assert.equal(first.time_series_id, other.properties.id);
+      const station = saved.find((s) => s.source_id === site)!;
+      assert.equal(station.time_series_id, "head");
+      assert.equal(station.sublocation, "Headwater");
+      assert.deepEqual(report.epochs, []);
+      assert.deepEqual(report.withdrawn, withdrawal ? [station.id] : []);
+      return station;
+    };
+    const start = await refresh(10);
+    assert.equal(checks, 0);
+    bulk = [tail];
+    const held = await refresh(11, true);
+    assert.equal(checks, 1);
+    assert.equal(held.status, "inactive");
+    assert.equal(held.live, false);
+    assert.equal(held.sublocation_missing, true);
+    assert.deepEqual(held.epochs, start.epochs);
+    const range = [new Date("2026-12-10"), new Date("2026-12-11")] as const;
+    await assert.rejects(usgs.source.observations!(held, ...range), /sublocation/);
+    assert.match(String((await usgs.recent([held], ...range)).get(held.id)), /sublocation/);
+    // A bad retry leaves the station paused. Its evidence is logged on every refresh.
+    retry = "{}";
+    assert.deepEqual((await refresh(12)).epochs, start.epochs);
+    assert.equal(warnings.filter((w) => /03612600.*head.*Tailwater/i.test(w)).length, 2);
+    // The follow-up can recover a short bulk reply without changing any other station.
+    retry = collection([head, series("01010000", "00065", { id: "earlier", begin: "1999-01-01" })]);
+    bulk = [];
+    const recovered = await refresh(13);
+    assert.equal(recovered.live, true);
+    assert.equal(recovered.sublocation_missing, undefined);
+    // On another interruption the main answer alone can restore the choice.
+    retry = collection([]);
+    assert.equal((await refresh(14, true)).status, "inactive");
+    bulk = [tail, head];
+    assert.equal((await refresh(15)).status, "active");
+    assert.equal(checks, 4);
+    // A new ID on the original water is still checked for a change of zero.
+    bulk = [tail, series(site, "00065", { id: "head2", sublocation_identifier: "HEADWATER" })];
+    const next = await refreshSource(store, usgs.source, { now: "2026-12-16T00:00:00Z" });
+    assert.deepEqual(
+      next.report.epochs.map((e) => e.reason),
+      ["series head is now head2"],
+    );
+  });
+
   it("takes a series that still reports over a preferred one that stopped years ago", () => {
     const stopped = series("01646500", "00065", { end: "2019-03-01T00:00:00+00:00" }).properties;
     const live = series("01646500", "62620").properties;
@@ -4463,6 +4549,22 @@ describe("usgs", () => {
     // USGS dropped the held series' ID: the sublocation the list kept still holds the station.
     const kept = new Map([["usgs/03612600", "Headwater"]]);
     assert.equal(usgs.choose([tailwater, reissued], holds, kept).get("USGS-03612600")!.id, "head2");
+    assert.equal(usgs.choose([tailwater], holds, kept).size, 0);
+    // A reused series ID doesn't establish that two sublocations measure the same water.
+    const moved = { ...tailwater, id: headwater.id };
+    assert.equal(usgs.choose([moved], holds, kept).size, 0);
+    assert.equal(usgs.choose([moved, headwater], holds, kept).size, 0);
+    // A list predating sublocations has only the series ID to go by. An empty
+    // sublocation, on the other hand, means the gage itself.
+    assert.equal(usgs.choose([tailwater], holds).size, 0);
+    assert.equal(usgs.choose([tailwater], holds, new Map([["usgs/03612600", ""]])).size, 0);
+    const unnamed = { ...tailwater, sublocation_identifier: null };
+    const gage = new Map([["usgs/03612600", ""]]);
+    assert.equal(usgs.choose([unnamed], holds, gage).size, 1);
+    assert.equal(
+      usgs.choose([{ ...unnamed, sublocation_identifier: undefined } as never], holds, gage).size,
+      0,
+    );
     assert.equal(usgs.choose([headwater, tailwater]).get("USGS-03612600")!.id, "tail");
   });
 
@@ -4474,6 +4576,10 @@ describe("usgs", () => {
     const listed = usgs.OTHER_WATER[site]!.listed!;
     const tails = [listed, "tail2"].map((id) => on(id, "Tailwater", "2023-12-04T00:00:00Z"));
     const head = on("head", "Headwater", "2025-03-01T00:00:00Z");
+    const legacy = new Map([[`usgs/${site}`, listed]]);
+    assert.equal(usgs.choose([head], legacy).get(`USGS-${site}`)!.id, "head");
+    assert.equal(usgs.choose(tails, legacy).size, 0);
+    assert.equal(usgs.choose([on("new", "Downstream", head.begin)], legacy).size, 0);
     for (const holds of [listed, "tail2", "gone"])
       assert.equal(
         usgs
