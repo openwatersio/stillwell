@@ -126,6 +126,8 @@ export interface RefreshReport {
   retired: string[];
   /** Retired by the source itself, listed inactive, rather than dropped from its list. */
   withdrawn: string[];
+  /** Decisions the source asks for even if the station was already inactive. */
+  review?: string[];
   /** Withheld (`Source.withheld`): dropped from the list, with their rows in the bounds and daily files. */
   removed: string[];
   /** Removed stations whose series files are still in the store, for `ingest withhold` to delete. */
@@ -240,6 +242,8 @@ export async function refreshSource(
     positions: stale,
     kinds: kinds.stale,
   };
+  const review = fetched.flatMap((s) => (s.review ? [`${s.id}: ${s.review}`] : []));
+  if (review.length) report.review = review;
   // The list it read goes to history before it's replaced, without withheld
   // stations. A new source's snapshot, its empty list, goes after its first
   // list instead, so a run cut short between the two can't leave history with
@@ -1040,7 +1044,7 @@ function reportOf(
 
 /**
  * Whether a refresh's report needs a person, so the run fails: an epoch held
- * or waiting, a station the source retired itself, a moved `POSITIONS` entry,
+ * or waiting, a station the source retired or flags for review, a moved `POSITIONS` entry,
  * a `KINDS` entry the source now gives a kind of its own, or a removed
  * station whose series files `ingest withhold` hasn't deleted.
  */
@@ -1048,6 +1052,7 @@ export function needsPerson(report: RefreshReport): boolean {
   return (
     report.epochs.some((e) => e.event === "held" || e.event === "waiting") ||
     report.withdrawn.length > 0 ||
+    !!report.review?.length ||
     report.positions.length > 0 ||
     report.kinds.length > 0 ||
     report.unwithheld.length > 0
@@ -1069,6 +1074,7 @@ export function describeReport(report: RefreshReport): string[] {
     lines.push(
       `  retired ${id}${report.withdrawn.includes(id) ? ", by the source; see its log above" : ""}`,
     );
+  for (const reason of report.review ?? []) lines.push(`  ${reason}`);
   for (const c of report.changed.slice(0, 50)) lines.push(`  ${c.id}: ${c.fields.join(", ")}`);
   for (const e of report.epochs)
     lines.push(

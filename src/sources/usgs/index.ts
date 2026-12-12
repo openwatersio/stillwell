@@ -570,7 +570,13 @@ async function selectSeries(series: ApiSeries[], previous: (Station & Partial<Us
     const site = `USGS-${p.source_id}`;
     if (!p.time_series_id || chosen.has(site)) continue;
     const name = (label: string | undefined) => (label === undefined ? "unknown" : label || "gage");
-    const seen = new Set(bySite.get(site)?.map((s) => `${s.id} (${name(sublocation(s))})`));
+    const atSite = bySite.get(site) ?? [];
+    const seen = new Set(atSite.map((s) => `${s.id} (${name(sublocation(s))})`));
+    // A returning gauge may already be inactive, so no retirement will
+    // alert anyone to an ID conflict or a missing historical label.
+    const review = atSite.some(
+      (s) => s.id === p.time_series_id || (p.sublocation === undefined && eligible(s)),
+    );
     console.warn(
       `${p.id}: waiting for series ${p.time_series_id} on sublocation ${name(p.sublocation)}. USGS lists ${[...seen].join(", ") || "none"}`,
     );
@@ -582,6 +588,9 @@ async function selectSeries(series: ApiSeries[], previous: (Station & Partial<Us
       live: false,
       status: "inactive",
       sublocation_missing: true,
+      ...(review && {
+        review: `check series ${p.time_series_id} against its historical USGS sublocation`,
+      }),
     });
   }
   return { chosen, paused };
@@ -659,8 +668,6 @@ export function choose(
   // A series ID that names two channels, even across a retry, can't identify either.
   const listed = new Map<string, ApiSeries | null>();
   for (const s of series) {
-    if (s.begin !== null) seriesTime(s.begin);
-    if (s.end !== null) seriesTime(s.end);
     const first = listed.get(s.id);
     if (first === undefined) listed.set(s.id, s);
     else if (first) {
@@ -708,6 +715,8 @@ export function choose(
   const chosen = new Map<string, ApiSeries>();
   for (const s of series) {
     if (!eligible(s) || !listed.get(s.id) || !sameWater(s)) continue;
+    if (s.begin !== null) seriesTime(s.begin);
+    if (s.end !== null) seriesTime(s.end);
     const best = chosen.get(s.monitoring_location_id);
     if (!best || before(rank(s), rank(best))) chosen.set(s.monitoring_location_id, s);
   }

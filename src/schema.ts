@@ -164,6 +164,8 @@ export type ListedStation = Omit<Station, "datum"> & {
    * keep them as it does for offsets the source left out.
    */
   no_datums?: boolean;
+  /** A decision the refresh must flag after saving the list. Only the report keeps it. */
+  review?: string;
 };
 
 /**

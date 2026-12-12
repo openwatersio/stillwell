@@ -12,7 +12,7 @@ import {
   setTransport as setHttpTransport,
   type Transport,
 } from "../src/http.ts";
-import { refreshSource } from "../src/refresh.ts";
+import { describeReport, needsPerson, refreshSource } from "../src/refresh.ts";
 import { Flag, type Station, type StoredStation } from "../src/schema.ts";
 import {
   readStationBounds,
@@ -4521,6 +4521,27 @@ describe("usgs", () => {
     const old = (await usgs.stations([legacy])).find((s) => s.id === legacy.id)!;
     assert.equal(old.sublocation_missing, true);
     assert.equal(checks, 6);
+    // An inactive gauge can return after the first withdrawal. Its old ID
+    // alone doesn't prove the channel when no label was ever stored.
+    await writeStationList(stationListPath(paused, "usgs"), [legacy]);
+    const check = (day: number) =>
+      refreshSource(paused, usgs.source, { now: `2026-12-${day}T00:00:00Z` });
+    assert.equal(needsPerson((await check(16)).report), false);
+    bulk = [head];
+    const returned = await check(17);
+    assert.deepEqual(returned.report.retired, []);
+    assert.equal(needsPerson(returned.report), true);
+    assert.match(describeReport(returned.report).join("\n"), /03612600.*head.*sublocation/);
+    const stillHeld = (await readStationList(stationListPath(paused, "usgs")))!.find(
+      (s) => s.id === legacy.id,
+    )!;
+    assert.equal(stillHeld.status, "inactive");
+    assert.ok(usgs.source.backfillHold!(stillHeld));
+    assert.ok(!("review" in stillHeld));
+    bulk = [tail];
+    assert.equal(needsPerson((await check(18)).report), true, "an unknown label on a new ID");
+    bulk = [];
+    assert.equal(needsPerson((await check(19)).report), false);
     bulk = [head];
     const undated = { ...legacy, series_begin: null, series_end: null };
     const firstDated = (await usgs.stations([undated])).find((s) => s.id === legacy.id)!;
@@ -4565,6 +4586,18 @@ describe("usgs", () => {
       () => usgs.within({ series_end: "2021-02-29T00:00:00Z" } as never, new Date(0), new Date()),
       /invalid.*date/i,
     );
+  });
+
+  it("ignores bad dates on USGS series that cannot supply a water level", () => {
+    const wanted = series("03612600", "00065").properties;
+    for (const ineligible of [{ statistic_id: "00003" }, { unit_of_measure: "m" }]) {
+      const other = series("01010000", "00065", {
+        ...ineligible,
+        begin: "2019-02-31T00:00:00Z",
+        end: undefined,
+      }).properties;
+      assert.deepEqual([...usgs.choose([other, wanted]).values()], [wanted]);
+    }
   });
 
   it("allows a confirmed USGS label to fill a missing field without accepting an ambiguous ID", () => {
