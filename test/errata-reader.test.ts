@@ -480,10 +480,10 @@ describe("impossibleDropped", () => {
 
 describe("medianGap", () => {
   // `n` hourly levels from 2020-01-01 for each station, the first `level`, the second that plus `by`.
-  const reader = (n: number, by: number): StoreReader => ({
+  const reader = (n: number, by: number, step = 3_600_000): StoreReader => ({
     async levels(id) {
       return Array.from({ length: n }, (_, i) => ({
-        time: at("2020-01-01T00:00") + i * 3_600_000,
+        time: at("2020-01-01T00:00") + i * step,
         level: 1 + (id === "b" ? by : 0),
         flag: Flag.good,
         epoch: 1,
@@ -509,5 +509,34 @@ describe("medianGap", () => {
       medianGap(reader(299, 0), "a", "b", "2020-01-01", "2020-02-01"),
       /share only 299 hours/,
     );
+  });
+
+  it("counts distinct UTC hours of exact matches and takes the median of all matched readings", async () => {
+    const sixMinutes = 360_000;
+    const compare = (r: StoreReader) => medianGap(r, "a", "b", "2020-01-01", "2020-02-01");
+    await assert.rejects(compare(reader(300, 0.5, sixMinutes)), /share only 30 hours/);
+    await assert.rejects(compare(reader(2990, 0.5, sixMinutes)), /share only 299 hours/);
+    const mixed = reader(300, 0);
+    const hourly = mixed.levels;
+    mixed.levels = async (id, since, until) => {
+      const rows = await hourly(id, since, until);
+      // The first 40 hours also have nine pairs each with a different offset.
+      return rows.flatMap((row, i) => [
+        row,
+        ...Array.from({ length: i < 40 ? 9 : 0 }, (_, j) => ({
+          ...row,
+          time: row.time + (j + 1) * sixMinutes,
+          level: id === "a" ? 1 : 1.5,
+        })),
+      ]);
+    };
+    assert.equal(await compare(mixed), 0.5);
+    // The final hour has a reading in both records, at different instants.
+    mixed.levels = async (id, since, until) => {
+      const rows = await hourly(id, since, until);
+      if (id === "b") rows.at(-1)!.time += sixMinutes;
+      return [...rows, ...rows];
+    };
+    await assert.rejects(compare(mixed), /share only 299 hours/);
   });
 });

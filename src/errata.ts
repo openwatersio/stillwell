@@ -408,9 +408,9 @@ export async function flaggedSpan(
 }
 
 /**
- * The median of `other`'s level minus `station`'s at the hours both hold from
- * `since` to before `until` (UTC days). Throws where they share under 300
- * hours, so an empty read never passes.
+ * The median of `other`'s level minus `station`'s at all matching instants
+ * from `since` to before `until` (UTC days). The matches must cover at least
+ * 300 distinct UTC hours, whatever the sampling interval.
  */
 export async function medianGap(
   store: StoreReader,
@@ -425,12 +425,16 @@ export async function medianGap(
   ]);
   const theirs = new Map(b.map((o) => [o.time, o.level]));
   const mine = new Map(a.map((o) => [o.time, o.level]));
-  const gaps = [...mine].flatMap(([time, level]) =>
-    theirs.has(time) ? [theirs.get(time)! - level] : [],
-  );
-  if (gaps.length < 300)
+  const gaps: number[] = [];
+  const hours = new Set<number>();
+  for (const [time, level] of mine) {
+    if (!theirs.has(time)) continue;
+    gaps.push(theirs.get(time)! - level);
+    hours.add(Math.floor(time / 3_600_000));
+  }
+  if (hours.size < 300)
     throw new Error(
-      `${station} and ${other} share only ${gaps.length} hours from ${since} to ${until}`,
+      `${station} and ${other} share only ${hours.size} hours from ${since} to ${until}`,
     );
   return median(gaps);
 }

@@ -126,6 +126,8 @@ export interface RefreshReport {
   retired: string[];
   /** Retired by the source itself, listed inactive, rather than dropped from its list. */
   withdrawn: string[];
+  /** Decisions the source asks for even if the station was already inactive. */
+  review?: string[];
   /** Withheld (`Source.withheld`): dropped from the list, with their rows in the bounds and daily files. */
   removed: string[];
   /** Removed stations whose series files are still in the store, for `ingest withhold` to delete. */
@@ -240,6 +242,8 @@ export async function refreshSource(
     positions: stale,
     kinds: kinds.stale,
   };
+  const review = fetched.flatMap((s) => (s.review ? [`${s.id}: ${s.review}`] : []));
+  if (review.length) report.review = review;
   // The list it read goes to history before it's replaced, without withheld
   // stations. A new source's snapshot, its empty list, goes after its first
   // list instead, so a run cut short between the two can't leave history with
@@ -960,17 +964,34 @@ export function epochOf(station: StoredStation): number {
 }
 
 /**
- * A list that suddenly lists fewer than half the active or live stations it
- * did is a truncated response, not half the network retiring; taken at its
- * word, it would end those stations' feeds and backfills.
+ * A truncated list can still name every gauge and lose the status that
+ * starts its feeds or backfills. Count the same IDs on both sides so a
+ * newly active gauge can't mask the loss of another.
  */
 export function shrankSharply(previous: Station[], fetched: ListedStation[]): string | null {
-  const active = previous.filter((s) => s.status === "active");
+  const active = new Set<string>();
+  const live = new Set<string>();
+  for (const s of previous) {
+    if (s.status !== "active") continue;
+    active.add(s.id);
+    if (s.live) live.add(s.id);
+  }
+  const seen = new Set<string>();
+  let stillActive = 0;
+  let stillLive = 0;
+  for (const s of fetched) {
+    if (seen.has(s.id)) return `duplicate station ${s.id}`;
+    seen.add(s.id);
+    if (s.status !== "active") continue;
+    if (active.has(s.id)) stillActive++;
+    if (s.live && live.has(s.id)) stillLive++;
+  }
   for (const [what, before, now] of [
-    ["stations", active.length, fetched.length],
-    ["live stations", active.filter((s) => s.live).length, fetched.filter((s) => s.live).length],
+    ["stations", active.size, stillActive],
+    ["live stations", live.size, stillLive],
   ] as const)
-    if (before >= 20 && now < before / 2) return `lists ${now} ${what}, down from ${before}`;
+    if (before >= 20 && now < before / 2)
+      return `lists ${now} ${what}, down from ${before} among the same IDs`;
   return null;
 }
 
@@ -1023,7 +1044,7 @@ function reportOf(
 
 /**
  * Whether a refresh's report needs a person, so the run fails: an epoch held
- * or waiting, a station the source retired itself, a moved `POSITIONS` entry,
+ * or waiting, a station the source retired or flags for review, a moved `POSITIONS` entry,
  * a `KINDS` entry the source now gives a kind of its own, or a removed
  * station whose series files `ingest withhold` hasn't deleted.
  */
@@ -1031,6 +1052,7 @@ export function needsPerson(report: RefreshReport): boolean {
   return (
     report.epochs.some((e) => e.event === "held" || e.event === "waiting") ||
     report.withdrawn.length > 0 ||
+    !!report.review?.length ||
     report.positions.length > 0 ||
     report.kinds.length > 0 ||
     report.unwithheld.length > 0
@@ -1052,6 +1074,7 @@ export function describeReport(report: RefreshReport): string[] {
     lines.push(
       `  retired ${id}${report.withdrawn.includes(id) ? ", by the source; see its log above" : ""}`,
     );
+  for (const reason of report.review ?? []) lines.push(`  ${reason}`);
   for (const c of report.changed.slice(0, 50)) lines.push(`  ${c.id}: ${c.fields.join(", ")}`);
   for (const e of report.epochs)
     lines.push(

@@ -64,11 +64,11 @@ export interface Applied {
   source: string;
   errata: Spec[];
   /**
-   * Specs a run has tried and not yet verified, which may have reached the
-   * store's flags: recorded before the first write, kept across attempts, and
-   * cleared once one verifies.
+   * Specs a run may have applied or removed, saved before the first write.
+   * An attempted removal keeps the old span pending even if the code reverts
+   * to that same spec. Only verification clears it.
    */
-  pending: Spec[];
+  pending: (Spec & { retired?: true })[];
   /** `publishedHash` of the source's errata as `stations.parquet` and `errata.json` were last published with them. */
   published: string;
   time: string;
@@ -168,20 +168,17 @@ export interface Work {
  * Every difference between what the store's flags may hold, the record's
  * applied and pending specs, and what the code says, either way.
  */
-export function workOf(applied: Spec[], pending: Spec[], specs: Spec[]): Work[] {
+export function workOf(applied: Spec[], pending: Applied["pending"], specs: Spec[]): Work[] {
   const now = new Map(specs.map((s) => [s.id, s]));
-  const ids = new Set([...applied, ...pending, ...specs].map((s) => s.id));
+  const prior = [...applied, ...pending.map(({ retired: _, ...spec }) => spec)];
+  const ids = new Set([...prior, ...specs].map((s) => s.id));
   return [...ids].sort().flatMap((id) => {
-    const old = [
-      ...new Map(
-        [...applied, ...pending].filter((s) => s.id === id).map((s) => [sha(s), s]),
-      ).values(),
-    ];
+    const old = [...new Map(prior.filter((s) => s.id === id).map((s) => [sha(s), s])).values()];
     const next = now.get(id) ?? null;
-    // Done only once the record applied what the code says: a pending spec that matches it isn't verified yet.
+    // Even a pending spec identical to the applied one may have had its flags cleared.
     const done =
       sha(applied.find((s) => s.id === id) ?? null) === sha(next) &&
-      pending.every((s) => s.id !== id || sha(s) === sha(next));
+      !pending.some((s) => s.id === id);
     return done ? [] : [{ id, old, new: next }];
   });
 }
@@ -326,12 +323,17 @@ const empty = (source: string, now: Date): Applied => ({
 const bySpec = (list: Spec[]) =>
   [...new Map(list.map((s) => [sha(s), s])).values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 
-/** The record with the plan's new specs pending, written before anything that could reach the flags. */
+/** A retirement has no new spec, so record the spans it may clear. */
 export function withPending(record: Applied | null, plan: SourcePlan, now = new Date()): Applied {
   const base = record ?? empty(plan.source, now);
   return {
     ...base,
-    pending: bySpec([...(base.pending ?? []), ...plan.work.flatMap((w) => (w.new ? [w.new] : []))]),
+    pending: bySpec([
+      ...(base.pending ?? []),
+      // Older planners compare a pending spec with the applied one by hash.
+      // Keep a removal distinct so a code rollback still restores its flags.
+      ...plan.work.flatMap((w) => (w.new ? [w.new] : w.old.map((s) => ({ ...s, retired: true })))),
+    ]),
   };
 }
 

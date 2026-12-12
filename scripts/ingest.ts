@@ -744,6 +744,24 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   const bounds = await readStationBounds(boundsPath(store, sourceId));
   // Bounds an older build wrote have no `preliminary`, and backfill leaves them alone.
   const legacy = [...bounds.values()].some((b) => b.preliminary === undefined);
+  const failed: string[] = [];
+  // Each failure prints as it happens too, since a run killed by its time limit
+  // never reaches the summary.
+  const fail = (what: string, error: unknown) => {
+    const line = `${what}: ${error instanceof Error ? error.message : error}`;
+    failed.push(line);
+    console.error(`failed: ${line}`);
+  };
+  // Even a failed fetch can advance the preliminary bound on read-back.
+  // Exclude paused stations before the batch, failing explicit requests.
+  const available = (s: StoredStation) => {
+    const reason = source.backfillHold?.(s);
+    if (!reason) return true;
+    if (ids === "all" || ids === "preliminary" || ids.startsWith("erratum:"))
+      console.error(`  ${s.id}: ${reason}; skipped`);
+    else fail(s.id, `${reason}; refresh the station list`);
+    return false;
+  };
   if (ids === "preliminary") {
     if (legacy)
       throw new Error(
@@ -752,7 +770,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     const { runs, past, unscreened } = preliminaryRuns(
       // A held station is skipped, so it isn't listed either.
       (values.shard ? shard(list, ...parseShard(values.shard)) : list).filter(
-        (s) => !isHeld(s.epochs),
+        (s) => !isHeld(s.epochs) && available(s),
       ),
       bounds,
       start,
@@ -776,6 +794,18 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         ? list.filter((s) => s.status === "active" || values["with-inactive"])
         : // A station named twice, by either form of its ID, is walked once.
           [...new Set(ids.split(",").map((id) => find(list, sourceId, id)))];
+  // Judge the selector before sharding and holds. An empty shard or a
+  // scheduled refetch with nothing due can be legitimate.
+  if (ids === "all" && !values["existing-only"] && named.length < list.length) {
+    const note = `${sourceId}: ${named.length} active, ${list.length - named.length} inactive. \`all\` skips inactive stations without \`--with-inactive\`.`;
+    console.log(
+      !named.length && process.env.GITHUB_ACTIONS
+        ? `::warning title=No active stations::${note}`
+        : note,
+    );
+    const page = process.env.GITHUB_STEP_SUMMARY;
+    if (page) await appendFile(page, `${note}\n`);
+  }
   if (values["existing-only"]) {
     const inventory = await readYears(store, sourceId);
     if (!inventory) throw new Error(sourceId + " has no observations inventory to refetch");
@@ -793,6 +823,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     throw new Error("--shard splits `all` or `preliminary`, not named stations");
   // `preliminary` took its shard before picking stations, so the cutoff list is the shard's too.
   if (values.shard && ids === "all") wanted = shard(wanted, ...parseShard(values.shard));
+  if (ids !== "preliminary") wanted = wanted.filter(available);
   if (values["with-inactive"] && ids !== "all") throw new Error("--with-inactive goes with `all`");
   if (values["skip-written"] && values.refetch)
     throw new Error("--skip-written and --refetch contradict each other");
@@ -849,14 +880,6 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   let unsaved = false;
   console.log(`${sourceId}: backfilling ${wanted.length} stations`);
 
-  const failed: string[] = [];
-  // Each failure prints as it happens too, since a run killed by its time limit
-  // never reaches the summary.
-  const fail = (what: string, error: unknown) => {
-    const line = `${what}: ${error instanceof Error ? error.message : error}`;
-    failed.push(line);
-    console.error(`failed: ${line}`);
-  };
   let skipped = 0;
   // Years a skip-written campaign found empty lately, skipped rather than asked again.
   // Only a source that says so keeps a record (`keepsEmptyYears`). One that
