@@ -776,6 +776,18 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         ? list.filter((s) => s.status === "active" || values["with-inactive"])
         : // A station named twice, by either form of its ID, is walked once.
           [...new Set(ids.split(",").map((id) => find(list, sourceId, id)))];
+  // Judge the selector before sharding and holds. An empty shard or a
+  // scheduled refetch with nothing due can be legitimate.
+  if (ids === "all" && !values["existing-only"] && named.length < list.length) {
+    const note = `${sourceId}: ${named.length} active, ${list.length - named.length} inactive. \`all\` skips inactive stations without \`--with-inactive\`.`;
+    console.log(
+      !named.length && process.env.GITHUB_ACTIONS
+        ? `::warning title=No active stations::${note}`
+        : note,
+    );
+    const page = process.env.GITHUB_STEP_SUMMARY;
+    if (page) await appendFile(page, `${note}\n`);
+  }
   if (values["existing-only"]) {
     const inventory = await readYears(store, sourceId);
     if (!inventory) throw new Error(sourceId + " has no observations inventory to refetch");
