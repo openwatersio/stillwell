@@ -411,12 +411,15 @@ async function verify(planned: Plan, outcomes: Map<string, Outcome>): Promise<nu
         throw new StoreReadError(error);
       });
       const first = (id: string) =>
-        Math.min(
-          ...[...(years?.values() ?? [])]
-            .filter((r) => r.id === id && r.year !== null)
-            .map((r) => r.year!),
-          Infinity,
-        );
+        // A marked station may have earlier files missing from the inventory.
+        years?.has(`${id} null null`)
+          ? FIRST_YEAR
+          : Math.min(
+              ...[...(years?.values() ?? [])]
+                .filter((r) => r.id === id && r.year !== null)
+                .map((r) => r.year!),
+              Infinity,
+            );
       let days = 0;
       const notes: string[] = [];
       for (const r of p.reach) {

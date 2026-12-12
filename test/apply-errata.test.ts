@@ -43,6 +43,7 @@ import {
   stationListPath,
 } from "../src/store/paths.ts";
 import { requalify } from "../src/store/requalify.ts";
+import { writeYears } from "../src/store/years.ts";
 
 const HOUR = 3_600_000;
 const day = (d: string) => Date.parse(`${d}T00:00:00Z`);
@@ -838,6 +839,44 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
       assert.match(accepted.stdout, /release check accepted/);
       assert.match(accepted.stdout, /- sfwmd: applied/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not take a pending year as the start of the record when verifying a release", async () => {
+    const root = await store({ flat: true });
+    const plan = join(root, "plan.json");
+    const outcomes = join(root, "outcome");
+    try {
+      assert.equal(run(root, "plan", "--out", plan).status, 0);
+      const applied = run(
+        root,
+        "apply",
+        "sfwmd",
+        "--plan",
+        plan,
+        "--out",
+        join(outcomes, "sfwmd.json"),
+      );
+      assert.equal(applied.status, 0, applied.stderr);
+      spawnSync(process.execPath, ["scripts/ingest.ts", "publish"], {
+        env: { ...process.env, STILLWELL_STORE: root },
+      });
+      // A later backfill left the station marked. Its earlier file is still there.
+      await writeObservations(
+        seriesPath(root, "levels", "sfwmd", TPTS, 2023),
+        year(2023),
+        "NGVD29",
+      );
+      await writeYears(root, "sfwmd", [
+        { id: "sfwmd/TPTS", epoch: 1, year: 2023 },
+        { id: "sfwmd/TPTS", epoch: null, year: null },
+      ]);
+      const verified = run(root, "verify", "--plan", plan, "--outcomes", outcomes);
+      assert.equal(verified.status, 1, verified.stdout + verified.stderr);
+      assert.match(verified.stdout, /release check: .*2000-02-01/);
+      assert.equal(recordOf(root).held?.kind, "release");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
