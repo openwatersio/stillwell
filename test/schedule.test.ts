@@ -375,6 +375,32 @@ describe("schedule", () => {
     assert.equal(posts, 1);
   });
 
+  it("retries a failed Monthly plan while keepalive is still running", async (t) => {
+    let outcome: string | null | undefined;
+    let posts = 0;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts++;
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/runs/12/jobs")) {
+        const jobs: { name: string; conclusion: string | null }[] = [
+          { name: "keepalive", conclusion: null },
+        ];
+        if (outcome !== undefined) jobs.push({ name: "plan", conclusion: outcome });
+        return Response.json({ jobs, total_count: jobs.length });
+      }
+      return Response.json({
+        workflow_runs: [{ id: 12, display_title: "Monthly", conclusion: null }],
+        total_count: 1,
+      });
+    });
+    for (outcome of [undefined, null, "success", "unknown", "failure"]) {
+      assert.equal(await refresh("eccc", "token"), null);
+      assert.equal(posts, outcome === "failure" ? 1 : 0);
+    }
+  });
+
   it("counts a completed source refresh even when Monthly was later cancelled", async (t) => {
     // GitHub derives the job name from the job ID and matrix, and the step name from its command.
     const { jobs } = parse(readFileSync(".github/workflows/monthly.yml", "utf8"));

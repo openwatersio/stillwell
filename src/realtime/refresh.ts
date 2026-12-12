@@ -43,7 +43,6 @@ export async function refresh(
     for (const { id, display_title, conclusion, created_at } of workflow_runs) {
       const [kind, ...ids] = display_title.split(/\s+/);
       if (display_title !== "Monthly" && !(kind === "Refresh" && ids.includes(source))) continue;
-      if (conclusion === null) return null;
       if (conclusion === "cancelled") {
         // A multi-source run can be cancelled after this source refreshed.
         const job = await monthlyJob(`${actions}/runs/${id}/jobs`, `lists (${source})`, {
@@ -61,6 +60,8 @@ export async function refresh(
       } else if (conclusion !== "success") {
         // A typo in another source can fail the plan before any list job starts.
         const plan = await monthlyJob(`${actions}/runs/${id}/jobs`, "plan", { headers, signal });
+        // Monthly's independent keepalive job can outlast a failed plan.
+        if (conclusion === null && plan?.conclusion !== "failure") return null;
         if (!plan) throw new Error(`missing Monthly plan for run ${id}`);
         if (plan.conclusion === null) return null;
         if (plan.conclusion !== "success") continue;
