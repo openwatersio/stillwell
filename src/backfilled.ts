@@ -28,14 +28,14 @@ export type Ranges = [number, number][];
 export type Backfilled = Map<string, Map<number, Ranges>> & {
   // A cached answer can outlive a failed write to empty.json. Keep its
   // invalidation with the retraction until the cache itself expires.
-  invalidated?: Map<string, { id: string; epoch: number; at: number }>;
+  invalidated?: Map<string, { id: string; epoch: number; at: number; reopen?: true }>;
 };
 
 type Coverage = {
   id: string;
   epoch: number;
   years: Ranges;
-  invalidated?: { key: string; at: number }[];
+  invalidated?: { key: string; at: number; reopen?: boolean }[];
 };
 
 /** A source's record; empty when it has none. */
@@ -43,8 +43,13 @@ export async function readBackfilled(store: string, source: string): Promise<Bac
   const rows = ((await readJsonArray(backfilledPath(store, source))) ?? []) as Coverage[];
   const record: Backfilled = new Map();
   for (const r of rows) {
-    for (const { key, at } of r.invalidated ?? [])
-      (record.invalidated ??= new Map()).set(key, { id: r.id, epoch: r.epoch, at });
+    for (const { key, at, reopen } of r.invalidated ?? [])
+      (record.invalidated ??= new Map()).set(key, {
+        id: r.id,
+        epoch: r.epoch,
+        at,
+        ...(reopen && { reopen }),
+      });
     if (!r.years.length) continue;
     if (!record.has(r.id)) record.set(r.id, new Map());
     record.get(r.id)!.set(r.epoch, r.years);
@@ -65,13 +70,14 @@ export async function writeBackfilled(
   if (record.invalidated?.size) {
     const byEpoch = new Map<string, Coverage>(rows.map((r) => [`${r.id} ${r.epoch}`, r]));
     const cutoff = Date.now() - EMPTY_KEEP_DAYS * 86_400_000;
-    for (const [key, { id, epoch, at }] of record.invalidated) {
-      if (at < cutoff) continue;
+    for (const [key, { id, epoch, at, reopen }] of record.invalidated) {
+      // A missed campaign update remains due even after the empty answer expires.
+      if (!reopen && at < cutoff) continue;
       const k = `${id} ${epoch}`;
       const row: Coverage = byEpoch.get(k) ?? { id, epoch, years: [] };
       // DuckDB unifies object keys across rows. Fixed fields keep a
       // station's cache keys out of every other station's record.
-      (row.invalidated ??= []).push({ key, at });
+      (row.invalidated ??= []).push({ key, at, reopen: !!reopen });
       byEpoch.set(k, row);
     }
     // Include the optional field in the first rows sampled by read_json.
@@ -364,6 +370,9 @@ export async function backfillStatus(
         hours.set(year, (hours.get(year) ?? 0) + h);
       }
     }
+    // An unfinished split can still be the first or last file year inside the series.
+    const firstFile = Math.min(...hours.keys());
+    const lastFile = Math.max(...hours.keys());
     const pollOnly = source.pollOnly?.(s as StoredStation) ?? false;
     // The poller's files are all the record a backfill can't add to, so with any of them in its series it's whole,
     // and one the poller no longer polls, with none, has nothing it can gain.
@@ -413,9 +422,7 @@ export async function backfillStatus(
             source.metadata.empty_means_none || offset === 0
               ? []
               : [...hours]
-                  .filter(
-                    ([y, h]) => h <= offset && y > Math.min(...files) && y < Math.max(...files),
-                  )
+                  .filter(([y, h]) => h <= offset && y > firstFile && y < lastFile)
                   .map(([y]) => y),
           ),
         },

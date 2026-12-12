@@ -238,6 +238,40 @@ describe("backfillStatus", () => {
     assert.equal(await check(), false, "a file with the other side walked");
   });
 
+  it("keeps spillover years missing even beside an unfinished split", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    const s = source();
+    s.metadata.archive = "previous";
+    s.metadata.utc_offsets = [10, 10];
+    const split = "2019-02-05T00:00:00Z";
+    const t = station("test/t", false, [
+      epoch(1, "A", null, split),
+      { ...epoch(2, "A", split, null), reference_since: null },
+    ]);
+    await writeYears(store, "test", [
+      { ...row(t.id, 2019), hours: 700 },
+      { ...row(t.id, 2020, 2), hours: 10 },
+      { ...row(t.id, 2021, 2), hours: 8000 },
+    ]);
+    const missing = (await backfillStatus(store, s, [t], NOW))?.missing.get(t.id);
+    assert.ok(missing?.includes(2019));
+    assert.ok(missing?.includes(2020));
+    s.metadata.utc_offsets = [-10, -10];
+    const end = "2021-02-05T00:00:00Z";
+    const last = station(t.id, false, [
+      epoch(1, "A", null, end),
+      { ...epoch(2, "A", end, null), reference_since: null },
+    ]);
+    await writeYears(store, "test", [
+      { ...row(t.id, 2019), hours: 8000 },
+      { ...row(t.id, 2020), hours: 10 },
+      { ...row(t.id, 2021), hours: 700 },
+    ]);
+    const reversed = (await backfillStatus(store, s, [last], NOW))?.missing.get(t.id);
+    assert.ok(reversed?.includes(2020));
+    assert.ok(reversed?.includes(2021));
+  });
+
   it("lists a year whose file holds no more hours than a local-time source's offset, after the first", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
     const hours = (r: ReturnType<typeof row>, h: number) => ({ ...r, hours: h });

@@ -40,6 +40,8 @@ import {
   writeStations,
 } from "../src/store/parquet.ts";
 import {
+  backfillLeftPath,
+  backfilledPath,
   boundsPath,
   emptyYearsPath,
   requalifyLeftPath,
@@ -55,7 +57,7 @@ import {
   writeYears,
 } from "../src/store/years.ts";
 import { keepsEmptyYears, readEmptyYears, writeEmptyYears } from "../src/empty-years.ts";
-import { readBackfilled } from "../src/backfilled.ts";
+import { readBackfilled, writeBackfilled } from "../src/backfilled.ts";
 import { Dropped } from "../src/span.ts";
 import { withinSpan } from "../src/sources/index.ts";
 import {
@@ -847,6 +849,90 @@ describe("backfill script", () => {
     });
     assert.match(next.stderr, /^fetch .*begin_date=2023/m);
     assert.equal(next.status, 0, next.stderr);
+  });
+
+  for (const suffix of ["", " v2"])
+    it(`rechecks legacy empty answers on upgrade from a ${suffix.trim() || "main"} campaign`, async () => {
+      const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+      await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+      const key = "2023-01-01T00:00:00.000Z 2024-01-01T00:00:00.000Z  written active";
+      await writeCampaign(store, "coops", [], key + suffix, ["coops/2"]);
+      await writeBackfilled(store, "coops", new Map([["coops/2", new Map([[1, [[2022, 2025]]]])]]));
+      await writeJsonArray(emptyYearsPath(store, "coops"), [
+        { key: "coops/2 levels 1 2023", seen: new Date().toISOString() },
+      ]);
+      const run = backfillCoops(
+        store,
+        ["all", "2023", "2024", "--skip-written", "--budget", "60", "--resume"],
+        { OVERSIZED_LEVELS: "1" },
+      );
+      assert.match(run.stderr, /^fetch .*begin_date=2023/m);
+      assert.equal(run.status, 1, run.stderr);
+      const coverage = await readBackfilled(store, "coops");
+      assert.deepEqual(coverage.get("coops/2")?.get(1), [
+        [2022, 2023],
+        [2024, 2025],
+      ]);
+      assert.ok(coverage.invalidated?.has("coops/2 levels 1 2023"));
+      assert.ok((await readCampaigns(store, "coops")).every((c) => !c.done.includes("coops/2")));
+    });
+
+  it("retries a campaign reopen that failed while the retraction was saved", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+    const key = "2023-01-01T00:00:00.000Z 2024-01-01T00:00:00.000Z  written active v3";
+    await writeCampaign(store, "coops", [], key, ["coops/2"]);
+    const path = backfillLeftPath(store, "coops");
+    const campaign = readFileSync(path);
+    writeFileSync(path, "bad JSON");
+    const rejected = backfillCoops(store, ["2", "2023", "2024", "--refetch"], {
+      OVERSIZED_LEVELS: "1",
+      STILLWELL_CACHE: join(store, "..", "rejected"),
+    });
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /reopening stations/);
+    const record = await readBackfilled(store, "coops");
+    const saved = record.invalidated!.get("coops/2 levels 1 2023")!;
+    assert.equal(saved.reopen, true);
+    const ordinary = backfillCoops(store, ["2", "2024", "2025", "--refetch"]);
+    assert.equal(ordinary.status, 0, ordinary.stderr);
+    assert.match(ordinary.stderr, /^fetch .*begin_date=2024/m);
+    assert.equal(
+      (await readBackfilled(store, "coops")).invalidated?.get("coops/2 levels 1 2023")?.reopen,
+      true,
+    );
+    writeFileSync(path, campaign);
+    writeFileSync(backfilledPath(store, "coops"), "bad JSON");
+    const fresh = backfillCoops(store, ["all", "2023", "2024", "--budget", "60"]);
+    assert.equal(fresh.status, 1);
+    assert.doesNotMatch(fresh.stderr, /^fetch /m);
+    assert.deepEqual(readFileSync(path), campaign);
+    const blocked = backfillCoops(store, [
+      "all",
+      "2023",
+      "2024",
+      "--skip-written",
+      "--budget",
+      "60",
+      "--resume",
+    ]);
+    assert.equal(blocked.status, 1);
+    assert.deepEqual(readFileSync(path), campaign);
+    saved.at = Date.now() - 31 * 86400000;
+    await writeBackfilled(store, "coops", record);
+    const run = backfillCoops(store, [
+      "all",
+      "2023",
+      "2024",
+      "--skip-written",
+      "--budget",
+      "60",
+      "--resume",
+    ]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stderr, /^fetch .*begin_date=2023/m);
+    assert.deepEqual(await readCampaigns(store, "coops"), []);
+    assert.equal((await readBackfilled(store, "coops")).invalidated, undefined);
   });
 
   it("reuses an empty checkpoint saved before the batch completed", async () => {
@@ -1779,7 +1865,7 @@ describe("a budgeted backfill", () => {
       );
       return { ...run, outputs: readFileSync(outputs, "utf8") };
     };
-    const key = "2024-01-01T00:00:00.000Z 2025-01-01T00:00:00.000Z  complete active v2";
+    const key = "2024-01-01T00:00:00.000Z 2025-01-01T00:00:00.000Z  complete active v3";
 
     // 0 walks none, and starts the record.
     const none = backfill(["--budget", "0"]);

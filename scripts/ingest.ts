@@ -818,6 +818,19 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   }
   const now = Date.now();
   const mode = values["skip-written"] ? "written" : values.refetch ? "none" : "complete";
+  const resumeYears =
+    values.budget !== undefined ? await readBackfilled(store, sourceId) : undefined;
+  // A retraction can reach backfilled.json while backfill.json is unwritable.
+  // Repair every affected campaign before trusting its finished stations.
+  if (resumeYears?.invalidated) {
+    const pending = new Set<string>();
+    for (const entry of resumeYears.invalidated.values()) if (entry.reopen) pending.add(entry.id);
+    if (pending.size) {
+      await reopenCampaigns(store, sourceId, pending);
+      for (const entry of resumeYears.invalidated.values()) delete entry.reopen;
+      await writeBackfilled(store, sourceId, resumeYears);
+    }
+  }
   // A budgeted run starts stations, and their years, only for that many minutes, and records the
   // ones it walked without a failure, which a run with --resume leaves out (src/jobs/backfill-left.ts).
   // 0 walks none.
@@ -874,10 +887,12 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   const empty = mode === "written" ? emptyRecord : undefined;
   // The whole years each station's levels came back for, for the source's completeness, merged
   // into the record at each write. One that can't be read now fails the run and isn't written over.
-  const previousYears = await readBackfilled(store, sourceId).catch((error: Error) => {
-    fail("backfilled years, recording none", error);
-    return undefined;
-  });
+  const previousYears =
+    resumeYears ??
+    (await readBackfilled(store, sourceId).catch((error: Error) => {
+      fail("backfilled years, recording none", error);
+      return undefined;
+    }));
   const backfilled: Backfilled | undefined = previousYears && new Map();
   let emptyFound = false;
   // What the run's fetches and the stored years it rewrote left out as outside `SPAN_M`.
@@ -1070,8 +1085,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
             const report: YearReport = { dropped: new Dropped(), allOutOfSpan: false };
             const invalidate = () => {
               if (emptyRecord?.delete(key)) emptyFound = true;
-              if (keepsEmptyYears(source.metadata))
-                invalidated.set(key, { id: station.id, epoch: epoch.id, at: now });
+              invalidated.set(key, { id: station.id, epoch: epoch.id, at: now });
               if (product === "levels") rejected.push([station.id, epoch.id, year]);
               reopen.add(station.id);
               unfinished = true;
@@ -1226,6 +1240,16 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // A batch whose record, inventory or bounds weren't written isn't done, so a budgeted run walks it again,
     // nor one whose record couldn't be read, so its years weren't recorded.
     let batchSaved = backfilled !== undefined;
+    if (reopen.size)
+      try {
+        const rows = await reopenCampaigns(store, sourceId, reopen);
+        if (campaign) campaign.rows = rows;
+        reopen.clear();
+      } catch (error) {
+        for (const entry of invalidated.values()) entry.reopen = true;
+        fail("reopening stations", error);
+        batchSaved = false;
+      }
     // Merged into the record as it is now, so a compaction's years since this run started stay.
     if (backfilled && (backfilled.size || rejected.length || invalidated.size))
       try {
@@ -1238,15 +1262,6 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         rejected.length = 0;
       } catch (error) {
         fail("backfilled years", error);
-        batchSaved = false;
-      }
-    if (reopen.size)
-      try {
-        const rows = await reopenCampaigns(store, sourceId, reopen);
-        if (campaign) campaign.rows = rows;
-        reopen.clear();
-      } catch (error) {
-        fail("reopening stations", error);
         batchSaved = false;
       }
     try {

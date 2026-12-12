@@ -25,7 +25,7 @@ export function backfillKey(run: {
     run.shard ?? "",
     run.mode,
     run.withInactive ? "inactive" : "active",
-    "v2", // Older walks could count rejected readings as an empty year.
+    "v3", // Earlier walks could trust an unversioned empty answer.
   ].join(" ");
 }
 
