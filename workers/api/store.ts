@@ -28,11 +28,12 @@ export interface D1 {
 
 /** The parts of an R2 binding the Worker uses. */
 export interface Bucket {
+  head?(key: string): Promise<{ etag: string } | null>;
   get(
     key: string,
     options?: {
-      range: { offset: number; length: number } | { suffix: number };
-      onlyIf?: { etagMatches: string };
+      range?: { offset: number; length: number } | { suffix: number };
+      onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
     },
   ): Promise<{ size: number; etag: string; arrayBuffer?(): Promise<ArrayBuffer> } | null>;
 }
@@ -90,7 +91,7 @@ export async function r2File(bucket: Bucket, key: string): Promise<AsyncBuffer |
 }
 
 /** Columns a file may lack, which then read as absent. Every other column asked for must be there. */
-const OPTIONAL_COLUMNS = ["official_chart_datum_offset_m"];
+const OPTIONAL_COLUMNS = ["official_chart_datum_offset_m", "received"];
 
 /**
  * Each row of a Parquet file, one row group at a time, which holds the
@@ -106,7 +107,7 @@ async function eachRow(
     columns: Record<string, { min?: unknown; max?: unknown }>,
     rows: number,
   ) => boolean = () => true,
-): Promise<void> {
+): Promise<number> {
   const metadata = await parquetMetadataAsync(file);
   // A file written before a column was added reads without it, so a deploy ahead of the publish
   // that adds the column, or a publish from an earlier build, still gives a catalog.
@@ -134,6 +135,7 @@ async function eachRow(
         each(row);
     rowStart = rowEnd;
   }
+  return Number(metadata.num_rows);
 }
 
 const STATION_COLUMNS = [
@@ -176,11 +178,17 @@ export type VersionedCatalog = Catalog & { etag: string };
 export async function loadCatalog(
   bucket: Bucket,
   previous?: VersionedCatalog | null,
+  beforeDecode?: () => Promise<void>,
 ): Promise<VersionedCatalog> {
-  const object = await bucket.get(stationsPath(""));
+  const object = await bucket.get(
+    stationsPath(""),
+    previous ? { onlyIf: { etagDoesNotMatch: previous.etag } } : undefined,
+  );
+  // An unchanged object has metadata alone when the condition fails.
+  if (previous && previous.etag === object?.etag) return previous;
   if (!object?.arrayBuffer) throw new Error("no stations.parquet in the store");
+  if (beforeDecode) await beforeDecode();
   const file = await object.arrayBuffer();
-  if (previous && previous.etag === object.etag) return previous;
   type Epoch = OffsetStation["epochs"][number] & {
     since: number | null;
     until: number | null;
@@ -189,12 +197,31 @@ export async function loadCatalog(
   // Whole seconds, as the API writes every other time.
   const seconds = (t: unknown) => iso((t as number | null) ?? null)?.replace(".000Z", "Z") ?? null;
   const catalog: Catalog = new Map();
-  let count = 0;
   // Keep only the finished entries. On a reload, the previous list also has to fit in memory.
-  await eachRow(file, STATION_COLUMNS, (s) => {
-    const list = (s.epochs ?? []) as Epoch[];
+  const expected = await eachRow(file, STATION_COLUMNS, (s) => {
+    const list = s.epochs as Epoch[];
+    if (
+      !Array.isArray(list) ||
+      !list.some((e) => e.state === "open") ||
+      new Set(list.map((e) => e.id)).size !== list.length
+    )
+      throw new Error(`invalid epochs in stations.parquet for ${s.id}`);
+    if (
+      !s.datums ||
+      !s.datums_source ||
+      (s.official_chart_datum_offset_m != null &&
+        !Number.isFinite(s.official_chart_datum_offset_m)) ||
+      list.some((e) => !e.datums || (e.to_current !== null && !Number.isFinite(e.to_current))) ||
+      [s.datums, ...list.map((e) => e.datums)].some((m) => !Object.values(m).every(Number.isFinite))
+    )
+      throw new Error(`invalid datum in stations.parquet for ${s.id}`);
+    // Before chart zeros were stored in the map, the publisher added this
+    // identity only to the bulk offsets. Preserve any explicit fitted value.
+    if (s.datum && s.datum === s.chart_datum && !Object.hasOwn(s.datums, s.datum))
+      s.datums[s.datum] = 0;
+    if (s.chart_datum && !Object.hasOwn(s.datums, s.chart_datum))
+      throw new Error(`missing chart datum in stations.parquet for ${s.id}`);
     const offsets = offsetRows(s as OffsetStation);
-    count += offsets.length;
     buildCatalog(
       [
         {
@@ -213,7 +240,8 @@ export async function loadCatalog(
     );
   });
   if (!catalog.size) throw new Error("no stations in stations.parquet");
-  if (!count) throw new Error("no offsets in stations.parquet");
+  if (catalog.size !== expected)
+    throw new Error("station count differs from stations.parquet footer");
   return Object.assign(catalog, { etag: object.etag });
 }
 
@@ -375,7 +403,7 @@ async function readYears(
                   time: r.time,
                   level: r.level_m,
                   flag: r.flag,
-                  received: r.received,
+                  received: r.received ?? null,
                 });
             },
             ({ time }, rows) => {

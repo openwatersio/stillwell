@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -154,14 +155,25 @@ function hourly(from: string, to: string, level: number) {
 /** The R2 binding over a local directory, recording each key asked for. */
 function bucket(dir: string, asked: string[], broken: { yes: boolean }): Bucket {
   return {
+    async head(key) {
+      if (broken.yes) throw new Error("R2 is down");
+      return {
+        etag: createHash("sha256")
+          .update(await readFile(join(dir, key)))
+          .digest("hex"),
+      };
+    },
     async get(key, options) {
       asked.push(key);
       if (broken.yes) throw new Error("R2 is down");
       const file = await readFile(join(dir, key)).catch(() => null);
       if (!file) return null;
-      // A version's ETag: its contents' length and first and last bytes are enough to tell the test's files apart.
-      const etag = `${file.length}-${file[0]}-${file.at(-1)}-${(await stat(join(dir, key))).mtimeMs}`;
-      if (options?.onlyIf && options.onlyIf.etagMatches !== etag)
+      const etag = createHash("sha256").update(file).digest("hex");
+      const condition = options?.onlyIf;
+      if (
+        (condition?.etagMatches !== undefined && condition.etagMatches !== etag) ||
+        condition?.etagDoesNotMatch === etag
+      )
         return { size: file.length, etag };
       const range = options?.range;
       const [start, end] = !range
@@ -200,7 +212,7 @@ describe("the Worker", () => {
   let store: string;
   let db: DatabaseSync;
   let cache: Map<string, Response>;
-  const cachedAnswers = () => [...cache.keys()].filter((key) => !key.endsWith("?catalog-version"));
+  const cachedAnswers = () => [...cache.keys()];
   let waits: Promise<unknown>[];
   let asked: string[];
   const r2Down = { yes: false };
@@ -424,7 +436,154 @@ describe("the Worker", () => {
     assert.equal((await get(PATH + "?" + range + "&datum=MLLW")).status, 404);
   });
 
-  it("checks all cached datums against one recent catalogue version on a cold R2 outage", async (t) => {
+  it("keeps a last good range across unrelated publishes but refuses changed offsets", async (t) => {
+    const file = join(store, "stations.parquet");
+    const saved = await readFile(file);
+    t.after(() => writeFile(file, saved));
+    const query = "step=1h&datum=MLLW";
+    const fresh = await levels(query);
+    const same = station("coops/9447130", { last: "2026-11-13T12:01:00Z" });
+    await writeList([same, station("coops/2")]);
+    d1Down.yes = true;
+    mock.timers.setTime(NOW + HOUR);
+    resetCatalog();
+    const stale = await levels(query);
+    assert.equal(stale.status, "stale");
+    assert.deepEqual(stale.levels, fresh.levels);
+
+    same.datums.MLLW = 4;
+    await writeList([same]);
+    resetCatalog();
+    assert.equal((await get(PATH + "?" + query)).status, 503);
+  });
+
+  it("can serve levels from storage when the cache is unavailable", async () => {
+    mock.method(
+      (globalThis as unknown as { caches: { default: { match(): Promise<Response> } } }).caches
+        .default,
+      "match",
+      async () => {
+        throw new Error("cache unavailable");
+      },
+    );
+    assert.equal((await levels("")).status, "reporting");
+    d1Down.yes = true;
+    assert.equal((await get(PATH)).status, 503);
+  });
+
+  it("checks an unchanged list once when a reload comes due during a range", async () => {
+    await levels("step=1h");
+    const before = asked.filter((k) => k === "stations.parquet").length;
+    const current = env.LIVE.prepare;
+    let checking: Promise<Response> | undefined;
+    mock.method(env.LIVE, "prepare", (sql: string) => {
+      if (!checking) {
+        mock.timers.setTime(NOW + 11 * 60_000);
+        checking = get("https://api.openwaters.io/water-levels/stations?source=coops");
+      }
+      return current(sql);
+    });
+    await levels("step=raw");
+    assert.equal((await checking)?.status, 200);
+    assert.equal(asked.filter((k) => k === "stations.parquet").length, before + 1);
+    await get(PATH);
+    assert.equal(asked.filter((k) => k === "stations.parquet").length, before + 1);
+  });
+
+  it("bounds the wait for earlier ranges without admitting another during replacement", async () => {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+    await levels("");
+    const started = Promise.withResolvers<void>();
+    const hold = Promise.withResolvers<void>();
+    const read = env.STORE.get;
+    const listFile = await read("stations.parquet");
+    const body = mock.fn(listFile!.arrayBuffer!);
+    mock.method(env.STORE, "get", async (key: string, options: Parameters<Bucket["get"]>[1]) => {
+      if (key === "stations.parquet") return { ...listFile!, etag: "updated", arrayBuffer: body };
+      if (key.endsWith("2025.parquet")) {
+        started.resolve();
+        await hold.promise;
+      }
+      return read(key, options);
+    });
+    const range = get(PATH + "?start=2025-06-01&end=2025-06-02");
+    await started.promise;
+    mock.timers.setTime(NOW + 11 * 60_000);
+    env.STORE.head = undefined;
+    const list = "https://api.openwaters.io/water-levels/stations";
+    const reply = worker.fetch(new Request(list), env, ctx);
+    const joining = worker.fetch(new Request(PATH + "?step=1h"), env, ctx);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    try {
+      mock.timers.tick(9999);
+      assert.equal((await joining).status, 503);
+      assert.equal((await reply).status, 503);
+      assert.equal(body.mock.callCount(), 0);
+      mock.timers.tick(1);
+      await Promise.all(waits);
+      assert.equal(body.mock.callCount(), 1);
+      assert.equal((await get(list)).status, 200);
+    } finally {
+      hold.resolve();
+      mock.timers.tick(10_000);
+      await range;
+    }
+  });
+
+  it("bounds an unresponsive catalogue read and retries after the cooldown", async () => {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+    env.STORE.head = undefined;
+    const read = mock.method(env.STORE, "get", () => new Promise<never>(() => {}));
+    const pending = worker.fetch(new Request(PATH), env, ctx);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    mock.timers.tick(3500);
+    assert.equal((await pending).status, 503);
+    read.mock.restore();
+    mock.timers.tick(31_000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal((await get(PATH)).status, 200);
+  });
+
+  it("can use a cold read that finishes after its first client stops waiting", async () => {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+    env.STORE.head = undefined;
+    const first = await env.STORE.get("stations.parquet");
+    const held = Promise.withResolvers<typeof first>();
+    const read = mock.method(env.STORE, "get", () => held.promise);
+    const pending = worker.fetch(new Request(PATH), env, ctx);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    mock.timers.tick(3500);
+    assert.equal((await pending).status, 503);
+    assert.ok(waits.length, "keep the shared read alive after client cancellation");
+    held.resolve(first);
+    await Promise.all(waits);
+    read.mock.restore();
+    r2Down.yes = true;
+    assert.equal((await get("https://api.openwaters.io/water-levels/stations")).status, 200);
+  });
+
+  it("verifies cached replies during the cooldown after a failed catalogue download", async () => {
+    const fresh = await levels("");
+    resetCatalog();
+    mock.method(env.STORE, "get", async () => {
+      throw new Error("GET unavailable");
+    });
+    assert.equal((await get(PATH + "?step=1h")).status, 503);
+    assert.deepEqual(await levels(""), fresh);
+  });
+
+  it("checks a cold hit without downloading stations.parquet", async () => {
+    const fresh = await levels("");
+    resetCatalog();
+    const read = mock.method(env.STORE, "get");
+    assert.deepEqual(await levels(""), fresh);
+    assert.equal(read.mock.callCount(), 0);
+  });
+
+  it("requires a verified catalogue for every datum during a cold R2 outage", async (t) => {
     const file = join(store, "stations.parquet");
     const saved = await readFile(file);
     t.after(() => writeFile(file, saved));
@@ -439,10 +598,41 @@ describe("the Worker", () => {
     r2Down.yes = true;
     resetCatalog();
     assert.equal((await get(PATH + "?" + query + "station")).status, 503);
-    assert.equal((await levels(query + "MLLW")).levels[0]!.level, 4.5);
-    // A historical range can outlive the separate record of the last good version.
+    assert.equal((await get(PATH + "?" + query + "MLLW")).status, 503);
     mock.timers.setTime(NOW + 31 * 60_000);
     assert.equal((await get(PATH + "?" + query + "MLLW")).status, 503);
+  });
+
+  it("isolates late writes from a newer catalogue and a withdrawal", async (t) => {
+    const file = join(store, "stations.parquet");
+    const saved = await readFile(file);
+    t.after(() => writeFile(file, saved));
+    const query = "start=2025-06-01&end=2025-06-02&step=1h&datum=MLLW";
+    const delayed: [string, Response][] = [];
+    const original = cache.set.bind(cache);
+    const write = mock.method(cache, "set", (key: string, reply: Response) => {
+      delayed.push([key, reply]);
+      return cache;
+    });
+    assert.equal((await levels(query)).levels[0]!.level, 3.5);
+    write.mock.restore();
+
+    const changed = station("coops/9447130");
+    changed.epochs[0]!.to_current = 1.5;
+    await writeList([changed]);
+    resetCatalog();
+    assert.equal((await levels(query)).levels[0]!.level, 4.5);
+    for (const [key, reply] of delayed) original(key, reply);
+    d1Down.yes = true;
+    assert.equal((await levels(query)).levels[0]!.level, 4.5);
+
+    await writeList([station("coops/1")]);
+    resetCatalog();
+    assert.equal((await get(PATH)).status, 404);
+    for (const [key, reply] of delayed) original(key, reply);
+    r2Down.yes = true;
+    resetCatalog();
+    assert.equal((await get(PATH + "?" + query)).status, 503);
   });
 
   it("ignores cached levels written before the Worker checked the catalogue version", async () => {
@@ -460,6 +650,23 @@ describe("the Worker", () => {
     }
     d1Down.yes = true;
     assert.equal((await get(PATH)).status, 503);
+  });
+
+  it("reads a year written before received was added", async (t) => {
+    const file = join(store, "coops/9447130/levels/1/2025.parquet");
+    const saved = await readFile(file);
+    t.after(() => writeFile(file, saved));
+    const conn = await (await DuckDBInstance.create(":memory:")).connect();
+    t.after(() => conn.closeSync());
+    await conn.run(
+      `COPY (SELECT * EXCLUDE (received) FROM '${file}') TO '${file}.old' (FORMAT parquet, COMPRESSION zstd)`,
+    );
+    await rename(file + ".old", file);
+    const query = "start=2025-06-01&end=2025-06-02&step=raw&datum=station";
+    assert.equal((await levels(query)).levels.length, 25);
+    const row = (await levels(query + "&include=received")).levels[0]!;
+    assert.ok("received" in row);
+    assert.equal(row.received, null);
   });
 
   it("serves any range from the year files, reading nothing of D1", async () => {
@@ -553,8 +760,8 @@ describe("the Worker", () => {
     await writeList([station("coops/1", { products: [] })]);
     try {
       mock.timers.setTime(NOW + 11 * 60_000);
-      // The list is read again in the background, so this request has the old one.
-      assert.equal((await get(PATH)).status, 200);
+      // The first request after a reload is due sees the withdrawal too.
+      assert.equal((await get(PATH)).status, 404);
       mock.timers.setTime(NOW + 18 * 60_000); // past the cached copy's 5 minutes
       assert.equal((await get(PATH)).status, 404);
       // With no list to answer from, there's no copy to fall back on.
@@ -571,7 +778,7 @@ describe("the Worker", () => {
     }
   });
 
-  it("keeps the station list it has when a read fails, and serves the last good copy with none", async () => {
+  it("keeps a recent list through a failed read and requires verification on cold start", async () => {
     const range = "start=2026-11-12T00:00:00Z&end=2026-11-13T12:00:00Z"; // all in D1
     await levels(range);
     r2Down.yes = true;
@@ -580,7 +787,7 @@ describe("the Worker", () => {
     assert.equal((await levels(range)).status, "reporting");
     resetCatalog();
     mock.timers.setTime(NOW + 17 * 60_000);
-    assert.equal((await levels(range)).status, "stale");
+    assert.equal((await get(PATH + "?" + range)).status, 503);
   });
 
   it("stops answering from a station list whose reads have failed for 30 minutes", async () => {
@@ -589,10 +796,9 @@ describe("the Worker", () => {
     r2Down.yes = true;
     mock.timers.setTime(NOW + 29 * 60_000);
     assert.equal((await levels(range)).status, "reporting");
-    // Past that copy's 5 minutes. `misplaced` may have dropped rows that only a list from before a publish reads,
-    // so the last good copy serves.
+    // A missing or withheld station in the new list must not be restored by a cached response.
     mock.timers.setTime(NOW + 35 * 60_000);
-    assert.equal((await levels(range)).status, "stale");
+    assert.equal((await get(PATH + "?" + range)).status, 503);
     // A list read again answers again.
     r2Down.yes = false;
     mock.timers.setTime(NOW + 41 * 60_000);
@@ -658,16 +864,14 @@ describe("the Worker", () => {
 
     it("answers requests that differ only in order, or in spelling out a default, from one copy", async () => {
       assert.deepEqual(await listed("source=coops&kind=coastal"), ["coops/9447130"]);
-      // The station list is gone, so only the cache can answer.
-      r2Down.yes = true;
       resetCatalog();
       const again = await get(
         `${STATIONS}?kind=coastal&status=active&source=coops&maxResults=10&live=false&query=`,
       );
       assert.equal(again.status, 200);
       assert.equal(again.headers.get("Cache-Control"), "public, max-age=300");
-      // A cold isolate checks the catalogue version before using a cached answer.
-      assert.equal(reads(), 2);
+      // The cold isolate verified the ETag without downloading the file again.
+      assert.equal(reads(), 1);
     });
 
     it("gives a cached copy only the time it has left, and reads again past its expiry", async () => {
@@ -721,11 +925,12 @@ describe("the Worker", () => {
     it("is a 503 when the station list can't be read, never an older copy that may name a station since withheld", async () => {
       await listed("source=coops");
       const kept = cachedAnswers();
-      assert.deepEqual(kept, [`${STATIONS}?source=coops`]);
+      assert.equal(kept.length, 1);
+      assert.ok(kept[0]!.startsWith(`${STATIONS}?source=coops&catalog=`));
       r2Down.yes = true;
       resetCatalog();
-      // Within the copy's 5 minutes it still answers; past them, nothing does.
-      assert.equal((await get(`${STATIONS}?source=coops`)).status, 200);
+      // A cold isolate needs the ETag even within the copy's five minutes.
+      assert.equal((await get(`${STATIONS}?source=coops`)).status, 503);
       mock.timers.setTime(NOW + 301_000);
       const none = await get(`${STATIONS}?source=coops`);
       assert.equal(none.status, 503);
@@ -744,6 +949,89 @@ describe("the Worker", () => {
 });
 
 describe("the station list", () => {
+  it("rejects a chart datum whose promised conversion is missing", async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "worker-no-chart-"));
+    t.after(() => rm(dir, { recursive: true }));
+    await writeStations(join(dir, "stations.parquet"), [
+      station("coops/1", { datums: {}, datums_source: {} }),
+    ]);
+    await assert.rejects(loadCatalog(bucket(dir, [], { yes: false })), /missing chart datum/i);
+  });
+
+  it("accepts a station that has no named offsets", async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "worker-gauge-"));
+    t.after(() => rm(dir, { recursive: true }));
+    const s = station("usgs/1", {
+      datum: "GAGE",
+      datums: {},
+      datums_source: {},
+      chart_datum: null,
+    });
+    s.epochs = [{ ...s.epochs[1]!, datum: "GAGE", since: null }];
+    await writeStations(join(dir, "stations.parquet"), [s]);
+    assert.ok((await loadCatalog(bucket(dir, [], { yes: false }))).has(s.id));
+  });
+
+  it("rejects duplicate epoch ids or a missing current epoch", async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "worker-epoch-"));
+    t.after(() => rm(dir, { recursive: true }));
+    const valid = station("coops/1");
+    const other = station("coops/2");
+    other.epochs[1]!.id = other.epochs[0]!.id;
+    for (const epochs of [other.epochs, [], [other.epochs[0]!]]) {
+      await writeStations(join(dir, "stations.parquet"), [valid, { ...other, epochs }]);
+      await assert.rejects(loadCatalog(bucket(dir, [], { yes: false })), /invalid.*epoch/i);
+    }
+  });
+
+  it("refuses non-finite agency chart offsets", async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "worker-official-"));
+    t.after(() => rm(dir, { recursive: true }));
+    await writeStations(join(dir, "input.parquet"), [station("coops/1")]);
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    t.after(() => db.closeSync());
+    await db.run(
+      `COPY (SELECT * REPLACE ('NaN'::DOUBLE AS official_chart_datum_offset_m) FROM '${join(dir, "input.parquet")}') TO '${join(dir, "stations.parquet")}' (FORMAT parquet, COMPRESSION zstd)`,
+    );
+    await assert.rejects(loadCatalog(bucket(dir, [], { yes: false })), /invalid.*datum/i);
+  });
+
+  it("rejects an incomplete or ambiguous replacement instead of certifying a partial list", async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "worker-invalid-"));
+    t.after(() => rm(dir, { recursive: true }));
+    const file = join(dir, "stations.parquet");
+    const files = bucket(dir, [], { yes: false });
+    const valid = station("coops/1");
+    await writeStations(file, [valid, valid]);
+    await assert.rejects(loadCatalog(files), /station count|duplicate station/i);
+    const broken = station("coops/2", { datums: { MLLW: Number.NaN } });
+    await writeStations(file, [valid, broken]);
+    await assert.rejects(loadCatalog(files), /invalid.*datum/i);
+  });
+
+  it("recognizes an older station whose own zero was only in the bulk offsets", async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "worker-chart-"));
+    t.after(() => rm(dir, { recursive: true }));
+    const zero = station("refmar/3", {
+      datum: "ZH",
+      chart_datum: "ZH",
+      datums: { IGN69: -3.635 },
+      datums_source: { IGN69: "source" },
+    });
+    const modern = station("coops/1", {
+      datum: "MLLW",
+      chart_datum: "MLLW",
+      datums: { MLLW: 0.25 },
+      datums_source: { MLLW: "fit" },
+    });
+    for (const s of [zero, modern]) for (const e of s.epochs) e.datum = s.datum;
+    await writeStations(join(dir, "stations.parquet"), [zero, modern]);
+    const catalog = await loadCatalog(bucket(dir, [], { yes: false }));
+    assert.equal(catalog.get(zero.id)!.offsets.get(2)?.get("ZH"), 0);
+    assert.equal(catalog.get(zero.id)!.offsets.get(1)?.get("ZH"), 0.5);
+    assert.equal(catalog.get(modern.id)!.offsets.get(2)?.get("MLLW"), 0.25);
+  });
+
   it("keeps a frozen height offset but drops a frozen tidal offset when the fit took over", async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "worker-frozen-"));
     t.after(() => rm(dir, { recursive: true }));
@@ -773,7 +1061,14 @@ describe("the station list", () => {
       ]);
       const files = bucket(store, [], { yes: false });
       const catalog = await loadCatalog(files);
-      assert.equal(await loadCatalog(files, catalog), catalog);
+      const unchanged: Bucket = {
+        async get(key, options) {
+          const object = await files.get(key, options);
+          assert.equal(object?.arrayBuffer, undefined);
+          return object;
+        },
+      };
+      assert.equal(await loadCatalog(unchanged, catalog), catalog);
       const seattle = catalog.get("coops/9447130")!;
       assert.equal(seattle.levels, true);
       assert.equal(seattle.commercial_use, true);
