@@ -34,41 +34,50 @@ export async function refresh(
     const { workflow_runs, total_count } = (await runs.json()) as {
       workflow_runs: {
         id: number;
+        run_attempt: number;
         display_title: string;
         conclusion: string | null;
         created_at: string;
       }[];
       total_count: number;
     };
-    for (const { id, display_title, conclusion, created_at } of workflow_runs) {
+    for (const { id, run_attempt, display_title, conclusion, created_at } of workflow_runs) {
       const [kind, ...ids] = display_title.split(/\s+/);
       if (display_title !== "Monthly" && !(kind === "Refresh" && ids.includes(source))) continue;
-      if (conclusion === "cancelled") {
-        // A multi-source run can be cancelled after this source refreshed.
-        const job = await monthlyJob(`${actions}/runs/${id}/jobs`, `lists (${source})`, {
-          headers,
-          signal,
-        });
-        if (
-          job?.conclusion !== "success" &&
-          !job?.steps?.some(
-            (step) =>
-              step.name.includes("scripts/monthly.sh refresh") && step.conclusion === "success",
+      if (!Number.isSafeInteger(run_attempt) || run_attempt < 1)
+        throw new Error(`missing Monthly attempt number for run ${id}`);
+      // A rerun keeps the run ID. Its plan can fail after an earlier attempt refreshed.
+      for (let attempt = run_attempt; attempt > 0; attempt--) {
+        const url = `${actions}/runs/${id}/attempts/${attempt}`;
+        let result = conclusion;
+        if (attempt !== run_attempt) {
+          const previous = await fetch(url, { headers, signal });
+          if (!previous.ok) throw new Error(`can't check Monthly attempt: ${previous.status}`);
+          result = ((await previous.json()) as { conclusion: string | null }).conclusion;
+          if (!result) return null;
+        }
+        if (result === "cancelled") {
+          // A multi-source run can be cancelled after this source refreshed.
+          const job = await monthlyJob(`${url}/jobs`, `lists (${source})`, { headers, signal });
+          if (
+            job?.conclusion !== "success" &&
+            !job?.steps?.some(
+              (step) =>
+                step.name.includes("scripts/monthly.sh refresh") && step.conclusion === "success",
+            )
           )
-        )
-          continue;
-      } else if (conclusion !== "success") {
-        // A typo in another source can fail the plan before any list job starts.
-        const plan = await monthlyJob(`${actions}/runs/${id}/jobs`, "plan", { headers, signal });
-        // Monthly's independent keepalive job can outlast a failed plan.
-        if (conclusion === null && plan?.conclusion !== "failure") return null;
-        if (!plan) throw new Error(`missing Monthly plan for run ${id}`);
-        if (plan.conclusion === null) return null;
-        if (plan.conclusion !== "success") continue;
+            continue;
+        } else if (result !== "success") {
+          const plan = await monthlyJob(`${url}/jobs`, "plan", { headers, signal });
+          if (!plan && result !== null) throw new Error(`missing Monthly plan for run ${id}`);
+          // Monthly's independent keepalive job can outlast an unsuccessful plan.
+          if (["failure", "timed_out", "cancelled"].includes(plan?.conclusion ?? "")) continue;
+          if (result === null || plan?.conclusion !== "success") return null;
+        }
+        const started = Date.parse(created_at);
+        if (!Number.isFinite(started)) throw new Error("Missing Monthly run start time");
+        return started + 24 * HOUR_MS;
       }
-      const started = Date.parse(created_at);
-      if (!Number.isFinite(started)) throw new Error("Missing Monthly run start time");
-      return started + 24 * HOUR_MS;
     }
     if (total_count === (page - 1) * 100 + workflow_runs.length) break;
     if (workflow_runs.length < 100 || !Number.isSafeInteger(total_count))

@@ -288,6 +288,7 @@ describe("schedule", () => {
           : [
               {
                 id: posts.length,
+                run_attempt: 1,
                 display_title: "Refresh eccc",
                 conclusion: elapsed === 2 ? "failure" : elapsed === 1 ? null : "success",
                 created_at: new Date(start + last * hour).toISOString(),
@@ -312,7 +313,7 @@ describe("schedule", () => {
     let posted = 0;
     const created_at = new Date().toISOString();
     const unrelated = [
-      { id: 7, display_title: "Refresh test", conclusion: "cancelled" },
+      { id: 7, run_attempt: 1, display_title: "Refresh test", conclusion: "cancelled" },
       { display_title: "Refresh test-other", conclusion: "success" },
       { display_title: "Refetch test", conclusion: null },
     ];
@@ -321,7 +322,8 @@ describe("schedule", () => {
         posted++;
         throw new Error("lost acknowledgement");
       }
-      if (url.includes("/runs/7/jobs")) return Response.json({ jobs: [], total_count: 0 });
+      if (url.includes("/runs/7/attempts/1/jobs"))
+        return Response.json({ jobs: [], total_count: 0 });
       if (!posted)
         return Response.json({ workflow_runs: unrelated, total_count: unrelated.length });
       const page = new URL(url).searchParams.get("page");
@@ -329,7 +331,14 @@ describe("schedule", () => {
         total_count: 101,
         workflow_runs:
           page === "2"
-            ? [{ display_title: "Refresh ea test", conclusion: "success", created_at }]
+            ? [
+                {
+                  run_attempt: 1,
+                  display_title: "Refresh ea test",
+                  conclusion: "success",
+                  created_at,
+                },
+              ]
             : Array(100).fill(unrelated[1]),
       });
     });
@@ -347,12 +356,12 @@ describe("schedule", () => {
         posts++;
         return new Response(null, { status: 204 });
       }
-      if (url.includes("/runs/12/jobs") && new URL(url).searchParams.get("page") !== "2")
+      if (url.includes("/runs/12/attempts/1/jobs") && new URL(url).searchParams.get("page") !== "2")
         return Response.json({
           jobs: Array(100).fill({ name: "unrelated", conclusion: "success" }),
           total_count: 101,
         });
-      if (url.includes("/runs/12/jobs"))
+      if (url.includes("/runs/12/attempts/1/jobs"))
         return Response.json({
           jobs: [{ name: "plan", conclusion: planned ? "success" : "failure" }],
           total_count: 101,
@@ -362,6 +371,7 @@ describe("schedule", () => {
         workflow_runs: [
           {
             id: 12,
+            run_attempt: 1,
             display_title: "Refresh eccc qld2",
             conclusion: "failure",
             created_at: new Date(prior).toISOString(),
@@ -376,6 +386,14 @@ describe("schedule", () => {
   });
 
   it("retries a failed Monthly plan while keepalive is still running", async (t) => {
+    const { jobs } = parse(readFileSync(".github/workflows/monthly.yml", "utf8"));
+    assert.deepEqual(
+      Object.keys(jobs)
+        .filter((name) => !jobs[name].needs)
+        .sort(),
+      ["keepalive", "plan"],
+    );
+    assert.equal(jobs.lists.needs, "plan");
     let outcome: string | null | undefined;
     let posts = 0;
     t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
@@ -383,7 +401,7 @@ describe("schedule", () => {
         posts++;
         return new Response(null, { status: 204 });
       }
-      if (url.includes("/runs/12/jobs")) {
+      if (url.includes("/runs/12/attempts/1/jobs")) {
         const jobs: { name: string; conclusion: string | null }[] = [
           { name: "keepalive", conclusion: null },
         ];
@@ -391,14 +409,68 @@ describe("schedule", () => {
         return Response.json({ jobs, total_count: jobs.length });
       }
       return Response.json({
-        workflow_runs: [{ id: 12, display_title: "Monthly", conclusion: null }],
+        workflow_runs: [{ id: 12, run_attempt: 1, display_title: "Monthly", conclusion: null }],
         total_count: 1,
       });
     });
-    for (outcome of [undefined, null, "success", "unknown", "failure"]) {
+    for (outcome of [undefined, null, "success", "unknown", "skipped"]) {
       assert.equal(await refresh("eccc", "token"), null);
-      assert.equal(posts, outcome === "failure" ? 1 : 0);
+      assert.equal(posts, 0);
     }
+    for (outcome of ["failure", "timed_out", "cancelled"]) {
+      posts = 0;
+      assert.equal(await refresh("eccc", "token"), null);
+      assert.equal(posts, 1, outcome);
+    }
+  });
+
+  it("keeps a prior refresh's cooldown when the plan fails on a rerun", async (t) => {
+    const created_at = new Date(Date.now() - 3_600_000).toISOString();
+    const until = Date.parse(created_at) + 24 * 3_600_000;
+    let posts = 0;
+    let previous: string | null = "success";
+    let run_attempt: number | undefined = 3;
+    let conclusion: string | null = null;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts++;
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/runs/12/attempts/1"))
+        return previous === "unavailable"
+          ? new Response("down", { status: 503 })
+          : Response.json({ conclusion: previous });
+      if (url.endsWith("/runs/12/attempts/2")) return Response.json({ conclusion: "failure" });
+      if (url.includes("/jobs?")) {
+        const jobs = url.includes("/attempts/1/")
+          ? [
+              { name: "plan", conclusion: "success" },
+              { name: "lists (eccc)", conclusion: "success" },
+            ]
+          : [{ name: "plan", conclusion: "failure" }];
+        return Response.json({ jobs, total_count: jobs.length });
+      }
+      return Response.json({
+        workflow_runs: [{ id: 12, run_attempt, display_title: "Monthly", conclusion, created_at }],
+        total_count: 1,
+      });
+    });
+    for (conclusion of [null, "failure", "cancelled"]) {
+      assert.equal(await refresh("eccc", "token"), until);
+    }
+    previous = "failure"; // A later job failed after the plan succeeded.
+    assert.equal(await refresh("eccc", "token"), until);
+    previous = "unavailable";
+    await assert.rejects(refresh("eccc", "token"), /503/);
+    previous = null;
+    assert.equal(await refresh("eccc", "token"), null);
+    previous = "cancelled";
+    assert.equal(await refresh("eccc", "token"), until);
+    assert.equal(posts, 0);
+    assert.equal(await refresh("ea", "token"), null);
+    run_attempt = undefined;
+    await assert.rejects(refresh("ea", "token"), /attempt number/);
+    assert.equal(posts, 1);
   });
 
   it("counts a completed source refresh even when Monthly was later cancelled", async (t) => {
@@ -418,7 +490,7 @@ describe("schedule", () => {
         posts++;
         return new Response(null, { status: 204 });
       }
-      if (url.includes("/runs/12/jobs"))
+      if (url.includes("/runs/12/attempts/1/jobs"))
         return Response.json({
           jobs: [
             { name: "lists (ea)", conclusion: "success" },
@@ -437,7 +509,13 @@ describe("schedule", () => {
         });
       return Response.json({
         workflow_runs: [
-          { id: 12, display_title: "Refresh ea eccc", conclusion: "cancelled", created_at },
+          {
+            id: 12,
+            run_attempt: 1,
+            display_title: "Refresh ea eccc",
+            conclusion: "cancelled",
+            created_at,
+          },
         ],
         total_count: 1,
       });
@@ -453,7 +531,7 @@ describe("schedule", () => {
   it("defers dispatch when the second page of Monthly jobs fails", async (t) => {
     t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
       assert.notEqual(init.method, "POST");
-      if (url.includes("/runs/12/jobs"))
+      if (url.includes("/runs/12/attempts/1/jobs"))
         return new URL(url).searchParams.get("page") === "2"
           ? new Response("down", { status: 503 })
           : Response.json({
@@ -461,7 +539,9 @@ describe("schedule", () => {
               total_count: 101,
             });
       return Response.json({
-        workflow_runs: [{ id: 12, display_title: "Monthly", conclusion: "failure" }],
+        workflow_runs: [
+          { id: 12, run_attempt: 1, display_title: "Monthly", conclusion: "failure" },
+        ],
         total_count: 1,
       });
     });
@@ -582,8 +662,8 @@ it("waits for an hourly claim and counts unreachable passes across a deferral", 
     lines
       .filter((line) => line.startsWith(`export ${source} `))
       .map((line) => line.split(" ")[2]!.split(",").sort());
-  assert.deepEqual(writes("cco"), [week, week.slice(1)]);
-  assert.deepEqual(writes("ea"), [week, week.slice(2)]);
+  assert.deepEqual(writes("cco"), [week, week.slice(1)], result.stderr);
+  assert.deepEqual(writes("ea"), [week, week.slice(2)], result.stderr);
   for (const line of lines.filter((line) => line.startsWith("temporary "))) {
     const dir = line.slice("temporary ".length);
     assert.ok(dir);
