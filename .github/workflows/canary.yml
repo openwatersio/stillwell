@@ -1,4 +1,5 @@
 name: Canary
+run-name: ${{ (github.event_name == 'schedule' || inputs.weekly) && 'Weekly Canary' || 'Manual Canary' }}
 
 # One small live request per adapter, checked against the shape recorded in
 # src/sources/<source>/canary.json (scripts/canary.ts), so a change upstream
@@ -6,12 +7,22 @@ name: Canary
 # USGS_API_KEY repository secret is set.
 #
 # The Worker in workers/cron dispatches it at 07:00 on Mondays, since GitHub's
-# schedule runs late or not at all. The schedule is a backup, skipped when a
-# dispatched run on main started in the last day. A failed lookup runs it.
+# schedule runs late or not at all. Serialize both triggers so the second
+# checks the first one's result even if it took longer than five minutes.
 on:
   schedule:
     - cron: "5 7 * * MON"
   workflow_dispatch:
+    inputs:
+      weekly:
+        description: "Run this week's scheduled probes only if still due"
+        type: boolean
+        default: false
+
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -29,16 +40,23 @@ jobs:
         run: |
           run=true
           # A re-run of every job is someone asking for this run, so it runs.
-          if [ "$EVENT" = schedule ] && [ "$ATTEMPT" = 1 ]; then
-            since=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
-            if dispatched=$(gh run list --workflow canary.yml --branch main --event workflow_dispatch --created ">=$since" --json databaseId --jq '.[].databaseId') && [ -n "$dispatched" ]; then
-              echo "A dispatched run started in the last day"
-              run=false
+          if [ "$WEEKLY" = true ] && [ "$ATTEMPT" = 1 ]; then
+            weekday=$(date -u +%u)
+            since=$(date -u -d "$((weekday - 1)) days ago" +%Y-%m-%dT07:00:00Z)
+            if result=$(gh run list --workflow canary.yml --branch main --status completed --created ">=$since" \
+              --json displayTitle,conclusion --jq 'map(select(.displayTitle == "Weekly Canary")) | .[0].conclusion // ""'); then
+              case "$result" in
+                success | cancelled)
+                  echo "Weekly Canary since $since ended with $result"
+                  run=false ;;
+              esac
+            else
+              echo "::warning::Could not check the weekly Canary result, running the probes"
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
         env:
-          EVENT: ${{ github.event_name }}
+          WEEKLY: ${{ github.event_name == 'schedule' || inputs.weekly }}
           ATTEMPT: ${{ github.run_attempt }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

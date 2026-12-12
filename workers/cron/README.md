@@ -10,7 +10,9 @@ GitHub's `schedule` trigger runs this repo's workflows hours late, or skips them
 | `20 * * * *`      | Migrations ([`migrations.yml`](../../.github/workflows/migrations.yml)), `next`  | `25 * * * *`          |
 | `0 7 * * MON`     | Canary ([`canary.yml`](../../.github/workflows/canary.yml))                      | `5 7 * * MON`         |
 
-Each workflow keeps its `schedule` as a backup, five minutes after the Worker's. A scheduled run checks first whether a dispatched one on `main` already started (in the last 23 hours, or day, with Monthly's matching its title, Monthly or Refetch for every source) and if so runs nothing. A failed check runs the backup. Without that check, the second run would queue in each source's `store-<source>` group and run each source's jobs again. When the Worker fails, the schedule still runs, late as it may be.
+Each workflow keeps its `schedule` as a backup, five minutes after the Worker's. Compact daily and Monthly check first whether a dispatched one on `main` already started (in the last 23 hours, or day, with Monthly's matching its title, Monthly or Refetch for every source) and if so run nothing. A failed check runs the backup. Without that check, the second run would queue in each source's `store-<source>` group and run each source's jobs again. When the Worker fails, the schedule still runs, late as it may be.
+
+Canary's dispatch sets `weekly`. Both weekly triggers use the same queue on `main`, so a probe still running at 07:05 finishes before its backup checks the result. A successful or cancelled Weekly Canary since Monday 07:00 UTC stops the second trigger. A failure, a timeout, or a failed lookup lets the backup run. A manual dispatch with the default inputs and an explicit rerun always run and a Manual Canary doesn't count as the weekly probe.
 
 The Bucket check workflow stays on GitHub's schedule only: it writes nothing, and a late weekly run is fine.
 

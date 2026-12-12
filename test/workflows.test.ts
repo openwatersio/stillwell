@@ -54,6 +54,79 @@ describe("CI", () => {
   });
 });
 
+describe("Canary", () => {
+  const workflow = parse(readFileSync(".github/workflows/canary.yml", "utf8"));
+
+  it("queues the weekly triggers together until the first one has a result", () => {
+    assert.deepEqual(workflow.concurrency, {
+      group: "canary-${{ github.ref }}",
+      "cancel-in-progress": false,
+      queue: "max",
+    });
+    assert.match(workflow["run-name"], /inputs\.weekly.*Weekly Canary/);
+    assert.equal(workflow.on.workflow_dispatch.inputs.weekly.default, false);
+    assert.match(
+      workflow.jobs.gate.steps[0].env.WEEKLY,
+      /github.event_name == 'schedule'.*inputs\.weekly/,
+    );
+  });
+
+  it("retries a failed weekly probe, honors cancellation and allows manual probes", () => {
+    const script = workflow.jobs.gate.steps[0].run;
+    const gate = (result: string, weekly = true, attempt = 1) => {
+      const dir = mkdtempSync(join(tmpdir(), "canary-gate-"));
+      const file = join(dir, "output");
+      try {
+        const run = spawnSync(
+          "bash",
+          [
+            "-e",
+            "-c",
+            `
+        date() {
+          if [ "$2" = '+%u' ]; then echo 2
+          elif [ "$3" = '1 days ago' ]; then echo 2026-12-07T07:00:00Z
+          else exit 1; fi
+        }
+        gh() {
+          echo "$@" >&2
+          [ "$RESULT" != 504 ] || return 1
+          echo "$RESULT"
+        }
+        ${script}
+      `,
+          ],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              GITHUB_OUTPUT: file,
+              WEEKLY: String(weekly),
+              ATTEMPT: String(attempt),
+              RESULT: result,
+            },
+          },
+        );
+        assert.equal(run.status, 0, run.stderr);
+        if (weekly && attempt === 1) {
+          assert.match(run.stderr, /--branch main .*--status completed/);
+          assert.match(run.stderr, /--created >=2026-12-07T07:00:00Z/);
+          assert.match(run.stderr, /displayTitle == "Weekly Canary".*conclusion/);
+        } else assert.equal(run.stderr, "");
+        return readFileSync(file, "utf8").trim();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    for (const outcome of ["failure", "timed_out", "504", ""])
+      assert.equal(gate(outcome), "run=true", outcome);
+    assert.equal(gate("success"), "run=false");
+    assert.equal(gate("cancelled"), "run=false");
+    assert.equal(gate("success", false), "run=true");
+    assert.equal(gate("success", true, 2), "run=true");
+  });
+});
+
 describe("Compact daily", () => {
   it("drops each source's misplaced rows after its compaction, a failed one too", () => {
     const workflow = parse(readFileSync(".github/workflows/compact-daily.yml", "utf8"));
