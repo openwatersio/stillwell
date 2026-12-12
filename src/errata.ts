@@ -314,9 +314,13 @@ async function yearsOfSpan(
 ): Promise<[string, string][]> {
   let since = e.since;
   if (!since) {
-    const years = (await store.rows(yearsPath("", station.split("/")[0]!))).flatMap((r) =>
-      r.id === station && r.year !== null ? [Number(r.year)] : [],
+    const rows = (await store.rows(yearsPath("", station.split("/")[0]!))).filter(
+      (r) => r.id === station,
     );
+    // A marked station can have earlier files missing from the inventory.
+    if (rows.some((r) => r.year === null))
+      throw new StoreReadError(`check ${station}'s first year after inventory reconciliation`);
+    const years = rows.map((r) => Number(r.year));
     if (!years.length) throw new Error(`the store's inventory has no year for ${station}`);
     since = `${Math.min(...years)}-01-01`;
   }
