@@ -253,16 +253,29 @@ export async function reserveHour(db: LiveDb, source: string, now: number): Prom
     ? "poll_reservations.started"
     : `CASE WHEN (${history}) >= poll_reservations.started THEN poll_reservations.started
        ELSE poll_reservations.started + ${STORE_TIMEOUT_MS} END`;
-  const claim = () =>
-    db
-      .prepare(
-        `INSERT INTO poll_reservations (source, started)
+  const claim = async () => {
+    // A deploy may have stopped a legacy child before it could write its pass.
+    // An established source's first reservation covers that uncertainty. Future
+    // attempts leave it alone, including when the response to this batch is lost.
+    const [, result] = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO poll_reservations (source, started)
+         SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM polls WHERE source = ?1)
+         ON CONFLICT(source) DO NOTHING`,
+        )
+        .bind(source, now),
+      db
+        .prepare(
+          `INSERT INTO poll_reservations (source, started)
          SELECT ?1, ?2 WHERE coalesce((${history}), ?3) <= ?3
          ON CONFLICT(source) DO UPDATE SET started = excluded.started
          WHERE ${reserved} <= ?3 RETURNING started`,
-      )
-      .bind(source, now, now - hour)
-      .all<{ started: number }>();
+        )
+        .bind(source, now, now - hour),
+    ]);
+    return (result?.results[0] as { started: number } | undefined)?.started === now;
+  };
   let result;
   try {
     result = await claim();
@@ -280,7 +293,7 @@ export async function reserveHour(db: LiveDb, source: string, now: number): Prom
       .run();
     result = await claim();
   }
-  if (result.results[0]?.started === now) return 0;
+  if (result) return 0;
   const { results } = await db
     .prepare(
       `SELECT max(last) AS last FROM (${history} UNION ALL SELECT ${reserved} FROM poll_reservations WHERE source = ?1)`,

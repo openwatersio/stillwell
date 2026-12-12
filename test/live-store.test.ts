@@ -220,15 +220,25 @@ describe("the live store", () => {
       blocked: false,
       datum_changed: false,
     });
-    assert.equal(await reserveHour(db, "ea", T + 1000), hour - 1000);
+    // Deployment can interrupt an unrecorded legacy pass while its predecessor
+    // is already an hour old. Reserve a full hour from cutover just once.
+    const upgrade = T + hour + 1000;
+    const first = upgrade + hour + 120_000;
+    assert.equal(await reserveHour(db, "ea", upgrade), hour + 120_000);
     assert.equal(definition(), expected);
-    assert.equal(await reserveHour(db, "ea", T + hour), 0);
-    assert.equal(await reserveHour(db, "ea", T + hour), hour + 120_000);
-    db.db.exec(`UPDATE polls SET started = ${T + hour + 1000}, finished = ${T + hour + 2000}`);
-    assert.equal(await reserveHour(db, "ea", T + 2 * hour), 1000);
-    assert.equal(await reserveHour(db, "ea", T + 2 * hour + 1000), 0);
+    assert.equal(await lastPass(db, "ea"), T);
+    assert.equal(await reserveHour(db, "ea", first - 1), 1);
+    assert.equal(await reserveHour(db, "ea", first), 0);
+    assert.equal(await reserveHour(db, "ea", first), hour + 120_000);
+    // When the container clock trails D1, retain the safety margin.
+    db.db.exec(`UPDATE polls SET started = ${first - 1}, finished = ${first + 2000}`);
+    assert.equal(await reserveHour(db, "ea", first + hour), 120_000);
+    db.db.exec(`UPDATE polls SET started = ${first + 1000}, finished = ${first + 2000}`);
+    assert.equal(await reserveHour(db, "ea", first + hour), 1000);
+    assert.equal(await reserveHour(db, "ea", first + hour + 1000), 0);
     db.db.exec(`UPDATE polls SET started = ${T}, finished = ${T + 1000}`);
     db.db.exec("UPDATE polls SET source = 'blocked', blocked = 1, ok = 0");
+    db.db.exec(`INSERT INTO poll_reservations VALUES ('blocked', ${T})`);
     assert.equal(await reserveHour(db, "blocked", T + hour), 1000);
   });
 
@@ -260,6 +270,15 @@ describe("the live store", () => {
     const db = d1();
     db.db.exec("DROP TABLE poll_reservations; PRAGMA query_only = ON");
     await assert.rejects(reserveHour(db, "ea", T), /readonly/);
+  });
+
+  it("rejects even a granted reservation at the reply deadline", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: T });
+    t.mock.method(globalThis, "fetch", async () => {
+      t.mock.timers.setTime(T + 120_000);
+      return Response.json({ wait: 0 });
+    });
+    await assert.rejects(liveStore("https://live.invalid").reserveHour("ea"), /arrived late/);
   });
 
   it("keeps a reservation after the worker's reply is lost", async (t) => {

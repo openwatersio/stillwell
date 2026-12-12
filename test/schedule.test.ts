@@ -37,7 +37,7 @@ async function simulate(
     log: () => {},
     refresh: async () => {
       refreshes.push(now / MINUTE);
-      return true;
+      return now + 24 * 60 * MINUTE;
     },
     pass: async (due, seeding) => {
       const at = now;
@@ -109,7 +109,7 @@ describe("schedule", () => {
         },
         stopped: () => now >= end * MINUTE,
         log: () => {},
-        refresh: async () => false,
+        refresh: async () => null,
         pass: async () => {
           await reserveHour(async () => {
             if (now < until) return until - now;
@@ -141,7 +141,7 @@ describe("schedule", () => {
       },
       stopped: () => now >= 75 * MINUTE,
       log: () => {},
-      refresh: async () => false,
+      refresh: async () => null,
       pass: async () => {
         await reserveHour(async () => {
           if (++attempts % 2) throw new Error("D1 unavailable");
@@ -208,7 +208,7 @@ describe("schedule", () => {
     );
   });
 
-  it("starts a refresh for a datum change at most once a day", async () => {
+  it("honors a confirmed refresh's full day of cooldown", async () => {
     const refreshes: number[] = [];
     const changed = { ...emptySummary("poll test", 1), datumChanged: true };
     await simulate(25 * 60, () => ({ ...ok([3600]), summary: changed }), refreshes);
@@ -228,7 +228,7 @@ describe("schedule", () => {
       log: () => {},
       refresh: async () => {
         refreshes.push(now / MINUTE);
-        return false;
+        return null;
       },
       pass: async () => ({ ...ok([360]), summary: changed }),
     });
@@ -263,11 +263,55 @@ describe("schedule", () => {
     );
   });
 
+  it("rechecks a dispatched plan, retries its failure and honors a later successful plan", async (t) => {
+    const start = Date.parse("2026-01-01T00:00Z");
+    const hour = 60 * MINUTE;
+    t.mock.timers.enable({ apis: ["Date"], now: start });
+    const posts: number[] = [];
+    const lookups: number[] = [];
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      const elapsed = (Date.now() - start) / hour;
+      if (init.method === "POST") {
+        posts.push(elapsed);
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/jobs?")) {
+        const planned = elapsed === 1 ? null : elapsed === 2 ? "failure" : "success";
+        return Response.json({ jobs: [{ name: "plan", conclusion: planned }], total_count: 1 });
+      }
+      lookups.push(elapsed);
+      const last = posts.at(-1);
+      const runs =
+        last === undefined
+          ? []
+          : [
+              {
+                id: posts.length,
+                display_title: "Refresh eccc",
+                conclusion: elapsed === 2 ? "failure" : elapsed === 1 ? null : "success",
+                created_at: new Date(start + last * hour).toISOString(),
+              },
+            ];
+      return Response.json({ workflow_runs: runs, total_count: runs.length });
+    });
+    const changed = { ...emptySummary("poll test", 1), datumChanged: true };
+    await schedule({
+      sleep: async (ms) => {
+        t.mock.timers.setTime(Date.now() + ms);
+      },
+      stopped: () => Date.now() >= start + 26 * hour,
+      refresh: () => refresh("eccc", "token"),
+      pass: async () => ({ ...ok([3600]), summary: changed }),
+    });
+    assert.deepEqual(posts, [0, 2]);
+    assert.deepEqual(lookups, [0, 1, 2, 3]);
+  });
+
   it("finds a refresh whose acknowledgement was lost before dispatching another", async (t) => {
     let posted = 0;
     const created_at = new Date().toISOString();
     const unrelated = [
-      { display_title: "Refresh test", conclusion: "cancelled" },
+      { id: 7, display_title: "Refresh test", conclusion: "cancelled" },
       { display_title: "Refresh test-other", conclusion: "success" },
       { display_title: "Refetch test", conclusion: null },
     ];
@@ -276,6 +320,7 @@ describe("schedule", () => {
         posted++;
         throw new Error("lost acknowledgement");
       }
+      if (url.includes("/runs/7/jobs")) return Response.json({ jobs: [], total_count: 0 });
       if (!posted)
         return Response.json({ workflow_runs: unrelated, total_count: unrelated.length });
       const page = new URL(url).searchParams.get("page");
@@ -283,7 +328,7 @@ describe("schedule", () => {
         total_count: 101,
         workflow_runs:
           page === "2"
-            ? [{ display_title: "Refresh ea test", conclusion: null, created_at }]
+            ? [{ display_title: "Refresh ea test", conclusion: "success", created_at }]
             : Array(100).fill(unrelated[1]),
       });
     });
@@ -301,9 +346,15 @@ describe("schedule", () => {
         posts++;
         return new Response(null, { status: 204 });
       }
+      if (url.includes("/runs/12/jobs") && new URL(url).searchParams.get("page") !== "2")
+        return Response.json({
+          jobs: Array(100).fill({ name: "unrelated", conclusion: "success" }),
+          total_count: 101,
+        });
       if (url.includes("/runs/12/jobs"))
         return Response.json({
           jobs: [{ name: "plan", conclusion: planned ? "success" : "failure" }],
+          total_count: 101,
         });
       return Response.json({
         total_count: 1,
@@ -317,10 +368,69 @@ describe("schedule", () => {
         ],
       });
     });
-    assert.equal(await refresh("eccc", "token"), true);
+    assert.equal(await refresh("eccc", "token"), null);
     planned = true;
     assert.equal(await refresh("eccc", "token"), prior + 24 * 3_600_000);
     assert.equal(posts, 1);
+  });
+
+  it("counts a completed source refresh even when Monthly was later cancelled", async (t) => {
+    const created_at = new Date().toISOString();
+    let completed = false;
+    let posts = 0;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts++;
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/runs/12/jobs"))
+        return Response.json({
+          jobs: [
+            { name: "lists (ea)", conclusion: "success" },
+            {
+              name: "lists (eccc)",
+              conclusion: "cancelled",
+              steps: [
+                {
+                  name: 'Run scripts/monthly.sh refresh "$SOURCE"',
+                  conclusion: completed ? "success" : "skipped",
+                },
+              ],
+            },
+          ],
+          total_count: 2,
+        });
+      return Response.json({
+        workflow_runs: [
+          { id: 12, display_title: "Refresh ea eccc", conclusion: "cancelled", created_at },
+        ],
+        total_count: 1,
+      });
+    });
+    const until = Date.parse(created_at) + 24 * 3_600_000;
+    assert.equal(await refresh("ea", "token"), until);
+    assert.equal(await refresh("eccc", "token"), null);
+    completed = true;
+    assert.equal(await refresh("eccc", "token"), until);
+    assert.equal(posts, 1);
+  });
+
+  it("defers dispatch when the second page of Monthly jobs fails", async (t) => {
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      assert.notEqual(init.method, "POST");
+      if (url.includes("/runs/12/jobs"))
+        return new URL(url).searchParams.get("page") === "2"
+          ? new Response("down", { status: 503 })
+          : Response.json({
+              jobs: Array(100).fill({ name: "other", conclusion: "success" }),
+              total_count: 101,
+            });
+      return Response.json({
+        workflow_runs: [{ id: 12, display_title: "Monthly", conclusion: "failure" }],
+        total_count: 1,
+      });
+    });
+    await assert.rejects(refresh("ea", "token"), /503/);
   });
 
   it("doesn't dispatch on an incomplete list of previous refreshes", async (t) => {
@@ -342,7 +452,7 @@ describe("schedule", () => {
       },
       stopped: () => now >= 120 * MINUTE,
       log: () => {},
-      refresh: async () => true,
+      refresh: async () => null,
       pass: async () => {
         // Each pass waits 20 minutes for a slot, then runs 5.
         now += 20 * MINUTE;
@@ -369,7 +479,7 @@ describe("schedule", () => {
       },
       stopped: () => now >= 60 * MINUTE,
       log: () => {},
-      refresh: async () => true,
+      refresh: async () => null,
       pass: async () => {
         // The first pass waits 30 minutes for a slot, then is stopped 10 minutes in.
         if (!calls.length) {
@@ -400,8 +510,8 @@ describe("schedule", () => {
   });
 });
 
-it("waits for an hourly claim and counts unreachable passes across a deferral", () => {
-  const result = spawnSync(process.execPath, ["test/fixtures/poller.ts", "cco", "ea"], {
+function runPoller(healthy = false) {
+  return spawnSync(process.execPath, ["test/fixtures/poller.ts", "cco", "ea"], {
     encoding: "utf8",
     env: {
       ...process.env,
@@ -409,8 +519,20 @@ it("waits for an hourly claim and counts unreachable passes across a deferral", 
       STILLWELL_STORE: "https://store.invalid",
       STILLWELL_LIVE: "https://live.invalid",
       STILLWELL_RESTART: "1",
+      TEST_HEALTHY_HOURLY: healthy ? "1" : "",
     },
   });
+}
+
+it("lets a healthy hourly pass complete before another source restarts the poller", () => {
+  const result = runPoller(true);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /pass cco 3/);
+  assert.match(result.stderr, /restarting.*ea.*2 passes/);
+});
+
+it("waits for an hourly claim and counts unreachable passes across a deferral", () => {
+  const result = runPoller();
   assert.equal(result.status, 0, result.stderr);
   const lines = result.stdout.trim().split("\n");
   assert.deepEqual(

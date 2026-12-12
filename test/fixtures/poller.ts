@@ -44,7 +44,11 @@ mock.method(
         child.emit("close", source === "ea" ? 1 : 0);
       } else {
         console.log("pass", source, claims);
-        const summary = { stations: 1, failed: ["station (fetch failed: ETIMEDOUT)"] };
+        const healthy = source === "cco" && process.env.TEST_HEALTHY_HOURLY === "1";
+        const summary = {
+          stations: 1,
+          failed: healthy ? [] : ["station (fetch failed: ETIMEDOUT)"],
+        };
         const intervals = [source === "cco" ? 0 : 65 * 60];
         child.stdout.emit("data", JSON.stringify({ summary, intervals, seeded: true }));
         child.emit("close", 0);

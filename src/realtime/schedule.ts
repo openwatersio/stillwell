@@ -91,8 +91,8 @@ export async function schedule({
   log = console.error,
 }: {
   pass: (due: number[] | null, seeding: boolean) => Promise<PassResult>;
-  /** Whether a new refresh started, or the time an existing cooldown ends. */
-  refresh: () => Promise<boolean | number>;
+  /** Next attempt time, or null to check the plan again in an hour. */
+  refresh: () => Promise<number | null>;
   clock?: () => number;
   sleep: (ms: number) => Promise<void>;
   stopped: () => boolean;
@@ -134,9 +134,8 @@ export async function schedule({
           // A timeout may mean GitHub started the refresh but lost its reply.
           refreshAfter = clock() + HOUR_MS;
           try {
-            const result = await refresh();
-            if (typeof result === "number") refreshAfter = result;
-            else if (result) refreshAfter = clock() + 24 * HOUR_MS;
+            const until = await refresh();
+            if (until !== null) refreshAfter = until;
           } catch (error) {
             log(`refresh: ${error instanceof Error ? error.message : error}`);
           }

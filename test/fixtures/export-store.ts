@@ -2,8 +2,23 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { mock } from "node:test";
+import { DuckDBInstance } from "@duckdb/node-api";
 
 mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:05Z") });
+
+if (process.env.TEST_EXPORT_FAILURE === "spill") {
+  const create = DuckDBInstance.create.bind(DuckDBInstance);
+  mock.method(DuckDBInstance, "create", async (...args: Parameters<typeof create>) => {
+    const db = await create(...args);
+    const connection = await db.connect();
+    const setting = await connection.runAndReadAll(
+      "SELECT current_setting('temp_directory') AS path",
+    );
+    console.error(`spill=${setting.getRowObjects()[0]!.path}`);
+    connection.closeSync();
+    return db;
+  });
+}
 
 globalThis.fetch = async (input, init) => {
   const path = new URL(String(input)).pathname;
@@ -29,6 +44,7 @@ globalThis.fetch = async (input, init) => {
     });
   }
   if (path.startsWith("/files/") && init?.method === "PUT") {
+    if (fail === "late") mock.timers.setTime(Date.parse("2026-01-01T00:40Z"));
     if (fail === "timeout" && path.endsWith("/2025-12-28.parquet"))
       throw new DOMException("upload timed out", "TimeoutError");
     if (errors && path.endsWith("/2025-12-27.parquet"))

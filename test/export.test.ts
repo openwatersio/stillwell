@@ -87,6 +87,28 @@ it("exports the later days after a lost page and a failed upload, including a ne
   }
 });
 
+it("keeps DuckDB spill inside the exporter's temporary directory", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "stillwell-export-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await writeStationList(stationListPath(root, "eccc"), []);
+  const out = run(root, ["2026-01-01"], "spill");
+  assert.equal(out.status, 0, out.stderr);
+  const spill = /spill=(.+)/.exec(out.stderr)?.[1];
+  assert.ok(spill?.startsWith(join(root, "export-")), out.stderr);
+  assert.equal(existsSync(spill!), false);
+});
+
+it("warns when an upload finishes at the final fold's deadline", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "stillwell-export-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  await writeStationList(stationListPath(root, "eccc"), []);
+  const out = run(root, ["2025-12-26", "2025-12-27"], "late");
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stderr, /2025-12-26.*run compact manually/);
+  assert.doesNotMatch(out.stderr, /2025-12-27.*run compact manually/);
+  assert.deepEqual(out.stdout.trim().split("\n"), ["2025-12-26", "2025-12-27"]);
+});
+
 it("releases the poll slot after an upload timeout and retries the unfinished days", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "stillwell-export-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

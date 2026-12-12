@@ -3,15 +3,15 @@ const HOUR_MS = 3_600_000;
 /**
  * Start the Monthly refresh of one source after a datum change, unless one
  * that refreshes it started on `main` in the last day.
- * Returns whether a refresh started, or when a previous run's cooldown ends.
+ * Returns when a confirmed refresh's cooldown ends, or null to recheck in an hour.
  */
 export async function refresh(
   source: string,
   token = process.env.GITHUB_TOKEN,
-): Promise<boolean | number> {
+): Promise<number | null> {
   if (!token) {
     console.error(`${source}: a datum changed; set GITHUB_TOKEN to start its refresh`);
-    return false;
+    return null;
   }
   const actions = "https://api.github.com/repos/openwatersio/stillwell/actions";
   const api = `${actions}/workflows/monthly.yml`;
@@ -29,7 +29,7 @@ export async function refresh(
     const runs = await fetch(`${api}/runs?${query}&page=${page}`, { headers, signal });
     if (!runs.ok) {
       console.error(`${source}: can't list refreshes: ${await runs.text()}`);
-      return false;
+      return null;
     }
     const { workflow_runs, total_count } = (await runs.json()) as {
       workflow_runs: {
@@ -41,23 +41,29 @@ export async function refresh(
       total_count: number;
     };
     for (const { id, display_title, conclusion, created_at } of workflow_runs) {
-      if (conclusion === "cancelled") continue;
       const [kind, ...ids] = display_title.split(/\s+/);
       if (display_title !== "Monthly" && !(kind === "Refresh" && ids.includes(source))) continue;
-      if (conclusion === "failure") {
-        // A typo in another source can fail the plan before any list job starts.
-        const response = await fetch(`${actions}/runs/${id}/jobs?per_page=100`, {
+      if (conclusion === null) return null;
+      if (conclusion === "cancelled") {
+        // A multi-source run can be cancelled after this source refreshed.
+        const job = await monthlyJob(`${actions}/runs/${id}/jobs`, `lists (${source})`, {
           headers,
           signal,
         });
-        if (!response.ok)
-          throw new Error(`can't check Monthly plan for run ${id}: ${response.status}`);
-        const { jobs } = (await response.json()) as {
-          jobs: { name: string; conclusion: string | null }[];
-        };
-        const plan = jobs.find((job) => job.name === "plan");
+        if (
+          job?.conclusion !== "success" &&
+          !job?.steps?.some(
+            (step) =>
+              step.name.includes("scripts/monthly.sh refresh") && step.conclusion === "success",
+          )
+        )
+          continue;
+      } else if (conclusion !== "success") {
+        // A typo in another source can fail the plan before any list job starts.
+        const plan = await monthlyJob(`${actions}/runs/${id}/jobs`, "plan", { headers, signal });
         if (!plan) throw new Error(`missing Monthly plan for run ${id}`);
-        if (plan.conclusion === "failure") continue;
+        if (plan.conclusion === null) return null;
+        if (plan.conclusion !== "success") continue;
       }
       const started = Date.parse(created_at);
       if (!Number.isFinite(started)) throw new Error("Missing Monthly run start time");
@@ -74,5 +80,28 @@ export async function refresh(
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) console.error(`${source}: refresh not started: ${await response.text()}`);
-  return response.ok;
+  // GitHub accepting a dispatch doesn't tell us whether its plan will succeed.
+  return null;
+}
+
+interface Job {
+  name: string;
+  conclusion: string | null;
+  steps?: { name: string; conclusion: string | null }[];
+}
+
+async function monthlyJob(url: string, name: string, init: RequestInit): Promise<Job | undefined> {
+  for (let page = 1; ; page++) {
+    const response = await fetch(`${url}?per_page=100&page=${page}`, init);
+    if (!response.ok) throw new Error(`can't check Monthly plan: ${response.status}`);
+    const { jobs, total_count } = (await response.json()) as {
+      jobs: Job[];
+      total_count: number;
+    };
+    const job = jobs.find((job) => job.name === name);
+    if (job) return job;
+    if (total_count === (page - 1) * 100 + jobs.length) return undefined;
+    if (jobs.length < 100 || !Number.isSafeInteger(total_count))
+      throw new Error("Incomplete list of Monthly jobs");
+  }
 }
