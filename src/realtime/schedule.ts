@@ -173,7 +173,6 @@ export function dailyExports(
     const last = previous.get(source);
     const week = recentDays(now, 7);
     const today = week.at(-1)!;
-    const final = week[0]!;
     const beforeFold = now < Date.parse(today) + 40 * MINUTE_MS;
     const due = beforeFold ? week : week.slice(1);
     const warn = (day: string) =>
@@ -196,9 +195,9 @@ export function dailyExports(
       previous.set(source, { day: "", pending: retry });
       return;
     }
+    // A restart can leave another export before the fold, even for the sixth day back.
+    const pending = days.filter((day) => !written.includes(day));
     // Rotate the retries so a day that kills the process can't keep cutting off the same later days.
-    if (days.includes(final) && !written.includes(final)) warn(final);
-    const pending = days.filter((day) => day !== final && !written.includes(day));
     if (pending.length > 1) pending.push(pending.shift()!);
     previous.set(source, { day: today, pending });
   };

@@ -188,6 +188,26 @@ it("a day that kills the exporter cannot keep later days waiting on every retry"
   assert.deepEqual(calls.at(-1)!.toSorted(), ["2025-12-27", "2026-01-01"]);
 });
 
+it("retries the sixth day at 00:05 after an earlier restart export failed", async () => {
+  const calls: string[][] = [];
+  const log: string[] = [];
+  const write = dailyExports(
+    async (_, days) => {
+      calls.push(days);
+      return calls.length === 1 ? days.slice(1) : days;
+    },
+    (line) => log.push(line),
+  );
+  await write("eccc", Date.parse("2026-01-01T00:01Z"));
+  await write("eccc", now);
+  await write("eccc", Date.parse("2026-01-01T00:40Z"));
+  assert.deepEqual(
+    calls.map((days) => days.toSorted()),
+    [week, [week[0], "2026-01-01"], ["2026-01-01"]],
+  );
+  assert.deepEqual(log, []);
+});
+
 it("stops retrying before the last scheduled fold and reports the missing day", async () => {
   const calls: string[][] = [];
   const log: string[] = [];
@@ -199,6 +219,7 @@ it("stops retrying before the last scheduled fold and reports the missing day", 
     (line) => log.push(line),
   );
   await write("eccc", now);
+  assert.deepEqual(log, []);
   await write("eccc", now + 3_600_000);
   await write("eccc", now + 86_400_000);
   await write("eccc", now + 86_400_000 + 3_600_000);
@@ -208,6 +229,7 @@ it("stops retrying before the last scheduled fold and reports the missing day", 
   );
   assert.match(log.join("\n"), /eccc.*2025-12-26.*manual/);
   assert.match(log.join("\n"), /eccc.*2025-12-27.*manual/);
+  assert.equal(log.length, 2);
   const restarted = dailyExports(async (_, days) => {
     calls.push(days);
     return days;
