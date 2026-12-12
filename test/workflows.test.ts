@@ -12,7 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { parseArgs } from "node:util";
 import { parse } from "yaml";
+import { INGEST_OPTIONS } from "../src/ingest-options.ts";
 import { commandProblems, laneOf } from "../src/jobs/commands.ts";
 
 type Step = { uses?: string; run?: string; with?: Record<string, string | boolean> };
@@ -423,6 +425,33 @@ describe("Ingest concurrency and fit budget", () => {
   });
 });
 
+it("reports a failed Monthly matches pipeline even when its summary succeeds", () => {
+  const { matches } = parse(readFileSync(".github/workflows/monthly.yml", "utf8")).jobs;
+  const step = matches.steps.find((s: Step) => s.run?.includes("ingest.ts matches"));
+  assert.equal(step.shell, "bash -o pipefail {0}");
+  const dir = mkdtempSync(join(tmpdir(), "monthly-matches-"));
+  try {
+    for (const [node, tee, expected] of [
+      [0, 0, 0],
+      [7, 0, 7],
+      [0, 8, 8],
+    ] as const) {
+      const summary = join(dir, "summary");
+      writeFileSync(summary, "");
+      const mock = `node() { echo result; return ${node}; }\ntee() { command tee "$@"; return ${tee}; }`;
+      const run = spawnSync("bash", ["-o", "pipefail", "-c", mock + "\n" + step.run], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { GITHUB_STEP_SUMMARY: summary, PATH: process.env.PATH },
+      });
+      assert.equal(run.status, expected, run.stderr);
+      assert.match(readFileSync(summary, "utf8"), /## Level matches\n```\nresult\n```/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe("an Ingest chain", () => {
   type Job = {
     if?: string;
@@ -514,6 +543,7 @@ describe("an Ingest chain", () => {
       "backfill smhi 2130 2024 2025",
       "backfill smhi preliminary 2023 2026",
       "backfill smhi all 2024 2026 --refetch",
+      "backfill smhi -- all 2024 2026 --resume",
       "publish",
     ]) {
       const run = accepts(args);
@@ -564,15 +594,6 @@ describe("an Ingest chain", () => {
         /^gh \[workflow\] \[run\] \[ingest\.yml\] \[--ref\] \[main\] \[-f\] \[args=fit smhi --only-fitted\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]$/m,
       );
     }
-    // A backfill's next run resumes its record, once.
-    for (const args of ["backfill smhi all 2024 2026", "backfill smhi all 2024 2026 --resume"]) {
-      const run = queue("40", "60", { ARGS: args, COMMAND: "backfill" });
-      assert.equal(run.status, 0, run.stdout);
-      assert.match(
-        run.stdout,
-        /^gh \[workflow\] \[run\] \[ingest\.yml\] \[--ref\] \[main\] \[-f\] \[args=backfill smhi all 2024 2026 --resume\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]$/m,
-      );
-    }
     assert.equal(
       next!.steps.find((s) => s.id === "next")!.env!.COMMAND,
       "${{ needs.group.outputs.command }}",
@@ -603,6 +624,30 @@ describe("an Ingest chain", () => {
       const run = queue(left!, done!);
       assert.equal(run.status, 1, `${left} ${done}`);
       assert.doesNotMatch(run.stdout, /^gh /m);
+    }
+  });
+
+  it("resumes each backfill exactly once even with an option terminator", () => {
+    for (let args of [
+      "backfill smhi all 2024 2026",
+      "backfill smhi all 2024 2026 --resume",
+      "backfill smhi -- all 2024 2026",
+    ]) {
+      for (let i = 0; i < 2; i++) {
+        assert.equal(accepts(args).status, 0, args);
+        const run = queue("40", "60", { ARGS: args, COMMAND: "backfill" });
+        assert.equal(run.status, 0, run.stdout);
+        const nextArgs = /\[args=([^\]]+)\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]/.exec(
+          run.stdout,
+        );
+        assert.ok(nextArgs, run.stdout);
+        args = nextArgs[1];
+        const tokens = args.split(" ");
+        const parsed = parseArgs({ args: tokens, options: INGEST_OPTIONS, allowPositionals: true });
+        assert.equal(parsed.values.resume, true, args);
+        assert.equal(tokens.filter((a) => a === "--resume").length, 1, args);
+        assert.deepEqual(parsed.positionals, ["backfill", "smhi", "all", "2024", "2026"]);
+      }
     }
   });
 

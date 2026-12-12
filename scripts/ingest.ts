@@ -414,7 +414,7 @@ switch (command) {
     break;
   case "backfill": {
     const [source, ids, start, end] = args;
-    if (!source || !ids || !start || !end) usage();
+    if (!source || !ids || !start || !end || args.length !== 4) usage();
     if (values.budget !== undefined) {
       if (ids !== "all") throw new Error("--budget resumes `all`");
       if (!/^\d{1,3}$/.test(values.budget))

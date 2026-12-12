@@ -280,8 +280,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: |
-          node scripts/ingest.ts matches --concurrency 16 | tee matches.txt
+          status=0
+          node scripts/ingest.ts matches --concurrency 16 | tee matches.txt || status=$?
           { echo '## Level matches'; echo '```'; cat matches.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
         shell: bash -o pipefail {0}
         env:
           STILLWELL_STORE: s3://${{ vars.STILLWELL_BUCKET }}
