@@ -76,24 +76,19 @@ export async function requalify(
           warnings.push(`epoch ${epoch.id}: ${error.message}; its flags are kept`);
           return error.spans;
         })) ?? [];
-    plans.push({ years, wanted, path, suspect, unjudged });
+    plans.push({ wanted, path, suspect, unjudged });
   }
   const opts = qcFor(station);
   let files = 0;
   let changed = 0;
   const dropped = new Dropped();
   const counts = new Map<number, YearChanges>();
-  for (const { years, wanted, path, suspect, unjudged } of plans) {
+  for (const { wanted, path, suspect, unjudged } of plans) {
     // Each year once, and only the three a step needs.
     const cache = new Map<number, Promise<{ rows: Observation[]; datums: string[] }>>();
     const read = (year: number) => {
-      if (!cache.has(year))
-        cache.set(
-          year,
-          years.includes(year)
-            ? readObservationFile(path(year))
-            : Promise.resolve({ rows: [], datums: [] }),
-        );
+      // A short listing can miss a neighbor that changes QC across New Year.
+      if (!cache.has(year)) cache.set(year, readObservationFile(path(year)));
       return cache.get(year)!;
     };
     for (const year of wanted) {
@@ -132,7 +127,14 @@ export async function requalify(
           else count.cleared++;
       }
       dropped.merge(out);
-      if (!dryRun) written.set(path(year), await writeObservations(path(year), next, datums[0]!));
+      if (!dryRun)
+        try {
+          written.set(path(year), await writeObservations(path(year), next, datums[0]!));
+        } catch (error) {
+          throw new UnreportedWrite(error instanceof Error ? error.message : String(error), {
+            cause: error,
+          });
+        }
       files++;
     }
   }
@@ -247,7 +249,10 @@ function spawn(): Pooled {
     }
     pooled.tasks.delete(message.id);
     if (!pooled.tasks.size) worker.unref();
-    if ("error" in message) task.reject(new Error(message.error));
+    if ("error" in message)
+      task.reject(
+        message.writeFailed ? new UnreportedWrite(message.error) : new Error(message.error),
+      );
     // A worker's reply is plain data, so the tally is rebuilt as the class the caller expects.
     else task.resolve({ ...message.result, dropped: new Dropped().merge(message.result.dropped) });
   });
@@ -263,11 +268,11 @@ function spawn(): Pooled {
   return pooled;
 }
 
-/**
- * A station failed because its worker died, as on running out of memory,
- * which may have written a file without reporting it.
- */
-export class WorkerDied extends Error {}
+/** A year file may have changed without its statistics reaching the inventory. */
+export class UnreportedWrite extends Error {}
+
+/** A dead worker cannot tell us how far it got. */
+export class WorkerDied extends UnreportedWrite {}
 
 /** The memory each worker's DuckDB may use, in MB. */
 export const DUCKDB_MB = 1024;
@@ -276,7 +281,7 @@ export const DUCKDB_MB = 1024;
 export type Reply = { id: number } & (
   | { written: [string, YearStats] }
   | { result: Awaited<ReturnType<typeof requalify>> }
-  | { error: string }
+  | { error: string; writeFailed: boolean }
 );
 
 /** Rows with the values in `spans` flagged at least `suspect`, keeping every other flag. */

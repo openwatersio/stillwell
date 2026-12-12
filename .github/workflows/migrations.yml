@@ -169,7 +169,11 @@ jobs:
             echo "Stopped since $SINCE, under 2 hours: no issue yet"
             exit 0
           fi
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          # Older Bash can exit on the last command without running the ERR trap.
+          if ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"; then
+            echo "::warning::Could not create the issue"
+            [ -n "$ID" ] || exit 1
+          fi
         env:
           ID: ${{ needs.plan.outputs.id }}
           STOPPED: ${{ needs.plan.outputs.stopped }}
@@ -199,7 +203,8 @@ jobs:
       # doesn't put older definitions back or drop a source registered since.
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.args == 'publish' && 'main' || github.sha }}
+          # Only publish runs in the global store group, including with options.
+          ref: ${{ needs.plan.outputs.lane == 'store' && 'main' || github.sha }}
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .mise.toml

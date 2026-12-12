@@ -420,9 +420,10 @@ export function epochSpans(
 export type YearRead<T> = { rows: T[]; datums: string[] };
 
 /**
- * One series' year files as a backfill walk reads them: each at most once, and
- * none the walk's listing (`listed`) didn't find, so a station new to the store
- * costs no read. Backfill walks the years in order and QCs each with the years
+ * One series' year files as a backfill walk reads them, each at most once.
+ * A short listing can't tell whether a target or either neighbor is empty.
+ * Missing a neighbor can change the flags QC sets at New Year.
+ * Backfill walks the years in order and QCs each with the years
  * either side, so the year it read as one year's neighbor is the next it merges
  * into, and the year it just wrote is the next one's context. It holds the
  * year before the last one asked for, on.
@@ -432,12 +433,7 @@ export type YearRead<T> = { rows: T[]; datums: string[] };
  * one job at a time; a local run must not overlap another that writes the
  * same source, which would race a read-then-write without the cache too.
  */
-export function seriesFiles<T>(
-  dir: string,
-  listed: Set<number>,
-  read: (path: string) => Promise<YearRead<T>>,
-) {
-  listed = new Set(listed);
+export function seriesFiles<T>(dir: string, read: (path: string) => Promise<YearRead<T>>) {
   const held = new Map<number, Promise<YearRead<T>>>();
   const path = (year: number) => `${dir}/${year}.parquet`;
   return {
@@ -446,7 +442,7 @@ export function seriesFiles<T>(
       for (const y of held.keys()) if (y < year - 1) held.delete(y);
       let file = held.get(year);
       if (!file) {
-        file = listed.has(year) ? read(path(year)) : Promise.resolve({ rows: [], datums: [] });
+        file = read(path(year));
         held.set(year, file);
         // A failed read is tried again by the next year that needs it.
         const mine = file;
@@ -456,7 +452,6 @@ export function seriesFiles<T>(
     },
     /** What a write left in the year's file, or `undefined` when that isn't known. */
     wrote(year: number, file?: YearRead<T>): void {
-      listed.add(year);
       if (file) held.set(year, Promise.resolve(file));
       else held.delete(year);
     },
@@ -480,6 +475,8 @@ export function readerOf(product: Product) {
 export interface YearReport {
   dropped: Dropped;
   allOutOfSpan: boolean;
+  /** The write may have reached the store without returning its stats. */
+  writeFailed?: boolean;
   /** The fetch's levels outside the span by month, for the file's inventory row; none when the source sent nothing. */
   months?: MonthCounts;
 }
@@ -645,6 +642,7 @@ export async function backfillYear(
     try {
       stats = await writeObservations(path, merged, station.datum);
     } catch (error) {
+      if (product === "levels") report.writeFailed = true;
       series.wrote(year);
       throw error;
     }

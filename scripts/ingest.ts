@@ -157,7 +157,6 @@ import {
 import { appendFile, readFile } from "node:fs/promises";
 import { isHeld, splitStarts } from "../src/epochs.ts";
 import {
-  listYears,
   readStationBounds,
   setConnections,
   publishedSources,
@@ -191,7 +190,7 @@ import {
   requalifyCounts,
   type Counts,
 } from "../src/jobs/chain.ts";
-import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
+import { requalifyInWorker, UnreportedWrite } from "../src/store/requalify.ts";
 import {
   analyze,
   markRequalified,
@@ -414,7 +413,7 @@ switch (command) {
     break;
   case "backfill": {
     const [source, ids, start, end] = args;
-    if (!source || !ids || !start || !end) usage();
+    if (!source || !ids || !start || !end || args.length !== 4) usage();
     if (values.budget !== undefined) {
       if (ids !== "all") throw new Error("--budget resumes `all`");
       if (!/^\d{1,3}$/.test(values.budget))
@@ -492,19 +491,19 @@ switch (command) {
   }
   case "withhold": {
     const [source] = args;
-    if (!source) usage();
+    if (!source || args.length !== 1 || values["dry-run"]) usage();
     await withholdStations(source);
     break;
   }
   case "drop": {
     const [source] = args;
-    if (!source) usage();
+    if (!source || args.length !== 1) usage();
     await dropStations(source);
     break;
   }
   case "misplaced": {
     const [source] = args;
-    if (!source || (values.unattended && values["dry-run"])) usage();
+    if (!source || args.length !== 1 || (values.unattended && values["dry-run"])) usage();
     await misplacedRows(source);
     break;
   }
@@ -950,6 +949,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // ends. Before the bounds are lowered, so a batch skipped here leaves them alone.
     const ids = batch.filter((s) => s.products.includes("levels")).map((s) => s.id);
     const written = new Map<string, YearStats>();
+    const uncertain = new Set<string>();
     // Each fetched year file's levels outside the span by month, which its row keeps.
     const counted = new Map<string, MonthCounts>();
     let marked: string[];
@@ -1027,10 +1027,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               epoch.id,
             );
             plan = await yearsToFetch(dir, since, until, mode, now, station.source_qc_start);
-            if (plan.fetch.length) {
-              plan.listed ??= await listYears(dir);
-              files = seriesFiles(dir, plan.listed, readerOf(product));
-            }
+            if (plan.fetch.length) files = seriesFiles(dir, readerOf(product));
             // A station picked for its preliminary value is read again even with no year
             // left to fetch, so one the source finalized drops out.
             if (ownEpoch && (plan.fetch.length || ranges)) levels = dir;
@@ -1053,15 +1050,25 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               unfinished = cutShort = true;
               break;
             }
-            const key = emptyKey(station.id, product, epoch.id, from.getUTCFullYear());
-            if (empty?.has(key)) {
-              emptySkipped++;
-              continue;
-            }
-            const label = `${station.id} ${product} ${from.getUTCFullYear()}${epoch.id === current ? "" : ` (epoch ${epoch.id})`}`;
-            if (ownEpoch) fetched.add(station.id);
+            const year = from.getUTCFullYear();
+            const key = emptyKey(station.id, product, epoch.id, year);
+            const compacted = product === "levels" && year >= COMPACTED_SINCE;
+            const listed = plan.listed?.has(year);
+            const series = files!;
+            const stored = async () => listed || (await series.get(year)).rows.length > 0;
+            const label = `${station.id} ${product} ${year}${epoch.id === current ? "" : ` (epoch ${epoch.id})`}`;
+            const report: YearReport = { dropped: new Dropped(), allOutOfSpan: false };
             try {
-              const report: YearReport = { dropped: new Dropped(), allOutOfSpan: false };
+              if (empty?.has(key)) {
+                // Compaction can create a partial file after we cached an empty answer.
+                if (!compacted || !(await stored())) {
+                  emptySkipped++;
+                  continue;
+                }
+                empty.delete(key);
+                emptyFound = true;
+              }
+              if (ownEpoch) fetched.add(station.id);
               const rows = await backfillYear(
                 source,
                 station,
@@ -1069,11 +1076,11 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
                 from,
                 to,
                 epoch,
-                files!,
+                series,
                 written,
                 report,
               );
-              if (report.months) counted.set(files!.path(from.getUTCFullYear()), report.months);
+              if (report.months) counted.set(series.path(year), report.months);
               // Counted whatever came of the year, so a source whose values all turned to fill shows as that.
               if (report.dropped.count) {
                 leftOut.merge(report.dropped);
@@ -1089,24 +1096,18 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               }
               // An empty answer for a year from 2026 on that has a file, perhaps compaction's
               // last weeks, may be an outage, so it doesn't vouch for the rest of the year.
-              if (
-                rows === "empty" &&
-                product === "levels" &&
-                from.getUTCFullYear() >= COMPACTED_SINCE &&
-                plan.listed?.has(from.getUTCFullYear())
-              )
-                failedYears.add(`${epoch.id} ${from.getUTCFullYear()}`);
               if (rows === "empty") {
                 // A year with a file keeps being asked for, so an outage never blocks its refill.
                 // One outside the station's stated record isn't recorded: publish never judges
                 // it, and a static release has centuries of them, most answered unread.
-                if (
+                const cacheable =
                   empty &&
-                  from.getUTCFullYear() >= firstStated &&
-                  from.getUTCFullYear() <= lastStated &&
-                  wholeEndedYear(from, to, now) &&
-                  !plan.listed?.has(from.getUTCFullYear())
-                ) {
+                  year >= firstStated &&
+                  year <= lastStated &&
+                  wholeEndedYear(from, to, now);
+                if ((compacted || cacheable) && (await stored())) {
+                  if (compacted) failedYears.add(`${epoch.id} ${year}`);
+                } else if (cacheable) {
                   empty.set(key, new Date(now).toISOString());
                   emptyFound = true;
                   emptyRecorded++;
@@ -1114,7 +1115,12 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               } else if (rows !== undefined && !report.dropped.count)
                 console.log(`${label}: ${rows} rows`);
             } catch (error) {
-              // A failed year writes nothing, so its file keeps what it had.
+              // A failed fetch writes nothing. A failed write can leave a new file with the old row.
+              if (report.writeFailed) {
+                uncertain.add(station.id);
+                // The fetched counts can't be reconstructed by a file reread.
+                if (report.months) counted.set(series.path(year), report.months);
+              }
               if (error instanceof Blocked) stopped ??= error;
               else fail(label, error);
               unfinished = true;
@@ -1161,7 +1167,13 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         batchSaved = false;
       }
     try {
-      await commitYears(store, sourceId, marked, written, counted);
+      await commitYears(
+        store,
+        sourceId,
+        marked.filter((id) => !uncertain.has(id)),
+        written,
+        counted,
+      );
     } catch (error) {
       fail("inventory", error);
       batchSaved = false;
@@ -1336,7 +1348,7 @@ async function compact(sourceId: string, days: number): Promise<void> {
       rebuildBounds: values["rebuild-bounds"],
     });
   });
-  // A failed fold left its year file as it was; a person should look.
+  // A failed fold can leave a changed file. Surface the error even if its reread succeeded.
   if (summary.failed.length) process.exitCode = 1;
   // Every live station silent means the daily files are missing, empty or not being written.
   else if (live && summary.stale.length >= live) await liveSilent(sourceId);
@@ -1486,7 +1498,7 @@ async function requalifyStations(
           );
         continue;
       }
-      const died = new Set<string>();
+      const uncertain = new Set<string>();
       const late = await poolUntil(batch, positive("concurrency"), until, async (station) => {
         try {
           const { files, changed, dropped, warnings } = await requalifyInWorker(
@@ -1507,19 +1519,18 @@ async function requalifyStations(
           for (const w of warnings) (s.warned ??= []).push(`${station.id}: ${w}`);
         } catch (error) {
           s.failed.push(`${station.id}: ${error instanceof Error ? error.message : error}`);
-          if (error instanceof WorkerDied) died.add(station.id);
+          if (error instanceof UnreportedWrite) uncertain.add(station.id);
           return;
         }
         await finished?.(station.id);
       });
       left.push(...late.map((station) => station.id));
       try {
-        // A station whose worker died stays marked, so the next reconcile reads
-        // its files: the worker may have written one it couldn't report.
+        // Both a worker that dies and a write that throws can leave an unreported file.
         await commitYears(
           store,
           sourceId,
-          marked.filter((id) => !died.has(id)),
+          marked.filter((id) => !uncertain.has(id)),
           written,
         );
       } catch (error) {
@@ -1575,6 +1586,8 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     all: values.all,
     ...(only ? { only } : {}),
     references: await loadReferences(store, sourceId, shown, values["accept-matches"]),
+    // Preserve progress if a later batch or the datums process runs out of memory.
+    checkpoint: (saved) => reportLeft(fitCounts(saved)),
     ...until,
     // Each station on a thread of its own, as many at once as the machine has cores for.
     concurrency: positive("concurrency"),
@@ -1590,7 +1603,11 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     if (file) await appendFile(file, ["```", ...out, "```", ""].join("\n"));
   };
   // The fit's report first, so a datums step that throws doesn't hide it.
-  await summary(lines);
+  await summary(lines).catch((error) => {
+    // A summary error shouldn't prevent counting or reducing outstanding datums.
+    console.error(error);
+    process.exitCode = 1;
+  });
   if (report.failed.length) process.exitCode = 1;
   // From the fits just written, so a station fitted in this run has its datums reduced in it too.
   const datums = await datumsSource(store, source, list, {
@@ -1600,15 +1617,16 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     ...(only ? { only } : {}),
     ...until,
     fitted: report.fitted,
+    checkpoint: (saved) => reportLeft(fitCounts(report, saved)),
     concurrency: positive("concurrency"),
     log: (line) => console.log(line),
   });
+  await reportLeft(fitCounts(report, datums));
   await summary([
     `datums ${sourceId}: ${datums.reduced.length} reduced, ${datums.none.length} of them without observed datums, ${datums.current} current, ${datums.waiting.length} being written, ${datums.stale.length} waiting for a fit, ${datums.left} left for the next run, ${datums.failed.length} failed`,
     ...datums.failed.map((f) => `  failed ${f}`),
   ]);
   if (datums.failed.length) process.exitCode = 1;
-  await reportLeft(fitCounts(report, datums));
   // Not counted as left, and a source that finalizes waits whole for one station: a green run
   // that fitted nothing says why.
   if (report.waiting.length && process.env.GITHUB_ACTIONS)
@@ -1619,8 +1637,8 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
 
 /**
  * Writes a budgeted run's counts as the step's `left`, `done` and `waiting` outputs, which the Ingest
- * workflow's `next` job and the Monthly workflow's fit read. A run that ends before its count
- * writes none, and queues nothing.
+ * workflow's `next` job and the Monthly workflow's fit read. The last values for
+ * each output win, so the datums report replaces the fit checkpoints.
  */
 async function reportLeft(counts: Counts): Promise<void> {
   const file = process.env.GITHUB_OUTPUT;
@@ -1863,8 +1881,10 @@ function parseYear(value: string): number {
 }
 
 function parseDate(value: string): Date {
-  const date = new Date(/^\d{4}$/.test(value) ? `${value}-01-01T00:00:00Z` : value);
-  if (Number.isNaN(date.getTime())) throw new Error(`Not a date: ${value}`);
+  const day = /^\d{4}$/.test(value) ? `${value}-01-01` : value;
+  const date = new Date(day);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day)
+    throw new Error(`Not a date: ${value}`);
   return date;
 }
 

@@ -1,4 +1,5 @@
 name: Canary
+run-name: ${{ (github.event_name == 'schedule' || inputs.weekly) && 'Weekly Canary' || 'Manual Canary' }}
 
 # One small live request per adapter, checked against the shape recorded in
 # src/sources/<source>/canary.json (scripts/canary.ts), so a change upstream
@@ -6,12 +7,22 @@ name: Canary
 # USGS_API_KEY repository secret is set.
 #
 # The Worker in workers/cron dispatches it at 07:00 on Mondays, since GitHub's
-# schedule runs late or not at all. The schedule is a backup, skipped when a
-# dispatched run on main started in the last day. A failed lookup runs it.
+# schedule runs late or not at all. Serialize both triggers so the second
+# checks the first one's result even if it took longer than five minutes.
 on:
   schedule:
     - cron: "5 7 * * MON"
   workflow_dispatch:
+    inputs:
+      weekly:
+        description: "Run this week's scheduled probes only if still due"
+        type: boolean
+        default: false
+
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -26,37 +37,54 @@ jobs:
       run: ${{ steps.gate.outputs.run }}
     steps:
       - id: gate
+        timeout-minutes: 3
         run: |
           run=true
           # A re-run of every job is someone asking for this run, so it runs.
-          if [ "$EVENT" = schedule ] && [ "$ATTEMPT" = 1 ]; then
-            since=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
-            if dispatched=$(gh run list --workflow canary.yml --branch main --event workflow_dispatch --created ">=$since" --json databaseId --jq '.[].databaseId') && [ -n "$dispatched" ]; then
-              echo "A dispatched run started in the last day"
-              run=false
+          if [ "$WEEKLY" = true ] && [ "$ATTEMPT" = 1 ]; then
+            # The week starts at 07:00 UTC, including for a Monday dispatch before 07:00.
+            read -r today weekday <<<"$(date -u -d '7 hours ago' '+%F %u')"
+            since=$(date -u -d "$today $((weekday - 1)) days ago" +%Y-%m-%dT07:00:00Z)
+            if runs=$(timeout 90s gh api --method GET --paginate "repos/$GH_REPO/actions/workflows/canary.yml/runs" \
+              -f branch=main -f status=completed -f created=">=$since" -F per_page=100 \
+              --jq '.workflow_runs[] | select(.display_title == "Weekly Canary") | .conclusion'); then
+              result=${runs%%$'\n'*}
+              case "$result" in
+                success | cancelled)
+                  echo "Weekly Canary since $since ended with $result"
+                  run=false ;;
+              esac
+            else
+              echo "::warning::Could not check the weekly Canary result, running the probes"
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
         env:
-          EVENT: ${{ github.event_name }}
+          WEEKLY: ${{ github.event_name == 'schedule' || inputs.weekly }}
           ATTEMPT: ${{ github.run_attempt }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
   canary:
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
-    # A USGS rate limit can ask for up to an hour's wait.
-    timeout-minutes: 75
+    # A step timeout fails the probe. A job timeout can look like a cancellation
+    # and suppress the backup, so allow time for every step and runner cleanup.
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
       - uses: actions/setup-node@v7.1.0
+        timeout-minutes: 5
         with:
           node-version-file: .mise.toml
           cache: npm
       - run: npm ci
+        timeout-minutes: 5
+      # A USGS rate limit can ask for up to an hour's wait.
       - run: node scripts/canary.ts
+        timeout-minutes: 75
         env:
           USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
           CCO_API_KEY: ${{ secrets.CCO_API_KEY }}
