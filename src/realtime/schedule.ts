@@ -131,10 +131,15 @@ export async function schedule({
           log("blocked; resting for an hour");
           notBefore = clock() + BLOCKED_MS;
         }
-        // At most once a day, so a station that stays changed doesn't ask GitHub every pass;
-        // an hour after a refresh that couldn't start.
-        if (result.summary?.datumChanged && now >= refreshAfter)
-          refreshAfter = now + ((await refresh()) ? 24 : 1) * HOUR_MS;
+        if (result.summary?.datumChanged && clock() >= refreshAfter) {
+          // A timeout may mean GitHub started the refresh but lost its reply.
+          refreshAfter = clock() + HOUR_MS;
+          try {
+            if (await refresh()) refreshAfter = clock() + 24 * HOUR_MS;
+          } catch (error) {
+            log(`refresh: ${error instanceof Error ? error.message : error}`);
+          }
+        }
       } catch (error) {
         log(error instanceof Error ? error.message : String(error));
         if (error instanceof Deferred) notBefore = clock() + error.wait;

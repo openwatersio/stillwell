@@ -15,7 +15,7 @@ The container, `Poller`, is a `standard-1` instance (½ vCPU, 4 GiB) built from 
 Every pass that ends writes a row to `polls`, clean when it ran to the end, wasn't blocked, and some station it asked had new values.
 
 - **A source whose metadata sets `poller: "hourly"`**, as CCO does, has every station in one hourly group. Before starting its pass, the poller reserves the hour in D1's `poll_reservations`. A killed pass or lost reply still uses that hour, even after a restart. The reservation also respects earlier passes in `polls` and the hour after a blocked pass ends. If the store can't confirm a reservation, the poller tries the store again in five minutes without contacting the source.
-- **A station in another datum** fails its pass, and the poller starts that source's Monthly refresh through the GitHub API, at most once a day.
+- **A station in another datum** fails its pass, and the poller starts that source's Monthly refresh through the GitHub API, at most once a day. If the request fails or times out, the poller waits an hour before trying again. Each attempt first checks the past day's dispatched runs for a refresh GitHub may already have started.
 - **A station a source withholds** has its live values deleted, within the limit every other withholding keeps; the Worker's `ACCEPT_WITHHELD` variable set to `1` accepts more, as `--accept-withheld` does.
 - **Its output.** It answers `GET /health` and `GET /log`, its last 300 lines. The Worker serves `/log` to holders of `STORE_TOKEN`, and logs it every 10 minutes.
 

@@ -10,6 +10,7 @@ import {
   type PassResult,
 } from "../src/realtime/schedule.ts";
 import { emptySummary } from "../src/store/recent.ts";
+import { refresh } from "../src/realtime/refresh.ts";
 
 const MINUTE = 60_000;
 
@@ -229,6 +230,70 @@ describe("schedule", () => {
       pass: async () => ({ ...ok([360]), summary: changed }),
     });
     assert.deepEqual(refreshes, [0, 60, 120]);
+  });
+
+  it("waits an hour after a rejected refresh without delaying the next poll", async () => {
+    let now = 0;
+    const attempts: number[] = [];
+    const polls: number[] = [];
+    const changed = { ...emptySummary("poll test", 1), datumChanged: true };
+    await schedule({
+      clock: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+      stopped: () => now >= 70 * MINUTE,
+      log: () => {},
+      refresh: async () => {
+        attempts.push(now / MINUTE);
+        throw new Error("timeout");
+      },
+      pass: async () => {
+        polls.push(now / MINUTE);
+        return { ...ok([360]), summary: changed };
+      },
+    });
+    assert.deepEqual(attempts, [0, 60]);
+    assert.deepEqual(
+      polls,
+      Array.from({ length: 12 }, (_, i) => i * 6),
+    );
+  });
+
+  it("finds a refresh whose acknowledgement was lost before dispatching another", async (t) => {
+    let posted = 0;
+    const unrelated = [
+      { display_title: "Refresh test", conclusion: "cancelled" },
+      { display_title: "Refresh test-other", conclusion: "success" },
+      { display_title: "Refetch test", conclusion: null },
+    ];
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posted++;
+        throw new Error("lost acknowledgement");
+      }
+      if (!posted)
+        return Response.json({ workflow_runs: unrelated, total_count: unrelated.length });
+      const page = new URL(url).searchParams.get("page");
+      return Response.json({
+        total_count: 101,
+        workflow_runs:
+          page === "2"
+            ? [{ display_title: "Refresh ea test", conclusion: null }]
+            : Array(100).fill(unrelated[1]),
+      });
+    });
+    await assert.rejects(refresh("test", "token"), /lost acknowledgement/);
+    assert.equal(await refresh("test", "token"), true);
+    assert.equal(posted, 1);
+  });
+
+  it("doesn't dispatch on an incomplete list of previous refreshes", async (t) => {
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+      assert.notEqual(init.method, "POST");
+      return Response.json({ workflow_runs: [], total_count: 1 });
+    });
+    await assert.rejects(refresh("test", "token"), /Incomplete list/);
   });
 
   it("counts intervals from when a pass began, after a wait for a slot, and rests from when it ended", async () => {
