@@ -4,6 +4,7 @@ import test from "node:test";
 import { setTransport } from "../src/http.ts";
 import { Flag } from "../src/schema.ts";
 import { source as meds } from "../src/sources/meds/index.ts";
+import { catalogueChanges, iwlsActivity } from "../src/sources/meds/status.ts";
 import { contributorNotice, NOTICES } from "../src/sources/uhslc/notices.ts";
 
 const archiveNotice = [
@@ -319,6 +320,42 @@ test("MEDS retains the full download notice and refuses a changed navigation con
       new Date("1909-02-18T10:00:00Z"),
     ),
     /download terms changed/,
+  );
+});
+
+test("MEDS refuses a partial IWLS list even when Victoria and every named backfill remain", async () => {
+  const previous = Object.fromEntries(
+    (await meds.stations()).map((s) => [s.source_id, { active: s.status === "active" }]),
+  );
+  const plan = await meds.schedule!.lists!(new Date("2027-01-02Z"));
+  const keep = ["7120", ...plan.slice(1).map(([id]) => id!)];
+  const rows = keep.map((id) => ({ code: id.padStart(5, "0"), operating: true }));
+  assert.throws(() => iwlsActivity(rows, previous), /IWLS.*active/);
+});
+
+test("MEDS accepts an explicit retirement and keeps unlisted historical gauges inactive", () => {
+  const previous = { "490": { active: true }, "382": { active: false } };
+  const victoria = { code: "07120", operating: true };
+  const halifax = { code: "00490", operating: false };
+  const active = iwlsActivity([victoria, halifax], previous);
+  assert.equal(active("7120"), true);
+  assert.equal(active("490"), false);
+  assert.equal(active("382"), false);
+  assert.throws(() => iwlsActivity([victoria], previous), /490/);
+  assert.throws(() => iwlsActivity([victoria, { code: halifax.code }], previous), /490/);
+  assert.throws(
+    () => iwlsActivity([victoria, halifax, { ...halifax, operating: true }], previous),
+    /490/,
+  );
+  assert.throws(() => iwlsActivity([halifax], previous), /Victoria/);
+});
+
+test("MEDS reports changed status separately from added and removed gauges", () => {
+  const on = { active: true };
+  const off = { active: false };
+  assert.deepEqual(
+    catalogueChanges({ 1: on, 2: off, 3: off, 4: on }, { 1: off, 2: on, 4: on, 5: off }),
+    { added: ["5"], removed: ["3"], activated: ["2"], retired: ["1"] },
   );
 });
 

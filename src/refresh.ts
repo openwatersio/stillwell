@@ -960,17 +960,24 @@ export function epochOf(station: StoredStation): number {
 }
 
 /**
- * A list that suddenly lists fewer than half the active or live stations it
- * did is a truncated response, not half the network retiring; taken at its
- * word, it would end those stations' feeds and backfills.
+ * A truncated list can still name every gauge and lose the status that
+ * starts its feeds or backfills. Count the same IDs on both sides so a
+ * newly active gauge can't mask the loss of another.
  */
 export function shrankSharply(previous: Station[], fetched: ListedStation[]): string | null {
   const active = previous.filter((s) => s.status === "active");
+  const current = new Map(fetched.filter((s) => s.status === "active").map((s) => [s.id, s]));
+  const retained = active.filter((s) => current.has(s.id));
   for (const [what, before, now] of [
-    ["stations", active.length, fetched.length],
-    ["live stations", active.filter((s) => s.live).length, fetched.filter((s) => s.live).length],
+    ["stations", active.length, retained.length],
+    [
+      "live stations",
+      active.filter((s) => s.live).length,
+      retained.filter((s) => s.live && current.get(s.id)!.live).length,
+    ],
   ] as const)
-    if (before >= 20 && now < before / 2) return `lists ${now} ${what}, down from ${before}`;
+    if (before >= 20 && now < before / 2)
+      return `lists ${now} ${what}, down from ${before} among the same IDs`;
   return null;
 }
 

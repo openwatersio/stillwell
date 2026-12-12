@@ -18,8 +18,8 @@
  * whose documented originator is the gauge's number, or, where UHSLC documents
  * none, that is within `NEAR_KM` and has the gauge's name.
  *
- * It refuses to write when a station list no longer has a gauge the catalogue
- * holds, IWLS's list lacks Victoria Harbour, two GESLA records give one
+ * It refuses to write when a gauge would leave the catalogue, IWLS's list
+ * lacks an active gauge or operating Victoria Harbour, two GESLA records give one
  * station number, or a page's dates or digital table can't be read. Pages are
  * read through the disk cache.
  */
@@ -31,6 +31,7 @@ import type { Kind } from "../src/schema.ts";
 import { stations as geslaStations } from "../src/sources/gesla/index.ts";
 import current from "../src/sources/meds/catalog.json" with { type: "json" };
 import { ABROAD } from "../src/sources/meds/decisions.ts";
+import { catalogueChanges, iwlsActivity } from "../src/sources/meds/status.ts";
 import { NOTICES } from "../src/sources/uhslc/notices.ts";
 import { distanceKm } from "../src/stats.ts";
 import { readStationList } from "../src/store/parquet.ts";
@@ -191,14 +192,10 @@ async function stationPage(id: string, region: string): Promise<Page> {
 
 const gesla = (await geslaStations()).filter((s) => s.contributor === "MEDS");
 const listed = await regions();
-const iwlsList = JSON.parse(await getText(IWLS_STATIONS, { fresh: true, timeout: 60 })) as {
-  code: string;
-  operating: boolean;
-}[];
-const iwls = new Map((Array.isArray(iwlsList) ? iwlsList : []).map((s) => [s.code, s.operating]));
-// An empty or broken answer would mark every gauge inactive.
-if (iwls.get("07120") !== true)
-  throw new Error("IWLS's station list lacks Victoria Harbour, operating");
+const active = iwlsActivity(
+  JSON.parse(await getText(IWLS_STATIONS, { fresh: true, timeout: 60 })),
+  current,
+);
 const relays = ((await readStationList(stationListPath(PUBLIC_STORE, "uhslc"))) ?? []).filter((s) =>
   s.attribution.includes(NOTICES.meds!.credit!),
 );
@@ -283,7 +280,7 @@ for (const record of gesla.sort((a, b) => a.source_id.localeCompare(b.source_id)
     lon: page.lon,
     kind: record.kind,
     region,
-    active: iwls.get(id.padStart(5, "0")) ?? false,
+    active: active(id),
     links: [record.id, ...relayed.map((s) => s.id).sort()],
     coverage,
   };
@@ -292,6 +289,12 @@ for (const record of gesla.sort((a, b) => a.source_id.localeCompare(b.source_id)
 const sorted = Object.fromEntries(
   Object.entries(catalog).sort(([a], [b]) => Number(a) - Number(b)),
 );
+for (const line of left) console.log(`left out ${line}`);
+const changes = catalogueChanges(current, sorted);
+for (const [change, ids] of Object.entries(changes))
+  if (ids.length) console.log(`${change} MEDS stations ${ids.join(", ")}`);
+if (changes.removed.length)
+  throw new Error(`Refusing to drop MEDS stations ${changes.removed.join(", ")}`);
 const file = new URL("../src/sources/meds/catalog.json", import.meta.url);
 await writeFile(
   file,
@@ -300,7 +303,6 @@ await writeFile(
     filepath: file.pathname,
   }),
 );
-for (const line of left) console.log(`left out ${line}`);
 console.log(
   `${Object.keys(sorted).length} of GESLA's ${gesla.length} MEDS records kept, ${left.length} left out`,
 );
