@@ -606,7 +606,7 @@ export async function backfillYear(
     const bad = !rows.length && kept.length > 0;
     // An empty fetch is an outage, a year the source no longer publishes, or a
     // datum it no longer serves; it never empties a file.
-    if (!rows.length && !bad) return "empty";
+    if (!rows.length && !fetched.rows.length) return "empty";
     // Flagged bad here, since no gauge reads such a level; the source's own flag stays as it sent it, where it's known.
     if (bad)
       rows = kept.map((r) => ({
@@ -618,6 +618,8 @@ export async function backfillYear(
     const { rows: stored, datums } = await series.get(year);
     await refuseOtherDatum(path, station, datums);
     if (product === "levels" && stored.length) report.hadFile = true;
+    // Values too large for FLOAT still count on a file the direct read confirmed.
+    if (!rows.length) return "empty";
     // A stored level outside `SPAN_M` goes, as a fetch drops one.
     // A year of placeholders read again isn't counted a second time.
     const existing =

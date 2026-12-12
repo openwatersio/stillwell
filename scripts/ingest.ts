@@ -1117,10 +1117,10 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               } else if (rows !== undefined && !report.dropped.count)
                 console.log(`${label}: ${rows} rows`);
             } catch (error) {
-              // A failed fetch writes nothing. A failed write can leave a new file with the old row.
-              if (report.writeFailed) {
-                uncertain.add(station.id);
-                // The fetched counts can't be reconstructed by a file reread.
+              // A failed neighbor read can stop QC after the target and its datum
+              // are known. Its fetch counts still belong to the target.
+              if (report.writeFailed || report.hadFile) {
+                if (report.writeFailed) uncertain.add(station.id);
                 const file = series.path(year);
                 if (report.months) counted.set(file, report.months);
                 if (!written.has(file)) {

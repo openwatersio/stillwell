@@ -1234,6 +1234,56 @@ describe("backfill script", () => {
     }
   });
 
+  it("keeps an unlisted year's counts when a neighbor read prevents QC", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
+    await writeYears(store, "coops", []);
+    const path = (y: number) => seriesPath(store, "levels", "coops", "1", y);
+    const stored = [{ time: Date.UTC(2023, 0, 1), level: 0, flag: Flag.good }];
+    await writeObservations(path(2023), stored, "STND");
+    writeFileSync(path(2024), "not parquet");
+    const run = backfillCoops(store, ["1", "2023", "2024"], { FILL_YEARS: "2023" });
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /2024\.parquet/);
+    assert.deepEqual(await readObservations(path(2023)), stored);
+    assert.equal((await readBackfilled(store, "coops")).size, 0);
+    const pending = (await readYears(store, "coops"))!;
+    assert.ok(pending.has("coops/1 null null"));
+    assert.deepEqual(pending.get("coops/1 1 2023")?.below_span, Array(12).fill(1));
+  });
+
+  it("keeps counts of oversized levels on an unlisted file without inventing an absent one", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(
+      stationListPath(store, "coops"),
+      ["1", "2"].map((id) => coopsStation(id, "active")),
+    );
+    await writeYears(store, "coops", [{ id: "coops/1", epoch: null, year: null }]);
+    const file = seriesPath(store, "levels", "coops", "1", 2023);
+    const stats = await writeObservations(
+      file,
+      [{ time: Date.UTC(2023, 6, 1), level: 1, flag: Flag.good }],
+      "STND",
+    );
+    const run = backfillCoops(store, ["1,2", "2023-07-01", "2023-08-01", "--refetch"], {
+      OVERSIZED_LEVELS: "1",
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const pending = (await readYears(store, "coops"))!;
+    assert.ok(pending.has("coops/1 null null"));
+    assert.equal(pending.get("coops/1 1 2023")?.above_span?.[6], 1);
+    assert.ok(!pending.has("coops/2 1 2023"));
+    await reconcileYears(store, "coops");
+    const years = (await readYears(store, "coops"))!;
+    assert.deepEqual([...years.keys()], ["coops/1 1 2023"]);
+    assert.equal(years.get("coops/1 1 2023")?.version, stats.version);
+    assert.deepEqual(outOfSpan([...years.values()]).get("coops/1"), {
+      below: 0,
+      above: 1,
+      years: [2023],
+    });
+  });
+
   it("keeps only the station mark when a new year's COPY fails before writing", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
