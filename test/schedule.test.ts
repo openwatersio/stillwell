@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { parse } from "yaml";
 import { recentDays } from "../src/store/paths.ts";
 import {
   BLOCKED_MS,
@@ -375,6 +376,14 @@ describe("schedule", () => {
   });
 
   it("counts a completed source refresh even when Monthly was later cancelled", async (t) => {
+    // GitHub derives the job name from the job ID and matrix, and the step name from its command.
+    const { jobs } = parse(readFileSync(".github/workflows/monthly.yml", "utf8"));
+    assert.equal(jobs.plan.name, undefined);
+    assert.equal(jobs.lists.name, undefined);
+    assert.deepEqual(Object.keys(jobs.lists.strategy.matrix), ["source"]);
+    const steps: { name?: string; run?: string }[] = jobs.lists.steps;
+    const step = steps.find((s) => s.run?.includes("scripts/monthly.sh refresh"));
+    assert.ok(step?.run);
     const created_at = new Date().toISOString();
     let completed = false;
     let posts = 0;
@@ -392,7 +401,7 @@ describe("schedule", () => {
               conclusion: "cancelled",
               steps: [
                 {
-                  name: 'Run scripts/monthly.sh refresh "$SOURCE"',
+                  name: step.name ?? `Run ${step.run}`,
                   conclusion: completed ? "success" : "skipped",
                 },
               ],

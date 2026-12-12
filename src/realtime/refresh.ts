@@ -1,8 +1,8 @@
 const HOUR_MS = 3_600_000;
 
 /**
- * Start the Monthly refresh of one source after a datum change, unless one
- * that refreshes it started on `main` in the last day.
+ * Start the Monthly refresh of one source after a datum change. Check prior
+ * runs and retry failed plans as described in workers/live/README.md.
  * Returns when a confirmed refresh's cooldown ends, or null to recheck in an hour.
  */
 export async function refresh(

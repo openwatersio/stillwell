@@ -11,7 +11,7 @@
  * STILLWELL_STORE the store it reads the station lists from. With PORT set, it
  * answers `GET /health` there, which the Worker asks to know it's up. With
  * GITHUB_TOKEN set, a source reporting a station in another datum starts the
- * Monthly refresh of that source, unless one started in the last day. With
+ * Monthly refresh of that source (retry policy in workers/live/README.md). With
  * STILLWELL_RESTART=1, which says something starts it again, it stops for a
  * source its outbound address can't reach (src/realtime/egress.ts).
  */
