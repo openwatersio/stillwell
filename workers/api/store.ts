@@ -12,7 +12,8 @@ import { buildCatalog, type Catalog, type CatalogStation } from "../../src/api/c
 import type { EpochSpan, LevelsData } from "../../src/api/handler.ts";
 import { MAX_VALUES, stepSampler, type StoredLevel, TooManyValues } from "../../src/api/levels.ts";
 import { Flag } from "../../src/schema.ts";
-import { offsetsPath, seriesPath, stationsPath } from "../../src/store/paths.ts";
+import { offsetRows, type OffsetStation } from "../../src/offsets.ts";
+import { seriesPath, stationsPath } from "../../src/store/paths.ts";
 import { retryRewrite } from "../../src/store/rewrite.ts";
 
 /** The parts of a D1 binding the Worker uses. */
@@ -135,12 +136,6 @@ async function eachRow(
   }
 }
 
-async function readRows(file: AsyncBuffer, columns: string[]): Promise<ParquetRow[]> {
-  const rows: ParquetRow[] = [];
-  await eachRow(file, columns, (row) => rows.push(row));
-  return rows;
-}
-
 const STATION_COLUMNS = [
   "id",
   "source",
@@ -156,6 +151,8 @@ const STATION_COLUMNS = [
   "preferred",
   "same_as",
   "datum",
+  "datums",
+  "datums_source",
   "chart_datum",
   "official_chart_datum_offset_m",
   "frame",
@@ -169,46 +166,55 @@ const STATION_COLUMNS = [
   "epochs",
 ];
 
-/** The public stations and their offsets, from `stations.parquet` and `offsets.parquet` in `bucket`. */
-export async function loadCatalog(bucket: Bucket): Promise<Catalog> {
-  const [stationsFile, offsetsFile] = await Promise.all(
-    [stationsPath(""), offsetsPath("")].map(async (key) => {
-      const object = await bucket.get(key);
-      if (!object?.arrayBuffer) throw new Error(`no ${key} in the store`);
-      return object.arrayBuffer();
-    }),
-  );
-  type Epoch = {
-    id: number;
+export type VersionedCatalog = Catalog & { etag: string };
+
+/**
+ * A publish can stop between offsets.parquet and stations.parquet. Take each
+ * station and its offsets from the same row, with the publisher's offsetRows.
+ * The ETag belongs to the very object these rows came from.
+ */
+export async function loadCatalog(
+  bucket: Bucket,
+  previous?: VersionedCatalog | null,
+): Promise<VersionedCatalog> {
+  const object = await bucket.get(stationsPath(""));
+  if (!object?.arrayBuffer) throw new Error("no stations.parquet in the store");
+  const file = await object.arrayBuffer();
+  if (previous && previous.etag === object.etag) return previous;
+  type Epoch = OffsetStation["epochs"][number] & {
     since: number | null;
     until: number | null;
-    to_current: number | null;
-    state: string;
   };
   const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
   // Whole seconds, as the API writes every other time.
   const seconds = (t: unknown) => iso((t as number | null) ?? null)?.replace(".000Z", "Z") ?? null;
-  const stations: Record<string, unknown>[] = [];
-  // Each epoch's fields as arrays in step, as buildCatalog takes them, made
-  // as each row is read so the rest of the epoch, such as its datums, isn't kept.
-  await eachRow(stationsFile!, STATION_COLUMNS, ({ epochs, ...s }) => {
-    const list = (epochs ?? []) as Epoch[];
-    stations.push({
-      ...s,
-      first: seconds(s.first),
-      last: seconds(s.last),
-      epoch_ids: list.map((e) => e.id),
-      since: list.map((e) => iso(e.since)),
-      until: list.map((e) => iso(e.until)),
-      to_current: list.map((e) => e.to_current),
-      state: list.map((e) => e.state),
-    });
+  const catalog: Catalog = new Map();
+  let count = 0;
+  // Keep only the finished entries. On a reload, the previous list also has to fit in memory.
+  await eachRow(file, STATION_COLUMNS, (s) => {
+    const list = (s.epochs ?? []) as Epoch[];
+    const offsets = offsetRows(s as OffsetStation);
+    count += offsets.length;
+    buildCatalog(
+      [
+        {
+          ...s,
+          first: seconds(s.first),
+          last: seconds(s.last),
+          epoch_ids: list.map((e) => e.id),
+          since: list.map((e) => iso(e.since)),
+          until: list.map((e) => iso(e.until)),
+          to_current: list.map((e) => e.to_current),
+          state: list.map((e) => e.state),
+        },
+      ],
+      offsets,
+      catalog,
+    );
   });
-  const offsets = await readRows(offsetsFile!, ["station", "epoch", "datum", "offset_m"]);
-  // An empty file is a broken publish; the last list keeps serving.
-  if (!stations.length) throw new Error("no stations in stations.parquet");
-  if (!offsets.length) throw new Error("no offsets in offsets.parquet");
-  return buildCatalog(stations, offsets);
+  if (!catalog.size) throw new Error("no stations in stations.parquet");
+  if (!count) throw new Error("no offsets in stations.parquet");
+  return Object.assign(catalog, { etag: object.etag });
 }
 
 /** One D1 `live` value: epoch, time, level, flag, source flag and received, times in epoch ms. */

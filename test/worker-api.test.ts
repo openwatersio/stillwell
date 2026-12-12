@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,8 +88,8 @@ function station(id: string, fields: Partial<StoredStation> = {}): StoredStation
     kind: "coastal",
     interval_s: 360,
     datum: "STND",
-    datums: {},
-    datums_source: {},
+    datums: { MLLW: 2 },
+    datums_source: { MLLW: "source" },
     datums_epoch: {},
     datums_attribution: [],
     chart_datum: "MLLW",
@@ -232,6 +232,7 @@ describe("the Worker", () => {
       station("smhi/2130", { commercial_use: false }),
     ]);
     await writeOffsets(join(store, "offsets.parquet"), [
+      { station: "coops/9447130", epoch: 1, datum: "MLLW", offset_m: 2.5 },
       { station: "coops/9447130", epoch: 2, datum: "MLLW", offset_m: 2 },
     ]);
     const obs = join(store, "coops/9447130/levels");
@@ -360,15 +361,83 @@ describe("the Worker", () => {
       (await levels(`${range}&datum=station`)).levels.map((l) => l.level),
       [0.75, 0.75, 1, 1],
     );
-    // Epoch 1 has no offset to MLLW, so only epoch 2's values are shown in it.
+    // Both epochs convert to MLLW, through epoch 1's shift to epoch 2.
     assert.deepEqual(
       (await levels(range)).levels.map((l) => l.level),
-      [3, 3],
+      [2.75, 2.75, 3, 3],
     );
     assert.deepEqual(
       [...new Set(asked.filter((k) => k.startsWith("coops/9447130/levels/")))].sort(),
       ["coops/9447130/levels/1/2026.parquet", "coops/9447130/levels/2/2026.parquet"],
     );
+  });
+
+  it("serves both datums from one publish through an interruption and rollback", async (t) => {
+    const id = "coops/9447130";
+    const saved = await Promise.all(
+      ["stations", "offsets"].map(async (name) => {
+        const path = join(store, name + ".parquet");
+        return { path, bytes: await readFile(path) };
+      }),
+    );
+    t.after(async () => {
+      for (const { path, bytes } of saved) await writeFile(path, bytes);
+    });
+    const range = "start=2025-06-01&end=2025-06-02&step=1h";
+    const pair = async () => {
+      const read = async (datum: string) =>
+        (await levels(range + "&datum=" + datum)).levels[0]!.level;
+      return [await read("station"), await read("MLLW")];
+    };
+    assert.deepEqual(await pair(), [1.5, 3.5]);
+    await writeOffsets(join(store, "offsets.parquet"), [
+      { station: id, epoch: 1, datum: "MLLW", offset_m: 3.5 },
+      { station: id, epoch: 2, datum: "MLLW", offset_m: 2 },
+    ]);
+    // Publish stops here. Both a warm reload and a fresh isolate see the previous conversions.
+    mock.timers.setTime(NOW + 11 * 60_000);
+    await get(PATH);
+    assert.deepEqual(await pair(), [1.5, 3.5]);
+    resetCatalog();
+    cache.clear();
+    assert.deepEqual(await pair(), [1.5, 3.5]);
+    const changed = station(id);
+    changed.epochs[0]!.to_current = 1.5;
+    await writeList([changed]);
+    resetCatalog();
+    // Neither a cached historical response nor its last-good copy belongs to the new list.
+    d1Down.yes = true;
+    assert.equal((await get(PATH + "?" + range + "&datum=MLLW")).status, 503);
+    d1Down.yes = false;
+    assert.deepEqual(await pair(), [2.5, 4.5]);
+    await writeFile(saved[0]!.path, saved[0]!.bytes);
+    mock.timers.setTime(NOW + 22 * 60_000);
+    await get(PATH);
+    assert.deepEqual(await pair(), [1.5, 3.5]);
+    await writeList([station(id, { commercial_use: false })]);
+    resetCatalog();
+    assert.equal((await get(PATH + "?" + range + "&datum=MLLW")).status, 451);
+    assert.equal((await get(PATH + "?" + range + "&datum=station")).status, 451);
+    await writeList([station("coops/1")]);
+    resetCatalog();
+    assert.equal((await get(PATH + "?" + range + "&datum=MLLW")).status, 404);
+  });
+
+  it("ignores cached levels written before the Worker checked the catalogue version", async () => {
+    const { canonical, last } = normalize(new URLSearchParams(), NOW);
+    for (const key of [canonical, last + "&last-good"]) {
+      cache.set(
+        PATH + "?" + key,
+        Response.json(
+          { levels: [{ level: 9 }] },
+          {
+            headers: { "X-Levels-Expires": String(NOW + DAY) },
+          },
+        ),
+      );
+    }
+    d1Down.yes = true;
+    assert.equal((await get(PATH)).status, 503);
   });
 
   it("serves any range from the year files, reading nothing of D1", async () => {
@@ -575,7 +644,8 @@ describe("the Worker", () => {
       );
       assert.equal(again.status, 200);
       assert.equal(again.headers.get("Cache-Control"), "public, max-age=300");
-      assert.equal(reads(), 1);
+      // A cold isolate checks the catalogue version before using a cached answer.
+      assert.equal(reads(), 2);
     });
 
     it("gives a cached copy only the time it has left, and reads again past its expiry", async () => {
@@ -652,7 +722,19 @@ describe("the Worker", () => {
 });
 
 describe("the station list", () => {
-  it("is read from stations.parquet and its offsets, as the server read it", async () => {
+  it("keeps a frozen height offset but drops a frozen tidal offset when the fit took over", async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "worker-frozen-"));
+    t.after(() => rm(dir, { recursive: true }));
+    const s = station("coops/9447130", { datums_source: { MLLW: "fit" } });
+    s.epochs[0]!.to_current = null;
+    s.epochs[0]!.datums = { MLLW: 2.1, NAVD88: -0.123456 };
+    await writeStations(join(dir, "stations.parquet"), [s]);
+    const catalog = await loadCatalog(bucket(dir, [], { yes: false }));
+    assert.deepEqual(catalog.get(s.id)!.offsets.get(1), new Map([["NAVD88", -0.123456]]));
+    assert.deepEqual(catalog.get(s.id)!.offsets.get(2), new Map([["MLLW", 2]]));
+  });
+
+  it("reads the station list and its offsets from the same object, including older files", async () => {
     const store = await mkdtemp(join(tmpdir(), "worker-catalog-"));
     try {
       await writeStations(join(store, "stations.parquet"), [
@@ -667,7 +749,9 @@ describe("the station list", () => {
         { station: "coops/9447130", epoch: 1, datum: "MLLW", offset_m: 2.5 },
         { station: "coops/9447130", epoch: 2, datum: "MLLW", offset_m: 2 },
       ]);
-      const catalog = await loadCatalog(bucket(store, [], { yes: false }));
+      const files = bucket(store, [], { yes: false });
+      const catalog = await loadCatalog(files);
+      assert.equal(await loadCatalog(files, catalog), catalog);
       const seattle = catalog.get("coops/9447130")!;
       assert.equal(seattle.levels, true);
       assert.equal(seattle.commercial_use, true);
@@ -708,7 +792,8 @@ describe("the station list", () => {
       const earlier = await loadCatalog(bucket(store, [], { yes: false }));
       assert.equal(earlier.get("coops/9447130")!.official_chart_datum_offset_m, null);
       await rm(join(store, "offsets.parquet"));
-      await assert.rejects(loadCatalog(bucket(store, [], { yes: false })), /offsets/);
+      const alone = await loadCatalog(bucket(store, [], { yes: false }));
+      assert.deepEqual(alone.get("coops/9447130")!.offsets, seattle.offsets);
     } finally {
       await rm(store, { recursive: true });
     }
