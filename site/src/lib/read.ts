@@ -64,7 +64,7 @@ export async function readStations(
   try {
     file = await asyncBufferFromUrl({ url, requestInit });
   } catch (error) {
-    // A day with no values has no file.
+    // A daily file may be missing before its first successful export.
     if (missing(error, requestInit)) return [];
     throw error;
   }

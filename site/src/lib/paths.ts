@@ -19,7 +19,7 @@ export function seriesUrl(folder: string, id: string, year: number, epoch = 1) {
 
 /**
  * A source's daily files of observed levels for the last `days` UTC days, oldest first. Today's is rewritten
- * every hour, and a day with no values has no file.
+ * every hour. A successful export writes an empty file for a day with no values.
  */
 export function recentUrls(source: string, days = 8, now = Date.now()) {
   const today = Math.floor(now / 86400e3);

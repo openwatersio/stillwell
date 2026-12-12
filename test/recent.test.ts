@@ -41,6 +41,8 @@ import {
   type Source,
   type Station,
 } from "../src/schema.ts";
+import { errata, sourceOf } from "../src/sources/index.ts";
+import { withErrata } from "../src/errata.ts";
 import * as usgs from "../src/sources/usgs/index.ts";
 
 const HOUR = 3_600_000;
@@ -626,6 +628,89 @@ describe("compactRecent", () => {
     const rows = await readYears(root, "test");
     assert.deepEqual(rows!.get("test/a 1 2026"), { id: a.id, epoch: 1, year: 2026, ...actual });
     assert.deepEqual([...rows!.keys()], ["test/a 1 2026", "test/a 1 2027", "test/b 1 2027"]);
+  });
+
+  it("applies current errata when an older daily export would undo a correction", async () => {
+    const root = store();
+    const day = Date.UTC(2027, 0, 1);
+    const gauge = station("03291585", {
+      source: "usgs",
+      id: "usgs/03291585",
+      live: false,
+      status: "inactive",
+    });
+    const file = seriesPath(root, "levels", "usgs", gauge.source_id, 2027);
+    const old = { ...at(day, 1, day + HOUR), source_flag: Flag.preliminary };
+    await writeObservations(file, [{ ...old, flag: Flag.suspect }], "NAP");
+    const rows = [
+      old,
+      at(day + HOUR, 2),
+      { ...at(day + 2 * HOUR, 3), flag: Flag.bad, source_flag: Flag.good },
+    ];
+    await writeRecent(recentDayPath(root, "usgs", "2027-01-01"), [
+      rows.map((r) => ({ ...r, station: gauge.id, epoch: 1 })),
+    ]);
+    const fold = () =>
+      compactRecent({
+        source: sourceOf("usgs"),
+        stations: [gauge],
+        storeFor: () => root,
+        start: day,
+        end: day + DAY,
+      });
+    assert.deepEqual((await fold()).failed, []);
+    assert.deepEqual(
+      (await readObservations(file)).map((r) => [r.flag, r.source_flag]),
+      [
+        [Flag.suspect, Flag.preliminary],
+        [Flag.suspect, Flag.preliminary],
+        [Flag.bad, Flag.good],
+      ],
+    );
+    assert.equal((await fold()).files, 0);
+  });
+
+  it("limits folded flags to the named station and UTC span and keeps unknown source flags unknown", async () => {
+    const root = store();
+    const day = Date.UTC(2026, 10, 4);
+    const a = station("a");
+    const b = station("b");
+    const adapter = withErrata(source({}), [
+      {
+        ...errata.find((e) => e.id === "usgs-uncoded-point-series")!,
+        source: "test",
+        stations: [a.id],
+        since: "2026-11-04",
+        until: "2026-11-05",
+      },
+    ]);
+    for (const start of [day, day + DAY])
+      await writeRecent(recentDayPath(root, "test", new Date(start).toISOString().slice(0, 10)), [
+        [a, b].map((s) => ({ ...at(start, 1), station: s.id, epoch: 1 })),
+        [{ ...at(start + HOUR, 2), station: a.id, epoch: 1, flag: Flag.bad }],
+      ]);
+    const fold = () =>
+      compactRecent({
+        source: adapter,
+        stations: [a, b],
+        storeFor: () => root,
+        start: day,
+        end: day + 2 * DAY,
+      });
+    assert.deepEqual((await fold()).failed, []);
+    assert.equal((await fold()).files, 0);
+    const values = (s: StoredStation) =>
+      readObservations(seriesPath(root, "levels", "test", s.source_id, 2026));
+    const rows = await values(a);
+    assert.deepEqual(
+      rows.map((r) => r.flag),
+      [Flag.suspect, Flag.bad, Flag.preliminary, Flag.bad],
+    );
+    assert.equal(rows[1]!.source_flag, undefined);
+    assert.deepEqual(
+      (await values(b)).map((r) => r.flag),
+      [Flag.preliminary, Flag.preliminary],
+    );
   });
 
   it("records a year it folds a station's values from its first hour of, and no other", async () => {

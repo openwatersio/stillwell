@@ -11,7 +11,7 @@ import type { StationObservation } from "../src/store/parquet.ts";
 import type { ObservationStore } from "../src/realtime/live.ts";
 import { difference, gapsDue, intervalOf, pollSource } from "../src/realtime/poll.ts";
 import { formatSummary } from "../src/store/recent.ts";
-import { withinSpan } from "../src/sources/index.ts";
+import { sourceOf, withinSpan } from "../src/sources/index.ts";
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 5, 12);
@@ -96,6 +96,62 @@ const at = (time: number, level: number, flag: Flag = Flag.preliminary): Observa
 });
 
 describe("pollSource", () => {
+  it("never moves a partial day's first live reading ahead of the archive's coverage", async () => {
+    const a = station("a");
+    const first = at(NOW - 18 * HOUR, 1);
+    const isolated = at(NOW - 30 * HOUR, 2);
+    const store = memory();
+    await store.write([{ ...first, station: a.id, epoch: 1 }]);
+    await pollSource({
+      source: {
+        ...source({}),
+        sweepsWhole: true,
+        recentKeepsStored: true,
+        recent: async (_, start) => new Map([[a.id, [isolated].filter((r) => r.time >= +start)]]),
+      },
+      stations: [a],
+      store,
+      since: NOW - 12 * HOUR,
+      now: NOW,
+      clean: NOW - HOUR,
+    });
+    // The API consults the year file for 09:00 only while D1 starts later than that.
+    assert.deepEqual(
+      (await store.read([a.id], 0)).map((r) => r.time),
+      [first.time],
+    );
+  });
+
+  it("doesn't resurrect a withdrawn reading when an older snapshot replays it", async () => {
+    const a = station("a");
+    const store = memory();
+    const old = at(NOW - 2 * HOUR, 1);
+    const newer = at(NOW - HOUR, 3);
+    let snapshot = [old, newer];
+    const poll = (now: number) =>
+      pollSource({
+        source: {
+          ...source({}),
+          sweepsWhole: true,
+          recent: async (_, start) => new Map([[a.id, snapshot.filter((r) => r.time >= +start)]]),
+        },
+        stations: [a],
+        store,
+        since: now - 12 * HOUR,
+        now,
+        clean: now - HOUR,
+      });
+    await poll(NOW);
+    snapshot = [newer];
+    await poll(NOW + HOUR);
+    snapshot = [at(old.time, 2), newer];
+    await poll(NOW + 24 * HOUR);
+    assert.deepEqual(
+      (await store.read([a.id], 0)).map((r) => r.time),
+      [newer.time],
+    );
+  });
+
   it("keeps earlier readings that a partial recent snapshot omits", async () => {
     const a = station("a");
     const first = at(NOW - 2 * HOUR, 1);
@@ -267,6 +323,40 @@ describe("pollSource", () => {
     assert.deepEqual([...summary.droppedBy!.keys()], [a.id]);
     assert.deepEqual(summary.stale, [a.id]);
     assert.match(formatSummary(summary), /test\/a: its fetch left out 1 level outside/);
+  });
+
+  it("corrects retained USGS readings after a pause without fetching the gauge", async () => {
+    const gauge = station("03291585", {
+      source: "usgs",
+      id: "usgs/03291585",
+      live: false,
+      status: "inactive",
+    });
+    const store = memory();
+    const time = Date.UTC(2026, 9, 29);
+    const row = { ...at(time, 1), station: gauge.id, epoch: 1, received: time + HOUR };
+    await store.write([row, { ...row, station: "usgs/other" }]);
+    const poll = () =>
+      pollSource({
+        source: {
+          ...sourceOf("usgs"),
+          recent: async (stations) => {
+            assert.deepEqual(stations, []);
+            return new Map();
+          },
+        },
+        stations: [gauge],
+        store,
+        since: NOW - HOUR,
+        now: NOW,
+      });
+    assert.equal((await poll()).values, 0);
+    assert.deepEqual(await store.read([gauge.id], 0), [
+      { ...row, flag: Flag.suspect, source_flag: Flag.preliminary },
+    ]);
+    assert.equal((await store.read(["usgs/other"], 0))[0]!.flag, Flag.preliminary);
+    await poll();
+    assert.equal(store.written, 3);
   });
 
   it("writes a value whose source flag changed, keeping when it first arrived", async () => {

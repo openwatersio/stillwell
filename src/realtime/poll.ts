@@ -1,4 +1,5 @@
 import { tooManyWithheld, withheldReason } from "../withhold.ts";
+import { withSpans } from "../qc.ts";
 import { isHeld } from "../epochs.ts";
 import { sweepDrops } from "../span.ts";
 import type { Observation, Source, StoredStation } from "../schema.ts";
@@ -96,6 +97,24 @@ export async function pollSource({
   const refused = tooManyWithheld(id, withheld.length, known);
   if (refused && !accept) throw new Error(refused);
   await store.removeStations(withheld);
+  // D1 wins over the archive. A paused gauge may never have another fetch
+  // to correct its live flags before the API and daily exports read them.
+  if (source.flaggedSpans) {
+    const start = Math.floor(keepFrom / DAY_MS) * DAY_MS;
+    const affected = new Map<string, [number, number][]>();
+    for (const station of held) {
+      if (withheld.includes(station)) continue;
+      const spans = source.flaggedSpans({ id: station });
+      if (spans.some(([from, to]) => from <= now && to > start)) affected.set(station, spans);
+    }
+    for (const batch of chunks([...affected.keys()], BATCH)) {
+      const rows = Map.groupBy(await store.read(batch, start), (r) => r.station);
+      const changes = [...rows].flatMap(
+        ([station, had]) => difference(had, withSpans(had, affected.get(station)!)).changed,
+      );
+      if (changes.length) await store.write(changes);
+    }
+  }
   const live = polled(source, all).filter(due);
   // A station whose new epoch is held keeps its values but isn't fetched.
   const fetching = live.filter((s) => !isHeld(s.epochs));

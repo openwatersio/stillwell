@@ -24,26 +24,22 @@ Hourly water levels at the surface-water gauges of Louisiana's Coastwide Referen
 - **Access:** `cims.coastal.la.gov/robots.txt` disallows all automated access. CPRA's CIMS team, asked whether a weekly download of the export was all right, pointed to the same page and file ([#49](https://github.com/openwatersio/stillwell/issues/49)). The export is downloaded in Actions only; the weekly canary reads only its last 64 KB and the CSV's first 64 KB, whose header it checks with the adapter's parser.
 - **Station refresh:** a refresh reads the two CIMS layers, not the export. Some layer IDs end in a no-break space, which is trimmed.
 - **Unknown labels and zones:** an elevation under any other `Sensor Environment` label but `Surface Water` or `Marsh Well` fails the run, so one such row stops every station's fetch until the adapter knows the label, as a row outside CST does.
-- **Download:** the server answers byte ranges, at about 150 to 550 KB/s a connection. The adapter reads the central directory from the last 64 KB (the zip is under 4 GB, so it ends in the classic end record, and only the CSV's entry carries ZIP64 sizes), downloads the CSV's deflated bytes as 16 MB ranges, eight at once, to the response cache (`STILLWELL_CACHE`, under `crms/<crc>-<size>-v<format>/`, the format of the split files and the rules that read them), reads the tail again to check the export wasn't rebuilt meanwhile, checks the bytes against the zip's CRC, and splits the rows by station into files of their own in one pass. Every later fetch in the run reads its station's file. A run therefore downloads the export once, on its first fetch; expect 10 minutes to an hour, and about 2.5 GB of disk. A failed load fails every station of the run without downloading again, except that an export rebuilt during the download, or one that doesn't match its CRC, is downloaded once more. A row whose number of fields isn't the header's is counted in the log. An export with more than 100 such rows and more than 1% of all rows, or with no surface-water elevations at all, fails the run as a changed format, rather than leave every station empty. Old weeks' directories aren't removed, which matters only for a local cache.
+- **Download:** the server answers byte ranges, at about 150 to 550 KB/s a connection. The adapter reads the central directory from the last 64 KB (the zip is under 4 GB, so it ends in the classic end record, and only the CSV's entry carries ZIP64 sizes), downloads the CSV's deflated bytes as 16 MB ranges, eight at once, to the response cache (`STILLWELL_CACHE`, under `crms/<crc>-<size>-v<format>/`, the format of the split files and the rules that read them), reads the tail again to check the export wasn't rebuilt meanwhile, checks the bytes against the zip's CRC, and splits the rows by station into files of their own in one pass. Every later fetch in the run reads its station's file. The first fetch reuses a completed split with the same CRC, size and format after reading the ZIP directory and local header. With a cold cache, expect 10 minutes to an hour and about 2.5 GB of disk. A failed load fails every station of the run without downloading again, except that an export rebuilt during the download, or one that doesn't match its CRC, is downloaded once more. A row whose number of fields isn't the header's is counted in the log. An export with more than 100 such rows and more than 1% of all rows, or with no surface-water elevations at all, fails the run as a changed format, rather than leave every station empty. Old weeks' directories aren't removed, which matters only for a local cache.
 - **Refetch:** the Monthly refetch reads every station in the list, inactive ones included (`--with-inactive`), since CIMS can retire a gauge before its last months reach the export.
 - **Geoids:** a value against any other geoid for its time fails the fetch, so a later move, such as to GEOID18, stops ingest until the new geoid and its date are added to the adapter's check.
 
 ### Backfill
 
-Dispatch Monthly with `sources: crms` to start the list, then backfill through the Ingest workflow. Each run downloads the export once, and `backfill … all` skips inactive stations, about 50 of which hold years of record, so the history is one run naming every station in the list, active or not, from 2006, both epochs, dispatched with `timeout` at 360 minutes. The IDs come from the list:
+Dispatch Monthly with `sources: crms` to start the list, then backfill through the Ingest workflow. Retired stations can still have readings in the latest export, so include them in both runs. Use a timeout of 360 minutes for the history, which covers both epochs.
 
 ```bash
-duckdb -noheader -list -c "CREATE SECRET (TYPE http, EXTRA_HTTP_HEADERS MAP {'User-Agent': 'openwaters-stillwell/1 (+https://github.com/openwatersio/stillwell)'}); select string_agg(source_id, ',' order by source_id) from 'https://stillwell.openwaters.io/stations/crms.parquet'" | tail -n 1
+node scripts/ingest.ts backfill crms all 2006 2026 --with-inactive
 ```
 
-```bash
-node scripts/ingest.ts backfill crms <those IDs> 2006 2026
-```
-
-Then the current year, after the next Sunday's export, so the store reads one export a week:
+Wait for the following Sunday's export before fetching 2026 so the store reads one export a week.
 
 ```bash
-node scripts/ingest.ts backfill crms all 2026 2027
+node scripts/ingest.ts backfill crms all 2026 2027 --with-inactive
 ```
 
 From then on, Monthly's refetch on the 9th reads every station's last three years from that month's export.
