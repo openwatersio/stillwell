@@ -35,6 +35,7 @@ import {
   type StoredStation,
 } from "../src/schema.ts";
 import { readObservationFile, writeObservations, writeStationList } from "../src/store/parquet.ts";
+import { writeYears } from "../src/store/years.ts";
 import {
   appliedBaselinePath,
   appliedPath,
@@ -43,7 +44,6 @@ import {
   stationListPath,
 } from "../src/store/paths.ts";
 import { requalify } from "../src/store/requalify.ts";
-import { writeYears } from "../src/store/years.ts";
 
 const HOUR = 3_600_000;
 const day = (d: string) => Date.parse(`${d}T00:00:00Z`);
