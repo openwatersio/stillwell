@@ -4,6 +4,7 @@ import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import Erratum from "../../components/Erratum.astro";
 import { stations, stationsById, years, json } from "../../lib/store";
 import { flagChart } from "../../lib/render";
+import { flagTotals } from "../../lib/flag-years";
 import { markdown } from "../../lib/markdown";
 import { readme } from "../../lib/readme";
 
@@ -18,14 +19,7 @@ const { source: s } = Astro.props;
 const list = (await stations()).filter((d) => d.source === s.id);
 const live = list.filter((d) => d.live).length;
 const commercial = list.filter((d) => d.commercial_use).length;
-const byYear = new Map<number, Record<string, any>>();
-for (const rows of (await years(s.id)).values())
-  for (const r of rows) {
-    const y = byYear.get(r.year) ?? { year: r.year };
-    for (const flag of ["good", "interpolated", "preliminary", "suspect", "bad"])
-      y[flag] = (y[flag] ?? 0) + Number(r[flag] ?? 0);
-    byYear.set(r.year, y);
-  }
+const { totals, pending } = flagTotals((await years(s.id)).values());
 const about = readme(s.id);
 const headings = [
   { depth: 2, slug: "terms", text: "Terms" },
@@ -129,7 +123,10 @@ const first = list.reduce<Date | undefined>(
   )}
 
   <h2 id="values">Values by year</h2>
-  <Fragment set:html={flagChart([...byYear.values()].sort((a, b) => a.year - b.year))} />
+  {pending.length > 0 && (
+    <p>Flag counts are pending for {pending.join(", ")}. Those years are omitted from the chart.</p>
+  )}
+  {totals.length > 0 && <Fragment set:html={flagChart(totals)} />}
 
   <h2 id="stations">Stations</h2>
   <input

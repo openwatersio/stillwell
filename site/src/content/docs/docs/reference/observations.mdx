@@ -124,7 +124,7 @@ Which of a station's years aren't accounted for is in `stations.parquet`: its `m
 
 <Schema resource="inventory" />
 
-A row with a null `epoch` and `year` marks a station whose rows may be out of date: a run is writing its files, or one stopped partway. It can have a year with a file but no row. Read the list again later, and don't cache the station's files while it's marked. A mark usually clears the next night, but a station with many files can stay marked a few nights. The row's `epoch`, `year`, `path`, `hours`, flag counts and `version` are null, so a filter on `epoch` or `year`, as in the queries here and on the Tools pages, leaves it out, and sums skip it. A query that counts rows or lists every row of the inventory needs `WHERE year IS NOT NULL`.
+A row with a null `epoch` and `year` marks a station whose rows may be out of date: a run is writing its files, or one stopped partway. A file can be missing from the list, or its row can have a year and path but null `hours`, flag counts and `version` until the store reads it again. Those counts are unknown. Read the list again later, and don't cache the station's files while it's marked. A mark usually clears the next night, but a station with many files can stay marked a few nights. The mark's `epoch`, `year`, `path`, `hours`, flag counts and `version` are null, so a filter on `epoch` or `year`, as in the queries here and on the Tools pages, leaves it out, and sums skip it. A query that counts rows or lists every row of the inventory needs `WHERE year IS NOT NULL`.
 
 The years of one station since 2020, with how many of each year's values its source hasn't checked:
 
@@ -145,7 +145,7 @@ WHERE id = 'rws/hoekvanholland' AND year >= 2020`}
 
 ### Keeping a local copy
 
-To keep a local copy of a year, read its row in the inventory first, then download the file and store the row's `version` beside it. Download it again only when the inventory shows a different `version`. Read in that order, a download that lands just after the store rewrote the file holds newer rows than the version stored with it, which costs one more download next time but never leaves a stale copy. A file's HTTP `ETag` works as well for a conditional request with `If-None-Match`, but treat it as a tag to compare, not a checksum.
+To keep a local copy of a year, read its row in the inventory first. Wait for the station's mark to clear and for the year to have a `version`, then download the file and store the row's `version` beside it. Download it again only when the inventory shows a different `version`. Read in that order, a download that lands just after the store rewrote the file holds newer rows than the version stored with it, which costs one more download next time but never leaves a stale copy. A file's HTTP `ETag` works as well for a conditional request with `If-None-Match`, but treat it as a tag to compare, not a checksum.
 
 Every file is served with `Cache-Control: no-cache`, since any of them can be rewritten, past years included, so a browser checks the `ETag` before it reuses a copy and gets a short `304` when nothing has changed. A file uploaded in several parts has an `ETag` that isn't its MD5.
 

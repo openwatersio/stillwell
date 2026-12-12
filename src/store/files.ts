@@ -933,7 +933,8 @@ export const FILES = {
         name: "hours",
         type: "INTEGER",
         nullable: true,
-        description: "How many UTC hours hold at least one value, of any flag.",
+        description:
+          "How many UTC hours hold at least one value, of any flag. Null on a mark or while the file awaits statistics.",
       },
       ...FLAG_COUNTS.map((name, flag): Column => ({
         name,
@@ -946,7 +947,7 @@ export const FILES = {
         type: "VARCHAR",
         nullable: true,
         description:
-          "A hash of the file's rows, which changes when any row's `time`, `level_m`, `flag`, `source_flag` or `received` does, and only then.",
+          "Null on a mark or while the file awaits statistics. Otherwise a hash of the file's rows, which changes when any row's `time`, `level_m`, `flag`, `source_flag` or `received` does, and only then.",
       },
       {
         name: "below_span",

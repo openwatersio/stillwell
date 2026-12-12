@@ -4,17 +4,9 @@ interface Props {
   years: Record<string, any>[];
 }
 const { years } = Astro.props;
-const rows = years.map((y) => ({
-  year: Number(y.year),
-  good: Number(y.good ?? 0),
-  interpolated: Number(y.interpolated ?? 0),
-  preliminary: Number(y.preliminary ?? 0),
-  suspect: Number(y.suspect ?? 0),
-  bad: Number(y.bad ?? 0),
-}));
 ---
 
-<flag-chart data-years={JSON.stringify(rows)}></flag-chart>
+<flag-chart data-years={JSON.stringify(years)}></flag-chart>
 
 <script>
   import * as Plot from "@observablehq/plot";
