@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
+import { commandProblems, laneOf } from "../src/jobs/commands.ts";
 
 type Step = { uses?: string; run?: string; with?: Record<string, string | boolean> };
 
@@ -313,7 +314,7 @@ describe("pruning the link and match files", () => {
   });
 });
 
-describe("an Ingest fit's budget", () => {
+describe("Ingest concurrency and fit budget", () => {
   type Job = { steps: { id?: string; run?: string; env?: Record<string, string> }[] };
   const { group, ingest }: Record<string, Job> = parse(
     readFileSync(".github/workflows/ingest.yml", "utf8"),
@@ -338,6 +339,49 @@ describe("an Ingest fit's budget", () => {
     assert.equal(run.status, 0, run.stdout);
     return run.outputs;
   };
+
+  it("serializes every CLI writer with the other jobs that write the same files", () => {
+    const commands = [
+      "analyze coops",
+      "backfill coops all 2020 2021",
+      "compact coops",
+      "delete-years coops 1 1 2020",
+      "drop coops",
+      "fit coops",
+      "inventory coops",
+      "links",
+      "matches",
+      "misplaced coops",
+      "publish",
+      "requalify coops all 2020 2021",
+      "stations coops --no-publish",
+      "withhold coops",
+    ];
+    const cli = readFileSync("scripts/ingest.ts", "utf8");
+    assert.deepEqual(
+      [...cli.matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]).sort(),
+      commands.map((args) => args.split(" ")[0]),
+    );
+    for (const args of [
+      ...commands,
+      "inventory --rebuild-inventory coops",
+      "--concurrency 4 inventory coops",
+    ]) {
+      const words = args.split(" ");
+      const command = words[0];
+      const expected =
+        command === "publish"
+          ? "store"
+          : command === "links" || command === "matches"
+            ? command
+            : "store-coops";
+      if (command === "stations") assert.equal(runGroup(args).status, 1);
+      else assert.match(outputs(args), new RegExp(`^name=${expected}$`, "m"), args);
+      assert.equal(laneOf(words), expected, args);
+      if (command !== "fit") assert.deepEqual(commandProblems(words, 180), [], args);
+    }
+    assert.match(commandProblems(["years", "coops"], 180)[0], /not a command/);
+  });
 
   it("gives a fit without one 120 minutes, or what the timeout leaves", () => {
     assert.match(outputs("fit pegelonline"), /^budget=120$/m);

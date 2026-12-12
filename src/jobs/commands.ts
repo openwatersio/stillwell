@@ -14,7 +14,7 @@ const ARITY: Record<string, number> = {
   drop: 1,
   misplaced: 1,
   "delete-years": 4,
-  years: 1,
+  inventory: 1,
   analyze: 1,
   stations: 1,
 };
@@ -56,7 +56,8 @@ export function isSource(id: string): boolean {
 export function laneOf(args: string[]): string {
   const [command, source] = words(args);
   if (command === "links" || command === "matches") return command;
-  return ARITY[command] > 0 && source ? `store-${source}` : "store";
+  // A fit runs in its source's group too, though migrations can't run one.
+  return (command === "fit" || ARITY[command] > 0) && source ? `store-${source}` : "store";
 }
 
 /** Why ingest arguments can't run as a migration step, or nothing when they can. */
