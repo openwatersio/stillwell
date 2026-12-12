@@ -1,4 +1,6 @@
 import type { RunSummary } from "../store/recent.ts";
+import { recentDays } from "../store/paths.ts";
+import { LIVE_DAYS } from "../../workers/live/types.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -129,4 +131,43 @@ export async function schedule({
 
 export function seconds(interval: number): number {
   return Math.max(60, interval || DEFAULT_INTERVAL_S);
+}
+
+/**
+ * Export the last seven days once a UTC day, today every hour, and retry unfinished uploads on
+ * that source's next run. A day outside D1's window could appear empty even if its file holds values.
+ */
+export function dailyExports(
+  write: (source: string, days: string[]) => Promise<string[] | null>,
+  log: (message: string) => void = console.error,
+): (source: string, now: number) => Promise<void> {
+  const previous = new Map<string, { day: string; pending: string[] }>();
+  return async (source, now) => {
+    const last = previous.get(source);
+    const retained = recentDays(now, LIVE_DAYS + 1);
+    const today = retained.at(-1)!;
+    const due = last?.day === today ? [today] : recentDays(now, 7);
+    const retry: string[] = [];
+    for (const day of last?.pending ?? []) {
+      if (retained.includes(day)) retry.push(day);
+      else log(`${source} ${day}: export still pending past D1 retention, leaving the file alone`);
+    }
+    const days = [...due.filter((day) => !retry.includes(day)), ...retry];
+    let written: string[] | null;
+    try {
+      written = await write(source, days);
+    } catch (error) {
+      log(`${source}: export failed: ${error instanceof Error ? error.message : error}`);
+      written = [];
+    }
+    // No station list yet. The first export with a list still needs the whole week.
+    if (written === null) {
+      previous.set(source, { day: "", pending: retry });
+      return;
+    }
+    // Rotate the retries so a day that kills the process can't keep cutting off the same later days.
+    const pending = days.filter((day) => !written.includes(day));
+    if (pending.length > 1) pending.push(pending.shift()!);
+    previous.set(source, { day: today, pending });
+  };
 }

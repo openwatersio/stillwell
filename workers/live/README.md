@@ -30,7 +30,8 @@ Containers have no bindings of their own, so the poller reaches D1 and R2 throug
 `<source>/recent/<YYYY-MM-DD>.parquet` holds a source's live stations' values for one UTC day, with the year files' columns plus `station` and `epoch`, written from D1 by [server/export.ts](../../server/export.ts):
 
 - **Today's file** is rewritten at 5 past each hour, so it's up to an hour behind the API.
-- **The 7 days up to today** are rewritten on the first run after midnight UTC, and when the poller starts, so values a source revises late reach them. A day is final once it's 6 days old. A day with no values writes an empty file.
+- **The 7 days up to today** are rewritten on the first run after midnight UTC, and when the poller starts, so values a source revises late reach them. A day with no values writes an empty file.
+- **Failed uploads** leave the other days to run. Each hour the poller retries the days that source didn't finish alongside today's file. It keeps retries in memory, so a restart starts again with the usual 7 days. Once a day is more than 8 days old the poller logs any outstanding failure and leaves the file alone, since D1 may have dropped its values.
 - **Files of days more than 30 days old** are deleted by the cron at 03:45 UTC, which lists the store's folders and each one's `recent/`, so a source added needs nothing here. The year files are the archive.
 
 Compaction folds them into the year files, and the site's level chart and source page, the station refresh's epoch discovery, withholding and `scripts/check-files.ts` read them. The whole export of 7 days for every source takes about 12 minutes.

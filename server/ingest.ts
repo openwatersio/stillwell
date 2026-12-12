@@ -20,11 +20,11 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { sources, sourceOf } from "../src/sources/index.ts";
 import type { Source } from "../src/schema.ts";
-import { recentDays } from "../src/store/paths.ts";
 import { egress, restartDue, unreachable } from "../src/realtime/egress.ts";
 import { liveStore } from "../src/realtime/live.ts";
 import {
   BLOCKED_MS,
+  dailyExports,
   PassError,
   schedule,
   slots,
@@ -105,22 +105,23 @@ await Promise.all([
 health?.close();
 
 /**
- * Write the daily files until the process stops: the last 7 days at start, so a restart misses none, then today's
- * every hour at `EXPORT_MINUTE`, and the 7 days up to today after midnight, so a day's late values reach its file.
+ * Write the daily files at `EXPORT_MINUTE`, in a pass slot so each export shares the passes' memory budget.
  */
 async function exports(): Promise<void> {
   // After the first passes, so a start doesn't export an empty today.
   await sleep(10 * MINUTE_MS);
-  // The UTC day of the last run that rewrote the 7 days: a run that starts late, past midnight's hour, still does.
-  let rewrote = "";
+  const write = dailyExports(exportSource);
   while (!stopping) {
-    const now = Date.now();
-    const today = recentDays(now, 1)[0]!;
-    const days = rewrote === today ? [today] : recentDays(now, 7);
-    let ok = true;
-    for (const { metadata } of chosen)
-      if (!stopping) ok = (await exportSource(metadata.id, days)) && ok;
-    if (ok && days.length > 1) rewrote = today;
+    for (const { metadata } of chosen) {
+      if (stopping) break;
+      await passSlots.acquire();
+      try {
+        // Both a stop and midnight can come during the wait for a slot.
+        if (!stopping) await write(metadata.id, Date.now());
+      } finally {
+        passSlots.release();
+      }
+    }
     const next =
       Math.ceil((Date.now() - EXPORT_MINUTE * MINUTE_MS) / HOUR_MS) * HOUR_MS +
       EXPORT_MINUTE * MINUTE_MS;
@@ -128,29 +129,25 @@ async function exports(): Promise<void> {
   }
 }
 
-/** Run server/export.ts for one source, in a pass slot so it shares the passes' memory budget; whether it succeeded. */
-async function exportSource(id: string, days: string[]): Promise<boolean> {
-  await passSlots.acquire();
-  try {
-    // The stop may have come during the wait for a slot.
-    if (stopping) return false;
-    return await new Promise<boolean>((resolve) => {
-      const child = spawn(process.execPath, [EXPORT, id, days.join(",")], {
-        stdio: ["ignore", "inherit", "pipe"],
-      });
-      child.stderr!.on("data", (chunk) => process.stderr.write(chunk));
-      running.add(child);
-      const timer = setTimeout(() => child.kill("SIGKILL"), PASS_TIMEOUT_MS);
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        running.delete(child);
-        if (code !== 0) console.error(`${id}: export ended with ${code}`);
-        resolve(code === 0);
-      });
+/** The days server/export.ts uploaded, or null when the source has no station list yet. */
+function exportSource(id: string, days: string[]): Promise<string[] | null> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [EXPORT, id, days.join(",")], {
+      stdio: ["ignore", "pipe", "pipe"],
     });
-  } finally {
-    passSlots.release();
-  }
+    let out = "";
+    child.stdout.on("data", (chunk) => (out += chunk));
+    child.stderr.on("data", (chunk) => process.stderr.write(chunk));
+    running.add(child);
+    const timer = setTimeout(() => child.kill("SIGKILL"), PASS_TIMEOUT_MS);
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      running.delete(child);
+      if (code !== 0) console.error(`${id}: export ended with ${signal ?? code}`);
+      resolve(code === 0 && !out ? null : out.split("\n").slice(0, -1));
+    });
+  });
 }
 
 /** Poll one source until the process stops (`schedule`). */

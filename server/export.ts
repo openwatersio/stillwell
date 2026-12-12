@@ -41,9 +41,18 @@ try {
       }
     }
     const local = join(dir, `${day}.parquet`);
-    await writeRecent(local, pages());
-    await store.put(recentDayPath("", source, day), readFileSync(local));
-    console.error(`${source} ${day}: ${values ? `${values} values` : "no values"}`);
+    try {
+      await writeRecent(local, pages());
+      await store.put(recentDayPath("", source, day), readFileSync(local));
+      // One line per completed upload, so even an interrupted export can report the days it wrote.
+      console.log(day);
+      console.error(`${source} ${day}: ${values ? `${values} values` : "no values"}`);
+    } catch (error) {
+      console.error(
+        `${source} ${day}: export failed: ${error instanceof Error ? error.message : error}`,
+      );
+      process.exitCode = 1;
+    }
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });
