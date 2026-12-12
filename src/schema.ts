@@ -464,8 +464,8 @@ export interface Source {
   sweepsWhole?: boolean;
   /**
    * An ISO time: until a clean pass of a `sweepsWhole` source finishes after
-   * it, each pass reaches back as a first pass does, to take back days a
-   * pass made before such passes reached that far left out.
+   * it, allow older revisions and suppress withdrawals as on a first pass.
+   * Later passes only fill missing times outside the usual window.
    */
   sweepAgain?: string;
   /**

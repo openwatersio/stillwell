@@ -45,9 +45,8 @@ try {
   groups = [...new Set(polled(source, stations ?? []).map((s) => intervalOf(source, s)))];
   // Only a source that fills values in late takes turns by its last pass.
   const last = source.fillsLate ? await store.lastPass(id).catch(() => null) : null;
-  // A source swept whole with no clean pass on record, or none since its `sweepAgain`, reaches further back. A failed read fails the pass, whose
-  // hours the next one asks again, since without a clean pass on record one of the usual hours would close that
-  // reach for good.
+  // Whole snapshots fill older gaps every pass. The last clean pass determines
+  // whether to allow older revisions and suppress withdrawals.
   const clean = source.recent && source.sweepsWhole ? await store.lastCleanPass(id) : undefined;
   summary = await pollSource({
     source,
