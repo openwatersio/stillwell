@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -9,11 +9,16 @@ import { fetchText, setTransport, type RequestOptions } from "../src/http.ts";
 import { Flag, type Station } from "../src/schema.ts";
 import { originatorIds } from "../src/sources/gesla/index.ts";
 import { crmsOf } from "../src/sources/usgs/index.ts";
-import { originatorSeries, type TiconRecord } from "../src/ticon.ts";
+import type { TiconRecord } from "../src/ticon.ts";
 
-// The split export goes to the cache, read when the module loads.
-process.env.STILLWELL_CACHE = mkdtempSync(join(tmpdir(), "crms-"));
+// TICON also imports the adapter through the registry. Set the cache before
+// either import so a previous run's split ZIP can't skip the range requests.
+const cache = mkdtempSync(join(tmpdir(), "crms-"));
+process.env.STILLWELL_CACHE = cache;
+// An import error can exit before the test runner calls its cleanup hooks.
+process.once("exit", () => rmSync(cache, { recursive: true, force: true }));
 const crms = await import("../src/sources/crms/index.ts");
+const { originatorSeries } = await import("../src/ticon.ts");
 const { forget, header, tuning } = await import("../src/sources/crms/export.ts");
 
 const fixture = (name: string) => readFileSync(new URL(`fixtures/${name}`, import.meta.url));
@@ -95,11 +100,13 @@ function edit(from: string, to: string): Buffer {
 const station = (source_id: string) => ({ source_id, datum: "NAVD88" }) as Station;
 const ALL = [new Date("2000-01-01Z"), new Date("2030-01-01Z")] as const;
 
-beforeEach(() => {
+function resetExport() {
   requests = [];
-  // Each test splits its own zip, in a directory named for its CRC.
   forget();
-});
+  // A different ZIP can hold the same CSV and reuse its split on disk.
+  rmSync(join(cache, "crms"), { recursive: true, force: true });
+}
+beforeEach(resetExport);
 afterEach(() => setTransport(fetchText));
 
 describe("crms stations", () => {
@@ -368,12 +375,15 @@ describe("crms levels", () => {
   });
 
   it("reads a zip that ends in a ZIP64 end record, and refuses one with no end record", async () => {
-    serve(zipOf(CSV, undefined, 0));
-    assert.equal((await crms.levels(station("CRMS0002-H01"), ...ALL))[0]!.level, 0.384);
-    // A ZIP64 end record with extensible data.
-    forget();
-    serve(zipOf(CSV, undefined, 9));
-    assert.equal((await crms.levels(station("CRMS0002-H01"), ...ALL))[0]!.level, 0.384);
+    // With and without extensible data. Both must read the compressed payload.
+    for (const extra of [0, 9]) {
+      resetExport();
+      const zip = zipOf(CSV, undefined, extra);
+      serve(zip);
+      assert.equal((await crms.levels(station("CRMS0002-H01"), ...ALL))[0]!.level, 0.384);
+      const start = 30 + zip.readUInt16LE(26);
+      assert.ok(requests.some((range) => range.startsWith(`bytes=${start}-`)));
+    }
     forget();
     serve(zipOf(CSV).subarray(0, -22));
     await assert.rejects(
@@ -423,6 +433,7 @@ describe("crms levels", () => {
     try {
       serve(zip);
       assert.equal((await crms.levels(station("CRMS0002-H01"), ...ALL))[0]!.level, 0.384);
+      assert.ok(existsSync(join(cache, "crms")));
       assert.ok(requests.length > 20);
       // The canary's header read inflates a stream cut off at 64 KB.
       assert.equal((await header(crms.parser))[0], "Station ID");
