@@ -18,7 +18,7 @@
  * whose documented originator is the gauge's number, or, where UHSLC documents
  * none, that is within `NEAR_KM` and has the gauge's name.
  *
- * It refuses to write when a gauge would leave the catalogue, IWLS's list
+ * It refuses to drop a gauge, period or link. It also stops when IWLS's list
  * lacks an active gauge or operating Victoria Harbour, two GESLA records give one
  * station number, or a page's dates or digital table can't be read. Pages are
  * read through the disk cache.
@@ -280,7 +280,11 @@ for (const record of gesla.sort((a, b) => a.source_id.localeCompare(b.source_id)
     lon: page.lon,
     kind: record.kind,
     region,
-    active: active(id),
+    active: await active(id, async (code) =>
+      JSON.parse(
+        await getText(`${IWLS_STATIONS}?code=${code}`, { fresh: true, pace, timeout: 60 }),
+      ),
+    ),
     links: [record.id, ...relayed.map((s) => s.id).sort()],
     coverage,
   };
@@ -295,6 +299,10 @@ for (const [change, ids] of Object.entries(changes))
   if (ids.length) console.log(`${change} MEDS stations ${ids.join(", ")}`);
 if (changes.removed.length)
   throw new Error(`Refusing to drop MEDS stations ${changes.removed.join(", ")}`);
+if (changes.shortened.length)
+  throw new Error(`Refusing to shorten coverage of MEDS stations ${changes.shortened.join(", ")}`);
+if (changes.unlinked.length)
+  throw new Error(`Refusing to drop links from MEDS stations ${changes.unlinked.join(", ")}`);
 const file = new URL("../src/sources/meds/catalog.json", import.meta.url);
 await writeFile(
   file,

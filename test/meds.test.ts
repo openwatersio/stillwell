@@ -333,14 +333,31 @@ test("MEDS refuses a partial IWLS list even when Victoria and every named backfi
   assert.throws(() => iwlsActivity(rows, previous), /IWLS.*active/);
 });
 
-test("MEDS accepts an explicit retirement and keeps unlisted historical gauges inactive", () => {
+test("MEDS accepts an explicit retirement and keeps unlisted historical gauges inactive", async () => {
   const previous = { "490": { active: true }, "382": { active: false } };
   const victoria = { code: "07120", operating: true };
   const halifax = { code: "00490", operating: false };
   const active = iwlsActivity([victoria, halifax], previous);
-  assert.equal(active("7120"), true);
-  assert.equal(active("490"), false);
-  assert.equal(active("382"), false);
+  const unused = async () => assert.fail("an explicit status needs no second lookup");
+  assert.equal(await active("7120", unused), true);
+  assert.equal(await active("490", unused), false);
+  assert.equal(await active("382", async () => []), false);
+  assert.equal(await active("382", async (code) => [{ code, operating: true }]), true);
+  assert.equal(
+    await active("10", async (code) => {
+      assert.equal(code, "00010");
+      return [{ code, operating: true }];
+    }),
+    true,
+  );
+  await assert.rejects(
+    active("382", async () => [halifax]),
+    /00382/,
+  );
+  await assert.rejects(
+    active("382", async () => [{ code: "00382" }]),
+    /00382/,
+  );
   assert.throws(() => iwlsActivity([victoria], previous), /490/);
   assert.throws(() => iwlsActivity([victoria, { code: halifax.code }], previous), /490/);
   assert.throws(
@@ -351,12 +368,27 @@ test("MEDS accepts an explicit retirement and keeps unlisted historical gauges i
 });
 
 test("MEDS reports changed status separately from added and removed gauges", () => {
-  const on = { active: true };
-  const off = { active: false };
+  const on = { active: true, coverage: [], links: [] };
+  const off = { ...on, active: false };
   assert.deepEqual(
     catalogueChanges({ 1: on, 2: off, 3: off, 4: on }, { 1: off, 2: on, 4: on, 5: off }),
-    { added: ["5"], removed: ["3"], activated: ["2"], retired: ["1"] },
+    { added: ["5"], removed: ["3"], activated: ["2"], retired: ["1"], shortened: [], unlinked: [] },
   );
+});
+
+test("MEDS catches a missing period or relay even when the same gauge remains", () => {
+  const first = ["1964-09-10", "1964-10-09"];
+  const last = ["2006-06-22", "2006-08-15"];
+  const previous = {
+    10: { active: false, coverage: [first, last], links: ["gesla/north_head-10-can-meds"] },
+    905: { active: true, coverage: [last], links: ["uhslc/276", "uhslc/276a"] },
+  };
+  const changes = catalogueChanges(previous, {
+    10: { ...previous[10], coverage: [last] },
+    905: { ...previous[905], coverage: [["2000-01-01", "2010-01-01"]], links: ["uhslc/276"] },
+  });
+  assert.deepEqual(changes.shortened, ["10"]);
+  assert.deepEqual(changes.unlinked, ["905"]);
 });
 
 test("MEDS reads the active gauges' unsettled years again each month", async () => {
