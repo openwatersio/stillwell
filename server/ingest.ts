@@ -16,7 +16,10 @@
  * source its outbound address can't reach (src/realtime/egress.ts).
  */
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sources, sourceOf } from "../src/sources/index.ts";
 import type { Source } from "../src/schema.ts";
@@ -130,24 +133,31 @@ async function exports(): Promise<void> {
 }
 
 /** The days server/export.ts uploaded, or null when the source has no station list yet. */
-function exportSource(id: string, days: string[]): Promise<string[] | null> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [EXPORT, id, days.join(",")], {
-      stdio: ["ignore", "pipe", "pipe"],
+async function exportSource(id: string, days: string[]): Promise<string[] | null> {
+  // A killed child can't clean up its own Parquet files.
+  const dir = mkdtempSync(join(tmpdir(), "daily-"));
+  try {
+    return await new Promise<string[] | null>((resolve, reject) => {
+      const child = spawn(process.execPath, [EXPORT, id, days.join(",")], {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env, TMPDIR: dir },
+      });
+      let out = "";
+      child.stdout.on("data", (chunk) => (out += chunk));
+      child.stderr.on("data", (chunk) => process.stderr.write(chunk));
+      running.add(child);
+      const timer = setTimeout(() => child.kill("SIGKILL"), PASS_TIMEOUT_MS);
+      child.on("error", reject);
+      child.on("close", (code, signal) => {
+        clearTimeout(timer);
+        running.delete(child);
+        if (code !== 0) console.error(`${id}: export ended with ${signal ?? code}`);
+        resolve(code === 0 && !out ? null : out.split("\n").slice(0, -1));
+      });
     });
-    let out = "";
-    child.stdout.on("data", (chunk) => (out += chunk));
-    child.stderr.on("data", (chunk) => process.stderr.write(chunk));
-    running.add(child);
-    const timer = setTimeout(() => child.kill("SIGKILL"), PASS_TIMEOUT_MS);
-    child.on("error", reject);
-    child.on("close", (code, signal) => {
-      clearTimeout(timer);
-      running.delete(child);
-      if (code !== 0) console.error(`${id}: export ended with ${signal ?? code}`);
-      resolve(code === 0 && !out ? null : out.split("\n").slice(0, -1));
-    });
-  });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** Poll one source until the process stops (`schedule`). */
@@ -159,9 +169,11 @@ async function run(source: Source): Promise<void> {
     pass: async (due, seeding) => {
       const hourly = source.metadata.poller === "hourly";
       const result = await pass(id, due, seeding, hourly).catch((error: unknown) => {
-        // A pass that ends with no result breaks the run, as one the host answered does.
-        silent = 0;
-        if (hourly && error instanceof PassError) resting.set(id, Date.now() + HOUR_MS);
+        // A deferred reservation hasn't asked the host and can't break its run of silence.
+        if (error instanceof PassError) {
+          silent = 0;
+          if (hourly) resting.set(id, Date.now() + HOUR_MS);
+        }
         throw error;
       });
       silent = unreachable(result.summary) ? silent + 1 : 0;
@@ -171,7 +183,12 @@ async function run(source: Source): Promise<void> {
       if (silent && !stopping) await restartIfDue(id, silent);
       return result;
     },
-    refresh: () => refresh(id),
+    refresh: async () => {
+      const wait = await live.reserveHour(id, "refresh");
+      if (wait === 0) return refresh(id);
+      if (!Number.isSafeInteger(wait) || wait < 0) throw new Error("invalid refresh reservation");
+      return Date.now() + wait;
+    },
     sleep,
     stopped: () => stopping,
     log: (message) => console.error(`${id}: ${message}`),
@@ -230,11 +247,17 @@ async function pass(
   // A wait this long is a source going unpolled behind others' passes.
   if (Date.now() - asked > MINUTE_MS)
     console.error(`${id}: waited ${Math.round((Date.now() - asked) / 1000)}s for a pass slot`);
+  // A restart during the claim could spend the hour without starting the pass.
+  if (hourly) agreed++;
+  const release = () => {
+    if (hourly) agreed--;
+    passSlots.release();
+  };
   try {
     if (hourly && !stopping) await reserveHour(() => live.reserveHour(id));
     if (stopping) throw new Error("stopping");
   } catch (error) {
-    passSlots.release();
+    release();
     throw error;
   }
   const started = Date.now();
@@ -247,11 +270,10 @@ async function pass(
         { stdio: ["ignore", "pipe", "pipe"] },
       );
     } catch (error) {
-      passSlots.release();
+      release();
       throw new PassError(error instanceof Error ? error.message : String(error), started);
     }
     running.add(child);
-    if (hourly) agreed++;
     const timer = setTimeout(() => child.kill("SIGKILL"), PASS_TIMEOUT_MS);
     let out = "";
     child.stdout!.on("data", (chunk) => (out += chunk));
@@ -262,8 +284,7 @@ async function pass(
       done = true;
       clearTimeout(timer);
       running.delete(child);
-      if (hourly) agreed--;
-      passSlots.release();
+      release();
     };
     child.on("error", (error) => {
       finish();

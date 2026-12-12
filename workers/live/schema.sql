@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS polls (
 );
 CREATE INDEX IF NOT EXISTS polls_source_finished ON polls (source, finished);
 
--- One reservation per source polled hourly by agreement. A pass can die before it writes to polls.
+-- Source IDs reserve hourly polls. Keys refresh/<source> reserve attempts to dispatch Monthly.
 CREATE TABLE IF NOT EXISTS poll_reservations (
   source TEXT PRIMARY KEY,
   started INTEGER NOT NULL

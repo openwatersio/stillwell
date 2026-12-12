@@ -1,6 +1,5 @@
 import type { RunSummary } from "../store/recent.ts";
 import { recentDays } from "../store/paths.ts";
-import { LIVE_DAYS } from "../../workers/live/types.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -92,8 +91,8 @@ export async function schedule({
   log = console.error,
 }: {
   pass: (due: number[] | null, seeding: boolean) => Promise<PassResult>;
-  /** Start the source's station refresh, after a datum change; whether one started or already had. */
-  refresh: () => Promise<boolean>;
+  /** Whether a new refresh started, or the time an existing cooldown ends. */
+  refresh: () => Promise<boolean | number>;
   clock?: () => number;
   sleep: (ms: number) => Promise<void>;
   stopped: () => boolean;
@@ -135,7 +134,9 @@ export async function schedule({
           // A timeout may mean GitHub started the refresh but lost its reply.
           refreshAfter = clock() + HOUR_MS;
           try {
-            if (await refresh()) refreshAfter = clock() + 24 * HOUR_MS;
+            const result = await refresh();
+            if (typeof result === "number") refreshAfter = result;
+            else if (result) refreshAfter = clock() + 24 * HOUR_MS;
           } catch (error) {
             log(`refresh: ${error instanceof Error ? error.message : error}`);
           }
@@ -161,8 +162,8 @@ export function seconds(interval: number): number {
 }
 
 /**
- * Export the last seven days once a UTC day, today every hour, and retry unfinished uploads on
- * that source's next run. A day outside D1's window could appear empty even if its file holds values.
+ * Export today every hour and the previous days once a UTC day. Compact daily starts at 00:40 UTC
+ * and folds the previous six whole days. A later upload of the sixth day misses its final fold.
  */
 export function dailyExports(
   write: (source: string, days: string[]) => Promise<string[] | null>,
@@ -171,15 +172,19 @@ export function dailyExports(
   const previous = new Map<string, { day: string; pending: string[] }>();
   return async (source, now) => {
     const last = previous.get(source);
-    const retained = recentDays(now, LIVE_DAYS + 1);
-    const today = retained.at(-1)!;
-    const due = last?.day === today ? [today] : recentDays(now, 7);
-    const retry: string[] = [];
-    for (const day of last?.pending ?? []) {
-      if (retained.includes(day)) retry.push(day);
-      else log(`${source} ${day}: export still pending past D1 retention, leaving the file alone`);
-    }
-    const days = [...due.filter((day) => !retry.includes(day)), ...retry];
+    const week = recentDays(now, 7);
+    const today = week.at(-1)!;
+    const final = week[0]!;
+    const beforeFold = now < Date.parse(today) + 40 * MINUTE_MS;
+    const due = beforeFold ? week : week.slice(1);
+    const warn = (day: string) =>
+      log(
+        `${source} ${day}: export missed its last scheduled fold, check the day and recover it manually`,
+      );
+    for (const day of last?.pending ?? []) if (!due.includes(day)) warn(day);
+    // A new day already includes every outstanding retry. Give the oldest its last chance first.
+    const retry = last?.pending.filter((day) => due.includes(day)) ?? [];
+    const days = last?.day !== today ? due : retry.includes(today) ? retry : [today, ...retry];
     let written: string[] | null;
     try {
       written = await write(source, days);
@@ -193,7 +198,8 @@ export function dailyExports(
       return;
     }
     // Rotate the retries so a day that kills the process can't keep cutting off the same later days.
-    const pending = days.filter((day) => !written.includes(day));
+    if (days.includes(final) && !written.includes(final)) warn(final);
+    const pending = days.filter((day) => day !== final && !written.includes(day));
     if (pending.length > 1) pending.push(pending.shift()!);
     previous.set(source, { day: today, pending });
   };

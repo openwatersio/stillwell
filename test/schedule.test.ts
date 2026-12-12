@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { describe, it } from "node:test";
+import { recentDays } from "../src/store/paths.ts";
 import {
   BLOCKED_MS,
   PassError,
@@ -262,6 +265,7 @@ describe("schedule", () => {
 
   it("finds a refresh whose acknowledgement was lost before dispatching another", async (t) => {
     let posted = 0;
+    const created_at = new Date().toISOString();
     const unrelated = [
       { display_title: "Refresh test", conclusion: "cancelled" },
       { display_title: "Refresh test-other", conclusion: "success" },
@@ -279,13 +283,44 @@ describe("schedule", () => {
         total_count: 101,
         workflow_runs:
           page === "2"
-            ? [{ display_title: "Refresh ea test", conclusion: null }]
+            ? [{ display_title: "Refresh ea test", conclusion: null, created_at }]
             : Array(100).fill(unrelated[1]),
       });
     });
     await assert.rejects(refresh("test", "token"), /lost acknowledgement/);
-    assert.equal(await refresh("test", "token"), true);
+    assert.equal(await refresh("test", "token"), Date.parse(created_at) + 24 * 3_600_000);
     assert.equal(posted, 1);
+  });
+
+  it("doesn't mistake a failed plan for a refresh or reset a prior run's clock", async (t) => {
+    let planned = false;
+    let posts = 0;
+    const prior = Date.now() - 23 * 3_600_000;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts++;
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/runs/12/jobs"))
+        return Response.json({
+          jobs: [{ name: "plan", conclusion: planned ? "success" : "failure" }],
+        });
+      return Response.json({
+        total_count: 1,
+        workflow_runs: [
+          {
+            id: 12,
+            display_title: "Refresh eccc qld2",
+            conclusion: "failure",
+            created_at: new Date(prior).toISOString(),
+          },
+        ],
+      });
+    });
+    assert.equal(await refresh("eccc", "token"), true);
+    planned = true;
+    assert.equal(await refresh("eccc", "token"), prior + 24 * 3_600_000);
+    assert.equal(posts, 1);
   });
 
   it("doesn't dispatch on an incomplete list of previous refreshes", async (t) => {
@@ -363,6 +398,40 @@ describe("schedule", () => {
       ],
     );
   });
+});
+
+it("waits for an hourly claim and counts unreachable passes across a deferral", () => {
+  const result = spawnSync(process.execPath, ["test/fixtures/poller.ts", "cco", "ea"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PORT: "",
+      STILLWELL_STORE: "https://store.invalid",
+      STILLWELL_LIVE: "https://live.invalid",
+      STILLWELL_RESTART: "1",
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.stdout.trim().split("\n");
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith("pass cco")),
+    ["pass cco 1", "pass cco 3"],
+  );
+  assert.match(result.stderr, /restarting.*cco.*2 passes/);
+
+  // The first week's exports had no list for CCO and one complete line for EA.
+  const week = recentDays(Date.parse("2026-01-01"), 7);
+  const writes = (source: string) =>
+    lines
+      .filter((line) => line.startsWith(`export ${source} `))
+      .map((line) => line.split(" ")[2]!.split(",").sort());
+  assert.deepEqual(writes("cco"), [week, week.slice(1)]);
+  assert.deepEqual(writes("ea"), [week, week.slice(2)]);
+  for (const line of lines.filter((line) => line.startsWith("temporary "))) {
+    const dir = line.slice("temporary ".length);
+    assert.ok(dir);
+    assert.equal(existsSync(dir), false);
+  }
 });
 
 describe("slots", () => {

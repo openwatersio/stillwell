@@ -12,6 +12,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveStore } from "../src/realtime/live.ts";
+import { sourceOf } from "../src/sources/index.ts";
+import { withheldReason } from "../src/withhold.ts";
+import { liveDay } from "../workers/live/types.ts";
 import { exists, writeRecent, type StationObservation } from "../src/store/parquet.ts";
 import { recentDayPath, stationListPath } from "../src/store/paths.ts";
 import { STORE } from "../src/store/stores.ts";
@@ -21,6 +24,10 @@ const PAGE = 50;
 
 const [source, days] = process.argv.slice(2);
 if (!source || !days) throw new Error("usage: export.ts <source> <YYYY-MM-DD,...>");
+const adapter = sourceOf(source);
+const dates = days.split(",");
+for (const day of dates)
+  if (!liveDay(day, Date.now())) throw new Error(`${day} outside the live window`);
 // An empty daily file would prevent the first refresh from starting the list.
 if (!(await exists(stationListPath(STORE, source)))) {
   console.error(`${source}: daily export waits for the station list`);
@@ -29,13 +36,15 @@ if (!(await exists(stationListPath(STORE, source)))) {
 const store = liveStore(process.env.STILLWELL_LIVE ?? "");
 const dir = mkdtempSync(join(tmpdir(), "export-"));
 try {
-  for (const day of days.split(",")) {
+  for (const day of dates) {
     let values = 0;
     async function* pages(): AsyncIterable<StationObservation[]> {
       for (let after = ""; ;) {
         const page = await store.day(source!, day, after, PAGE);
-        values += page.rows.length;
-        if (page.rows.length) yield page.rows;
+        // The poller's cleanup may still be in progress when we read this page.
+        const allowed = page.rows.filter((row) => !withheldReason(adapter, row.station));
+        values += allowed.length;
+        if (allowed.length) yield allowed;
         if (!page.next) return;
         after = page.next;
       }
@@ -44,6 +53,11 @@ try {
     try {
       await writeRecent(local, pages());
       await store.put(recentDayPath("", source, day), readFileSync(local));
+      // The last scheduled fold can start while the upload is in flight.
+      if (Date.now() >= Date.parse(day) + 6 * 86_400_000 + 40 * 60_000)
+        console.error(
+          `${source} ${day}: export may have missed its last fold, run compact manually`,
+        );
       // One line per completed upload, so even an interrupted export can report the days it wrote.
       console.log(day);
       console.error(`${source} ${day}: ${values ? `${values} values` : "no values"}`);
@@ -52,6 +66,9 @@ try {
         `${source} ${day}: export failed: ${error instanceof Error ? error.message : error}`,
       );
       process.exitCode = 1;
+      // One timed-out request can already hold a poll slot for five minutes.
+      // Leave this and the remaining days for the next run.
+      if (error instanceof Error && error.name === "TimeoutError") break;
     }
   }
 } finally {

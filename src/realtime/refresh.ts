@@ -3,14 +3,18 @@ const HOUR_MS = 3_600_000;
 /**
  * Start the Monthly refresh of one source after a datum change, unless one
  * that refreshes it started on `main` in the last day.
- * Returns whether a refresh started or one already had.
+ * Returns whether a refresh started, or when a previous run's cooldown ends.
  */
-export async function refresh(source: string, token = process.env.GITHUB_TOKEN): Promise<boolean> {
+export async function refresh(
+  source: string,
+  token = process.env.GITHUB_TOKEN,
+): Promise<boolean | number> {
   if (!token) {
     console.error(`${source}: a datum changed; set GITHUB_TOKEN to start its refresh`);
     return false;
   }
-  const api = "https://api.github.com/repos/openwatersio/stillwell/actions/workflows/monthly.yml";
+  const actions = "https://api.github.com/repos/openwatersio/stillwell/actions";
+  const api = `${actions}/workflows/monthly.yml`;
   const headers = {
     Authorization: `Bearer ${token}`,
     Accept: "application/vnd.github+json",
@@ -28,13 +32,36 @@ export async function refresh(source: string, token = process.env.GITHUB_TOKEN):
       return false;
     }
     const { workflow_runs, total_count } = (await runs.json()) as {
-      workflow_runs: { display_title: string; conclusion: string | null }[];
+      workflow_runs: {
+        id: number;
+        display_title: string;
+        conclusion: string | null;
+        created_at: string;
+      }[];
       total_count: number;
     };
-    for (const { display_title, conclusion } of workflow_runs) {
+    for (const { id, display_title, conclusion, created_at } of workflow_runs) {
       if (conclusion === "cancelled") continue;
       const [kind, ...ids] = display_title.split(/\s+/);
-      if (display_title === "Monthly" || (kind === "Refresh" && ids.includes(source))) return true;
+      if (display_title !== "Monthly" && !(kind === "Refresh" && ids.includes(source))) continue;
+      if (conclusion === "failure") {
+        // A typo in another source can fail the plan before any list job starts.
+        const response = await fetch(`${actions}/runs/${id}/jobs?per_page=100`, {
+          headers,
+          signal,
+        });
+        if (!response.ok)
+          throw new Error(`can't check Monthly plan for run ${id}: ${response.status}`);
+        const { jobs } = (await response.json()) as {
+          jobs: { name: string; conclusion: string | null }[];
+        };
+        const plan = jobs.find((job) => job.name === "plan");
+        if (!plan) throw new Error(`missing Monthly plan for run ${id}`);
+        if (plan.conclusion === "failure") continue;
+      }
+      const started = Date.parse(created_at);
+      if (!Number.isFinite(started)) throw new Error("Missing Monthly run start time");
+      return started + 24 * HOUR_MS;
     }
     if (total_count === (page - 1) * 100 + workflow_runs.length) break;
     if (workflow_runs.length < 100 || !Number.isSafeInteger(total_count))

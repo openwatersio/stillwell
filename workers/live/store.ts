@@ -2,7 +2,7 @@
 // container reaches under /store/ on the live Worker (index.ts), so it holds no D1 token or R2 key. The client is
 // liveStore in src/realtime/live.ts.
 
-import type { LiveCell, PollRow } from "./types.ts";
+import { liveDay, STORE_TIMEOUT_MS, type LiveCell, type PollRow } from "./types.ts";
 
 /** What the store uses of a D1 statement, so tests can run it on SQLite. */
 export interface Statement {
@@ -54,7 +54,9 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
     if (request.method === "PUT" && url.pathname.startsWith("/files/")) {
       const key = decodeURIComponent(url.pathname.slice("/files/".length));
       // The poller writes only the daily files.
-      if (!DAILY_FILE.test(key)) return json({ error: `not a daily file: ${key}` }, 400);
+      const date = DAILY_FILE.exec(key)?.[2];
+      if (!date || !liveDay(date, Date.now()))
+        return json({ error: `not a current daily file: ${key}` }, 400);
       await env.STORE.put(key, request.body);
       return json({ ok: true });
     }
@@ -244,13 +246,20 @@ export async function reserveHour(db: LiveDb, source: string, now: number): Prom
   const hour = 3_600_000;
   const history =
     "SELECT max(CASE WHEN blocked = 1 THEN finished ELSE started END) AS last FROM polls WHERE source = ?1";
+  // Without a completed pass we don't know when the reply reached the poller.
+  // Allow for the entire request timeout before counting the hour. Refresh
+  // cooldowns run from the attempt and don't have a corresponding pass.
+  const reserved = source.startsWith("refresh/")
+    ? "poll_reservations.started"
+    : `CASE WHEN (${history}) >= poll_reservations.started THEN poll_reservations.started
+       ELSE poll_reservations.started + ${STORE_TIMEOUT_MS} END`;
   const claim = () =>
     db
       .prepare(
         `INSERT INTO poll_reservations (source, started)
          SELECT ?1, ?2 WHERE coalesce((${history}), ?3) <= ?3
          ON CONFLICT(source) DO UPDATE SET started = excluded.started
-         WHERE poll_reservations.started <= ?3 RETURNING started`,
+         WHERE ${reserved} <= ?3 RETURNING started`,
       )
       .bind(source, now, now - hour)
       .all<{ started: number }>();
@@ -274,7 +283,7 @@ export async function reserveHour(db: LiveDb, source: string, now: number): Prom
   if (result.results[0]?.started === now) return 0;
   const { results } = await db
     .prepare(
-      `SELECT max(last) AS last FROM (${history} UNION ALL SELECT started FROM poll_reservations WHERE source = ?1)`,
+      `SELECT max(last) AS last FROM (${history} UNION ALL SELECT ${reserved} FROM poll_reservations WHERE source = ?1)`,
     )
     .bind(source)
     .all<{ last: number | null }>();
