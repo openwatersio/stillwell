@@ -43,6 +43,7 @@ import {
   stationListPath,
 } from "../src/store/paths.ts";
 import { requalify } from "../src/store/requalify.ts";
+import { errata as registered, sourceOf } from "../src/sources/index.ts";
 
 const HOUR = 3_600_000;
 const day = (d: string) => Date.parse(`${d}T00:00:00Z`);
@@ -429,7 +430,27 @@ describe("pending specs", () => {
     assert.deepEqual(verified(second, plan, []).pending, []);
   });
 
-  it("has nothing to do once the code is back to what was applied, so the hold can be cleared", () => {
+  it("revisits a pending removal after a rollback, including a change away from flagged", () => {
+    const applied = verified(null, planSource("rws", null, narrow, new Map())!, []);
+    const kept = narrow.map((e) => ({ ...e, handling: "kept" as const }));
+    for (const changed of [[], kept]) {
+      const remove = planSource("rws", applied, changed, new Map())!;
+      const pending = withPending(applied, remove);
+      assert.deepEqual(withPending(pending, remove), pending);
+      const rollback = planSource("rws", pending, narrow, new Map());
+      assert.ok(rollback);
+      assert.deepEqual(
+        rollback.work.map((w) => w.id),
+        ["rws-e"],
+      );
+      const waiting = verified(pending, rollback, [], new Set(["rws-e"]));
+      assert.ok(planSource("rws", waiting, narrow, new Map()));
+      assert.equal(planSource("rws", verified(waiting, rollback, []), narrow, new Map()), null);
+      assert.equal(planSource("rws", verified(pending, remove, []), changed, new Map()), null);
+    }
+  });
+
+  it("clears a hold on a reverted change that never recorded a pending write", () => {
     const applied = verified(null, planSource("rws", record("rws", []), narrow, new Map())!, []);
     const held = hold(applied, planSource("rws", applied, [], new Map())!, "check", "x", []);
     assert.equal(planSource("rws", held, narrow, new Map()), null);
@@ -750,6 +771,42 @@ describe("apply-errata.ts on a local store", () => {
       const second = run(root, "run");
       assert.equal(second.status, 0, second.stderr);
       assert.doesNotMatch(second.stdout, /- sfwmd:/, "nothing left for sfwmd");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("restores suspect flags when a retirement wrote the year but never verified", async () => {
+    const root = await store();
+    try {
+      const first = run(root, "run");
+      assert.equal(first.status, 0, first.stdout + first.stderr);
+      const id = "sfwmd-tpts-2001-offset";
+      const applied = recordOf(root);
+      const retire = planSource(
+        "sfwmd",
+        applied,
+        registered.filter((e) => e.id !== id),
+        new Map(),
+      )!;
+      const window = () => flags(root, 2001, "2001-03-28", "2001-06-22");
+      const before = await window();
+      assert.ok(before.length && before.every((f) => f === Flag.suspect));
+      // The retiring build saves its plan and clears the span, then stops before verification.
+      writeFileSync(appliedPath(root, "sfwmd"), JSON.stringify(withPending(applied, retire)));
+      const source = { ...sourceOf("sfwmd"), suspect: async () => [] };
+      await requalify(source, stationOf("sfwmd", TPTS), root, 2001, 2002);
+      assert.deepEqual(
+        await window(),
+        before.map(() => Flag.good),
+      );
+      const rollback = run(root, "run");
+      assert.equal(rollback.status, 0, rollback.stdout + rollback.stderr);
+      assert.match(rollback.stdout, /sfwmd-tpts-2001-offset: its check passed/);
+      assert.deepEqual(await window(), before);
+      const restored = recordOf(root);
+      assert.deepEqual(restored.pending, []);
+      assert.equal(planSource("sfwmd", restored, registered, new Map()), null);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
