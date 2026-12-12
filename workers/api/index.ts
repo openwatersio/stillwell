@@ -3,11 +3,12 @@
 // reads D1 and the store's files on R2 itself, and when those don't answer
 // serves the last good copy of levels, marked stale (README.md).
 
-import { CATALOG_MAX_AGE_MS, type Catalog } from "../../src/api/catalog.ts";
+import { CATALOG_MAX_AGE_MS, type Catalog, type CatalogStation } from "../../src/api/catalog.ts";
+import { stationsPath } from "../../src/store/paths.ts";
 import { apiHandler } from "../../src/api/handler.ts";
 import { parseInstant, STEPS, WINDOW_MS } from "../../src/api/levels.ts";
 import { parseStations, stationsKey } from "../../src/api/stations.ts";
-import { type Bucket, type D1, loadCatalog, storeData } from "./store.ts";
+import { type Bucket, type D1, loadCatalog, storeData, type VersionedCatalog } from "./store.ts";
 
 export interface Env {
   /** D1 `stillwell-live`: the poller's last 8 days (workers/live/schema.sql). */
@@ -23,24 +24,28 @@ interface Context {
 interface Cache {
   match(key: Request): Promise<Response | undefined>;
   put(key: Request, response: Response): Promise<void>;
-  delete(key: Request): Promise<boolean>;
 }
 
 const MINUTE = 60_000;
 const PARAMS = ["datum", "end", "include", "includeBad", "official", "start", "step", "units"];
-const LEVELS = /^\/water-levels\/stations\/[^/]+\/[^/]+\/levels$/;
+const LEVELS = /^\/water-levels\/stations\/([^/]+\/[^/]+)\/levels$/;
 const STATIONS = "/water-levels/stations";
 /** How long the last good copy of a range is kept for when the levels can't be read. */
 const LAST_GOOD_S = 86_400;
 /** When a cached copy expires, in epoch milliseconds, stored with it. */
 const EXPIRES = "X-Levels-Expires";
+// Change this when a deploy alone can change conversions for the same station row.
+const CONVERSION = "1/";
 /** How often an isolate reads the station list again, and how soon after a failed read. */
 const RELOAD_MS = 10 * MINUTE;
 const RETRY_MS = 30_000;
+// Bound each caller's wait separately from the shared reload.
+const READ_MS = 3000;
+const answering = new Set<Promise<void>>();
 
 /** This isolate's station list, when its read began, and when to read it again. */
 const stations: {
-  catalog: Catalog | null;
+  catalog: VersionedCatalog | null;
   read: number;
   next: number;
   loading: Promise<void> | null;
@@ -57,7 +62,16 @@ export default {
       return json(405, { message: "Only GET is served" });
     const url = new URL(request.url);
     const list = url.pathname === STATIONS;
-    if (!list && !LEVELS.test(url.pathname)) return json(404, { message: "Not found" });
+    const match = LEVELS.exec(url.pathname);
+    if (!list && !match) return json(404, { message: "Not found" });
+    let id: string | undefined;
+    if (match) {
+      try {
+        id = decodeURIComponent(match[1]!);
+      } catch {
+        return json(404, { message: "Unknown station" });
+      }
+    }
 
     let canonical: string;
     let lastParams = "";
@@ -69,43 +83,92 @@ export default {
       canonical = stationsKey(parsed.query);
     } else ({ canonical, last: lastParams } = normalize(url.searchParams, Date.now()));
     const cache = (globalThis as unknown as { caches: { default: Cache } }).caches.default;
-    const key = new Request(`${url.origin}${url.pathname}?${canonical}`);
+    const path = url.origin + url.pathname;
+    // A key shared with the previous Worker could serve its answer after rollback.
+    // Separate publications also keep a late write from evicting a newer answer.
+    const keyFor = (etag: string) =>
+      new Request(`${path}?${canonical}&catalog=${encodeURIComponent(CONVERSION + etag)}`);
+
+    // A cold hit only needs the current ETag. A shared cache entry cannot tell
+    // us which list is current because isolates can finish writes out of order.
+    if (env.STORE.head && (!stations.catalog || Date.now() - stations.read >= CATALOG_MAX_AGE_MS)) {
+      const object = await within(env.STORE.head(stationsPath("")), 500).catch(() => null);
+      const hit = object && (await cached(cache, keyFor(object.etag)));
+      if (hit) return hit;
+    }
+    // A warm hit starts a due reload too. Pin the request to a single catalogue.
+    const catalog = await catalogFor(env, ctx);
+    if (!catalog)
+      return json(503, {
+        message: list
+          ? "The station list is unavailable; try again shortly"
+          : "Levels are unavailable; try again shortly",
+      });
+    const done = Promise.withResolvers<void>();
+    answering.add(done.promise);
+    try {
+      const key = keyFor(catalog.etag);
+      const hit = await cached(cache, key);
+      if (hit) return hit;
+
+      // A daily publish can update unrelated stations or the list's first and
+      // last dates without invalidating a station's last good answer.
+      const station = id && catalog.get(id);
+      const lastKey =
+        station && station.commercial_use && station.levels
+          ? new Request(
+              `${path}?${lastParams}&last-good=${encodeURIComponent(await stationVersion(station))}`,
+            )
+          : undefined;
+      const answer = await ask(`${url.pathname}?${canonical}`, env, catalog);
+      if (answer) {
+        const reply = respond(answer.status, answer.body, answer.cacheControl);
+        if (answer.status === 200) {
+          const kept = reply.clone();
+          const maxAge = Number(/max-age=(\d+)/.exec(answer.cacheControl)?.[1] ?? 0);
+          kept.headers.set(EXPIRES, String(Date.now() + maxAge * 1000));
+          ctx.waitUntil(cache.put(key, kept));
+          if (lastKey) {
+            const last = respond(200, answer.body, `public, max-age=${LAST_GOOD_S}`);
+            last.headers.set(EXPIRES, String(Date.now() + LAST_GOOD_S * 1000));
+            ctx.waitUntil(cache.put(lastKey, last));
+          }
+        }
+        return reply;
+      }
+
+      if (list) return json(503, { message: "The station list is unavailable; try again shortly" });
+      const last = lastKey && (await cached(cache, lastKey));
+      const kept = last && ((await last.json().catch(() => null)) as object | null);
+      if (!kept) return json(503, { message: "Levels are unavailable; try again shortly" });
+      return json(200, { ...kept, status: "stale" }, "public, max-age=60");
+    } finally {
+      answering.delete(done.promise);
+      done.resolve();
+    }
+  },
+};
+
+/** A failed cache lookup is a miss. The store may still be able to answer. */
+async function cached(cache: Cache, key: Request) {
+  try {
     const hit = await cache.match(key);
-    // Rebuilt, not passed on: the zone's Browser Cache TTL raises a cached
-    // response's max-age to 4 hours, and may keep it that long, so a copy
-    // past its own expiry, or without one, is a miss, and a hit tells the
-    // client only the time it has left.
+    // The zone's Browser Cache TTL can raise max-age to 4 hours. Respect the original expiry.
     const left = hit && Math.ceil((Number(hit.headers.get(EXPIRES)) - Date.now()) / 1000);
     if (hit && left && left > 0)
       return new Response(hit.body, { headers: headers(`public, max-age=${left}`) });
+  } catch (error) {
+    console.error(`levels cache read failed: ${(error as Error).message}`);
+  }
+  return undefined;
+}
 
-    const lastKey = new Request(`${url.origin}${url.pathname}?${lastParams}&last-good`);
-    const answer = await ask(`${url.pathname}?${canonical}`, env, ctx);
-    if (answer) {
-      const reply = respond(answer.status, answer.body, answer.cacheControl);
-      if (answer.status === 200) {
-        const kept = reply.clone();
-        const maxAge = Number(/max-age=(\d+)/.exec(answer.cacheControl)?.[1] ?? 0);
-        kept.headers.set(EXPIRES, String(Date.now() + maxAge * 1000));
-        ctx.waitUntil(cache.put(key, kept));
-        if (!list)
-          ctx.waitUntil(
-            cache.put(lastKey, respond(200, answer.body, `public, max-age=${LAST_GOOD_S}`)),
-          );
-      }
-      // A station withheld or no longer served is never served from an older copy.
-      if (answer.status === 404 || answer.status === 451) ctx.waitUntil(cache.delete(lastKey));
-      return reply;
-    }
-
-    // No older list serves: one could name a station withheld since, which no request for the list would drop.
-    if (list) return json(503, { message: "The station list is unavailable; try again shortly" });
-    const last = await cache.match(lastKey);
-    const kept = last && ((await last.json().catch(() => null)) as object | null);
-    if (!kept) return json(503, { message: "Levels are unavailable; try again shortly" });
-    return json(200, { ...kept, status: "stale" }, "public, max-age=60");
-  },
-};
+/** Only the list uses first and last, which can change on every compaction. */
+async function stationVersion({ first, last, ...fields }: CatalogStation): Promise<string> {
+  const row = JSON.stringify(fields, (_, value) => (value instanceof Map ? [...value] : value));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(row));
+  return CONVERSION + btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
 
 /**
  * The handler's answer, when it gave one: a 200, or a 4xx such as an
@@ -116,10 +179,9 @@ export default {
 async function ask(
   path: string,
   env: Env,
-  ctx: Context,
+  catalog: Catalog,
 ): Promise<{ status: number; body: string; cacheControl: string } | undefined> {
   try {
-    const catalog = await catalogFor(env, ctx);
     const handle = apiHandler({ data: storeData(env.LIVE, env.STORE), catalog: () => catalog });
     const answer = await handle("GET", path);
     if (answer.status !== 200 && (answer.status < 400 || answer.status >= 500)) {
@@ -138,36 +200,75 @@ async function ask(
 }
 
 /**
- * The isolate's station list: read from R2 when it has none, and again in
- * the background every 10 minutes. A failed read keeps the last list, and is
- * tried again after 30 seconds, but a list whose read began over
- * `CATALOG_MAX_AGE_MS` ago isn't answered from, so `levels` serves its last
- * good copy and the station list is a 503: `misplaced` drops rows from files that only an earlier list reads,
- * once the new one has been published for longer.
+ * Read from R2 on a miss in a cold isolate, then every 10 minutes.
+ * A failed read keeps the list for up to `CATALOG_MAX_AGE_MS` from its
+ * last successful read. Later, `misplaced` can drop rows from files that
+ * only an older list reads.
  */
-async function catalogFor(env: Env, ctx: Context): Promise<Catalog | null> {
-  if (Date.now() >= stations.next) {
-    const read = Date.now();
-    stations.loading ??= loadCatalog(env.STORE)
+async function catalogFor(env: Env, ctx: Context): Promise<VersionedCatalog | null> {
+  const now = Date.now();
+  if (now >= stations.next) {
+    // A conditional read can finish immediately. Only a changed list needs
+    // room for a second catalogue. An older range may outlive this wait.
+    const draining = [...answering];
+    answering.clear();
+    const reload = async () => {
+      const read = Date.now();
+      const catalog = await loadCatalog(env.STORE, stations.catalog, async () => {
+        if (draining.length) await within(Promise.all(draining), 10_000).catch(() => {});
+      });
+      return { catalog, read };
+    };
+    // An abandoned request cannot leave every later request attached to a dead promise.
+    stations.next = now + RETRY_MS;
+    const loading = within(reload(), RETRY_MS - READ_MS)
       .then(
-        (catalog) => {
+        ({ catalog, read }) => {
+          if (stations.loading !== loading) return;
           Object.assign(stations, { catalog, read, next: Date.now() + RELOAD_MS });
         },
         (error: Error) => {
           console.error(`station list not read: ${error.message}`);
-          stations.next = Date.now() + RETRY_MS;
         },
       )
-      .finally(() => (stations.loading = null));
+      .finally(() => {
+        if (stations.loading === loading) stations.loading = null;
+      });
+    stations.loading = loading;
+    ctx.waitUntil(loading);
   }
-  const fresh = () => Date.now() - stations.read < CATALOG_MAX_AGE_MS;
-  if ((!stations.catalog || !fresh()) && stations.loading) await stations.loading;
-  else if (stations.loading) ctx.waitUntil(stations.loading);
-  return stations.catalog && fresh() ? stations.catalog : null;
+  // Keep a slow load alive for later requests. Only this caller's wait is short.
+  if (stations.loading) {
+    try {
+      await within(stations.loading, READ_MS);
+    } catch {
+      // Starting a new range here could fill memory while the next list decodes.
+      return null;
+    }
+  }
+  return stations.catalog && Date.now() - stations.read < CATALOG_MAX_AGE_MS
+    ? stations.catalog
+    : null;
+}
+
+/** A late read has no access to the isolate's catalogue or retry state. */
+async function within<T>(read: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      read,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("station list timed out")), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Forgets this isolate's station list, for tests. */
 export function resetCatalog(): void {
+  answering.clear();
   Object.assign(stations, { catalog: null, read: 0, next: 0, loading: null });
 }
 

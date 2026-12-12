@@ -37,8 +37,8 @@ export interface CatalogStation {
   /** The current epoch: the last one open. */
   epoch: number | null;
   /** Each epoch's span, and its meters to the current epoch, null where it doesn't convert. */
-  epochs: Map<number, CatalogEpoch>;
-  /** Each epoch's meters to add to refer a level in it to each named datum, from `offsets.parquet`. */
+  epochs: ReadonlyMap<number, CatalogEpoch>;
+  /** Each epoch's meters to add to refer a level in it to each named datum, as in `offsets.parquet`. */
   offsets: Map<number, Map<string, number>>;
 }
 
@@ -50,6 +50,12 @@ export interface CatalogEpoch {
 }
 
 export type Catalog = Map<string, CatalogStation>;
+
+// Almost every station has just its original epoch. Share this read-only map
+// so that a Worker can hold two catalogues while it reloads the station list.
+const ORIGINAL: ReadonlyMap<number, CatalogEpoch> = new Map([
+  [1, Object.freeze({ since: null, until: null, to_current: 0 })],
+]);
 
 /**
  * How long after its read began the levels Worker answers from a catalog: one
@@ -63,13 +69,14 @@ export const CATALOG_MAX_AGE_MS = 30 * 60_000;
 /**
  * The catalog of `stations.parquet`'s rows, with each epoch's `id`, `since`,
  * `until`, `to_current` and `state` as arrays in step (`epoch_ids` for the
- * IDs), `first` and `last` as ISO times, and `offsets.parquet`'s.
+ * IDs), `first` and `last` as ISO times, and the offsets derived from them.
+ * Pass the same map for each batch to add its stations as they're read.
  */
 export function buildCatalog(
   stations: Record<string, unknown>[],
   offsets: Record<string, unknown>[],
+  catalog: Catalog = new Map(),
 ): Catalog {
-  const catalog: Catalog = new Map();
   for (const s of stations) {
     // Each epoch's fields, as arrays in step.
     const ids = (s.epoch_ids as (number | string)[]).map(Number);
@@ -107,18 +114,26 @@ export function buildCatalog(
       levels: ((s.products as string[] | null) ?? []).includes("levels"),
       epoch: open < 0 ? null : ids[open]!,
       // A held epoch waits on a decision, so its values aren't part of the series in any datum.
-      epochs: new Map(
-        ids.flatMap((id, i) =>
-          state[i] === "held"
-            ? []
-            : [
-                [
-                  id,
-                  { since: ms(since[i]!), until: ms(until[i]!), to_current: toCurrent[i]! },
-                ] as const,
-              ],
-        ),
-      ),
+      epochs:
+        ids.length === 1 &&
+        ids[0] === 1 &&
+        open === 0 &&
+        since[0] === null &&
+        until[0] === null &&
+        toCurrent[0] === 0
+          ? ORIGINAL
+          : new Map(
+              ids.flatMap((id, i) =>
+                state[i] === "held"
+                  ? []
+                  : [
+                      [
+                        id,
+                        { since: ms(since[i]!), until: ms(until[i]!), to_current: toCurrent[i]! },
+                      ] as const,
+                    ],
+              ),
+            ),
       offsets: new Map(),
     });
   }
