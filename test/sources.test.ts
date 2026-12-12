@@ -4130,6 +4130,10 @@ describe("usgs", () => {
         ["usgs/422340071043201", "estuary", "GAGE", {}, "422340071043201-00065", true, "US"],
       ],
     );
+    const uncoded = list.find((s) => s.id === "usgs/02171645")!;
+    assert.match(uncoded.review!, /statistic/);
+    const existing = (await usgs.stations([uncoded as Station])).find((s) => s.id === uncoded.id)!;
+    assert.equal(existing.review, undefined, "no new decision for the same uncoded series");
     assert.equal(list.find((s) => s.id === "usgs/09469000")!.ground_m, 762.6);
     // A station that was live and now has no dates in the reply is a reply that lost them, not a station without data.
     await assert.rejects(
@@ -4399,6 +4403,32 @@ describe("usgs", () => {
     assert.equal(listed.get("01010000")!.sublocation, "");
   });
 
+  it("keeps a stored estuary when its sole tidal series ID becomes ambiguous", async () => {
+    const site = "03612600";
+    const level = series(site, "00065");
+    const tidal = series(site, "62620");
+    const mean = series(site, "62620", { statistic_id: "00003" });
+    let listing = [tidal];
+    serve([
+      [/latest-continuous/, collection([{ type: "Feature", properties: {}, geometry: null }])],
+      [/statistic_id=00021/, collection([series("01010000", "00065")])],
+      [/time-series-metadata.*parameter_code=62620/, () => collection(listing)],
+      [/time-series-metadata/, collection([level])],
+      [/monitoring-locations/, collection([location(site, -90, 35, {})])],
+    ]);
+    const [previous] = await usgs.stations();
+    assert.equal(previous!.kind, "estuary");
+    for (listing of [
+      [tidal, mean],
+      [mean, tidal],
+    ]) {
+      const [next] = await usgs.stations([previous as Station]);
+      assert.equal(next!.time_series_id, level.properties.id);
+      assert.equal(next!.kind, "estuary");
+      assert.equal((await usgs.stations())[0]!.kind, "river", "no reliable tidal evidence");
+    }
+  });
+
   it("checks a missing sublocation once, pauses just its station and resumes on the same water", async (t) => {
     const store = await mkdtemp(join(tmpdir(), "usgs-"));
     t.after(() => rm(store, { recursive: true, force: true }));
@@ -4539,20 +4569,25 @@ describe("usgs", () => {
     const recovered = await refresh(13);
     assert.equal(recovered.live, true);
     assert.equal(recovered.sublocation_missing, undefined);
-    // On another interruption the main answer alone can restore the choice.
+    // A site-wide reply must confirm a paused gauge, even after the level
+    // returns in the narrower bulk reply.
     retry = collection([]);
     assert.equal((await refresh(14, true)).status, "inactive");
     bulk = [tail, head];
+    const unconfirmed = (await usgs.stations([held])).find((s) => s.id === held.id)!;
+    assert.ok(unconfirmed.sublocation_missing, "no confirmation from the site");
+    retry = collection([head]);
     assert.equal((await refresh(15)).status, "active");
-    assert.equal(checks, 5);
+    assert.equal(checks, 7);
     // A list written before pauses can already have an inactive gauge whose site vanished.
     const legacy = { ...held };
     delete legacy.sublocation_missing;
     delete legacy.sublocation;
     bulk = [];
+    retry = collection([]);
     const old = (await usgs.stations([legacy])).find((s) => s.id === legacy.id)!;
     assert.equal(old.sublocation_missing, true);
-    assert.equal(checks, 6);
+    assert.equal(checks, 8);
     // An inactive gauge can return after the first withdrawal. Its old ID
     // alone doesn't prove the channel when no label was ever stored.
     await writeStationList(stationListPath(paused, "usgs"), [legacy]);
@@ -4597,6 +4632,13 @@ describe("usgs", () => {
     ]);
     const discharge = await usgs.stations(previous);
     assert.ok(discharge.find((s) => s.id === held.id)!.sublocation_missing);
+    bulk = [head];
+    const again = await usgs.stations(discharge as Station[]);
+    assert.ok(
+      again.find((s) => s.id === held.id)!.sublocation_missing,
+      "discharge still conflicts",
+    );
+    bulk = [];
     // A retry can make the bulk reply's other station ambiguous, too.
     retry = collection([
       series(site, "00065", { id: other.properties.id, sublocation_identifier: "Headwater" }),
@@ -4668,7 +4710,21 @@ describe("usgs", () => {
     }
   });
 
-  it("keeps the latest end when dates for one USGS series disagree within a reporting class", () => {
+  it("prefers a confirmed instantaneous series to a new uncoded one", () => {
+    const uncoded = series("01411175", "00065", { id: "a", statistic_id: null }).properties;
+    const instant = { ...uncoded, id: "b", statistic_id: "00011" };
+    for (const candidate of [instant, { ...instant, end: "2020-01-01T00:00:00Z" }])
+      for (const rows of [
+        [uncoded, candidate],
+        [candidate, uncoded],
+      ])
+        assert.equal(usgs.choose(rows).get("USGS-01411175")!.id, "b");
+    const held = new Map([["usgs/01411175", "a"]]);
+    const labels = new Map([["usgs/01411175", ""]]);
+    assert.equal(usgs.choose([instant, uncoded], held, labels).get("USGS-01411175")!.id, "a");
+  });
+
+  it("keeps the latest end for otherwise tied copies of one USGS series", () => {
     const now = Date.now();
     const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
     const older = series("01467200", "00065", { end: ago(30) }).properties;
