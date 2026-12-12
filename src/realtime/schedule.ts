@@ -33,6 +33,27 @@ export class PassError extends Error {
   }
 }
 
+/** No pass began. The station groups are still due when the wait ends. */
+class Deferred extends Error {
+  readonly wait: number;
+  constructor(message: string, wait: number) {
+    super(message);
+    this.wait = wait;
+  }
+}
+
+/** Take the hour after getting a pass slot and before starting the child. */
+export async function reserveHour(reserve: () => Promise<number>): Promise<void> {
+  let wait;
+  try {
+    wait = await reserve();
+    if (!Number.isSafeInteger(wait) || wait < 0) throw new Error("invalid reservation reply");
+  } catch (error) {
+    throw new Deferred(`can't reserve the hour: ${error}`, RETRY_MS);
+  }
+  if (wait > 0) throw new Deferred(`hour reserved, waiting ${Math.ceil(wait / 1000)}s`, wait);
+}
+
 /** At most `n` holders at once: `acquire` waits for a slot, and `release` hands it to the next in line. */
 export function slots(n: number): { acquire(): Promise<void>; release(): void } {
   let busy = 0;
@@ -91,11 +112,9 @@ export async function schedule({
     if (now >= notBefore && (!due || due.length)) {
       // A pass that waited for a slot counts from when it began.
       const began = (started: number | undefined) => {
-        if (started === undefined || started <= now) return;
-        now = started;
+        if (started !== undefined && started > now) now = started;
         for (const i of due ?? []) ran.set(i, now);
       };
-      for (const i of due ?? []) ran.set(i, now);
       try {
         const result = await pass(due, !seeded);
         began(result.started);
@@ -117,9 +136,12 @@ export async function schedule({
         if (result.summary?.datumChanged && now >= refreshAfter)
           refreshAfter = now + ((await refresh()) ? 24 : 1) * HOUR_MS;
       } catch (error) {
-        if (error instanceof PassError) began(error.started);
         log(error instanceof Error ? error.message : String(error));
-        if (!intervals) notBefore = clock() + RETRY_MS;
+        if (error instanceof Deferred) notBefore = clock() + error.wait;
+        else {
+          began(error instanceof PassError ? error.started : undefined);
+          if (!intervals) notBefore = clock() + RETRY_MS;
+        }
       }
     }
     const next = intervals

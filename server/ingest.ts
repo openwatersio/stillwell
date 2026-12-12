@@ -26,6 +26,7 @@ import {
   BLOCKED_MS,
   dailyExports,
   PassError,
+  reserveHour,
   schedule,
   slots,
   type PassResult,
@@ -82,11 +83,9 @@ const stop = () => {
   for (const resume of wake) resume();
 };
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
-// When each source may be asked again that a restart would ask sooner: one a pass found blocked, and one polled
-// hourly by agreement whose pass may not have recorded itself.
+// Hold egress restarts while a blocked source or a failed hourly pass rests.
 const resting = new Map<string, number>();
-// Running passes of sources polled hourly by agreement: one stopped partway records nothing, so the next start
-// would read its source again within the hour.
+// Let an hourly pass finish if possible, since its reservation survives a restart.
 let agreed = 0;
 
 const began = Date.now();
@@ -153,15 +152,6 @@ function exportSource(id: string, days: string[]): Promise<string[] | null> {
 /** Poll one source until the process stops (`schedule`). */
 async function run(source: Source): Promise<void> {
   const id = source.metadata.id;
-  // A source polled hourly by agreement, as CCO is, waits for the hour since its last pass, so a restart doesn't
-  // read every site again within it.
-  if (source.metadata.poller === "hourly") {
-    const last = await live.lastPass(id).catch(() => null);
-    if (last !== null && Date.now() - last < HOUR_MS) {
-      console.error(`${id}: waits until an hour after its last pass`);
-      await sleep(last + HOUR_MS - Date.now());
-    }
-  }
   // The source's passes in a row that its host answered no connection of.
   let silent = 0;
   await schedule({
@@ -170,7 +160,7 @@ async function run(source: Source): Promise<void> {
       const result = await pass(id, due, seeding, hourly).catch((error: unknown) => {
         // A pass that ends with no result breaks the run, as one the host answered does.
         silent = 0;
-        if (hourly) resting.set(id, Date.now() + HOUR_MS);
+        if (hourly && error instanceof PassError) resting.set(id, Date.now() + HOUR_MS);
         throw error;
       });
       silent = unreachable(result.summary) ? silent + 1 : 0;
@@ -239,9 +229,12 @@ async function pass(
   // A wait this long is a source going unpolled behind others' passes.
   if (Date.now() - asked > MINUTE_MS)
     console.error(`${id}: waited ${Math.round((Date.now() - asked) / 1000)}s for a pass slot`);
-  if (stopping) {
+  try {
+    if (hourly && !stopping) await reserveHour(() => live.reserveHour(id));
+    if (stopping) throw new Error("stopping");
+  } catch (error) {
     passSlots.release();
-    throw new Error("stopping");
+    throw error;
   }
   const started = Date.now();
   return new Promise<PassResult>((resolve, reject) => {

@@ -56,6 +56,7 @@ export function liveStore(
   token = process.env.STILLWELL_LIVE_TOKEN ?? "",
 ): ObservationStore & {
   poll(row: PollRow): Promise<void>;
+  reserveHour(source: string): Promise<number>;
   lastPass(source: string): Promise<number | null>;
   lastCleanPass(source: string): Promise<number | null>;
   day(
@@ -112,6 +113,9 @@ export function liveStore(
     },
     async poll(row) {
       await call("/polls", row);
+    },
+    async reserveHour(source) {
+      return (await call<{ wait: number }>("/reserve-hour", { source })).wait;
     },
     async lastPass(source) {
       return (

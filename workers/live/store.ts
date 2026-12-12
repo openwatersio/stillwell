@@ -1,4 +1,4 @@
-// The live store's endpoint: D1's `live` and `polls` tables (schema.sql) and the daily files on R2, which the poller's
+// The live store's endpoint: D1 (schema.sql) and the daily files on R2, which the poller's
 // container reaches under /store/ on the live Worker (index.ts), so it holds no D1 token or R2 key. The client is
 // liveStore in src/realtime/live.ts.
 
@@ -83,6 +83,8 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
       case "/polls":
         await insertPoll(env.LIVE, body as unknown as PollRow);
         return json({ ok: true });
+      case "/reserve-hour":
+        return json({ wait: await reserveHour(env.LIVE, body.source as string, Date.now()) });
       case "/day":
         return json(
           await day(
@@ -231,6 +233,54 @@ export async function stations(db: LiveDb, source: string): Promise<string[]> {
     .bind(...range(source))
     .all<{ station: string }>();
   return results.map((r) => r.station);
+}
+
+/**
+ * Zero if this caller reserved the hour, otherwise how many ms to wait.
+ * The conditional write also checks passes from before reservations and the
+ * rest from the end of a blocked pass. Only its RETURNING row permits a poll.
+ */
+export async function reserveHour(db: LiveDb, source: string, now: number): Promise<number> {
+  const hour = 3_600_000;
+  const history =
+    "SELECT max(CASE WHEN blocked = 1 THEN finished ELSE started END) AS last FROM polls WHERE source = ?1";
+  const claim = () =>
+    db
+      .prepare(
+        `INSERT INTO poll_reservations (source, started)
+         SELECT ?1, ?2 WHERE coalesce((${history}), ?3) <= ?3
+         ON CONFLICT(source) DO UPDATE SET started = excluded.started
+         WHERE poll_reservations.started <= ?3 RETURNING started`,
+      )
+      .bind(source, now, now - hour)
+      .all<{ started: number }>();
+  let result;
+  try {
+    result = await claim();
+  } catch (error) {
+    // Deploys update the Worker without applying schema.sql to existing databases.
+    if (!(error instanceof Error) || !/no such table: poll_reservations\b/.test(error.message))
+      throw error;
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS poll_reservations (
+          source TEXT PRIMARY KEY,
+          started INTEGER NOT NULL
+        ) WITHOUT ROWID`,
+      )
+      .run();
+    result = await claim();
+  }
+  if (result.results[0]?.started === now) return 0;
+  const { results } = await db
+    .prepare(
+      `SELECT max(last) AS last FROM (${history} UNION ALL SELECT started FROM poll_reservations WHERE source = ?1)`,
+    )
+    .bind(source)
+    .all<{ last: number | null }>();
+  const last = results[0]?.last;
+  if (last == null || last <= now - hour) throw new Error(`No poll reservation for ${source}`);
+  return last + hour - now;
 }
 
 /** When the source's last recorded pass started, or null with none. */

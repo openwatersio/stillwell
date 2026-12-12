@@ -15,6 +15,7 @@ import {
   read,
   remove,
   removeStations,
+  reserveHour,
   stations,
   write,
   type Bucket,
@@ -22,6 +23,7 @@ import {
   type Statement,
 } from "../workers/live/store.ts";
 import { RECENT_DAYS, recentDayPath } from "../src/store/paths.ts";
+import { liveStore } from "../src/realtime/live.ts";
 import { sources } from "../src/sources/index.ts";
 import { alert, STALE_MS } from "../workers/live/alert.ts";
 import type { LiveCell } from "../workers/live/types.ts";
@@ -174,6 +176,84 @@ describe("the live store", () => {
     assert.deepEqual(rowsOf(db, "SELECT stale, intervals FROM polls"), [
       { stale: '["ea/9"]', intervals: "[900]" },
     ]);
+  });
+
+  it("reserves an hour only once and never counts the reservation as a finished pass", async () => {
+    const db = d1();
+    const hour = DAY / 24;
+    assert.deepEqual(await Promise.all([reserveHour(db, "ea", T), reserveHour(db, "ea", T)]), [
+      0,
+      hour,
+    ]);
+    assert.equal(await lastPass(db, "ea"), null);
+    assert.equal(await lastCleanPass(db, "ea"), null);
+    assert.equal(await reserveHour(db, "other", T), 0);
+    assert.equal(await reserveHour(db, "ea", T + hour - 1), 1);
+    assert.equal(await reserveHour(db, "ea", T + hour), 0);
+  });
+
+  it("bootstraps old stores without losing an hour already recorded in polls", async () => {
+    const db = d1();
+    const hour = DAY / 24;
+    const definition = () =>
+      db.db
+        .prepare("SELECT sql FROM sqlite_schema WHERE name = 'poll_reservations'")
+        .get()
+        ?.sql?.toString()
+        .replace(/\s+/g, " ");
+    const expected = definition();
+    db.db.exec("DROP TABLE IF EXISTS poll_reservations");
+    await insertPoll(db, {
+      source: "ea",
+      started: T,
+      finished: T + 1000,
+      intervals: [],
+      ok: true,
+      stations: 1,
+      updated: 1,
+      values: 1,
+      stale: [],
+      failed: [],
+      blocked: false,
+      datum_changed: false,
+    });
+    assert.equal(await reserveHour(db, "ea", T + 1000), hour - 1000);
+    assert.equal(definition(), expected);
+    assert.equal(await reserveHour(db, "ea", T + hour), 0);
+    assert.equal(await reserveHour(db, "ea", T + hour), hour);
+    db.db.exec("UPDATE polls SET source = 'blocked', blocked = 1, ok = 0");
+    assert.equal(await reserveHour(db, "blocked", T + hour), 1000);
+  });
+
+  it("refuses to reserve when the existing poll history cannot be read", async () => {
+    const db = d1();
+    db.db.exec("DROP TABLE polls");
+    await assert.rejects(reserveHour(db, "ea", T), /no such table.*polls/);
+  });
+
+  it("refuses to reserve if an old store cannot create the table", async () => {
+    const db = d1();
+    db.db.exec("DROP TABLE poll_reservations; PRAGMA query_only = ON");
+    await assert.rejects(reserveHour(db, "ea", T), /readonly/);
+  });
+
+  it("keeps a reservation after the worker's reply is lost", async (t) => {
+    const env = { LIVE: d1(), STORE: bucket([]) };
+    const store = liveStore("https://live.invalid", "test");
+    let lost = true;
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      const reply = await handleStore(new Request(url, init), env);
+      if (lost) {
+        lost = false;
+        throw new Error("timeout");
+      }
+      return reply;
+    });
+    await assert.rejects(store.reserveHour("ea"), /timeout/);
+    assert.ok((await store.reserveHour("ea")) > 0);
+    assert.equal(await store.reserveHour("other"), 0);
+    env.LIVE.db.exec("DROP TABLE polls");
+    await assert.rejects(store.reserveHour("third"), /no such table.*polls/);
   });
 
   /** An R2 bucket holding `keys`, listing `page` keys at a time. */

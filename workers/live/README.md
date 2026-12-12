@@ -14,7 +14,7 @@ The container, `Poller`, is a `standard-1` instance (½ vCPU, 4 GiB) built from 
 
 Every pass that ends writes a row to `polls`, clean when it ran to the end, wasn't blocked, and some station it asked had new values.
 
-- **A source whose metadata sets `poller: "hourly"`**, as CCO does, whose key covers one read of each site an hour, has every station in one hourly group, and after a restart waits for the hour since its last recorded pass.
+- **A source whose metadata sets `poller: "hourly"`**, as CCO does, has every station in one hourly group. Before starting its pass, the poller reserves the hour in D1's `poll_reservations`. A killed pass or lost reply still uses that hour, even after a restart. The reservation also respects earlier passes in `polls` and the hour after a blocked pass ends. If the store can't confirm a reservation, the poller tries the store again in five minutes without contacting the source.
 - **A station in another datum** fails its pass, and the poller starts that source's Monthly refresh through the GitHub API, at most once a day.
 - **A station a source withholds** has its live values deleted, within the limit every other withholding keeps; the Worker's `ACCEPT_WITHHELD` variable set to `1` accepts more, as `--accept-withheld` does.
 - **Its output.** It answers `GET /health` and `GET /log`, its last 300 lines. The Worker serves `/log` to holders of `STORE_TOKEN`, and logs it every 10 minutes.
@@ -46,8 +46,7 @@ Compaction folds them into the year files, and the site's level chart and source
 
 - **Egress.** The container's outbound address isn't documented as fixed, and a host can drop every connection from one address while answering another. The poller logs the address Cloudflare's trace page sees it come from at each start. When every station a pass asks gets no answer to a connection, for two of a source's passes in a row, the poller stops, and the cron's next start may leave from another address ([`src/realtime/egress.ts`](../../src/realtime/egress.ts)). It stops only once it has run for half the time since that source's last clean pass, at least 30 minutes and at most 6 hours, and never for a source with no clean pass in 2 days. So one unbroken outage at a source restarts it at most 11 times, while a source that answers between outages can restart it every 30 minutes. A restart ends the running passes and export, as a deploy does, and each source's first pass after the start catches up; so it waits up to 2 minutes for a running pass of a source polled hourly by agreement, and holds until the source's next unreachable pass, with a line in the log, while one still runs or failed in the last hour, or while a source whose finished pass was blocked rests. A pass too long to finish in its 50 minutes with no connection answered reports nothing, so it restarts nothing. Workers can't reach SFWMD, which is why the poller runs in a container.
 - **D1's 10 GB** can't be raised. A longer window or more sources still fit, but the history doesn't.
-- **Schema changes** are applied by hand with `wrangler d1 execute`; nothing migrates D1 on deploy.
-- **A CCO pass that dies before it records itself** lets a restart read CCO again within the hour.
+- **Schema changes** are normally applied by hand with `wrangler d1 execute`. On both CI and manual deploys to an older database, the first hourly reservation creates only the missing `poll_reservations` table from [schema.sql](schema.sql) and tries once more. If creation fails, hourly sources wait until the table is available.
 
 ## Cost
 

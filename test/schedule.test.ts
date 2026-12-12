@@ -4,6 +4,7 @@ import {
   BLOCKED_MS,
   PassError,
   RETRY_MS,
+  reserveHour,
   schedule,
   slots,
   type PassResult,
@@ -90,6 +91,72 @@ describe("schedule", () => {
         [RETRY_MS / MINUTE, null, true],
       ],
     );
+  });
+
+  it("reserves an hourly pass before a child can die, including across a restart", async () => {
+    let now = 0;
+    let until = 0;
+    const starts: number[] = [];
+    const run = (end: number) =>
+      schedule({
+        clock: () => now,
+        sleep: async (ms) => {
+          now = Math.min(end * MINUTE, now + ms);
+        },
+        stopped: () => now >= end * MINUTE,
+        log: () => {},
+        refresh: async () => false,
+        pass: async () => {
+          await reserveHour(async () => {
+            if (now < until) return until - now;
+            until = now + 60 * MINUTE;
+            return 0;
+          });
+          starts.push(now / MINUTE);
+          if (starts.length === 1) {
+            const started = now;
+            now += 10 * MINUTE;
+            throw new PassError("killed", started);
+          }
+          return ok([0]);
+        },
+      });
+    await run(30);
+    await run(121);
+    assert.deepEqual(starts, [0, 60, 120]);
+  });
+
+  it("defers a poll on a store error without consuming a known hourly interval", async () => {
+    let now = 0;
+    let attempts = 0;
+    const starts: number[] = [];
+    await schedule({
+      clock: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+      stopped: () => now >= 75 * MINUTE,
+      log: () => {},
+      refresh: async () => false,
+      pass: async () => {
+        await reserveHour(async () => {
+          if (++attempts % 2) throw new Error("D1 unavailable");
+          return 0;
+        });
+        starts.push(now / MINUTE);
+        return ok([0]);
+      },
+    });
+    assert.deepEqual(starts, [5, 70]);
+  });
+
+  it("requires an explicit zero wait before a pass", async () => {
+    for (const invalid of [NaN, -1, Infinity, 0.2]) {
+      await assert.rejects(
+        reserveHour(async () => invalid),
+        /invalid reservation reply/,
+      );
+    }
   });
 
   it("fetches a group new to the list at once", async () => {
