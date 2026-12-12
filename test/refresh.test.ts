@@ -340,6 +340,23 @@ describe("refreshSource", () => {
     }
   });
 
+  it("counts each previous ID once and refuses conflicting duplicates", async () => {
+    const first = listed("a");
+    const gauges = [first, ...Array.from({ length: 19 }, (_, i) => listed(String(i)))];
+    const path = stationListPath(store, "test");
+    const { stations } = await refreshSource(store, sourceOf(gauges), { now: NOW });
+    await writeStationList(path, [
+      ...stations,
+      ...Array(19).fill(stations.find((s) => s.id === first.id)),
+    ]);
+    await assert.rejects(refreshSource(store, sourceOf([first]), { now: LATER }), /down from 20/);
+    const duplicate = listed("a", { status: "inactive", live: false });
+    await assert.rejects(
+      refreshSource(store, sourceOf([...gauges, duplicate]), { now: LATER }),
+      /duplicate.*test\/a/i,
+    );
+  });
+
   it("counts only the previous live gauges still active and live", async () => {
     const gauges = Array.from({ length: 60 }, (_, i) => listed(String(i), { live: i < 30 }));
     await refreshSource(store, sourceOf(gauges), { now: NOW });

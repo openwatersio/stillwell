@@ -744,6 +744,11 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   const bounds = await readStationBounds(boundsPath(store, sourceId));
   // Bounds an older build wrote have no `preliminary`, and backfill leaves them alone.
   const legacy = [...bounds.values()].some((b) => b.preliminary === undefined);
+  const available = (s: StoredStation) => {
+    const reason = source.backfillHold?.(s);
+    if (reason) console.error(`  ${s.id}: ${reason}; skipped`);
+    return !reason;
+  };
   if (ids === "preliminary") {
     if (legacy)
       throw new Error(
@@ -752,7 +757,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     const { runs, past, unscreened } = preliminaryRuns(
       // A held station is skipped, so it isn't listed either.
       (values.shard ? shard(list, ...parseShard(values.shard)) : list).filter(
-        (s) => !isHeld(s.epochs),
+        (s) => !isHeld(s.epochs) && available(s),
       ),
       bounds,
       start,
@@ -805,6 +810,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     throw new Error("--shard splits `all` or `preliminary`, not named stations");
   // `preliminary` took its shard before picking stations, so the cutoff list is the shard's too.
   if (values.shard && ids === "all") wanted = shard(wanted, ...parseShard(values.shard));
+  if (ids === "all") wanted = wanted.filter(available);
   if (values["with-inactive"] && ids !== "all") throw new Error("--with-inactive goes with `all`");
   if (values["skip-written"] && values.refetch)
     throw new Error("--skip-written and --refetch contradict each other");

@@ -965,16 +965,26 @@ export function epochOf(station: StoredStation): number {
  * newly active gauge can't mask the loss of another.
  */
 export function shrankSharply(previous: Station[], fetched: ListedStation[]): string | null {
-  const active = previous.filter((s) => s.status === "active");
-  const current = new Map(fetched.filter((s) => s.status === "active").map((s) => [s.id, s]));
-  const retained = active.filter((s) => current.has(s.id));
+  const active = new Set<string>();
+  const live = new Set<string>();
+  for (const s of previous) {
+    if (s.status !== "active") continue;
+    active.add(s.id);
+    if (s.live) live.add(s.id);
+  }
+  const seen = new Set<string>();
+  let stillActive = 0;
+  let stillLive = 0;
+  for (const s of fetched) {
+    if (seen.has(s.id)) return `duplicate station ${s.id}`;
+    seen.add(s.id);
+    if (s.status !== "active") continue;
+    if (active.has(s.id)) stillActive++;
+    if (s.live && live.has(s.id)) stillLive++;
+  }
   for (const [what, before, now] of [
-    ["stations", active.length, retained.length],
-    [
-      "live stations",
-      active.filter((s) => s.live).length,
-      retained.filter((s) => s.live && current.get(s.id)!.live).length,
-    ],
+    ["stations", active.size, stillActive],
+    ["live stations", live.size, stillLive],
   ] as const)
     if (before >= 20 && now < before / 2)
       return `lists ${now} ${what}, down from ${before} among the same IDs`;
