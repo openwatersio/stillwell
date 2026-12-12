@@ -1582,6 +1582,8 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     all: values.all,
     ...(only ? { only } : {}),
     references: await loadReferences(store, sourceId, shown, values["accept-matches"]),
+    // Preserve progress if a later batch or the datums process runs out of memory.
+    checkpoint: (saved) => reportLeft(fitCounts(saved)),
     ...until,
     // Each station on a thread of its own, as many at once as the machine has cores for.
     concurrency: positive("concurrency"),
@@ -1626,8 +1628,8 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
 
 /**
  * Writes a budgeted run's counts as the step's `left`, `done` and `waiting` outputs, which the Ingest
- * workflow's `next` job and the Monthly workflow's fit read. A run that ends before its count
- * writes none, and queues nothing.
+ * workflow's `next` job and the Monthly workflow's fit read. The last values for
+ * each output win, so the datums report replaces the fit checkpoints.
  */
 async function reportLeft(counts: Counts): Promise<void> {
   const file = process.env.GITHUB_OUTPUT;

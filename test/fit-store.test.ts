@@ -11,6 +11,7 @@ import type { Fit, FittedCandidate } from "../src/fit/fit.ts";
 import { engineVersion, fitStation } from "../src/fit/fit.ts";
 import { emptyInputs, finalYear, inputsDigest, readSeries } from "../src/fit/series.ts";
 import { MAX_GAP_HOURS } from "../src/fit/scores.ts";
+import { fitCounts } from "../src/jobs/chain.ts";
 import {
   dropFits,
   due,
@@ -485,6 +486,43 @@ describe("fitSource", () => {
 
   it("refuses a source with no inventory", async () => {
     await assert.rejects(fitSource(store, source, [station("a")], options), /no inventory/);
+  });
+
+  it("can continue after the first saved batch, without repeating its fits", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stillwell-fit-checkpoint-"));
+    try {
+      await writeYears(dir, "test", [row(2024, "b", "test/other")]);
+      const stations = Array.from({ length: 27 }, (_, i) => station(String(i)));
+      const seen: string[] = [];
+      const run = {
+        ...options,
+        fit: async (...args: Parameters<typeof fitStation>) => {
+          seen.push(args[0].id);
+          return fitStation(...args);
+        },
+      };
+      // These real fits have no year files. Saving the reason finishes the fit.
+      await assert.rejects(
+        fitSource(dir, finalizing, stations, {
+          ...run,
+          checkpoint: async (progress) => {
+            assert.equal((await readFits(dir, "test")).size, 25);
+            assert.deepEqual(fitCounts(progress), { left: 2, done: 25, waiting: 0 });
+            throw new Error("stopped after saving");
+          },
+        }),
+        /stopped after saving/,
+      );
+      assert.equal(seen.length, 25);
+      const next = await fitSource(dir, finalizing, stations, run);
+      assert.deepEqual([next.current, next.none.length, next.left], [25, 2, 0]);
+      assert.deepEqual(
+        seen,
+        stations.map((s) => s.id),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("starts no station after its time, the largest tides first, and says how many it left", async () => {
@@ -968,6 +1006,23 @@ describe("ingest fit", () => {
     // Reading the year files again, as a chain's next run does, clears the mark a stopped run left.
     assert.equal(counts("inventory", "kartverket"), "");
     assert.equal(counts("fit", "kartverket", "--budget", "0"), "left=2\ndone=0\nwaiting=0\n");
+
+    // An unwritable summary fails the CLI between saving the fits and reducing
+    // their datums. The runner can already read the saved batch's counts.
+    writeFileSync(output, "");
+    const stopped = spawnSync(process.execPath, ["scripts/ingest.ts", "fit", "kartverket"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        STILLWELL_STORE: seeded,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: seeded,
+      },
+    });
+    assert.notEqual(stopped.status, 0);
+    assert.match(stopped.stderr, /EISDIR/);
+    assert.equal(readFileSync(output, "utf8"), "left=0\ndone=2\nwaiting=0\n");
+    assert.equal(counts("fit", "kartverket"), "left=0\ndone=0\nwaiting=0\n");
   });
 
   it("refuses a budget that isn't minutes", () => {
