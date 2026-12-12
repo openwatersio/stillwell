@@ -584,6 +584,29 @@ describe("schedule", () => {
     assert.deepEqual(calls, [20, 46, 131]);
   });
 
+  it("waits a full hour after a slow agreed pass exits, including a failed child", async () => {
+    let now = 0;
+    const starts: number[] = [];
+    await schedule({
+      hourly: true,
+      clock: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+      stopped: () => now >= 240 * MINUTE,
+      log: () => {},
+      refresh: async () => null,
+      pass: async () => {
+        const started = now;
+        starts.push(started / MINUTE);
+        now += 30 * MINUTE;
+        if (starts.length === 2) throw new PassError("killed", started);
+        return { ...ok([3600]), started };
+      },
+    });
+    assert.deepEqual(starts, [0, 90, 180]);
+  });
+
   it("retries a failed pass that waited for a slot after it ended", async () => {
     let now = 0;
     const calls: number[] = [];
