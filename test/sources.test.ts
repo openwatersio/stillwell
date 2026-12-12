@@ -3956,7 +3956,7 @@ describe("usgs", () => {
           // A daily mean isn't an instantaneous series.
           series("06934500", "00065", { id: "daily", statistic_id: "00003" }),
           series("06934500", "00065", { end: "2001-01-01T00:00:00+00:00" }),
-          series("02171645", "00065", { statistic_id: null }),
+          series("02171645", "00065"),
           // At a site with two primary series, the one still reporting wins.
           series("07022000", "00065", { id: "ended", end: "2012-01-01T00:00:00+00:00" }),
           series("07022000", "00065", { id: "current", begin: "2012-01-01T00:00:00+00:00" }),
@@ -4130,10 +4130,7 @@ describe("usgs", () => {
         ["usgs/422340071043201", "estuary", "GAGE", {}, "422340071043201-00065", true, "US"],
       ],
     );
-    const uncoded = list.find((s) => s.id === "usgs/02171645")!;
-    assert.match(uncoded.review!, /statistic/);
-    const existing = (await usgs.stations([uncoded as Station])).find((s) => s.id === uncoded.id)!;
-    assert.equal(existing.review, undefined, "no new decision for the same uncoded series");
+    assert.equal(list.find((s) => s.id === "usgs/02171645")!.review, undefined);
     assert.equal(list.find((s) => s.id === "usgs/09469000")!.ground_m, 762.6);
     // A station that was live and now has no dates in the reply is a reply that lost them, not a station without data.
     await assert.rejects(
@@ -4612,8 +4609,85 @@ describe("usgs", () => {
     bulk = [head];
     const undated = { ...legacy, series_begin: null, series_end: null };
     const firstDated = (await usgs.stations([undated])).find((s) => s.id === legacy.id)!;
-    assert.equal(firstDated.sublocation, "Headwater");
-    assert.equal(firstDated.status, "active");
+    assert.ok(firstDated.sublocation_missing);
+    assert.equal(firstDated.status, "inactive");
+    bulk = [tail];
+    retry = collection([tail]);
+    const retired = (await usgs.stations([undated])).find((s) => s.id === legacy.id)!;
+    assert.equal(retired.time_series_id, "head");
+    assert.ok(retired.sublocation_missing);
+    assert.match(retired.review!, /sublocation/);
+    // A primary present only in bulk cannot hide a confirmed secondary.
+    bulk = [head];
+    retry = collection([
+      series(site, "00065", {
+        id: "replacement",
+        sublocation_identifier: "Headwater",
+        primary: "Secondary",
+      }),
+    ]);
+    const confirmed = (await usgs.stations([held])).find((s) => s.id === held.id)!;
+    assert.equal(confirmed.time_series_id, "replacement");
+    assert.equal(confirmed.status, "active");
+    const count = checks;
+    const repeat = (await usgs.stations([confirmed as Station])).find((s) => s.id === held.id)!;
+    assert.equal(repeat.time_series_id, "replacement");
+    assert.equal(checks, count + 1);
+    bulk = [{ ...head, properties: { ...head.properties, begin: "2019-02-31" } }];
+    assert.equal(
+      (await usgs.stations([held])).find((s) => s.id === held.id)!.time_series_id,
+      "replacement",
+    );
+    const undatedReplacement = series(site, "00065", {
+      id: "replacement",
+      sublocation_identifier: "Headwater",
+      begin: null,
+      end: null,
+    });
+    retry = collection([undatedReplacement]);
+    assert.notEqual((await usgs.stations([held])).find((s) => s.id === held.id)?.status, "active");
+    bulk = [head];
+    retry = collection([
+      head,
+      series("01010000", "00060", { id: "head", unit_of_measure: "ft3/s" }),
+    ]);
+    assert.ok((await usgs.stations([held])).find((s) => s.id === held.id)!.sublocation_missing);
+    const gage = series(site, "00065", { id: "gage" });
+    bulk = [gage];
+    retry = collection([gage]);
+    const unverified = await usgs.stations([{ ...legacy, sublocation: "" } as Station]);
+    assert.match(unverified.find((s) => s.id === held.id)!.review!, /sublocation/);
+    const listed = (await usgs.stations()).find((s) => s.id === held.id)!;
+    bulk = [series(site, "00065", { id: "new" })];
+    const reissued = (await usgs.stations([listed as Station])).find((s) => s.id === held.id)!;
+    assert.equal(reissued.time_series_id, "new");
+    const uncoded = series(site, "00065", { id: "gage", statistic_id: null });
+    bulk = [uncoded];
+    retry = collection([uncoded]);
+    const oldGage = { ...listed, confirmed_gage: undefined } as Station;
+    const pausedGage = (await usgs.stations([oldGage])).find((s) => s.id === held.id)!;
+    assert.ok(pausedGage.sublocation_missing);
+    assert.equal(pausedGage.confirmed_gage, true);
+    bulk = [series(site, "00065", { id: "other" })];
+    retry = collection(bulk);
+    const returnedGage = (await usgs.stations([pausedGage as Station])).find(
+      (s) => s.id === held.id,
+    )!;
+    assert.equal(returnedGage.time_series_id, "other");
+    const event = series(site, "00065", {
+      id: "head",
+      sublocation_identifier: "Headwater",
+      statistic_id: null,
+    });
+    bulk = [event];
+    retry = collection([event]);
+    assert.ok(!(await usgs.stations()).some((s) => s.id === held.id));
+    const stopped = (await usgs.stations([held])).find((s) => s.id === held.id)!;
+    assert.ok(stopped.sublocation_missing);
+    assert.match(stopped.review!, /statistic/);
+    const unchanged = (await usgs.stations([stopped as Station])).find((s) => s.id === held.id)!;
+    assert.equal(unchanged.review, undefined);
+    assert.ok(unchanged.sublocation_missing);
     const previous = (await readStationList(stationListPath(store, "usgs")))!;
     // Mean and instantaneous statistic codes can both appear in Points metadata.
     bulk = [{ ...head, properties: { ...head.properties, statistic_id: "00003" } }];
@@ -4648,6 +4722,7 @@ describe("usgs", () => {
     assert.ok(conflict.every((s) => s.sublocation_missing));
     // A new ID on the original water is still checked for a change of zero.
     bulk = [tail, series(site, "00065", { id: "head2", sublocation_identifier: "HEADWATER" })];
+    retry = collection(bulk);
     const next = await refreshSource(store, usgs.source, { now: "2026-12-16T00:00:00Z" });
     assert.deepEqual(
       next.report.epochs.map((e) => e.reason),
@@ -4659,6 +4734,12 @@ describe("usgs", () => {
     const stopped = series("01646500", "00065", { end: "2019-03-01T00:00:00+00:00" }).properties;
     const live = series("01646500", "62620").properties;
     assert.equal(usgs.choose([stopped, live]).get("USGS-01646500")!.parameter_code, "62620");
+    const held = new Map([["usgs/01646500", stopped.id]]);
+    const labels = new Map([["usgs/01646500", ""]]);
+    assert.equal(
+      usgs.choose([stopped, live], held, labels).get("USGS-01646500")!.parameter_code,
+      "62620",
+    );
     // An outage of months doesn't.
     const paused = series("01646500", "00065", {
       end: new Date(Date.now() - 90 * 86_400_000).toISOString(),
@@ -4698,19 +4779,19 @@ describe("usgs", () => {
       assert.equal(usgs.choose([sample, daily]).size, 0);
       assert.equal(usgs.choose([daily, sample]).size, 0);
     }
-    assert.equal(usgs.choose([unmarked]).size, 1);
+    assert.equal(usgs.choose([unmarked]).size, 0);
     assert.equal(usgs.choose([instant, unmarked]).size, 0);
     assert.equal(usgs.choose([unmarked, instant]).size, 0);
     const omitted = { ...instant, statistic_id: undefined };
     assert.equal(usgs.choose([omitted]).size, 0);
-    for (const complete of [instant, unmarked]) {
+    for (const complete of [instant]) {
       assert.deepEqual([...usgs.choose([omitted, complete]).values()], [complete]);
       assert.deepEqual([...usgs.choose([complete, omitted]).values()], [complete]);
       assert.equal(usgs.choose([omitted, daily, complete]).size, 0);
     }
   });
 
-  it("prefers a confirmed instantaneous series to a new uncoded one", () => {
+  it("requires an instantaneous series even if the gauge held an uncoded one", () => {
     const uncoded = series("01411175", "00065", { id: "a", statistic_id: null }).properties;
     const instant = { ...uncoded, id: "b", statistic_id: "00011" };
     for (const candidate of [instant, { ...instant, end: "2020-01-01T00:00:00Z" }])
@@ -4721,7 +4802,7 @@ describe("usgs", () => {
         assert.equal(usgs.choose(rows).get("USGS-01411175")!.id, "b");
     const held = new Map([["usgs/01411175", "a"]]);
     const labels = new Map([["usgs/01411175", ""]]);
-    assert.equal(usgs.choose([instant, uncoded], held, labels).get("USGS-01411175")!.id, "a");
+    assert.equal(usgs.choose([instant, uncoded], held, labels).get("USGS-01411175")!.id, "b");
   });
 
   it("keeps the latest end for otherwise tied copies of one USGS series", () => {
@@ -4843,7 +4924,8 @@ describe("usgs", () => {
     assert.equal(usgs.choose([tailwater], holds, new Map([["usgs/03612600", ""]])).size, 0);
     const unnamed = { ...tailwater, sublocation_identifier: null };
     const gage = new Map([["usgs/03612600", ""]]);
-    assert.equal(usgs.choose([unnamed], holds, gage).size, 1);
+    assert.equal(usgs.choose([unnamed], holds, gage).size, 0);
+    assert.equal(usgs.choose([{ ...unnamed, id: headwater.id }], holds, gage).size, 1);
     // Older writers stored a missing field as an empty label. If the held
     // ID now says otherwise, picking a different gage is unsafe.
     assert.equal(usgs.choose([headwater, unnamed], holds, gage).size, 0);
@@ -4868,6 +4950,7 @@ describe("usgs", () => {
     const legacy = new Map([[`usgs/${site}`, listed]]);
     assert.equal(usgs.choose([on("new", "Downstream", head.begin)]).size, 0);
     assert.equal(usgs.choose([head], legacy).get(`USGS-${site}`)!.id, "head");
+    assert.equal(usgs.choose([head], new Map([[`usgs/${site}`, "head"]])).size, 0);
     assert.equal(usgs.choose(tails, legacy).size, 0);
     assert.equal(usgs.choose([on("new", "Downstream", head.begin)], legacy).size, 0);
     for (const holds of [listed, "tail2", "gone"])

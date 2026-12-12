@@ -551,6 +551,23 @@ describe("readPublishedErrata", () => {
   });
 });
 
+it("checks the stored history of uncoded USGS series without flagging later replacements", async () => {
+  const entry = errata.find((e) => e.id === "usgs-uncoded-point-series")!;
+  const ids = ["usgs/01411175", "usgs/03291585", "usgs/07380125", "usgs/09429070"];
+  assert.deepEqual(entry.stations, ids);
+  for (const id of ids)
+    assert.deepEqual(spans({ id }, [entry]), [
+      [Date.parse("2008-01-01"), Date.parse("2026-12-13")],
+    ]);
+  const reader = (flag: Flag) =>
+    ({
+      levels: async (_id: string, from: string) =>
+        from === "2015-01-01" ? [{ time: Date.parse(from), flag }] : [],
+    }) as unknown as StoreReader;
+  await entry.check!(reader(Flag.suspect), entry);
+  await assert.rejects(entry.check!(reader(Flag.good), entry), /aren't suspect/);
+});
+
 describe("the USGS altitude errata's check", () => {
   const imprecise = errata.find((e) => e.id === "usgs-imprecise-altitudes")!;
   const unsurveyed = errata.find((e) => e.id === "usgs-unsurveyed-altitudes")!;

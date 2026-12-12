@@ -770,7 +770,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     const { runs, past, unscreened } = preliminaryRuns(
       // A held station is skipped, so it isn't listed either.
       (values.shard ? shard(list, ...parseShard(values.shard)) : list).filter(
-        (s) => !isHeld(s.epochs) && available(s),
+        (s) => available(s) && !isHeld(s.epochs),
       ),
       bounds,
       start,
@@ -818,7 +818,10 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   let wanted = named.filter((s) => {
     // A datum hold mustn't hide a channel failure from a targeted request.
     if (targeted && !available(s)) return false;
-    if (isHeld(s.epochs)) console.error(`  ${s.id}: held for a datum change; skipped`);
+    if (isHeld(s.epochs)) {
+      if (ids === "all") available(s);
+      console.error(`  ${s.id}: held for a datum change; skipped`);
+    }
     return !isHeld(s.epochs);
   });
   if (values.shard && ids !== "all" && ids !== "preliminary")
