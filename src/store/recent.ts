@@ -191,8 +191,7 @@ interface RunOptions {
  * back before the current epoch's start, and a station whose new epoch is
  * held isn't fetched but keeps what it had. With `gapsFrom`, a station fetched
  * on its own looks back to what its window lacks (`gapStart`), and that fetch
- * adds and replaces values without deleting any. A whole snapshot fills only
- * missing times before the usual window. A station is stale when its
+ * adds and replaces values without deleting any. A station is stale when its
  * newest value is older than three of its intervals, and at least `staleHours`.
  */
 export async function refreshStation({
@@ -215,7 +214,7 @@ export async function refreshStation({
   since: number;
   now: number;
   keepFrom: number;
-  /** Earliest gap to fill from a whole snapshot or a station's turn at a source that fills late. */
+  /** On a station's turn at a source that fills values in late: how far back a gap is asked again. */
   gapsFrom?: number;
   /** Whether the fetch deletes no stored value it lacks, as a source's first wide sweep doesn't. */
   addOnly?: boolean;
@@ -257,20 +256,12 @@ export async function refreshStation({
       : await fetchCounting(summary, station.id, () =>
           source.observations!(station, new Date(window.from), new Date(now)),
         );
-    // A clean pass for the source can still have missed this station or its province.
-    // Older matches may be stale revisions, so only accept times we don't have.
-    let missing: Observation[] = [];
-    if (answer && gapsFrom !== undefined && gapsFrom < window.from) {
-      const from = Math.max(gapsFrom, keepFrom, begins === null ? -Infinity : Date.parse(begins));
-      const stored = new Set(window.current.map((r) => r.time));
-      missing = answer.filter((o) => o.time >= from && o.time < window.from && !stored.has(o.time));
-    }
     // QC the whole window, so spikes and flatlines are judged against their neighbors.
     // What we had starts again from the source's flags, so a mark can clear,
     // except within a flatline's length of the window's start, where a run
     // that began before it can't be seen whole, and compaction folds those days.
     // Nothing new keeps what we had, rather than clearing the last hours.
-    if (got.length || missing.length) {
+    if (got.length) {
       const had = window.current;
       const opts = qcFor(station);
       // The longest run any flatline rule needs to see.
@@ -295,19 +286,20 @@ export async function refreshStation({
       // Seven days can't fit a tide, so residual jumps wait for the year's requalify.
       // A fetch that reaches back for a gap only adds and replaces: an answer that lacks a value
       // the window holds, days back, says less than one of the last hours does.
-      // Keep the two ranges separate. An older value on its own cannot confirm
-      // a withdrawal in the same month in the usual window.
-      let next = mergeFetched(
-        start,
-        withSourceFlag(got),
-        window.from,
-        now,
-        now,
-        lookback < usual || addOnly || source.recentKeepsStored,
+      merged = qc(
+        mergeFetched(
+          start,
+          withSourceFlag(got),
+          window.from,
+          now,
+          now,
+          lookback < usual || addOnly || source.recentKeepsStored,
+        ),
+        {
+          ...opts,
+          jumps: false,
+        },
       );
-      if (missing.length)
-        next = mergeFetched(next, withSourceFlag(missing), keepFrom, window.from, now, true);
-      merged = qc(next, { ...opts, jumps: false });
     }
   } catch (error) {
     // Keep what we had; a failed fetch mustn't empty the window.

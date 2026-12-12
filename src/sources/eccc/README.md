@@ -7,7 +7,7 @@ The adapter collects observed river and lake stages in metres from [MSC Datamart
 ## Processing and revisions
 
 - **Flags:** Datamart code 4 is approved. Other codes are preliminary, including codes the format guide does not define. Datamart reserves its Grade and Symbol columns for future use. An omitted snapshot reading leaves the stored value in place. A malformed timestamp or level fails the affected station. A malformed CSV record fails the province.
-- **When values count as final:** Stillwell treats a year as settled for fitting one month after it ends. This is a Stillwell decision based on the hourly feed retaining only the preceding two complete days and the current partial day. The [live poll](../../../docs/contributing/poller.md) fills gaps from each available snapshot and accepts revisions in the last 12 hours. Readings no longer in the snapshot after an outage can be missing from the stored series.
+- **When values count as final:** Stillwell treats a year as settled for fitting one month after it ends. This is a Stillwell decision based on the hourly feed retaining only the preceding two complete days and the current partial day. The live poll uses the [standard lookback](../../../workers/live/README.md#the-poller). Readings that arrive later, or that fall outside that lookback after an outage, can be missing from the stored series.
 
 ## Known limitations
 

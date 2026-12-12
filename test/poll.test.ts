@@ -96,6 +96,62 @@ const at = (time: number, level: number, flag: Flag = Flag.preliminary): Observa
 });
 
 describe("pollSource", () => {
+  it("never moves a partial day's first live reading ahead of the archive's coverage", async () => {
+    const a = station("a");
+    const first = at(NOW - 18 * HOUR, 1);
+    const isolated = at(NOW - 30 * HOUR, 2);
+    const store = memory();
+    await store.write([{ ...first, station: a.id, epoch: 1 }]);
+    await pollSource({
+      source: {
+        ...source({}),
+        sweepsWhole: true,
+        recentKeepsStored: true,
+        recent: async (_, start) => new Map([[a.id, [isolated].filter((r) => r.time >= +start)]]),
+      },
+      stations: [a],
+      store,
+      since: NOW - 12 * HOUR,
+      now: NOW,
+      clean: NOW - HOUR,
+    });
+    // The API consults the year file for 09:00 only while D1 starts later than that.
+    assert.deepEqual(
+      (await store.read([a.id], 0)).map((r) => r.time),
+      [first.time],
+    );
+  });
+
+  it("doesn't resurrect a withdrawn reading when an older snapshot replays it", async () => {
+    const a = station("a");
+    const store = memory();
+    const old = at(NOW - 2 * HOUR, 1);
+    const newer = at(NOW - HOUR, 3);
+    let snapshot = [old, newer];
+    const poll = (now: number) =>
+      pollSource({
+        source: {
+          ...source({}),
+          sweepsWhole: true,
+          recent: async (_, start) => new Map([[a.id, snapshot.filter((r) => r.time >= +start)]]),
+        },
+        stations: [a],
+        store,
+        since: now - 12 * HOUR,
+        now,
+        clean: now - HOUR,
+      });
+    await poll(NOW);
+    snapshot = [newer];
+    await poll(NOW + HOUR);
+    snapshot = [at(old.time, 2), newer];
+    await poll(NOW + 24 * HOUR);
+    assert.deepEqual(
+      (await store.read([a.id], 0)).map((r) => r.time),
+      [newer.time],
+    );
+  });
+
   it("keeps earlier readings that a partial recent snapshot omits", async () => {
     const a = station("a");
     const first = at(NOW - 2 * HOUR, 1);
@@ -193,15 +249,12 @@ describe("pollSource", () => {
     // No clean pass on record: from the reach, keeping what the snapshot lacks.
     assert.deepEqual(await times(null), [kept, stored, NOW - HOUR]);
     assert.equal(asked.at(-1), reach);
-    // Later passes fill older gaps, but allow deletions in the usual hours.
-    assert.deepEqual(await times(NOW - HOUR), [kept, NOW - HOUR]);
-    assert.equal(asked.at(-1), reach);
-    // A source set to sweep again keeps the first-pass deletion protection until a clean pass.
+    // A clean pass on record asks the usual hours, which delete what the snapshot lacks.
+    assert.deepEqual(await times(NOW - HOUR), [NOW - HOUR]);
+    assert.equal(asked.at(-1), NOW - 12 * HOUR);
+    // A source set to sweep again takes the reach until a clean pass finishes after the time it names.
     const again = async (clean: number) => {
       const store = memory();
-      await store.write([
-        { station: a.id, time: stored, level: 1, flag: Flag.preliminary, epoch: 1 },
-      ]);
       await pollSource({
         source: { ...sweep(true), sweepAgain: new Date(NOW - HOUR).toISOString() },
         stations: [a],
@@ -210,11 +263,11 @@ describe("pollSource", () => {
         now: NOW,
         clean,
       });
-      return [...store.rows.values()].some((r) => r.time === stored);
+      return asked.at(-1);
     };
-    assert.equal(await again(NOW - 2 * HOUR), true);
-    assert.equal(await again(NOW - HOUR), true);
-    assert.equal(await again(NOW - 30 * 60_000), false);
+    assert.equal(await again(NOW - 2 * HOUR), reach);
+    assert.equal(await again(NOW - HOUR), reach);
+    assert.equal(await again(NOW - 30 * 60_000), NOW - 12 * HOUR);
     // A time that isn't UTC ISO is refused, not quietly never reached.
     await assert.rejects(
       pollSource({
@@ -248,79 +301,6 @@ describe("pollSource", () => {
       clean: null,
     });
     assert.deepEqual(starts, [NOW - 12 * HOUR]);
-  });
-
-  it("recovers a day out, a missed province and a new station from one snapshot per pass", async () => {
-    const a = station("a");
-    const b = station("b");
-    const c = station("c", {
-      epochs: [{ ...epoch(2), since: new Date(NOW - 20 * HOUR).toISOString() }],
-    });
-    const held = station("held", { epochs: [epoch(1), { ...epoch(2), state: "held" }] });
-    const store = memory();
-    const old = NOW - 23 * HOUR;
-    const gap = NOW - 18 * HOUR;
-    const recent = NOW - HOUR;
-    await store.write(
-      [a, b, held].map((s) => ({
-        station: s.id,
-        time: recent,
-        level: 1,
-        flag: Flag.good,
-        epoch: 1,
-        received: recent,
-      })),
-    );
-    await store.write([
-      { station: a.id, time: old, level: 9, flag: Flag.good, epoch: 1, received: old },
-    ]);
-    let calls = 0;
-    const sweeping: Source = {
-      ...source({}),
-      sweepsWhole: true,
-      recent: async (stations, start) => {
-        assert.ok(!stations.some((s) => s.id === held.id));
-        calls++;
-        return new Map<string, Observation[] | Error>(
-          stations.map((s) => {
-            if (s === b && calls === 1) return [s.id, new Error("province down")];
-            const values = [at(old, 2), at(gap, 3)];
-            if (s !== b) values.push(at(recent, 4));
-            return [s.id, values.filter((r) => r.time >= +start)];
-          }),
-        );
-      },
-    };
-    const run = (now: number, clean: number, stations: StoredStation[]) =>
-      pollSource({ source: sweeping, stations, store, since: now - 12 * HOUR, now, clean });
-    const rows = async (s: StoredStation) =>
-      (await store.read([s.id], 0)).map((r) => [r.time, r.level, r.received]);
-    const first = await run(NOW, NOW - 24 * HOUR, [a, b, held]);
-    assert.deepEqual(first.failed, ["test/b: province down"]);
-    assert.deepEqual(await rows(a), [
-      [old, 9, old],
-      [gap, 3, NOW],
-      [recent, 4, recent],
-    ]);
-    assert.deepEqual(await rows(b), [[recent, 1, recent]]);
-    const next = NOW + HOUR;
-    const second = await run(next, NOW, [a, b, c, held]);
-    assert.deepEqual(second.failed, []);
-    assert.equal(second.values, 4);
-    assert.deepEqual(await rows(b), [
-      [old, 2, next],
-      [gap, 3, next],
-      [recent, 1, recent],
-    ]);
-    assert.deepEqual(await rows(c), [
-      [gap, 3, next],
-      [recent, 4, next],
-    ]);
-    assert.deepEqual(await rows(held), [[recent, 1, recent]]);
-    const before = store.written;
-    await run(next + HOUR, next, [a, b, c, held]);
-    assert.equal(store.written, before);
-    assert.equal(calls, 3);
   });
 
   it("says which station of a sweep sent only fill values", async () => {
