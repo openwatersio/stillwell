@@ -27,7 +27,16 @@ const skipped = (...pairs: [string, string][]): CheckRow[] =>
       shifted: [],
       far: [],
     },
-    { joined: 0, fromFit: 0, unused: {}, apart: [], computed: 0, far: [], above: [] },
+    {
+      joined: 0,
+      fromFit: 0,
+      unused: {},
+      apart: [],
+      offLevels: [],
+      computed: 0,
+      far: [],
+      above: [],
+    },
     new Set(["coops"]),
   ).rows;
 

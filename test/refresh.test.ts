@@ -682,6 +682,7 @@ describe("publishStations", () => {
       drains: 0,
       step_s,
       level_m: null,
+      level_epoch: null,
       sea_level: null,
       requalified: NOW,
     });
@@ -786,7 +787,7 @@ describe("publishStations", () => {
   it("publishes no set from a fit whose mean sea level stands over the limit from the last year of levels", async () => {
     const { stations } = await refreshSource(store, sourceOf(coastal()), { now: NOW });
     await fitA(stations.find((s) => s.id === "test/a")!);
-    const published = async (level_m: number | null) => {
+    const published = async (level_m: number | null, level_epoch: number | null = 1) => {
       await writeAnalysis(store, "test", [
         {
           id: "test/a",
@@ -799,6 +800,7 @@ describe("publishStations", () => {
           drains: 0,
           step_s: 600,
           level_m,
+          level_epoch: level_m === null ? null : level_epoch,
           sea_level: null,
           requalified: NOW,
         },
@@ -813,6 +815,10 @@ describe("publishStations", () => {
     // The limit exactly keeps the set, and so does a last year that wasn't measured.
     assert.equal(await published(1.5 - FROM_LAST_YEAR_M), 1);
     assert.equal(await published(null), 1);
+    // A level measured in an epoch that isn't the station's current one is on another zero, and
+    // one from a row that names no epoch is taken as the current epoch's.
+    assert.equal(await published(0.5, 2), 1);
+    assert.equal(await published(0.5, null), 0);
   });
 
   it("publishes no set from a fit's datums that belong to another fit, or to a river gauge", async () => {
@@ -886,6 +892,7 @@ describe("publishStations", () => {
         far: [],
         unused: {},
         apart: [],
+        offLevels: [],
         above: [],
       },
       checks: {
@@ -1525,6 +1532,7 @@ describe("publishStations", () => {
       drains: 0,
       step_s: 600,
       level_m: null,
+      level_epoch: null,
       sea_level: null,
       requalified: NOW,
     });
@@ -1624,6 +1632,7 @@ describe("publishStations", () => {
           drains: 0,
           step_s: 600,
           level_m: null,
+          level_epoch: null,
           sea_level: null,
           requalified: NOW,
         },
@@ -1735,6 +1744,7 @@ describe("publishStations", () => {
           drains: 0,
           step_s: 600,
           level_m: null,
+          level_epoch: null,
           sea_level: null,
           requalified: NOW,
         },
@@ -2130,6 +2140,7 @@ describe("publishStations", () => {
         far: [],
         unused: {},
         apart: [],
+        offLevels: [],
         above: [],
       },
       checks: {

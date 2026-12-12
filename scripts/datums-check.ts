@@ -13,7 +13,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { CHART_APART, TIDAL_DATUMS } from "../src/datums.ts";
-import { APART } from "../src/fit/datums.ts";
+import { APART, FROM_LAST_YEAR } from "../src/fit/datums.ts";
 import { builtStations } from "../src/refresh.ts";
 import type { StoredStation } from "../src/schema.ts";
 import { sources } from "../src/sources/index.ts";
@@ -110,6 +110,9 @@ for (const [id, fit] of built.fits)
   if (fit.unused && LISTED.includes(fit.unused)) csv.push(`${id},no set: ${fit.unused},,,,,`);
 // A set, the station's fit's or a linked series', that stands apart from its agency's chart datum.
 for (const id of built.datums.apart) csv.push(`${id},refused: ${CHART_APART},,,,,`);
+// A linked series' set or tidal chart datum a station's own last year of levels stands apart from.
+for (const id of built.datums.offLevels)
+  csv.push(`${id},refused: a linked series' set or tidal chart datum as ${FROM_LAST_YEAR},,,,,`);
 /** Further than this, in meters, a chart datum that keeps its name is listed by station. */
 const FAR_M = 0.5;
 /** Each station listed for it, with its mean sea level beside its chart datum, before and after. */
@@ -176,7 +179,7 @@ const withSet = built.datums.fromFit;
 const lines = [
   "# Station datums from the store's own fits",
   "",
-  "Each station's `datums`, `chart_datum` and `frame` as `stations.parquet` holds them, beside what a publish builds from the store's source lists, fit files and measured links ([`withDatums`](../../src/datums.ts)). [`scripts/datums-check.ts`](../../scripts/datums-check.ts) writes this page from the store, and [datums-from-fits.csv](datums-from-fits.csv) beside it: a row for each offset a station has in the published file and not in the build (`lost`), a row for each station whose chart datum has another name or none (`chart datum`), with its offset under each name, a row for each chart datum that keeps its name and moves by more than 50 cm (`moved`), and a row for each station whose fit gives no set because its mean level moved, its datums are out of order or they stand over half a meter from its source's own (`no set`), and a row for each station refused a set that stands over half a meter from its agency's chart datum (`refused`).",
+  "Each station's `datums`, `chart_datum` and `frame` as `stations.parquet` holds them, beside what a publish builds from the store's source lists, fit files and measured links ([`withDatums`](../../src/datums.ts)). [`scripts/datums-check.ts`](../../scripts/datums-check.ts) writes this page from the store, and [datums-from-fits.csv](datums-from-fits.csv) beside it: a row for each offset a station has in the published file and not in the build (`lost`), a row for each station whose chart datum has another name or none (`chart datum`), with its offset under each name, a row for each chart datum that keeps its name and moves by more than 50 cm (`moved`), and a row for each station refused a linked series' set or tidal chart datum by its own last year of levels (`refused`), a row for each station whose fit gives no set because its mean level moved, its datums are out of order or they stand over half a meter from its source's own (`no set`), and a row for each station refused a set that stands over half a meter from its agency's chart datum (`refused`).",
   "",
   `Of ${pairs.length} stations in both the published file and the build (${published.length} published, ${built.linked.length} built; ${only.published.length} only published${named(only.published)}, ${only.built.length} only built${named(only.built)}), ${constants} have a fit with constants that read their epochs as they are now, and ${withSet} take their set of tidal datums from it; ${built.datums.computed} have an offset carried from a linked series. ${csv.filter((l) => l.includes(",lost,")).length} offsets at ${stations.lost.size} stations are in the published file and not in the build, and the chart datum of ${stations.chart.size} stations has another name or none. ${kept.length} stations keep their chart datum's name, and its offset moves by a median of ${cm(quantile(kept, 0.5))} cm, a 90th percentile of ${cm(quantile(kept, 0.9))} cm and at most ${cm(most(kept))} cm. In ${inverted.length} built sets a datum is out of order (LAT above MLLW or MLW, or HAT below MHHW or MHW)${invertedList}. ${unreachable.length} stations have a chart datum with no offset in \`datums\`. ${officialStations} stations have a chart datum as their agency publishes it (\`official_chart_datum_offset_m\`).`,
   "",
@@ -185,6 +188,8 @@ const lines = [
   "Stations whose fit has constants and gives them no set, by the reason.",
   "",
   ...table(["Reason", "Stations"], Object.entries(built.datums.unused)),
+  "",
+  `A linked series' set or its agency's tidal chart datum is not carried to ${built.datums.offLevels.length} stations, since ${FROM_LAST_YEAR}. The CSV lists them.`,
   "",
   "## Sets",
   "",

@@ -108,7 +108,7 @@ import {
 import type { SpanFile } from "./span.ts";
 import { unwrittenSplits } from "./store/splits.ts";
 import { spanWindow } from "./store/recent.ts";
-import { readAnalysis, withAnalysis } from "./store/analysis.ts";
+import { readAnalysis, standingLevel, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
   dropWithheldRows,
@@ -623,8 +623,11 @@ async function linkedStations(
     for (const s of list) {
       const step = analysis.get(s.id)?.step_s;
       if (s.interval_s === null && step != null) steps.set(s.id, step);
-      const level = analysis.get(s.id)?.level_m;
-      if (level != null) levels.set(s.id, level);
+    }
+    // A level measured in an epoch that is no longer the station's current one is on another zero.
+    for (const s of kept) {
+      const level = standingLevel(analysis.get(s.id), s);
+      if (level !== null) levels.set(s.id, level);
     }
     // An inventory that can't be read doesn't stop publishing. Its stations count as having a
     // record, whole, so `rank` never demotes one for a read that failed, and have no levels
@@ -713,6 +716,7 @@ export async function builtStations(
     linkShifts(await readLinks(store), gauges),
     fits,
     lats,
+    built.levels,
   );
   return {
     gauges,
@@ -773,6 +777,7 @@ export async function toMeasure(
       undefined,
       stationFits(built.gauges, sourceFits, built.levels),
       fitLats(built.gauges, sourceFits, built.waiting),
+      built.levels,
     ).stations,
     declared: built.report.far,
   };
