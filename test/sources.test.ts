@@ -4426,6 +4426,40 @@ describe("usgs", () => {
     }
   });
 
+  it("holds uncoded USGS series on an older list before the first refresh", async (t) => {
+    const station = {
+      id: "usgs/03291585",
+      time_series_id: "f929232e08d340f1bb68ccfa59092067",
+      parameter_code: "00065",
+      datum: "GAGE",
+    } as unknown as Station;
+    const range = [new Date("2026-12-13"), new Date("2026-12-14")] as const;
+    assert.match(usgs.source.backfillHold!(station) ?? "", /statistic/);
+    await assert.rejects(usgs.source.observations!(station, ...range), /statistic/);
+    assert.match(String((await usgs.recent([station], ...range)).get(station.id)), /statistic/);
+    const store = await mkdtemp(join(tmpdir(), "usgs-coded-"));
+    t.after(() => rm(store, { recursive: true, force: true }));
+    const coded = series("03291585", "00065", {
+      id: "f929232e08d340f1bb68ccfa59092067",
+      statistic_id: "00011",
+    });
+    serve([
+      [/latest-continuous/, collection([{ type: "Feature", properties: {}, geometry: null }])],
+      [/time-series-metadata/, collection([coded])],
+      [/monitoring-locations/, collection([location("03291585", -90, 35, {})])],
+    ]);
+    await refreshSource(store, usgs.source, { now: "2026-12-14T00:00:00Z" });
+    const path = stationListPath(store, "usgs");
+    const [old] = (await readStationList(path))! as (StoredStation & usgs.UsgsStation)[];
+    delete old!.statistic_id;
+    await writeStationList(path, [old!]);
+    assert.match(usgs.source.backfillHold!(old!) ?? "", /statistic/);
+    await refreshSource(store, usgs.source, { now: "2026-12-15T00:00:00Z" });
+    const [refreshed] = (await readStationList(path))!;
+    assert.equal(refreshed!.id, station.id);
+    assert.equal(usgs.source.backfillHold!(refreshed!), null);
+  });
+
   it("checks a missing sublocation once, pauses just its station and resumes on the same water", async (t) => {
     const store = await mkdtemp(join(tmpdir(), "usgs-"));
     t.after(() => rm(store, { recursive: true, force: true }));
@@ -4617,8 +4651,6 @@ describe("usgs", () => {
     assert.equal(retired.time_series_id, "head");
     assert.ok(retired.sublocation_missing);
     assert.match(retired.review!, /sublocation/);
-    // A primary present only in bulk cannot hide a confirmed secondary.
-    bulk = [head];
     retry = collection([
       series(site, "00065", {
         id: "replacement",
@@ -4626,6 +4658,17 @@ describe("usgs", () => {
         primary: "Secondary",
       }),
     ]);
+    // The first site query can succeed without any intervening pause.
+    bulk = [tail];
+    const immediate = (await usgs.stations([start])).find((s) => s.id === start.id)!;
+    assert.equal(immediate.time_series_id, "replacement");
+    const beforeRepeat = checks;
+    // A primary present only in bulk cannot hide a confirmed secondary.
+    bulk = [head];
+    const rechecked = (await usgs.stations([immediate as Station])).find((s) => s.id === start.id)!;
+    assert.equal(rechecked.time_series_id, "replacement");
+    assert.equal(checks, beforeRepeat + 1);
+    assert.ok(rechecked.confirm_series);
     const confirmed = (await usgs.stations([held])).find((s) => s.id === held.id)!;
     assert.equal(confirmed.time_series_id, "replacement");
     assert.equal(confirmed.status, "active");
@@ -4645,7 +4688,21 @@ describe("usgs", () => {
       end: null,
     });
     retry = collection([undatedReplacement]);
-    assert.notEqual((await usgs.stations([held])).find((s) => s.id === held.id)?.status, "active");
+    const quiet = join(store, "quiet");
+    const savedPath = stationListPath(quiet, "usgs");
+    await writeStationList(savedPath, [{ ...start, live: false }]);
+    bulk = [tail];
+    const reread = async (day: number) => {
+      await refreshSource(quiet, usgs.source, { now: `2026-12-${day}T00:00:00Z` });
+      return (await readStationList(savedPath))!.find((s) => s.id === held.id)!;
+    };
+    const noDates = await reread(16);
+    assert.equal(noDates.status, "inactive");
+    assert.ok(usgs.source.backfillHold!(noDates));
+    bulk = [head];
+    assert.equal((await reread(17)).status, "inactive");
+    retry = collection([head]);
+    assert.equal((await reread(18)).status, "active");
     bulk = [head];
     retry = collection([
       head,
@@ -4665,9 +4722,35 @@ describe("usgs", () => {
     bulk = [uncoded];
     retry = collection([uncoded]);
     const oldGage = { ...listed, confirmed_gage: undefined } as Station;
+    const missingDates = {
+      ...oldGage,
+      sublocation_missing: true,
+      status: "inactive",
+      live: false,
+    } as Station;
+    retry = collection([
+      series(site, "00065", { id: "gage", primary: "Secondary", begin: null, end: null }),
+      series(site, "00065", { id: "new", primary: "Primary", begin: null, end: null }),
+    ]);
+    bulk = [];
+    const undatedGage = (await usgs.stations([missingDates])).find((s) => s.id === held.id)!;
+    assert.ok(undatedGage.sublocation_missing);
+    assert.ok(undatedGage.confirmed_gage);
+    retry = collection([series(site, "00065", { id: "new" })]);
+    assert.equal(
+      (await usgs.stations([undatedGage as Station])).find((s) => s.id === held.id)!.time_series_id,
+      "new",
+    );
+    bulk = [uncoded];
+    retry = collection([uncoded]);
     const pausedGage = (await usgs.stations([oldGage])).find((s) => s.id === held.id)!;
     assert.ok(pausedGage.sublocation_missing);
+    assert.match(usgs.source.backfillHold!(pausedGage as Station) ?? "", /statistic/);
     assert.equal(pausedGage.confirmed_gage, true);
+    retry = collection([uncoded, tail]);
+    const unrelated = (await usgs.stations([pausedGage as Station])).find((s) => s.id === held.id)!;
+    assert.ok(unrelated.sublocation_missing);
+    assert.equal(unrelated.review, undefined);
     bulk = [series(site, "00065", { id: "other" })];
     retry = collection(bulk);
     const returnedGage = (await usgs.stations([pausedGage as Station])).find(

@@ -183,11 +183,45 @@ async function steppedAt(store: StoreReader, id: string, step: number) {
     throw new Error(`${id} steps ${moved.toFixed(3)} m into epoch ${after.epoch}, not ${step}`);
 }
 
+// Minimum rows by UTC year in the 35 files inventoried on 12 December 2026.
+// Late exports can add rows. Losing a file or its original flags needs review.
+const uncodedHistory: Record<string, Record<number, number>> = {
+  "usgs/01411175": {
+    2008: 1,
+    2009: 2,
+    2011: 2,
+    2012: 1,
+    2014: 2,
+    2016: 1,
+    2017: 1,
+    2018: 2,
+    2019: 1,
+    2021: 2,
+    2023: 1,
+    2024: 1,
+    2025: 1,
+    2026: 1,
+  },
+  "usgs/03291585": {
+    2018: 4355,
+    2019: 35040,
+    2020: 35129,
+    2021: 35024,
+    2022: 34878,
+    2023: 35040,
+    2024: 34733,
+    2025: 34959,
+    2026: 33117,
+  },
+  "usgs/07380125": { 2009: 1, 2011: 1, 2012: 1, 2013: 1, 2014: 1, 2015: 1, 2016: 1 },
+  "usgs/09429070": { 2022: 21214, 2023: 35152, 2024: 35448, 2025: 39002, 2026: 37179 },
+};
+
 export default {
   errata: [
     {
       id: "usgs-uncoded-point-series",
-      stations: ["usgs/01411175", "usgs/03291585", "usgs/07380125", "usgs/09429070"],
+      stations: Object.keys(uncodedHistory),
       since: "2008-01-01",
       until: "2026-12-13",
       handling: "flagged",
@@ -196,11 +230,31 @@ export default {
       response:
         "Stillwell marks the stored history through 12 December 2026 suspect. Both held and new series need statistic 00011. When no eligible series remains on the same channel the gauge pauses, including polling and preliminary refetches.",
       evidence:
-        "On 12 December 2026 the USGS time-series-metadata fields computation_identifier and statistic_id for parameter 00065 gave these computations and a null statistic for the series in the station list. The event series 10fd46bb988849c2a6e96366dfd88d4d and b40fa7b782db4935a64fc081b2e50357 had 19 and 7 stored readings. The other series f929232e08d340f1bb68ccfa59092067 and 412061c5ea3447cf882d70a38f122d00 had frequent readings but no confirmed instantaneous statistic. Each station had one epoch and no linked copies. The inventory began in 2008 across these stations. A fifth uncoded series at 02492200 ended in 1965 and had no stored year.",
+        "On 12 December 2026 the USGS time-series-metadata fields computation_identifier and statistic_id for parameter 00065 gave these computations and a null statistic for the series in the station list. The event series 10fd46bb988849c2a6e96366dfd88d4d and b40fa7b782db4935a64fc081b2e50357 had 19 and 7 stored readings. The other series f929232e08d340f1bb68ccfa59092067 and 412061c5ea3447cf882d70a38f122d00 had frequent readings but no confirmed instantaneous statistic. Each station had one epoch and no linked copies. The inventory began in 2008 across these stations. A fifth uncoded series c38a570dae5a488395a9014a6ab3a3dd at 02492200 ended in 1965 and had no stored year.",
       reported: null,
       report:
         "Not sent. Which computation and time convention apply to these uncoded point series?",
-      check: (store, e) => flaggedSpan(store, e),
+      check: (store, e) =>
+        flaggedSpan(
+          {
+            ...store,
+            async levels(id, from, to) {
+              const rows = await store.levels(id, from, to);
+              // flaggedSpan also reads a day outside each end.
+              if (from >= e.since! && from < e.until!) {
+                const expected = uncodedHistory[id]![Number(from.slice(0, 4))] ?? 0;
+                if (rows.length < expected)
+                  throw new Error(
+                    `${id} from ${from} has ${rows.length} readings, expected at least ${expected}`,
+                  );
+                if (rows.some((r) => r.source_flag === undefined))
+                  throw new Error(`${id} from ${from} lost a source flag`);
+              }
+              return rows;
+            },
+          },
+          e,
+        ),
     },
     {
       id: "usgs-fill-values",

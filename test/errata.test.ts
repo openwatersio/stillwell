@@ -559,13 +559,22 @@ it("checks the stored history of uncoded USGS series without flagging later repl
     assert.deepEqual(spans({ id }, [entry]), [
       [Date.parse("2008-01-01"), Date.parse("2026-12-13")],
     ]);
-  const reader = (flag: Flag) =>
+  const reader = (flag: Flag, omit?: "year" | "source") =>
     ({
-      levels: async (_id: string, from: string) =>
-        from === "2015-01-01" ? [{ time: Date.parse(from), flag }] : [],
+      levels: async (id: string, from: string) => {
+        if (!from.endsWith("-01-01") || from < "2008-01-01" || from > "2026-01-01") return [];
+        if (omit === "year" && id === ids[0] && from === "2008-01-01") return [];
+        return Array(40000).fill({
+          time: Date.parse(from),
+          flag,
+          source_flag: omit === "source" ? undefined : Flag.good,
+        });
+      },
     }) as unknown as StoreReader;
   await entry.check!(reader(Flag.suspect), entry);
   await assert.rejects(entry.check!(reader(Flag.good), entry), /aren't suspect/);
+  await assert.rejects(entry.check!(reader(Flag.suspect, "year"), entry), /01411175.*2008/);
+  await assert.rejects(entry.check!(reader(Flag.suspect, "source"), entry), /source flag/);
 });
 
 describe("the USGS altitude errata's check", () => {
