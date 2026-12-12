@@ -907,7 +907,7 @@ export const FILES = {
     example: "rws/inventory.parquet",
     title: "Inventory",
     description:
-      "One row per year file of a source's observed levels, in every epoch, with its path. A row with no `epoch` or `year` marks a station whose rows may be out of date.",
+      "One row per year file of a source's observed levels, in every epoch, with its path. A row with no `epoch` or `year` marks a station whose rows may be out of date. For a newly written file at a marked station, `hours`, flag counts and `version` can be null until the file is read again.",
     columns: [
       { name: "id", type: "VARCHAR", description: "The station's `id` in `stations.parquet`." },
       {

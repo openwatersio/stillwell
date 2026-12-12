@@ -948,7 +948,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // Their rows in the source's years say they're being written until the batch
     // ends. Before the bounds are lowered, so a batch skipped here leaves them alone.
     const ids = batch.filter((s) => s.products.includes("levels")).map((s) => s.id);
-    const written = new Map<string, YearStats>();
+    const written = new Map<string, YearStats | null>();
     const uncertain = new Set<string>();
     // Each fetched year file's levels outside the span by month, which its row keeps.
     const counted = new Map<string, MonthCounts>();

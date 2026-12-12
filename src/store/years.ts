@@ -297,12 +297,14 @@ const markKey = (id: string) => key({ id, epoch: null, year: null });
  * set, `marked`. A file it didn't write keeps its row. A written file keeps
  * its counts of levels outside the span, unless the run fetched its months
  * (`counted`), which a file with a row takes whether or not it was written.
+ * A null entry in `written` means COPY succeeded but the statistics failed.
+ * A new file then has a row with counts alone until reconcile reads it.
  */
 export async function commitYears(
   store: string,
   source: string,
   marked: string[],
-  written: Map<string, YearStats>,
+  written: ReadonlyMap<string, YearStats | null>,
   counted: Map<string, MonthCounts> = new Map(),
 ): Promise<void> {
   if (!marked.length && !written.size && !counted.size) return;
@@ -311,13 +313,15 @@ export async function commitYears(
   for (const id of marked) rows.delete(markKey(id));
   for (const [file, stats] of written) {
     const at = fileKey(source, file);
-    if (at) rows.set(key(at), { ...countsOf(rows.get(key(at))), ...at, ...stats });
+    if (!at) continue;
+    if (!stats) rows.set(markKey(at.id), { id: at.id, epoch: null, year: null });
+    rows.set(key(at), { ...rows.get(key(at)), ...at, ...stats });
   }
   for (const [file, months] of counted) {
     const at = fileKey(source, file);
     const row = at && rows.get(key(at));
     // No row, no file: a fetch that wrote nothing into a year without one.
-    if (row?.version !== undefined) Object.assign(row, withMonths(row, months));
+    if (row) Object.assign(row, withMonths(row, months));
   }
   await writeYears(store, source, [...rows.values()]);
 }

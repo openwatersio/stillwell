@@ -133,18 +133,20 @@ async function connect(): Promise<DuckDBConnection> {
  * Observations: `time`, `level_m`, `flag`, `source_flag`, `received`, `datum`,
  * sorted by time.
  * `datum` is the same on every row; it lets a reader, and the next write, check
- * that a file holds one datum.
+ * that a file holds one datum. `copied` runs when COPY succeeds, before the
+ * separate query for the year's statistics.
  */
 export function writeObservations(
   path: string,
   rows: Observation[],
   datum: string,
+  copied?: () => void,
 ): Promise<YearStats> {
   return serial(async () => {
     const table = await createTable();
     try {
       await appendObservations(table, rows);
-      return await writeObservationTable(path, table, datum);
+      return await writeObservationTable(path, table, datum, copied);
     } finally {
       await dropTable(table);
     }
@@ -294,8 +296,10 @@ async function writeObservationTable(
   path: string,
   table: string,
   datum: string,
+  copied?: () => void,
 ): Promise<YearStats> {
   await copyOut(path, table, FILES.levels.columns, datum, "time_ms");
+  copied?.();
   // The rows as copyOut wrote them, so the hash matches a read of the file.
   const reader = await (
     await connection()

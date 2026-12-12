@@ -552,7 +552,8 @@ export function monthCounts(
  * Fetch one year of a series and merge it into its file, read through
  * `files`. Returns how many rows the year's file now holds, undefined when
  * nothing changed, or `empty` when the source returned nothing for the year.
- * A year file of levels it writes goes in `written`, for the source's years.
+ * A year file of levels it writes goes in `written`, with null until the
+ * statistics query succeeds, so a new file can keep the fetch's counts.
  *
  * Levels outside `SPAN_M` are left out of the fetch and of the rows it
  * replaces, and counted in `report`, the fetch's by month as well
@@ -570,7 +571,7 @@ export async function backfillYear(
   to: Date,
   epoch: Epoch,
   files: SeriesFiles<Observation> | SeriesFiles<PublishedExtreme>,
-  written: Map<string, YearStats>,
+  written: Map<string, YearStats | null>,
   report: YearReport = { dropped: new Dropped(), allOutOfSpan: false },
 ): Promise<number | "empty" | undefined> {
   // The epoch's own datum, which a closed epoch keeps when the station's moves on.
@@ -640,7 +641,9 @@ export async function backfillYear(
     report.allOutOfSpan = bad;
     let stats: YearStats;
     try {
-      stats = await writeObservations(path, merged, station.datum);
+      stats = await writeObservations(path, merged, station.datum, () => {
+        if (product === "levels") written.set(path, null);
+      });
     } catch (error) {
       if (product === "levels") report.writeFailed = true;
       series.wrote(year);
