@@ -233,9 +233,13 @@ export const withheldFiles: string[] = [];
 export async function stations(): Promise<GeslaStation[]> {
   const { url } = await resolve(METADATA_SHARE, "GESLA4-1_ALL.csv");
   const lines = (await getText(url, { fresh: true })).split(/\r\n?|\n/).filter(Boolean);
-  // The header runs its last two names together ("…QUALITYDOWNLOAD LINK"),
-  // so columns are found by name and the link is the row's last field.
+  // Columns are found by name. The link is the last, and a header that doesn't
+  // end with it, such as the earlier one that ran it into the name before
+  // ("…QUALITYDOWNLOAD LINK"), is refused rather than read by position.
   const header = csvFields(lines.shift() ?? "");
+  if (header.at(-1)?.trim() !== "DOWNLOAD LINK")
+    throw new Error(`GESLA's metadata header ends with "${header.at(-1)}", not DOWNLOAD LINK`);
+  const width = header.length;
   const col = (name: string) => {
     const i = header.findIndex((h) => h.startsWith(name));
     if (i < 0) throw new Error(`GESLA's metadata has no ${name} column`);
@@ -267,7 +271,7 @@ export async function stations(): Promise<GeslaStation[]> {
   const ids = new Set([...files].map((f) => urlSafe(f ?? "")));
   if (ids.size !== files.size)
     throw new Error("two of GESLA's file names make the same station ID");
-  const bad = rows.findIndex((r) => r.length !== header.length + 1);
+  const bad = rows.findIndex((r) => r.length !== width);
   if (bad >= 0) throw new Error(`GESLA's metadata row ${bad + 2} has ${rows[bad]!.length} fields`);
   // A release that renames a dropped record would otherwise list it again.
   for (const file of DROPPED) {
@@ -316,7 +320,7 @@ export async function stations(): Promise<GeslaStation[]> {
       status: "active",
       live: false,
       min_interval_s: null,
-      source_url: r.at(-1)?.startsWith("https://") ? r.at(-1)! : null,
+      source_url: r[width - 1]!.startsWith("https://") ? r[width - 1]! : null,
       contributor: abbrev,
       originator: r[c.originator]!.trim() || null,
       datum_information: r[c.datum]!.trim() || null,

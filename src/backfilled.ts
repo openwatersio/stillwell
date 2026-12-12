@@ -98,6 +98,11 @@ export function mergeBackfilled(record: Backfilled, added: Backfilled): Backfill
   return record;
 }
 
+const DAY_MS = 86_400_000;
+
+/** The longest any source serves a station's last days for (`pollOnly`), in days: PEGELONLINE's 31. */
+export const POLL_ONLY_DAYS = 31;
+
 /** Whether [from, to), in milliseconds, reaches into UTC `year`. */
 const into = (from: number, to: number, year: number) =>
   from < Date.UTC(year + 1, 0, 1) && to > Date.UTC(year, 0, 1);
@@ -161,6 +166,13 @@ export type StationYears = {
   closed: boolean;
   /** Whether the source is polled hourly, so compaction may have written the station's files from `COMPACTED_SINCE` on. */
   compacted: boolean;
+  /**
+   * Years between the first and last of the station's series whose files in it
+   * hold no more hours than a local-time source's offset from UTC puts
+   * in them from a neighbouring local year, at a source whose empty answer
+   * isn't sure: the year's own local year may have no values.
+   */
+  thin?: Set<number>;
 };
 
 /**
@@ -181,8 +193,12 @@ export type StationYears = {
  *   before the station's first stored year or, for an inactive station, after
  *   its last, outside its record. At a source whose empty answer isn't sure,
  *   an empty year within the record may be an outage, so it stays missing, and
- *   so does every year of a station with nothing stored. An outage that answers empty at either end of a record
+ *   so does every year of a station with nothing stored, unless its source
+ *   serves it only its last days (see `backfillStatus`). An outage that answers empty at either end of a record
  *   goes unnoticed.
+ *
+ * A file of a `thin` year doesn't count: it may hold only a neighbouring
+ * local year's hours, so the year is judged as one with no file.
  */
 export function missingYears(
   station: StationYears,
@@ -190,7 +206,7 @@ export function missingYears(
   since: number,
   through: number,
 ): number[] {
-  const { files, stored, asked, reachable, closed, compacted } = station;
+  const { files, stored, asked, reachable, closed, compacted, thin } = station;
   const first = Math.min(...stored);
   const last = Math.max(...stored);
   const sure = (y: number) =>
@@ -199,7 +215,7 @@ export function missingYears(
   for (let y = since; y <= through; y++) {
     const had = !reachable(y)
       ? true
-      : files.has(y)
+      : files.has(y) && !thin?.has(y)
         ? y < COMPACTED_SINCE || !compacted || asked(y)
         : asked(y) && sure(y);
     if (!had) missing.push(y);
@@ -217,7 +233,8 @@ export function missingYears(
  * only its years are judged, and a station that isn't live is judged through
  * its last. One with nothing stored whose stated record ends before `since`
  * has no year to judge, so it gets none. One its source serves only its last days of (`pollOnly`)
- * misses none once anything is stored, since no backfill can add to its past years. A station a run marked in the inventory may have files
+ * misses none once anything is stored, since no backfill can add to its past years. With nothing stored, a live one
+ * is judged only from the year `POLL_ONLY_DAYS` back, and one that isn't live misses none. A station a run marked in the inventory may have files
  * without rows, and one whose epochs can't be walked has no span, so neither
  * has any. Null where the source has no inventory, so which years it holds
  * isn't known.
@@ -234,10 +251,10 @@ export async function backfillStatus(
   const record = await readBackfilled(store, id);
   // Only the listed stations', so one withheld or removed doesn't move `since`.
   const byId = new Map(stations.map((s) => [s.id, s]));
-  const byFile = new Map<string, { epoch: number; year: number }[]>();
+  const byFile = new Map<string, { epoch: number; year: number; hours: number }[]>();
   const marked = new Set<string>();
   let first = Infinity;
-  for (const { id: station, epoch, year } of rows.values()) {
+  for (const { id: station, epoch, year, hours } of rows.values()) {
     if (!byId.has(station)) continue;
     if (year === null || epoch === null) {
       marked.add(station);
@@ -245,8 +262,12 @@ export async function backfillStatus(
     }
     first = Math.min(first, year);
     if (!byFile.has(station)) byFile.set(station, []);
-    byFile.get(station)!.push({ epoch, year });
+    // A row without hours isn't known to be thin.
+    byFile.get(station)!.push({ epoch, year, hours: hours ?? Infinity });
   }
+  // A source on local time puts the first hours of each local year in the UTC year before, ahead of UTC, or its
+  // last hours in the UTC year after, behind it.
+  const offset = Math.max(0, ...(source.metadata.utc_offsets ?? [0, 0]).map(Math.abs));
   const since = Number.isFinite(first) ? first : null;
   const missing = new Map<string, number[]>();
   if (since === null) return { since, missing };
@@ -282,14 +303,19 @@ export async function backfillStatus(
     const ranges = record.get(s.id) ?? new Map<number, Ranges>();
     const files = new Set<number>();
     const stored = new Set<number>();
-    for (const { epoch, year } of byFile.get(s.id) ?? []) {
+    const hours = new Map<number, number>();
+    for (const { epoch, year, hours: h } of byFile.get(s.id) ?? []) {
       stored.add(year);
       // A file outside the span a walk of its epoch reaches, as after a split, isn't in the station's series.
-      if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year)))
+      if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year))) {
         files.add(year);
+        hours.set(year, (hours.get(year) ?? 0) + h);
+      }
     }
-    // The poller's files are all the record a backfill can't add to, so with any of them in its series it's whole.
-    if (files.size && source.pollOnly?.(s as StoredStation)) {
+    const pollOnly = source.pollOnly?.(s as StoredStation) ?? false;
+    // The poller's files are all the record a backfill can't add to, so with any of them in its series it's whole,
+    // and one the poller no longer polls, with none, has nothing it can gain.
+    if (pollOnly && (files.size || !s.live)) {
       missing.set(s.id, []);
       continue;
     }
@@ -320,9 +346,26 @@ export async function backfillStatus(
           reachable: (y) => spans.some((span) => into(span.from, span.to, y)),
           closed: s.status === "inactive",
           compacted: source.metadata.hourly,
+          // The series' first and last years' few hours are the record's ends, not a gap, a source whose empty
+          // answer is sure has only what it sent, and a source on UTC has no neighbouring local year.
+          thin: new Set(
+            source.metadata.empty_means_none || offset === 0
+              ? []
+              : [...hours]
+                  .filter(
+                    ([y, h]) => h <= offset && y > Math.min(...files) && y < Math.max(...files),
+                  )
+                  .map(([y]) => y),
+          ),
         },
         source.metadata.empty_means_none ?? false,
-        since,
+        // One whose source serves only its last days can gain no year before the one `POLL_ONLY_DAYS` back.
+        pollOnly
+          ? Math.max(
+              since,
+              Math.min(through, new Date(now - POLL_ONLY_DAYS * DAY_MS).getUTCFullYear()),
+            )
+          : since,
         through,
       ),
     );

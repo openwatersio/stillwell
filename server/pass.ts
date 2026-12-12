@@ -25,7 +25,7 @@ import { intervalOf, polled, pollSource } from "../src/realtime/poll.ts";
 const capped = (list: string[]): string[] =>
   list.length > 100 ? [...list.slice(0, 100), `and ${list.length - 100} more`] : list;
 
-/** How far back every pass asks, as the hourly workflow's `--hours 12` did, for values sources send late. */
+/** How far back a pass asks, as the hourly workflow's `--hours 12` did, for values sources send late; `pollSource` says when it asks further. */
 const LOOKBACK_MS = 12 * 3_600_000;
 
 const [id, nowArg, intervals, seeding] = process.argv.slice(2);
@@ -45,6 +45,10 @@ try {
   groups = [...new Set(polled(source, stations ?? []).map((s) => intervalOf(source, s)))];
   // Only a source that fills values in late takes turns by its last pass.
   const last = source.fillsLate ? await store.lastPass(id).catch(() => null) : null;
+  // A source swept whole with no clean pass on record, or none since its `sweepAgain`, reaches further back. A failed read fails the pass, whose
+  // hours the next one asks again, since without a clean pass on record one of the usual hours would close that
+  // reach for good.
+  const clean = source.recent && source.sweepsWhole ? await store.lastCleanPass(id) : undefined;
   summary = await pollSource({
     source,
     stations: stations ?? [],
@@ -54,6 +58,7 @@ try {
     due: (s) => due === null || due.has(intervalOf(source, s)),
     accept: process.env.STILLWELL_ACCEPT_WITHHELD === "1",
     last,
+    clean,
   });
 } catch (error) {
   // A pass that fails still leaves a row, so a source whose passes all fail shows in `polls`.

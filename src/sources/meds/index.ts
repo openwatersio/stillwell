@@ -11,7 +11,9 @@ import {
   type SourceMetadata,
 } from "../../schema.ts";
 import { DAY_MS } from "../canary.ts";
+import { unsettledFrom } from "../schedule.ts";
 import catalog from "./catalog.json" with { type: "json" };
+import errata from "./errata.ts";
 
 const ARCHIVE = "https://www.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/twl-mne/";
 const INVENTORY = new URL("inventory-inventaire/", ARCHIVE);
@@ -43,8 +45,8 @@ export const metadata: SourceMetadata = {
   empty_means_none: true,
   hourly: false,
   finalizes: false,
-  settles_after_months: 0,
-  settles_basis: "stated",
+  settles_after_months: 24,
+  settles_basis: "decided",
 };
 
 interface Gauge {
@@ -102,17 +104,31 @@ function listed(id: string, gauge: Gauge): ListedStation {
 
 const formDay = (time: number) => new Date(time).toISOString().slice(0, 10).replaceAll("-", "/");
 
+/** The `meds-repeated-hours` errata, one for each gauge whose CSV gives some hours more than once. */
+const repeats = errata.errata.filter((e) => e.id.startsWith("meds-repeated-hours"));
+
+/** Whether a `meds-repeated-hours` erratum lists the station on the day of the stamp `YYYY/MM/DD hh:mm`. */
+function repeatsAt(id: string, stamp: string): boolean {
+  const day = stamp.slice(0, 10).replaceAll("/", "-");
+  return repeats.some(
+    (e) =>
+      (e.stations as string[]).includes(`meds/${id}`) &&
+      (e.days ?? []).some(([since, until]) => since <= day && day < until),
+  );
+}
+
+/** Whether a CSV level is a decimal number of metres that fits a float. */
+const isLevel = (value: string) =>
+  /^-?\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Math.fround(Number(value)));
+
 function parseLevels(csv: string, id: string, from: number, until: number): Observation[] {
   const lines = csv.trim().split(/\r?\n/);
   const header = lines.indexOf("Obs_date,SLEV(metres)");
-  const fields = new Map(
-    lines.slice(0, header).map((line) => {
-      const [key, value] = csvFields(line);
-      return [key, value] as const;
-    }),
-  );
+  const keys = lines.slice(0, Math.max(header, 0)).map((line) => csvFields(line));
+  const fields = new Map(keys.map(([key, value]) => [key, value] as const));
   if (
     header < 0 ||
+    fields.size !== keys.length ||
     fields.get("Station_Number") !== id ||
     fields.get("Time_zone") !== "UTC" ||
     fields.get("Datum") !== DATUM
@@ -121,18 +137,32 @@ function parseLevels(csv: string, id: string, from: number, until: number): Obse
 
   const rows: Observation[] = [];
   let previous = -Infinity;
+  // Whether the hour's first row gave a level.
+  let measured = false;
   for (const line of lines.slice(header + 1)) {
     const [stamp, value, ...rest] = csvFields(line);
     const time =
       stamp && /^\d{4}\/\d\d\/\d\d \d\d:\d\d$/.test(stamp)
         ? parseInstant(stamp.replaceAll("/", "-").replace(" ", "T") + ":00Z")
         : null;
+    if (value && !isLevel(value)) throw new Error(`Invalid MEDS archive level: ${line}`);
+    // The `meds-repeated-hours` errata: on their days, rows after an hour's first can give it again.
+    // A row that gives a level where the first gave none leaves the hour's level unknown, and fails.
+    if (
+      time !== null &&
+      time === previous &&
+      !rest.some(Boolean) &&
+      value !== undefined &&
+      (measured || value === "") &&
+      repeatsAt(id, stamp!)
+    )
+      continue;
     if (time === null || time <= previous || rest.some(Boolean))
       throw new Error(`Invalid MEDS archive row: ${line}`);
     previous = time;
+    measured = !!value;
     if (value === "") continue;
-    if (!value || !/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Math.fround(Number(value))))
-      throw new Error(`Invalid MEDS archive level: ${line}`);
+    if (!value) throw new Error(`Invalid MEDS archive level: ${line}`);
     if (time >= from && time < until) rows.push({ time, level: Number(value), flag: Flag.good });
   }
   return rows;
@@ -140,6 +170,22 @@ function parseLevels(csv: string, id: string, from: number, until: number): Obse
 
 export const source: Source = {
   metadata,
+  schedule: {
+    // The archive adds a year at a time, mostly a year or two after it ends, so read the unsettled
+    // years again, and from its last listed year an active gauge whose inventory ends before them.
+    lists: (today) => {
+      const from = unsettledFrom(metadata.settles_after_months!, today);
+      const end = `${today.getUTCFullYear() + 1}`;
+      const behind = Array.from(verified)
+        .map(
+          ([id, gauge]) =>
+            [id, gauge.active, Number(gauge.coverage.at(-1)![1]!.slice(0, 4))] as const,
+        )
+        .filter(([id, active, last]) => active && last < from && !source.withheld?.(id))
+        .map(([id, , last]) => [id, `${last}`, end, "--refetch"]);
+      return [["all", `${from}`, end, "--refetch"], ...behind];
+    },
+  },
   async stations() {
     return Array.from(verified, ([id, gauge]) => listed(id, gauge));
   },
@@ -195,11 +241,16 @@ export const source: Source = {
     if (!link) throw new Error(`Missing MEDS archive download for ${station.id}`);
 
     // MEDS generates the file on demand and may reuse its name for another date range.
-    const csv = await getText(new URL(link.replaceAll("&amp;", "&"), INVENTORY).href, {
-      fresh: true,
-      pace,
-      timeout: 30,
-    });
-    return parseLevels(csv, station.source_id, from, until);
+    const download = new URL(link.replaceAll("&amp;", "&"), INVENTORY);
+    const bytes = Buffer.from(
+      await getText(download.href, { fresh: true, pace, timeout: 30, base64: true }),
+      "base64",
+    );
+    // The link gives the file's size in bytes, which a CSV cut short doesn't reach.
+    const size = download.searchParams.get("Size");
+    if (!size || bytes.length !== Number(size))
+      throw new Error(`MEDS archive CSV for ${station.id} is ${bytes.length} bytes, not ${size}`);
+    // The CSV is Latin-1, as station names such as Verchères show.
+    return parseLevels(bytes.toString("latin1"), station.source_id, from, until);
   },
 };

@@ -23,7 +23,9 @@ import { source as jodc } from "./jodc/index.ts";
 import { source as kartverket } from "./kartverket/index.ts";
 import { source as linz } from "./linz/index.ts";
 import { source as marineInstitute } from "./marine-institute/index.ts";
+import { source as meds } from "./meds/index.ts";
 import { source as pegelonline } from "./pegelonline/index.ts";
+import { source as qld } from "./qld/index.ts";
 import { source as refmar } from "./refmar/index.ts";
 import { source as rws } from "./rws/index.ts";
 import { source as sfwmd } from "./sfwmd/index.ts";
@@ -50,7 +52,9 @@ import jodcErrata from "./jodc/errata.ts";
 import kartverketErrata from "./kartverket/errata.ts";
 import linzErrata from "./linz/errata.ts";
 import marineInstituteErrata from "./marine-institute/errata.ts";
+import medsErrata from "./meds/errata.ts";
 import pegelonlineErrata from "./pegelonline/errata.ts";
+import qldErrata from "./qld/errata.ts";
 import refmarErrata from "./refmar/errata.ts";
 import rwsErrata from "./rws/errata.ts";
 import sfwmdErrata from "./sfwmd/errata.ts";
@@ -83,7 +87,9 @@ const adapters: Record<string, Source> = {
   kartverket,
   linz,
   "marine-institute": marineInstitute,
+  meds,
   pegelonline,
+  qld,
   refmar,
   rws,
   sfwmd,
@@ -125,7 +131,9 @@ export const errataFiles: Record<string, ErrataFile> = {
   kartverket: kartverketErrata,
   linz: linzErrata,
   "marine-institute": marineInstituteErrata,
+  meds: medsErrata,
   pegelonline: pegelonlineErrata,
+  qld: qldErrata,
   refmar: refmarErrata,
   rws: rwsErrata,
   sfwmd: sfwmdErrata,

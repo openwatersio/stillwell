@@ -12,7 +12,8 @@ import { buildCatalog, type Catalog, type CatalogStation } from "../../src/api/c
 import type { EpochSpan, LevelsData } from "../../src/api/handler.ts";
 import { MAX_VALUES, stepSampler, type StoredLevel, TooManyValues } from "../../src/api/levels.ts";
 import { Flag } from "../../src/schema.ts";
-import { offsetsPath, seriesPath, stationsPath } from "../../src/store/paths.ts";
+import { offsetRows, type OffsetStation } from "../../src/offsets.ts";
+import { seriesPath, stationsPath } from "../../src/store/paths.ts";
 import { retryRewrite } from "../../src/store/rewrite.ts";
 
 /** The parts of a D1 binding the Worker uses. */
@@ -27,13 +28,19 @@ export interface D1 {
 
 /** The parts of an R2 binding the Worker uses. */
 export interface Bucket {
+  head?(key: string): Promise<{ etag: string } | null>;
   get(
     key: string,
     options?: {
-      range: { offset: number; length: number } | { suffix: number };
-      onlyIf?: { etagMatches: string };
+      range?: { offset: number; length: number } | { suffix: number };
+      onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
     },
-  ): Promise<{ size: number; etag: string; arrayBuffer?(): Promise<ArrayBuffer> } | null>;
+  ): Promise<{
+    size: number;
+    etag: string;
+    body?: ReadableStream<Uint8Array>;
+    arrayBuffer?(): Promise<ArrayBuffer>;
+  } | null>;
 }
 
 const DAY = 86_400_000;
@@ -67,29 +74,49 @@ const parsers = {
  * range is read only from the version the first read found, so a file
  * the store rewrites meanwhile fails the read rather than mix two versions.
  */
-export async function r2File(bucket: Bucket, key: string): Promise<AsyncBuffer | null> {
+export async function r2File(
+  bucket: Bucket,
+  key: string,
+  check?: () => void,
+): Promise<AsyncBuffer | null> {
+  // The catalogue or a sibling query can retire this read while R2 answers.
+  function checkReply(reply: Awaited<ReturnType<Bucket["get"]>>) {
+    try {
+      check?.();
+    } catch (error) {
+      if (reply?.body && !reply.body.locked) void reply.body.cancel().catch(() => {});
+      throw error;
+    }
+  }
+  check?.();
   const tail = await bucket.get(key, { range: { suffix: TAIL_BYTES } });
+  checkReply(tail);
   if (!tail?.arrayBuffer) return null;
   const end = await tail.arrayBuffer();
+  check?.();
   const from = tail.size - end.byteLength;
   return {
     byteLength: tail.size,
     async slice(start, stop = tail.size) {
+      check?.();
       if (start >= from) return end.slice(start - from, stop - from);
       const part = await bucket.get(key, {
         range: { offset: start, length: stop - start },
         onlyIf: { etagMatches: tail.etag },
       });
+      checkReply(part);
       if (!part) throw new Error(`${key} is gone`);
       // R2 answers a failed condition with the object's metadata and no body.
       if (!part.arrayBuffer) throw new Error(`${key} changed while it was read`);
-      return part.arrayBuffer();
+      const bytes = await part.arrayBuffer();
+      check?.();
+      return bytes;
     },
   };
 }
 
 /** Columns a file may lack, which then read as absent. Every other column asked for must be there. */
-const OPTIONAL_COLUMNS = ["official_chart_datum_offset_m"];
+const OPTIONAL_COLUMNS = ["official_chart_datum_offset_m", "received"];
 
 /**
  * Each row of a Parquet file, one row group at a time, which holds the
@@ -105,7 +132,7 @@ async function eachRow(
     columns: Record<string, { min?: unknown; max?: unknown }>,
     rows: number,
   ) => boolean = () => true,
-): Promise<void> {
+): Promise<number> {
   const metadata = await parquetMetadataAsync(file);
   // A file written before a column was added reads without it, so a deploy ahead of the publish
   // that adds the column, or a publish from an earlier build, still gives a catalog.
@@ -133,12 +160,7 @@ async function eachRow(
         each(row);
     rowStart = rowEnd;
   }
-}
-
-async function readRows(file: AsyncBuffer, columns: string[]): Promise<ParquetRow[]> {
-  const rows: ParquetRow[] = [];
-  await eachRow(file, columns, (row) => rows.push(row));
-  return rows;
+  return Number(metadata.num_rows);
 }
 
 const STATION_COLUMNS = [
@@ -156,6 +178,8 @@ const STATION_COLUMNS = [
   "preferred",
   "same_as",
   "datum",
+  "datums",
+  "datums_source",
   "chart_datum",
   "official_chart_datum_offset_m",
   "frame",
@@ -169,46 +193,137 @@ const STATION_COLUMNS = [
   "epochs",
 ];
 
-/** The public stations and their offsets, from `stations.parquet` and `offsets.parquet` in `bucket`. */
-export async function loadCatalog(bucket: Bucket): Promise<Catalog> {
-  const [stationsFile, offsetsFile] = await Promise.all(
-    [stationsPath(""), offsetsPath("")].map(async (key) => {
-      const object = await bucket.get(key);
-      if (!object?.arrayBuffer) throw new Error(`no ${key} in the store`);
-      return object.arrayBuffer();
-    }),
+export type VersionedCatalog = Catalog & { etag: string };
+
+// In workerd an aborted pipe may still be waiting for the next chunk.
+// Cancel the reader itself so that a stalled transfer releases its slot.
+async function readStationBody(
+  body: ReadableStream<Uint8Array>,
+  size: number,
+  signal: AbortSignal,
+) {
+  const reader = body.getReader();
+  const cancel = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+    if (offset !== size) throw new Error("incomplete stations.parquet");
+    return bytes.buffer;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    reader.releaseLock();
+  }
+}
+
+/**
+ * A publish can stop between offsets.parquet and stations.parquet. Take each
+ * station and its offsets from the same row, with the publisher's offsetRows.
+ * The ETag belongs to the very object these rows came from.
+ */
+export async function loadCatalog(
+  bucket: Bucket,
+  previous?: VersionedCatalog | null,
+  reload?: {
+    signal: AbortSignal;
+    observed(etag: string | null): void;
+    body(readBody: () => Promise<ArrayBuffer>): Promise<ArrayBuffer>;
+    check(): void;
+  },
+): Promise<VersionedCatalog> {
+  const object = await bucket.get(
+    stationsPath(""),
+    previous ? { onlyIf: { etagDoesNotMatch: previous.etag } } : undefined,
   );
-  type Epoch = {
-    id: number;
+  let file: ArrayBuffer;
+  try {
+    // Even a late reply can confirm a withdrawal. A thrown read cannot.
+    reload?.observed(object?.etag ?? null);
+    // An unchanged object has metadata alone when the condition fails.
+    if (previous && previous.etag === object?.etag) return previous;
+    if (!object?.arrayBuffer) throw new Error("no stations.parquet in the store");
+    // A timed-out GET can still return an object. Only the current attempt
+    // may start a transfer. Cancel a streaming body when its budget expires.
+    reload?.check();
+    file = reload
+      ? await reload.body(() =>
+          object.body
+            ? readStationBody(object.body, object.size, reload.signal)
+            : object.arrayBuffer!(),
+        )
+      : await object.arrayBuffer();
+    reload?.check();
+  } catch (error) {
+    // A late reply can be discarded before a reader ever takes the stream.
+    if (object?.body && !object.body.locked) void object.body.cancel().catch(() => {});
+    throw error;
+  }
+  type Epoch = OffsetStation["epochs"][number] & {
     since: number | null;
     until: number | null;
-    to_current: number | null;
-    state: string;
   };
   const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
   // Whole seconds, as the API writes every other time.
   const seconds = (t: unknown) => iso((t as number | null) ?? null)?.replace(".000Z", "Z") ?? null;
-  const stations: Record<string, unknown>[] = [];
-  // Each epoch's fields as arrays in step, as buildCatalog takes them, made
-  // as each row is read so the rest of the epoch, such as its datums, isn't kept.
-  await eachRow(stationsFile!, STATION_COLUMNS, ({ epochs, ...s }) => {
-    const list = (epochs ?? []) as Epoch[];
-    stations.push({
-      ...s,
-      first: seconds(s.first),
-      last: seconds(s.last),
-      epoch_ids: list.map((e) => e.id),
-      since: list.map((e) => iso(e.since)),
-      until: list.map((e) => iso(e.until)),
-      to_current: list.map((e) => e.to_current),
-      state: list.map((e) => e.state),
-    });
+  const catalog: Catalog = new Map();
+  // Keep only the finished entries. On a reload, the previous list also has to fit in memory.
+  const addStation = (s: ParquetRow) => {
+    const list = s.epochs as Epoch[];
+    if (
+      !Array.isArray(list) ||
+      !list.some((e) => e.state === "open") ||
+      new Set(list.map((e) => e.id)).size !== list.length
+    )
+      throw new Error(`invalid epochs in stations.parquet for ${s.id}`);
+    if (
+      !s.datums ||
+      !s.datums_source ||
+      (s.official_chart_datum_offset_m != null &&
+        !Number.isFinite(s.official_chart_datum_offset_m)) ||
+      list.some((e) => !e.datums || (e.to_current !== null && !Number.isFinite(e.to_current))) ||
+      [s.datums, ...list.map((e) => e.datums)].some((m) => !Object.values(m).every(Number.isFinite))
+    )
+      throw new Error(`invalid datum in stations.parquet for ${s.id}`);
+    // Before chart zeros were stored in the map, the publisher added this
+    // identity only to the bulk offsets. Preserve any explicit fitted value.
+    if (s.datum && s.datum === s.chart_datum && !Object.hasOwn(s.datums, s.datum))
+      s.datums[s.datum] = 0;
+    if (s.chart_datum && !Object.hasOwn(s.datums, s.chart_datum))
+      throw new Error(`missing chart datum in stations.parquet for ${s.id}`);
+    const offsets = offsetRows(s as OffsetStation);
+    buildCatalog(
+      [
+        {
+          ...s,
+          first: seconds(s.first),
+          last: seconds(s.last),
+          epoch_ids: list.map((e) => e.id),
+          since: list.map((e) => iso(e.since)),
+          until: list.map((e) => iso(e.until)),
+          to_current: list.map((e) => e.to_current),
+          state: list.map((e) => e.state),
+        },
+      ],
+      offsets,
+      catalog,
+    );
+  };
+  const expected = await eachRow(file, STATION_COLUMNS, addStation, () => {
+    reload?.check();
+    return true;
   });
-  const offsets = await readRows(offsetsFile!, ["station", "epoch", "datum", "offset_m"]);
-  // An empty file is a broken publish; the last list keeps serving.
-  if (!stations.length) throw new Error("no stations in stations.parquet");
-  if (!offsets.length) throw new Error("no offsets in offsets.parquet");
-  return buildCatalog(stations, offsets);
+  reload?.check();
+  if (!catalog.size) throw new Error("no stations in stations.parquet");
+  if (catalog.size !== expected)
+    throw new Error("station count differs from stations.parquet footer");
+  return Object.assign(catalog, { etag: object.etag });
 }
 
 /** One D1 `live` value: epoch, time, level, flag, source flag and received, times in epoch ms. */
@@ -225,7 +340,12 @@ function dayNumber(time: number): number {
 }
 
 /** `levels`' values from D1's `live` for the last 8 days, and the year files on R2 for any time D1 doesn't hold. */
-export function storeData(db: D1, bucket: Bucket, now: () => number = Date.now): LevelsData {
+export function storeData(
+  db: D1,
+  bucket: Bucket,
+  now: () => number = Date.now,
+  check?: () => void,
+): LevelsData {
   return {
     async readLevels(station, from, to, sampling) {
       // The values the request holds, and a year file's until the whole of it has been read.
@@ -256,6 +376,7 @@ export function storeData(db: D1, bucket: Bucket, now: () => number = Date.now):
           : [];
       // Each day D1 holds, from its first value on: before that, as on the day the poller started or came back from an
       // outage longer than its lookback, the year files have it.
+      check?.();
       const heldFrom = new Map<number, number>();
       for (const { day, rows } of live) {
         const values = JSON.parse(rows) as LiveValue[];
@@ -282,6 +403,7 @@ export function storeData(db: D1, bucket: Bucket, now: () => number = Date.now):
           missing,
           () => collect(MAX_VALUES.held - (sampling ? 0 : all.values().length)),
           add,
+          check,
         );
       }
       return all.values().sort((a, b) => a.time - b.time);
@@ -293,6 +415,7 @@ export function storeData(db: D1, bucket: Bucket, now: () => number = Date.now):
         .prepare("SELECT rows FROM live WHERE station = ? ORDER BY day DESC")
         .bind(station)
         .all<{ rows: string }>();
+      check?.();
       for (const { rows } of results) {
         const values = JSON.parse(rows) as LiveValue[];
         for (let i = values.length - 1; i >= 0; i--) {
@@ -339,6 +462,7 @@ async function readYears(
   keep: (time: number) => boolean,
   part: () => { add(v: StoredLevel): void; values(): StoredLevel[] },
   add: (v: StoredLevel) => void,
+  check?: () => void,
 ): Promise<void> {
   const sourceId = station.id.slice(station.source.length + 1);
   const files: { epoch: number; year: number }[] = [];
@@ -357,7 +481,7 @@ async function readYears(
       async () => {
         const values = part();
         let rowsRead = read;
-        const file = await r2File(bucket, key);
+        const file = await r2File(bucket, key, check);
         if (file)
           await eachRow(
             file,
@@ -369,10 +493,11 @@ async function readYears(
                   time: r.time,
                   level: r.level_m,
                   flag: r.flag,
-                  received: r.received,
+                  received: r.received ?? null,
                 });
             },
             ({ time }, rows) => {
+              check?.();
               if (Number(time?.max) < from || Number(time?.min) > to) return false;
               if ((rowsRead += rows) > MAX_VALUES.read) throw new TooManyValues();
               return true;

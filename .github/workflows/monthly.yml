@@ -7,8 +7,8 @@ name: Monthly
 # cross-station checks, and keep the scheduled workflows enabled. On the 9th,
 # refetch every station's values that were still
 # preliminary, from the earliest, so the ones the source has finalized since
-# replace them. The poller starts a refresh of one source, at
-# most once a day, when that source reports a station in another datum.
+# replace them. A datum change prompts the poller to refresh one source.
+# See workers/live/README.md for retries after a failed plan or cancellation.
 run-name: ${{ (inputs.refetch || github.event.schedule == '40 3 9 * *') && (inputs.sources && format('Refetch {0}', inputs.sources) || 'Refetch') || inputs.sources && format('Refresh {0}', inputs.sources) || 'Monthly' }}
 
 # Each job waits in its source's group, which sets `queue: max`, so a job

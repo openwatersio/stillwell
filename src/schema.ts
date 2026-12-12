@@ -93,8 +93,11 @@ export interface Station {
    * The years of levels not accounted for, from its source's earliest year
    * on, as far as `backfillStatus` in `src/backfilled.ts` judges the station.
    * Empty when every year judged is accounted for, or the source serves the
-   * station only its last days (`pollOnly`) and some of it is stored; null
-   * where it isn't known.
+   * station only its last days (`pollOnly`) and some of it is stored, or it
+   * has nothing stored and isn't live; only the years of its last 31 days, the
+   * longest any such source serves, where such a live station has nothing
+   * stored; null where it isn't
+   * known.
    * Set as `stations.parquet` is built, never by an adapter.
    */
   missing_years?: number[] | null;
@@ -454,6 +457,17 @@ export interface Source {
   recent?(stations: Station[], start: Date, end: Date): Promise<Map<string, Observation[] | Error>>;
   /** Whether a recent snapshot can omit readings that are still valid. */
   recentKeepsStored?: boolean;
+  /**
+   * Whether `recent` reads the same snapshot whatever span it's asked for, so
+   * asking further back costs no more requests.
+   */
+  sweepsWhole?: boolean;
+  /**
+   * An ISO time: until a clean pass of a `sweepsWhole` source finishes after
+   * it, each pass reaches back as a first pass does, to take back days a
+   * pass made before such passes reached that far left out.
+   */
+  sweepAgain?: string;
   /**
    * Observed levels over [start, end). Every product comes in `station.datum`,
    * and throws rather than return values in another, so a file never mixes two.

@@ -11,21 +11,28 @@
  * STILLWELL_STORE the store it reads the station lists from. With PORT set, it
  * answers `GET /health` there, which the Worker asks to know it's up. With
  * GITHUB_TOKEN set, a source reporting a station in another datum starts the
- * Monthly refresh of that source, unless one started in the last day. With
+ * Monthly refresh of that source (retry policy in workers/live/README.md). With
  * STILLWELL_RESTART=1, which says something starts it again, it stops for a
  * source its outbound address can't reach (src/realtime/egress.ts).
  */
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sources, sourceOf } from "../src/sources/index.ts";
 import type { Source } from "../src/schema.ts";
-import { recentDays } from "../src/store/paths.ts";
 import { egress, restartDue, unreachable } from "../src/realtime/egress.ts";
 import { liveStore } from "../src/realtime/live.ts";
+import { refresh } from "../src/realtime/refresh.ts";
 import {
   BLOCKED_MS,
+  dailyExports,
+  exportDelay,
+  exportWindow,
   PassError,
+  reserveHour,
   schedule,
   slots,
   type PassResult,
@@ -37,14 +44,12 @@ const HOUR_MS = 3_600_000;
 const PASS_TIMEOUT_MS = 50 * MINUTE_MS;
 const PASS = fileURLToPath(new URL("pass.ts", import.meta.url));
 const EXPORT = fileURLToPath(new URL("export.ts", import.meta.url));
-/** Minutes past each hour when the daily files are written: today's every hour, the 6 days before after midnight. */
-const EXPORT_MINUTE = 5;
 /** How many passes run at once: each is a process of its own, holding up to about 800 MB. */
 const PASSES_AT_ONCE = 2;
 /** How long a due restart waits for a running pass of a source polled hourly by agreement, which takes seconds. */
 const AGREED_WAIT_MS = 2 * MINUTE_MS;
 
-const names = process.argv.slice(2);
+const names = [...new Set(process.argv.slice(2))];
 // The live store and the daily files are public, so a source whose terms bar republishing isn't polled.
 const chosen = (names.length ? names.map(sourceOf) : Object.values(sources)).filter(
   (s) => s.metadata.hourly && s.metadata.license.redistribution,
@@ -82,14 +87,18 @@ const stop = () => {
   for (const resume of wake) resume();
 };
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
-// When each source may be asked again that a restart would ask sooner: one a pass found blocked, and one polled
-// hourly by agreement whose pass may not have recorded itself.
+// Hold egress restarts through startup and while a blocked source or failed hourly pass rests.
 const resting = new Map<string, number>();
-// Running passes of sources polled hourly by agreement: one stopped partway records nothing, so the next start
-// would read its source again within the hour.
+// Let an hourly pass finish if possible, since its reservation survives a restart.
 let agreed = 0;
+const startedHourly = new Set<string>();
 
 const began = Date.now();
+// Allow two complete reservation windows and time in the slot queue.
+// A prolonged store outage must not disable recovery for every other source.
+const startupUntil = began + 3 * HOUR_MS;
+for (const { metadata } of chosen)
+  if (metadata.poller === "hourly") resting.set(metadata.id, startupUntil);
 // Logged at each start, so the log shows which addresses a source that drops some of them answers.
 const address = await egress().catch(
   (error: unknown) => `unknown (${error instanceof Error ? error.message : String(error)})`,
@@ -105,75 +114,88 @@ await Promise.all([
 health?.close();
 
 /**
- * Write the daily files until the process stops: the last 7 days at start, so a restart misses none, then today's
- * every hour at `EXPORT_MINUTE`, and the 7 days up to today after midnight, so a day's late values reach its file.
+ * Write the daily files in a pass slot so each export shares the passes' memory budget.
  */
 async function exports(): Promise<void> {
   // After the first passes, so a start doesn't export an empty today.
   await sleep(10 * MINUTE_MS);
-  // The UTC day of the last run that rewrote the 7 days: a run that starts late, past midnight's hour, still does.
-  let rewrote = "";
-  while (!stopping) {
-    const now = Date.now();
-    const today = recentDays(now, 1)[0]!;
-    const days = rewrote === today ? [today] : recentDays(now, 7);
-    let ok = true;
-    for (const { metadata } of chosen)
-      if (!stopping) ok = (await exportSource(metadata.id, days)) && ok;
-    if (ok && days.length > 1) rewrote = today;
-    const next =
-      Math.ceil((Date.now() - EXPORT_MINUTE * MINUTE_MS) / HOUR_MS) * HOUR_MS +
-      EXPORT_MINUTE * MINUTE_MS;
-    await sleep(next - Date.now());
+  const write = dailyExports(exportSource, console.error, Date.now);
+  round: while (!stopping) {
+    const started = Date.now();
+    const window = exportWindow(started);
+    const phases =
+      window === "regular"
+        ? (["regular"] as const)
+        : window === "early"
+          ? (["final"] as const)
+          : (["final", "regular"] as const);
+    for (const phase of phases) {
+      for (const { metadata } of chosen) {
+        if (stopping) break;
+        await passSlots.acquire();
+        try {
+          if (stopping) break;
+          const now = Date.now();
+          // If a slot opened on a new day, give every source its final day first.
+          if (
+            phase === "regular" &&
+            Math.floor(now / (24 * HOUR_MS)) !== Math.floor(started / (24 * HOUR_MS))
+          )
+            continue round;
+          await write(metadata.id, now, phase);
+        } finally {
+          passSlots.release();
+        }
+      }
+    }
+    if (window === "early" && exportWindow(Date.now()) === "regular") continue;
+    await sleep(exportDelay(started, Date.now()));
   }
 }
 
-/** Run server/export.ts for one source, in a pass slot so it shares the passes' memory budget; whether it succeeded. */
-async function exportSource(id: string, days: string[]): Promise<boolean> {
-  await passSlots.acquire();
+/** The days server/export.ts uploaded, or null when the source has no station list yet. */
+async function exportSource(id: string, days: string[]): Promise<string[] | null> {
+  // A killed child can't clean up its own Parquet files.
+  const dir = mkdtempSync(join(tmpdir(), "daily-"));
   try {
-    // The stop may have come during the wait for a slot.
-    if (stopping) return false;
-    return await new Promise<boolean>((resolve) => {
+    return await new Promise<string[] | null>((resolve, reject) => {
       const child = spawn(process.execPath, [EXPORT, id, days.join(",")], {
-        stdio: ["ignore", "inherit", "pipe"],
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env, TMPDIR: dir },
       });
-      child.stderr!.on("data", (chunk) => process.stderr.write(chunk));
+      let out = "";
+      child.stdout.on("data", (chunk) => (out += chunk));
+      child.stderr.on("data", (chunk) => process.stderr.write(chunk));
       running.add(child);
       const timer = setTimeout(() => child.kill("SIGKILL"), PASS_TIMEOUT_MS);
-      child.on("close", (code) => {
+      child.on("error", reject);
+      child.on("close", (code, signal) => {
         clearTimeout(timer);
         running.delete(child);
-        if (code !== 0) console.error(`${id}: export ended with ${code}`);
-        resolve(code === 0);
+        if (code !== 0) console.error(`${id}: export ended with ${signal ?? code}`);
+        resolve(code === 0 && !out ? null : out.split("\n").slice(0, -1));
       });
     });
   } finally {
-    passSlots.release();
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
 /** Poll one source until the process stops (`schedule`). */
 async function run(source: Source): Promise<void> {
   const id = source.metadata.id;
-  // A source polled hourly by agreement, as CCO is, waits for the hour since its last pass, so a restart doesn't
-  // read every site again within it.
-  if (source.metadata.poller === "hourly") {
-    const last = await live.lastPass(id).catch(() => null);
-    if (last !== null && Date.now() - last < HOUR_MS) {
-      console.error(`${id}: waits until an hour after its last pass`);
-      await sleep(last + HOUR_MS - Date.now());
-    }
-  }
   // The source's passes in a row that its host answered no connection of.
   let silent = 0;
   await schedule({
+    hourly: source.metadata.poller === "hourly",
     pass: async (due, seeding) => {
       const hourly = source.metadata.poller === "hourly";
       const result = await pass(id, due, seeding, hourly).catch((error: unknown) => {
-        // A pass that ends with no result breaks the run, as one the host answered does.
-        silent = 0;
-        if (hourly) resting.set(id, Date.now() + HOUR_MS);
+        // A deferred reservation hasn't asked the host and can't break its run of silence.
+        if (error instanceof PassError) {
+          silent = 0;
+          if (hourly) resting.set(id, Date.now() + HOUR_MS);
+        }
         throw error;
       });
       silent = unreachable(result.summary) ? silent + 1 : 0;
@@ -183,7 +205,12 @@ async function run(source: Source): Promise<void> {
       if (silent && !stopping) await restartIfDue(id, silent);
       return result;
     },
-    refresh: () => refresh(id),
+    refresh: async () => {
+      const wait = await live.reserveHour(id, "refresh");
+      if (wait === 0) return refresh(id);
+      if (!Number.isSafeInteger(wait) || wait < 0) throw new Error("invalid refresh reservation");
+      return Date.now() + wait;
+    },
     sleep,
     stopped: () => stopping,
     log: (message) => console.error(`${id}: ${message}`),
@@ -242,9 +269,29 @@ async function pass(
   // A wait this long is a source going unpolled behind others' passes.
   if (Date.now() - asked > MINUTE_MS)
     console.error(`${id}: waited ${Math.round((Date.now() - asked) / 1000)}s for a pass slot`);
-  if (stopping) {
+  // A restart during the claim could spend the hour without starting the pass.
+  if (hourly) agreed++;
+  const release = () => {
+    if (hourly) agreed--;
     passSlots.release();
-    throw new Error("stopping");
+  };
+  try {
+    if (hourly && !stopping)
+      await reserveHour(async () => {
+        if (startedHourly.has(id)) {
+          const wait = await live.reserveHour(id);
+          if (wait === 0 && resting.get(id) === startupUntil) resting.delete(id);
+          return wait;
+        }
+        const wait = await live.reserveHour(id, "start");
+        if (!Number.isSafeInteger(wait) || wait <= 0) throw new Error("missing startup delay");
+        startedHourly.add(id);
+        return wait;
+      });
+    if (stopping) throw new Error("stopping");
+  } catch (error) {
+    release();
+    throw error;
   }
   const started = Date.now();
   return new Promise<PassResult>((resolve, reject) => {
@@ -256,11 +303,10 @@ async function pass(
         { stdio: ["ignore", "pipe", "pipe"] },
       );
     } catch (error) {
-      passSlots.release();
+      release();
       throw new PassError(error instanceof Error ? error.message : String(error), started);
     }
     running.add(child);
-    if (hourly) agreed++;
     const timer = setTimeout(() => child.kill("SIGKILL"), PASS_TIMEOUT_MS);
     let out = "";
     child.stdout!.on("data", (chunk) => (out += chunk));
@@ -271,8 +317,7 @@ async function pass(
       done = true;
       clearTimeout(timer);
       running.delete(child);
-      if (hourly) agreed--;
-      passSlots.release();
+      release();
     };
     child.on("error", (error) => {
       finish();
@@ -290,49 +335,6 @@ async function pass(
       }
     });
   });
-}
-
-/**
- * Start the Monthly refresh of one source, as the hourly workflow does on a
- * datum change: unless one that refreshes it started on `main` in the last day.
- * Returns whether a refresh started or one already had.
- */
-async function refresh(source: string): Promise<boolean> {
-  const token = process.env.GITHUB_TOKEN;
-  if (!token) {
-    console.error(`${source}: a datum changed; set GITHUB_TOKEN to start its refresh`);
-    return false;
-  }
-  const api = "https://api.github.com/repos/openwatersio/stillwell/actions/workflows/monthly.yml";
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    Accept: "application/vnd.github+json",
-    "User-Agent": "stillwell-ingest",
-  };
-  const since = new Date(Date.now() - 24 * HOUR_MS).toISOString();
-  const runs = await fetch(
-    `${api}/runs?branch=main&event=workflow_dispatch&per_page=100&created=${encodeURIComponent(`>=${since}`)}`,
-    { headers, signal: AbortSignal.timeout(30_000) },
-  );
-  if (!runs.ok) {
-    console.error(`${source}: can't list refreshes: ${await runs.text()}`);
-    return false;
-  }
-  const { workflow_runs } = (await runs.json()) as {
-    workflow_runs: { display_title: string; conclusion: string | null }[];
-  };
-  // The titles monthly.yml gives a refresh, as the hourly workflow matches them.
-  const refreshes = new RegExp(`^(Monthly|Refresh( [a-z-]+)* ${source}( [a-z-]+)*)$`);
-  if (workflow_runs.some((r) => r.conclusion !== "cancelled" && refreshes.test(r.display_title)))
-    return true;
-  const response = await fetch(`${api}/dispatches`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ ref: "main", inputs: { sources: source } }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) console.error(`${source}: refresh not started: ${await response.text()}`);
-  return response.ok;
 }
 
 function sleep(ms: number): Promise<void> {

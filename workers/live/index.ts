@@ -6,6 +6,7 @@ import { Container } from "@cloudflare/containers";
 export { ContainerProxy } from "@cloudflare/containers";
 import { alert } from "./alert.ts";
 import { DAILY_FILE_DAYS, expireDailyFiles, handleStore, prune, type StoreEnv } from "./store.ts";
+import { LIVE_DAYS } from "./types.ts";
 
 export interface Env extends StoreEnv {
   POLLER: DurableObjectNamespace<Poller>;
@@ -77,7 +78,7 @@ export default {
               () =>
                 prune(
                   env.LIVE,
-                  new Date(now - 8 * DAY_MS).toISOString().slice(0, 10),
+                  new Date(now - LIVE_DAYS * DAY_MS).toISOString().slice(0, 10),
                   now - 30 * DAY_MS,
                 ),
             ] as [string, () => Promise<void>],

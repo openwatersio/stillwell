@@ -87,7 +87,7 @@ WHERE type = 'high' ORDER BY level_m DESC LIMIT 3`}
 
 ## The latest values
 
-`<source>/recent/<YYYY-MM-DD>.parquet` holds one UTC day of observed levels from the source's live stations, by `time`. Today's file is rewritten every hour, so read it fresh rather than caching it. The 6 days before it are rewritten each night, so values a source revises late reach them, and a day's file is final once it's 6 days old. Each file is deleted after 30 days, by which time its values are in the year files. A day with no values has no file.
+`<source>/recent/<YYYY-MM-DD>.parquet` holds one UTC day of observed levels from the source's live stations, by `time`. Today's file is rewritten every hour, so read it fresh rather than caching it. The 6 days before it are rewritten each night to include late revisions. Failed uploads are retried while another nightly fold can still read them. A day with no values has an empty file once exported. Each file is deleted after 30 days.
 
 HTTPS has no directory listing, so build each day's path from its date, as these queries do for yesterday's file.
 
