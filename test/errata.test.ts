@@ -1412,7 +1412,7 @@ describe("flaggedSpan", () => {
     }
   });
 
-  it("reads a span with no start from the station's first year", async () => {
+  it("reads a span with no start even before the first inventoried year", async () => {
     const read: string[] = [];
     const reader = {
       rows: async (path: string) => {
@@ -1432,7 +1432,8 @@ describe("flaggedSpan", () => {
       },
     } as unknown as StoreReader;
     await flaggedSpan(reader, { ...e, since: null, until: "2020-01-01" });
-    assert.deepEqual(read, [
+    assert.equal(read[0], "1700-01-01 1701-01-01");
+    assert.deepEqual(read.slice(-4), [
       "2017-01-01 2018-01-01",
       "2018-01-01 2019-01-01",
       "2019-01-01 2020-01-01",
@@ -1460,8 +1461,8 @@ describe("flaggedSpan", () => {
           })),
     } as unknown as StoreReader;
     await assert.rejects(entry.check!(reader, entry), StoreReadError);
-    // Reconciliation finds the earlier file, whose levels should have been flagged.
-    inventory.splice(0, 1, { id, year: 1999 });
+    // Reconciliation can clear the mark without discovering the earlier file.
+    inventory.shift();
     await assert.rejects(entry.check!(reader, entry), /1999-02-01, aren't suspect/);
   });
 

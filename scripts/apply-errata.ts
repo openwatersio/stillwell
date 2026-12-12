@@ -410,16 +410,11 @@ async function verify(planned: Plan, outcomes: Map<string, Outcome>): Promise<nu
       const years = await readYears(STORE, p.source).catch((error: unknown) => {
         throw new StoreReadError(error);
       });
-      const first = (id: string) =>
-        // A marked station may have earlier files missing from the inventory.
-        years?.has(`${id} null null`)
-          ? FIRST_YEAR
-          : Math.min(
-              ...[...(years?.values() ?? [])]
-                .filter((r) => r.id === id && r.year !== null)
-                .map((r) => r.year!),
-              Infinity,
-            );
+      // A short listing can hide an earlier file even after the mark clears.
+      const first = new Map<string, number>();
+      for (const row of years?.values() ?? [])
+        if (row.year !== null && row.year < (first.get(row.id) ?? FIRST_YEAR))
+          first.set(row.id, row.year);
       let days = 0;
       const notes: string[] = [];
       for (const r of p.reach) {
@@ -428,15 +423,9 @@ async function verify(planned: Plan, outcomes: Map<string, Outcome>): Promise<nu
           continue;
         }
         const released = releasedSpans(p.work, r.id, errata, outcome.adapter[r.id] ?? []);
-        const from = first(r.id);
         if (!released.length) continue;
         try {
-          days += await checkReleased(
-            reader,
-            r.id,
-            released,
-            from === Infinity ? FIRST_YEAR : from,
-          );
+          days += await checkReleased(reader, r.id, released, first.get(r.id) ?? FIRST_YEAR);
         } catch (error) {
           if (error instanceof StoreReadError || p.accepted !== "release") throw error;
           notes.push(`release check accepted: ${message(error)}`);

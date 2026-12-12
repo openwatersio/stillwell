@@ -559,11 +559,10 @@ export function monthCounts(
  *
  * Levels outside `SPAN_M` are left out of the fetch and of the rows it
  * replaces, and counted in `report`, the fetch's by month as well
- * (`monthCounts`). When they are all the fetch holds, the year isn't empty:
- * with no level in its file, the year is written as those rows, flagged
- * `bad`, so it counts as written and as bad values, not as an outage that
- * `--skip-written` would record as done. A year whose file holds levels keeps
- * them, as it does when a fetch comes back empty.
+ * (`monthCounts`). If all levels are outside the span, an existing
+ * record keeps its levels. Otherwise the file gets the values that fit a
+ * FLOAT, flagged `bad`. With none that fit, the caller uses the drop count
+ * to distinguish this result from a genuinely empty response.
  */
 export async function backfillYear(
   source: Source,

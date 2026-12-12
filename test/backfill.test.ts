@@ -815,6 +815,23 @@ describe("backfill script", () => {
     assert.deepEqual([...record.keys()], ["coops/9 levels 1 2021", "coops/9 levels 1 2022"]);
   });
 
+  it("retries a full year of unrepresentable readings without recording an empty year", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+    const args = ["2", "2023", "2024", "--skip-written"];
+    const first = backfillCoops(store, args, { OVERSIZED_LEVELS: "1" });
+    assert.equal((await readEmptyYears(store, "coops", Date.now())).size, 0, first.stdout);
+    assert.equal((await readBackfilled(store, "coops")).size, 0);
+    assert.equal(first.status, 1, first.stderr);
+    assert.match(first.stderr, /no storable/i);
+    // The response cache still has the oversized readings. A retry on a
+    // fresh runner must reach the service instead of skipping a saved year.
+    const second = backfillCoops(store, args, { STILLWELL_CACHE: join(store, "..", "retry") });
+    assert.equal(second.status, 0, second.stderr);
+    assert.match(second.stderr, /^fetch .*begin_date=2023/m);
+    assert.equal((await readBackfilled(store, "coops")).size, 1);
+  });
+
   it("with --skip-written, skips a year it found empty, for 30 days", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     await writeStationList(stationListPath(store, "coops"), [coopsStation("9", "active")]);

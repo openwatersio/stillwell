@@ -844,7 +844,7 @@ describe("apply-errata.ts on a local store", () => {
     }
   });
 
-  it("does not take a pending year as the start of the record when verifying a release", async () => {
+  it("checks a release before the first listed year even after reconciliation clears the mark", async () => {
     const root = await store({ flat: true });
     const plan = join(root, "plan.json");
     const outcomes = join(root, "outcome");
@@ -863,16 +863,13 @@ describe("apply-errata.ts on a local store", () => {
       spawnSync(process.execPath, ["scripts/ingest.ts", "publish"], {
         env: { ...process.env, STILLWELL_STORE: root },
       });
-      // A later backfill left the station marked. Its earlier file is still there.
+      // A short listing missed the earlier file, which is still there.
       await writeObservations(
         seriesPath(root, "levels", "sfwmd", TPTS, 2023),
         year(2023),
         "NGVD29",
       );
-      await writeYears(root, "sfwmd", [
-        { id: "sfwmd/TPTS", epoch: 1, year: 2023 },
-        { id: "sfwmd/TPTS", epoch: null, year: null },
-      ]);
+      await writeYears(root, "sfwmd", [{ id: "sfwmd/TPTS", epoch: 1, year: 2023 }]);
       const verified = run(root, "verify", "--plan", plan, "--outcomes", outcomes);
       assert.equal(verified.status, 1, verified.stdout + verified.stderr);
       assert.match(verified.stdout, /release check: .*2000-02-01/);

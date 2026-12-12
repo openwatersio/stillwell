@@ -302,11 +302,10 @@ export function utcDay(day: string): number {
 export const dayAfter = (day: string, n: number) =>
   new Date(utcDay(day) + n * DAY_MS).toISOString().slice(0, 10);
 
-/**
- * A span as `[from, to)` UTC days, a calendar year at a time: from the station's first
- * year in its source's inventory where it has no start, and through today where it has
- * no end.
- */
+/** How far back to check an open start even when the inventory begins later. */
+export const FIRST_YEAR = 1700;
+
+/** A span as `[from, to)` UTC days, a calendar year at a time. */
 async function yearsOfSpan(
   store: StoreReader,
   e: Pick<Erratum, "id" | "since" | "until">,
@@ -322,7 +321,8 @@ async function yearsOfSpan(
       throw new StoreReadError(`check ${station}'s first year after inventory reconciliation`);
     const years = rows.map((r) => Number(r.year));
     if (!years.length) throw new Error(`the store's inventory has no year for ${station}`);
-    since = `${Math.min(...years)}-01-01`;
+    // Reconciliation can clear a mark after another short listing.
+    since = `${Math.min(FIRST_YEAR, ...years)}-01-01`;
   }
   const until = e.until ?? dayAfter(new Date().toISOString().slice(0, 10), 1);
   const spans: [string, string][] = [];
@@ -338,8 +338,8 @@ async function yearsOfSpan(
  * Throws unless a `flagged` entry's span holds each station's levels flagged
  * `suspect` or worse, and no day just outside it has more than half its levels
  * flagged above a source flag that was good. The span is read whole, a year at a
- * time, since any year's file can lose its flags on its own: from the station's
- * first year where it has no start, and to today where it has no end. Inside the
+ * time, since any year's file can lose its flags on its own. An open start
+ * reaches back at least to FIRST_YEAR and an open end through today. Inside the
  * span `source_flag` isn't required, since a value stored before it was kept and
  * already suspect has none; outside, such a value doesn't count. A day with no
  * levels, such as one in a gap or a dropped span, isn't judged, and a station with

@@ -1099,6 +1099,14 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               // An empty answer for a year from 2026 on that has a file, perhaps compaction's
               // last weeks, may be an outage, so it doesn't vouch for the rest of the year.
               if (rows === "empty") {
+                // Rejected readings are a response. Never cache them as an empty
+                // year or report a completed walk when there is no file.
+                if (product === "levels" && report.dropped.count && !report.hadFile) {
+                  if (wholeEndedYear(from, to, now))
+                    throw new Error("no storable levels for the year");
+                  failedYears.add(`${epoch.id} ${year}`);
+                  continue;
+                }
                 // A year with a file keeps being asked for, so an outage never blocks its refill.
                 // One outside the station's stated record isn't recorded: publish never judges
                 // it, and a static release has centuries of them, most answered unread.

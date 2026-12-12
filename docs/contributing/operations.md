@@ -43,7 +43,7 @@ The record says what the job last verified, not what every year file holds:
 
 - Compact daily folds up to 6 days of the poller's daily files into the year files, and a daily file written before a change keeps its flags, so it can fold an old flag back over a requalified day within that window, as after a migration's requalify.
 - A revert to a build without this job, whose writers flag by its own errata, leaves the record ahead of the data, and the job doesn't see it.
-- Requalify reads the years a station's directory lists, so a short listing hides a year from it, and the release check reads from the station's first year in the inventory. A marked station can have earlier files missing from that list, so the check uses the same lower bound as for a station without an inventory.
+- Requalify reads the years a station's directory lists, so a short listing can hide a year from it. The release check and the check of a flagged span read the year files directly. An open start reaches back to [`FIRST_YEAR`](../../src/errata.ts) or an earlier inventoried year, even after reconciliation clears the station's mark.
 - The dry run and the requalify share one job of up to 360 minutes, so a source too large for both in that time ends with no outcome and isn't verified.
 - Publish takes `main` as it is when it runs, so an errata change merged after a run's plan leaves the sources it covers unverified, and the run red, until the next run.
 - An erratum's check that waits on a source the job can't plan keeps its other sources applying it again on each run.

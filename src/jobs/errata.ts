@@ -3,6 +3,7 @@ import {
   covers,
   dayAfter,
   errataOf,
+  FIRST_YEAR,
   idsOf,
   published,
   publishedMembers,
@@ -79,8 +80,7 @@ export interface Applied {
 /** The most values one station-year may change outside the spans before a source is held. */
 export const OUTSIDE_LIMIT = 100;
 
-/** Where an open start reaches back to: requalify reads only the years a station has files for. */
-export const FIRST_YEAR = 1700;
+export { FIRST_YEAR };
 
 /** JSON with object keys sorted, so two equal values read the same. */
 const canonical = (value: unknown): string =>
@@ -436,7 +436,7 @@ const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
  * source flag better than suspect, no more than one in ten each station-day is
  * still suspect, since QC flags a few on its own. A value with no source flag
  * isn't counted, since whether its flag is the source's isn't known. An open
- * end reads from the station's first year in `first` to today. Returns the
+ * start reads from the lower bound in `first`, an open end through today. Returns the
  * station-days counted.
  */
 export async function checkReleased(
