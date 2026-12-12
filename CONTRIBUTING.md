@@ -59,7 +59,7 @@ npm ci
 npm run check
 ```
 
-Ingest writes to `data/` by default and caches every response in `.cache/`, so you can run any adapter locally without credentials. Only the R2 store needs the `S3_*` variables.
+Ingest writes to `data/` by default and caches responses in `.cache/` unless the adapter requests fresh data. Only the R2 store needs the `S3_*` variables.
 
 ## Commands
 
