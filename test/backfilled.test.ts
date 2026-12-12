@@ -22,6 +22,29 @@ const at = (iso: string) => new Date(iso);
 /** The years [from, to). */
 const span = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
 
+it("keeps disproved cache entries separate across stations and compaction rewrites", async () => {
+  const root = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+  const at = Date.now();
+  const invalidated = new Map([
+    ["test/a levels 1 2001", { id: "test/a", epoch: 1, at }],
+    ["test/b extremes 1 2002", { id: "test/b", epoch: 1, at }],
+  ]);
+  let record: Backfilled = new Map([["test/a", new Map([[1, [[2002, 2003]]]])]]);
+  record.invalidated = new Map(invalidated);
+  record.invalidated.set("test/b levels 1 2001", {
+    id: "test/b",
+    epoch: 1,
+    at: at - 31 * 86_400_000,
+  });
+  for (let i = 0; i < 2; i++) {
+    await writeBackfilled(root, "test", record);
+    record = await readBackfilled(root, "test");
+    assert.deepEqual(record.invalidated, invalidated);
+    assert.equal(record.has("test/b"), false);
+    assert.deepEqual(record.get("test/a")?.get(1), [[2002, 2003]]);
+  }
+});
+
 describe("wholeYears", () => {
   it("takes the whole years a run asks for, and the current year when it reaches now", () => {
     assert.deepEqual(wholeYears(at("1986-01-01"), at("2026-01-01"), NOW), [1986, 2026]);
@@ -193,6 +216,26 @@ describe("backfillStatus", () => {
     hours: 1,
     flags: [1, 0, 0, 0, 0],
     version: "v",
+  });
+
+  it("requires both reachable epochs of a split year", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-backfilled-"));
+    const s = source(true);
+    s.metadata.archive = "previous";
+    const split = "2005-02-05T00:00:00Z";
+    const site = station("test/t", false, [
+      epoch(1, "A", null, split),
+      { ...epoch(2, "A", split, null), reference_since: null },
+    ]);
+    await writeYears(store, "test", [row(site.id, 2005)]);
+    const check = async () =>
+      (await backfillStatus(store, s, [site], NOW))?.missing.get(site.id)?.includes(2005);
+    await writeBackfilled(store, "test", new Map([[site.id, new Map([[1, [[2005, 2006]]]])]]));
+    assert.equal(await check(), true);
+    await writeBackfilled(store, "test", new Map([[site.id, new Map([[2, [[2005, 2006]]]])]]));
+    assert.equal(await check(), false);
+    s.metadata.empty_means_none = false;
+    assert.equal(await check(), false, "a file with the other side walked");
   });
 
   it("lists a year whose file holds no more hours than a local-time source's offset, after the first", async () => {

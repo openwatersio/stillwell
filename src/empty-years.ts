@@ -12,8 +12,8 @@
  * first stations. Only a source whose metadata sets `empty_means_none` or
  * `skip_empty` keeps a record (`keepsEmptyYears`), and an entry still lasts
  * only `EMPTY_KEEP_DAYS`, so a later campaign asks again. Only
- * `--skip-written` reads the record; a plain or refetching
- * backfill asks for every year as before.
+ * `--skip-written` skips these years. Any fetch that finds readings
+ * withdraws the empty answer.
  */
 import type { SourceMetadata } from "./schema.ts";
 import { readJsonArray, writeJsonArray } from "./store/parquet.ts";

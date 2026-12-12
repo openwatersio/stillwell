@@ -309,11 +309,16 @@ export async function commitYears(
   written: ReadonlyMap<string, YearStats | null>,
   counted: Map<string, MonthCounts> = new Map(),
   present: ReadonlySet<string> = new Set(),
+  absent: ReadonlySet<string> = new Set(),
 ): Promise<void> {
-  if (!marked.length && !written.size && !counted.size) return;
+  if (!marked.length && !written.size && !counted.size && !absent.size) return;
   const rows = await readYears(store, source);
   if (!rows) return;
   for (const id of marked) rows.delete(markKey(id));
+  for (const file of absent) {
+    const at = fileKey(source, file);
+    if (at) rows.delete(key(at));
+  }
   for (const [file, stats] of written) {
     const at = fileKey(source, file);
     if (!at) continue;

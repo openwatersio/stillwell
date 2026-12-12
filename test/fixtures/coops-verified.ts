@@ -25,7 +25,7 @@ globalThis.fetch = (async (url: string | URL | Request) => {
   if ((process.env.FAIL_YEARS ?? "").split(",").includes(begin.slice(0, 4)))
     return new Response(JSON.stringify({ error: { message: "Server busy" } }));
   const t = `${begin.slice(0, 4)}-${begin.slice(4, 6)}-${begin.slice(6, 8)} ${begin.slice(9)}`;
-  const data = [{ t, v: process.env.OVERSIZED_LEVELS ? "1e40" : "1.000", f: "0,0,0,0", q: "v" }];
+  const data = [{ t, v: process.env.NONNUMERIC_LEVELS ? "x" : process.env.OVERSIZED_LEVELS ? "1e40" : "1.000", f: "0,0,0,0", q: "v" }];
   if ((process.env.FILL_YEARS ?? "").split(",").includes(begin.slice(0, 4)))
     data.push({ t: `${t.slice(0, 11)}00:06`, v: "-99999.000", f: "0,0,0,0", q: "v" });
   return new Response(JSON.stringify({ data }));

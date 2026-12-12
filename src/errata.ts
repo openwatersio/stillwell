@@ -320,7 +320,6 @@ async function yearsOfSpan(
     if (rows.some((r) => r.year === null))
       throw new StoreReadError(`check ${station}'s first year after inventory reconciliation`);
     const years = rows.map((r) => Number(r.year));
-    if (!years.length) throw new Error(`the store's inventory has no year for ${station}`);
     // Reconciliation can clear a mark after another short listing.
     since = `${Math.min(FIRST_YEAR, ...years)}-01-01`;
   }

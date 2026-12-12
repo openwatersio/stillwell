@@ -479,6 +479,8 @@ export interface YearReport {
   writeFailed?: boolean;
   /** The direct read found a file, even if the inventory has no row for it. */
   hadFile?: boolean;
+  /** The source returned readings before a target read, QC or write could fail. */
+  received?: boolean;
   /** The fetch's levels outside the span by month, for the file's inventory row; none when the source sent nothing. */
   months?: MonthCounts;
 }
@@ -587,6 +589,7 @@ export async function backfillYear(
     const fetched = await tallying(() => get(station, from, to), product === "levels");
     report.dropped.merge(fetched.dropped);
     let rows = fetched.result;
+    report.received = !!(rows.length || fetched.dropped.count);
     // Any answer counts the months it reached, a year of fill and one that leaves its file as it was included.
     if (product === "levels" && (rows.length || fetched.dropped.count))
       report.months = monthCounts(
@@ -605,7 +608,7 @@ export async function backfillYear(
     const bad = !rows.length && kept.length > 0;
     // An empty fetch is an outage, a year the source no longer publishes, or a
     // datum it no longer serves; it never empties a file.
-    if (!rows.length && !fetched.rows.length) return "empty";
+    if (!rows.length && !fetched.rows.length && !fetched.dropped.count) return "empty";
     // Flagged bad here, since no gauge reads such a level; the source's own flag stays as it sent it, where it's known.
     if (bad)
       rows = kept.map((r) => ({
@@ -616,7 +619,7 @@ export async function backfillYear(
       }));
     const { rows: stored, datums } = await series.get(year);
     await refuseOtherDatum(path, station, datums);
-    if (product === "levels" && stored.length) report.hadFile = true;
+    if (stored.length) report.hadFile = true;
     // Values too large for FLOAT still count on a file the direct read confirmed.
     if (!rows.length) return "empty";
     // A stored level outside `SPAN_M` goes, as a fetch drops one.
@@ -663,9 +666,12 @@ export async function backfillYear(
   const fetched = await tallying(() => get(station, from, to));
   report.dropped.merge(fetched.dropped);
   const rows = fetched.result;
-  if (!rows.length) return "empty";
+  report.received = !!(rows.length || report.dropped.count);
+  if (!rows.length && !report.dropped.count) return "empty";
   const { rows: existing, datums } = await series.get(year);
   await refuseOtherDatum(path, station, datums);
+  if (existing.length) report.hadFile = true;
+  if (!rows.length) return "empty";
   const merged = mergeFetched<PublishedExtreme>(existing, rows, ...range);
   if (!merged.length || sameRows(existing, merged)) return undefined;
   // No later year reads it back, so the walk forgets it.

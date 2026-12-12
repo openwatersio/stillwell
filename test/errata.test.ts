@@ -1464,6 +1464,8 @@ describe("flaggedSpan", () => {
     // Reconciliation can clear the mark without discovering the earlier file.
     inventory.shift();
     await assert.rejects(entry.check!(reader, entry), /1999-02-01, aren't suspect/);
+    inventory.length = 0;
+    await assert.rejects(entry.check!(reader, entry), /1999-02-01, aren't suspect/);
   });
 
   it("leaves the day before the span unjudged when asked", async () => {

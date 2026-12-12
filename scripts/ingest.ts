@@ -127,6 +127,7 @@ import {
 import { Dropped } from "../src/span.ts";
 import { emptyKey, keepsEmptyYears, readEmptyYears, writeEmptyYears } from "../src/empty-years.ts";
 import {
+  forgetYear,
   mergeBackfilled,
   readBackfilled,
   recordWalk,
@@ -137,6 +138,7 @@ import {
 import {
   backfillKey,
   readCampaigns,
+  reopenCampaigns,
   writeCampaign,
   type Campaign,
 } from "../src/jobs/backfill-left.ts";
@@ -860,21 +862,23 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   // Years a skip-written campaign found empty lately, skipped rather than asked again.
   // Only a source that says so keeps a record (`keepsEmptyYears`). One that
   // can't be read is neither used nor written over this run.
-  const empty =
-    mode === "written" && keepsEmptyYears(source.metadata)
-      ? await readEmptyYears(store, sourceId, now).catch((error: Error) => {
-          console.error(
-            `${sourceId}: asking for every year, recording none; the empty-years record: ${error.message}`,
-          );
-          return undefined;
-        })
-      : undefined;
+  // Any fetch can disprove an old answer. Only --skip-written trusts it.
+  const emptyRecord = keepsEmptyYears(source.metadata)
+    ? await readEmptyYears(store, sourceId, now).catch((error: Error) => {
+        console.error(
+          `${sourceId}: asking for every year, recording none; the empty-years record: ${error.message}`,
+        );
+        return undefined;
+      })
+    : undefined;
+  const empty = mode === "written" ? emptyRecord : undefined;
   // The whole years each station's levels came back for, for the source's completeness, merged
   // into the record at each write. One that can't be read now fails the run and isn't written over.
-  const backfilled: Backfilled | undefined = await readBackfilled(store, sourceId).then(
-    () => new Map(),
-    (error: Error) => void fail("backfilled years, recording none", error),
-  );
+  const previousYears = await readBackfilled(store, sourceId).catch((error: Error) => {
+    fail("backfilled years, recording none", error);
+    return undefined;
+  });
+  const backfilled: Backfilled | undefined = previousYears && new Map();
   let emptyFound = false;
   // What the run's fetches and the stored years it rewrote left out as outside `SPAN_M`.
   const leftOut = new Dropped();
@@ -900,10 +904,10 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   // batch of 100 does; a run killed between saves loses only those minutes.
   let emptySaved = Date.now();
   const saveEmpty = (force = false) => {
-    if (!empty || !emptyFound) return saving;
+    if (!emptyRecord || !emptyFound) return saving;
     if (!force && Date.now() - emptySaved < 5 * 60_000) return saving;
     emptySaved = Date.now();
-    const record = new Map(empty);
+    const record = new Map(emptyRecord);
     emptyFound = false;
     saving = saving.then(() =>
       writeEmptyYears(store, sourceId, record, now).catch((error) => fail("empty years", error)),
@@ -943,6 +947,9 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   // A source that blocks this client fails every request after, so the run
   // stops rather than go on through its stations.
   let stopped: Blocked | undefined;
+  const rejected: [string, number, number][] = [];
+  const invalidated: NonNullable<Backfilled["invalidated"]> = new Map();
+  const reopen = new Set<string>();
   for (const batch of chunks(wanted, 100)) {
     if (stopped || Date.now() > deadline) break;
     // Their rows in the source's years say they're being written until the batch
@@ -953,6 +960,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // Each fetched year file's levels outside the span by month, which its row keeps.
     const counted = new Map<string, MonthCounts>();
     const present = new Set<string>();
+    const absent = new Set<string>();
     let marked: string[];
     try {
       marked = await markYears(store, sourceId, ids);
@@ -1000,6 +1008,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // stopping first, get their value back.
     const fetched = new Set<string>();
     const walked: string[] = [];
+
     await pool(batch, positive("concurrency"), async (station) => {
       if (stopped || Date.now() > deadline) return;
       const spans = spansOf(station);
@@ -1059,8 +1068,23 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
             const stored = async () => listed || (await series.get(year)).rows.length > 0;
             const label = `${station.id} ${product} ${year}${epoch.id === current ? "" : ` (epoch ${epoch.id})`}`;
             const report: YearReport = { dropped: new Dropped(), allOutOfSpan: false };
+            const invalidate = () => {
+              if (emptyRecord?.delete(key)) emptyFound = true;
+              if (keepsEmptyYears(source.metadata))
+                invalidated.set(key, { id: station.id, epoch: epoch.id, at: now });
+              if (product === "levels") rejected.push([station.id, epoch.id, year]);
+              reopen.add(station.id);
+              unfinished = true;
+              if (product === "levels") failedYears.add(`${epoch.id} ${year}`);
+            };
             try {
-              if (empty?.has(key)) {
+              const seen = empty?.get(key);
+              if (
+                empty &&
+                seen &&
+                previousYears &&
+                Date.parse(seen) > (previousYears.invalidated?.get(key)?.at ?? -Infinity)
+              ) {
                 // Compaction can create a partial file after we cached an empty answer.
                 if (!compacted || !(await stored())) {
                   emptySkipped++;
@@ -1081,8 +1105,16 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
                 written,
                 report,
               );
+              if (
+                ((rows !== "empty" && rows !== undefined) ||
+                  report.dropped.count ||
+                  report.hadFile) &&
+                emptyRecord?.delete(key)
+              )
+                emptyFound = true;
               if (report.months) counted.set(series.path(year), report.months);
-              if (report.hadFile && !written.has(series.path(year))) present.add(series.path(year));
+              if (product === "levels" && report.hadFile && !written.has(series.path(year)))
+                present.add(series.path(year));
               // Counted whatever came of the year, so a source whose values all turned to fill shows as that.
               if (report.dropped.count) {
                 leftOut.merge(report.dropped);
@@ -1101,10 +1133,17 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               if (rows === "empty") {
                 // Rejected readings are a response. Never cache them as an empty
                 // year or report a completed walk when there is no file.
-                if (product === "levels" && report.dropped.count && !report.hadFile) {
-                  if (wholeEndedYear(from, to, now))
-                    throw new Error("no storable levels for the year");
-                  failedYears.add(`${epoch.id} ${year}`);
+                if (report.dropped.count && !report.hadFile) {
+                  invalidate();
+                  if (product === "levels") absent.add(series.path(year));
+                  const [begin, endAt] = ranges?.get(station.id) ?? [start, end];
+                  if (
+                    campaign ||
+                    (begin.getTime() <= Date.UTC(year, 0, 1) &&
+                      Date.UTC(year + 1, 0, 1) <= Math.min(endAt.getTime(), now)) ||
+                    (keepsEmptyYears(source.metadata) && !emptyRecord)
+                  )
+                    fail(label, new Error(`no storable ${product} for the year`));
                   continue;
                 }
                 // A year with a file keeps being asked for, so an outage never blocks its refill.
@@ -1127,7 +1166,11 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
             } catch (error) {
               // A failed neighbor read can stop QC after the target and its datum
               // are known. Its fetch counts still belong to the target.
-              if (report.writeFailed || report.hadFile) {
+              if (report.received) {
+                if (!report.hadFile) invalidate();
+                else if (emptyRecord?.delete(key)) emptyFound = true;
+              }
+              if (product === "levels" && (report.writeFailed || report.hadFile)) {
                 if (report.writeFailed) uncertain.add(station.id);
                 const file = series.path(year);
                 if (report.months) counted.set(file, report.months);
@@ -1184,13 +1227,26 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // nor one whose record couldn't be read, so its years weren't recorded.
     let batchSaved = backfilled !== undefined;
     // Merged into the record as it is now, so a compaction's years since this run started stay.
-    if (backfilled?.size)
+    if (backfilled && (backfilled.size || rejected.length || invalidated.size))
       try {
         const record = mergeBackfilled(await readBackfilled(store, sourceId), backfilled);
+        for (const [id, epoch, year] of rejected) forgetYear(record, id, epoch, year);
+        for (const [key, value] of invalidated) (record.invalidated ??= new Map()).set(key, value);
         await writeBackfilled(store, sourceId, record);
+        invalidated.clear();
         backfilled.clear();
+        rejected.length = 0;
       } catch (error) {
         fail("backfilled years", error);
+        batchSaved = false;
+      }
+    if (reopen.size)
+      try {
+        const rows = await reopenCampaigns(store, sourceId, reopen);
+        if (campaign) campaign.rows = rows;
+        reopen.clear();
+      } catch (error) {
+        fail("reopening stations", error);
         batchSaved = false;
       }
     try {
@@ -1201,6 +1257,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         written,
         counted,
         present,
+        absent,
       );
     } catch (error) {
       fail("inventory", error);
