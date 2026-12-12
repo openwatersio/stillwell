@@ -14,6 +14,7 @@ import {
   publishedSources,
   readChecksHistory,
   readMetadata,
+  readRows,
   readStationList,
   writeObservations,
   writeRecent,
@@ -59,6 +60,7 @@ import {
   toMeasure,
 } from "../src/refresh.ts";
 import { sources as registry } from "../src/sources/index.ts";
+import { loadCatalog } from "../workers/api/store.ts";
 import * as pegelonline from "../src/sources/pegelonline/index.ts";
 import {
   datumsDigest,
@@ -594,6 +596,20 @@ describe("publishStations", () => {
     await write(2026, 1, "2026-01-01", "2026-11-04");
     await publishStations(store, [sourceOf([])], ["test"], []);
     const published = async () => {
+      const catalog = await loadCatalog({
+        async get(key) {
+          assert.equal(key, "stations.parquet");
+          const bytes = new Uint8Array(await readFile(join(store, key)));
+          return { size: bytes.length, etag: "published", arrayBuffer: async () => bytes.buffer };
+        },
+      });
+      const station = catalog.get("test/a")!;
+      const conversions = [...station.offsets].flatMap(([epoch, offsets]) =>
+        [...offsets].map(([datum, offset_m]) => ({ station: station.id, epoch, datum, offset_m })),
+      );
+      // Compare the API's offsets with the published file on both sides of the split,
+      // including while the old epochs are still the ones readers must use.
+      assert.deepEqual(conversions, await readRows(offsetsPath(store)));
       const row = (await readStationList(stationsPath(store)))!.find((s) => s.id === "test/a")!;
       return {
         epochs: row.epochs.map((e) => [e.id, e.since, e.until, e.state]),
