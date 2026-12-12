@@ -1214,11 +1214,11 @@ describe("backfill script", () => {
       [{ time: Date.UTC(2023, 0, 1), level: 0, flag: Flag.good }],
       "STND",
     );
-    await writeYears(store, "coops", [{ id: "coops/1", epoch: 1, year: 2023, ...stats }]);
     for (const [fixture, message, copied] of [
       ["fail-year-copy", /failed before year COPY/, false],
       ["fail-year-stats", /failed after year COPY/, true],
     ] as const) {
+      await writeYears(store, "coops", [{ id: "coops/1", epoch: 1, year: 2023, ...stats }]);
       const run = backfillCoops(store, ["1", "2023", "2024"], { FILL_YEARS: "2023" }, [
         `./test/fixtures/${fixture}.ts`,
       ]);
@@ -1243,9 +1243,33 @@ describe("backfill script", () => {
     ]);
     assert.equal(run.status, 1, run.stderr);
     assert.match(run.stderr, /failed before year COPY/);
+    assert.match(run.stderr, /--refetch/);
     assert.deepEqual([...(await readYears(store, "coops"))!.keys()], ["coops/1 null null"]);
     assert.deepEqual(await reconcileYears(store, "coops"), { read: 0, failed: [] });
     assert.equal((await readYears(store, "coops"))!.size, 0);
+  });
+
+  it("recovers the counts when the first COPY lands but its acknowledgment is lost", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
+    await writeYears(store, "coops", []);
+    const run = backfillCoops(
+      store,
+      ["1", "2023", "2025", "--concurrency", "1"],
+      { FILL_YEARS: "2023", LOSE_COPY_ACK: "1" },
+      ["./test/fixtures/fail-year-copy.ts"],
+    );
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /lost year COPY acknowledgment/);
+    const pending = (await readYears(store, "coops"))!;
+    assert.ok(pending.has("coops/1 null null"));
+    assert.ok(pending.get("coops/1 1 2024")?.version, "the second COPY succeeds");
+    assert.deepEqual(pending.get("coops/1 1 2023")?.below_span, Array(12).fill(1));
+    assert.equal(pending.get("coops/1 1 2023")?.version, undefined);
+    await reconcileYears(store, "coops");
+    const fixed = (await readYears(store, "coops"))!;
+    assert.ok(!fixed.has("coops/1 null null"));
+    assert.deepEqual(fixed.get("coops/1 1 2023")?.below_span, Array(12).fill(1));
   });
 
   it("keeps a new year's fetch counts under its station mark when statistics fail after COPY", async () => {
@@ -1340,6 +1364,15 @@ describe("backfill script", () => {
     );
     // The same answer fetched again is the same count, not twice it, though the file is unchanged.
     assert.equal(backfill("--refetch").status, 0);
+    assert.deepEqual(await counts(), [[2024, monthly, none]]);
+
+    // A stopped writer can leave a complete file with no inventory row.
+    await writeYears(store, "coops", []);
+    assert.equal(backfill("--refetch").status, 0);
+    const pending = (await readYears(store, "coops"))!;
+    assert.deepEqual(pending.get("coops/1 1 2024")?.below_span, monthly);
+    assert.ok(pending.has("coops/1 null null"));
+    await reconcileYears(store, "coops");
     assert.deepEqual(await counts(), [[2024, monthly, none]]);
   });
 

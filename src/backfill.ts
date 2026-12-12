@@ -477,6 +477,8 @@ export interface YearReport {
   allOutOfSpan: boolean;
   /** The write may have reached the store without returning its stats. */
   writeFailed?: boolean;
+  /** The direct read found a file, even if the inventory has no row for it. */
+  hadFile?: boolean;
   /** The fetch's levels outside the span by month, for the file's inventory row; none when the source sent nothing. */
   months?: MonthCounts;
 }
@@ -615,6 +617,7 @@ export async function backfillYear(
       }));
     const { rows: stored, datums } = await series.get(year);
     await refuseOtherDatum(path, station, datums);
+    if (product === "levels" && stored.length) report.hadFile = true;
     // A stored level outside `SPAN_M` goes, as a fetch drops one.
     // A year of placeholders read again isn't counted a second time.
     const existing =

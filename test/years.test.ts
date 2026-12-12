@@ -589,6 +589,34 @@ describe("levels outside the span", () => {
     assert.deepEqual(await checkFile(yearsPath(root, "test"), FILES.inventory), []);
   });
 
+  it("keep the mark on a pending file and take later counts before its first version", async () => {
+    const root = store();
+    await writeYears(root, "test", []);
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const stats = await writeObservations(file, rows(2), "NAP");
+    const marked = await markYears(root, "test", ["test/a"]);
+    await commitYears(
+      root,
+      "test",
+      marked,
+      new Map([[file, null]]),
+      new Map([[file, new Map([[0, [2, 1]]])]]),
+    );
+    await commitYears(root, "test", [], new Map(), new Map([[file, new Map([[0, [1, 0]]])]]));
+    assert.ok((await readYears(root, "test"))!.has("test/a null null"));
+    await reconcileYears(root, "test");
+    assert.deepEqual(await inventory(root), [
+      {
+        id: "test/a",
+        epoch: 1,
+        year: 2024,
+        ...stats,
+        below_span: blank({ 0: 1 }),
+        above_span: blank({ 0: 0 }),
+      },
+    ]);
+  });
+
   it("are none for a file no fetch has counted, and zero for one counted with none", async () => {
     const root = store();
     await writeYears(root, "test", []);

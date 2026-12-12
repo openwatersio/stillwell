@@ -952,6 +952,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     const uncertain = new Set<string>();
     // Each fetched year file's levels outside the span by month, which its row keeps.
     const counted = new Map<string, MonthCounts>();
+    const present = new Set<string>();
     let marked: string[];
     try {
       marked = await markYears(store, sourceId, ids);
@@ -1081,6 +1082,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
                 report,
               );
               if (report.months) counted.set(series.path(year), report.months);
+              if (report.hadFile && !written.has(series.path(year))) present.add(series.path(year));
               // Counted whatever came of the year, so a source whose values all turned to fill shows as that.
               if (report.dropped.count) {
                 leftOut.merge(report.dropped);
@@ -1119,7 +1121,24 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               if (report.writeFailed) {
                 uncertain.add(station.id);
                 // The fetched counts can't be reconstructed by a file reread.
-                if (report.months) counted.set(series.path(year), report.months);
+                const file = series.path(year);
+                if (report.months) counted.set(file, report.months);
+                if (!written.has(file)) {
+                  // COPY may have landed without an acknowledgment. The failed
+                  // write invalidated the cache. An old file proves only presence.
+                  if (
+                    report.hadFile ||
+                    (await series.get(year).then(
+                      (r) => r.rows.length > 0,
+                      () => false,
+                    ))
+                  )
+                    present.add(file);
+                  else
+                    console.warn(
+                      `${label}: could not confirm a year file. Run backfill with --refetch to restore the fetch counts.`,
+                    );
+                }
               }
               if (error instanceof Blocked) stopped ??= error;
               else fail(label, error);
@@ -1173,6 +1192,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         marked.filter((id) => !uncertain.has(id)),
         written,
         counted,
+        present,
       );
     } catch (error) {
       fail("inventory", error);

@@ -19,7 +19,7 @@ import { reaches, type SpanFile } from "../span.ts";
  * tell a year with no file from one it failed to read, and see which years
  * changed. A row with no `epoch` or `year` marks a station whose files a run
  * is writing: until it's gone, its other rows may be out of date and a year
- * may have a file with no row.
+ * may have a file with no row or with only the fetch's counts.
  *
  * Every run that writes a source's year files writes this, in the source's
  * group: backfill and requalify mark each batch of stations before writing
@@ -299,6 +299,8 @@ const markKey = (id: string) => key({ id, epoch: null, year: null });
  * (`counted`), which a file with a row takes whether or not it was written.
  * A null entry in `written` means COPY succeeded but the statistics failed.
  * A new file then has a row with counts alone until reconcile reads it.
+ * A direct read can also confirm a file (`present`) whose row a previous
+ * writer never saved. A refetch that changes no stored values still counts.
  */
 export async function commitYears(
   store: string,
@@ -306,6 +308,7 @@ export async function commitYears(
   marked: string[],
   written: ReadonlyMap<string, YearStats | null>,
   counted: Map<string, MonthCounts> = new Map(),
+  present: ReadonlySet<string> = new Set(),
 ): Promise<void> {
   if (!marked.length && !written.size && !counted.size) return;
   const rows = await readYears(store, source);
@@ -319,9 +322,13 @@ export async function commitYears(
   }
   for (const [file, months] of counted) {
     const at = fileKey(source, file);
-    const row = at && rows.get(key(at));
-    // No row, no file: a fetch that wrote nothing into a year without one.
-    if (row) Object.assign(row, withMonths(row, months));
+    if (!at) continue;
+    const row = rows.get(key(at));
+    if (!row) {
+      if (!present.has(file)) continue;
+      rows.set(markKey(at.id), { id: at.id, epoch: null, year: null });
+    }
+    rows.set(key(at), { ...(row ?? at), ...withMonths(row, months) });
   }
   await writeYears(store, source, [...rows.values()]);
 }
