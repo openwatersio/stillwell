@@ -200,6 +200,7 @@ describe("the Worker", () => {
   let store: string;
   let db: DatabaseSync;
   let cache: Map<string, Response>;
+  const cachedAnswers = () => [...cache.keys()].filter((key) => !key.endsWith("?catalog-version"));
   let waits: Promise<unknown>[];
   let asked: string[];
   const r2Down = { yes: false };
@@ -423,6 +424,27 @@ describe("the Worker", () => {
     assert.equal((await get(PATH + "?" + range + "&datum=MLLW")).status, 404);
   });
 
+  it("checks all cached datums against one recent catalogue version on a cold R2 outage", async (t) => {
+    const file = join(store, "stations.parquet");
+    const saved = await readFile(file);
+    t.after(() => writeFile(file, saved));
+    const query = "start=2025-06-01&end=2025-06-02&step=1h&datum=";
+    assert.equal((await levels(query + "station")).levels[0]!.level, 1.5);
+    const changed = station("coops/9447130");
+    changed.epochs[0]!.to_current = 1.5;
+    await writeList([changed]);
+    resetCatalog();
+    assert.equal((await levels(query + "MLLW")).levels[0]!.level, 4.5);
+
+    r2Down.yes = true;
+    resetCatalog();
+    assert.equal((await get(PATH + "?" + query + "station")).status, 503);
+    assert.equal((await levels(query + "MLLW")).levels[0]!.level, 4.5);
+    // A historical range can outlive the separate record of the last good version.
+    mock.timers.setTime(NOW + 31 * 60_000);
+    assert.equal((await get(PATH + "?" + query + "MLLW")).status, 503);
+  });
+
   it("ignores cached levels written before the Worker checked the catalogue version", async () => {
     const { canonical, last } = normalize(new URLSearchParams(), NOW);
     for (const key of [canonical, last + "&last-good"]) {
@@ -463,7 +485,7 @@ describe("the Worker", () => {
   it("refuses a range too long for its step", async () => {
     assert.equal((await get(`${PATH}?start=2026-01-01&end=2026-03-01&step=raw`)).status, 400);
     assert.equal((await get(`${PATH}?start=2025-01-01&end=2026-03-01&step=1h`)).status, 400);
-    assert.equal(cache.size, 0);
+    assert.deepEqual(cachedAnswers(), []);
   });
 
   it("reads once, then answers from the cache", async () => {
@@ -493,7 +515,7 @@ describe("the Worker", () => {
 
   it("reads again when a cached copy has no expiry", async () => {
     await get(PATH);
-    const [url] = [...cache.keys()].filter((k) => !k.includes("last-good"));
+    const [url] = cachedAnswers().filter((k) => !k.includes("last-good"));
     cache.set(url!, Response.json({ status: "reporting", levels: [] })); // cached before expiries were kept
     d1Down.yes = true;
     assert.equal(((await (await get(PATH)).json()) as { status: string }).status, "stale");
@@ -583,7 +605,7 @@ describe("the Worker", () => {
     // value that isn't true or false is refused.
     assert.equal((await get(`${PATH}?official=true`)).status, 400);
     assert.equal((await get(`${PATH}?official=maybe`)).status, 400);
-    assert.equal(cache.size, 0);
+    assert.deepEqual(cachedAnswers(), []);
     assert.equal((await get(PATH.replace("coops/9447130", "coops/1"))).status, 404);
     assert.equal((await get(PATH.replace("coops/9447130", "smhi/2130"))).status, 451);
     assert.equal((await get("https://api.openwaters.io/water-levels/sources")).status, 404);
@@ -698,7 +720,7 @@ describe("the Worker", () => {
 
     it("is a 503 when the station list can't be read, never an older copy that may name a station since withheld", async () => {
       await listed("source=coops");
-      const kept = [...cache.keys()];
+      const kept = cachedAnswers();
       assert.deepEqual(kept, [`${STATIONS}?source=coops`]);
       r2Down.yes = true;
       resetCatalog();
@@ -709,7 +731,7 @@ describe("the Worker", () => {
       assert.equal(none.status, 503);
       assert.equal(none.headers.get("Cache-Control"), "no-store");
       assert.match(((await none.json()) as { message: string }).message, /station list/);
-      assert.deepEqual([...cache.keys()], kept);
+      assert.deepEqual(cachedAnswers(), kept);
     });
 
     it("refuses anything but GET and HEAD", async () => {

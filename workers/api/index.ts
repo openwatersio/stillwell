@@ -74,14 +74,21 @@ export default {
     const key = new Request(`${url.origin}${url.pathname}?${canonical}`);
     // A cache hit must still start a due reload. Hold this request to the same
     // version through cache lookup, conversion and cache write.
-    const catalog = await catalogFor(env, ctx);
-    const version = catalog?.etag ?? stations.catalog?.etag;
+    // Remember the version separately from any one query. During an R2 outage
+    // a cold isolate can find different versions under different datum keys.
+    const versionKey = new Request(`${url.origin}${STATIONS}?catalog-version`);
+    const catalog = await catalogFor(env, ctx, cache, versionKey);
+    let version = catalog?.etag;
+    if (!version) {
+      const saved = await cache.match(versionKey);
+      if (saved && Number(saved.headers.get(EXPIRES)) > Date.now())
+        version = saved.headers.get(CATALOG) ?? undefined;
+      version ??= stations.catalog?.etag;
+    }
     const cached = async (key: Request) => {
+      if (!version) return;
       const hit = await cache.match(key);
-      const tag = hit?.headers.get(CATALOG);
-      // With R2 down on a cold start, only a copy from a single-file reader
-      // can answer. An older deployment could have cached a mixed pair.
-      return tag && (!version || tag === version) ? hit : undefined;
+      return hit?.headers.get(CATALOG) === version ? hit : undefined;
     };
     const hit = await cached(key);
     // Rebuilt, not passed on: the zone's Browser Cache TTL raises a cached
@@ -160,13 +167,30 @@ async function ask(
  * good copy and the station list is a 503: `misplaced` drops rows from files that only an earlier list reads,
  * once the new one has been published for longer.
  */
-async function catalogFor(env: Env, ctx: Context): Promise<VersionedCatalog | null> {
+async function catalogFor(
+  env: Env,
+  ctx: Context,
+  cache: Cache,
+  versionKey: Request,
+): Promise<VersionedCatalog | null> {
   if (Date.now() >= stations.next) {
     const read = Date.now();
     stations.loading ??= loadCatalog(env.STORE, stations.catalog)
       .then(
         (catalog) => {
           Object.assign(stations, { catalog, read, next: Date.now() + RELOAD_MS });
+          ctx.waitUntil(
+            cache.put(
+              versionKey,
+              new Response(null, {
+                headers: {
+                  "Cache-Control": `public, max-age=${CATALOG_MAX_AGE_MS / 1000}`,
+                  [CATALOG]: catalog.etag,
+                  [EXPIRES]: String(read + CATALOG_MAX_AGE_MS),
+                },
+              }),
+            ),
+          );
         },
         (error: Error) => {
           console.error(`station list not read: ${error.message}`);
