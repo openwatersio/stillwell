@@ -169,7 +169,11 @@ jobs:
             echo "Stopped since $SINCE, under 2 hours: no issue yet"
             exit 0
           fi
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          # Older Bash can exit on the last command without running the ERR trap.
+          if ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"; then
+            echo "::warning::Could not create the issue"
+            [ -n "$ID" ] || exit 1
+          fi
         env:
           ID: ${{ needs.plan.outputs.id }}
           STOPPED: ${{ needs.plan.outputs.stopped }}
