@@ -322,6 +322,59 @@ describe("refreshSource", () => {
     await assert.rejects(refreshSource(store, nameless, { now: NOW }), /no stations with a datum/);
   });
 
+  it("keeps the stored list when the same IDs lose most of their active gauges", async () => {
+    const gauges = Array.from({ length: 60 }, (_, i) =>
+      listed(String(i), { status: i < 30 ? "active" : "inactive", live: false }),
+    );
+    await refreshSource(store, sourceOf(gauges), { now: NOW });
+    const path = stationListPath(store, "test");
+    const original = await readStationList(path);
+    // Newly active gauges cannot vouch for the ones that lost their status.
+    for (const activateOthers of [false, true]) {
+      const next = gauges.map((station, i) =>
+        listed(station.source_id, {
+          status: i < 10 || (activateOthers && i >= 40) ? "active" : "inactive",
+          live: false,
+        }),
+      );
+      await assert.rejects(refreshSource(store, sourceOf(next), { now: LATER }), Refused);
+      assert.deepEqual(await readStationList(path), original);
+    }
+  });
+
+  it("counts each previous ID once and refuses conflicting duplicates", async () => {
+    const first = listed("a");
+    const gauges = [first, ...Array.from({ length: 19 }, (_, i) => listed(String(i)))];
+    const path = stationListPath(store, "test");
+    const { stations } = await refreshSource(store, sourceOf(gauges), { now: NOW });
+    await writeStationList(path, [
+      ...stations,
+      ...Array(19).fill(stations.find((s) => s.id === first.id)),
+    ]);
+    await assert.rejects(refreshSource(store, sourceOf([first]), { now: LATER }), /down from 20/);
+    const duplicate = listed("a", { status: "inactive", live: false });
+    await assert.rejects(
+      refreshSource(store, sourceOf([...gauges, duplicate]), { now: LATER }),
+      /duplicate.*test\/a/i,
+    );
+  });
+
+  it("counts only the previous live gauges still active and live", async () => {
+    const gauges = Array.from({ length: 60 }, (_, i) => listed(String(i), { live: i < 30 }));
+    await refreshSource(store, sourceOf(gauges), { now: NOW });
+    const next = gauges.map((station, i) =>
+      listed(station.source_id, {
+        status: i >= 10 && i < 30 ? "inactive" : "active",
+        live: true,
+      }),
+    );
+    await assert.rejects(refreshSource(store, sourceOf(next), { now: LATER }), /live stations/);
+    // Keeping exactly half is within the limit.
+    await refreshSource(store, sourceOf(gauges.map((s, i) => ({ ...s, live: i < 15 }))), {
+      now: LATER,
+    });
+  });
+
   it("refuses a station from another source", async () => {
     await assert.rejects(
       refreshSource(store, sourceOf([listed("a", { source: "rws", id: "rws/a" })]), { now: NOW }),
@@ -714,6 +767,27 @@ describe("publishStations", () => {
     ]);
     // The list ingest reads keeps the source's null.
     assert.equal((await listOf(store, sourceOf([])))[0]!.interval_s, null);
+    // A correction can withdraw the tide estimate without losing the measured interval.
+    const [a] = await listOf(store, sourceOf([]));
+    await writeStations(boundsPath(store, "test"), [
+      { ...a!, first: "2026-01-01T00:00:00Z", last: "2026-03-31T00:00:00Z" },
+    ]);
+    const flagged: Source = {
+      ...sourceOf([]),
+      flaggedSpans: ({ id }) => (id === "test/a" ? [[Date.UTC(2026, 0, 1), Infinity]] : []),
+    };
+    assert.equal((await listOf(store, flagged))[0]!.tidal, null);
+    assert.equal((await startedListOf(store, flagged))![0]!.tide_m, null);
+    await publishStations(store, [flagged], ["test"], []);
+    const published = (
+      await db.runAndReadAll(
+        `SELECT id, interval_s, tidal, tide_m FROM '${stationsPath(store)}' ORDER BY id`,
+      )
+    ).getRowObjectsJson();
+    assert.deepEqual(published, [
+      { id: "test/a", interval_s: 10800, tidal: null, tide_m: null },
+      { id: "test/b", interval_s: 600, tidal: true, tide_m: 1 },
+    ]);
   });
 
   /** Writes `test/a`'s fit and its datums to the store, as the fits job leaves them. */

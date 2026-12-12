@@ -60,7 +60,7 @@ export function mergeStationList(
   const listed = new Set<string>();
   const changes: EpochChange[] = [];
   const merged: StoredStation[] = [];
-  for (const { reference, no_datums, ...s } of fetched) {
+  for (const { reference, no_datums, review: _, ...s } of fetched) {
     if (s.id !== `${s.source}/${s.source_id}` || s.source.includes("/"))
       throw new Error(`Station ${s.id} isn't <source>/<source_id>`);
     if (!isUrlSafe(s.source_id))

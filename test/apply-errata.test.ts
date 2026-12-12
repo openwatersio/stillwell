@@ -43,6 +43,7 @@ import {
   stationListPath,
 } from "../src/store/paths.ts";
 import { requalify } from "../src/store/requalify.ts";
+import { errata as registered, sourceOf } from "../src/sources/index.ts";
 
 const HOUR = 3_600_000;
 const day = (d: string) => Date.parse(`${d}T00:00:00Z`);
@@ -429,7 +430,32 @@ describe("pending specs", () => {
     assert.deepEqual(verified(second, plan, []).pending, []);
   });
 
-  it("has nothing to do once the code is back to what was applied, so the hold can be cleared", () => {
+  it("revisits a pending removal after a rollback, including a change away from flagged", () => {
+    const applied = verified(null, planSource("rws", null, narrow, new Map())!, []);
+    const kept = narrow.map((e) => ({ ...e, handling: "kept" as const }));
+    for (const changed of [[], kept]) {
+      const remove = planSource("rws", applied, changed, new Map())!;
+      const pending = withPending(applied, remove);
+      // Even the old planner must see a different spec after a code rollback.
+      assert.deepEqual(
+        pending.pending,
+        applied.errata.map((s) => ({ ...s, retired: true })),
+      );
+      assert.deepEqual(withPending(pending, remove), pending);
+      const rollback = planSource("rws", pending, narrow, new Map());
+      assert.ok(rollback);
+      assert.deepEqual(
+        rollback.work.map((w) => w.id),
+        ["rws-e"],
+      );
+      const waiting = verified(pending, rollback, [], new Set(["rws-e"]));
+      assert.ok(planSource("rws", waiting, narrow, new Map()));
+      assert.equal(planSource("rws", verified(waiting, rollback, []), narrow, new Map()), null);
+      assert.equal(planSource("rws", verified(pending, remove, []), changed, new Map()), null);
+    }
+  });
+
+  it("clears a hold on a reverted change that never recorded a pending write", () => {
     const applied = verified(null, planSource("rws", record("rws", []), narrow, new Map())!, []);
     const held = hold(applied, planSource("rws", applied, [], new Map())!, "check", "x", []);
     assert.equal(planSource("rws", held, narrow, new Map()), null);
@@ -755,6 +781,42 @@ describe("apply-errata.ts on a local store", () => {
     }
   });
 
+  it("restores suspect flags when a retirement wrote the year but never verified", async () => {
+    const root = await store();
+    try {
+      const first = run(root, "run");
+      assert.equal(first.status, 0, first.stdout + first.stderr);
+      const id = "sfwmd-tpts-2001-offset";
+      const applied = recordOf(root);
+      const retire = planSource(
+        "sfwmd",
+        applied,
+        registered.filter((e) => e.id !== id),
+        new Map(),
+      )!;
+      const window = () => flags(root, 2001, "2001-03-28", "2001-06-22");
+      const before = await window();
+      assert.ok(before.length && before.every((f) => f === Flag.suspect));
+      // The retiring build saves its plan and clears the span, then stops before verification.
+      writeFileSync(appliedPath(root, "sfwmd"), JSON.stringify(withPending(applied, retire)));
+      const source = { ...sourceOf("sfwmd"), suspect: async () => [] };
+      await requalify(source, stationOf("sfwmd", TPTS), root, 2001, 2002);
+      assert.deepEqual(
+        await window(),
+        before.map(() => Flag.good),
+      );
+      const rollback = run(root, "run");
+      assert.equal(rollback.status, 0, rollback.stdout + rollback.stderr);
+      assert.match(rollback.stdout, /sfwmd-tpts-2001-offset: its check passed/);
+      assert.deepEqual(await window(), before);
+      const restored = recordOf(root);
+      assert.deepEqual(restored.pending, []);
+      assert.equal(planSource("sfwmd", restored, registered, new Map()), null);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("fails the run over a source it can't plan, and applies the others", async () => {
     const root = await store();
     try {
@@ -783,7 +845,13 @@ describe("apply-errata.ts on a local store", () => {
         "nothing written",
       );
       assert.equal(recordOf(root).held?.report.length, 1);
+      const pending = recordOf(root).pending;
+      assert.ok(
+        pending.some((s) => s.retired),
+        "other jobs can still write flags",
+      );
       assert.match(run(root, "run").stdout, /- sfwmd: held: 1 station-years/, "not tried again");
+      assert.deepEqual(recordOf(root).pending, pending, "a skipped plan preserves earlier work");
       assert.match(run(root, "held").stdout, /^held=sfwmd since .*: 1 station-years/m);
       assert.equal(run(root, "accept", "sfwmd").status, 0);
       const accepted = run(root, "run");
@@ -854,6 +922,7 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(missing.status, 1);
       assert.match(missing.stdout, /- sfwmd: not verified, its apply job left no outcome/);
       assert.equal(recordOf(root).held, null);
+      assert.ok(recordOf(root).pending.some((s) => s.retired));
       // A plan made before a refresh listed the station: apply works its stations out again.
       const stale = JSON.parse(readFileSync(plan, "utf8"));
       for (const s of stale.sources) if (s.source === "sfwmd") s.reach[0].id = "sfwmd/gone";
@@ -870,6 +939,10 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(applied.status, 0, applied.stderr);
       // Every value released from February 2000 on counts inside the old open-ended span.
       assert.match(applied.stdout, /0 station-years change outside them/);
+      assert.deepEqual(
+        recordOf(root).pending.map((spec) => spec.id),
+        ["sfwmd-tpts-2001-offset", "sfwmd-zz-retired"],
+      );
       spawnSync(process.execPath, ["scripts/ingest.ts", "publish"], {
         env: { ...process.env, STILLWELL_STORE: root },
       });
@@ -904,10 +977,23 @@ describe("apply-errata.ts on a local store", () => {
     }
   });
 
+  it("records a retirement before reading a broken list, since a backfill can still clear flags", async () => {
+    const root = await store();
+    try {
+      writeFileSync(stationListPath(root, "sfwmd"), "bad parquet");
+      const plan = run(root, "plan");
+      assert.match(plan.stdout, /sfwmd: not planned/);
+      assert.ok(recordOf(root).pending.some((s) => s.id === "sfwmd-zz-retired" && s.retired));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("waits for a migration that starts after the plan, and refuses a baseline while one isn't done", async () => {
     const root = await store();
     const plan = join(root, "plan.json");
     try {
+      const original = recordOf(root);
       assert.equal(run(root, "plan", "--out", plan).status, 0);
       const record = JSON.parse(readFileSync(migrationsPath(root), "utf8"));
       record.migrations.push({
@@ -922,6 +1008,19 @@ describe("apply-errata.ts on a local store", () => {
       const out = join(root, "outcome", "sfwmd.json");
       assert.equal(run(root, "apply", "sfwmd", "--plan", plan, "--out", out).status, 0);
       assert.match(readFileSync(out, "utf8"), /"status":"waiting"/);
+      // The migration was already running before a fresh plan.
+      writeFileSync(appliedPath(root, "sfwmd"), JSON.stringify(original));
+      assert.match(run(root, "plan").stdout, /sfwmd: waits for migration/);
+      // Its backfill can clear a retired flag and set a new one. If both
+      // changes revert before the migration finishes, restore both spans.
+      const pending = recordOf(root).pending;
+      assert.deepEqual(
+        workOf(original.errata, pending, original.errata).map((w) => w.id),
+        ["sfwmd-tpts-2001-offset", "sfwmd-zz-retired"],
+      );
+      assert.ok(pending.some((s) => s.id === "sfwmd-zz-retired" && s.retired));
+      assert.match(run(root, "plan").stdout, /sfwmd: waits for migration/);
+      assert.deepEqual(recordOf(root).pending, pending);
       rmSync(appliedBaselinePath(root));
       const baseline = run(root, "baseline");
       assert.notEqual(baseline.status, 0);

@@ -323,13 +323,48 @@ export async function readAnalysis(store: string, source: string): Promise<Map<s
   );
 }
 
+/** A short new window can keep an earlier verdict. Withdrawing its whole record cannot. */
+function withdrawn(
+  id: string,
+  bounds: Awaited<ReturnType<typeof readStationBounds>>,
+  spans: Source["flaggedSpans"],
+) {
+  const b = bounds.get(id);
+  if (!b?.first || !b.last || !spans) return false;
+  let covered = Date.parse(b.first);
+  const last = Date.parse(b.last);
+  for (const [from, to] of spans({ id }).toSorted((a, b) => a[0] - b[0])) {
+    if (from > covered) break;
+    covered = Math.max(covered, to);
+    if (covered > last) return true;
+  }
+  return false;
+}
+
+/** Hide measurements already withdrawn by an erratum, even before the next analysis runs. */
+export async function currentAnalysis(
+  store: string,
+  source: string,
+  spans?: Source["flaggedSpans"],
+  bounds?: Awaited<ReturnType<typeof readStationBounds>>,
+) {
+  const analysis = await readAnalysis(store, source);
+  if (!spans || !analysis.size) return analysis;
+  const record = bounds ?? (await readStationBounds(boundsPath(store, source)));
+  for (const [id, a] of analysis)
+    if (withdrawn(id, record, spans))
+      analysis.set(id, { ...a, tidal: null, tide_m: null, level_m: null });
+  return analysis;
+}
+
 /** Stations with their analysis's `tidal` and `tide_m`, null where there's none. */
 export async function withAnalysis<T extends Station>(
   store: string,
   source: string,
   stations: T[],
+  spans?: Source["flaggedSpans"],
 ): Promise<T[]> {
-  const analysis = await readAnalysis(store, source);
+  const analysis = await currentAnalysis(store, source, spans);
   return stations.map((s) => {
     const a = analysis.get(s.id);
     return { ...s, tidal: a?.tidal ?? null, tide_m: a?.tide_m ?? null };
@@ -357,7 +392,8 @@ export interface AnalysisReport {
  * Judge a source's stations that are due (`judge`), from the last two years of
  * their current epoch in the store, and write the source's analysis, keeping
  * the rows of stations not due or not judged. A station is due with no row,
- * a row under other `RULES` or `JUDGE`, no verdict, a verdict whose sea-level
+ * a row under other `RULES` or `JUDGE`, no verdict, a record fully covered
+ * by explicit flag spans, a verdict whose sea-level
  * input its list no longer gives (`seaLevelOf`), or a verdict older than a
  * year, or with `all`. Writes the stations whose QC options change with the
  * new verdict to `<source>/.state/history/analysis/<time>.json` and returns them.
@@ -383,6 +419,7 @@ export async function analyze(
       p.rules !== RULES ||
       p.judge !== JUDGE ||
       p.tidal === null ||
+      withdrawn(s.id, bounds, source.flaggedSpans) ||
       p.sea_level !== seaLevelOf(s) ||
       now - Date.parse(p.analyzed) > REJUDGE_MS
     );
@@ -465,7 +502,12 @@ export async function analyze(
         report.judged++;
         // Values that can't say, such as a new epoch's first weeks, don't undo a
         // verdict, though new rules that reach it requalify the station under it.
-        if (verdict.tidal === null && was && was.tidal !== null) {
+        if (
+          verdict.tidal === null &&
+          was &&
+          was.tidal !== null &&
+          !withdrawn(station.id, bounds, source.flaggedSpans)
+        ) {
           // Its old `judge` stays, so it's judged again once its values can say.
           // The step stands whatever the values say about the tide.
           next.set(station.id, {
