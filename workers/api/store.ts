@@ -35,7 +35,12 @@ export interface Bucket {
       range?: { offset: number; length: number } | { suffix: number };
       onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
     },
-  ): Promise<{ size: number; etag: string; arrayBuffer?(): Promise<ArrayBuffer> } | null>;
+  ): Promise<{
+    size: number;
+    etag: string;
+    body?: ReadableStream<Uint8Array>;
+    arrayBuffer?(): Promise<ArrayBuffer>;
+  } | null>;
 }
 
 const DAY = 86_400_000;
@@ -69,23 +74,34 @@ const parsers = {
  * range is read only from the version the first read found, so a file
  * the store rewrites meanwhile fails the read rather than mix two versions.
  */
-export async function r2File(bucket: Bucket, key: string): Promise<AsyncBuffer | null> {
+export async function r2File(
+  bucket: Bucket,
+  key: string,
+  check?: () => void,
+): Promise<AsyncBuffer | null> {
+  check?.();
   const tail = await bucket.get(key, { range: { suffix: TAIL_BYTES } });
+  check?.();
   if (!tail?.arrayBuffer) return null;
   const end = await tail.arrayBuffer();
+  check?.();
   const from = tail.size - end.byteLength;
   return {
     byteLength: tail.size,
     async slice(start, stop = tail.size) {
+      check?.();
       if (start >= from) return end.slice(start - from, stop - from);
       const part = await bucket.get(key, {
         range: { offset: start, length: stop - start },
         onlyIf: { etagMatches: tail.etag },
       });
+      check?.();
       if (!part) throw new Error(`${key} is gone`);
       // R2 answers a failed condition with the object's metadata and no body.
       if (!part.arrayBuffer) throw new Error(`${key} changed while it was read`);
-      return part.arrayBuffer();
+      const bytes = await part.arrayBuffer();
+      check?.();
+      return bytes;
     },
   };
 }
@@ -178,7 +194,11 @@ export type VersionedCatalog = Catalog & { etag: string };
 export async function loadCatalog(
   bucket: Bucket,
   previous?: VersionedCatalog | null,
-  reload?: { beforeDecode(): Promise<void>; check(): void },
+  reload?: {
+    signal: AbortSignal;
+    body(readBody: () => Promise<ArrayBuffer>): Promise<ArrayBuffer>;
+    check(): void;
+  },
 ): Promise<VersionedCatalog> {
   const object = await bucket.get(
     stationsPath(""),
@@ -187,12 +207,18 @@ export async function loadCatalog(
   // An unchanged object has metadata alone when the condition fails.
   if (previous && previous.etag === object?.etag) return previous;
   if (!object?.arrayBuffer) throw new Error("no stations.parquet in the store");
-  // A timeout cannot cancel R2 I/O. Ignore late results before allocating
-  // the file or the next row group.
+  // A timed-out GET can still return an object. Only the current attempt
+  // may start a transfer. Cancel a streaming body when its budget expires.
   reload?.check();
-  if (reload) await reload.beforeDecode();
-  reload?.check();
-  const file = await object.arrayBuffer();
+  const file = reload
+    ? await reload.body(() =>
+        object.body
+          ? new Response(
+              object.body.pipeThrough(new TransformStream(), { signal: reload.signal }),
+            ).arrayBuffer()
+          : object.arrayBuffer!(),
+      )
+    : await object.arrayBuffer();
   reload?.check();
   type Epoch = OffsetStation["epochs"][number] & {
     since: number | null;
@@ -269,7 +295,12 @@ function dayNumber(time: number): number {
 }
 
 /** `levels`' values from D1's `live` for the last 8 days, and the year files on R2 for any time D1 doesn't hold. */
-export function storeData(db: D1, bucket: Bucket, now: () => number = Date.now): LevelsData {
+export function storeData(
+  db: D1,
+  bucket: Bucket,
+  now: () => number = Date.now,
+  check?: () => void,
+): LevelsData {
   return {
     async readLevels(station, from, to, sampling) {
       // The values the request holds, and a year file's until the whole of it has been read.
@@ -300,6 +331,7 @@ export function storeData(db: D1, bucket: Bucket, now: () => number = Date.now):
           : [];
       // Each day D1 holds, from its first value on: before that, as on the day the poller started or came back from an
       // outage longer than its lookback, the year files have it.
+      check?.();
       const heldFrom = new Map<number, number>();
       for (const { day, rows } of live) {
         const values = JSON.parse(rows) as LiveValue[];
@@ -326,6 +358,7 @@ export function storeData(db: D1, bucket: Bucket, now: () => number = Date.now):
           missing,
           () => collect(MAX_VALUES.held - (sampling ? 0 : all.values().length)),
           add,
+          check,
         );
       }
       return all.values().sort((a, b) => a.time - b.time);
@@ -383,6 +416,7 @@ async function readYears(
   keep: (time: number) => boolean,
   part: () => { add(v: StoredLevel): void; values(): StoredLevel[] },
   add: (v: StoredLevel) => void,
+  check?: () => void,
 ): Promise<void> {
   const sourceId = station.id.slice(station.source.length + 1);
   const files: { epoch: number; year: number }[] = [];
@@ -401,7 +435,7 @@ async function readYears(
       async () => {
         const values = part();
         let rowsRead = read;
-        const file = await r2File(bucket, key);
+        const file = await r2File(bucket, key, check);
         if (file)
           await eachRow(
             file,
@@ -417,6 +451,7 @@ async function readYears(
                 });
             },
             ({ time }, rows) => {
+              check?.();
               if (Number(time?.max) < from || Number(time?.min) > to) return false;
               if ((rowsRead += rows) > MAX_VALUES.read) throw new TooManyValues();
               return true;

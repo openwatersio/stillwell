@@ -490,20 +490,26 @@ describe("the Worker", () => {
     assert.equal(asked.filter((k) => k === "stations.parquet").length, before + 1);
   });
 
-  it("bounds the wait for earlier ranges without admitting another during replacement", async () => {
-    mock.timers.reset();
-    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+  it("retires old ranges and cached answers as soon as R2 reports a replacement", async () => {
     await levels("");
+    const read = env.STORE.get;
     const started = Promise.withResolvers<void>();
     const hold = Promise.withResolvers<void>();
-    const read = env.STORE.get;
-    const listFile = await read("stations.parquet");
-    const body = mock.fn(listFile!.arrayBuffer!);
+    const year = await read("coops/9447130/levels/1/2025.parquet");
+    const body = mock.fn(year!.arrayBuffer!);
     mock.method(env.STORE, "get", async (key: string, options: Parameters<Bucket["get"]>[1]) => {
-      if (key === "stations.parquet") return { ...listFile!, etag: "updated", arrayBuffer: body };
+      if (key === "stations.parquet")
+        return {
+          size: 1,
+          etag: "changed",
+          arrayBuffer: async () => {
+            throw new Error("interrupted");
+          },
+        };
       if (key.endsWith("2025.parquet")) {
         started.resolve();
         await hold.promise;
+        return { ...year!, arrayBuffer: body };
       }
       return read(key, options);
     });
@@ -512,28 +518,117 @@ describe("the Worker", () => {
     mock.timers.setTime(NOW + 11 * 60_000);
     env.STORE.head = undefined;
     const list = "https://api.openwaters.io/water-levels/stations";
-    const reply = worker.fetch(new Request(list), env, ctx);
-    const joining = worker.fetch(new Request(PATH + "?step=1h"), env, ctx);
-    await new Promise<void>((resolve) => setImmediate(resolve));
     try {
-      mock.timers.tick(9999);
-      assert.equal((await joining).status, 503);
-      assert.equal((await reply).status, 503);
-      assert.equal(body.mock.callCount(), 0);
-      mock.timers.tick(1);
-      await Promise.all(waits);
-      // Do not allocate the replacement alongside the earlier range. A
-      // cancelled request may never finish, so it cannot block the retry.
-      assert.equal(body.mock.callCount(), 0);
-      assert.equal((await get(list)).status, 200);
-      mock.timers.tick(20_000);
-      assert.equal((await get(list + "?source=coops")).status, 200);
-      assert.equal(body.mock.callCount(), 1);
+      assert.equal((await get(list)).status, 503);
+      assert.equal((await get(PATH)).status, 503);
     } finally {
       hold.resolve();
-      mock.timers.tick(10_000);
-      await range;
     }
+    assert.equal((await range).status, 503);
+    assert.equal(body.mock.callCount(), 0);
+  });
+
+  it("abandons a year read when a sibling D1 lookup fails", async () => {
+    const held = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const read = env.STORE.get;
+    const year = await read("coops/9447130/levels/1/2025.parquet");
+    const body = mock.fn(year!.arrayBuffer!);
+    mock.method(env.STORE, "get", async (key: string, options: Parameters<Bucket["get"]>[1]) => {
+      if (!key.endsWith("2025.parquet")) return read(key, options);
+      started.resolve();
+      await held.promise;
+      return { ...year!, arrayBuffer: body };
+    });
+    const prepare = env.LIVE.prepare;
+    mock.method(env.LIVE, "prepare", (sql: string) => {
+      if (!sql.includes("FROM polls")) return prepare(sql);
+      return {
+        bind: () => ({
+          first: async () => {
+            await started.promise;
+            throw new Error("polls unavailable");
+          },
+        }),
+      };
+    });
+    const reply = await get(PATH + "?start=2025-06-01&end=2025-06-02");
+    assert.equal(reply.status, 503);
+    held.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(body.mock.callCount(), 0);
+  });
+
+  it("admits no second allocation while a timed-out catalogue body is pending", async () => {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+    env.STORE.head = undefined;
+    const first = await env.STORE.get("stations.parquet");
+    const bytes = await first!.arrayBuffer!();
+    const slices = mock.method(bytes, "slice");
+    const held = Promise.withResolvers<ArrayBuffer>();
+    const body = mock.fn(() => held.promise);
+    const read = mock.method(env.STORE, "get", async () => ({ ...first!, arrayBuffer: body }));
+    const response = worker.fetch(new Request(PATH), env, ctx);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    mock.timers.tick(31_000);
+    assert.equal((await response).status, 503);
+    const again = worker.fetch(new Request(PATH), env, ctx);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    mock.timers.tick(3100);
+    assert.equal((await again).status, 503);
+    held.resolve(bytes);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(body.mock.callCount(), 1);
+    assert.equal(slices.mock.callCount(), 0);
+    read.mock.restore();
+    mock.timers.tick(31_000);
+    assert.equal((await get(PATH)).status, 200);
+  });
+
+  it("keeps a last good range across equivalent datum map orderings", async (t) => {
+    const file = join(store, "stations.parquet");
+    const saved = await readFile(file);
+    t.after(() => writeFile(file, saved));
+    const publish = (datums: Record<string, number>) =>
+      writeList([
+        station("coops/9447130", { datums, datums_source: { MLLW: "source", NAVD88: "source" } }),
+      ]);
+    await publish({ MLLW: 2, NAVD88: 1 });
+    const fresh = await levels("step=1h&datum=MLLW");
+    await publish({ NAVD88: 1, MLLW: 2 });
+    mock.timers.setTime(NOW + HOUR);
+    resetCatalog();
+    d1Down.yes = true;
+    const cached = await levels("step=1h&datum=MLLW");
+    assert.equal(cached.status, "stale");
+    assert.deepEqual(cached.levels, fresh.levels);
+  });
+
+  it("cancels a streaming catalogue body at the shared deadline and lets a retry through", async () => {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+    env.STORE.head = undefined;
+    const cancel = mock.fn();
+    const stream = new ReadableStream<Uint8Array>({ cancel });
+    const read = mock.method(env.STORE, "get", async () => ({
+      etag: "new",
+      size: 100,
+      body: stream,
+      arrayBuffer: async () => {
+        throw new Error("expected stream");
+      },
+    }));
+    const reply = worker.fetch(new Request(PATH), env, ctx);
+    await new Promise<void>((r) => setImmediate(r));
+    mock.timers.tick(27_000);
+    assert.equal((await reply).status, 503);
+    await Promise.all(waits);
+    await new Promise<void>((r) => setImmediate(r));
+    assert.equal(cancel.mock.callCount(), 1);
+    read.mock.restore();
+    mock.timers.tick(3000);
+    assert.equal((await get(PATH)).status, 200);
   });
 
   it("never reads a late replacement body after the shared reload times out", async () => {

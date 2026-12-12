@@ -41,7 +41,6 @@ const RELOAD_MS = 10 * MINUTE;
 const RETRY_MS = 30_000;
 // Bound each caller's wait separately from the shared reload.
 const READ_MS = 3000;
-const answering = new Set<Promise<void>>();
 
 /** This isolate's station list, when its read began, and when to read it again. */
 const stations: {
@@ -49,11 +48,13 @@ const stations: {
   read: number;
   next: number;
   loading: Promise<void> | null;
+  buffering: boolean;
 } = {
   catalog: null,
   read: 0,
   next: 0,
   loading: null,
+  buffering: false,
 };
 
 export default {
@@ -104,48 +105,46 @@ export default {
           ? "The station list is unavailable; try again shortly"
           : "Levels are unavailable; try again shortly",
       });
-    const done = Promise.withResolvers<void>();
-    answering.add(done.promise);
-    try {
-      const key = keyFor(catalog.etag);
-      const hit = await cached(cache, key);
-      if (hit) return hit;
+    const replaced = () => stations.catalog !== catalog;
+    const retry = () => json(503, { message: "The station list changed. Try again shortly" });
+    const key = keyFor(catalog.etag);
+    const hit = await cached(cache, key);
+    if (replaced()) return retry();
+    if (hit) return hit;
 
-      // A daily publish can update unrelated stations or the list's first and
-      // last dates without invalidating a station's last good answer.
-      const station = id && catalog.get(id);
-      const lastKey =
-        station && station.commercial_use && station.levels
-          ? new Request(
-              `${path}?${lastParams}&last-good=${encodeURIComponent(await stationVersion(station))}`,
-            )
-          : undefined;
-      const answer = await ask(`${url.pathname}?${canonical}`, env, catalog);
-      if (answer) {
-        const reply = respond(answer.status, answer.body, answer.cacheControl);
-        if (answer.status === 200) {
-          const kept = reply.clone();
-          const maxAge = Number(/max-age=(\d+)/.exec(answer.cacheControl)?.[1] ?? 0);
-          kept.headers.set(EXPIRES, String(Date.now() + maxAge * 1000));
-          ctx.waitUntil(cache.put(key, kept));
-          if (lastKey) {
-            const last = respond(200, answer.body, `public, max-age=${LAST_GOOD_S}`);
-            last.headers.set(EXPIRES, String(Date.now() + LAST_GOOD_S * 1000));
-            ctx.waitUntil(cache.put(lastKey, last));
-          }
+    // A daily publish can update unrelated stations or the list's first and
+    // last dates without invalidating a station's last good answer.
+    const station = id && catalog.get(id);
+    const lastKey =
+      station && station.commercial_use && station.levels
+        ? new Request(
+            `${path}?${lastParams}&last-good=${encodeURIComponent(await stationVersion(station))}`,
+          )
+        : undefined;
+    const answer = await ask(`${url.pathname}?${canonical}`, env, catalog);
+    if (replaced()) return retry();
+    if (answer) {
+      const reply = respond(answer.status, answer.body, answer.cacheControl);
+      if (answer.status === 200) {
+        const kept = reply.clone();
+        const maxAge = Number(/max-age=(\d+)/.exec(answer.cacheControl)?.[1] ?? 0);
+        kept.headers.set(EXPIRES, String(Date.now() + maxAge * 1000));
+        ctx.waitUntil(cache.put(key, kept));
+        if (lastKey) {
+          const last = respond(200, answer.body, `public, max-age=${LAST_GOOD_S}`);
+          last.headers.set(EXPIRES, String(Date.now() + LAST_GOOD_S * 1000));
+          ctx.waitUntil(cache.put(lastKey, last));
         }
-        return reply;
       }
-
-      if (list) return json(503, { message: "The station list is unavailable; try again shortly" });
-      const last = lastKey && (await cached(cache, lastKey));
-      const kept = last && ((await last.json().catch(() => null)) as object | null);
-      if (!kept) return json(503, { message: "Levels are unavailable; try again shortly" });
-      return json(200, { ...kept, status: "stale" }, "public, max-age=60");
-    } finally {
-      answering.delete(done.promise);
-      done.resolve();
+      return reply;
     }
+
+    if (list) return json(503, { message: "The station list is unavailable; try again shortly" });
+    const last = lastKey && (await cached(cache, lastKey));
+    const kept = last && ((await last.json().catch(() => null)) as object | null);
+    if (replaced()) return retry();
+    if (!kept) return json(503, { message: "Levels are unavailable; try again shortly" });
+    return json(200, { ...kept, status: "stale" }, "public, max-age=60");
   },
 };
 
@@ -165,7 +164,9 @@ async function cached(cache: Cache, key: Request) {
 
 /** Only the list uses first and last, which can change on every compaction. */
 async function stationVersion({ first, last, ...fields }: CatalogStation): Promise<string> {
-  const row = JSON.stringify(fields, (_, value) => (value instanceof Map ? [...value] : value));
+  const row = JSON.stringify(fields, (_, value) =>
+    value instanceof Map ? [...value].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : value,
+  );
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(row));
   return CONVERSION + btoa(String.fromCharCode(...new Uint8Array(digest)));
 }
@@ -181,8 +182,16 @@ async function ask(
   env: Env,
   catalog: Catalog,
 ): Promise<{ status: number; body: string; cacheControl: string } | undefined> {
+  let active = true;
+  function check() {
+    if (!active || stations.catalog !== catalog) throw new Error("range no longer active");
+  }
   try {
-    const handle = apiHandler({ data: storeData(env.LIVE, env.STORE), catalog: () => catalog });
+    check();
+    const handle = apiHandler({
+      data: storeData(env.LIVE, env.STORE, Date.now, check),
+      catalog: () => catalog,
+    });
     const answer = await handle("GET", path);
     if (answer.status !== 200 && (answer.status < 400 || answer.status >= 500)) {
       console.error(`levels answered ${answer.status}: ${answer.body}`);
@@ -196,28 +205,37 @@ async function ask(
   } catch (error) {
     console.error(`levels failed: ${(error as Error).message}`);
     return undefined;
+  } finally {
+    // A failed D1 lookup can leave the parallel year read awaiting R2.
+    active = false;
   }
 }
 
 /**
  * Read from R2 on a miss in a cold isolate, then every 10 minutes.
- * A failed read keeps the list for up to `CATALOG_MAX_AGE_MS` from its
+ * A failed check with no evidence of a replacement keeps the list for
+ * up to `CATALOG_MAX_AGE_MS` from its
  * last successful read. Later, `misplaced` can drop rows from files that
  * only an older list reads.
  */
 async function catalogFor(env: Env, ctx: Context): Promise<VersionedCatalog | null> {
   const now = Date.now();
-  if (now >= stations.next) {
-    // A conditional read can finish immediately. Only a changed list needs
-    // room for a second catalogue. A range can delay one attempt. A
-    // disconnected caller must not prevent all subsequent attempts.
-    const draining = [...answering];
-    answering.clear();
+  if (now >= stations.next && !stations.buffering) {
+    const controller = new AbortController();
     const reload = async () => {
       const read = Date.now();
       const catalog = await loadCatalog(env.STORE, stations.catalog, {
-        async beforeDecode() {
-          if (draining.length) await within(Promise.all(draining), 10_000);
+        signal: controller.signal,
+        async body(readBody) {
+          // R2 has confirmed replacement. Never fall back to the superseded
+          // list if the new body is unreadable or fails its checks.
+          stations.catalog = null;
+          stations.buffering = true;
+          try {
+            return await readBody();
+          } finally {
+            stations.buffering = false;
+          }
         },
         check() {
           if (stations.loading !== loading || Date.now() >= now + RETRY_MS - READ_MS)
@@ -226,7 +244,7 @@ async function catalogFor(env: Env, ctx: Context): Promise<VersionedCatalog | nu
       });
       return { catalog, read };
     };
-    // An abandoned request cannot leave every later request attached to a dead promise.
+    // An abandoned GET must not strand every later caller.
     stations.next = now + RETRY_MS;
     const loading = within(reload(), RETRY_MS - READ_MS)
       .then(
@@ -239,6 +257,7 @@ async function catalogFor(env: Env, ctx: Context): Promise<VersionedCatalog | nu
         },
       )
       .finally(() => {
+        controller.abort();
         if (stations.loading === loading) stations.loading = null;
       });
     stations.loading = loading;
@@ -275,8 +294,7 @@ async function within<T>(read: Promise<T>, ms: number): Promise<T> {
 
 /** Forgets this isolate's station list, for tests. */
 export function resetCatalog(): void {
-  answering.clear();
-  Object.assign(stations, { catalog: null, read: 0, next: 0, loading: null });
+  Object.assign(stations, { catalog: null, read: 0, next: 0, loading: null, buffering: false });
 }
 
 /**

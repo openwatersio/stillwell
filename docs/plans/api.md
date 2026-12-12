@@ -89,7 +89,7 @@ Of the parameters, `tide_station`, `source`, `kind`, `live`, `status` and `maxRe
 
 One of the parameters above with an empty value is taken as not given, unless it is given twice, which is a 400 even when empty. A parameter the list doesn't know is a 400 whatever its value.
 
-A list is cached for 5 minutes. No last good copy of a response is kept, since it could name a station withheld since: when the station list can't be read at all the response is a 503. A Worker that has read the list goes on answering from its own copy while new reads fail, for up to 30 minutes, as `levels` does.
+A list response is cached for 5 minutes. A Worker can use its in-memory list for up to 30 minutes if it cannot check for a change. Once R2 confirms replacement, neither a cached response under the older version nor the previous list may answer. The Worker returns 503 if it cannot verify a usable replacement.
 
 ### `GET /water-levels/stations/{source}/{id}`
 
