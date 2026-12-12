@@ -99,6 +99,8 @@ export async function datumsSource(
     clock?: () => number;
     /** Reduces one station: on a worker thread, unless a caller gives another way. */
     reduce?: typeof reduceDatums;
+    /** After each saved batch, report the reductions that remain for later batches. */
+    checkpoint?: (progress: DatumsReport) => Promise<void>;
     log?: (line: string) => void;
   },
 ): Promise<DatumsReport> {
@@ -212,6 +214,7 @@ export async function datumsSource(
       }
     });
     await save();
+    await options.checkpoint?.({ ...report, left: todo.length - i });
     saved = true;
   }
   if (!saved && changed) await save();

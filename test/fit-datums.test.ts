@@ -26,6 +26,7 @@ import { engineVersion, type Fit, type FittedCandidate } from "../src/fit/fit.ts
 import { Busy, emptyInputs, readSeries } from "../src/fit/series.ts";
 import { dropFits, readFits, writeFits } from "../src/fit/store.ts";
 import { datumsInWorker } from "../src/fit/workers.ts";
+import { fitCounts } from "../src/jobs/chain.ts";
 import { Flag, type Source, type SourceMetadata, type StoredStation } from "../src/schema.ts";
 import type { Erratum } from "../src/errata.ts";
 import { readYearStats, writeObservations, writeRows } from "../src/store/parquet.ts";
@@ -659,6 +660,51 @@ describe("datumsSource", () => {
     assert.deepEqual(report.stale, ["test/a"]);
     assert.deepEqual(report.failed, []);
     assert.deepEqual([...(await readFitDatums(store, "test")).keys()], ["test/a"]);
+  });
+
+  it("reports a saved batch when only datums are due, then resumes with just the remaining reductions", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "stillwell-datums-checkpoint-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const ids = Array.from({ length: 27 }, (_, i) => String(i));
+    const stations = ids.map((id) => station(id));
+    await writeYears(dir, "test", [
+      { id: "test/0", epoch: 1, year: 2024, hours: 1, flags: [1, 0, 0, 0, 0], version: "x" },
+    ]);
+    await writeFits(
+      dir,
+      "test",
+      ids.map((id) => fitOf(id)),
+      stations.map((s) => candidate(s.id, "v1", "M2")),
+    );
+    const fit = { fitted: [], none: [], rescored: [], waiting: [], failed: [], left: 0 };
+    const seen: string[] = [];
+    const run = {
+      now: NOW,
+      errata: [],
+      reduce: async (s: StoredStation) => {
+        seen.push(s.id);
+        return stored(s.id);
+      },
+    };
+    await assert.rejects(
+      datumsSource(dir, source, stations, {
+        ...run,
+        checkpoint: async (saved) => {
+          assert.equal((await readFitDatums(dir, "test")).size, 25);
+          assert.deepEqual(fitCounts(fit, saved), { left: 2, done: 25, waiting: 0 });
+          throw new Error("stopped after saving");
+        },
+      }),
+      /stopped after saving/,
+    );
+    assert.equal(seen.length, 25);
+    const next = await datumsSource(dir, source, stations, run);
+    assert.equal(next.current, 25);
+    assert.deepEqual(fitCounts(fit, next), { left: 0, done: 2, waiting: 0 });
+    assert.deepEqual(
+      seen,
+      stations.map((s) => s.id),
+    );
   });
 
   it("reduces the run's own fits first and past its deadline, then the others without a row", async () => {

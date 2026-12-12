@@ -1609,6 +1609,7 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     ...(only ? { only } : {}),
     ...until,
     fitted: report.fitted,
+    checkpoint: (saved) => reportLeft(fitCounts(report, saved)),
     concurrency: positive("concurrency"),
     log: (line) => console.log(line),
   });
