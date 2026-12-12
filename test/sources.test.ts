@@ -19,8 +19,9 @@ import {
   readStationList,
   writeStationBounds,
   writeStationList,
+  writeStations,
 } from "../src/store/parquet.ts";
-import { boundsPath, stationListPath } from "../src/store/paths.ts";
+import { boundsPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 import * as bsh from "../src/sources/bsh/index.ts";
 import * as coops from "../src/sources/coops/index.ts";
 import * as ea from "../src/sources/ea/index.ts";
@@ -3953,7 +3954,7 @@ describe("usgs", () => {
             begin: "2013-03-02T06:00:00+00:00",
           }),
           // A daily mean isn't an instantaneous series.
-          series("06934500", "00065", { statistic_id: "00003" }),
+          series("06934500", "00065", { id: "daily", statistic_id: "00003" }),
           series("06934500", "00065", { end: "2001-01-01T00:00:00+00:00" }),
           series("02171645", "00065", { statistic_id: null }),
           // At a site with two primary series, the one still reporting wins.
@@ -4489,9 +4490,22 @@ describe("usgs", () => {
     const history = backfill("all", "--with-inactive");
     assert.equal(history.status, 0, history.stderr);
     assert.match(history.stderr, /03612600.*sublocation.*skipped/);
+    assert.deepEqual(await readStationBounds(path), before);
+    const erratum = "usgs-unsurveyed-altitudes";
+    await writeStations(stationsPath(paused), [{ ...held, errata: [erratum] }]);
+    const bulkErratum = backfill(`erratum:${erratum}`, "--refetch");
+    assert.match(bulkErratum.stdout, /usgs-unsurveyed-altitudes: 1 stations/);
+    assert.deepEqual(await readStationBounds(path), before, "erratum keeps the preliminary value");
+    assert.equal(bulkErratum.status, 0, bulkErratum.stderr);
+    assert.match(bulkErratum.stderr, /03612600.*sublocation.*skipped/);
     const named = backfill(site);
     assert.equal(named.status, 1);
     assert.match(named.stderr, /sublocation/);
+    assert.deepEqual(
+      await readStationBounds(path),
+      before,
+      "named failure keeps the preliminary value",
+    );
     // A bad retry fails the refresh and leaves the station paused.
     retry = "{}";
     await assert.rejects(refresh(12), /not a feature collection/);
@@ -4547,9 +4561,14 @@ describe("usgs", () => {
     const firstDated = (await usgs.stations([undated])).find((s) => s.id === legacy.id)!;
     assert.equal(firstDated.sublocation, "Headwater");
     assert.equal(firstDated.status, "active");
+    const previous = (await readStationList(stationListPath(store, "usgs")))!;
+    // The same ID names a daily mean in bulk and instantaneous levels on retry.
+    bulk = [{ ...head, properties: { ...head.properties, statistic_id: "00003" } }];
+    retry = collection([head]);
+    const ambiguous = await usgs.stations(previous);
+    assert.ok(ambiguous.find((s) => s.id === held.id)!.sublocation_missing);
     bulk = [];
     // A retry can make the bulk reply's other station ambiguous, too.
-    const previous = (await readStationList(stationListPath(store, "usgs")))!;
     retry = collection([
       series(site, "00065", { id: other.properties.id, sublocation_identifier: "Headwater" }),
     ]);
@@ -4598,6 +4617,18 @@ describe("usgs", () => {
       }).properties;
       assert.deepEqual([...usgs.choose([other, wanted]).values()], [wanted]);
     }
+  });
+
+  it("refuses conflicting statistics for one USGS ID but allows both instantaneous codes", () => {
+    const instant = series("01208760", "00065").properties;
+    const unmarked = { ...instant, statistic_id: null };
+    const daily = { ...instant, statistic_id: "00003" };
+    for (const sample of [instant, unmarked]) {
+      assert.equal(usgs.choose([sample, daily]).size, 0);
+      assert.equal(usgs.choose([daily, sample]).size, 0);
+    }
+    assert.equal(usgs.choose([instant, unmarked]).size, 1);
+    assert.equal(usgs.choose([unmarked, instant]).size, 1);
   });
 
   it("allows a confirmed USGS label to fill a missing field without accepting an ambiguous ID", () => {

@@ -419,7 +419,7 @@ export interface Source {
    * does, though its datum's name is unchanged; null when it still does.
    */
   seriesChanged?(committed: Station, listed: ListedStation): string | null;
-  /** Why bulk backfills must skip this station without clearing its preliminary value. */
+  /** Why bulk backfills skip this station and explicit requests fail, preserving its preliminary value. */
   backfillHold?(station: Station): string | null;
   /**
    * Whether the source's own record of `station`, as its list holds it, names

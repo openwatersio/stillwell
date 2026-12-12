@@ -633,6 +633,9 @@ const normalize = (label: string | null | undefined) =>
 const sublocation = (s: Pick<ApiSeries, "sublocation_identifier">) =>
   normalize(s.sublocation_identifier);
 
+// USGS also uses a null code for instantaneous readings, as at 01411175 in December 2026.
+const statistic = (s: ApiSeries) => (s.statistic_id === null ? "00011" : s.statistic_id);
+
 /** A documented wrong choice, whether the list kept its label or only its ID. */
 function barred(site: string, id: string | undefined, label: string | undefined): boolean {
   const other = OTHER_WATER[site];
@@ -676,6 +679,7 @@ export function choose(
       if (
         first.monitoring_location_id !== s.monitoring_location_id ||
         first.parameter_code !== s.parameter_code ||
+        statistic(first) !== statistic(s) ||
         first.unit_of_measure !== s.unit_of_measure ||
         (a !== undefined && b !== undefined && a !== b)
       )
@@ -725,13 +729,11 @@ export function choose(
 
 /** Whether `choose` may pick a series: gage height or another water-level parameter, instantaneous, in feet. */
 function eligible(s: ApiSeries): boolean {
-  // A few instantaneous series carry no statistic code (Housatonic River at Shelton, 01208760).
-  const instantaneous = s.statistic_id === "00011" || s.statistic_id === null;
   return (
     !!s.id &&
     sublocation(s) !== undefined &&
     DATUM_OF.has(s.parameter_code) &&
-    instantaneous &&
+    statistic(s) === "00011" &&
     s.unit_of_measure === "ft" &&
     !barred(s.monitoring_location_id.replace(/^USGS-/, ""), s.id, sublocation(s))
   );
