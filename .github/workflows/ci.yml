@@ -81,17 +81,16 @@ jobs:
         env:
           STILLWELL_STORE: https://stillwell.openwaters.io
 
-  # Deploys the Workers (workers/) on every push to main, the live Worker's poller image included, once the
-  # `cloudflare` environment holds CLOUDFLARE_API_TOKEN and the repository variable CLOUDFLARE_ACCOUNT_ID is set;
-  # until then it's skipped and they're deployed by hand (workers/live/README.md). On a push `rehearse` is skipped,
-  # which skips any job up the chain whose condition sets no status function: `!cancelled()` stops that, and the
-  # result checks keep a failed `test` or `lockfile` from deploying.
+  # A skipped PR-only ancestor would skip deploy on a push without the
+  # status function. Require both checks explicitly before starting it.
   deploy:
     needs: [test, lockfile]
     if: >-
       !cancelled() && needs.test.result == 'success' && needs.lockfile.result == 'success' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (github.repository == 'openwatersio/stillwell' || vars.CLOUDFLARE_ACCOUNT_ID != '')
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     environment: cloudflare
     # One at a time, and a newer push waits rather than cancel a deploy partway.
     concurrency:
@@ -102,19 +101,15 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3
       - uses: actions/setup-node@v7.1.0
+        timeout-minutes: 4
         with:
           node-version-file: .mise.toml
           cache: npm
-      - run: npm ci
-      - run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "CLOUDFLARE_API_TOKEN isn't set in the cloudflare environment, so nothing deploys"
-            exit 0
-          fi
-          for worker in live api cron; do
-            (cd "workers/$worker" && npx wrangler deploy)
-          done
+      - run: npm ci --ignore-scripts
+        timeout-minutes: 5
+      - run: bash scripts/deploy-workers.sh
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
