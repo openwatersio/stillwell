@@ -38,7 +38,7 @@ Compact daily folds the previous 6 whole UTC days into the year files. The polle
 
 ### Recovering a missed fold
 
-For an older day that Compact daily reports as a gap or a disagreement, compare the affected readings across the source with the upstream record, datum epochs, errata and any later refetch. A refetch can withdraw a reading. Read the whole export and take its SHA-256 digest (`shasum -a 256` on the Parquet file). The summary shows only a sample of discrepancies. The full log gives each affected station, count and time range. Check it and the file before deciding for the entire source and UTC day.
+For an older day that Compact daily reports as a gap or a disagreement, compare the affected readings across the source with the upstream record, datum epochs, errata and any later refetch. A refetch can withdraw a reading. Even a missing year file can be a partial restore. Check any change of epoch against the datum the source used at the time. Read the whole export and take its SHA-256 digest (`shasum -a 256` on the Parquet file). The summary shows only a sample of discrepancies. The full log gives each affected station, count and time range. Check it and the file before deciding for the entire source and UTC day.
 
 - Once the day is outside the six-day window, if every gap is safe to fill, run `compact <source> --recover-day YYYY-MM-DD --sha256 HASH` through Ingest. It adds missing times for that day and keeps existing readings. Confirm the results in the year files.
 - If the archive is correct including every withdrawal, once the date is at least 31 days before today (UTC), run `compact <source> --keep-archive YYYY-MM-DD --sha256 HASH` through Ingest. This deletes that reviewed export.
@@ -46,7 +46,7 @@ For an older day that Compact daily reports as a gap or a disagreement, compare 
 
 Both commands also fold yesterday and refuse a different export for the reviewed day. A held datum or a gap outside the epoch still needs a decision before recovery.
 
-If a pending export disappeared, check whether it can be restored or reconstructed. A job that stopped after deleting a reviewed export but before recording the deletion can leave the same warning. Check the previous run and the archive. Once the date is at least 31 days before today (UTC) and you have verified the archive or documented the loss, `compact <source> --accept-missing YYYY-MM-DD` clears that pending entry. It refuses an export that still exists.
+If a pending export disappeared, check whether it can be restored or reconstructed. Compaction records its own deletions before removing files. A missing export without that record needs investigation even if an earlier version reached the archive. Once the date is at least 31 days before today (UTC) and you have verified the archive or documented the loss, `compact <source> --accept-missing YYYY-MM-DD` clears that pending entry. It refuses an export that still exists.
 
 For a missing upload, first check the day's file. If it is current, skip straight to compaction. If the upload failed, a maintainer can repeat the poller's export while D1 still holds that UTC day. Do this only after the last scheduled fold and once any withholding, migration or upload for that source has finished.
 
@@ -56,7 +56,7 @@ Use the deployed revision and the poller's service credentials. From the reposit
 STILLWELL_STORE=https://stillwell.openwaters.io STILLWELL_LIVE="$ORIGIN/store" STILLWELL_LIVE_TOKEN="$STORE_TOKEN" node server/export.ts "$source_id" "$day"
 ```
 
-Check that the exporter printed the requested day. Dispatch [Compact daily](../../.github/workflows/compact-daily.yml) on `main` with `days` covering that day through yesterday. A wider request checks older exports under the same recovery rules. Check the source's job and read back the year file.
+Check that the exporter printed the requested day. Dispatch [Compact daily](../../.github/workflows/compact-daily.yml) on `main` with `days` covering that day through yesterday. Within the last six days this folds the upload. For an older date, including an upload restored on day seven or eight, the job reports missing timestamps for review. Check the whole day and use `--recover-day` as above to restore confirmed gaps. Read back the year file.
 
 ## The cron
 
@@ -71,7 +71,7 @@ Check that the exporter printed the requested day. Dispatch [Compact daily](../.
 - **Schema changes** are normally applied by hand with `wrangler d1 execute`. On both CI and manual deploys to an older database, the first hourly reservation creates only the missing `poll_reservations` table from [schema.sql](schema.sql) and tries once more. If creation fails, agreed hourly polls and datum refreshes wait until the table is available. Check the poller log for reservation errors when bringing a source online. A source with neither live data nor recorded passes is invisible to the per-source alert.
 - **Changing versions.** Each poller process starts a fresh quiet hour in D1 for each source with an hourly agreement, even when an old reservation exists or no pass has been recorded. The first poll waits at least 62 minutes. This covers an interrupted legacy pass on roll-forward. Repeated restarts can prevent CCO from polling, trigger the two-hour alert and eventually leave gaps beyond its 12-hour fetch window. A new container retries a missing `/start-hour` route every five minutes without polling CCO. The health endpoint can still succeed. Check the poller log and the deployed image as well as the Worker version.
 
-Before rolling back the live Worker, check its 03:45 UTC job. Keep the D1 cleanup and remove any deletion of daily R2 files from that revision.
+Avoid rerunning a deployment from a revision with age-only R2 deletion. Before rolling back the live Worker, check its 03:45 UTC job. Keep the D1 cleanup and remove any deletion of daily R2 files from that revision.
 
 For an automated rollback, both the Worker and container must retain the startup route, the full reply allowance and the wait after each pass. Neither the original build nor the earlier reservation implementation qualifies. Revert unrelated changes while keeping these protections. If both components must go back, disable automatic deploys in GitHub Actions and remove the minute trigger from the live Worker. Stop the poller container and verify it has stopped. Leave it stopped for a full hour and avoid `/log`, which calls the container. Deploy a matching Worker and image with the cron list empty in `wrangler.jsonc`. Restore the trigger and automatic deployments only after verifying both versions. A Worker-only rollback can leave the newer container running.
 

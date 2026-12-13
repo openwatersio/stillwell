@@ -168,7 +168,8 @@ const first = list.reduce<Date | undefined>(
 
   // The newest value in the newest daily file, from the file's footer alone.
   async function newest(source: string) {
-    for (const url of recentUrls(source).reverse()) {
+    // Keep eight days of status history even when the chart overlays fewer.
+    for (const url of recentUrls(source, 8).reverse()) {
       const t = await latest(url).catch(() => undefined);
       if (t) return t;
     }

@@ -35,8 +35,6 @@ import {
   stationDir,
   stationFiles,
   recentDayPath,
-  recentDayPaths,
-  RECENT_DAYS,
   historyDir,
   historyPath,
   stationListPath,
@@ -894,7 +892,7 @@ export function withoutWithheld(source: Source, list: StoredStation[]): StoredSt
  * A source's list from the store, with each station's analysis, or null for a source whose list was never
  * started, such as one registered since the last Monthly refresh. A list that
  * existed and is gone, or series with no list, are still errors. Over HTTP, which can't list files, a list
- * counts as having existed when the published `stations.parquet` names the source, and series as a daily file of the last `RECENT_DAYS`.
+ * counts as having existed when the published `stations.parquet` names the source, and series as a retained daily file.
  */
 export async function startedListOf(
   store: string,
@@ -911,7 +909,7 @@ export async function startedListOf(
     if (!(await exists(stationsPath(store)))) throw new Error(`no ${stationsPath(store)}`);
     if ((await publishedSources(stationsPath(store))).includes(sourceId))
       throw new Error(lostList(store, sourceId));
-    for (const path of recentDayPaths(store, sourceId, Date.now(), RECENT_DAYS))
+    for (const path of await recentFiles(store, sourceId))
       if (await exists(path))
         throw new Error(`the store has ${sourceId} series but no list for it`);
     return null;

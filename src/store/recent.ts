@@ -358,8 +358,9 @@ export async function compactRecent({
     recoverDay?: string;
     remaining: number;
     known: Set<string>;
-    previous: Set<string>;
+    excluded: Map<string, Set<string>>;
     hold(time: number, reason?: string): void;
+    deferWithdrawal(day: string, label: string, time: number): boolean;
   };
 }): Promise<RunSummary> {
   const id = source.metadata.id;
@@ -406,6 +407,7 @@ export async function compactRecent({
             readRecent(
               paths,
               batch.map((s) => s.id),
+              daily?.excluded,
             ),
           )
         ).filter((r) => (daily || r.time >= start) && r.time < end),
@@ -452,8 +454,13 @@ export async function compactRecent({
           const waiting = rows.filter((r) => r.time >= heldFrom);
           for (const r of waiting) daily?.hold(r.time);
           if (waiting.length) summary.waiting.push(`${station.id}: ${waiting.length} values`);
+          const cutoff = source.exportUntil?.(station) ?? Infinity;
           const parts = Map.groupBy(
             rows.filter((r) => {
+              if (r.time >= cutoff) {
+                daily?.hold(r.time, `${station.id} past the end of the record`);
+                return false;
+              }
               if (r.time >= heldFrom) return false;
               if (!daily) return true;
               const epoch = epochAt(station.epochs, r);
@@ -513,8 +520,8 @@ export async function compactRecent({
                   const stored = leaveOutInto(existing, fromFile);
                   let values = leaveOutInto(incoming, fromIncoming);
                   // An older export predates possible refetches and withdrawals.
-                  // Never replace a later correction. A missing time in a year
-                  // that exists needs a decision before adding it back.
+                  // Never replace a later correction. An absent year can also
+                  // be a withdrawal or a partial restore. Review gaps in either case.
                   if (recovery) {
                     const archive = new Map(stored.map((r) => [r.time, r]));
                     values = values.filter((r) => {
@@ -539,7 +546,7 @@ export async function compactRecent({
                             (before.source_flag ?? before.flag) === (r.source_flag ?? r.flag)))
                       )
                         return false;
-                      if (!before && !datums.length && !daily.previous.has(day)) return true;
+                      if (!before && daily.deferWithdrawal(day, label, r.time)) return false;
                       const reason = before ? "differs from the export" : "has a gap";
                       daily.hold(r.time, `${label} ${reason}`);
                       return false;
@@ -570,6 +577,7 @@ export async function compactRecent({
                   writing = true;
                   return merged;
                 },
+                { rejectNullLevels: !!daily },
               );
               spans.set(spanKey(station, epochId, year), joinSpans(before, later));
               // From within its first step, or hour, so it was polled as the year began. A

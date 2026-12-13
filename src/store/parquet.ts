@@ -179,6 +179,7 @@ export function foldObservationFile(
     /** Whether the rows before `from` are all levels outside the store's span, as a year of fill is. */
     earlierOut: boolean,
   ) => Promise<Observation[] | null>,
+  { rejectNullLevels = false } = {},
 ): Promise<{ before: FileBounds | null; stats: YearStats | null; replaced: Dropped }> {
   return serial(async () => {
     const db = await connection();
@@ -196,13 +197,18 @@ export function foldObservationFile(
       // `station` holds each row's datum here, and `type` its file. Levels are
       // rounded as observation() rounds them, so earlier rows are written as a
       // read and rewrite would write them, even from a file that holds doubles:
-      // Math.round's half up, a zero keeping its sign, which the version hashes,
-      // and a missing level as 0.
-      const x = "coalesce(level_m, 0)::DOUBLE * 10000";
+      // Math.round's half up, a zero keeping its sign, which the version hashes.
+      // Daily verification cannot use a legacy null as proof of a measured zero.
+      // Preserve earlier nulls unchanged. Only the part being compared
+      // needs to contain actual measurements.
+      const missing = rejectNullLevels
+        ? `CASE WHEN epoch_ms(time) >= ${from} THEN error('null level in archived observations') ELSE NULL END`
+        : "0";
+      const x = "level_m::DOUBLE * 10000";
       const rounded = `CASE WHEN ${x} - floor(${x}) >= 0.5 THEN ceil(${x}) ELSE floor(${x}) END`;
       try {
         await db.run(
-          `INSERT INTO ${read} (time_ms, level_m, flag, received_ms, source_flag, station, type) SELECT epoch_ms(time), CASE WHEN ${rounded} = 0 THEN coalesce(level_m, 0)::DOUBLE * 0 ELSE ${rounded} / 10000 END, flag, epoch_ms(received), source_flag, datum, ${glob ? "filename" : "NULL"} FROM ${source}`,
+          `INSERT INTO ${read} (time_ms, level_m, flag, received_ms, source_flag, station, type) SELECT epoch_ms(time), CASE WHEN level_m IS NULL THEN ${missing} WHEN ${rounded} = 0 THEN level_m::DOUBLE * 0 ELSE ${rounded} / 10000 END, flag, epoch_ms(received), source_flag, datum, ${glob ? "filename" : "NULL"} FROM ${source}`,
         );
       } catch (error) {
         // A missing file is an empty series, not a failure.
@@ -249,7 +255,7 @@ export function foldObservationFile(
       }
       const [earlier] = (
         await db.runAndReadAll(
-          `SELECT count(*) AS n, count(*) FILTER (WHERE level_m BETWEEN ${SPAN_M[0]} AND ${SPAN_M[1]}) AS ok FROM ${read} WHERE time_ms < ${from}`,
+          `SELECT count(*) AS n, count(*) FILTER (WHERE level_m IS NULL OR level_m BETWEEN ${SPAN_M[0]} AND ${SPAN_M[1]}) AS ok FROM ${read} WHERE time_ms < ${from}`,
         )
       ).getRowObjects();
       const earlierOut = Number(earlier!.n) > 0 && Number(earlier!.ok) === 0;
@@ -702,7 +708,11 @@ function observation(r: Record<string, unknown>): Observation {
 }
 
 /** Check the whole local snapshot, including rows a station filter would silently omit. */
-export function dailyRows(path: string, start: number): Promise<Map<string, number>> {
+export function dailyRows(
+  path: string,
+  start: number,
+  invalid: Set<string>,
+): Promise<Map<string, number>> {
   return serial(async () => {
     const db = await connection();
     // Files written before epoch or source_flag existed still have a
@@ -722,7 +732,9 @@ export function dailyRows(path: string, start: number): Promise<Map<string, numb
     if (columns.has("epoch")) valid.push("epoch >= 1 AND epoch = trunc(epoch)");
     if (columns.has("source_flag"))
       valid.push("(source_flag IS NULL OR source_flag IN (0,1,2,3,4))");
-    if (columns.has("received")) valid.push("(received IS NULL OR isfinite(received))");
+    // Bind the same timestamp projection as readRecent before a bad
+    // file can abort a batch that also reads the other days.
+    valid.push("(received IS NULL OR (isfinite(received) AND epoch_ms(received) IS NOT NULL))");
     const rows = await db.runAndReadAll(
       `SELECT station, count(*) AS n, count(DISTINCT epoch_ms(time)) AS stamps, min(epoch_ms(time)) AS first, max(epoch_ms(time)) AS last, count(*) FILTER (WHERE ${valid.join(" AND ")}) AS valid FROM ${table} GROUP BY station`,
     );
@@ -735,10 +747,8 @@ export function dailyRows(path: string, start: number): Promise<Map<string, numb
         Number(r.first) < start ||
         Number(r.last) >= start + 86400000
       )
-        throw new Error(
-          `${path}: invalid observation, duplicate or misplaced time for ${r.station}`,
-        );
-      counts.set(String(r.station), Number(r.n));
+        invalid.add(String(r.station));
+      else counts.set(String(r.station), Number(r.n));
     }
     return counts;
   });
@@ -785,6 +795,7 @@ export async function recentEpochs(paths: string | string[]): Promise<Map<string
 export async function readRecent(
   paths: string | string[],
   stations?: string[],
+  excluded?: Map<string, Set<string>>,
 ): Promise<StationObservation[]> {
   if (stations?.length === 0) return [];
   // Each file is sorted by station, so the range lets DuckDB skip the row groups outside it.
@@ -795,13 +806,17 @@ export async function readRecent(
   // Every column, since older files lack some: one written before epochs has
   // no `epoch`, and every row in it is epoch 1; one written before
   // `source_flag` was kept has none.
-  for (const path of [paths].flat())
-    for (const r of await read(path, OBSERVATION_COLUMNS, "station, time", "", where))
+  for (const path of [paths].flat()) {
+    const omit = excluded?.get(path);
+    for (const r of await read(path, OBSERVATION_COLUMNS, "station, time", "", where)) {
+      if (omit?.has(String(r.station))) continue;
       rows.push({
         station: String(r.station),
         ...observation(r),
         epoch: r.epoch == null ? 1 : Number(r.epoch),
       });
+    }
+  }
   // Days are read oldest first, so only stations need to come together.
   return Array.isArray(paths)
     ? rows.sort((a, b) =>

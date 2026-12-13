@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -39,20 +40,40 @@ export async function dailyVersion(path: string, copy?: string): Promise<string 
         region: process.env.S3_REGION ?? "auto",
       },
     );
-    const response = await fetch(request.url, {
-      method,
-      headers: request.headers,
-      signal: AbortSignal.timeout(120_000),
-      redirect: "error",
-    });
-    const tag = response.headers.get("etag");
-    if (response.status !== 200 || !tag || tag.startsWith("W/")) {
-      await response.body?.cancel();
-      if (response.status === 404) return null;
-      throw new Error(`${method} ${path}: HTTP ${response.status}, expected a strong ETag`);
+    // Allow one transient failure within the original deadline, even
+    // on the final routine night. A retry gets its own body and ETag.
+    const signal = AbortSignal.timeout(120_000);
+    for (let attempt = 0; ; attempt++) {
+      let wait = 500;
+      try {
+        const response = await fetch(request.url, {
+          method,
+          headers: request.headers,
+          signal,
+          redirect: "error",
+        });
+        const tag = response.headers.get("etag");
+        if (response.status === 200 && tag && !tag.startsWith("W/")) {
+          if (copy) await writeFile(copy, new Uint8Array(await response.arrayBuffer()));
+          return tag;
+        }
+        await response.body?.cancel();
+        if (response.status === 404) return null;
+        const delay = response.headers.get("retry-after");
+        if (delay) wait = Math.max(wait, Number(delay) * 1000);
+        if (attempt || !(wait <= 5000) || ![429, 500, 502, 503, 504].includes(response.status))
+          throw new Error(`${method} ${path}: HTTP ${response.status}, expected a strong ETag`);
+      } catch (error) {
+        if (
+          attempt ||
+          signal.aborted ||
+          !(error instanceof TypeError) ||
+          !/^(fetch failed|terminated)$/.test(error.message)
+        )
+          throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait));
     }
-    if (copy) await writeFile(copy, new Uint8Array(await response.arrayBuffer()));
-    return tag;
   }
   const bytes = await readFile(path).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
@@ -123,26 +144,31 @@ export async function compactDaily({
   const dir = await mkdtemp(join(tmpdir(), "stillwell-fold-"));
   try {
     const state = await readFolds(store, id);
-    const ledgerBefore = JSON.stringify(state);
+    let ledgerBefore = JSON.stringify(state);
     const pending = new Set(state.pending);
+    const failed = new Set(state.failed);
     if (acceptMissing) {
       if (!pending.has(acceptMissing) || (await dailyVersion(path(acceptMissing))) !== null)
         throw new Error("--accept-missing needs a pending day with no export");
       pending.delete(acceptMissing);
       delete state.folded[acceptMissing];
+      if (state.retiring) delete state.retiring[acceptMissing];
     }
     const paths: string[] = [];
     const versions = new Map<string, string>();
     const known = new Set<string>();
+    const excluded = new Map<string, Set<string>>();
     const blocked = new Set<string>();
-    const warnings: string[] = [];
+    const deferred = new Set<string>();
     // Bound memory and log volume even for a missing day across a
     // whole network. Keep each station, reason and affected time range.
     type Problem = { count: number; first: number; last: number };
     const problems = new Map<string, Map<string, Problem>>();
-    const report = (day: string, reason?: string, time?: number) => {
+    const report = (day: string, reason?: string, time?: number, warning = false) => {
       blocked.add(day);
       if (!reason) return;
+      if (warning && (!problems.has(day) || deferred.has(day))) deferred.add(day);
+      else deferred.delete(day);
       const messages = problems.get(day) ?? new Map<string, Problem>();
       const item = messages.get(reason) ?? { count: 0, first: Infinity, last: -Infinity };
       if (time !== undefined) {
@@ -159,19 +185,27 @@ export async function compactDaily({
     const selected = recentDays(end - DAY, (end - start) / DAY);
     const unchecked = new Set(state.unchecked);
     if (review) selected.push(review);
-    const expected = new Set([...pending, ...Object.keys(state.folded)]);
+    const expected = new Set([
+      ...pending,
+      ...Object.keys(state.folded),
+      ...Object.keys(state.retiring ?? {}),
+    ]);
     if (unattended) {
       // Probe each date through the live window even if the listing is
       // short. A saved cursor bounds the extra downloads after an outage.
       try {
         for (const file of await listFiles(path("*"))) {
           const day = /\/(\d{4}-\d\d-\d\d)\.parquet$/.exec(file)?.[1];
-          if (day && path(day) === file && utcDay(day) < end) expected.add(day);
+          if (!day || path(day) !== file) continue;
+          try {
+            if (utcDay(day) < end) expected.add(day);
+          } catch (error) {
+            report("listing", String(error));
+          }
         }
       } catch (error) {
         report("listing", String(error));
       }
-      for (const day of expected) if (!state.folded[day]) pending.add(day);
       // Each completed hourly export exists even if it contains zero rows.
       // Before the first observed export we can't infer a start date.
       const first = [...expected].sort()[0];
@@ -179,6 +213,7 @@ export async function compactDaily({
         for (const day of recentDays(end - DAY, FOLD_DAYS))
           if (day > first && !state.folded[day]) expected.add(day);
       }
+      for (const day of expected) if (!state.folded[day]) pending.add(day);
       const candidates = new Set([...expected, ...pending]);
       if (source.metadata.hourly || expected.size) {
         for (const day of retainedDays(state, end)) {
@@ -217,14 +252,19 @@ export async function compactDaily({
       try {
         const version = await dailyVersion(path(day), file);
         unchecked.delete(day);
+        // Only a recorded deletion can explain an absent file. A receipt
+        // alone cannot rule out a later upload lost during rollback.
+        const retiring = state.retiring?.[day];
+        if (version && state.retiring) delete state.retiring[day];
         if (!version) {
-          // The previous process may have stopped after removal but
-          // before saving its record. Never forget a pending replacement.
-          if (unattended && state.folded[day] && !pending.has(day) && utcDay(day) < cutoff) {
-            warnings.push(day + ": previously folded export already absent");
+          if (unattended && retiring && utcDay(day) < cutoff) {
+            delete state.retiring![day];
+            pending.delete(day);
             delete state.folded[day];
-          } else if (day === review || expected.has(day) || pending.has(day))
+          } else if (day === review || expected.has(day)) {
+            pending.add(day);
             report(day, "daily file missing");
+          }
           continue;
         }
         pending.add(day);
@@ -241,7 +281,13 @@ export async function compactDaily({
           versions.set(day, version);
           continue;
         }
-        const counts = await dailyRows(file, utcDay(day));
+        const invalid = new Set<string>();
+        const counts = await dailyRows(file, utcDay(day), invalid);
+        if (invalid.size) {
+          excluded.set(file, invalid);
+          for (const station of invalid)
+            report(day, "invalid observation, duplicate or misplaced time for " + station);
+        }
         for (const [station, n] of counts) {
           if (listed.has(station)) total += n;
           else report(day, "unknown or withheld station " + station);
@@ -258,7 +304,15 @@ export async function compactDaily({
       recoverDay,
       remaining: total,
       known,
-      previous: new Set(Object.keys(state.folded)),
+      excluded,
+      // A refetch can withdraw a previously folded reading. Keep
+      // checking it, but don't fail every night before a maintainer
+      // can resolve it with --keep-archive.
+      deferWithdrawal(day: string, label: string, time: number) {
+        if (!unattended || !known.has(day) || utcDay(day) < cutoff) return false;
+        report(day, label + " has a gap", time, true);
+        return true;
+      },
       hold(time: number, why?: string) {
         const day = date(time);
         report(day, why ?? (day === recoverDay ? "datum still held" : undefined), time);
@@ -270,11 +324,11 @@ export async function compactDaily({
       storeFor: () => store,
       daily,
     });
-    if (warnings.length) (summary.warned ??= []).push(...warnings);
     if (daily.remaining)
       summary.failed.push(`${id}: expected ${total} daily rows, read ${total - daily.remaining}`);
     // A source-wide failure leaves the versions pending, but still saves
     // the scan position so the same two files cannot starve every other day.
+    const retire = new Map<string, string>();
     if (!summary.failed.length)
       for (const [day, version] of versions) {
         if (blocked.has(day)) continue;
@@ -287,15 +341,58 @@ export async function compactDaily({
             continue;
           }
           if (utcDay(day) < cutoff && ((unattended && known.has(day)) || day === keepArchive)) {
-            if (store.startsWith("s3://")) await removePrefixes(store, [file]);
-            else await unlink(file);
-            delete state.folded[day];
-          } else state.folded[day] = version;
+            retire.set(day, version);
+            continue;
+          }
+          state.folded[day] = version;
           pending.delete(day);
         } catch (error) {
           report(day, String(error));
         }
       }
+    async function save() {
+      state.pending = [...pending].sort();
+      state.unchecked = [...unchecked].sort();
+      // A rotating backlog must not alternate failure and success
+      // while the same error awaits review. Alerts need two failures.
+      for (const day of selected) {
+        if (problems.has(day) && pending.has(day) && !deferred.has(day)) failed.add(day);
+        else if (!pending.has(day) || deferred.has(day) || blocked.has(day)) failed.delete(day);
+      }
+      state.failed = [...failed].filter((day) => pending.has(day)).sort();
+      if (!state.failed.length) delete state.failed;
+      if (state.retiring && !Object.keys(state.retiring).length) delete state.retiring;
+      const next = JSON.stringify(state);
+      if (ledgerBefore === next) return;
+      await writeJson(ledger, state);
+      if (!isDeepStrictEqual(await readFolds(store, id), JSON.parse(next)))
+        throw new Error(`Could not verify ${ledger}`);
+      ledgerBefore = next;
+    }
+    if (retire.size) {
+      // Persist the decision before removing any file. If interrupted,
+      // retry the archive checks for any export that's still there.
+      state.retiring = { ...state.retiring, ...Object.fromEntries(retire) };
+      await save();
+      for (const [day, version] of retire) {
+        const file = path(day);
+        try {
+          const current = await dailyVersion(file);
+          if (current !== version) {
+            if (current === null) throw new Error("daily file disappeared before removal");
+            delete state.retiring[day];
+            throw new Error("daily file changed before expiry");
+          }
+          if (store.startsWith("s3://")) await removePrefixes(store, [file]);
+          else await unlink(file);
+          delete state.folded[day];
+          delete state.retiring[day];
+          pending.delete(day);
+        } catch (error) {
+          report(day, String(error));
+        }
+      }
+    }
     for (const [day, reasons] of problems) {
       const iso = (time: number) => new Date(time).toISOString().replace(".000Z", "Z");
       const messages = [...reasons]
@@ -308,17 +405,24 @@ export async function compactDaily({
         )
         .sort();
       for (const reason of messages) console.log(`${id} ${day}: ${reason}`);
+      if (deferred.has(day)) {
+        (summary.warned ??= []).push(
+          `${day}: check for withdrawals before expiry. ${messages.slice(0, 3).join("; ")}`,
+        );
+        continue;
+      }
       summary.failed.push(
         `${day} retained: ${messages.slice(0, 3).join("; ")}${messages.length > 3 ? " (all affected stations in the log)" : ""}`,
       );
     }
-    state.pending = [...pending].sort();
-    state.unchecked = [...unchecked].sort();
-    if (ledgerBefore !== JSON.stringify(state)) {
-      await writeJson(ledger, state);
-      const saved = await readFolds(store, id);
-      if (JSON.stringify(saved) !== JSON.stringify(state))
-        throw new Error(`Could not verify ${ledger}`);
+    await save();
+    if (unattended) {
+      for (const day of state.failed ?? []) {
+        if (!problems.has(day))
+          summary.failed.push(
+            day + ": previous failure remains unresolved until the fold completes",
+          );
+      }
     }
     return summary;
   } finally {
