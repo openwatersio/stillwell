@@ -16,7 +16,17 @@ The poller runs in the live Worker's container ([workers/live](../../workers/liv
 
 Keep R2 expiry in Compact daily on rollback. Older live Workers can delete unreviewed daily files by age alone at 03:45 UTC.
 
-CI deploys `workers/live`, `workers/api` and `workers/cron` on each push to `main`, once the `cloudflare` environment holds the secret `CLOUDFLARE_API_TOKEN` and the repository variable `CLOUDFLARE_ACCOUNT_ID` is set.
+## Worker deployments
+
+[CI](../../.github/workflows/ci.yml) queues pushes to `main` for deployment after the tests and lockfile check pass. The [deploy script](../../scripts/deploy-workers.sh) checks the tip of `main` once it has the deployment lock. It skips a superseded commit and finishes all three Workers for an admitted commit even if a new push arrives. If the newer push fails its checks, the last deployment stays in place. Fix or revert the failing change on `main`.
+
+The repository variable `CLOUDFLARE_ACCOUNT_ID` and the `cloudflare` environment secret `CLOUDFLARE_API_TOKEN` are required. Forks without an account ID skip deployment.
+
+The job summary compares each Worker version returned by the upload with the version serving 100% of traffic at readback. Wrangler starts the poller image rollout separately. Check the deployed image and the poller log as described in [Changing versions](../../workers/live/README.md#limits). A verified Worker version alone says nothing about the running container.
+
+A failure on one Worker leaves the others to run and fails the job. A failed command can still have changed production. Check the active versions before retrying. Rerunning the entire job can restart a healthy poller and delay hourly polling. If only the [API](../../workers/api/README.md#setup) or [cron](../../workers/cron/README.md) needs another attempt, pause automatic deployment as below. From a clean checkout of the tested commit still at the tip of `main`, run `npm ci --ignore-scripts` at the root, then `npx wrangler deploy --message "$(git rev-parse HEAD)"` in just that Worker's directory. Compare its version ID with `npx wrangler deployments status`. Keep the [live rollback precautions](../../workers/live/README.md#limits) for any change to the poller.
+
+To pause automatic deployment during recovery, set [required reviewers](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) on the `cloudflare` environment and withhold approval. Let earlier jobs finish before making changes. Hold merges during the repair. Reject obsolete waiting deployments before restoring the previous environment rules. Never rerun an older workflow that lacks the head check.
 
 ## Migrations
 
