@@ -81,6 +81,8 @@ About $41 a month for the container, billed for its memory all month, $26, and f
 
 ## Setup
 
+For routine releases use [CI’s isolated Worker build](../../docs/contributing/operations.md#worker-deployments). These manual setup commands build from the local checkout with your own login.
+
 Run these from this directory after `npx wrangler@4 login`. The build needs Docker.
 
 1. **The database.** `npx wrangler@4 d1 create stillwell-live`, put its ID in [wrangler.jsonc](wrangler.jsonc), then `npx wrangler@4 d1 execute stillwell-live --remote --file schema.sql`.
