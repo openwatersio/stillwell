@@ -14,6 +14,8 @@ A merge to `main` that changes [`src/store/files.ts`](../../src/store/files.ts) 
 
 The poller runs in the live Worker's container ([workers/live](../../workers/live/README.md), [Running the poller](poller.md)), and the daily files it writes, `<source>/recent/<YYYY-MM-DD>.parquet`, are the only live files on R2: today's rewritten at 5 past each hour and [earlier days](../../workers/live/README.md#the-daily-files) while another scheduled fold can still read them. Compact daily folds them into the year files. The Worker's cron asks the container's `/health` every minute, which starts it if it isn't running. At 30 past each hour it opens an issue titled "Live polling is failing for <source>" for each source with no clean pass in 2 hours, and closes it after a clean one. The container's recent output is the poller's `GET /log`, which the Worker serves to holders of `STORE_TOKEN` and logs every 10 minutes. At 03:45 UTC the Worker deletes station-days older than 8 days from D1 and passes older than 30.
 
+Keep R2 expiry in Compact daily on rollback. Older live Workers can delete unreviewed daily files by age alone at 03:45 UTC.
+
 CI deploys `workers/live`, `workers/api` and `workers/cron` on each push to `main`, once the `cloudflare` environment holds the secret `CLOUDFLARE_API_TOKEN` and the repository variable `CLOUDFLARE_ACCOUNT_ID` is set.
 
 ## Migrations
@@ -41,7 +43,7 @@ A change with work the job doesn't do still carries a migration, with a `touches
 
 The record says what the job last verified, not what every year file holds:
 
-- Compact daily folds up to 6 days of the poller's daily files into the year files. It applies the registry's current explicit flag spans to each incoming reading. Outside those spans an incoming row can replace a requalified row with the same source flag. An older export can therefore restore a suspect flag after a span narrows or retires.
+- Compact daily checks [older exports](ingest.md) separately from the poller's ordinary six-day window. It applies the registry's current explicit flag spans to each incoming reading. Outside those spans an incoming row can replace a requalified row with the same source flag. An older export can therefore restore a suspect flag after a span narrows or retires.
 - A revert to a build without this job, whose writers flag by its own errata, leaves the record ahead of the data, and the job doesn't see it.
 - To find the station's first file the check reaches back to 1700 or the earliest inventoried year for that station, whichever is earlier. Planning, requalification and verification use the same rule. Planning may overlap a writer. Apply checks for outstanding inventory marks under the source lock and verification defers while a station is marked. A file omitted by both the inventory and the listing before 1700 can still escape detection. Verified records keep earlier versions of spans under `released` as an audit trail. Planning ignores this history and an older writer can discard it. A migration requalifies and checks the two historical releases even where the old record has dropped them.
 - Requalify reads the years a station's directory lists, so a short listing can hide a year from it. The release check and the check of a flagged span read the year files directly. An open start reaches back to [`FIRST_YEAR`](../../src/errata.ts) or an earlier inventoried year, even after reconciliation clears the station's mark.

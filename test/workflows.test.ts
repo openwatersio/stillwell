@@ -153,7 +153,9 @@ describe("Compact daily", () => {
       workflow.jobs.compact.steps;
     const at = (command: string) => steps.findIndex((s) => s.run?.startsWith(command));
     const drop = at('node scripts/ingest.ts misplaced "$SOURCE" --unattended');
-    assert.ok(drop > at("node scripts/ingest.ts compact"));
+    const compact = at("node scripts/ingest.ts compact");
+    assert.ok(compact >= 0 && drop > compact);
+    assert.ok(steps[compact]!.run!.includes("--unattended"));
     // Not where the checkout of main or its install failed.
     const install = steps[drop - 1]!;
     assert.equal(install.run, "npm ci");

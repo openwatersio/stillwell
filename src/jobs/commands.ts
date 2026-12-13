@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { INGEST_OPTIONS } from "../ingest-options.ts";
+import { checkRecoveryOptions, INGEST_OPTIONS } from "../ingest-options.ts";
 import { sourceOf } from "../sources/index.ts";
 
 /** The commands a migration step runs, with the words each takes after the command: its source first where it has one. */
@@ -68,7 +68,9 @@ export function commandProblems(args: string[], timeout: number): string[] {
   let positionals: string[] = [];
   try {
     // As scripts/ingest.ts parses them, so an unknown or misspelled option fails here, not in the job.
-    positionals = parseArgs({ args, options: INGEST_OPTIONS, allowPositionals: true }).positionals;
+    const parsed = parseArgs({ args, options: INGEST_OPTIONS, allowPositionals: true });
+    positionals = parsed.positionals;
+    checkRecoveryOptions(positionals[0], parsed.values);
   } catch (error) {
     out.push(`${text}: ${(error as Error).message}`);
   }

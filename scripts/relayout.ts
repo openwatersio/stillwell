@@ -24,7 +24,7 @@
  * machine needs no journal. `--leave <regex>` leaves out
  * keys that match, which the plan lists, for files nothing reads.
  *
- * Nothing may write `<from>` while this runs: a key rewritten after its copy is copied again by the next
+ * Keep both stores offline during copy and verification. No other job may write either store: a key rewritten after its copy is copied again by the next
  * `copy`, but `verify` is only as good as the moment it lists.
  */
 import { createHash } from "node:crypto";

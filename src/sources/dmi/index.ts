@@ -285,7 +285,7 @@ export async function levels(
     start.getTime(),
     record_start ? Date.parse(record_start) - DAY_MS : -Infinity,
   );
-  const to = Math.min(end.getTime(), record_end ? Date.parse(record_end) + DAY_MS : Infinity);
+  const to = Math.min(end.getTime(), recordUntil(record_end));
   const out: Observation[] = [];
   for (const [a, b] of years(from, to)) {
     // Both ends of DMI's range are inclusive, so it ends a millisecond early.
@@ -361,7 +361,12 @@ export function seriesChanged(committed: Station, listed: ListedStation): string
   return was && now && was !== now ? `levels now come from ${now}, not ${was}` : null;
 }
 
+function recordUntil(end: string | null | undefined): number {
+  return end ? Date.parse(end) + DAY_MS : Infinity;
+}
+
 export const source: Source = {
+  exportUntil: (station) => recordUntil((station as DmiStation).record_end),
   metadata,
   stations,
   seriesChanged,

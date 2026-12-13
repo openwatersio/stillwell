@@ -104,10 +104,9 @@ jobs:
       - run: npm ci
       # Every day the poller still rewrites, not just yesterday, so late values,
       # QC flags it revised and missed runs still reach the year file.
-      # It costs no extra writes: a station's days share one year file except
-      # in the first week of January, and a file the fold doesn't change isn't
-      # written.
-      - run: node scripts/ingest.ts compact "$SOURCE" --days "$DAYS" --concurrency 16
+      # The source lock also covers checking missed days and expiring
+      # earlier versions that have reached the archive.
+      - run: node scripts/ingest.ts compact "$SOURCE" --days "$DAYS" --concurrency 16 --unattended
         timeout-minutes: 50
         env:
           SOURCE: ${{ matrix.source }}

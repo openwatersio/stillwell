@@ -16,7 +16,7 @@ import { sourceOf } from "../src/sources/index.ts";
 import { withheldReason } from "../src/withhold.ts";
 import { liveDay } from "../workers/live/types.ts";
 import { exists, limitDuckDb, writeRecent, type StationObservation } from "../src/store/parquet.ts";
-import { recentDayPath, stationListPath } from "../src/store/paths.ts";
+import { FOLD_DAYS, recentDayPath, stationListPath } from "../src/store/paths.ts";
 import { STORE } from "../src/store/stores.ts";
 
 /** Stations a page holds: a 1-minute station's day is 1,440 values, which the Worker parses within its 128 MB. */
@@ -56,9 +56,12 @@ try {
         await writeRecent(local, pages());
         const uploaded = await store.put(recentDayPath("", source, day), readFileSync(local));
         // The last scheduled fold can start while the upload is in flight.
-        if (Math.max(Date.now(), uploaded ?? 0) >= Date.parse(day) + 6 * 86_400_000 + 40 * 60_000)
+        if (
+          Math.max(Date.now(), uploaded ?? 0) >=
+          Date.parse(day) + FOLD_DAYS * 86_400_000 + 40 * 60_000
+        )
           console.error(
-            `${source} ${day}: export may have missed its last fold, run compact manually`,
+            `${source} ${day}: export may have missed its last routine fold, check the next Compact daily run for gaps that need review`,
           );
         // One line per completed upload, so even an interrupted export can report the days it wrote.
         console.log(day);

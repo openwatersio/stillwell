@@ -103,11 +103,11 @@ it("warns when an upload finishes at the final fold's deadline", async (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   await writeStationList(stationListPath(root, "eccc"), []);
   const slow = run(root, ["2025-12-26"], "slow-clock");
-  assert.match(slow.stderr, /2025-12-26.*run compact manually/);
+  assert.match(slow.stderr, /2025-12-26.*check the next Compact daily/);
   const out = run(root, ["2025-12-26", "2025-12-27"], "late");
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stderr, /2025-12-26.*run compact manually/);
-  assert.doesNotMatch(out.stderr, /2025-12-27.*run compact manually/);
+  assert.match(out.stderr, /2025-12-26.*check the next Compact daily/);
+  assert.doesNotMatch(out.stderr, /2025-12-27.*check the next Compact daily/);
   assert.deepEqual(out.stdout.trim().split("\n"), ["2025-12-26", "2025-12-27"]);
 });
 

@@ -18,6 +18,7 @@ import {
   readStationList,
   writeObservations,
   writeRecent,
+  writeJson,
   writeRows,
   writeStationList,
   writeStations,
@@ -31,6 +32,7 @@ import {
   checksPath,
   fitsPath,
   recentDayPath,
+  foldsPath,
   recentDays,
   seriesPath,
   sourcesPath,
@@ -2284,6 +2286,11 @@ describe("startedListOf", () => {
       await writeRecent(todayFile(store), []);
       await assert.rejects(startedListOf(http, sourceOf([])), /test series but no list/);
       await rm(todayFile(store));
+      const old = "2020-01-01";
+      await writeRecent(recentDayPath(store, "test", old), []);
+      await writeJson(foldsPath(store, "test"), { folded: {}, pending: [old] });
+      await assert.rejects(startedListOf(http, sourceOf([])), /test series but no list/);
+      await rm(recentDayPath(store, "test", old));
       await refreshSource(store, sourceOf([listed("a")]), { now: NOW });
       await publishStations(store, [sourceOf([])], ["test"], []);
       assert.equal((await startedListOf(http, sourceOf([])))!.length, 1);

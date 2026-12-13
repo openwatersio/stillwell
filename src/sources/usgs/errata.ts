@@ -228,7 +228,7 @@ export default {
       error:
         "The USGS Points collection includes gage heights with no statistic code. USGS describes the computation as Max At Event Time at 01411175, 02492200 and 07380125 and Unknown at 03291585 and 09429070.",
       response:
-        "Stillwell flags archived readings from 1951 onward suspect until the first verified instantaneous time is known at each gauge. A poll corrects the eight UTC days served from live storage, but older daily files can show their original flags until rewritten or expired after 30 days.",
+        "Stillwell flags archived readings from 1951 onward suspect until the first verified instantaneous time is known at each gauge. A poll corrects the eight UTC days served from live storage, but older daily files can show their original flags until rewritten or removed after compaction.",
       evidence:
         "On 12 December 2026 the USGS time-series-metadata fields computation_identifier and statistic_id for parameter 00065 gave these computations and a null statistic for the series in the station list. The event series 10fd46bb988849c2a6e96366dfd88d4d and b40fa7b782db4935a64fc081b2e50357 had 19 and 7 stored readings. The other series f929232e08d340f1bb68ccfa59092067 and 412061c5ea3447cf882d70a38f122d00 had frequent readings but no confirmed instantaneous statistic. Each station had one epoch and no linked copies. The inventory began in 2008 across these stations. A fifth uncoded series c38a570dae5a488395a9014a6ab3a3dd at 02492200 ended in 1965 and had no stored year. USGS also served approved event maxima outside the inventory at 02492200 on 21 April 1951, 07380125 on 19 May 1980 and 01411175 on 11 December 1992.",
       reported: null,
