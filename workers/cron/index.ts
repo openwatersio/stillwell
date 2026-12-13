@@ -1,7 +1,7 @@
 // Starts the scheduled workflows through GitHub's workflow_dispatch API, since
 // GitHub's own schedule runs them hours late or not at all. Each cron here is
 // five minutes before the workflow's own schedule, which stays as a backup and
-// skips itself when a dispatched run has already started.
+// checks the corresponding run before doing the work again.
 
 export interface Env {
   GITHUB_TOKEN: string;
@@ -17,7 +17,7 @@ export const DISPATCHES: Record<string, { workflow: string; inputs?: Record<stri
   "25 1 2 * *": { workflow: "monthly.yml" },
   "35 3 9 * *": { workflow: "monthly.yml", inputs: { refetch: "true" } },
   // Named, since Cloudflare numbers weekdays from Sunday = 1 and GitHub from Sunday = 0.
-  "0 7 * * MON": { workflow: "canary.yml" },
+  "0 7 * * MON": { workflow: "canary.yml", inputs: { weekly: "true" } },
 };
 
 export default {

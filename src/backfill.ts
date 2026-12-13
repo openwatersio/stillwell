@@ -420,9 +420,10 @@ export function epochSpans(
 export type YearRead<T> = { rows: T[]; datums: string[] };
 
 /**
- * One series' year files as a backfill walk reads them: each at most once, and
- * none the walk's listing (`listed`) didn't find, so a station new to the store
- * costs no read. Backfill walks the years in order and QCs each with the years
+ * One series' year files as a backfill walk reads them, each at most once.
+ * A short listing can't tell whether a target or either neighbor is empty.
+ * Missing a neighbor can change the flags QC sets at New Year.
+ * Backfill walks the years in order and QCs each with the years
  * either side, so the year it read as one year's neighbor is the next it merges
  * into, and the year it just wrote is the next one's context. It holds the
  * year before the last one asked for, on.
@@ -432,12 +433,7 @@ export type YearRead<T> = { rows: T[]; datums: string[] };
  * one job at a time; a local run must not overlap another that writes the
  * same source, which would race a read-then-write without the cache too.
  */
-export function seriesFiles<T>(
-  dir: string,
-  listed: Set<number>,
-  read: (path: string) => Promise<YearRead<T>>,
-) {
-  listed = new Set(listed);
+export function seriesFiles<T>(dir: string, read: (path: string) => Promise<YearRead<T>>) {
   const held = new Map<number, Promise<YearRead<T>>>();
   const path = (year: number) => `${dir}/${year}.parquet`;
   return {
@@ -446,7 +442,7 @@ export function seriesFiles<T>(
       for (const y of held.keys()) if (y < year - 1) held.delete(y);
       let file = held.get(year);
       if (!file) {
-        file = listed.has(year) ? read(path(year)) : Promise.resolve({ rows: [], datums: [] });
+        file = read(path(year));
         held.set(year, file);
         // A failed read is tried again by the next year that needs it.
         const mine = file;
@@ -456,7 +452,6 @@ export function seriesFiles<T>(
     },
     /** What a write left in the year's file, or `undefined` when that isn't known. */
     wrote(year: number, file?: YearRead<T>): void {
-      listed.add(year);
       if (file) held.set(year, Promise.resolve(file));
       else held.delete(year);
     },
@@ -480,6 +475,12 @@ export function readerOf(product: Product) {
 export interface YearReport {
   dropped: Dropped;
   allOutOfSpan: boolean;
+  /** The write may have reached the store without returning its stats. */
+  writeFailed?: boolean;
+  /** The direct read found a file, even if the inventory has no row for it. */
+  hadFile?: boolean;
+  /** The source returned readings before a target read, QC or write could fail. */
+  received?: boolean;
   /** The fetch's levels outside the span by month, for the file's inventory row; none when the source sent nothing. */
   months?: MonthCounts;
 }
@@ -555,15 +556,15 @@ export function monthCounts(
  * Fetch one year of a series and merge it into its file, read through
  * `files`. Returns how many rows the year's file now holds, undefined when
  * nothing changed, or `empty` when the source returned nothing for the year.
- * A year file of levels it writes goes in `written`, for the source's years.
+ * A year file of levels it writes goes in `written`, with null until the
+ * statistics query succeeds, so a new file can keep the fetch's counts.
  *
  * Levels outside `SPAN_M` are left out of the fetch and of the rows it
  * replaces, and counted in `report`, the fetch's by month as well
- * (`monthCounts`). When they are all the fetch holds, the year isn't empty:
- * with no level in its file, the year is written as those rows, flagged
- * `bad`, so it counts as written and as bad values, not as an outage that
- * `--skip-written` would record as done. A year whose file holds levels keeps
- * them, as it does when a fetch comes back empty.
+ * (`monthCounts`). If all levels are outside the span, an existing
+ * record keeps its levels. Otherwise the file gets the values that fit a
+ * FLOAT, flagged `bad`. With none that fit, the caller uses the drop count
+ * to distinguish this result from a genuinely empty response.
  */
 export async function backfillYear(
   source: Source,
@@ -573,7 +574,7 @@ export async function backfillYear(
   to: Date,
   epoch: Epoch,
   files: SeriesFiles<Observation> | SeriesFiles<PublishedExtreme>,
-  written: Map<string, YearStats>,
+  written: Map<string, YearStats | null>,
   report: YearReport = { dropped: new Dropped(), allOutOfSpan: false },
 ): Promise<number | "empty" | undefined> {
   // The epoch's own datum, which a closed epoch keeps when the station's moves on.
@@ -588,6 +589,7 @@ export async function backfillYear(
     const fetched = await tallying(() => get(station, from, to), product === "levels");
     report.dropped.merge(fetched.dropped);
     let rows = fetched.result;
+    report.received = !!(rows.length || fetched.dropped.count);
     // Any answer counts the months it reached, a year of fill and one that leaves its file as it was included.
     if (product === "levels" && (rows.length || fetched.dropped.count))
       report.months = monthCounts(
@@ -606,7 +608,7 @@ export async function backfillYear(
     const bad = !rows.length && kept.length > 0;
     // An empty fetch is an outage, a year the source no longer publishes, or a
     // datum it no longer serves; it never empties a file.
-    if (!rows.length && !bad) return "empty";
+    if (!rows.length && !fetched.rows.length && !fetched.dropped.count) return "empty";
     // Flagged bad here, since no gauge reads such a level; the source's own flag stays as it sent it, where it's known.
     if (bad)
       rows = kept.map((r) => ({
@@ -617,6 +619,9 @@ export async function backfillYear(
       }));
     const { rows: stored, datums } = await series.get(year);
     await refuseOtherDatum(path, station, datums);
+    if (stored.length) report.hadFile = true;
+    // Values too large for FLOAT still count on a file the direct read confirmed.
+    if (!rows.length) return "empty";
     // A stored level outside `SPAN_M` goes, as a fetch drops one.
     // A year of placeholders read again isn't counted a second time.
     const existing =
@@ -643,8 +648,11 @@ export async function backfillYear(
     report.allOutOfSpan = bad;
     let stats: YearStats;
     try {
-      stats = await writeObservations(path, merged, station.datum);
+      stats = await writeObservations(path, merged, station.datum, () => {
+        if (product === "levels") written.set(path, null);
+      });
     } catch (error) {
+      if (product === "levels") report.writeFailed = true;
       series.wrote(year);
       throw error;
     }
@@ -658,9 +666,12 @@ export async function backfillYear(
   const fetched = await tallying(() => get(station, from, to));
   report.dropped.merge(fetched.dropped);
   const rows = fetched.result;
-  if (!rows.length) return "empty";
+  report.received = !!(rows.length || report.dropped.count);
+  if (!rows.length && !report.dropped.count) return "empty";
   const { rows: existing, datums } = await series.get(year);
   await refuseOtherDatum(path, station, datums);
+  if (existing.length) report.hadFile = true;
+  if (!rows.length) return "empty";
   const merged = mergeFetched<PublishedExtreme>(existing, rows, ...range);
   if (!merged.length || sameRows(existing, merged)) return undefined;
   // No later year reads it back, so the walk forgets it.

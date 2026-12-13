@@ -12,14 +12,16 @@
  * first stations. Only a source whose metadata sets `empty_means_none` or
  * `skip_empty` keeps a record (`keepsEmptyYears`), and an entry still lasts
  * only `EMPTY_KEEP_DAYS`, so a later campaign asks again. Only
- * `--skip-written` reads the record; a plain or refetching
- * backfill asks for every year as before.
+ * `--skip-written` skips these years. Any fetch that finds readings
+ * withdraws the empty answer.
  */
 import type { SourceMetadata } from "./schema.ts";
 import { readJsonArray, writeJsonArray } from "./store/parquet.ts";
 import { emptyYearsPath } from "./store/paths.ts";
 
 export const EMPTY_KEEP_DAYS = 30;
+// Trust only this version. Older checkpoints could record rejected readings as empty.
+const EMPTY_VERSION = 2;
 const DAY_MS = 86_400_000;
 
 /**
@@ -46,9 +48,14 @@ export async function readEmptyYears(
   const rows = ((await readJsonArray(emptyYearsPath(store, source))) ?? []) as {
     key: string;
     seen: string;
+    version?: number;
   }[];
   const cutoff = now - EMPTY_KEEP_DAYS * DAY_MS;
-  return new Map(rows.filter((r) => Date.parse(r.seen) >= cutoff).map((r) => [r.key, r.seen]));
+  return new Map(
+    rows
+      .filter((r) => r.version === EMPTY_VERSION && Date.parse(r.seen) >= cutoff)
+      .map((r) => [r.key, r.seen]),
+  );
 }
 
 /** Write the record, dropping entries past their time. */
@@ -62,6 +69,6 @@ export async function writeEmptyYears(
   const rows = [...empty]
     .filter(([, seen]) => Date.parse(seen) >= cutoff)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, seen]) => ({ key, seen }));
+    .map(([key, seen]) => ({ key, seen, version: EMPTY_VERSION }));
   await writeJsonArray(emptyYearsPath(store, source), rows);
 }

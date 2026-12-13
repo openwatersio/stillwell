@@ -41,6 +41,10 @@ const years = await readYears(STORE, "gesla");
 if (!years) throw new Error(`${STORE} has no inventory for gesla`);
 
 for (const file of files) {
+  if (years.has(`gesla/${file} null null`))
+    throw new Error(
+      `gesla/${file} is still marked as being written. Retry after inventory reconciliation.`,
+    );
   const record = db.byId(`ticon/${file}`);
   if (!record?.epoch) throw new Error(`no TICON record ${file} with a span`);
   const [start, end] = [Date.parse(record.epoch.start), Date.parse(record.epoch.end) + DAY_MS];

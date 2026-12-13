@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { DuckDBConnection } from "@duckdb/node-api";
 import {
   readObservationFile,
   readObservations,
@@ -217,7 +218,7 @@ describe("requalify", () => {
     await assert.rejects(requalify(broken, station, root, 2024, 2025), /unreadable/);
   });
 
-  it("judges a year with the years either side", async () => {
+  it("judges a year with the years either side even if the listing omits a neighbor", async (t) => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-requalify-"));
     const path = (year: number) => seriesPath(root, "levels", "test", "1", year);
     const all = withSourceFlag(
@@ -236,6 +237,14 @@ describe("requalify", () => {
       all.filter((r) => r.time >= NEW_YEAR),
       "NAP",
     );
+    const read = DuckDBConnection.prototype.runAndReadAll;
+    t.after(() => {
+      DuckDBConnection.prototype.runAndReadAll = read;
+    });
+    DuckDBConnection.prototype.runAndReadAll = async function (sql, ...args) {
+      if (sql.startsWith("SELECT file FROM glob(")) sql += " WHERE file NOT LIKE '%/2024.parquet'";
+      return read.call(this, sql, ...args);
+    };
     await requalify(source(), station, root, 2025, 2026);
     const flags = (await readObservations(path(2025))).slice(0, 5).map((r) => r.flag);
     assert.deepEqual(flags, [Flag.suspect, Flag.suspect, Flag.suspect, Flag.suspect, Flag.good]);

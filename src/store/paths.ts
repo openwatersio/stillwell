@@ -31,8 +31,8 @@ import type { Product } from "../schema.ts";
  *   <source>/<station>/predicted-extremes/<epoch>/<year>.parquet the source's predicted high and low waters
  *   <source>/recent/<YYYY-MM-DD>.parquet                  one UTC day of every live station's values, for 30 days
  *   <source>/.state/bounds.parquet                        first, last, earliest preliminary and screened, by compaction and backfill
- *   <source>/.state/empty.json                            years a `--skip-written` backfill found nothing in, for 30 days
- *   <source>/.state/backfilled.json                       each station's years, by epoch, that backfill got an answer for or compaction carried whole
+ *   <source>/.state/empty.json                            empty answers for `--skip-written`, kept 30 days (key, seen, version 2)
+ *   <source>/.state/backfilled.json                       each station's completed years and invalidated empty answers, by epoch
  *   <source>/.state/backfill.json                         stations each budgeted `backfill … all` walked, which `--resume` leaves out
  *   <source>/.state/requalify.json                        stations a `requalify --budget` run didn't finish, for the next
  *   <source>/.state/applied.json                          the errata spans the source's stored flags were last worked out against (src/jobs/errata.ts)

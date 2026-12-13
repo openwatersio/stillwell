@@ -237,7 +237,7 @@ const STATION_COLUMNS: Column[] = [
     type: "INTEGER[]",
     nullable: true,
     description:
-      "The UTC years of observed levels not accounted for: the store may lack some or all of their values. A backfill may still add them, or the source may have none. They run from the source's `backfill.since` in `sources.json` to this year for a live station, or for another to the year after its last stored one or the last year a backfill asked for, whichever is later, but not this year. Where the source states the span of a station's record and has nothing outside it, as a static release does, only the years of that span are listed, and a station that isn't live is judged through its last. A year is accounted for, and not listed, when no backfill can ask the source for it in the station's datum, or it's outside such a span; when its file is in the station's series, and at a source polled hourly from 2026 on a backfill also covered it or compaction carried it from the year's start, since compaction began in November 2026 and writes a station's first year from when it was first polled; or when a backfill asked for it, got nothing, and that answer is sure: the source answers an outage with an error, or the year is before the station's first stored year or, for an inactive station, after its last. At a source that doesn't answer an outage with an error, an empty year inside the record, or after an active station's, stays listed, since it may have been an outage, and so does a year between the first and last years of the station's series whose files hold no more hours than a local-time source's offset from UTC, which may be only a neighbouring local year's. Where the source serves a station only its last days, so the poller's files are all of its record a backfill can't add to, no year is listed once any of its files is stored; until then a live station lists only the years of its last 31 days, the longest any such source serves, and one that isn't live lists none. Empty when every year judged is accounted for; null where it isn't known, while a run is writing the station's files, where nothing is stored and the station's stated record ends before the source's `backfill.since`, or where the station has no levels.",
+      "The UTC years of observed levels not accounted for: the store may lack some or all of their values. A backfill may still add them, or the source may have none. They run from the source's `backfill.since` in `sources.json` to this year for a live station, or for another to the year after its last stored one or the last year a backfill asked for, whichever is later, but not this year. Where the source states the span of a station's record and has nothing outside it, as a static release does, only the years of that span are listed, and a station that isn't live is judged through its last. A year is accounted for, and not listed, when no backfill can ask the source for it in the station's datum, or it's outside such a span; when its file is in the station's series, and at a source polled hourly from 2026 on a backfill also covered it or compaction carried it from the year's start, since compaction began in November 2026 and writes a station's first year from when it was first polled; or when a backfill asked for it, got nothing, and that answer is sure: the source answers an outage with an error, or the year is before the station's first stored year or, for an inactive station, after its last. When a year spans multiple datum epochs, each reachable part needs its own file or a recorded backfill. At hourly sources from 2026 on, each part needs recorded coverage even with a file. At a source that doesn't answer an outage with an error, an empty year inside the record, or after an active station's, stays listed, since it may have been an outage, and so does a year between the first and last years of the station's series whose files hold no more hours than a local-time source's offset from UTC, which may be only a neighbouring local year's. Where the source serves a station only its last days, so the poller's files are all of its record a backfill can't add to, no year is listed once any of its files is stored; until then a live station lists only the years of its last 31 days, the longest any such source serves, and one that isn't live lists none. Empty when every year judged is accounted for; null where it isn't known, while a run is writing the station's files, where nothing is stored and the station's stated record ends before the source's `backfill.since`, or where the station has no levels.",
   },
   {
     name: "license",
@@ -946,7 +946,7 @@ export const FILES = {
     example: "rws/inventory.parquet",
     title: "Inventory",
     description:
-      "One row per year file of a source's observed levels, in every epoch, with its path. A row with no `epoch` or `year` marks a station whose rows may be out of date.",
+      "One row per year file of a source's observed levels, in every epoch, with its path. A row with no `epoch` or `year` marks a station whose rows may be out of date. For a newly written file at a marked station, `hours`, flag counts and `version` can be null until the file is read again.",
     columns: [
       { name: "id", type: "VARCHAR", description: "The station's `id` in `stations.parquet`." },
       {
@@ -972,7 +972,8 @@ export const FILES = {
         name: "hours",
         type: "INTEGER",
         nullable: true,
-        description: "How many UTC hours hold at least one value, of any flag.",
+        description:
+          "How many UTC hours hold at least one value, of any flag. Null on a mark or while the file awaits statistics.",
       },
       ...FLAG_COUNTS.map((name, flag): Column => ({
         name,
@@ -985,7 +986,7 @@ export const FILES = {
         type: "VARCHAR",
         nullable: true,
         description:
-          "A hash of the file's rows, which changes when any row's `time`, `level_m`, `flag`, `source_flag` or `received` does, and only then.",
+          "Null on a mark or while the file awaits statistics. Otherwise a hash of the file's rows, which changes when any row's `time`, `level_m`, `flag`, `source_flag` or `received` does, and only then.",
       },
       {
         name: "below_span",
