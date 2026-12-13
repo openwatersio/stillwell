@@ -5,8 +5,6 @@ import { describe, it } from "node:test";
 import {
   day,
   DAILY_FILE,
-  DAILY_FILE_DAYS,
-  expireDailyFiles,
   handleStore,
   insertPoll,
   lastCleanPass,
@@ -22,7 +20,7 @@ import {
   type LiveDb,
   type Statement,
 } from "../workers/live/store.ts";
-import { RECENT_DAYS, recentDayPath } from "../src/store/paths.ts";
+import { recentDayPath } from "../src/store/paths.ts";
 import { liveStore } from "../src/realtime/live.ts";
 import { sources } from "../src/sources/index.ts";
 import { alert, STALE_MS } from "../workers/live/alert.ts";
@@ -320,32 +318,11 @@ describe("the live store", () => {
     await assert.rejects(store.reserveHour("third"), /no such table.*polls/);
   });
 
-  /** An R2 bucket holding `keys`, listing `page` keys at a time. */
-  function bucket(keys: string[], page = 1000) {
+  function bucket(keys: string[]) {
     const held = new Set(keys);
     const store: Bucket & { held: Set<string> } = {
       held,
       put: async (key: string) => void held.add(key),
-      delete: async (gone: string[]) => gone.forEach((k) => held.delete(k)),
-      list: async ({ prefix = "", delimiter, cursor }) => {
-        const under = [...held].filter((k) => k.startsWith(prefix)).sort();
-        const folders = new Set<string>();
-        const objects: { key: string }[] = [];
-        for (const key of under) {
-          const cut = delimiter ? key.indexOf(delimiter, prefix.length) : -1;
-          if (cut >= 0) folders.add(key.slice(0, cut + 1));
-          else objects.push({ key });
-        }
-        const start = Number(cursor ?? 0);
-        const slice = objects.slice(start, start + page);
-        const truncated = start + page < objects.length;
-        return {
-          objects: slice,
-          delimitedPrefixes: start ? [] : [...folders],
-          truncated,
-          cursor: truncated ? String(start + page) : undefined,
-        };
-      },
     };
     return store;
   }
@@ -370,42 +347,7 @@ describe("the live store", () => {
     ]);
   });
 
-  it("deletes each source's daily files of days before the cutoff, and nothing else", async () => {
-    const keep = [
-      "stations.parquet",
-      "ea/stations.parquet",
-      "ea/recent/2026-11-04.parquet",
-      "ea/x/levels/1/2020.parquet",
-      ".state/migrations.json",
-      "rws/recent/2026-12-01.parquet",
-    ];
-    const old = [
-      "ea/recent/2026-11-03.parquet",
-      "ea/recent/2026-10-01.parquet",
-      "rws/recent/2026-11-01.parquet",
-    ];
-    const store = bucket([...keep, ...old], 1);
-    const deleted = await expireDailyFiles(store, "2026-11-04");
-    assert.deepEqual(deleted.sort(), old.sort());
-    assert.deepEqual([...store.held].sort(), keep.sort());
-  });
-
-  it("keeps deleting the other sources' files when one source's listing fails, then fails", async () => {
-    const store = bucket(["ea/recent/2026-01-01.parquet", "rws/recent/2026-01-01.parquet"]);
-    const list = store.list;
-    store.list = async (options) => {
-      if (options.prefix === "ea/recent/") throw new Error("R2 is down");
-      return list(options);
-    };
-    await assert.rejects(
-      expireDailyFiles(store, "2026-11-04"),
-      /deleted 1 daily files, then failed on ea\/: R2 is down/,
-    );
-    assert.deepEqual([...store.held], ["ea/recent/2026-01-01.parquet"]);
-  });
-
-  it("keeps the daily files as long as paths.ts says, at the key it builds for every source", () => {
-    assert.equal(DAILY_FILE_DAYS, RECENT_DAYS);
+  it("accepts the daily key paths.ts builds for every source", () => {
     for (const source of Object.keys(sources)) {
       const key = recentDayPath("", source, "2026-11-20");
       assert.deepEqual(DAILY_FILE.exec(key)?.slice(1), [source, "2026-11-20"], key);

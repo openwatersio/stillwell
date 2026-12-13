@@ -29,7 +29,8 @@ import type { Product } from "../schema.ts";
  *   <source>/<station>/extremes/<epoch>/<year>.parquet    the source's observed high and low waters
  *   <source>/<station>/predictions/<epoch>/<year>.parquet the source's predicted curve
  *   <source>/<station>/predicted-extremes/<epoch>/<year>.parquet the source's predicted high and low waters
- *   <source>/recent/<YYYY-MM-DD>.parquet                  one UTC day of every live station's values, for 30 days
+ *   <source>/recent/<YYYY-MM-DD>.parquet                  one UTC day of every live station's values
+ *   <source>/.state/folds.json                            the daily versions compaction has accounted for
  *   <source>/.state/bounds.parquet                        first, last, earliest preliminary and screened, by compaction and backfill
  *   <source>/.state/empty.json                            empty answers for `--skip-written`, kept 30 days (key, seen, version 2)
  *   <source>/.state/backfilled.json                       each station's completed years and invalidated empty answers, by epoch
@@ -300,7 +301,7 @@ export function historyPath(
 
 /**
  * One UTC day of a source's live values, `day` as `YYYY-MM-DD`: the poller rewrites today's hourly and the 6 days
- * before nightly, and the live Worker deletes it after `RECENT_DAYS` (workers/live/README.md, The daily files).
+ * before nightly (workers/live/README.md, The daily files).
  */
 export function recentDayPath(root: string, source: string, day: string): string {
   return sourceFile(root, source, `recent/${day}.parquet`);
@@ -314,8 +315,15 @@ export function recentDays(now: number, count: number): string[] {
   );
 }
 
-/** The days a daily file is kept before the live Worker deletes it. */
+export function foldsPath(root: string, source: string): string {
+  return sourceState(root, source, "folds.json");
+}
+
+/** Minimum age of a folded daily file before a later compaction can remove it. */
 export const RECENT_DAYS = 30;
+
+/** Whole days before today whose exports can still replace readings in the nightly fold. */
+export const FOLD_DAYS = 6;
 
 /** The daily files of the `count` UTC days up to and including `now`'s, oldest first. */
 export function recentDayPaths(root: string, source: string, now: number, count: number): string[] {

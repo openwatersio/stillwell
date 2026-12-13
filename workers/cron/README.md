@@ -20,6 +20,8 @@ The crons are in [wrangler.jsonc](wrangler.jsonc) and the workflows they start i
 
 ## Setup
 
+For routine releases use [CI and the Worker recovery procedure](../../docs/contributing/operations.md#worker-deployments). The commands below are for initial setup.
+
 Deploy only once the workflows' checks for a dispatched run are on `main`. Without them, every scheduled run is a second run. These steps need a GitHub org owner for `openwatersio` and access to the Cloudflare account that holds the `stillwell` bucket.
 
 1. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new):
@@ -70,7 +72,7 @@ Deploy only once the workflows' checks for a dispatched run are on `main`. Witho
 
 Land `canary.yml` with the `weekly` input on `main` before deploying a Worker that sends it. Until then the old Worker starts a Manual Canary, so the backup can probe too. To roll back, stop sending the input before removing it from the workflow or GitHub will reject the dispatch.
 
-Redeploy with `npx wrangler@4 deploy` from this directory after changing the crons or `DISPATCHES`, keeping each Worker cron a few minutes before the workflow's own schedule. A cron that starts a workflow at the same minute as its schedule races it, and the two may both run.
+CI redeploys the Worker after you change the crons or `DISPATCHES`. Keep each Worker cron a few minutes before the workflow's own schedule. A cron that starts a workflow at the same minute as its schedule races it, and the two may both run.
 
 ## Turning it off
 

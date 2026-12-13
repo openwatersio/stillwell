@@ -19,7 +19,7 @@
   "containers": [
     {
       "class_name": "Poller",
-      // The repository is the image's build context; Dockerfile.dockerignore keeps it small.
+      // The repository is the image's build context; the root .dockerignore keeps it small.
       "image": "./Dockerfile",
       "image_build_context": "../..",
       "instance_type": "standard-1",

@@ -414,6 +414,8 @@ export interface Source {
    * files (src/withhold.ts).
    */
   withheld?(sourceId: string): string | null;
+  /** Exclusive UTC cutoff in milliseconds for folding exports from before a change of ownership. */
+  exportUntil?(station: ListedStation): number;
   /**
    * Why a listed station no longer measures from what its committed record
    * does, though its datum's name is unchanged; null when it still does.

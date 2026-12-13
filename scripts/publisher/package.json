@@ -1,0 +1,7 @@
+{
+  "name": "stillwell-worker-publisher",
+  "private": true,
+  "dependencies": {
+    "wrangler": "4.171.0"
+  }
+}

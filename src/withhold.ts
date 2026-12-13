@@ -1,3 +1,4 @@
+import { readFolds, retainedDays } from "./store/folds.ts";
 import { SOURCE_ID } from "./sources/ids.ts";
 import { deletesFiles } from "./sources/gesla/dropped.ts";
 /**
@@ -32,8 +33,6 @@ import {
   historyPath,
   PRODUCTS,
   recentDayPath,
-  recentDayPaths,
-  RECENT_DAYS,
   requalifyLeftPath,
   backfillLeftPath,
   seriesFileOf,
@@ -129,12 +128,13 @@ export async function dropWithheldRows(store: string, source: Source): Promise<s
 
 /**
  * A source's daily files: those a listing finds, where the store can be
- * listed, and the last `RECENT_DAYS` days', which a short listing may miss.
+ * listed, plus each retained date that a short listing may miss.
  * A day with no file reads as empty.
  */
-async function recentFiles(store: string, id: string): Promise<string[]> {
+export async function recentFiles(store: string, id: string): Promise<string[]> {
   const listed = listable(store) ? await listFiles(recentDayPath(store, id, "*")) : [];
-  return [...new Set([...listed, ...recentDayPaths(store, id, Date.now(), RECENT_DAYS)])].sort();
+  const days = retainedDays(await readFolds(store, id), Date.now());
+  return [...new Set([...listed, ...[...days].map((day) => recentDayPath(store, id, day))])].sort();
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { RunSummary } from "../store/recent.ts";
-import { recentDays } from "../store/paths.ts";
+import { FOLD_DAYS, recentDays } from "../store/paths.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -195,7 +195,7 @@ export function dailyExports(
   const previous = new Map<string, { day: string; pending: string[] }>();
   return async (source, now, phase) => {
     const last = previous.get(source);
-    const week = recentDays(now, 7);
+    const week = recentDays(now, FOLD_DAYS + 1);
     const today = week.at(-1)!;
     const midnight = Date.parse(today);
     const beforeFold = now < midnight + FOLD_OFFSET;

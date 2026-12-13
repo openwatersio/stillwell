@@ -66,7 +66,44 @@ describe("commands", () => {
     assert.equal(laneOf(words("matches --accept-matches --concurrency 16")), "matches");
   });
 
+  it("refuses invalid missing-day decisions at the CLI before opening the store", () => {
+    for (const option of [["--sha256", "a".repeat(64)], ["--unattended"]]) {
+      const run = spawnSync(
+        process.execPath,
+        ["scripts/ingest.ts", "compact", "ea", "--accept-missing", "2026-01-01", ...option],
+        {
+          encoding: "utf8",
+          env: { ...process.env, STILLWELL_STORE: join(tmpdir(), "unused-stillwell-store") },
+        },
+      );
+      assert.notEqual(run.status, 0);
+      assert.match(run.stderr, /--sha256 must accompany|manual compact/);
+    }
+  });
+
+  it("requires one started source and a valid date for an explicit recovery", async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "compact-args-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const run = (args: string[]) =>
+      spawnSync(process.execPath, ["scripts/ingest.ts", "compact", ...args], {
+        encoding: "utf8",
+        env: { ...process.env, STILLWELL_STORE: dir, GITHUB_ACTIONS: "", GITHUB_STEP_SUMMARY: "" },
+      });
+    const decision = ["--accept-missing", "2026-01-01"];
+    assert.match(run(["ea", "usgs", ...decision]).stderr, /usage: ingest.ts/);
+    assert.match(run(["ea", "--accept-missing", "2026-02-30"]).stderr, /UTC day/);
+    assert.match(run(["ea", ...decision]).stderr, /requires a station list/);
+    assert.equal(run(["ea", "--unattended"]).status, 0);
+  });
+
   it("refuses what a step can't run", () => {
+    const decision = "--keep-archive 2026-01-01 --sha256 " + "a".repeat(64);
+    assert.match(
+      commandProblems(words("backfill usgs all 2025 2026 " + decision), 180)[0],
+      /manual compact/,
+    );
+    assert.match(commandProblems(words("compact ea --recover-day 2026-01-01"), 180)[0], /sha256/);
+    assert.deepEqual(commandProblems(words("compact ea " + decision), 180), []);
     assert.match(commandProblems(words("teleport ea"), 180)[0], /not a command/);
     assert.match(commandProblems(words("compact --days 6"), 180)[0], /takes 1 arguments, not 0/);
     assert.match(commandProblems(words("compact nope"), 180)[0], /Unknown source/);
@@ -91,6 +128,12 @@ describe("migration problems", () => {
       /first step is a check/,
     );
     assert.match(one({ ingest: "withhold ea --accept-withheld" })[0], /--accept-withheld/);
+    for (const separator of [" ", "="]) {
+      assert.match(
+        one({ ingest: "compact ea --accept-missing" + separator + "2026-01-01" })[0],
+        /a step can't pass --accept-missing/,
+      );
+    }
     assert.match(one({ ingest: "drop gesla --dry-run" })[0], /--dry-run/);
   });
 

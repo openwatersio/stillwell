@@ -16,6 +16,8 @@ Serves `GET /water-levels/stations/{source}/{id}/levels` and the station list, `
 
 ## Setup
 
+For routine releases use [CI and the Worker recovery procedure](../../docs/contributing/operations.md#worker-deployments). The commands below are for initial setup.
+
 These steps change Cloudflare and the gateway, so they need a maintainer with access to the Cloudflare account that holds `openwaters.io`. Run them from this directory after `npx wrangler@4 login`.
 
 1. **D1.** Create the database and its tables, and put the ID it prints in [`wrangler.jsonc`](wrangler.jsonc)'s `d1_databases`:

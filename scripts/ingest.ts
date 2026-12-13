@@ -8,7 +8,7 @@
  *   node scripts/ingest.ts backfill <source> <station,...|all|preliminary|erratum:<id>> <start> <end>
  *       [--first <file>] [--shard <i>/<n>] [--refetch | --skip-written] [--skip-unscreened]
  *       [--with-inactive] [--existing-only] [--budget <minutes> [--resume]]
- *   node scripts/ingest.ts compact <source> [--days 1] [--rebuild-bounds]
+ *   node scripts/ingest.ts compact <source> [--days 1] [--rebuild-bounds] [--unattended | --recover-day YYYY-MM-DD --sha256 HASH | --keep-archive YYYY-MM-DD --sha256 HASH | --accept-missing YYYY-MM-DD]
  *   node scripts/ingest.ts requalify <source> <station,...|all> <start> <end> [--shard <i>/<n>]
  *       [--budget <minutes>]
  *   node scripts/ingest.ts withhold <source> [--accept-withheld]
@@ -147,10 +147,10 @@ import {
   type Campaign,
 } from "../src/jobs/backfill-left.ts";
 import { useDiskCache } from "../src/cache.ts";
+import { compactDaily } from "../src/store/daily.ts";
 import { Blocked } from "../src/http.ts";
 import {
   chunks,
-  compactRecent,
   formatSummary,
   lastDays,
   pool,
@@ -261,7 +261,7 @@ import {
 import { linkedByLevels } from "../src/same-as.ts";
 import { FINDINGS, describeRefusals, refusalSummary } from "../src/checks.ts";
 import { describeComparison } from "../src/fit/datum-checks.ts";
-import { INGEST_OPTIONS } from "../src/ingest-options.ts";
+import { checkRecoveryOptions, INGEST_OPTIONS } from "../src/ingest-options.ts";
 
 useDiskCache();
 
@@ -318,6 +318,7 @@ const { positionals, values } = parseArgs({
   options: INGEST_OPTIONS,
 });
 const [command, ...args] = positionals;
+const recoveryRequested = checkRecoveryOptions(command, values);
 if (values.resume && command !== "backfill") throw new Error("--resume goes with backfill");
 
 switch (command) {
@@ -494,7 +495,7 @@ switch (command) {
   }
   case "compact": {
     const [source] = args;
-    if (!source) usage();
+    if (!source || args.length !== 1) usage();
     await compact(source, Number(values.days));
     break;
   }
@@ -1497,13 +1498,12 @@ async function compact(sourceId: string, days: number): Promise<void> {
   let live = 0;
   const source = sourceOf(sourceId);
   const started = await startedListOf(storeOfSource(source.metadata), source);
+  if (!started && recoveryRequested)
+    throw new Error(`${sourceId}: recovery requires a station list`);
   if (!started) return await notStarted(sourceId);
   const summary = await reporting(`compact ${sourceId}`, async () => {
-    // The live Worker deletes a daily file after RECENT_DAYS.
     if (!Number.isInteger(days) || days < 1 || days > RECENT_DAYS)
-      throw new Error(
-        `--days must be a whole number from 1 to ${RECENT_DAYS}, the days the daily files are kept`,
-      );
+      throw new Error(`--days must be a whole number from 1 to ${RECENT_DAYS}`);
     const concurrency = positive("concurrency");
     setConnections(concurrency);
     const stations = started;
@@ -1511,10 +1511,15 @@ async function compact(sourceId: string, days: number): Promise<void> {
       (s) => s.live && s.status === "active" && s.products.includes("levels"),
     ).length;
     const [start, end] = lastDays(Date.now(), days);
-    return compactRecent({
+    return compactDaily({
       source,
       stations,
-      storeFor,
+      store: storeOfSource(source.metadata),
+      unattended: values.unattended,
+      recoverDay: values["recover-day"],
+      keepArchive: values["keep-archive"],
+      sha256: values.sha256,
+      acceptMissing: values["accept-missing"],
       concurrency,
       start,
       end,
@@ -2063,7 +2068,7 @@ function parseDate(value: string): Date {
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--existing-only] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | steps <source> [--budget MINUTES] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--existing-only] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] [--unattended | --recover-day YYYY-MM-DD --sha256 HASH | --keep-archive YYYY-MM-DD --sha256 HASH | --accept-missing YYYY-MM-DD] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | steps <source> [--budget MINUTES] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }
