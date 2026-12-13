@@ -10,17 +10,19 @@ permissions:
 
 jobs:
   test:
-    needs: [suite, rehearse]
+    needs: [suite, rehearse, workers]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
           test "$SUITE" = success
+          test "$WORKERS" = success
           if [ "$EVENT" = pull_request ]; then
             test "$REHEARSAL" = success
           fi
         env:
           SUITE: ${{ needs.suite.result }}
+          WORKERS: ${{ needs.workers.result }}
           REHEARSAL: ${{ needs.rehearse.result }}
           EVENT: ${{ github.event_name }}
 
@@ -81,16 +83,41 @@ jobs:
         env:
           STILLWELL_STORE: https://stillwell.openwaters.io
 
+  workers:
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .mise.toml
+      - run: npm ci --ignore-scripts
+      - run: bash scripts/build-workers.sh
+      - id: upload
+        uses: actions/upload-artifact@v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: workers-${{ github.sha }}
+          path: ${{ runner.temp }}/worker-build
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   # A skipped PR-only ancestor would skip deploy on a push without the
   # status function. Require both checks explicitly before starting it.
   deploy:
-    needs: [test, lockfile]
+    needs: [test, lockfile, workers]
     if: >-
       !cancelled() && needs.test.result == 'success' && needs.lockfile.result == 'success' &&
+      needs.workers.result == 'success' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       (github.repository == 'openwatersio/stillwell' || vars.CLOUDFLARE_ACCOUNT_ID != '')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     environment: cloudflare
     # One at a time, and a newer push waits rather than cancel a deploy partway.
     concurrency:
@@ -102,15 +129,42 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         timeout-minutes: 3
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         timeout-minutes: 4
         with:
           node-version-file: .mise.toml
-          cache: npm
-      - run: npm ci --ignore-scripts
+          package-manager-cache: false
+      # Install only the separately locked publisher, outside the application checkout.
+      - run: |
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          mkdir "$RUNNER_TEMP/publisher"
+          cp scripts/publisher/package{,-lock}.json "$RUNNER_TEMP/publisher/"
+          cd "$RUNNER_TEMP/publisher"
+          npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          ARTIFACT_ID: ${{ needs.workers.outputs.artifact-id }}
         timeout-minutes: 5
+      - uses: actions/download-artifact@v8.0.2
+        timeout-minutes: 5
+        with:
+          artifact-ids: ${{ needs.workers.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/worker-build
+      - run: node scripts/prepare-workers.ts
+        timeout-minutes: 1
+      - id: load
+        run: |
+          archive="$RUNNER_TEMP/worker-build/poller.tar"
+          [[ -f "$archive" && ! -L "$archive" ]]
+          docker load --input "$archive"
+        continue-on-error: true
+        timeout-minutes: 4
       - run: bash scripts/deploy-workers.sh
         env:
+          IMAGE_LOAD: ${{ steps.load.outcome }}
+          GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
   lockfile:
@@ -125,5 +179,7 @@ jobs:
           git ls-files --error-unmatch package-lock.json
           npm install --package-lock-only --ignore-scripts
           git diff --exit-code -- package-lock.json
+          npm ci --prefix scripts/publisher --ignore-scripts --no-audit --no-fund
+          npx -y lockfile-lint@5.1.0 --path scripts/publisher/package-lock.json --allowed-hosts npm --validate-https --validate-integrity --validate-package-names
       - name: Check every package resolves from the npm registry
         run: npx -y lockfile-lint@5.1.0 --path package-lock.json --allowed-hosts npm --validate-https --validate-integrity --validate-package-names

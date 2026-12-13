@@ -1,0 +1,12 @@
+.git
+node_modules
+data
+.cache
+site
+docs
+test
+**/*.md
+scripts/publisher
+**/node_modules
+**/.env*
+**/.dev.vars*
