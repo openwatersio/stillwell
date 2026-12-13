@@ -112,6 +112,7 @@ import { currentAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
   dropWithheldRows,
+  recentFiles,
   tooManyWithheld,
   withFiles,
   withheldReason,
@@ -271,7 +272,7 @@ export async function refreshSource(
 
 /**
  * A new epoch takes an `id` above any epoch directory already in the store, or
- * any epoch the daily files of the last `RECENT_DAYS` have rows for, so one restored from a
+ * any epoch the retained daily files have rows for, so one restored from a
  * snapshot never reuses another's files or rows.
  */
 async function renumberAboveFiles(
@@ -294,9 +295,7 @@ async function renumberAboveFiles(
       ? PRODUCTS.map((p) => sourceSeriesFiles(store, p, changed[0]!.source))
       : changed.flatMap((s) => PRODUCTS.map((p) => stationFiles(store, p, s.source, s.source_id)));
   const onDiskOf = await highestEpochs(patterns);
-  const inRecent = await recentEpochs(
-    recentDayPaths(store, changed[0]!.source, Date.now(), RECENT_DAYS),
-  );
+  const inRecent = await recentEpochs(await recentFiles(store, changed[0]!.source));
   for (const station of changed) {
     const known = before.get(station.id) ?? new Set<number>();
     const fresh = station.epochs.filter((e) => !known.has(e.id));

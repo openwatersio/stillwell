@@ -1722,7 +1722,7 @@ export const FILES = {
     example: "rws/recent/2026-11-19.parquet",
     title: "Recent levels",
     description:
-      "One UTC day of observed levels from a source's live stations, by `time`. Today's file is rewritten hourly and the 6 days before it each night. Failed uploads are retried until the last scheduled fold. Each file is deleted after 30 days.",
+      "One UTC day of observed levels from a source's live stations, by `time`. Today's file is rewritten hourly and the 6 days before it each night. Failed uploads are retried until the last scheduled fold. Each file stays available for at least 30 days. Compaction keeps it longer if the archive still needs it.",
     columns: [
       {
         name: "station",

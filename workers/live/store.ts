@@ -20,22 +20,12 @@ export interface LiveDb {
 /** What the store uses of the R2 binding. */
 export interface Bucket {
   put(key: string, body: ReadableStream | null): Promise<unknown>;
-  list(options: { prefix?: string; delimiter?: string; cursor?: string }): Promise<{
-    objects: { key: string }[];
-    delimitedPrefixes: string[];
-    truncated: boolean;
-    cursor?: string;
-  }>;
-  delete(keys: string[]): Promise<void>;
 }
 
 export interface StoreEnv {
   LIVE: LiveDb;
   STORE: Bucket;
 }
-
-/** The days a daily file is kept: `RECENT_DAYS` in src/store/paths.ts. */
-export const DAILY_FILE_DAYS = 30;
 
 /** A source's daily file: `<source>/recent/<YYYY-MM-DD>.parquet` (`recentDayPath` in src/store/paths.ts). */
 export const DAILY_FILE = /^([a-z][a-z0-9-]*)\/recent\/(\d{4}-\d{2}-\d{2})\.parquet$/;
@@ -391,55 +381,6 @@ export async function day(
     rows: results.map((r) => [r.station, JSON.parse(r.rows) as LiveCell[]]),
     next: results.length === limit ? results.at(-1)!.station : null,
   };
-}
-
-/** Every key under `prefix`, or with a delimiter, every folder in it. */
-async function listAll(
-  bucket: Bucket,
-  prefix: string,
-  delimiter?: string,
-): Promise<{ keys: string[]; folders: string[] }> {
-  const keys: string[] = [];
-  const folders: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await bucket.list({ prefix, delimiter, cursor });
-    keys.push(...page.objects.map((o) => o.key));
-    folders.push(...page.delimitedPrefixes);
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  return { keys, folders };
-}
-
-/**
- * Delete each source's daily files of days before `before` (`YYYY-MM-DD`). The sources are the store's
- * folders, so a source added or retired needs nothing here. Returns the keys deleted.
- */
-export async function expireDailyFiles(bucket: Bucket, before: string): Promise<string[]> {
-  const deleted: string[] = [];
-  const failed: string[] = [];
-  const { folders } = await listAll(bucket, "", "/");
-  for (const folder of folders) {
-    if (!/^[a-z][a-z0-9-]*\/$/.test(folder)) continue;
-    // One source's failure leaves the others' files to go, and fails the sweep at the end.
-    try {
-      const { keys } = await listAll(bucket, `${folder}recent/`);
-      const old = keys.filter((key) => {
-        const day = DAILY_FILE.exec(key)?.[2];
-        return day !== undefined && day < before;
-      });
-      // R2 deletes at most 1,000 keys a call.
-      for (let i = 0; i < old.length; i += 1000) {
-        await bucket.delete(old.slice(i, i + 1000));
-        deleted.push(...old.slice(i, i + 1000));
-      }
-    } catch (error) {
-      failed.push(`${folder}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  if (failed.length)
-    throw new Error(`deleted ${deleted.length} daily files, then failed on ${failed.join("; ")}`);
-  return deleted;
 }
 
 /** Delete station-days before `day`, and passes that finished before `finished`. */

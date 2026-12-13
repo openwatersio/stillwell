@@ -58,7 +58,7 @@ try {
         // The last scheduled fold can start while the upload is in flight.
         if (Math.max(Date.now(), uploaded ?? 0) >= Date.parse(day) + 6 * 86_400_000 + 40 * 60_000)
           console.error(
-            `${source} ${day}: export may have missed its last fold, run compact manually`,
+            `${source} ${day}: export may have missed its last routine fold, check the next Compact daily run for recovery`,
           );
         // One line per completed upload, so even an interrupted export can report the days it wrote.
         console.log(day);

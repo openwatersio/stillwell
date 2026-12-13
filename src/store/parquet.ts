@@ -701,6 +701,49 @@ function observation(r: Record<string, unknown>): Observation {
   return o;
 }
 
+/** Check the whole local snapshot, including rows a station filter would silently omit. */
+export function dailyRows(path: string, start: number): Promise<Map<string, number>> {
+  return serial(async () => {
+    const db = await connection();
+    // Files written before epoch or source_flag existed still have a
+    // defined meaning. An explicit null epoch has none.
+    const table = `read_parquet(${quote(path)})`;
+    const columns = new Set(
+      (await db.runAndReadAll(`DESCRIBE SELECT * FROM ${table}`))
+        .getRowObjects()
+        .map((r) => r.column_name),
+    );
+    const valid = [
+      "isfinite(time)",
+      "level_m IS NOT NULL",
+      "isfinite(level_m)",
+      "flag IN (0,1,2,3,4)",
+    ];
+    if (columns.has("epoch")) valid.push("epoch >= 1 AND epoch = trunc(epoch)");
+    if (columns.has("source_flag"))
+      valid.push("(source_flag IS NULL OR source_flag IN (0,1,2,3,4))");
+    if (columns.has("received")) valid.push("(received IS NULL OR isfinite(received))");
+    const rows = await db.runAndReadAll(
+      `SELECT station, count(*) AS n, count(DISTINCT epoch_ms(time)) AS stamps, min(epoch_ms(time)) AS first, max(epoch_ms(time)) AS last, count(*) FILTER (WHERE ${valid.join(" AND ")}) AS valid FROM ${table} GROUP BY station`,
+    );
+    const counts = new Map<string, number>();
+    for (const r of rows.getRowObjects()) {
+      if (
+        r.station == null ||
+        r.n !== r.valid ||
+        r.n !== r.stamps ||
+        Number(r.first) < start ||
+        Number(r.last) >= start + 86400000
+      )
+        throw new Error(
+          `${path}: invalid observation, duplicate or misplaced time for ${r.station}`,
+        );
+      counts.set(String(r.station), Number(r.n));
+    }
+    return counts;
+  });
+}
+
 /** The stations recent files hold values for; none from a file that doesn't exist. */
 export async function recentStations(paths: string | string[]): Promise<string[]> {
   const ids = new Set<string>();
@@ -1333,14 +1376,17 @@ export async function writeJsonArray(path: string, rows: object[]): Promise<void
 }
 
 /** A JSON value `writeJson` wrote, or null where there's none. */
-export async function readJson(path: string): Promise<unknown> {
+export async function readJson(path: string, { rejectNull = false } = {}): Promise<unknown> {
   if (!isRemote(path) && !existsSync(path)) return null;
   return serial(async () => {
     const db = await connection();
     try {
       const reader = await db.runAndReadAll(`SELECT content FROM read_text(${quote(path)})`);
       const [row] = reader.getRowObjects();
-      return row ? (JSON.parse(String(row.content)) as unknown) : null;
+      if (!row) return null;
+      const value: unknown = JSON.parse(String(row.content));
+      if (rejectNull && value === null) throw new Error(`Invalid JSON record at ${path}: null`);
+      return value;
     } catch (error) {
       if (isRemote(path) && isMissing(error)) return null;
       throw error;
