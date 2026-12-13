@@ -931,6 +931,11 @@ describe("foldObservationFile", () => {
     const own = await readObservations(missing);
     await foldObservationFile(missing, T, "NAP", window, fold);
     assert.deepEqual(seen, own);
+    // This pattern matches ab but skips the literal target. Never replace it.
+    const hidden = join(dir, "a[bc]", "2026.parquet");
+    await writeObservations(hidden, existing, "NAP");
+    await assert.rejects(foldObservationFile(hidden, T, "NAP", window, fold), /no exact match/);
+    await assert.rejects(readYearStats([hidden]), /no exact match/);
   });
 
   it("leaves the file as it is when the fold returns null", async () => {

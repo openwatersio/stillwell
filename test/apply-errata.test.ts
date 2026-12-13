@@ -35,6 +35,7 @@ import {
   type StoredStation,
 } from "../src/schema.ts";
 import { readObservationFile, writeObservations, writeStationList } from "../src/store/parquet.ts";
+import { writeYears } from "../src/store/years.ts";
 import {
   appliedBaselinePath,
   appliedPath,
@@ -172,6 +173,10 @@ describe("the plan", () => {
     ]);
     const found = planSource("rws", record("rws", []), now, new Map())!;
     const { stations } = reachOf(found.work, ["rws/a", "rws/b"], 2026);
+    assert.deepEqual(
+      reachOf(found.work, ["rws/a"], 2026, new Map([["rws/a", 1699]])).stations[0]!.ranges,
+      [[1699, 1999]],
+    );
     assert.deepEqual(
       stations.map((s) => [s.id, s.ranges]),
       [
@@ -748,6 +753,36 @@ describe("apply-errata.ts on a local store", () => {
     return root;
   }
 
+  it("releases an inventoried file before 1700 and retains the retired span", async () => {
+    const root = await store();
+    try {
+      const prior = recordOf(root);
+      const old = prior.errata.find((e) => e.id === "sfwmd-zz-retired")!;
+      old.since = null;
+      writeFileSync(appliedPath(root, "sfwmd"), JSON.stringify(prior));
+      await writeObservations(
+        seriesPath(root, "levels", "sfwmd", TPTS, 1699),
+        year(1699, [-Infinity, Infinity]),
+        "NGVD29",
+      );
+      await writeYears(root, "sfwmd", [{ id: "sfwmd/TPTS", epoch: null, year: null }]);
+      const held = run(root, "run");
+      assert.equal(held.status, 1);
+      assert.match(
+        held.stdout + held.stderr,
+        /not verified, inventory unavailable.*reconcile the inventory/,
+      );
+      await writeYears(root, "sfwmd", [{ id: "sfwmd/TPTS", epoch: 1, year: 1699 }]);
+      const result = run(root, "run");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const read = await flags(root, 1699, "1699-01-01", "1700-01-01");
+      assert.ok(read.length > 0 && read.every((f) => f === Flag.good));
+      assert.deepEqual(recordOf(root).released, [old]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("requalifies, publishes and verifies, then has nothing left to do", async () => {
     const root = await store();
     try {
@@ -906,6 +941,41 @@ describe("apply-errata.ts on a local store", () => {
       assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
       assert.match(accepted.stdout, /release check accepted/);
       assert.match(accepted.stdout, /- sfwmd: applied/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("checks a release before the first listed year even after reconciliation clears the mark", async () => {
+    const root = await store({ flat: true });
+    const plan = join(root, "plan.json");
+    const outcomes = join(root, "outcome");
+    try {
+      assert.equal(run(root, "plan", "--out", plan).status, 0);
+      const applied = run(
+        root,
+        "apply",
+        "sfwmd",
+        "--plan",
+        plan,
+        "--out",
+        join(outcomes, "sfwmd.json"),
+      );
+      assert.equal(applied.status, 0, applied.stderr);
+      spawnSync(process.execPath, ["scripts/ingest.ts", "publish"], {
+        env: { ...process.env, STILLWELL_STORE: root },
+      });
+      // A short listing missed the earlier file, which is still there.
+      await writeObservations(
+        seriesPath(root, "levels", "sfwmd", TPTS, 2023),
+        year(2023),
+        "NGVD29",
+      );
+      await writeYears(root, "sfwmd", [{ id: "sfwmd/TPTS", epoch: 1, year: 2023 }]);
+      const verified = run(root, "verify", "--plan", plan, "--outcomes", outcomes);
+      assert.equal(verified.status, 1, verified.stdout + verified.stderr);
+      assert.match(verified.stdout, /release check: .*2000-02-01/);
+      assert.equal(recordOf(root).held?.kind, "release");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

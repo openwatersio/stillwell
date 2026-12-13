@@ -192,6 +192,31 @@ describe("the source's years", () => {
     await assert.rejects(reconcileYears(root, "test"), /no test files listed/);
   });
 
+  it("keep the inventory when a transient read failure interrupts a rebuild", async () => {
+    const root = store();
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const stats = await writeObservations(file, rows(2), "NAP");
+    const row = {
+      id: "test/a",
+      epoch: 1,
+      year: 2024,
+      ...stats,
+      ...withMonths(undefined, new Map([[0, [1, 2]]])),
+    };
+    await writeYears(root, "test", [row]);
+    await assert.rejects(
+      reconcileYears(root, "test", {
+        rebuild: true,
+        time: async (step, work) => {
+          if (step === "reconcile: read years") throw new Error("timed out");
+          return work();
+        },
+      }),
+      /timed out/,
+    );
+    assert.deepEqual(await inventory(root), [row]);
+  });
+
   it("mark a station while a run writes it, and a later run reads what a stopped one left", async () => {
     const root = store();
     await writeYears(root, "test", []);
@@ -361,6 +386,57 @@ describe("the source's years", () => {
     );
   });
 
+  it("finishes a marked file within a one-file budget when the listing normalizes its path", async () => {
+    const root = store() + "/";
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const stats = await writeObservations(file, rows(2), "NAP");
+    await reconcileYears(root, "test", { start: true });
+    await markYears(root, "test", ["test/a"]);
+    assert.deepEqual(await reconcileYears(root, "test", { limit: 1 }), { read: 1, failed: [] });
+    assert.deepEqual(await inventory(root), [{ id: "test/a", epoch: 1, year: 2024, ...stats }]);
+  });
+
+  it("reread a marked file omitted by a partial listing without losing its fetch counts", async () => {
+    const root = store();
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const counts = withMonths(undefined, new Map([[0, [3, 1]]]));
+    const row = { id: "test/a", epoch: 1, year: 2024, ...counts };
+    const before = await writeObservations(file, rows(2), "NAP");
+    await writeYears(root, "test", [{ ...row, ...before }]);
+    await markYears(root, "test", ["test/a"]);
+    const after = await writeObservations(file, rows(4), "NAP");
+    await writeObservations(seriesPath(root, "levels", "test", "b", 2024), rows(2), "NAP");
+    const phases: string[] = [];
+    await reconcileYears(root, "test", {
+      time: async (step, work) => {
+        phases.push(step);
+        const result = await work();
+        if (step === "reconcile: list files" && Array.isArray(result))
+          result.splice(result.indexOf(file), 1);
+        return result;
+      },
+    });
+    assert.deepEqual((await readYears(root, "test"))?.get("test/a 1 2024"), { ...row, ...after });
+    assert.ok(phases.includes("reconcile: check missing"));
+    assert.equal((await readYears(root, "test"))?.has("test/a null null"), false);
+  });
+
+  it("preserve a marked file's fetch counts when the first reread fails", async () => {
+    const root = store();
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const counts = withMonths(undefined, new Map([[0, [3, 1]]]));
+    const row = { id: "test/a", epoch: 1, year: 2024, ...counts };
+    const before = await writeObservations(file, rows(2), "NAP");
+    await writeYears(root, "test", [{ ...row, ...before }]);
+    await markYears(root, "test", ["test/a"]);
+    writeFileSync(file, "not parquet");
+    assert.deepEqual(await reconcileYears(root, "test"), { read: 0, failed: [file] });
+    assert.ok((await inventory(root)).some((r) => r.id === row.id && r.year === null));
+    const after = await writeObservations(file, rows(4, Flag.suspect), "NAP");
+    assert.deepEqual(await reconcileYears(root, "test"), { read: 1, failed: [] });
+    assert.deepEqual(await inventory(root), [{ ...row, ...after }]);
+  });
+
   it("count UTC hours before 1970 as after it", async () => {
     const root = store();
     const file = seriesPath(root, "levels", "test", "a", 1969);
@@ -511,6 +587,34 @@ describe("levels outside the span", () => {
       new Map([["test/a", { below: 2, above: 0, years: [2026] }]]),
     );
     assert.deepEqual(await checkFile(yearsPath(root, "test"), FILES.inventory), []);
+  });
+
+  it("keep the mark on a pending file and take later counts before its first version", async () => {
+    const root = store();
+    await writeYears(root, "test", []);
+    const file = seriesPath(root, "levels", "test", "a", 2024);
+    const stats = await writeObservations(file, rows(2), "NAP");
+    const marked = await markYears(root, "test", ["test/a"]);
+    await commitYears(
+      root,
+      "test",
+      marked,
+      new Map([[file, null]]),
+      new Map([[file, new Map([[0, [2, 1]]])]]),
+    );
+    await commitYears(root, "test", [], new Map(), new Map([[file, new Map([[0, [1, 0]]])]]));
+    assert.ok((await readYears(root, "test"))!.has("test/a null null"));
+    await reconcileYears(root, "test");
+    assert.deepEqual(await inventory(root), [
+      {
+        id: "test/a",
+        epoch: 1,
+        year: 2024,
+        ...stats,
+        below_span: blank({ 0: 1 }),
+        above_span: blank({ 0: 0 }),
+      },
+    ]);
   });
 
   it("are none for a file no fetch has counted, and zero for one counted with none", async () => {

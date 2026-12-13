@@ -3,6 +3,7 @@ import {
   covers,
   dayAfter,
   errataOf,
+  FIRST_YEAR,
   idsOf,
   published,
   publishedMembers,
@@ -62,6 +63,8 @@ export interface Held {
 /** `<source>/.state/applied.json`. */
 export interface Applied {
   source: string;
+  /** Previous spans retained for audits and recovery, outside the active specs. */
+  released?: Spec[];
   errata: Spec[];
   /**
    * Specs a run may have applied or removed, saved before the first write.
@@ -79,8 +82,7 @@ export interface Applied {
 /** The most values one station-year may change outside the spans before a source is held. */
 export const OUTSIDE_LIMIT = 100;
 
-/** Where an open start reaches back to: requalify reads only the years a station has files for. */
-export const FIRST_YEAR = 1700;
+export { FIRST_YEAR };
 
 /** JSON with object keys sorted, so two equal values read the same. */
 const canonical = (value: unknown): string =>
@@ -190,11 +192,11 @@ export function specSpans(spec: Spec): [number, number][] {
 
 const yearOf = (day: string) => Number(day.slice(0, 4));
 
-/** The years a spec's runs reach: an open start from `FIRST_YEAR`, an open end through `thisYear`. */
-function yearsOf(spec: Spec, thisYear: number): number[] {
+/** The years a spec's runs reach: an open start from `FIRST_YEAR` or an earlier inventoried file, an open end through `thisYear`. */
+function yearsOf(spec: Spec, thisYear: number, first = FIRST_YEAR): number[] {
   const out: number[] = [];
   for (const [since, until] of spec.days ?? [[spec.since, spec.until]]) {
-    const start = since ? yearOf(since) : FIRST_YEAR;
+    const start = since ? yearOf(since) : first;
     const end = until ? yearOf(dayAfter(until, -1)) + 1 : thisYear + 1;
     for (let y = start; y < end; y++) out.push(y);
   }
@@ -234,6 +236,7 @@ export function reachOf(
   work: Work[],
   listed: string[],
   thisYear: number,
+  first: ReadonlyMap<string, number> = new Map(),
 ): { stations: Reach[]; unlisted: string[] } {
   const named = new Set(work.flatMap((w) => specsIn(w).flatMap((s) => s.stations ?? [])));
   const every = work.some((w) => specsIn(w).some((s) => s.stations === null));
@@ -243,7 +246,7 @@ export function reachOf(
     const specs = work.flatMap((w) => specsIn(w).filter((s) => reaches(s, id)));
     return {
       id,
-      ranges: ranges(specs.flatMap((s) => yearsOf(s, thisYear))),
+      ranges: ranges(specs.flatMap((s) => yearsOf(s, thisYear, first.get(id)))),
       spans: specs.flatMap(specSpans),
     };
   });
@@ -354,8 +357,15 @@ export function verified(
   waiting = new Set<string>(),
   now = new Date(),
 ): Applied {
+  const released = bySpec([
+    ...(record?.released ?? []),
+    ...plan.work.flatMap((w) =>
+      waiting.has(w.id) ? [] : w.old.filter((s) => sha(s) !== sha(w.new)),
+    ),
+  ]);
   return {
     source: plan.source,
+    ...(released.length ? { released } : {}),
     errata: bySpec([
       ...plan.specs.filter((s) => !waiting.has(s.id)),
       ...(record?.errata ?? []).filter((s) => waiting.has(s.id)),
@@ -438,7 +448,7 @@ const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
  * source flag better than suspect, no more than one in ten each station-day is
  * still suspect, since QC flags a few on its own. A value with no source flag
  * isn't counted, since whether its flag is the source's isn't known. An open
- * end reads from the station's first year in `first` to today. Returns the
+ * start reads from the lower bound in `first`, an open end through today. Returns the
  * station-days counted.
  */
 export async function checkReleased(
@@ -450,7 +460,7 @@ export async function checkReleased(
 ): Promise<number> {
   let days = 0;
   for (const [lo, hi] of released) {
-    const from = Math.max(lo, Date.UTC(first, 0, 1));
+    const from = lo === -Infinity ? Date.UTC(first, 0, 1) : lo;
     const to = Math.min(hi, utcDay(dayOf(now)) + DAY_MS);
     // A year at a time, so a long span reads each file once.
     for (

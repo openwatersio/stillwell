@@ -1,14 +1,12 @@
 // The chart of values per year by flag, drawn at build time on source pages and in the browser on station pages.
 import * as Plot from "@observablehq/plot";
+import { FLAGS } from "./flag-years";
 
-export const FLAGS = ["good", "interpolated", "preliminary", "suspect", "bad"];
 const FLAG_COLORS = FLAGS.map((flag) => `var(--sw-${flag})`);
 
 /** Values per year stacked by flag, from years-list rows. */
 export function flagChartOptions(years: Record<string, any>[], width = 720): Plot.PlotOptions {
-  const data = years.flatMap((y) =>
-    FLAGS.map((flag) => ({ year: y.year, flag, n: Number(y[flag] ?? 0) })),
-  );
+  const data = years.flatMap((y) => FLAGS.map((flag) => ({ year: y.year, flag, n: y[flag] })));
   return {
     width,
     height: 240,

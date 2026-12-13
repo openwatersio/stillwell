@@ -50,10 +50,15 @@ jobs:
           # --refetch, --existing-only, --skip-written, --skip-unscreened, --with-inactive, --rebuild-bounds, --rebuild-inventory, --all, --requalify, --resume, --only-fitted, --dry-run and --unattended.
           words=()
           skip=
+          literal=
+          dry=
           for arg in $ARGS; do
+            if [ -n "$literal" ]; then words+=("$arg"); continue; fi
             if [ -n "$skip" ]; then skip=; continue; fi
+            if [ "$arg" = --dry-run ]; then dry=1; fi
             case "$arg" in
-              --accept-epochs | --accept-withheld | --accept-matches | --prune | --no-publish | --refetch | --existing-only | --skip-written | --skip-unscreened | --with-inactive | --rebuild-bounds | --rebuild-inventory | --all | --requalify | --resume | --only-fitted | --dry-run | --unattended | --*=* | --) ;;
+              --) literal=1 ;;
+              --accept-epochs | --accept-withheld | --accept-matches | --prune | --no-publish | --refetch | --existing-only | --skip-written | --skip-unscreened | --with-inactive | --rebuild-bounds | --rebuild-inventory | --all | --requalify | --resume | --only-fitted | --dry-run | --unattended | --*=*) ;;
               --*) skip=1 ;;
               *) words+=("$arg") ;;
             esac
@@ -62,7 +67,7 @@ jobs:
             # links reads levels and writes only its own file, in the group Monthly's job takes.
             links) group=links ;;
             matches) group=matches ;;
-            backfill | compact | requalify | withhold | drop | misplaced | delete-years | years | analyze | fit) [ -n "${words[1]:-}" ] && group="store-${words[1]}" || group=store ;;
+            backfill | compact | requalify | withhold | drop | misplaced | delete-years | inventory | analyze | fit) [ -n "${words[1]:-}" ] && group="store-${words[1]}" || group=store ;;
             stations)
               echo "::error::Refresh station lists with the Monthly workflow, which runs each source in its own group and then publishes"
               exit 1
@@ -94,6 +99,11 @@ jobs:
                 --all) budget= ;;
               esac
             done
+            # The CLI starts its budget after setup and finishes work already in progress.
+            if [ "$CHAIN" = true ] && [[ "$given" =~ ^[0-9]{1,3}$ ]] && [[ "$TIMEOUT" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$((10#$given + 15))" -gt "$TIMEOUT" ]; then
+              echo "::error::A chained run needs at least 15 minutes beyond its budget for setup and saving progress"
+              exit 1
+            fi
             # The arguments' own budget is left as it is, so with `reread` it has to leave the
             # reading's 30 minutes and the last 30 itself.
             if [ "$REREAD" = true ] && [ -n "$given" ]; then
@@ -129,7 +139,7 @@ jobs:
           if [ "$CHAIN" = true ]; then
             resumes=
             [ "${words[0]:-}" = fit ] && resumes=yes
-            [ "${words[0]:-}" = backfill ] && [ "${words[2]:-}" = all ] && resumes=yes
+            [ "${words[0]:-}" = backfill ] && [ "${words[2]:-}" = all ] && [ "${#words[@]}" -eq 5 ] && resumes=yes
             for arg in $ARGS; do
               case "$arg" in
                 --) break ;;
@@ -161,9 +171,9 @@ jobs:
           fi
           # A station withheld or dropped leaves the link and match files too (the prune job);
           # `drop --dry-run` deletes nothing, while `withhold` takes no --dry-run.
-          case "${words[0]:-} $ARGS" in
-            "drop "*--dry-run*) ;;
-            "withhold "* | "drop "*) echo "prune=true" >> "$GITHUB_OUTPUT" ;;
+          case "${words[0]:-}" in
+            drop) [ -n "$dry" ] || echo "prune=true" >> "$GITHUB_OUTPUT" ;;
+            withhold) echo "prune=true" >> "$GITHUB_OUTPUT" ;;
           esac
         env:
           ARGS: ${{ inputs.args }}
@@ -199,7 +209,7 @@ jobs:
       # the run's commit, whose group job picked its lock.
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ inputs.args == 'publish' && 'main' || github.sha }}
+          ref: ${{ needs.group.outputs.command == 'publish' && 'main' || github.sha }}
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .mise.toml
@@ -208,9 +218,8 @@ jobs:
       # A run in this group never works beside a workflow's run that marks stations as being written, so
       # the marks a chained fit found were left by a run that stopped, and reading the files
       # again clears them, as the source's nightly compaction would. It lists the source's files
-      # as that compaction does: a listing that came back short drops the rows of the files it
-      # missed until the next compaction lists them, and the fit, which follows at once, refuses
-      # only a station whose last fit read one of those files. A file that can't be read, or 30
+      # as that compaction does, checking a previously known file directly if the listing missed it.
+      # A file that can't be read, or 30
       # minutes of reading, leaves stations marked: the fit still runs for the rest, at a source
       # that doesn't finalize, and the job fails after it (the last step).
       - id: reread
@@ -324,7 +333,8 @@ jobs:
                 --resume) resume= ;;
               esac
             done
-            args="$ARGS${resume:+ $resume}"
+            # After a user's -- the CLI would treat --resume as a positional argument.
+            args="${resume:+$resume }$ARGS"
           fi
           gh workflow run ingest.yml --ref main -f args="$args" -f timeout="$TIMEOUT" -f chain=true "${reread[@]}"
           if [ "$LEFT" -gt 0 ]; then

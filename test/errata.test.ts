@@ -1494,14 +1494,14 @@ describe("flaggedSpan", () => {
     }
   });
 
-  it("reads a span with no start from the station's first year", async () => {
+  it("reads a span with no start even before the first inventoried year", async () => {
     const read: string[] = [];
     const reader = {
       rows: async (path: string) => {
         assert.equal(path, "a/inventory.parquet");
         return [
           { id: "a/other", year: 1990 },
-          { id: "a/b", year: null },
+          { id: "a/other", year: null },
           { id: "a/b", year: 2017 },
           { id: "a/b", year: 2019 },
         ];
@@ -1514,12 +1514,40 @@ describe("flaggedSpan", () => {
       },
     } as unknown as StoreReader;
     await flaggedSpan(reader, { ...e, since: null, until: "2020-01-01" });
-    assert.deepEqual(read, [
+    assert.equal(read[0], "1700-01-01 1701-01-01");
+    assert.deepEqual(read.slice(-4), [
       "2017-01-01 2018-01-01",
       "2018-01-01 2019-01-01",
       "2019-01-01 2020-01-01",
       "2020-01-01 2020-01-02",
     ]);
+  });
+
+  it("defers an open-start check when a pending year can hide an earlier unflagged file", async () => {
+    const entry = errata.find((e) => e.id === "coops-brandywine-shoal-1998-datum")!;
+    const id = "coops/8555889";
+    const inventory = [
+      { id, year: null },
+      { id, year: 2000 },
+    ];
+    const reader = {
+      rows: async () => inventory,
+      levels: async (_station: string, since: string, until: string) =>
+        ["1999-02-01", "2000-02-01"]
+          .filter((d) => d >= since && d < until)
+          .map((d) => ({
+            time: DAY(d),
+            level: 1,
+            flag: d.startsWith("1999") ? Flag.good : Flag.suspect,
+            epoch: 1,
+          })),
+    } as unknown as StoreReader;
+    await assert.rejects(entry.check!(reader, entry), StoreReadError);
+    // Reconciliation can clear the mark without discovering the earlier file.
+    inventory.shift();
+    await assert.rejects(entry.check!(reader, entry), /1999-02-01, aren't suspect/);
+    inventory.length = 0;
+    await assert.rejects(entry.check!(reader, entry), /1999-02-01, aren't suspect/);
   });
 
   it("leaves the day before the span unjudged when asked", async () => {

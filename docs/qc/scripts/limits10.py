@@ -90,7 +90,8 @@ for sid, epoch, year in sorted(judged):
         continue
     rows = years_of(sid.split("/")[0]).get((sid, epoch), [])
     hist = sorted(
-        (y for y, h in rows if y != year and y not in touched[sid] and h >= 4000), key=lambda y: abs(y - year)
+        (y for y, h in rows if y != year and y not in touched[sid] and h is not None and h >= 4000),
+        key=lambda y: abs(y - year),
     )[:10]
     if not hist:
         continue

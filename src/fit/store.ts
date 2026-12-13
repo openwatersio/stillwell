@@ -347,6 +347,8 @@ export async function fitSource(
      * can't be told, which leaves a current fit's scores as they are. Not told where not given.
      */
     references?: (station: StoredStation) => Reference[] | null;
+    /** After a batch is stored, report the unfinished fits and scores, including later batches. */
+    checkpoint?: (progress: FitReport) => Promise<void>;
     log?: (line: string) => void;
   },
 ): Promise<FitReport> {
@@ -558,6 +560,10 @@ export async function fitSource(
     );
     report.left += late.length;
     await save();
+    await options.checkpoint?.({
+      ...report,
+      left: report.left + todo.length - i - batch.length + rescore.length,
+    });
     saved = true;
   }
   const score = options.score ?? scoreInWorker;
@@ -597,6 +603,10 @@ export async function fitSource(
     );
     report.left += late.length;
     await save();
+    await options.checkpoint?.({
+      ...report,
+      left: report.left + Math.max(0, rescore.length - i - BATCH),
+    });
     saved = true;
   }
   // With nothing fitted or scored, the files change only by the rows a save takes out.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { readCampaigns, writeCampaign } from "../src/jobs/backfill-left.ts";
@@ -25,12 +25,14 @@ import {
 } from "../src/backfill.ts";
 import {
   listYears,
+  readExtremes,
   readJsonArray,
   readObservationFile,
   readObservations,
   readStationBounds,
   readTimeBounds,
   readYearFiles,
+  writeExtremes,
   writeJsonArray,
   writeObservations,
   writeStationBounds,
@@ -38,6 +40,8 @@ import {
   writeStations,
 } from "../src/store/parquet.ts";
 import {
+  backfillLeftPath,
+  backfilledPath,
   boundsPath,
   emptyYearsPath,
   requalifyLeftPath,
@@ -45,9 +49,15 @@ import {
   seriesPath,
   stationListPath,
 } from "../src/store/paths.ts";
-import { readYears, withMonths, writeYears } from "../src/store/years.ts";
+import {
+  outOfSpan,
+  readYears,
+  reconcileYears,
+  withMonths,
+  writeYears,
+} from "../src/store/years.ts";
 import { keepsEmptyYears, readEmptyYears, writeEmptyYears } from "../src/empty-years.ts";
-import { readBackfilled } from "../src/backfilled.ts";
+import { readBackfilled, writeBackfilled } from "../src/backfilled.ts";
 import { Dropped } from "../src/span.ts";
 import { withinSpan } from "../src/sources/index.ts";
 import {
@@ -619,6 +629,14 @@ function backfillCoops(
 }
 
 describe("backfill script", () => {
+  it("refuses a date that would roll over into the next month", () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    for (const invalid of ["2019-02-31", "2019-02-31T00:00Z", "2019-2-31"]) {
+      const run = backfillCoops(store, ["all", invalid, "2019-03-04", "--budget", "10"]);
+      assert.ok(run.stderr.includes(`Not a date: ${invalid}`), run.stderr);
+    }
+  });
+
   it("walks a station named twice, by either form of its ID, once", async () => {
     // Each in its own store, since a run's responses are cached beside it.
     const fetches = async (ids: string) => {
@@ -799,6 +817,234 @@ describe("backfill script", () => {
     assert.deepEqual([...record.keys()], ["coops/9 levels 1 2021", "coops/9 levels 1 2022"]);
   });
 
+  it("retracts a previous empty year when a refetch returns unusable levels", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+    const first = backfillCoops(store, ["2", "2022", "2025", "--skip-written"], {
+      EMPTY_YEARS: "2022,2023,2024",
+    });
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal((await readEmptyYears(store, "coops", Date.now())).size, 3);
+    const saved = readFileSync(emptyYearsPath(store, "coops"));
+    await writeYears(store, "coops", [{ id: "coops/2", epoch: 1, year: 2023 }]);
+    await writeCampaign(store, "coops", [], "other", ["coops/2", "coops/3"]);
+    const retry = backfillCoops(store, ["2", "2023", "2024", "--refetch"], {
+      OVERSIZED_LEVELS: "1",
+      STILLWELL_CACHE: join(store, "..", "retry"),
+    });
+    assert.equal(retry.status, 1, retry.stderr);
+    assert.deepEqual((await readBackfilled(store, "coops")).get("coops/2")?.get(1), [
+      [2022, 2023],
+      [2024, 2025],
+    ]);
+    assert.deepEqual(
+      [...(await readEmptyYears(store, "coops", Date.now())).keys()],
+      ["coops/2 levels 1 2022", "coops/2 levels 1 2024"],
+    );
+    assert.equal((await readYears(store, "coops"))?.size, 0);
+    assert.deepEqual((await readCampaigns(store, "coops"))[0]?.done, ["coops/3"]);
+    writeFileSync(emptyYearsPath(store, "coops"), saved);
+    const next = backfillCoops(store, ["2", "2023", "2024", "--skip-written"], {
+      STILLWELL_CACHE: join(store, "..", "fresh"),
+    });
+    assert.match(next.stderr, /^fetch .*begin_date=2023/m);
+    assert.equal(next.status, 0, next.stderr);
+  });
+
+  for (const suffix of ["", " v2"])
+    it(`rechecks legacy empty answers on upgrade from a ${suffix.trim() || "main"} campaign`, async () => {
+      const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+      await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+      const key = "2023-01-01T00:00:00.000Z 2024-01-01T00:00:00.000Z  written active";
+      await writeCampaign(store, "coops", [], key + suffix, ["coops/2"]);
+      await writeBackfilled(store, "coops", new Map([["coops/2", new Map([[1, [[2022, 2025]]]])]]));
+      await writeJsonArray(emptyYearsPath(store, "coops"), [
+        { key: "coops/2 levels 1 2023", seen: new Date().toISOString() },
+      ]);
+      const run = backfillCoops(
+        store,
+        ["all", "2023", "2024", "--skip-written", "--budget", "60", "--resume"],
+        { OVERSIZED_LEVELS: "1" },
+      );
+      assert.match(run.stderr, /^fetch .*begin_date=2023/m);
+      assert.equal(run.status, 1, run.stderr);
+      const coverage = await readBackfilled(store, "coops");
+      assert.deepEqual(coverage.get("coops/2")?.get(1), [
+        [2022, 2023],
+        [2024, 2025],
+      ]);
+      assert.ok(coverage.invalidated?.has("coops/2 levels 1 2023"));
+      assert.ok((await readCampaigns(store, "coops")).every((c) => !c.done.includes("coops/2")));
+    });
+
+  it("retries a campaign reopen that failed while the retraction was saved", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+    const key = "2023-01-01T00:00:00.000Z 2024-01-01T00:00:00.000Z  written active v3";
+    await writeCampaign(store, "coops", [], key, ["coops/2"]);
+    const path = backfillLeftPath(store, "coops");
+    const campaign = readFileSync(path);
+    writeFileSync(path, "bad JSON");
+    const rejected = backfillCoops(store, ["2", "2023", "2024", "--refetch"], {
+      OVERSIZED_LEVELS: "1",
+      STILLWELL_CACHE: join(store, "..", "rejected"),
+    });
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /reopening stations/);
+    const record = await readBackfilled(store, "coops");
+    const saved = record.invalidated!.get("coops/2 levels 1 2023")!;
+    assert.equal(saved.reopen, true);
+    const ordinary = backfillCoops(store, ["2", "2024", "2025", "--refetch"]);
+    assert.equal(ordinary.status, 0, ordinary.stderr);
+    assert.match(ordinary.stderr, /^fetch .*begin_date=2024/m);
+    assert.equal(
+      (await readBackfilled(store, "coops")).invalidated?.get("coops/2 levels 1 2023")?.reopen,
+      true,
+    );
+    writeFileSync(path, campaign);
+    writeFileSync(backfilledPath(store, "coops"), "bad JSON");
+    const fresh = backfillCoops(store, ["all", "2023", "2024", "--budget", "60"]);
+    assert.equal(fresh.status, 1);
+    assert.doesNotMatch(fresh.stderr, /^fetch /m);
+    assert.deepEqual(readFileSync(path), campaign);
+    const blocked = backfillCoops(store, [
+      "all",
+      "2023",
+      "2024",
+      "--skip-written",
+      "--budget",
+      "60",
+      "--resume",
+    ]);
+    assert.equal(blocked.status, 1);
+    assert.deepEqual(readFileSync(path), campaign);
+    saved.at = Date.now() - 31 * 86400000;
+    await writeBackfilled(store, "coops", record);
+    const run = backfillCoops(store, [
+      "all",
+      "2023",
+      "2024",
+      "--skip-written",
+      "--budget",
+      "60",
+      "--resume",
+    ]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stderr, /^fetch .*begin_date=2023/m);
+    assert.deepEqual(await readCampaigns(store, "coops"), []);
+    assert.equal((await readBackfilled(store, "coops")).invalidated, undefined);
+  });
+
+  it("reuses an empty checkpoint saved before the batch completed", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+    const now = Date.now();
+    await writeEmptyYears(
+      store,
+      "coops",
+      new Map([["coops/2 levels 1 2023", new Date(now).toISOString()]]),
+      now,
+    );
+    const run = backfillCoops(store, [
+      "all",
+      "2023",
+      "2024",
+      "--skip-written",
+      "--budget",
+      "60",
+      "--resume",
+    ]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stderr, /^fetch /m);
+    assert.deepEqual((await readBackfilled(store, "coops")).get("coops/2")?.get(1), [[2023, 2024]]);
+  });
+
+  it("withdraws an empty answer even when a neighbor stops QC", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+    const first = backfillCoops(store, ["2", "2023", "2024", "--skip-written"], {
+      EMPTY_YEARS: "2023",
+    });
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal((await readEmptyYears(store, "coops", Date.now())).size, 1);
+    const neighbor = seriesPath(store, "levels", "coops", "2", 2024);
+    mkdirSync(dirname(neighbor), { recursive: true });
+    writeFileSync(neighbor, "not parquet");
+    const run = backfillCoops(store, ["2", "2023", "2024", "--refetch"], {
+      STILLWELL_CACHE: join(store, "..", "new"),
+    });
+    assert.equal(run.status, 1, run.stderr);
+    assert.equal((await readEmptyYears(store, "coops", Date.now())).size, 0);
+    assert.equal((await readBackfilled(store, "coops")).size, 0);
+  });
+
+  it("leaves rejected partial years due for a budgeted retry", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+    const run = backfillCoops(store, ["all", "2023-07-01", "2023-08-01", "--budget", "60"], {
+      OVERSIZED_LEVELS: "1",
+    });
+    assert.deepEqual(
+      (await readCampaigns(store, "coops")).map((c) => c.done),
+      [[]],
+      run.stdout + run.stderr,
+    );
+    assert.equal(run.status, 1, run.stderr);
+    const retry = backfillCoops(
+      store,
+      ["all", "2023-07-01", "2023-08-01", "--budget", "60", "--resume"],
+      { STILLWELL_CACHE: join(store, "..", "retry") },
+    );
+    assert.equal(retry.status, 0, retry.stderr);
+    assert.match(retry.stderr, /^fetch .*begin_date=2023/m);
+    assert.deepEqual(await readCampaigns(store, "coops"), []);
+  });
+
+  it("never caches rejected high and low waters as empty", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [
+      { ...coopsStation("2", "active"), products: ["extremes"] },
+    ]);
+    const run = backfillCoops(store, ["2", "2023", "2024", "--skip-written"], {
+      OVERSIZED_LEVELS: "1",
+    });
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /no storable extremes/);
+    assert.equal((await readEmptyYears(store, "coops", Date.now())).size, 0);
+  });
+
+  it("checks an existing file when only nonnumeric readings arrived", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+    await writeObservations(
+      seriesPath(store, "levels", "coops", "2", 2023),
+      [{ time: Date.UTC(2023, 6, 1), level: 1, flag: Flag.good }],
+      "STND",
+    );
+    const run = backfillCoops(store, ["2", "2023", "2024", "--refetch"], {
+      NONNUMERIC_LEVELS: "1",
+    });
+    assert.match(run.stdout, /left out/);
+    assert.equal(run.status, 0, run.stderr);
+  });
+
+  it("retries a full year of unrepresentable readings without recording an empty year", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("2", "active")]);
+    const args = ["2", "2023", "2024", "--skip-written"];
+    const first = backfillCoops(store, args, { OVERSIZED_LEVELS: "1" });
+    assert.equal((await readEmptyYears(store, "coops", Date.now())).size, 0, first.stdout);
+    assert.equal((await readBackfilled(store, "coops")).size, 0);
+    assert.equal(first.status, 1, first.stderr);
+    assert.match(first.stderr, /no storable/i);
+    // The response cache still has the oversized readings. A retry on a
+    // fresh runner must reach the service instead of skipping a saved year.
+    const second = backfillCoops(store, args, { STILLWELL_CACHE: join(store, "..", "retry") });
+    assert.equal(second.status, 0, second.stderr);
+    assert.match(second.stderr, /^fetch .*begin_date=2023/m);
+    assert.equal((await readBackfilled(store, "coops")).size, 1);
+  });
+
   it("with --skip-written, skips a year it found empty, for 30 days", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     await writeStationList(stationListPath(store, "coops"), [coopsStation("9", "active")]);
@@ -902,6 +1148,29 @@ describe("backfill script", () => {
     const run = backfillCoops(store, ["9", "2026", "2027"], { EMPTY_YEARS: "2026" });
     assert.equal(run.status, 0, run.stderr);
     assert.equal((await readBackfilled(store, "coops")).get("coops/9"), undefined);
+    const missed = backfillCoops(store, ["9", "2026", "2027"], { EMPTY_YEARS: "2026" }, [
+      "./test/fixtures/omit-listed-year.ts",
+    ]);
+    assert.equal(missed.status, 0, missed.stderr);
+    assert.equal((await readBackfilled(store, "coops")).get("coops/9"), undefined);
+  });
+
+  it("doesn't cache an empty answer when the listing missed the stored year", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("9", "active")]);
+    await writeObservations(
+      seriesPath(store, "levels", "coops", "9", 2021),
+      [{ time: Date.UTC(2021, 10, 1), level: 1, flag: Flag.good }],
+      "STND",
+    );
+    const run = backfillCoops(
+      store,
+      ["9", "2021", "2022", "--skip-written"],
+      { EMPTY_YEARS: "2021" },
+      ["./test/fixtures/omit-listed-year.ts"],
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal((await readEmptyYears(store, "coops", Date.UTC(2027, 0, 2))).size, 0);
   });
 
   it("refetches every station with preliminary values, active or not, and reads them again", async () => {
@@ -1166,6 +1435,164 @@ describe("backfill script", () => {
     assert.equal(after.filter((p) => p === null).length, 100);
   });
 
+  it("keeps the latest fetch counts on an existing year after a reported write error", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
+    const file = seriesPath(store, "levels", "coops", "1", 2023);
+    const stats = await writeObservations(
+      file,
+      [{ time: Date.UTC(2023, 0, 1), level: 0, flag: Flag.good }],
+      "STND",
+    );
+    for (const [fixture, message, copied] of [
+      ["fail-year-copy", /failed before year COPY/, false],
+      ["fail-year-stats", /failed after year COPY/, true],
+    ] as const) {
+      await writeYears(store, "coops", [{ id: "coops/1", epoch: 1, year: 2023, ...stats }]);
+      const run = backfillCoops(store, ["1", "2023", "2024"], { FILL_YEARS: "2023" }, [
+        `./test/fixtures/${fixture}.ts`,
+      ]);
+      assert.equal(run.status, 1, run.stderr);
+      assert.match(run.stderr, message);
+      const pending = (await readYears(store, "coops"))!;
+      assert.ok(pending.has("coops/1 null null"));
+      assert.equal(pending.get("coops/1 1 2023")?.version, stats.version);
+      await reconcileYears(store, "coops");
+      const row = (await readYears(store, "coops"))!.get("coops/1 1 2023")!;
+      assert.equal(row.version !== stats.version, copied);
+      assert.deepEqual(row.below_span, Array(12).fill(1));
+    }
+  });
+
+  it("keeps an unlisted year's counts when a neighbor read prevents QC", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
+    await writeYears(store, "coops", []);
+    const path = (y: number) => seriesPath(store, "levels", "coops", "1", y);
+    const stored = [{ time: Date.UTC(2023, 0, 1), level: 0, flag: Flag.good }];
+    await writeObservations(path(2023), stored, "STND");
+    writeFileSync(path(2024), "not parquet");
+    const run = backfillCoops(store, ["1", "2023", "2024"], { FILL_YEARS: "2023" });
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /2024\.parquet/);
+    assert.deepEqual(await readObservations(path(2023)), stored);
+    assert.equal((await readBackfilled(store, "coops")).size, 0);
+    const pending = (await readYears(store, "coops"))!;
+    assert.ok(pending.has("coops/1 null null"));
+    assert.deepEqual(pending.get("coops/1 1 2023")?.below_span, Array(12).fill(1));
+  });
+
+  it("keeps counts of oversized levels on an unlisted file without inventing an absent one", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(
+      stationListPath(store, "coops"),
+      ["1", "2"].map((id) => coopsStation(id, "active")),
+    );
+    await writeYears(store, "coops", [{ id: "coops/1", epoch: null, year: null }]);
+    const file = seriesPath(store, "levels", "coops", "1", 2023);
+    const stats = await writeObservations(
+      file,
+      [{ time: Date.UTC(2023, 6, 1), level: 1, flag: Flag.good }],
+      "STND",
+    );
+    const run = backfillCoops(store, ["1,2", "2023-07-01", "2023-08-01", "--refetch"], {
+      OVERSIZED_LEVELS: "1",
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const pending = (await readYears(store, "coops"))!;
+    assert.ok(pending.has("coops/1 null null"));
+    assert.equal(pending.get("coops/1 1 2023")?.above_span?.[6], 1);
+    assert.ok(!pending.has("coops/2 1 2023"));
+    await reconcileYears(store, "coops");
+    const years = (await readYears(store, "coops"))!;
+    assert.deepEqual([...years.keys()], ["coops/1 1 2023"]);
+    assert.equal(years.get("coops/1 1 2023")?.version, stats.version);
+    assert.deepEqual(outOfSpan([...years.values()]).get("coops/1"), {
+      below: 0,
+      above: 1,
+      years: [2023],
+    });
+  });
+
+  it("keeps only the station mark when a new year's COPY fails before writing", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
+    await writeYears(store, "coops", []);
+    const run = backfillCoops(store, ["1", "2023", "2024"], { FILL_YEARS: "2023" }, [
+      "./test/fixtures/fail-year-copy.ts",
+    ]);
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /failed before year COPY/);
+    assert.match(run.stderr, /--refetch/);
+    assert.deepEqual([...(await readYears(store, "coops"))!.keys()], ["coops/1 null null"]);
+    assert.deepEqual(await reconcileYears(store, "coops"), { read: 0, failed: [] });
+    assert.equal((await readYears(store, "coops"))!.size, 0);
+  });
+
+  it("recovers the counts when the first COPY lands but its acknowledgment is lost", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    await writeStationList(stationListPath(store, "coops"), [coopsStation("1", "active")]);
+    await writeYears(store, "coops", []);
+    const run = backfillCoops(
+      store,
+      ["1", "2023", "2025", "--concurrency", "1"],
+      { FILL_YEARS: "2023", LOSE_COPY_ACK: "1" },
+      ["./test/fixtures/fail-year-copy.ts"],
+    );
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /lost year COPY acknowledgment/);
+    const pending = (await readYears(store, "coops"))!;
+    assert.ok(pending.has("coops/1 null null"));
+    assert.ok(pending.get("coops/1 1 2024")?.version, "the second COPY succeeds");
+    assert.deepEqual(pending.get("coops/1 1 2023")?.below_span, Array(12).fill(1));
+    assert.equal(pending.get("coops/1 1 2023")?.version, undefined);
+    await reconcileYears(store, "coops");
+    const fixed = (await readYears(store, "coops"))!;
+    assert.ok(!fixed.has("coops/1 null null"));
+    assert.deepEqual(fixed.get("coops/1 1 2023")?.below_span, Array(12).fill(1));
+  });
+
+  it("keeps a new year's fetch counts under its station mark when statistics fail after COPY", async () => {
+    const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
+    const stations = ["1", "2"].map((id) => coopsStation(id, "active"));
+    await writeStationList(stationListPath(store, "coops"), stations);
+    await writeYears(store, "coops", []);
+    const run = backfillCoops(
+      store,
+      ["all", "2023", "2025", "--concurrency", "1"],
+      { FILL_YEARS: "2023" },
+      ["./test/fixtures/fail-year-stats.ts"],
+    );
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /coops\/1 levels 2023: failed after year COPY/);
+    assert.ok((await readObservations(seriesPath(store, "levels", "coops", "1", 2023))).length);
+    const pending = (await readYears(store, "coops"))!;
+    assert.deepEqual(
+      [...pending.keys()],
+      ["coops/1 1 2023", "coops/1 1 2024", "coops/1 null null", "coops/2 1 2023", "coops/2 1 2024"],
+    );
+    const row = {
+      id: "coops/1",
+      epoch: 1,
+      year: 2023,
+      below_span: Array(12).fill(1),
+      above_span: Array(12).fill(0),
+    };
+    assert.deepEqual(pending.get("coops/1 1 2023"), row);
+    // An interrupted reconciliation must carry forward a row that has no version yet.
+    await reconcileYears(store, "coops", { limit: 0 });
+    assert.deepEqual((await readYears(store, "coops"))!.get("coops/1 1 2023"), row);
+    assert.deepEqual(await reconcileYears(store, "coops"), { read: 2, failed: [] });
+    const recovered = (await readYears(store, "coops"))!;
+    assert.ok(!recovered.has("coops/1 null null"));
+    assert.ok(recovered.get("coops/1 1 2023")?.version);
+    assert.deepEqual(outOfSpan([...recovered.values()]).get("coops/1"), {
+      below: 12,
+      above: 0,
+      years: [2023],
+    });
+  });
+
   it("keeps the levels outside the span each fetch sent, by month, on the year's row, and a refetch replaces them", async () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
     const store = join(root, "store");
@@ -1217,6 +1644,15 @@ describe("backfill script", () => {
     );
     // The same answer fetched again is the same count, not twice it, though the file is unchanged.
     assert.equal(backfill("--refetch").status, 0);
+    assert.deepEqual(await counts(), [[2024, monthly, none]]);
+
+    // A stopped writer can leave a complete file with no inventory row.
+    await writeYears(store, "coops", []);
+    assert.equal(backfill("--refetch").status, 0);
+    const pending = (await readYears(store, "coops"))!;
+    assert.deepEqual(pending.get("coops/1 1 2024")?.below_span, monthly);
+    assert.ok(pending.has("coops/1 null null"));
+    await reconcileYears(store, "coops");
     assert.deepEqual(await counts(), [[2024, monthly, none]]);
   });
 
@@ -1429,7 +1865,7 @@ describe("a budgeted backfill", () => {
       );
       return { ...run, outputs: readFileSync(outputs, "utf8") };
     };
-    const key = "2024-01-01T00:00:00.000Z 2025-01-01T00:00:00.000Z  complete active";
+    const key = "2024-01-01T00:00:00.000Z 2025-01-01T00:00:00.000Z  complete active v3";
 
     // 0 walks none, and starts the record.
     const none = backfill(["--budget", "0"]);
@@ -1694,16 +2130,11 @@ describe("backfillYear", () => {
     await seed(uncached!);
     // A new history, then a revised one over the files it wrote.
     for (const shift of [0, 0.01]) {
-      const walkFiles = seriesFiles(
-        dirOf(cached!),
-        await listYears(dirOf(cached!)),
-        readObservationFile,
-      );
+      // Even an empty listing mustn't drop the adjacent years from QC.
+      const walkFiles = seriesFiles(dirOf(cached!), readObservationFile);
       await walk(cached!, shift, async () => walkFiles);
       // As before the cache: every read made again, every year.
-      await walk(uncached!, shift, async (dir) =>
-        seriesFiles(dir, await listYears(dir), readObservationFile),
-      );
+      await walk(uncached!, shift, async (dir) => seriesFiles(dir, readObservationFile));
       assert.deepEqual(bytes(cached!), bytes(uncached!));
     }
     // The flags QC set lean on the neighbors, so the comparison means something.
@@ -1716,7 +2147,7 @@ describe("backfillYear", () => {
     );
   });
 
-  it("reads each year file at most once, and none the listing didn't find", async () => {
+  it("reads each target once, including a year missing from the listing", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     await seed(store);
     const reads: string[] = [];
@@ -1724,17 +2155,112 @@ describe("backfillYear", () => {
       reads.push(relative(dirOf(store), path));
       return readObservationFile(path);
     };
-    const files = seriesFiles(dirOf(store), await listYears(dirOf(store)), counting);
+    const files = seriesFiles(dirOf(store), counting);
     await walk(store, 0, async () => files);
-    // Five years written, from the three seeded files read once each.
-    assert.deepEqual(reads.sort(), ["1999.parquet", "2002.parquet", "2005.parquet"]);
+    // Five targets and two neighbors. An unlisted neighbor becomes a target on the next step.
+    assert.deepEqual(
+      reads.sort(),
+      [1999, ...years, 2005].map((y) => `${y}.parquet`),
+    );
     reads.length = 0;
-    const again = seriesFiles(dirOf(store), await listYears(dirOf(store)), counting);
+    const again = seriesFiles(dirOf(store), counting);
     await walk(store, 0.01, async () => again);
     assert.deepEqual(
       reads.sort(),
       [1999, ...years, 2005].map((y) => `${y}.parquet`),
     );
+  });
+
+  describe("when the listing omits the target year", () => {
+    const january = { time: +Y2024, level: 1, flag: Flag.good };
+    const july = { ...january, time: Date.UTC(2024, 6, 1), level: 2 };
+    const december = { ...january, time: Date.UTC(2024, 11, 1), level: 3 };
+    const fill = (dir: string) =>
+      backfillYear(
+        { ...source(0), keepsStored: true, observations: async () => [december] },
+        station,
+        "levels",
+        new Date(december.time),
+        Y2025,
+        epoch,
+        seriesFiles(dir, readObservationFile),
+        new Map(),
+      );
+
+    it("creates a genuinely absent file even if a glob matches another station", async () => {
+      const store = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const dir = join(store, "a*");
+      await writeObservations(join(store, "ab", "2024.parquet"), [january], "MLLW");
+      assert.equal(await fill(dir), 1);
+      assert.deepEqual(
+        (await readObservations(join(dir, "2024.parquet"))).map((r) => r.time),
+        [december.time],
+      );
+    });
+
+    it("keeps earlier levels", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const path = join(dir, "2024.parquet");
+      await writeObservations(path, [january, july], "STND");
+      assert.equal(await fill(dir), 3);
+      assert.deepEqual(
+        (await readObservations(path)).map((r) => r.time),
+        [january.time, july.time, december.time],
+      );
+    });
+
+    it("refuses a different datum and leaves the file intact", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const path = join(dir, "2024.parquet");
+      await writeObservations(path, [january], "MLLW");
+      await assert.rejects(fill(dir), /holds MLLW, not STND/);
+      assert.deepEqual(await readObservationFile(path), { rows: [january], datums: ["MLLW"] });
+    });
+
+    it("does not overwrite an unreadable file", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const path = join(dir, "2024.parquet");
+      writeFileSync(path, "truncated");
+      await assert.rejects(fill(dir), /parquet/i);
+      assert.equal(readFileSync(path, "utf8"), "truncated");
+    });
+
+    it("refuses a glob that matches another file and misses the target itself", async () => {
+      const store = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const dir = join(store, "a[bc]");
+      const path = join(dir, "2024.parquet");
+      await writeObservations(path, [january], "STND");
+      await writeObservations(join(store, "ab", "2024.parquet"), [july], "STND");
+      const before = readFileSync(path);
+      await assert.rejects(fill(dir), /no exact match/);
+      assert.deepEqual(readFileSync(path), before);
+    });
+
+    it("merges only the station's own extremes when its ID has a glob character", async () => {
+      const store = mkdtempSync(join(tmpdir(), "stillwell-backfill-"));
+      const own = coopsStation("a*", "active");
+      const dir = seriesDir(store, "extremes", "coops", own.source_id);
+      const path = join(dir, "2024.parquet");
+      const low = { ...january, type: "low" as const };
+      const high = { ...december, type: "high" as const };
+      await writeExtremes(path, [low], "STND");
+      await writeExtremes(
+        seriesPath(store, "extremes", "coops", "ab", 2024),
+        [{ ...low, time: july.time }],
+        "MLLW",
+      );
+      await backfillYear(
+        { ...source(0), extremes: async () => [high] },
+        { ...own, products: ["extremes"] },
+        "extremes",
+        new Date(december.time),
+        Y2025,
+        epoch,
+        seriesFiles(dir, readerOf("extremes")),
+        new Map(),
+      );
+      assert.deepEqual(await readExtremes(path), [low, high]);
+    });
   });
 
   it("reads a year again after its read fails", async () => {
@@ -1750,7 +2276,7 @@ describe("backfillYear", () => {
       }
       return readObservationFile(path);
     };
-    const files = seriesFiles(dirOf(store), await listYears(dirOf(store)), flaky);
+    const files = seriesFiles(dirOf(store), flaky);
     // 2001's read of its neighbor 2002 fails, so 2001 fails; 2002 reads it again.
     await assert.rejects(
       walk(store, 0, async () => files),
@@ -1763,19 +2289,18 @@ describe("backfillYear", () => {
   it("reads a year again after its write fails", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     await seed(store);
-    const reads: string[] = [];
-    const counting = (path: string) => {
-      reads.push(relative(dirOf(store), path));
-      return readObservationFile(path);
+    let reads = 0;
+    const counting = async (path: string) => {
+      const file = await readObservationFile(path);
+      // Create the directory after the read so only the write fails.
+      if (path.endsWith("2004.parquet") && ++reads === 1) mkdirSync(path);
+      return file;
     };
-    const files = seriesFiles(dirOf(store), await listYears(dirOf(store)), counting);
-    // A directory where 2004's file goes fails its write; 2003 has read 2004 as empty.
-    mkdirSync(join(dirOf(store), "2004.parquet"));
+    const files = seriesFiles(dirOf(store), counting);
     await assert.rejects(walk(store, 0, async () => files));
-    assert.ok(!reads.includes("2004.parquet"));
     rmSync(join(dirOf(store), "2004.parquet"), { recursive: true });
     await files.get(2004);
-    assert.ok(reads.includes("2004.parquet"));
+    assert.equal(reads, 2);
   });
 
   it("keeps every stored value of a keepsStored source, such as a day it fetched nothing for", async () => {
@@ -1805,7 +2330,7 @@ describe("backfillYear", () => {
       new Date(from),
       new Date(to),
       epoch,
-      seriesFiles(dirOf(store), await listYears(dirOf(store)), readObservationFile),
+      seriesFiles(dirOf(store), readObservationFile),
       new Map(),
     );
     const rows = await readObservations(path);
@@ -1844,7 +2369,7 @@ describe("backfillYear", () => {
       new Date(from),
       new Date(to),
       epoch,
-      seriesFiles(dirOf(store), await listYears(dirOf(store)), readObservationFile),
+      seriesFiles(dirOf(store), readObservationFile),
       new Map(),
     );
     const rows = await readObservations(path);
@@ -1872,7 +2397,7 @@ describe("backfillYear", () => {
         new Date(from),
         new Date(to),
         epoch,
-        seriesFiles(dirOf(store), await listYears(dirOf(store)), readObservationFile),
+        seriesFiles(dirOf(store), readObservationFile),
         new Map(),
         report,
       );
@@ -2033,12 +2558,12 @@ describe("backfillYear", () => {
     });
   });
 
-  it("reads extremes once, for their datum and rows", async () => {
+  it("reads each target's extremes once, for their datum and rows", async () => {
     const store = join(mkdtempSync(join(tmpdir(), "stillwell-backfill-")), "store");
     const dir = seriesDir(store, "extremes", "coops", "8000001");
     let reads = 0;
     const read = readerOf("extremes");
-    const files = seriesFiles(dir, new Set([2000]), (path: string) => (reads++, read(path)));
+    const files = seriesFiles(dir, (path: string) => (reads++, read(path)));
     const extremes = {
       metadata: { id: "coops" },
       extremes: async (_: Station, from: Date) => [
@@ -2056,7 +2581,7 @@ describe("backfillYear", () => {
         files,
         new Map(),
       );
-    assert.equal(reads, 1);
+    assert.equal(reads, 2);
   });
 });
 
@@ -2218,6 +2743,34 @@ describe("requalify script", () => {
     return { store, left };
   };
 
+  it("keeps a requalification worker's station marked when a write throws after COPY", async () => {
+    const { store } = await seed();
+    const path = seriesPath(store, "levels", "coops", "2001", 2024);
+    await writeObservations(
+      path,
+      [{ time: Date.UTC(2024, 0, 1), level: 1, flag: Flag.good }],
+      "STND",
+    );
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "./test/fixtures/fail-year-stats.ts",
+        "scripts/ingest.ts",
+        "requalify",
+        "coops",
+        "2001",
+        "2024",
+        "2025",
+      ],
+      { encoding: "utf8", env: { ...process.env, STILLWELL_STORE: store } },
+    );
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stdout + result.stderr, /failed after year COPY/);
+    assert.equal((await readObservations(path))[0]!.source_flag, Flag.good);
+    assert.ok((await readYears(store, "coops"))!.has("coops/2001 null null"));
+  });
+
   it("takes the stations with a year in range, the last budgeted run's left first", async () => {
     const { store, left } = await seed();
     // Without source_flag, so a requalify of the year fills it in.
@@ -2275,6 +2828,8 @@ describe("requalify script", () => {
     const { status, stdout, stderr } = run(store, ["coops/2000", "2026", "2027"]);
     assert.equal(status, 1, stderr);
     assert.match(stdout, /coops\/2000: /);
+    // The neighboring year failed before any write, so no file needs a reread.
+    assert.equal((await readYears(store, "coops"))!.has("coops/2000 null null"), false);
   });
 
   it("takes every listed station without a budget", async () => {

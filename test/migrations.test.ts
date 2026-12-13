@@ -1226,7 +1226,8 @@ describe("the stopped job", () => {
     const taking = { ID: "20261102-b", STOPPED, SINCE: ago(7200) };
     for (const fails of ["list", "create"]) await calls(taking, "", { fails });
     for (const fails of ["view", "comment", "edit"]) await calls(taking, "another", { fails });
-    await calls({ STOPPED, SINCE: ago(7200) }, "", { fails: "list", status: 1 });
+    for (const fails of ["list", "create"])
+      await calls({ STOPPED, SINCE: ago(7200) }, "", { fails, status: 1 });
     // A comment that fails leaves the body as it was, so the next run says it again.
     assert.doesNotMatch(await calls(taking, "another", { fails: "comment" }), /issue edit/);
   });

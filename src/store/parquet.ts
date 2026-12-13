@@ -133,18 +133,20 @@ async function connect(): Promise<DuckDBConnection> {
  * Observations: `time`, `level_m`, `flag`, `source_flag`, `received`, `datum`,
  * sorted by time.
  * `datum` is the same on every row; it lets a reader, and the next write, check
- * that a file holds one datum.
+ * that a file holds one datum. `copied` runs when COPY succeeds, before the
+ * separate query for the year's statistics.
  */
 export function writeObservations(
   path: string,
   rows: Observation[],
   datum: string,
+  copied?: () => void,
 ): Promise<YearStats> {
   return serial(async () => {
     const table = await createTable();
     try {
       await appendObservations(table, rows);
-      return await writeObservationTable(path, table, datum);
+      return await writeObservationTable(path, table, datum, copied);
     } finally {
       await dropTable(table);
     }
@@ -211,7 +213,7 @@ export function foldObservationFile(
           .getRowObjects()
           .map((r) => String(r.type));
         const own = names.filter((n) => posix.normalize(n) === posix.normalize(path));
-        // With none of its own, every row read is another file's: the file is missing.
+        requireExactTarget(path, own.length > 0);
         await db.run(
           own.length
             ? `DELETE FROM ${read} WHERE type NOT IN (${own.map(quote).join(", ")})`
@@ -294,8 +296,10 @@ async function writeObservationTable(
   path: string,
   table: string,
   datum: string,
+  copied?: () => void,
 ): Promise<YearStats> {
   await copyOut(path, table, FILES.levels.columns, datum, "time_ms");
+  copied?.();
   // The rows as copyOut wrote them, so the hash matches a read of the file.
   const reader = await (
     await connection()
@@ -360,6 +364,7 @@ export async function readYearStats(files: string[]): Promise<Map<string, YearSt
       else if (batch.length > 1 || !glob(batch[0]!))
         throw new Error(`read ${file}, which wasn't asked for`);
     }
+    if (glob(batch[0]!)) requireExactTarget(batch[0]!, stats.has(batch[0]!));
   }
   return stats;
 }
@@ -468,17 +473,28 @@ export function scanObservationsBetween(
   });
 }
 
+/** A glob like a[bc] can miss its own file. Only on disk can we verify its absence. */
+function requireExactTarget(path: string, matches: boolean): void {
+  if (!matches && (isRemote(path) || existsSync(path)))
+    throw new Error(`${path}: no exact match for the year file`);
+}
+
+/** read_parquet expands glob characters in station IDs. Merge only this file's rows. */
+async function seriesRows(path: string, select: string) {
+  if (!/[*?[]/.test(path)) return read(path, select);
+  const rows = await read(path, select, "time", "", "", true);
+  const own = posix.normalize(path);
+  const exact = rows.filter((r) => posix.normalize(String(r.filename)) === own);
+  requireExactTarget(path, exact.length > 0);
+  return exact;
+}
+
 /** A series file's observations and the datums it holds, in one read. */
 export async function readObservationFile(
   path: string,
 ): Promise<{ rows: Observation[]; datums: string[] }> {
   // Every column, since a file written before `source_flag` was kept has none.
-  // read_parquet globs, so a station ID with a glob character reads only its own file.
-  const glob = /[*?[]/.test(path);
-  const rows = (await read(path, OBSERVATION_COLUMNS, "time", "", "", glob)).filter(
-    (r) => !glob || posix.normalize(String(r.filename)) === posix.normalize(path),
-  );
-  for (const r of rows) delete r.filename;
+  const rows = await seriesRows(path, OBSERVATION_COLUMNS);
   const datums = new Set<string>();
   return {
     rows: rows.map((r) => {
@@ -526,7 +542,7 @@ export async function readExtremes(path: string): Promise<PublishedExtreme[]> {
 export async function readExtremeFile(
   path: string,
 ): Promise<{ rows: PublishedExtreme[]; datums: string[] }> {
-  const rows = await read(path, "SELECT epoch_ms(time) AS time, * EXCLUDE (time)");
+  const rows = await seriesRows(path, "SELECT epoch_ms(time) AS time, * EXCLUDE (time)");
   const datums = [...new Set(rows.map((r) => String(r.datum)))];
   const extremes = rows.map((r) => {
     const e = {

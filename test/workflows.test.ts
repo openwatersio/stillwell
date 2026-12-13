@@ -12,7 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { parseArgs } from "node:util";
 import { parse } from "yaml";
+import { INGEST_OPTIONS } from "../src/ingest-options.ts";
+import { commandProblems, laneOf } from "../src/jobs/commands.ts";
 
 type Step = { uses?: string; run?: string; with?: Record<string, string | boolean> };
 
@@ -48,6 +51,98 @@ describe("CI", () => {
       assert.match(deploy.if ?? "", /^!cancelled\(\) && /);
     for (const n of needs("deploy"))
       assert.ok(deploy.if?.includes(`needs.${n}.result == 'success'`), `deploy waits on ${n}`);
+  });
+});
+
+describe("Canary", () => {
+  const workflow = parse(readFileSync(".github/workflows/canary.yml", "utf8"));
+
+  it("queues the weekly triggers together until the first one has a result", () => {
+    assert.match(workflow.jobs.canary.if, /github.ref == 'refs\/heads\/main'/);
+    assert.deepEqual(workflow.concurrency, {
+      group: "canary-${{ github.ref }}",
+      "cancel-in-progress": false,
+      queue: "max",
+    });
+    assert.match(workflow["run-name"], /inputs\.weekly.*Weekly Canary/);
+    assert.equal(workflow.on.workflow_dispatch.inputs.weekly.default, false);
+    assert.match(
+      workflow.jobs.gate.steps[0].env.WEEKLY,
+      /github.event_name == 'schedule'.*inputs\.weekly/,
+    );
+  });
+
+  it("lets a hung step fail before GitHub cancels the entire job", () => {
+    for (const job of [workflow.jobs.gate, workflow.jobs.canary]) {
+      const limits: number[] = job.steps.map(
+        (step: { "timeout-minutes": number }) => step["timeout-minutes"],
+      );
+      assert.ok(limits.every((n) => n > 0));
+      assert.ok(limits.reduce((a, b) => a + b, 0) < job["timeout-minutes"]);
+    }
+  });
+
+  it("retries a failed weekly probe, honors cancellation and allows manual probes", () => {
+    const script = workflow.jobs.gate.steps[0].run;
+    const gate = (result: string, weekly = true, attempt = 1, earlyMonday = false) => {
+      const dir = mkdtempSync(join(tmpdir(), "canary-gate-"));
+      const file = join(dir, "output");
+      try {
+        const run = spawnSync(
+          "bash",
+          [
+            "-e",
+            "-c",
+            `
+        date() {
+          if [ "$3" = '7 hours ago' ]; then
+            if [ "$EARLY" = true ]; then echo "2026-12-06 7"; else echo "2026-12-08 2"; fi
+          elif [ "$3" = '2026-12-08 1 days ago' ]; then echo 2026-12-07T07:00:00Z
+          elif [ "$3" = '2026-12-06 6 days ago' ]; then echo 2026-11-30T07:00:00Z
+          else exit 1; fi
+        }
+        timeout() {
+          echo "$@" >&2
+          [ "$RESULT" != timeout ] || return 124
+          [ "$RESULT" != 504 ] || return 1
+          echo "$RESULT"
+        }
+        ${script}
+      `,
+          ],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              GITHUB_OUTPUT: file,
+              WEEKLY: String(weekly),
+              ATTEMPT: String(attempt),
+              RESULT: result,
+              EARLY: String(earlyMonday),
+              GH_REPO: "openwatersio/stillwell",
+            },
+          },
+        );
+        assert.equal(run.status, 0, run.stderr);
+        if (weekly && attempt === 1) {
+          assert.match(run.stderr, /90s gh api .*--paginate .*branch=main .*status=completed/);
+          assert.ok(
+            run.stderr.includes(`created=>=${earlyMonday ? "2026-11-30" : "2026-12-07"}T07:00:00Z`),
+          );
+          assert.match(run.stderr, /display_title == "Weekly Canary".*conclusion/);
+        } else assert.equal(run.stderr, "");
+        return readFileSync(file, "utf8").trim();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    for (const outcome of ["failure", "timed_out", "timeout", "504", "", "failure\nsuccess"])
+      assert.equal(gate(outcome), "run=true", outcome);
+    assert.equal(gate("success\nfailure", true, 1, true), "run=false");
+    assert.equal(gate("success"), "run=false");
+    assert.equal(gate("cancelled"), "run=false");
+    assert.equal(gate("success", false), "run=true");
+    assert.equal(gate("success", true, 2), "run=true");
   });
 });
 
@@ -164,7 +259,7 @@ describe("Migrations", () => {
     const checkouts = steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
     assert.deepEqual(
       checkouts.map((s) => s.with?.ref),
-      ["${{ needs.plan.outputs.args == 'publish' && 'main' || github.sha }}"],
+      ["${{ needs.plan.outputs.lane == 'store' && 'main' || github.sha }}"],
     );
   });
   // A fix merged to main retries its migration with no dispatch, before the run plans its step.
@@ -263,7 +358,7 @@ describe("Ingest", () => {
     const checkouts = steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
     assert.deepEqual(
       checkouts.map((s) => s.with?.ref),
-      ["${{ inputs.args == 'publish' && 'main' || github.sha }}"],
+      ["${{ needs.group.outputs.command == 'publish' && 'main' || github.sha }}"],
     );
   });
 });
@@ -299,9 +394,8 @@ describe("pruning the link and match files", () => {
     };
     assert.match(outputs("withhold gesla"), /^prune=true$/m);
     assert.match(outputs("drop gesla"), /^prune=true$/m);
-    // withhold takes no --dry-run, and deletes either way.
-    assert.match(outputs("withhold gesla --dry-run"), /^prune=true$/m);
     assert.doesNotMatch(outputs("drop gesla --dry-run"), /prune=/);
+    assert.match(outputs("drop gesla --first=--dry-run"), /^prune=true$/m);
     assert.doesNotMatch(outputs("backfill gesla all 2020 2021"), /prune=/);
     assert.doesNotMatch(outputs("matches --concurrency 16"), /prune=/);
     assert.deepEqual(prune!.needs, ["group", "ingest"]);
@@ -313,7 +407,7 @@ describe("pruning the link and match files", () => {
   });
 });
 
-describe("an Ingest fit's budget", () => {
+describe("Ingest concurrency and fit budget", () => {
   type Job = { steps: { id?: string; run?: string; env?: Record<string, string> }[] };
   const { group, ingest }: Record<string, Job> = parse(
     readFileSync(".github/workflows/ingest.yml", "utf8"),
@@ -338,6 +432,53 @@ describe("an Ingest fit's budget", () => {
     assert.equal(run.status, 0, run.stdout);
     return run.outputs;
   };
+
+  it("serializes every CLI writer with the other jobs that write the same files", () => {
+    const commands = [
+      "analyze coops",
+      "backfill coops all 2020 2021",
+      "compact coops",
+      "delete-years coops 1 1 2020",
+      "drop coops",
+      "fit coops",
+      "inventory coops",
+      "links",
+      "matches",
+      "misplaced coops",
+      "publish",
+      "requalify coops all 2020 2021",
+      "stations coops --no-publish",
+      "withhold coops",
+    ];
+    const cli = readFileSync("scripts/ingest.ts", "utf8");
+    assert.deepEqual(
+      [...cli.matchAll(/^  case "([a-z-]+)":/gm)].map((m) => m[1]).sort(),
+      commands.map((args) => args.split(" ")[0]),
+    );
+    for (const args of [
+      ...commands,
+      "inventory --rebuild-inventory coops",
+      "--concurrency 4 inventory coops",
+    ]) {
+      const words = args.split(" ");
+      const command = words[0];
+      const expected =
+        command === "publish"
+          ? "store"
+          : command === "links" || command === "matches"
+            ? command
+            : "store-coops";
+      if (command === "stations") assert.equal(runGroup(args).status, 1);
+      else assert.match(outputs(args), new RegExp(`^name=${expected}$`, "m"), args);
+      assert.equal(laneOf(words), expected, args);
+      if (command !== "fit") assert.deepEqual(commandProblems(words, 180), [], args);
+    }
+    assert.match(commandProblems(["years", "coops"], 180)[0], /not a command/);
+    for (const args of ["publish --concurrency 4", "--concurrency 4 publish"]) {
+      assert.match(outputs(args), /^command=publish$/m);
+      assert.equal(laneOf(args.split(" ")), "store");
+    }
+  });
 
   it("gives a fit without one 120 minutes, or what the timeout leaves", () => {
     assert.match(outputs("fit pegelonline"), /^budget=120$/m);
@@ -377,6 +518,43 @@ describe("an Ingest fit's budget", () => {
     assert.equal(run.env!.BUDGET, "${{ needs.group.outputs.budget }}");
     assert.match(run.run!, /ingest\.ts \$\{BUDGET:\+--budget "\$BUDGET"\} \$ARGS$/m);
   });
+});
+
+it("reports a failed Monthly matches pipeline even when its summary succeeds", () => {
+  const { matches } = parse(readFileSync(".github/workflows/monthly.yml", "utf8")).jobs;
+  const step = matches.steps.find((s: Step) => s.run?.includes("ingest.ts matches"));
+  assert.equal(step.shell, "bash -o pipefail {0}");
+  const dir = mkdtempSync(join(tmpdir(), "monthly-matches-"));
+  try {
+    for (const [node, tee, expected] of [
+      [0, 0, 0],
+      [7, 0, 7],
+      [0, 8, 8],
+    ] as const) {
+      const summary = join(dir, "summary");
+      writeFileSync(summary, "");
+      const mock = `node() { echo result; return ${node}; }\ntee() { command tee "$@"; return ${tee}; }`;
+      const run = spawnSync("bash", ["-o", "pipefail", "-c", mock + "\n" + step.run], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { GITHUB_STEP_SUMMARY: summary, PATH: process.env.PATH },
+      });
+      assert.equal(run.status, expected, run.stderr);
+      assert.match(readFileSync(summary, "utf8"), /## Level matches\n```\nresult\n```/);
+    }
+    const unwritable = spawnSync(
+      "bash",
+      ["-o", "pipefail", "-c", "node() { echo result; }\n" + step.run],
+      {
+        cwd: dir,
+        encoding: "utf8",
+        env: { GITHUB_STEP_SUMMARY: dir, PATH: process.env.PATH },
+      },
+    );
+    assert.notEqual(unwritable.status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("an Ingest chain", () => {
@@ -470,6 +648,7 @@ describe("an Ingest chain", () => {
       "backfill smhi 2130 2024 2025",
       "backfill smhi preliminary 2023 2026",
       "backfill smhi all 2024 2026 --refetch",
+      "backfill smhi -- all 2024 2026 --resume",
       "publish",
     ]) {
       const run = accepts(args);
@@ -488,6 +667,10 @@ describe("an Ingest chain", () => {
         REREAD: "false",
       });
     assert.match(budgeted("analyze smhi --requalify", "180").stdout, /^budget=120$/m);
+    assert.equal(budgeted("fit smhi --budget 120", "5").status, 1);
+    assert.equal(budgeted("backfill smhi all 2024 2026 --budget=60", "60").status, 1);
+    assert.equal(budgeted("fit smhi --budget 179", "180").status, 1);
+    assert.equal(budgeted("analyze smhi --requalify --budget 45", "60").status, 0);
     assert.match(budgeted("analyze smhi --requalify", "60").stdout, /^budget=30$/m);
     assert.doesNotMatch(budgeted("analyze smhi --requalify --budget 45", "60").stdout, /^budget=/m);
     assert.match(budgeted("backfill smhi all 2024 2026", "360").stdout, /^budget=120$/m);
@@ -520,15 +703,6 @@ describe("an Ingest chain", () => {
         /^gh \[workflow\] \[run\] \[ingest\.yml\] \[--ref\] \[main\] \[-f\] \[args=fit smhi --only-fitted\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]$/m,
       );
     }
-    // A backfill's next run resumes its record, once.
-    for (const args of ["backfill smhi all 2024 2026", "backfill smhi all 2024 2026 --resume"]) {
-      const run = queue("40", "60", { ARGS: args, COMMAND: "backfill" });
-      assert.equal(run.status, 0, run.stdout);
-      assert.match(
-        run.stdout,
-        /^gh \[workflow\] \[run\] \[ingest\.yml\] \[--ref\] \[main\] \[-f\] \[args=backfill smhi all 2024 2026 --resume\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]$/m,
-      );
-    }
     assert.equal(
       next!.steps.find((s) => s.id === "next")!.env!.COMMAND,
       "${{ needs.group.outputs.command }}",
@@ -559,6 +733,30 @@ describe("an Ingest chain", () => {
       const run = queue(left!, done!);
       assert.equal(run.status, 1, `${left} ${done}`);
       assert.doesNotMatch(run.stdout, /^gh /m);
+    }
+  });
+
+  it("resumes each backfill exactly once even with an option terminator", () => {
+    for (let args of [
+      "backfill smhi all 2024 2026",
+      "backfill smhi all 2024 2026 --resume",
+      "backfill smhi -- all 2024 2026",
+    ]) {
+      for (let i = 0; i < 2; i++) {
+        assert.equal(accepts(args).status, 0, args);
+        const run = queue("40", "60", { ARGS: args, COMMAND: "backfill" });
+        assert.equal(run.status, 0, run.stdout);
+        const nextArgs = /\[args=([^\]]+)\] \[-f\] \[timeout=180\] \[-f\] \[chain=true\]/.exec(
+          run.stdout,
+        );
+        assert.ok(nextArgs, run.stdout);
+        args = nextArgs[1];
+        const tokens = args.split(" ");
+        const parsed = parseArgs({ args: tokens, options: INGEST_OPTIONS, allowPositionals: true });
+        assert.equal(parsed.values.resume, true, args);
+        assert.equal(tokens.filter((a) => a === "--resume").length, 1, args);
+        assert.deepEqual(parsed.positionals, ["backfill", "smhi", "all", "2024", "2026"]);
+      }
     }
   });
 
