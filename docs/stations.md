@@ -114,6 +114,8 @@ checks-history.parquet                        the findings of checks.parquet the
 <source>/.state/bounds.parquet                first, last, earliest preliminary and screened per station, by compaction and backfill
 <source>/inventory.parquet                        each year file of levels: its path, hours, values by flag, version and levels outside the span by month, by every run that writes them
 <source>/.state/folds.json                    daily versions accounted for in the year files
+<source>/.state/held.json                     rows compaction holds a retained day for, by day and station epoch, with a digest of both files' values
+<source>/.state/explained.json                what verify found the source to say about each held station-day, by export version and digest
 <source>/.state/empty.json                    empty answers for --skip-written, kept 30 days (key, seen, version 2)
 <source>/.state/backfilled.json               each station's completed years and invalidated empty answers, by epoch
 <source>/.state/backfill.json                 stations each budgeted backfill … all walked, by its arguments, which a run with --resume leaves out

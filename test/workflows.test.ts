@@ -167,6 +167,30 @@ describe("Compact daily", () => {
     assert.equal(checkout?.with?.ref, "main");
     assert.equal(checkout?.id, "main");
   });
+
+  it("asks the source about held rows after misplaced, a failed compaction too, within the job's limit", () => {
+    const workflow = parse(readFileSync(".github/workflows/compact-daily.yml", "utf8"));
+    const job = workflow.jobs.compact;
+    const steps: (Step & {
+      run?: string;
+      if?: string;
+      env?: Record<string, string>;
+      "timeout-minutes"?: number;
+    })[] = job.steps;
+    const at = (command: string) => steps.findIndex((s) => s.run?.startsWith(command));
+    const drop = at('node scripts/ingest.ts misplaced "$SOURCE"');
+    const verify = at('node scripts/ingest.ts verify "$SOURCE" --budget 30 --unattended');
+    assert.ok(drop >= 0 && verify > drop);
+    assert.equal(steps[verify]!.if, "${{ !cancelled() && steps.install.outcome == 'success' }}");
+    // Its own deadline is 30 minutes; the step's limit leaves the save after it.
+    assert.ok(steps[verify]!["timeout-minutes"]! > 30);
+    for (const key of ["USGS_API_KEY", "CCO_API_KEY", "CCO_REFERER"])
+      assert.equal(steps[verify]!.env?.[key], `\${{ secrets.${key} }}`);
+    // The gate's skip covers it: it's in the job the gate guards.
+    assert.equal(job.if, "needs.gate.outputs.run == 'true'");
+    const limits = steps.map((s) => (s as { "timeout-minutes"?: number })["timeout-minutes"] ?? 0);
+    assert.ok(limits.reduce((a, b) => a + b, 0) + 10 <= job["timeout-minutes"]);
+  });
 });
 
 describe("store", () => {
@@ -450,6 +474,7 @@ describe("Ingest concurrency and fit budget", () => {
       "publish",
       "requalify coops all 2020 2021",
       "stations coops --no-publish",
+      "verify coops --budget 30",
       "withhold coops",
     ];
     const cli = readFileSync("scripts/ingest.ts", "utf8");
@@ -473,7 +498,9 @@ describe("Ingest concurrency and fit budget", () => {
       if (command === "stations") assert.equal(runGroup(args).status, 1);
       else assert.match(outputs(args), new RegExp(`^name=${expected}$`, "m"), args);
       assert.equal(laneOf(words), expected, args);
-      if (command !== "fit") assert.deepEqual(commandProblems(words, 180), [], args);
+      if (command === "verify")
+        assert.match(commandProblems(words, 180).join(" "), /not as a step/, args);
+      else if (command !== "fit") assert.deepEqual(commandProblems(words, 180), [], args);
     }
     assert.match(commandProblems(["years", "coops"], 180)[0], /not a command/);
     for (const args of ["publish --concurrency 4", "--concurrency 4 publish"]) {

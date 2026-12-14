@@ -1,6 +1,6 @@
 import type { ConstituentDefinition } from "@slackwater/engine";
 import type { Period } from "../../datums.ts";
-import { Blocked, getJson, getText } from "../../http.ts";
+import { Blocked, getJson, getText, sleep as wait } from "../../http.ts";
 import { inSpan, possible } from "../../span.ts";
 import {
   Flag,
@@ -999,8 +999,9 @@ export function resetPacing(): void {
   inventoryFailures = 0;
 }
 
+/** A wait for CO-OPS's pacing, which throws rather than run past a run's deadline (`setDeadline`). */
 function sleep(ms: number): Promise<void> {
-  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+  return ms > 0 ? wait(ms, "CO-OPS's pacing") : Promise.resolve();
 }
 
 /** Every request is in STND, so a station committed in any other datum is refused. */
