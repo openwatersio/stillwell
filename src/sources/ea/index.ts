@@ -1,4 +1,4 @@
-import { Blocked, getJson, getText } from "../../http.ts";
+import { Blocked, getJson, getText, sleep } from "../../http.ts";
 import {
   Flag,
   stationDefaults,
@@ -299,7 +299,7 @@ let refused: Blocked | undefined;
 async function holdOff(): Promise<void> {
   // Another download's refusal can move the hold, or stop the run, while this one waits.
   while (!refused && Date.now() < heldUntil)
-    await new Promise((resolve) => setTimeout(resolve, heldUntil - Date.now()));
+    await sleep(heldUntil - Date.now(), "the EA archive's hold");
   if (refused) throw refused;
 }
 

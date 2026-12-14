@@ -2,7 +2,11 @@ import { parseArgs } from "node:util";
 import { checkRecoveryOptions, INGEST_OPTIONS } from "../ingest-options.ts";
 import { sourceOf } from "../sources/index.ts";
 
-/** The commands a migration step runs, with the words each takes after the command: its source first where it has one. */
+/**
+ * The commands ingest runs in a source's group, with the words each takes after
+ * the command: its source first where it has one. Migration steps run these, but
+ * `verify` (`commandProblems`).
+ */
 const ARITY: Record<string, number> = {
   publish: 0,
   links: 0,
@@ -13,6 +17,7 @@ const ARITY: Record<string, number> = {
   withhold: 1,
   drop: 1,
   misplaced: 1,
+  verify: 1,
   "delete-years": 4,
   inventory: 1,
   analyze: 1,
@@ -89,6 +94,9 @@ export function commandProblems(args: string[], timeout: number): string[] {
       (rest[1] !== "all" || !args.includes("--refetch"))
     )
       out.push(text + ": --existing-only requires an all-stations refetch");
+    // It succeeds with stations left unasked, so a step could never show it finished.
+    if (command === "verify")
+      out.push(`${text}: verify runs nightly in Compact daily or by hand, not as a step`);
     // Publishing writes stations.parquet and the offsets, which only the `store` group may write.
     if (command === "stations" && !args.includes("--no-publish"))
       out.push(`${text}: stations runs as a step only with --no-publish`);

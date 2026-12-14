@@ -36,6 +36,37 @@ export interface RequestOptions extends RequestInit {
  */
 export class Blocked extends Error {}
 
+/**
+ * A wait that would end after the run's deadline (`setDeadline`), such as a
+ * rate limit's hold. Like `Blocked`, it stops the run, which then saves what
+ * it has rather than be killed by its job's timeout mid-wait.
+ */
+export class PastDeadline extends Blocked {}
+
+let deadline = Infinity;
+
+/** The time, in ms, this process's waits must end by; `Infinity` for none. */
+export function setDeadline(time: number): void {
+  deadline = time;
+}
+
+/** Wait `ms`, or throw `PastDeadline` when the wait would end after the deadline. */
+export async function sleep(ms: number, what = "a wait"): Promise<void> {
+  if (Date.now() + ms > deadline)
+    throw new PastDeadline(`${what} of ${Math.ceil(ms / 1000)} s would pass the run's deadline`);
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * A timeout of `seconds`, cut to the time left before the deadline, in whole
+ * milliseconds, as `AbortSignal.timeout` takes; throws `PastDeadline` when none is left.
+ */
+export function within(seconds: number): number {
+  const left = Math.floor(deadline - Date.now());
+  if (left <= 0) throw new PastDeadline("the run's deadline has passed");
+  return Math.min(Math.floor(seconds * 1000), left);
+}
+
 /** A request the source refused, with the body it answered, for a source that says why there. */
 export class HttpError extends Error {
   readonly body: string;
@@ -97,13 +128,13 @@ async function fetchFtp(
   for (let attempt = 1; ; attempt++) {
     await pace?.();
     try {
-      const body = await ftpGet(url, timeout * 1000);
+      const body = await ftpGet(url, within(timeout));
       return body.toString(base64 ? "base64" : "latin1");
     } catch (error) {
       if (error instanceof FtpError && error.code >= 500) throw error;
       if (attempt >= attempts) throw error;
     }
-    await new Promise((resolve) => setTimeout(resolve, 2 ** attempt * 1000));
+    await sleep(2 ** attempt * 1000, `a retry of ${url}`);
   }
 }
 
@@ -131,7 +162,10 @@ async function fetchWithRetry(
     await pace?.();
     try {
       // A year of RWS data is about 15 MB and can take a minute.
-      const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeout * 1000) });
+      const response = await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(within(timeout)),
+      });
       if (partial && response.status === 200) {
         await response.body?.cancel();
         throw new HttpError(`${init.method ?? "GET"} ${url} ignored its Range header`, "");
@@ -165,6 +199,6 @@ async function fetchWithRetry(
       );
     const wait = Math.max(retryAfter, 2 ** attempt);
     if (status === 429) throttled?.(wait);
-    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+    await sleep(wait * 1000, `a retry of ${url}`);
   }
 }

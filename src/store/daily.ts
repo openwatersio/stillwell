@@ -8,7 +8,20 @@ import { utcDay } from "../errata.ts";
 import { removePrefixes, withheldReason } from "../withhold.ts";
 import { dailyRows, listFiles, writeJson } from "./parquet.ts";
 import { readFolds, retainedDays } from "./folds.ts";
-import { FOLD_DAYS, foldsPath, RECENT_DAYS, recentDayPath, recentDays } from "./paths.ts";
+import {
+  accepts,
+  heldDigest,
+  heldKey,
+  InvalidRecord,
+  readExplained,
+  readHeld,
+  runsOf,
+  type Explained,
+  type Held,
+  type HeldEntry,
+  type HeldStationDay,
+} from "./explain.ts";
+import { FOLD_DAYS, foldsPath, heldPath, RECENT_DAYS, recentDayPath, recentDays } from "./paths.ts";
 import { compactRecent, type RunSummary } from "./recent.ts";
 import { signedRequest } from "./relayout.ts";
 
@@ -145,6 +158,28 @@ export async function compactDaily({
   try {
     const state = await readFolds(store, id);
     let ledgerBefore = JSON.stringify(state);
+    const now = Date.now();
+    const notes: string[] = [];
+    // Records only ever stop a hold, so one that can't be read accepts
+    // nothing and the fold goes on as it would without them.
+    let explained: Explained = {};
+    try {
+      explained = await readExplained(store, id);
+    } catch (error) {
+      notes.push(`${String(error)}; no held row is accepted this run`);
+    }
+    // An invalid list is written again from this run's holds; one that couldn't
+    // be read is left as it is, so a passing error doesn't drop other days' rows.
+    let heldBefore: Held = {};
+    let heldRead: "read" | "invalid" | "unread" = "read";
+    try {
+      heldBefore = await readHeld(store, id);
+    } catch (error) {
+      heldRead = error instanceof InvalidRecord ? "invalid" : "unread";
+      notes.push(
+        `${String(error)}; ${heldRead === "invalid" ? "it is written again from this run's holds" : "it is left as it is this run"}`,
+      );
+    }
     const pending = new Set(state.pending);
     const failed = new Set(state.failed);
     if (acceptMissing) {
@@ -299,19 +334,50 @@ export async function compactDaily({
         report(day, String(error));
       }
     }
+    // A refetch can withdraw a previously folded reading. Keep
+    // checking it, but don't fail every night before `verify` or a
+    // maintainer can resolve it.
+    const deferWithdrawal = (day: string, label: string, time: number) => {
+      if (!unattended || !known.has(day) || utcDay(day) < cutoff) return false;
+      report(day, label + " has a gap", time, true);
+      return true;
+    };
+    // The held rows of each station-day this run read, for `verify`, and the
+    // rows a current record accepted, by day.
+    const heldNow = new Map<string, Record<string, HeldEntry>>();
+    const accepted = new Map<string, number>();
     const daily = {
       paths,
       recoverDay,
       remaining: total,
       known,
       excluded,
-      // A refetch can withdraw a previously folded reading. Keep
-      // checking it, but don't fail every night before a maintainer
-      // can resolve it with --keep-archive.
-      deferWithdrawal(day: string, label: string, time: number) {
-        if (!unattended || !known.has(day) || utcDay(day) < cutoff) return false;
-        report(day, label + " has a gap", time, true);
-        return true;
+      settle({ day, station, epoch, year, label, rows, times }: HeldStationDay) {
+        const version = versions.get(day);
+        const digest = heldDigest(rows);
+        const key = heldKey(station, epoch);
+        if (version) {
+          const entries = heldNow.get(day) ?? {};
+          const kinds = new Map(rows.map((r) => [r.time, r.kind]));
+          entries[key] = {
+            station,
+            epoch,
+            year,
+            export: version,
+            digest,
+            runs: runsOf(times, kinds),
+          };
+          heldNow.set(day, entries);
+        }
+        if (accepts(explained[day]?.[key], version, digest, now)) {
+          accepted.set(day, (accepted.get(day) ?? 0) + rows.length);
+          return;
+        }
+        for (const r of rows) {
+          if (r.kind === "gap" && deferWithdrawal(day, label, r.time)) continue;
+          const reason = r.kind === "gap" ? "has a gap" : "differs from the export";
+          report(day, `${label} ${reason}`, r.time);
+        }
       },
       hold(time: number, why?: string) {
         const day = date(time);
@@ -326,10 +392,18 @@ export async function compactDaily({
     });
     if (daily.remaining)
       summary.failed.push(`${id}: expected ${total} daily rows, read ${total - daily.remaining}`);
+    if (notes.length) (summary.warned ??= []).push(...notes);
+    for (const [day, count] of [...accepted].sort())
+      console.log(`${id} ${day}: ${count} held rows accepted, as the source explains them`);
+    // Only a run that read every station knows each day's held rows whole.
+    const whole = !summary.failed.length;
     // A source-wide failure leaves the versions pending, but still saves
     // the scan position so the same two files cannot starve every other day.
     const retire = new Map<string, string>();
-    if (!summary.failed.length)
+    // Days whose only holds records accept. They get no receipt, since a
+    // receipt makes later edits authoritative, and stay pending until expiry.
+    const settled = new Set<string>();
+    if (whole)
       for (const [day, version] of versions) {
         if (blocked.has(day)) continue;
         try {
@@ -340,8 +414,13 @@ export async function compactDaily({
             else (summary.warned ??= []).push(day + ": replacement awaits the next fold");
             continue;
           }
-          if (utcDay(day) < cutoff && ((unattended && known.has(day)) || day === keepArchive)) {
+          const received = known.has(day) || accepted.has(day);
+          if (utcDay(day) < cutoff && ((unattended && received) || day === keepArchive)) {
             retire.set(day, version);
+            continue;
+          }
+          if (accepted.has(day) && !known.has(day)) {
+            settled.add(day);
             continue;
           }
           state.folded[day] = version;
@@ -357,7 +436,8 @@ export async function compactDaily({
       // while the same error awaits review. Alerts need two failures.
       for (const day of selected) {
         if (problems.has(day) && pending.has(day) && !deferred.has(day)) failed.add(day);
-        else if (!pending.has(day) || deferred.has(day) || blocked.has(day)) failed.delete(day);
+        else if (!pending.has(day) || deferred.has(day) || blocked.has(day) || settled.has(day))
+          failed.delete(day);
       }
       state.failed = [...failed].filter((day) => pending.has(day)).sort();
       if (!state.failed.length) delete state.failed;
@@ -369,6 +449,30 @@ export async function compactDaily({
         throw new Error(`Could not verify ${ledger}`);
       ledgerBefore = next;
     }
+    // A day this run read whole gets its held rows replaced; another keeps
+    // what an earlier run found, until it leaves the retained days or retires.
+    async function saveHeld() {
+      if (heldRead === "unread") return;
+      const keep = retainedDays(state, end);
+      const checked = new Date(now).toISOString();
+      const next: Held = {};
+      for (const day of new Set([...Object.keys(heldBefore), ...heldNow.keys()]).values()) {
+        if (!keep.has(day) || retired.has(day)) continue;
+        const fresh = whole && versions.has(day) && day !== keepArchive;
+        const entry = fresh ? { checked, stations: heldNow.get(day) ?? {} } : heldBefore[day];
+        if (!entry) continue;
+        const stations = Object.fromEntries(
+          Object.entries(entry.stations)
+            .filter(([, h]) => listed.has(h.station))
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        );
+        if (Object.keys(stations).length) next[day] = { checked: entry.checked, stations };
+      }
+      const sorted = Object.fromEntries(Object.entries(next).sort(([a], [b]) => (a < b ? -1 : 1)));
+      if (heldRead === "read" && JSON.stringify(sorted) === JSON.stringify(heldBefore)) return;
+      await writeJson(heldPath(store, id), sorted);
+    }
+    const retired = new Set<string>();
     if (retire.size) {
       // Persist the decision before removing any file. If interrupted,
       // retry the archive checks for any export that's still there.
@@ -388,6 +492,7 @@ export async function compactDaily({
           delete state.folded[day];
           delete state.retiring[day];
           pending.delete(day);
+          retired.add(day);
         } catch (error) {
           report(day, String(error));
         }
@@ -416,6 +521,11 @@ export async function compactDaily({
       );
     }
     await save();
+    try {
+      await saveHeld();
+    } catch (error) {
+      summary.failed.push(`${heldPath(store, id)}: ${String(error)}`);
+    }
     if (unattended) {
       for (const day of state.failed ?? []) {
         if (!problems.has(day))

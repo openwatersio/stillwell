@@ -1,0 +1,981 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, it } from "node:test";
+import { backfillYear, seriesFiles } from "../src/backfill.ts";
+import {
+  Blocked,
+  fetchText,
+  PastDeadline,
+  setDeadline,
+  setTransport,
+  sleep,
+  within,
+} from "../src/http.ts";
+import { compactDaily } from "../src/store/daily.ts";
+import {
+  accepts,
+  asStored,
+  decide,
+  dropHeld,
+  InvalidRecord,
+  heldDigest,
+  heldKey,
+  heldTimes,
+  readExplained,
+  readHeld,
+  runsOf,
+  type HeldKind,
+  type HeldRow,
+} from "../src/store/explain.ts";
+import {
+  readObservationFile,
+  readObservations,
+  writeObservations,
+  writeRecent,
+  type StationObservation,
+} from "../src/store/parquet.ts";
+import {
+  explainedPath,
+  heldPath,
+  recentDayPath,
+  seriesDir,
+  seriesPath,
+} from "../src/store/paths.ts";
+import {
+  Flag,
+  type Epoch,
+  type Observation,
+  type Source,
+  type StoredStation,
+} from "../src/schema.ts";
+import { verify } from "../src/verify.ts";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+afterEach(() => {
+  setTransport(fetchText);
+  setDeadline(Infinity);
+});
+
+const at = (time: number, level: number, flag: Flag = Flag.preliminary): Observation => ({
+  time,
+  level,
+  flag,
+});
+
+const row = (time: number, kind: HeldKind, exported: number, year?: number): HeldRow => ({
+  time,
+  kind,
+  export: { level: exported, flag: Flag.preliminary },
+  ...(year !== undefined && { year: { level: year, flag: Flag.preliminary } }),
+});
+
+function epoch(id: number, extra: Partial<Epoch> = {}): Epoch {
+  return {
+    id,
+    datum: "NAP",
+    since: null,
+    until: null,
+    seen: null,
+    reference: null,
+    reference_since: null,
+    datums: {},
+    to_current: 0,
+    state: "open",
+    ...extra,
+  };
+}
+
+function station(id: string, extra: Partial<StoredStation> = {}): StoredStation {
+  return {
+    epochs: [epoch(1)],
+    id: `test/${id}`,
+    source: "test",
+    source_id: id,
+    datum: "NAP",
+    products: ["levels"],
+    status: "active",
+    live: true,
+    interval_s: 3600,
+    kind: "coastal",
+    commercial_use: true,
+    ...extra,
+  } as StoredStation;
+}
+
+/** A source that serves each station's readings within the span asked, and records each ask. */
+function source(
+  answers: Record<string, Observation[] | Error>,
+  extra: Partial<Source> = {},
+): Source & { asked: [string, string, string][] } {
+  const asked: [string, string, string][] = [];
+  return {
+    asked,
+    metadata: { id: "test" } as Source["metadata"],
+    stations: async () => [],
+    observations: async (s, from, to) => {
+      asked.push([s.id, from.toISOString(), to.toISOString()]);
+      const answer = answers[s.id] ?? [];
+      if (answer instanceof Error) throw answer;
+      return answer.filter((r) => r.time >= from.getTime() && r.time < to.getTime());
+    },
+    ...extra,
+  };
+}
+
+const store = () => mkdtempSync(join(tmpdir(), "stillwell-explain-"));
+
+async function writeDays(root: string, rows: StationObservation[]): Promise<void> {
+  const days = Map.groupBy(rows, (r) => new Date(r.time).toISOString().slice(0, 10));
+  for (const [day, of] of days) await writeRecent(recentDayPath(root, "test", day), [of]);
+}
+
+/** A nightly compaction whose window ends `after` days past `day`. */
+const compact = (root: string, stations: StoredStation[], day: number, after = 40) =>
+  compactDaily({
+    source: source({}),
+    stations,
+    store: root,
+    start: day + (after - 1) * DAY,
+    end: day + after * DAY,
+    unattended: true,
+  });
+
+describe("heldDigest", () => {
+  const rows = [row(2, "difference", 1, 4), row(1, "gap", 1)];
+
+  it("is the same for the same rows in any order", () => {
+    assert.equal(heldDigest(rows), heldDigest([...rows].reverse()));
+  });
+
+  it("changes with any time, kind, export value or year value", () => {
+    const base = heldDigest(rows);
+    for (const changed of [
+      [row(3, "difference", 1, 4), rows[1]!],
+      [row(2, "gap", 1), rows[1]!],
+      [row(2, "difference", 2, 4), rows[1]!],
+      [row(2, "difference", 1, 5), rows[1]!],
+      [{ ...rows[0]!, year: { level: 4, flag: Flag.good } }, rows[1]!],
+    ])
+      assert.notEqual(heldDigest(changed), base);
+  });
+});
+
+describe("runsOf", () => {
+  it("names the held times among the export's, and refuses an export that no longer has them alone", () => {
+    const times = [1, 2, 3, 4, 5, 6];
+    const held = new Map<number, HeldKind>([
+      [2, "gap"],
+      [3, "gap"],
+      [4, "difference"],
+      [6, "gap"],
+    ]);
+    const runs = runsOf(times, held);
+    assert.deepEqual(runs, [
+      [2, 3, "gap", 2],
+      [4, 4, "difference", 1],
+      [6, 6, "gap", 1],
+    ]);
+    assert.deepEqual(heldTimes(runs, times), held);
+    // A time added inside a run, and a held time gone.
+    assert.equal(heldTimes(runs, [1, 2, 2.5, 3, 4, 5, 6]), null);
+    assert.equal(heldTimes(runs, [1, 2, 3, 5, 6]), null);
+  });
+});
+
+describe("accepts", () => {
+  const record = {
+    export: "v",
+    digest: "d",
+    outcome: "explained" as const,
+    at: "2026-12-01T00:00:00.000Z",
+  };
+  const now = Date.parse(record.at);
+
+  it("takes only an explained record of the same export and rows, made within 14 days", () => {
+    assert.ok(accepts(record, "v", "d", now + 13 * DAY));
+    assert.ok(!accepts(record, "v", "d", now + 14 * DAY));
+    assert.ok(!accepts(record, "w", "d", now));
+    assert.ok(!accepts(record, "v", "e", now));
+    assert.ok(!accepts({ ...record, outcome: "none" }, "v", "d", now));
+    assert.ok(!accepts(undefined, "v", "d", now));
+    // A record from a clock ahead of this one is no evidence yet.
+    assert.ok(!accepts(record, "v", "d", now - 1));
+  });
+});
+
+describe("decide", () => {
+  const t = Date.UTC(2026, 2, 10, 12);
+
+  it("explains a difference only by the year file's value at that time", () => {
+    const diff = [row(t, "difference", 1, 4)];
+    assert.equal(decide(diff, [at(t, 4)], {}), "explained");
+    assert.equal(decide(diff, [at(t, 1)], {}), "export");
+    assert.equal(decide(diff, [at(t, 2)], {}), "third");
+    assert.equal(decide(diff, [at(t, 4, Flag.good)], {}), "third");
+    assert.equal(decide(diff, [at(t + HOUR, 4)], {}), "none");
+    assert.equal(decide(diff, [], {}), "none");
+  });
+
+  it("explains a gap the source serves readings around in its month, but not one it can't show", () => {
+    const gap = [row(t, "gap", 1)];
+    const around = [at(t - HOUR, 1), at(t + HOUR, 1)];
+    assert.equal(decide(gap, around, {}), "explained");
+    assert.equal(decide(gap, [...around, at(t, 1)], {}), "export");
+    assert.equal(decide(gap, [...around, at(t, 2)], {}), "third");
+    // An answer that stops before the time, or holds nothing in its month.
+    assert.equal(decide(gap, [at(t - HOUR, 1)], {}), "none");
+    assert.equal(decide(gap, [at(t - 30 * DAY, 1), at(t + 30 * DAY, 1)], {}), "none");
+    assert.equal(decide(gap, [], {}), "none");
+    // A stretch the source doesn't serve around the time, in a month it serves
+    // otherwise, can't show it withdrew this reading.
+    const month = Date.UTC(2026, 2, 1);
+    assert.equal(decide(gap, [at(month, 1), at(t + HOUR, 1)], {}), "none");
+    assert.equal(decide(gap, [at(t - DAY, 1), at(t + DAY, 1)], {}), "explained");
+    assert.equal(decide(gap, [at(t - DAY - 1, 1), at(t + HOUR, 1)], {}), "none");
+    // A source that never withdraws a reading leaves the stored months as they are.
+    assert.equal(decide(gap, around, { keepsStored: true }), "none");
+    // Nor a time no refetch would ask for.
+    assert.equal(decide(gap, around, { covered: (time) => time !== t }), "none");
+  });
+
+  it("reads the readings around a gap at a year's edge from the month asked with it", () => {
+    const newYear = Date.UTC(2026, 0, 1);
+    const gap = [row(newYear, "gap", 1)];
+    const january = [at(newYear + HOUR, 1)];
+    assert.equal(decide(gap, january, {}), "none");
+    assert.equal(decide(gap, january, { reach: [at(newYear - HOUR, 1)] }), "explained");
+  });
+
+  it("judges two readings at one time by the first, which backfill would keep", () => {
+    const diff = [row(t, "difference", 1, 2)];
+    assert.equal(decide(diff, asStored([at(t, 1), at(t, 2)]), {}), "export");
+    assert.equal(decide(diff, asStored([at(t, 2), at(t, 1)]), {}), "explained");
+  });
+
+  it("takes the worst outcome of a day's times", () => {
+    const rows = [row(t, "difference", 1, 4), row(t + HOUR, "difference", 1, 4)];
+    assert.equal(decide(rows, [at(t, 4), at(t + HOUR, 4)], {}), "explained");
+    assert.equal(decide(rows, [at(t, 4), at(t + HOUR, 1)], {}), "export");
+    assert.equal(decide(rows, [at(t, 2), at(t + HOUR, 1)], {}), "export");
+    assert.equal(decide(rows, [at(t, 2)], {}), "third");
+  });
+
+  it("compares the answer as the store holds it, the source's flag beside QC's", () => {
+    const qc = {
+      ...row(t, "difference", 1),
+      year: { level: 0.704100004529953, flag: Flag.preliminary },
+    };
+    // The year file reads back the FLOAT of the level to 0.1 mm.
+    const [stored] = asStored([at(t, 0.704088)]);
+    assert.equal(stored!.source_flag, Flag.preliminary);
+    assert.equal(
+      decide([{ ...qc, year: { level: stored!.level, flag: Flag.preliminary } }], [stored!], {}),
+      "explained",
+    );
+    assert.equal(decide([qc], [stored!], {}), "third");
+  });
+});
+
+describe("held.json and explained.json", () => {
+  it("refuse a malformed file, and read an absent one as empty", async () => {
+    const root = store();
+    assert.deepEqual(await readHeld(root, "test"), {});
+    assert.deepEqual(await readExplained(root, "test"), {});
+    const digest = "a".repeat(64);
+    const entry = {
+      station: "test/a",
+      epoch: 1,
+      year: 2026,
+      export: "v",
+      digest,
+      runs: [[1, 2, "gap", 2]],
+    };
+    const write = (path: string, value: unknown) => writeFileSync(path, JSON.stringify(value));
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(join(root, "test", ".state"), { recursive: true });
+    write(heldPath(root, "test"), {
+      "2026-01-01": {
+        checked: "2026-02-01T00:00:00.000Z",
+        stations: { [heldKey("test/a", 1)]: entry },
+      },
+    });
+    assert.equal(Object.keys(await readHeld(root, "test")).length, 1);
+    for (const bad of [
+      { "2026-13-01": { checked: "2026-02-01T00:00:00.000Z", stations: {} } },
+      { "2026-01-01": { stations: {} } },
+      { "2026-01-01": { checked: "x", stations: { "test/a 2": entry } } },
+      { "2026-01-01": { checked: "2026-02-01T00:00:00.000Z", stations: { "test/a 2": entry } } },
+      {
+        "2026-01-01": {
+          checked: "2026-02-01T00:00:00.000Z",
+          stations: { "test/a 1": { ...entry, runs: [[2, 1, "gap", 1]] } },
+        },
+      },
+      {
+        "2026-01-01": {
+          checked: "2026-02-01T00:00:00.000Z",
+          stations: { "test/a 1": { ...entry, digest: "x" } },
+        },
+      },
+    ]) {
+      write(heldPath(root, "test"), bad);
+      await assert.rejects(readHeld(root, "test"), InvalidRecord);
+    }
+    for (const text of ["null", "[]", '{"2026-1-05": {}}']) {
+      writeFileSync(heldPath(root, "test"), text);
+      await assert.rejects(readHeld(root, "test"), InvalidRecord, text);
+      writeFileSync(explainedPath(root, "test"), text);
+      await assert.rejects(readExplained(root, "test"), InvalidRecord, text);
+    }
+    write(explainedPath(root, "test"), {
+      "2026-01-01": {
+        "test/a 1": { export: "v", digest, outcome: "maybe", at: "2026-02-01T00:00:00.000Z" },
+      },
+    });
+    await assert.rejects(readExplained(root, "test"), /Invalid explanation/);
+    // A time its writers wouldn't give, one that rolls over into another date included.
+    for (const time of ["2099-02-31T00:00:00.000Z", "2026-02-01T00:00:00Z", "2026-02-01"]) {
+      write(explainedPath(root, "test"), {
+        "2026-01-01": { "test/a 1": { export: "v", digest, outcome: "explained", at: time } },
+      });
+      await assert.rejects(readExplained(root, "test"), InvalidRecord, time);
+    }
+    writeFileSync(explainedPath(root, "test"), "{");
+    await assert.rejects(readExplained(root, "test"), InvalidRecord);
+  });
+
+  it("starts an invalid file over when dropping a withheld station", async () => {
+    const root = store();
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(join(root, "test", ".state"), { recursive: true });
+    writeFileSync(heldPath(root, "test"), "[]");
+    writeFileSync(explainedPath(root, "test"), "{");
+    assert.deepEqual(await dropHeld(root, "test", () => true), []);
+    assert.deepEqual(await readHeld(root, "test"), {});
+    assert.deepEqual(await readExplained(root, "test"), {});
+  });
+
+  it("drop a withheld station's rows and records, keeping the rest", async () => {
+    const root = store();
+    const digest = "a".repeat(64);
+    const entry = (id: string) => ({
+      station: id,
+      epoch: 1,
+      year: 2026,
+      export: "v",
+      digest,
+      runs: [[1, 1, "gap", 1]],
+    });
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(join(root, "test", ".state"), { recursive: true });
+    writeFileSync(
+      heldPath(root, "test"),
+      JSON.stringify({
+        "2026-01-01": {
+          checked: "2026-02-01T00:00:00.000Z",
+          stations: { "test/a 1": entry("test/a"), "test/b 1": entry("test/b") },
+        },
+        "2026-01-02": {
+          checked: "2026-02-01T00:00:00.000Z",
+          stations: { "test/a 1": entry("test/a") },
+        },
+      }),
+    );
+    const record = { export: "v", digest, outcome: "explained", at: "2026-02-01T00:00:00.000Z" };
+    writeFileSync(
+      explainedPath(root, "test"),
+      JSON.stringify({ "2026-01-01": { "test/a 1": record, "test/b 1": record } }),
+    );
+    assert.deepEqual(await dropHeld(root, "test", (id) => id === "test/a"), ["test/a"]);
+    const held = await readHeld(root, "test");
+    assert.deepEqual(Object.keys(held), ["2026-01-01"]);
+    assert.deepEqual(Object.keys(held["2026-01-01"]!.stations), ["test/b 1"]);
+    assert.deepEqual(Object.keys((await readExplained(root, "test"))["2026-01-01"]!), ["test/b 1"]);
+    assert.deepEqual(await dropHeld(root, "test", (id) => id === "test/a"), []);
+  });
+});
+
+describe("compaction with verify", () => {
+  const day = Date.UTC(2026, 2, 10);
+  const name = "2026-03-10";
+  const yearFile = (root: string) => seriesPath(root, "levels", "test", "a", 2026);
+
+  /** A store whose year file holds 4 where the export holds 1, and lacks the export's 01:00. */
+  async function held(root: string) {
+    const a = station("a");
+    // QC marked the stored value suspect; the source's own flag stays preliminary.
+    await writeObservations(
+      yearFile(root),
+      [{ ...at(day, 4, Flag.suspect), source_flag: Flag.preliminary }, at(day + 2 * HOUR, 1)],
+      "NAP",
+    );
+    await writeDays(
+      root,
+      [day, day + HOUR, day + 2 * HOUR].map((t) => ({ ...at(t, 1), station: a.id, epoch: 1 })),
+    );
+    return a;
+  }
+
+  it("holds the rows and lists them, then stops holding them once the source explains them, and retires the day", async () => {
+    const root = store();
+    const a = await held(root);
+    const first = await compact(root, [a], day);
+    assert.match(first.failed.join(" "), /differs from the export/);
+    assert.match(first.failed.join(" "), /gap/);
+    const listed = await readHeld(root, "test");
+    const entry = listed[name]!.stations[heldKey(a.id, 1)]!;
+    assert.deepEqual(entry.runs, [
+      [day, day, "difference", 1],
+      [day + HOUR, day + HOUR, "gap", 1],
+    ]);
+    // The source serves the stored value, and nothing at 01:00 between readings.
+    const answers = { [a.id]: [at(day - HOUR, 2), at(day, 4), at(day + 2 * HOUR, 1)] };
+    await verify({ source: source(answers), stations: [a], store: root });
+    const record = (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!;
+    assert.equal(record.outcome, "explained");
+    assert.equal(record.digest, entry.digest);
+    const next = await compact(root, [a], day);
+    assert.deepEqual(next.failed, []);
+    assert.ok(!existsSync(recentDayPath(root, "test", name)));
+    assert.deepEqual(await readHeld(root, "test"), {});
+    // The year file keeps what the source serves.
+    assert.deepEqual(
+      (await readObservations(yearFile(root))).map((r) => [r.time, r.level]),
+      [
+        [day, 4],
+        [day + 2 * HOUR, 1],
+      ],
+    );
+  });
+
+  it("keeps holding a day the source doesn't explain, saying what it serves", async () => {
+    for (const [answer, outcome] of [
+      [[at(day - HOUR, 1), at(day, 1), at(day + 2 * HOUR, 1)], "export"],
+      [[at(day - HOUR, 1), at(day, 3), at(day + 2 * HOUR, 1)], "third"],
+      [[at(day, 4)], "none"],
+      [[], "none"],
+    ] as const) {
+      const root = store();
+      const a = await held(root);
+      await compact(root, [a], day);
+      await verify({ source: source({ [a.id]: [...answer] }), stations: [a], store: root });
+      assert.equal((await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!.outcome, outcome);
+      assert.notDeepEqual((await compact(root, [a], day)).failed, []);
+      assert.ok(existsSync(recentDayPath(root, "test", name)));
+    }
+  });
+
+  it("accepts the rows before the cutoff, keeping the day in the window without a receipt", async () => {
+    const root = store();
+    const a = await held(root);
+    // Before the cutoff, the gap is only deferred; the difference holds the day.
+    assert.match((await compact(root, [a], day, 10)).failed.join(" "), /differs/);
+    const answers = { [a.id]: [at(day - HOUR, 2), at(day, 4), at(day + 2 * HOUR, 1)] };
+    await verify({ source: source(answers), stations: [a], store: root });
+    const next = await compact(root, [a], day, 10);
+    assert.deepEqual(next.failed, []);
+    assert.ok(existsSync(recentDayPath(root, "test", name)));
+    const folds = JSON.parse(readFileSync(join(root, "test", ".state", "folds.json"), "utf8"));
+    assert.equal(folds.folded?.[name], undefined);
+    // Still listed, so the record keeps covering the rows until the day retires.
+    assert.ok((await readHeld(root, "test"))[name]);
+    assert.deepEqual((await compact(root, [a], day)).failed, []);
+    assert.ok(!existsSync(recentDayPath(root, "test", name)));
+  });
+
+  it("voids a record when either file changes at a held time", async () => {
+    const root = store();
+    const a = await held(root);
+    await compact(root, [a], day);
+    const answers = { [a.id]: [at(day - HOUR, 2), at(day, 4), at(day + 2 * HOUR, 1)] };
+    await verify({ source: source(answers), stations: [a], store: root });
+    // A write to the year file at another time leaves the record standing.
+    await writeObservations(
+      yearFile(root),
+      [
+        { ...at(day, 4, Flag.suspect), source_flag: Flag.preliminary },
+        at(day + 2 * HOUR, 1),
+        at(day + 5 * DAY, 9),
+      ],
+      "NAP",
+    );
+    // At a held time, it doesn't.
+    const changed = store();
+    const b = await held(changed);
+    await compact(changed, [b], day);
+    await verify({ source: source(answers), stations: [b], store: changed });
+    await writeObservations(yearFile(changed), [at(day, 5), at(day + 2 * HOUR, 1)], "NAP");
+    assert.match((await compact(changed, [b], day)).failed.join(" "), /differs/);
+    assert.deepEqual((await compact(root, [a], day)).failed, []);
+  });
+
+  it("warns of an unreadable explained.json and accepts nothing", async () => {
+    const root = store();
+    const a = await held(root);
+    await compact(root, [a], day);
+    writeFileSync(explainedPath(root, "test"), "{");
+    const next = await compact(root, [a], day);
+    assert.notDeepEqual(next.failed, []);
+    assert.match(next.warned?.join(" ") ?? "", /explained/);
+  });
+});
+
+describe("compaction's held.json", () => {
+  it("writes an invalid list again from the run's holds", async () => {
+    const root = store();
+    const day = Date.UTC(2026, 2, 10);
+    const a = station("a");
+    await writeObservations(seriesPath(root, "levels", "test", "a", 2026), [at(day, 4)], "NAP");
+    await writeDays(root, [{ ...at(day, 1), station: a.id, epoch: 1 }]);
+    await compact(root, [a], day);
+    const listed = await readHeld(root, "test");
+    writeFileSync(heldPath(root, "test"), "[]");
+    const next = await compact(root, [a], day);
+    assert.match(next.warned?.join(" ") ?? "", /Invalid held.*written again/);
+    assert.deepEqual(
+      Object.keys((await readHeld(root, "test"))["2026-03-10"]!.stations),
+      Object.keys(listed["2026-03-10"]!.stations),
+    );
+  });
+});
+
+describe("verify", () => {
+  const day = Date.UTC(2026, 2, 10);
+  const name = "2026-03-10";
+
+  /** Each station's year file lacks the reading at `time` its export has; one daily file holds them all. */
+  async function gaps(root: string, stations: StoredStation[], time = day) {
+    for (const s of stations)
+      await writeObservations(
+        seriesPath(root, "levels", "test", s.source_id, new Date(time).getUTCFullYear()),
+        [at(time + HOUR, 1)],
+        "NAP",
+      );
+    await writeDays(
+      root,
+      stations.flatMap((s) => [
+        { ...at(time, 1), station: s.id, epoch: 1 },
+        { ...at(time + HOUR, 1), station: s.id, epoch: 1 },
+      ]),
+    );
+  }
+  const gap = (root: string, a: StoredStation, time = day) => gaps(root, [a], time);
+
+  it("asks the epoch's span of the year, and the month before for a gap on New Year's Day", async () => {
+    const root = store();
+    const newYear = Date.UTC(2026, 0, 1);
+    const a = station("a", {
+      epochs: [epoch(1, { since: "2025-06-01T00:00:00Z" })],
+    });
+    await gap(root, a, newYear);
+    await compact(root, [a], newYear);
+    const s = source({ [a.id]: [at(newYear - HOUR, 1), at(newYear + HOUR, 1)] });
+    await verify({ source: s, stations: [a], store: root });
+    assert.deepEqual(s.asked, [
+      [a.id, "2026-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z"],
+      [a.id, "2025-12-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"],
+    ]);
+    assert.equal(
+      (await readExplained(root, "test"))["2026-01-01"]![heldKey(a.id, 1)]!.outcome,
+      "explained",
+    );
+  });
+
+  it("asks an epoch opened mid-year from its start, and says nothing of a closed epoch's rows", async () => {
+    const root = store();
+    const since = "2026-03-01T00:00:00Z";
+    const a = station("a", {
+      epochs: [epoch(1, { state: "closed", until: since }), epoch(2, { since })],
+    });
+    // Each epoch has a gap on its day.
+    for (const [e, time] of [
+      [1, Date.UTC(2026, 1, 10)],
+      [2, day],
+    ] as const) {
+      await writeObservations(
+        seriesPath(root, "levels", "test", "a", 2026, e),
+        [at(time + HOUR, 1)],
+        "NAP",
+      );
+      await writeDays(root, [
+        { ...at(time, 1), station: a.id, epoch: e },
+        { ...at(time + HOUR, 1), station: a.id, epoch: e },
+      ]);
+    }
+    await compact(root, [a], Date.UTC(2026, 1, 10), 60);
+    await compact(root, [a], day);
+    const listed = await readHeld(root, "test");
+    assert.ok(listed["2026-02-10"]?.stations[heldKey(a.id, 1)]);
+    assert.ok(listed[name]?.stations[heldKey(a.id, 2)]);
+    const answer = [Date.UTC(2026, 1, 10), day].flatMap((t) => [at(t - HOUR, 1), at(t + HOUR, 1)]);
+    const s = source({ [a.id]: answer });
+    await verify({ source: s, stations: [a], store: root });
+    assert.deepEqual(s.asked, [[a.id, since.replace("Z", ".000Z"), "2027-01-01T00:00:00.000Z"]]);
+    const explained = await readExplained(root, "test");
+    assert.equal(explained[name]![heldKey(a.id, 2)]!.outcome, "explained");
+    assert.equal(explained["2026-02-10"]![heldKey(a.id, 1)]!.outcome, "none");
+  });
+
+  it("takes a year of minute readings, more than a call's arguments hold", async () => {
+    const root = store();
+    const a = station("a", { interval_s: 60 });
+    await gap(root, a);
+    await compact(root, [a], day);
+    const minutes = Array.from({ length: 300_000 }, (_, i) =>
+      at(Date.UTC(2026, 0, 1) + i * 60_000, 1),
+    );
+    const s = source({ [a.id]: minutes.filter((r) => r.time !== day) });
+    const summary = await verify({ source: s, stations: [a], store: root });
+    assert.deepEqual(summary.warned, ["verify test: 1 explained"]);
+    assert.equal(
+      (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!.outcome,
+      "explained",
+    );
+  });
+
+  it("keeps an explained record a failed refresh would have replaced", async () => {
+    const root = store();
+    const a = station("a");
+    await gap(root, a);
+    await compact(root, [a], day);
+    const key = heldKey(a.id, 1);
+    const entry = (await readHeld(root, "test"))[name]!.stations[key]!;
+    const old = {
+      export: entry.export,
+      digest: entry.digest,
+      outcome: "explained",
+      at: new Date(Date.now() - 8 * DAY).toISOString(),
+    };
+    writeFileSync(explainedPath(root, "test"), JSON.stringify({ [name]: { [key]: old } }));
+    const s = source({ [a.id]: new Error("503") });
+    const summary = await verify({ source: s, stations: [a], store: root });
+    assert.equal(s.asked.length, 1);
+    assert.equal(summary.warned?.[0], "verify test: 1 refresh failed");
+    assert.match(summary.warned?.join(" ") ?? "", /503/);
+    assert.deepEqual((await readExplained(root, "test"))[name]![key], old);
+    assert.deepEqual((await compact(root, [a], day)).failed, []);
+  });
+
+  it("leaves a stored level outside the span out of the year file, as compaction does", async () => {
+    const root = store();
+    const a = station("a");
+    await writeObservations(
+      seriesPath(root, "levels", "test", "a", 2026),
+      [{ ...at(day, 999_999), flag: Flag.bad }, at(day + HOUR, 1)],
+      "NAP",
+    );
+    await writeDays(root, [
+      { ...at(day, 1), station: a.id, epoch: 1 },
+      { ...at(day + HOUR, 1), station: a.id, epoch: 1 },
+    ]);
+    assert.match((await compact(root, [a], day)).failed.join(" "), /gap/);
+    const s = source({ [a.id]: [at(day - HOUR, 1), at(day + HOUR, 1)] });
+    await verify({ source: s, stations: [a], store: root });
+    assert.equal(
+      (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!.outcome,
+      "explained",
+    );
+  });
+
+  it("records an error for a station whose files can't be read, and asks the next", async () => {
+    const root = store();
+    const stations = ["a", "b"].map((id) => station(id));
+    await gaps(root, stations);
+    await compact(root, stations, day);
+    writeFileSync(seriesPath(root, "levels", "test", "a", 2026), "not parquet");
+    const around = [at(day - HOUR, 1), at(day + HOUR, 1)];
+    const s = source({ [stations[0]!.id]: around, [stations[1]!.id]: around });
+    const summary = await verify({ source: s, stations, store: root });
+    assert.deepEqual(
+      s.asked.map(([id]) => id),
+      ["test/b"],
+    );
+    assert.match(summary.warned?.join(" ") ?? "", /test\/a: /);
+    const explained = (await readExplained(root, "test"))[name]!;
+    assert.equal(explained[heldKey("test/a", 1)]!.outcome, "error");
+    assert.equal(explained[heldKey("test/b", 1)]!.outcome, "explained");
+  });
+
+  it("drops records of rows no longer held, with nothing else to ask", async () => {
+    const root = store();
+    const a = station("a");
+    await gap(root, a);
+    await compact(root, [a], day);
+    const record = {
+      export: "v",
+      digest: "a".repeat(64),
+      outcome: "explained",
+      at: new Date().toISOString(),
+    };
+    const key = heldKey(a.id, 1);
+    const entry = (await readHeld(root, "test"))[name]!.stations[key]!;
+    writeFileSync(
+      explainedPath(root, "test"),
+      JSON.stringify({
+        "2026-03-01": { [key]: record },
+        [name]: { [key]: { ...record, export: entry.export, digest: entry.digest } },
+      }),
+    );
+    const s = source({});
+    await verify({ source: s, stations: [a], store: root });
+    assert.deepEqual(s.asked, []);
+    assert.deepEqual(Object.keys(await readExplained(root, "test")), [name]);
+  });
+
+  it("stops rather than start the records over when it can't read them", async () => {
+    const root = store();
+    const a = station("a");
+    await gap(root, a);
+    await compact(root, [a], day);
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(explainedPath(root, "test"));
+    await assert.rejects(verify({ source: source({}), stations: [a], store: root }));
+  });
+
+  it("lists the station-days no answer explained on the run's page", async () => {
+    const root = store();
+    const stations = ["a", "b", "c"].map((id) => station(id));
+    await gaps(root, stations);
+    await compact(root, stations, day);
+    const s = source({
+      [stations[0]!.id]: [at(day - HOUR, 1), at(day, 1), at(day + HOUR, 1)],
+      [stations[1]!.id]: [at(day - HOUR, 1), at(day + HOUR, 1)],
+      [stations[2]!.id]: new Error("503"),
+    });
+    const summary = await verify({ source: s, stations, store: root });
+    // The counts and station-days first, where the page's list of warnings starts.
+    assert.deepEqual(summary.warned, [
+      "verify test: 1 explained, 1 export, 1 error",
+      `test/a ${name}: export`,
+      "test/c: Error: 503",
+    ]);
+    const again = await verify({ source: s, stations, store: root });
+    assert.match(again.warned?.join(" ") ?? "", /1 export/);
+  });
+
+  it("lists as many station-days as the page shows, and says how many more the log has", async () => {
+    const root = store();
+    const stations = Array.from({ length: 21 }, (_, i) =>
+      station(`s${String(i).padStart(2, "0")}`),
+    );
+    await gaps(root, stations);
+    await compact(root, stations, day);
+    const served = [at(day - HOUR, 1), at(day, 1), at(day + HOUR, 1)];
+    const s = source(Object.fromEntries(stations.map((st) => [st.id, served])));
+    const summary = await verify({ source: s, stations, store: root });
+    assert.equal(summary.warned!.length, 20);
+    assert.equal(summary.warned![0], "verify test: 21 export");
+    assert.equal(summary.warned![18], `test/s17 ${name}: export`);
+    assert.equal(summary.warned![19], "3 more in the log");
+  });
+
+  it("never explains a gap at a source that keeps stored readings", async () => {
+    const root = store();
+    const a = station("a");
+    await gap(root, a);
+    await compact(root, [a], day);
+    const s = source({ [a.id]: [at(day - HOUR, 1), at(day + HOUR, 1)] }, { keepsStored: true });
+    await verify({ source: s, stations: [a], store: root });
+    assert.equal((await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!.outcome, "none");
+  });
+
+  it("explains a level the source serves with more decimals than the store keeps, as backfill wrote it", async () => {
+    const root = store();
+    const a = station("a");
+    const answer = [at(day - HOUR, 0.5), at(day, 0.704088), at(day + HOUR, 0.6)];
+    const s = source({ [a.id]: answer });
+    await backfillYear(
+      s,
+      a,
+      "levels",
+      new Date(Date.UTC(2026, 0, 1)),
+      new Date(Date.UTC(2027, 0, 1)),
+      a.epochs[0]!,
+      seriesFiles(seriesDir(root, "levels", "test", "a", 1), readObservationFile),
+      new Map(),
+    );
+    await writeDays(root, [
+      { ...at(day, 0.7), station: a.id, epoch: 1 },
+      { ...at(day + HOUR, 0.6), station: a.id, epoch: 1 },
+    ]);
+    assert.match((await compact(root, [a], day)).failed.join(" "), /differs/);
+    await verify({ source: s, stations: [a], store: root });
+    assert.equal(
+      (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!.outcome,
+      "explained",
+    );
+  });
+
+  it("skips a station withheld, held for a datum decision or under a backfill hold", async () => {
+    for (const extra of [
+      { withheld: () => "refused" },
+      { backfillHold: () => true },
+    ] as Partial<Source>[]) {
+      const root = store();
+      const a = station("a");
+      await gap(root, a);
+      await compact(root, [a], day);
+      const s = source({}, extra);
+      await verify({ source: s, stations: [a], store: root });
+      assert.deepEqual(s.asked, []);
+    }
+    const root = store();
+    const a = station("a");
+    await gap(root, a);
+    await compact(root, [a], day);
+    const held = station("a", {
+      epochs: [epoch(1), epoch(2, { datum: "MSL", state: "held", since: "2026-06-01T00:00:00Z" })],
+    });
+    const s = source({});
+    await verify({ source: s, stations: [held], store: root });
+    assert.deepEqual(s.asked, []);
+  });
+
+  it("asks refreshes first, then stations never asked, then the longest ago, an error included", async () => {
+    const root = store();
+    const ids = ["a", "b", "c", "d"];
+    const stations = ids.map((id) => station(id));
+    await gaps(root, stations);
+    await compact(root, stations, day);
+    const around = (s: StoredStation) =>
+      [at(day - HOUR, 1), at(day + HOUR, 1)].map((r) => [s.id, r] as const);
+    const answers = Object.fromEntries(stations.map((s) => [s.id, around(s).map(([, r]) => r)]));
+    const now = Date.now();
+    // b: explained 8 days ago; c: an error a day ago; d: explained just now.
+    const records = await readHeld(root, "test");
+    const record = (id: string, outcome: string, ago: number) => ({
+      export: records[name]!.stations[heldKey(`test/${id}`, 1)]!.export,
+      digest: records[name]!.stations[heldKey(`test/${id}`, 1)]!.digest,
+      outcome,
+      at: new Date(now - ago).toISOString(),
+    });
+    writeFileSync(
+      explainedPath(root, "test"),
+      JSON.stringify({
+        [name]: {
+          [heldKey("test/b", 1)]: record("b", "explained", 8 * DAY),
+          [heldKey("test/c", 1)]: record("c", "error", DAY),
+          [heldKey("test/d", 1)]: record("d", "explained", HOUR),
+        },
+      }),
+    );
+    const s = source(answers);
+    await verify({ source: s, stations, store: root, now });
+    assert.deepEqual(
+      s.asked.map(([id]) => id),
+      ["test/b", "test/a", "test/c"],
+    );
+  });
+
+  it("ends the run at a wait past its budget, recording the station asked and saving the rest", async () => {
+    const root = store();
+    const stations = ["a", "b"].map((id) => station(id));
+    await gaps(root, stations);
+    await compact(root, stations, day);
+    const s = source(
+      {},
+      {
+        observations: async (st) => {
+          s.asked.push([st.id, "", ""]);
+          await sleep(60 * 60_000, "the test's rate limit");
+          return [];
+        },
+      },
+    );
+    const summary = await verify({ source: s, stations, store: root, budget: 1 });
+    assert.deepEqual(summary.failed, []);
+    assert.equal(s.asked.length, 1);
+    assert.match(summary.warned?.join(" ") ?? "", /stopped: .*rate limit/);
+    const explained = await readExplained(root, "test");
+    assert.equal(explained[name]![heldKey("test/a", 1)]!.outcome, "error");
+    assert.equal(explained[name]![heldKey("test/b", 1)], undefined);
+  });
+
+  it("asks nothing with no budget left", async () => {
+    const root = store();
+    const a = station("a");
+    await gap(root, a);
+    await compact(root, [a], day);
+    const s = source({});
+    await verify({ source: s, stations: [a], store: root, budget: 0 });
+    assert.deepEqual(s.asked, []);
+  });
+
+  it("records rows written since compaction held them as moved, and fails only when compaction has checked them since", async () => {
+    const root = store();
+    const a = station("a");
+    await gap(root, a);
+    await compact(root, [a], day);
+    // A backfill wrote the missing reading after compaction listed it.
+    await writeObservations(
+      seriesPath(root, "levels", "test", "a", 2026),
+      [at(day, 1), at(day + HOUR, 1)],
+      "NAP",
+    );
+    const s = source({});
+    const first = await verify({ source: s, stations: [a], store: root });
+    assert.deepEqual(first.failed, []);
+    assert.deepEqual(s.asked, []);
+    const record = (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!;
+    assert.equal(record.outcome, "moved");
+    // Compaction checked the day again and still listed the old rows, so the two disagree.
+    const listed = await readHeld(root, "test");
+    listed[name]!.checked = new Date(Date.parse(record.at) + 1000).toISOString();
+    writeFileSync(heldPath(root, "test"), JSON.stringify(listed));
+    const again = await verify({ source: s, stations: [a], store: root });
+    assert.match(again.failed.join(" "), /still differ/);
+  });
+
+  it("refuses an unreadable held.json, and starts explained.json over from an unreadable one", async () => {
+    const root = store();
+    const a = station("a");
+    await gap(root, a);
+    await compact(root, [a], day);
+    writeFileSync(explainedPath(root, "test"), "[]");
+    const s = source({ [a.id]: [at(day - HOUR, 1), at(day + HOUR, 1)] });
+    const summary = await verify({ source: s, stations: [a], store: root });
+    assert.match(summary.warned?.join(" ") ?? "", /Invalid explanation/);
+    assert.equal(
+      (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!.outcome,
+      "explained",
+    );
+    writeFileSync(heldPath(root, "test"), "[]");
+    await assert.rejects(verify({ source: s, stations: [a], store: root }), /Invalid held/);
+  });
+
+  it("says a source with nothing to ask has nothing to verify", async () => {
+    const root = store();
+    const summary = await verify({
+      source: { ...source({}), observations: undefined },
+      stations: [],
+      store: root,
+    });
+    assert.match(summary.warned?.join(" ") ?? "", /no observations/);
+  });
+});
+
+describe("the deadline", () => {
+  it("throws, as a block, at a wait that would pass it", async () => {
+    setDeadline(Date.now() + 1000);
+    await assert.rejects(
+      sleep(5000, "a wait"),
+      (error) => error instanceof PastDeadline && error instanceof Blocked,
+    );
+    await sleep(1, "a short wait");
+  });
+
+  it("cuts a request's timeout to whole milliseconds", () => {
+    assert.equal(within(300), 300_000);
+    for (const left of [1001, 1005, 299_999]) {
+      setDeadline(Date.now() + left);
+      const ms = within(300);
+      assert.ok(Number.isInteger(ms) && ms > 0 && ms <= left, String(ms));
+    }
+    setDeadline(Date.now() - 1);
+    assert.throws(() => within(300), PastDeadline);
+  });
+});
