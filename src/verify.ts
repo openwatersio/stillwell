@@ -2,14 +2,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { epochSpans } from "./backfill.ts";
-import { isHeld, splitStarts } from "./epochs.ts";
-import { Blocked, setDeadline } from "./http.ts";
+import { splitStarts } from "./epochs.ts";
+import { Blocked, PastDeadline, setDeadline } from "./http.ts";
 import type { Observation, Source, StoredStation } from "./schema.ts";
 import { possible } from "./span.ts";
 import { withheldReason } from "./withhold.ts";
 import { dailyVersion } from "./store/daily.ts";
 import {
   accepts,
+  askable,
   asStored,
   InvalidRecord,
   decide,
@@ -18,6 +19,7 @@ import {
   readExplained,
   readHeld,
   REFRESH_DAYS,
+  servesAnother,
   sourceFlag,
   type Explained,
   type Explanation,
@@ -27,12 +29,12 @@ import {
 } from "./store/explain.ts";
 import { exists, readObservationFile, readRecent, writeJson } from "./store/parquet.ts";
 import { explainedPath, recentDayPath, seriesPath } from "./store/paths.ts";
-import { emptySummary, epochAt, SUMMARY_LISTED, type RunSummary } from "./store/recent.ts";
+import { emptySummary, epochAt, pool, SUMMARY_LISTED, type RunSummary } from "./store/recent.ts";
 
 const DAY = 86_400_000;
 /**
  * How often, at most, the records are written between stations, so a killed
- * run loses about this much and the station it was asking.
+ * run loses about this much and the stations it was asking.
  */
 const SAVE_EVERY_MS = 60_000;
 /**
@@ -48,15 +50,17 @@ type Item = { day: string; key: string; entry: HeldEntry; record?: Explanation }
  * `backfill <source> <station> <year> <year + 1> --refetch` would ask, and
  * record what its answer says about each station-day (`explained.json`).
  * Compaction then stops holding the rows a current `explained` record covers.
- * Stations are asked in turn: those whose records need refreshing, then those
- * never asked about their current rows, then the rest, longest ago first. With
- * `budget`, a wait that would pass it ends the run, which saves and exits.
+ * Stations are taken in order, `concurrency` at a time: those whose records
+ * need refreshing, then those never asked about their current rows, then the
+ * rest, longest ago first. With `budget`, a wait that would pass it ends the
+ * run, which saves and exits.
  */
 export async function verify({
   source,
   stations,
   store,
   budget,
+  concurrency = 1,
   now = Date.now(),
 }: {
   source: Source;
@@ -64,6 +68,8 @@ export async function verify({
   store: string;
   /** Minutes the run may ask for. */
   budget?: number;
+  /** Stations asked at once. */
+  concurrency?: number;
   now?: number;
 }): Promise<RunSummary> {
   const id = source.metadata.id;
@@ -128,13 +134,20 @@ export async function verify({
   setDeadline(end);
   const dir = await mkdtemp(join(tmpdir(), "stillwell-verify-"));
   let saved = Date.now();
-  const save = async () => {
-    const next = JSON.stringify(explained);
-    if (next === before) return;
-    await writeJson(explainedPath(store, id), explained);
-    before = next;
-    saved = Date.now();
-  };
+  // One write at a time, as stations finish in parallel; a failed one doesn't stop the next.
+  let saving: Promise<void> = Promise.resolve();
+  const save = () =>
+    (saving = saving
+      .catch(() => {})
+      .then(async () => {
+        const next = JSON.stringify(explained);
+        if (next === before) return;
+        await writeJson(explainedPath(store, id), explained);
+        before = next;
+        saved = Date.now();
+      }));
+  /** A periodic write that failed, which ends the run once the stations being asked finish. */
+  let unsaved: unknown;
   const exports = new Map<string, Promise<{ version: string | null; file: string }>>();
   const exportOf = (day: string) => {
     let read = exports.get(day);
@@ -150,103 +163,126 @@ export async function verify({
     }
     return read;
   };
-  try {
-    let stopped: string | undefined;
-    for (const group of queue) {
-      if (stopped || Date.now() >= end) {
-        count("not asked", group.length);
-        continue;
+  let stopped: string | undefined;
+  /** Station-days recorded `error` by a failure other than the run's deadline, or any a block stopped. */
+  let refused = 0;
+  /** Ask about one station-epoch's held days, recording each day's outcome. */
+  const askGroup = async (group: Item[]) => {
+    if (stopped || Date.now() >= end) {
+      count("not asked", group.length);
+      return;
+    }
+    const { entry } = group[0]!;
+    const station = byId.get(entry.station);
+    // As backfill skips them: nothing a refetch would write can settle these.
+    if (!station || withheldReason(source, station.id) !== null || !askable(source, station)) {
+      count("skipped", group.length);
+      return;
+    }
+    summary.stations++;
+    const at = new Date().toISOString();
+    const resolved = new Set<Item>();
+    const write = (item: Item, outcome: Outcome) =>
+      ((explained[item.day] ??= {})[item.key] = {
+        export: item.entry.export,
+        digest: item.entry.digest,
+        outcome,
+        at,
+      });
+    const record = (item: Item, outcome: Outcome) => {
+      write(item, outcome);
+      resolved.add(item);
+      count(outcome);
+      if (outcome !== "explained" && outcome !== "error" && outcome !== "moved")
+        unsettled.push(`${item.entry.station} ${item.day}: ${outcome}`);
+    };
+    // The attempt, so a station whose files or request fail sorts after those
+    // not asked yet next time. A record compaction still accepts is kept
+    // until an answer replaces it, and so is one that found the source serving
+    // another reading, which compaction fails on, with the attempt's time.
+    const attempt = (item: Item) => {
+      const { record, entry } = item;
+      if (accepts(record, entry.export, entry.digest, Date.now())) return false;
+      if (servesAnother(record, entry.export, entry.digest)) {
+        write(item, record!.outcome);
+        return false;
       }
-      const { entry } = group[0]!;
-      const station = byId.get(entry.station);
-      // As backfill skips them: nothing a refetch would write can settle these.
-      if (
-        !station ||
-        withheldReason(source, station.id) !== null ||
-        isHeld(station.epochs) ||
-        source.backfillHold?.(station)
-      ) {
-        count("skipped", group.length);
-        continue;
-      }
-      summary.stations++;
-      const at = new Date().toISOString();
-      const resolved = new Set<Item>();
-      const write = (item: Item, outcome: Outcome) =>
-        ((explained[item.day] ??= {})[item.key] = {
-          export: item.entry.export,
-          digest: item.entry.digest,
-          outcome,
-          at,
-        });
-      const record = (item: Item, outcome: Outcome) => {
-        write(item, outcome);
-        resolved.add(item);
-        count(outcome);
-        if (outcome !== "explained" && outcome !== "error" && outcome !== "moved")
-          unsettled.push(`${item.entry.station} ${item.day}: ${outcome}`);
-      };
-      // The attempt, so a station whose files or request fail sorts after those
-      // not asked yet next time. A record compaction still accepts is kept
-      // until an answer replaces it.
-      const attempt = (item: Item) => {
-        if (accepts(item.record, item.entry.export, item.entry.digest, Date.now())) return false;
-        write(item, "error");
-        return true;
-      };
-      const asking: { item: Item; rows: HeldRow[] }[] = [];
-      const years = new Map<string, Promise<Map<number, Observation>>>();
-      let cut = false;
-      try {
-        for (const item of group) {
-          // Reading the files takes time too, so the budget ends the run here
-          // as well, leaving the days not yet asked about as they were.
-          if (Date.now() >= end) {
-            cut = true;
-            break;
-          }
-          const rows = await heldRows(item, station, years);
-          if (rows) {
-            asking.push({ item, rows });
-            continue;
-          }
-          // A second disagreement after compaction has checked the day again
-          // means the two read the store differently.
-          const previous = item.record;
-          if (previous?.outcome === "moved" && held[item.day]!.checked > previous.at)
-            summary.failed.push(
-              `${item.entry.station} ${item.day}: the held rows still differ from what compaction recorded`,
-            );
-          record(item, "moved");
+      write(item, "error");
+      return true;
+    };
+    const asking: { item: Item; rows: HeldRow[] }[] = [];
+    const years = new Map<string, Promise<Map<number, Observation>>>();
+    let cut = false;
+    try {
+      for (const item of group) {
+        // Reading the files takes time too, so the budget ends the run here
+        // as well, leaving the days not yet asked about as they were.
+        if (Date.now() >= end) {
+          cut = true;
+          break;
         }
-        // Also when the last read crossed the deadline, before any day is marked asked.
-        if (cut || Date.now() >= end) {
-          count("not asked", group.length - resolved.size);
-          stopped = "the run's deadline passed while reading the store";
+        const rows = await heldRows(item, station, years);
+        if (rows) {
+          asking.push({ item, rows });
           continue;
         }
-        for (const { item } of asking) attempt(item);
-        for (const [year, days] of Map.groupBy(asking, ({ item }) => item.entry.year)) {
-          const answers = await ask(
-            station,
-            entry.epoch,
-            year,
-            days.flatMap((d) => d.rows),
+        // A second disagreement after compaction has checked the day again
+        // means the two read the store differently.
+        const previous = item.record;
+        if (previous?.outcome === "moved" && held[item.day]!.checked > previous.at)
+          summary.failed.push(
+            `${item.entry.station} ${item.day}: the held rows still differ from what compaction recorded`,
           );
-          for (const { item, rows } of days) record(item, decide(rows, answers.answer, answers));
-        }
-      } catch (error) {
-        // A day whose record compaction still accepts keeps it.
-        const left = group.filter((item) => !resolved.has(item));
-        const failed = left.filter(attempt).length;
-        if (failed) count("error", failed);
-        if (left.length > failed) count("refresh failed", left.length - failed);
-        warn(`${station.id}: ${String(error)}`);
-        if (error instanceof Blocked) stopped = String(error);
+        record(item, "moved");
       }
-      if (Date.now() - saved >= SAVE_EVERY_MS) await save();
+      // Also when the last read crossed the deadline, before any day is marked asked.
+      if (cut || Date.now() >= end) {
+        count("not asked", group.length - resolved.size);
+        stopped = "the run's deadline passed while reading the store";
+        return;
+      }
+      for (const { item } of asking) attempt(item);
+      for (const [year, days] of Map.groupBy(asking, ({ item }) => item.entry.year)) {
+        const answers = await ask(
+          station,
+          entry.epoch,
+          year,
+          days.flatMap((d) => d.rows),
+        );
+        for (const { item, rows } of days) record(item, decide(rows, answers.answer, answers));
+      }
+    } catch (error) {
+      // A day whose record compaction still accepts keeps it.
+      const left = group.filter((item) => !resolved.has(item));
+      const failed = left.filter(attempt).length;
+      if (failed) count("error", failed);
+      if (left.length > failed) count("refresh failed", left.length - failed);
+      // A block refuses the source's every request, so it counts the station's
+      // kept records too: they would pass the run while the rest go unasked.
+      if (!(error instanceof PastDeadline))
+        refused += error instanceof Blocked ? left.length : failed;
+      warn(`${station.id}: ${String(error)}`);
+      if (error instanceof Blocked) stopped = String(error);
     }
+    if (Date.now() - saved >= SAVE_EVERY_MS)
+      try {
+        await save();
+      } catch (error) {
+        unsaved ??= error;
+        stopped ??= `${explainedPath(store, id)} could not be written`;
+      }
+  };
+  try {
+    // A station's days are asked together, so each worker holds one station at a time.
+    await pool(queue, concurrency, askGroup);
+    if (unsaved !== undefined) throw unsaved;
     if (stopped) warn(`stopped: ${stopped}`);
+    // Compaction only warns of a difference `verify` hasn't answered, so a run
+    // in which nothing was answered and a request failed, as with an expired
+    // key or a source that blocks the client, fails. One whose only failures
+    // are the budget's deadline has saved what it found, and succeeds.
+    const answered = (["explained", "export", "third", "none"] as const).some((o) => counts.has(o));
+    if (!answered && refused) summary.failed.push(`verify ${id}: no station's request succeeded`);
     await save();
   } finally {
     setDeadline(Infinity);

@@ -669,7 +669,10 @@ describe("compactRecent", () => {
     const ledger = foldsPath(root, "test");
     assert.equal(JSON.parse(readFileSync(ledger, "utf8")).folded["2026-01-01"], tag);
     await put(2);
-    assert.match((await run(7)).failed.join(" "), /differs from the export/);
+    // A replaced export's difference waits for `verify` until the day expires.
+    const early = await run(7);
+    assert.deepEqual(early.failed, []);
+    assert.match(early.warned?.join(" ") ?? "", /held until .*differs from the export/);
     await run(30);
     assert.ok(existsSync(path));
     await put(2);
@@ -793,7 +796,7 @@ describe("compactRecent", () => {
     assert.deepEqual(early.failed, []);
     assert.match(
       early.warned?.join(" ") ?? "",
-      /withdrawals.*test\/a .*gap at 2026-01-01T00:00:00Z/,
+      /held until .*test\/a .*gap at 2026-01-01T00:00:00Z/,
     );
     assert.ok(existsSync(path));
     const old = { ...options, start: day + 31 * DAY, end: day + 32 * DAY };
@@ -925,7 +928,9 @@ describe("compactRecent", () => {
       end: day + 7 * DAY,
       unattended: true,
     });
-    assert.match(result.failed.join(" "), /2026-01-20.*differs/);
+    // Checked, and held for `verify` until the day expires.
+    assert.doesNotMatch(result.failed.join(" "), /2026-01-20/);
+    assert.match(result.warned?.join(" ") ?? "", /2026-01-20: held until .*differs/);
   });
 
   it("recognizes a stored time between epochs and can retire a reviewed export despite a later hold", async () => {

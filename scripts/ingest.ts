@@ -9,7 +9,7 @@
  *       [--first <file>] [--shard <i>/<n>] [--refetch | --skip-written] [--skip-unscreened]
  *       [--with-inactive] [--existing-only] [--budget <minutes> [--resume]]
  *   node scripts/ingest.ts compact <source> [--days 1] [--rebuild-bounds] [--unattended | --recover-day YYYY-MM-DD --sha256 HASH | --keep-archive YYYY-MM-DD --sha256 HASH | --accept-missing YYYY-MM-DD]
- *   node scripts/ingest.ts verify <source> [--budget <minutes>] [--unattended]
+ *   node scripts/ingest.ts verify <source> [--budget <minutes>] [--concurrency 4] [--unattended]
  *   node scripts/ingest.ts requalify <source> <station,...|all> <start> <end> [--shard <i>/<n>]
  *       [--budget <minutes>]
  *   node scripts/ingest.ts withhold <source> [--accept-withheld]
@@ -59,8 +59,9 @@
  * the workflow run's page. Compaction holds a day whose year files lack a
  * reading the daily file has, or hold another value, and lists those rows in
  * <source>/.state/held.json. `verify` asks the source about them, as a
- * `backfill <source> <station> <year> <year + 1> --refetch` would, and records
- * in <source>/.state/explained.json whether its answer explains the year files
+ * `backfill <source> <station> <year> <year + 1> --refetch` would,
+ * `--concurrency` stations at a time, and records in
+ * <source>/.state/explained.json whether its answer explains the year files
  * (src/verify.ts); compaction then stops holding rows a record explains. It
  * asks for `--budget` minutes and ends the run at a wait that would pass them,
  * and `--unattended` lets a source with nothing to ask pass. `requalify` works the flags of stations' observed
@@ -1518,8 +1519,10 @@ async function verifySource(sourceId: string): Promise<void> {
   const started = await startedListOf(store, source);
   if (!started) return notStarted(sourceId);
   setTransport(fetchText);
+  const concurrency = positive("concurrency");
+  setConnections(concurrency);
   const summary = await reporting(`verify ${sourceId}`, () =>
-    verify({ source, stations: started, store, budget }),
+    verify({ source, stations: started, store, budget, concurrency }),
   );
   if (summary.failed.length) process.exitCode = 1;
 }
@@ -2060,7 +2063,7 @@ function parseDate(value: string): Date {
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--existing-only] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] [--unattended | --recover-day YYYY-MM-DD --sha256 HASH | --keep-archive YYYY-MM-DD --sha256 HASH | --accept-missing YYYY-MM-DD] | verify <source> [--budget MINUTES] [--unattended] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--existing-only] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] [--unattended | --recover-day YYYY-MM-DD --sha256 HASH | --keep-archive YYYY-MM-DD --sha256 HASH | --accept-missing YYYY-MM-DD] | verify <source> [--budget MINUTES] [--concurrency N] [--unattended] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }
