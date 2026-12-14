@@ -29,6 +29,8 @@ import type { Product } from "../schema.ts";
  *   <source>/<station>/predicted-extremes/<epoch>/<year>.parquet the source's predicted high and low waters
  *   <source>/recent/<YYYY-MM-DD>.parquet                  one UTC day of every live station's values
  *   <source>/.state/folds.json                            the daily versions compaction has accounted for
+ *   <source>/.state/held.json                             the daily rows compaction held, by day and station, for `verify`
+ *   <source>/.state/explained.json                        what `verify` found the source says about those rows
  *   <source>/.state/bounds.parquet                        first, last, earliest preliminary and screened, by compaction and backfill
  *   <source>/.state/empty.json                            empty answers for `--skip-written`, kept 30 days (key, seen, version 2)
  *   <source>/.state/backfilled.json                       each station's completed years and invalidated empty answers, by epoch
@@ -305,6 +307,16 @@ export function recentDays(now: number, count: number): string[] {
 
 export function foldsPath(root: string, source: string): string {
   return sourceState(root, source, "folds.json");
+}
+
+/** The rows compaction held, by day and station, for `verify` to ask the source about. */
+export function heldPath(root: string, source: string): string {
+  return sourceState(root, source, "held.json");
+}
+
+/** What `verify` found the source to say about the held rows. */
+export function explainedPath(root: string, source: string): string {
+  return sourceState(root, source, "explained.json");
 }
 
 /** Minimum age of a folded daily file before a later compaction can remove it. */

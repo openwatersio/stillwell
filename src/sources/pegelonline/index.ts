@@ -1,5 +1,5 @@
 import { DatumChanged } from "../../epochs.ts";
-import { Blocked, getJson, getText } from "../../http.ts";
+import { Blocked, getJson, getText, sleep as wait } from "../../http.ts";
 import {
   Flag,
   stationDefaults,
@@ -342,8 +342,9 @@ function endRefusals(): void {
   refusing.clear();
 }
 
+/** A wait between downloads or for a hold, which throws rather than run past a run's deadline (`setDeadline`). */
 function sleep(ms: number): Promise<void> {
-  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+  return ms > 0 ? wait(ms, "PEGELONLINE's pacing") : Promise.resolve();
 }
 
 /** For tests: forget a block and the count of refusals. */

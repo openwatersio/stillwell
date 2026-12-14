@@ -1,6 +1,6 @@
 import { parseInstant } from "../../api/levels.ts";
 import { firstOfMonth, REFETCH_YEARS, yearOf } from "../schedule.ts";
-import { getJson, type RequestOptions } from "../../http.ts";
+import { getJson, sleep as wait, type RequestOptions } from "../../http.ts";
 import { overrides } from "./overrides.ts";
 import { uncodedHistory } from "./errata.ts";
 import {
@@ -1430,8 +1430,9 @@ function hold(seconds: number): void {
   blockedUntil = Math.max(blockedUntil, Date.now() + seconds * 1000);
 }
 
+/** A wait for the rate limit, which throws rather than run past a run's deadline (`setDeadline`). */
 function sleep(ms: number): Promise<void> {
-  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+  return ms > 0 ? wait(ms, "USGS's rate limit") : Promise.resolve();
 }
 
 // These five saved IDs had no statistic on 12 December 2026. A poll can

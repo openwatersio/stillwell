@@ -14,6 +14,7 @@ import {
   type Station,
 } from "../schema.ts";
 import { archiveWins, mergeFetched, sameRows, upsert } from "./merge.ts";
+import { sourceFlag, type HeldRow, type HeldStationDay } from "./explain.ts";
 import { chunks } from "../chunks.ts";
 import {
   readYearStats,
@@ -360,7 +361,7 @@ export async function compactRecent({
     known: Set<string>;
     excluded: Map<string, Set<string>>;
     hold(time: number, reason?: string): void;
-    deferWithdrawal(day: string, label: string, time: number): boolean;
+    settle(held: HeldStationDay): void;
   };
 }): Promise<RunSummary> {
   const id = source.metadata.id;
@@ -524,6 +525,8 @@ export async function compactRecent({
                   // be a withdrawal or a partial restore. Review gaps in either case.
                   if (recovery) {
                     const archive = new Map(stored.map((r) => [r.time, r]));
+                    const held: HeldRow[] = [];
+                    const considered = values;
                     values = values.filter((r) => {
                       if (r.time >= routine) return true;
                       const before = archive.get(r.time);
@@ -546,11 +549,32 @@ export async function compactRecent({
                             (before.source_flag ?? before.flag) === (r.source_flag ?? r.flag)))
                       )
                         return false;
-                      if (!before && daily.deferWithdrawal(day, label, r.time)) return false;
-                      const reason = before ? "differs from the export" : "has a gap";
-                      daily.hold(r.time, `${label} ${reason}`);
+                      held.push({
+                        time: r.time,
+                        kind: before ? "difference" : "gap",
+                        export: { level: r.level, flag: sourceFlag(r) },
+                        ...(before && { year: { level: before.level, flag: sourceFlag(before) } }),
+                      });
                       return false;
                     });
+                    // A station-day's held rows are settled together, by what
+                    // `verify` found the source says about all of them.
+                    const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
+                    for (const [day, rows] of Map.groupBy(held, (r) => dayOf(r.time))) {
+                      const times = considered
+                        .filter((r) => dayOf(r.time) === day)
+                        .map((r) => r.time)
+                        .sort((a, b) => a - b);
+                      daily.settle({
+                        day,
+                        station: station.id,
+                        epoch: epochId,
+                        year,
+                        label,
+                        rows,
+                        times,
+                      });
+                    }
                     recovered = values.some((r) => r.time < routine);
                   }
                   if (!values.length && !fromIncoming.count) {
@@ -979,7 +1003,7 @@ function iso(time: number): string {
  * The epoch a recent row belongs to: its own, or a later open or closed one
  * whose known start is at or before the row's time.
  */
-function epochAt(epochs: Epoch[], row: { time: number; epoch: number }): number {
+export function epochAt(epochs: Epoch[], row: { time: number; epoch: number }): number {
   let id = row.epoch;
   for (const e of epochs)
     if (
@@ -1099,7 +1123,10 @@ export async function poolUntil<T>(
 }
 
 /** The summary as Markdown, for the log and `$GITHUB_STEP_SUMMARY`. */
-export function formatSummary(s: RunSummary, listed = 20): string {
+/** How many of each list `formatSummary` shows by default. */
+export const SUMMARY_LISTED = 20;
+
+export function formatSummary(s: RunSummary, listed = SUMMARY_LISTED): string {
   const lines = [
     `### ${s.title}`,
     "",
