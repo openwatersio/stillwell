@@ -472,7 +472,7 @@ describe("compaction with verify", () => {
   it("accepts the rows before the cutoff, keeping the day in the window without a receipt", async () => {
     const root = store();
     const a = await held(root);
-    // Before the cutoff, the gap is only deferred; the difference holds the day.
+    // Before the cutoff, the difference only warns; the gap, in a day without a receipt, holds it.
     assert.match((await compact(root, [a], day, 10)).failed.join(" "), /differs/);
     const answers = { [a.id]: [at(day - HOUR, 2), at(day, 4), at(day + 2 * HOUR, 1)] };
     await verify({ source: source(answers), stations: [a], store: root });
@@ -485,6 +485,108 @@ describe("compaction with verify", () => {
     assert.ok((await readHeld(root, "test"))[name]);
     assert.deepEqual((await compact(root, [a], day)).failed, []);
     assert.ok(!existsSync(recentDayPath(root, "test", name)));
+  });
+
+  /** A store whose year file holds 4 where the export holds 1, with no gap. */
+  async function revised(root: string) {
+    const a = station("a");
+    await writeObservations(yearFile(root), [at(day, 4), at(day + HOUR, 1)], "NAP");
+    await writeDays(
+      root,
+      [day, day + HOUR].map((t) => ({ ...at(t, 1), station: a.id, epoch: 1 })),
+    );
+    return a;
+  }
+
+  it("warns of a difference before the cutoff, until verify finds the source serving another reading", async () => {
+    for (const [answer, outcome] of [
+      [at(day, 1), "export"],
+      [at(day, 3), "third"],
+    ] as const) {
+      const root = store();
+      const a = await revised(root);
+      const first = await compact(root, [a], day, 10);
+      assert.deepEqual(first.failed, []);
+      assert.match(first.warned?.join(" ") ?? "", /2026-03-10: held until .*differs/);
+      assert.ok((await readHeld(root, "test"))[name]?.stations[heldKey(a.id, 1)]);
+      await verify({ source: source({ [a.id]: [answer] }), stations: [a], store: root });
+      assert.equal((await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!.outcome, outcome);
+      assert.match((await compact(root, [a], day, 10)).failed.join(" "), /differs/, outcome);
+      assert.ok(existsSync(recentDayPath(root, "test", name)));
+    }
+  });
+
+  it("keeps warning of a difference verify can't judge, and fails once the day expires", async () => {
+    const root = store();
+    const a = await revised(root);
+    await compact(root, [a], day, 10);
+    await verify({ source: source({}), stations: [a], store: root });
+    assert.equal((await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!.outcome, "none");
+    assert.deepEqual((await compact(root, [a], day, 10)).failed, []);
+    assert.match((await compact(root, [a], day)).failed.join(" "), /differs/);
+  });
+
+  it("fails a difference before the cutoff at a source verify can't ask", async () => {
+    const root = store();
+    const a = await revised(root);
+    const summary = await compactDaily({
+      source: { ...source({}), observations: undefined },
+      stations: [a],
+      store: root,
+      start: day + 9 * DAY,
+      end: day + 10 * DAY,
+      unattended: true,
+    });
+    assert.match(summary.failed.join(" "), /differs/);
+  });
+
+  it("keeps a finding of another reading through a failed refresh, so the day still fails", async () => {
+    const root = store();
+    const a = await revised(root);
+    await compact(root, [a], day, 10);
+    await verify({ source: source({ [a.id]: [at(day, 3)] }), stations: [a], store: root });
+    const first = (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!;
+    assert.equal(first.outcome, "third");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const failed = await verify({
+      source: source({ [a.id]: new Error("HTTP 503") }),
+      stations: [a],
+      store: root,
+      now: Date.parse(first.at) + HOUR,
+    });
+    assert.match(failed.warned?.join(" ") ?? "", /1 refresh failed/);
+    const kept = (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!;
+    assert.equal(kept.outcome, "third");
+    assert.ok(kept.at > first.at);
+    // The finding stands, so the run doesn't fail on it.
+    assert.deepEqual(failed.failed, []);
+    assert.match((await compact(root, [a], day, 10)).failed.join(" "), /differs/);
+  });
+
+  it("fails a difference before the cutoff at a station verify skips", async () => {
+    const root = store();
+    const a = await revised(root);
+    const summary = await compactDaily({
+      source: source({}, { backfillHold: () => "paused" }),
+      stations: [a],
+      store: root,
+      start: day + 9 * DAY,
+      end: day + 10 * DAY,
+      unattended: true,
+    });
+    assert.match(summary.failed.join(" "), /differs/);
+  });
+
+  it("fails a verify run in which no station's request succeeded", async () => {
+    const root = store();
+    const a = await revised(root);
+    await compact(root, [a], day, 10);
+    const summary = await verify({
+      source: source({ [a.id]: new Error("HTTP 403") }),
+      stations: [a],
+      store: root,
+    });
+    assert.deepEqual(summary.failed, ["verify test: no station's request succeeded"]);
   });
 
   it("voids a record when either file changes at a held time", async () => {
@@ -618,6 +720,95 @@ describe("verify", () => {
     const explained = await readExplained(root, "test");
     assert.equal(explained[name]![heldKey(a.id, 2)]!.outcome, "explained");
     assert.equal(explained["2026-02-10"]![heldKey(a.id, 1)]!.outcome, "none");
+  });
+
+  it("asks several stations at once with a concurrency, recording each", async () => {
+    const root = store();
+    const stations = ["a", "b", "c"].map((id) => station(id));
+    await gaps(root, stations);
+    await compact(root, stations, day);
+    let open = 0;
+    let most = 0;
+    const s = source(
+      {},
+      {
+        observations: async (st, from, to) => {
+          s.asked.push([st.id, from.toISOString(), to.toISOString()]);
+          most = Math.max(most, ++open);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          open--;
+          return [at(day - HOUR, 1), at(day + HOUR, 1)];
+        },
+      },
+    );
+    const summary = await verify({ source: s, stations, store: root, concurrency: 2 });
+    assert.equal(most, 2);
+    assert.equal(s.asked.length, 3);
+    assert.deepEqual(summary.warned, ["verify test: 3 explained"]);
+    const explained = await readExplained(root, "test");
+    for (const st of stations)
+      assert.equal(explained[name]![heldKey(st.id, 1)]!.outcome, "explained", st.id);
+  });
+
+  it("asks one station's epochs in turn, never at once", async () => {
+    const root = store();
+    const since = "2026-03-01T00:00:00Z";
+    // A source that archives previous epochs asks a closed one on the same datum too.
+    const a = station("a", {
+      epochs: [epoch(1, { state: "closed", until: since }), epoch(2, { since })],
+    });
+    const b = station("b");
+    for (const [e, time] of [
+      [1, Date.UTC(2026, 1, 10)],
+      [2, day],
+    ] as const) {
+      await writeObservations(
+        seriesPath(root, "levels", "test", "a", 2026, e),
+        [at(time + HOUR, 1)],
+        "NAP",
+      );
+      // Station b has a gap on the later day too, written with a's.
+      await writeDays(
+        root,
+        [a.id, ...(e === 2 ? [b.id] : [])].flatMap((id) => [
+          { ...at(time, 1), station: id, epoch: id === a.id ? e : 1 },
+          { ...at(time + HOUR, 1), station: id, epoch: id === a.id ? e : 1 },
+        ]),
+      );
+    }
+    await writeObservations(
+      seriesPath(root, "levels", "test", "b", 2026),
+      [at(day + HOUR, 1)],
+      "NAP",
+    );
+    await compact(root, [a, b], Date.UTC(2026, 1, 10), 60);
+    await compact(root, [a, b], day);
+    const open = new Map<string, number>();
+    let most = 0;
+    let both = false;
+    const s = source(
+      {},
+      {
+        observations: async (st, from, to) => {
+          s.asked.push([st.id, from.toISOString(), to.toISOString()]);
+          open.set(st.id, (open.get(st.id) ?? 0) + 1);
+          most = Math.max(most, open.get(st.id)!);
+          both ||= open.size === 2;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          if (open.get(st.id) === 1) open.delete(st.id);
+          else open.set(st.id, open.get(st.id)! - 1);
+          return [Date.UTC(2026, 1, 10), day].flatMap((t) => [at(t - HOUR, 1), at(t + HOUR, 1)]);
+        },
+        metadata: { id: "test", archive: "previous" } as Source["metadata"],
+      },
+    );
+    await verify({ source: s, stations: [a, b], store: root, concurrency: 2 });
+    assert.equal(s.asked.filter(([id]) => id === a.id).length, 2);
+    assert.equal(most, 1);
+    assert.ok(both, "the other worker asks station b meanwhile");
+    const explained = await readExplained(root, "test");
+    assert.equal(explained["2026-02-10"]![heldKey(a.id, 1)]!.outcome, "explained");
+    assert.equal(explained[name]![heldKey(a.id, 2)]!.outcome, "explained");
   });
 
   it("takes a year of minute readings, more than a call's arguments hold", async () => {
@@ -893,6 +1084,67 @@ describe("verify", () => {
     const explained = await readExplained(root, "test");
     assert.equal(explained[name]![heldKey("test/a", 1)]!.outcome, "error");
     assert.equal(explained[name]![heldKey("test/b", 1)], undefined);
+  });
+
+  it("fails a verify run in which every station was blocked, but not one only the budget ended", async () => {
+    const root = store();
+    const stations = ["a", "b"].map((id) => station(id));
+    await gaps(root, stations);
+    await compact(root, stations, day);
+    const blocked = await verify({
+      source: source(
+        {},
+        {
+          observations: async () => {
+            throw new Blocked("the source refused 3 stations in a row");
+          },
+        },
+      ),
+      stations,
+      store: root,
+    });
+    assert.deepEqual(blocked.failed, ["verify test: no station's request succeeded"]);
+    const late = await verify({
+      source: source(
+        {},
+        {
+          observations: async () => {
+            throw new PastDeadline("a retry would pass the run's deadline");
+          },
+        },
+      ),
+      stations,
+      store: root,
+    });
+    assert.deepEqual(late.failed, []);
+  });
+
+  it("fails a verify run a block stopped on a refresh whose record is kept", async () => {
+    const root = store();
+    const stations = ["a", "b"].map((id) => station(id));
+    await gaps(root, stations);
+    await compact(root, stations, day);
+    const answers = Object.fromEntries(
+      stations.map((s) => [s.id, [at(day - HOUR, 1), at(day + HOUR, 1)]]),
+    );
+    await verify({ source: source(answers), stations: [stations[0]!], store: root });
+    // a's record is due for its refresh, so it's asked first, and b never is.
+    const now = Date.now() + 8 * DAY;
+    const summary = await verify({
+      source: source(
+        {},
+        {
+          observations: async () => {
+            throw new Blocked("the source refused 3 stations in a row");
+          },
+        },
+      ),
+      stations,
+      store: root,
+      now,
+    });
+    assert.match(summary.warned?.join(" ") ?? "", /1 refresh failed, 1 not asked/);
+    assert.deepEqual(summary.failed, ["verify test: no station's request succeeded"]);
   });
 
   it("asks nothing with no budget left", async () => {
