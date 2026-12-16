@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { utcDay } from "../errata.ts";
+import { isHeld } from "../epochs.ts";
 import { withSourceFlag } from "../qc.ts";
-import type { Flag, Observation } from "../schema.ts";
+import type { Flag, Observation, Source, StoredStation } from "../schema.ts";
 import { asWritten, readJson, writeJson } from "./parquet.ts";
 import { explainedPath, heldPath } from "./paths.ts";
 
@@ -99,6 +100,31 @@ export function heldTimes(runs: Run[], times: number[]): Map<number, HeldKind> |
     for (const t of inRun) held.set(t, kind);
   }
   return held;
+}
+
+/**
+ * Whether `verify` asks the source about a station's held rows, as backfill
+ * would fetch them. The caller leaves out withheld and unlisted stations.
+ */
+export function askable(
+  source: Pick<Source, "observations" | "backfillHold">,
+  station: StoredStation,
+): boolean {
+  return !!source.observations && !isHeld(station.epochs) && !source.backfillHold?.(station);
+}
+
+/** Whether `record` found the source serving another reading than the year file's at these rows of this export. */
+export function servesAnother(
+  record: Explanation | undefined,
+  version: string | undefined,
+  digest: string,
+): boolean {
+  return (
+    !!record &&
+    record.export === version &&
+    record.digest === digest &&
+    (record.outcome === "export" || record.outcome === "third")
+  );
 }
 
 /** Whether `record` covers these rows of this export now, and is recent enough to retire on. */

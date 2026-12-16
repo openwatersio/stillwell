@@ -10,15 +10,19 @@ import { dailyRows, listFiles, writeJson } from "./parquet.ts";
 import { readFolds, retainedDays } from "./folds.ts";
 import {
   accepts,
+  askable,
   heldDigest,
   heldKey,
   InvalidRecord,
   readExplained,
   readHeld,
   runsOf,
+  servesAnother,
   type Explained,
+  type Explanation,
   type Held,
   type HeldEntry,
+  type HeldRow,
   type HeldStationDay,
 } from "./explain.ts";
 import { FOLD_DAYS, foldsPath, heldPath, RECENT_DAYS, recentDayPath, recentDays } from "./paths.ts";
@@ -334,13 +338,26 @@ export async function compactDaily({
         report(day, String(error));
       }
     }
-    // A refetch can withdraw a previously folded reading. Keep
-    // checking it, but don't fail every night before `verify` or a
-    // maintainer can resolve it.
-    const deferWithdrawal = (day: string, label: string, time: number) => {
-      if (!unattended || !known.has(day) || utcDay(day) < cutoff) return false;
-      report(day, label + " has a gap", time, true);
-      return true;
+    // Until a day expires, some held rows only warn. A refetch can withdraw a
+    // previously folded reading, so a gap in a day with a receipt waits for
+    // `verify` or a maintainer. A refetch can also revise a reading, so a
+    // difference waits for `verify` to ask the source, unless it already found
+    // the source serving another reading. A gap in a day without a receipt can
+    // be a missed fold and fails at once, as does a difference at a station
+    // `verify` doesn't ask.
+    const byId = new Map(stationsHere.map((s) => [s.id, s]));
+    const warnOnly = (
+      kind: HeldRow["kind"],
+      day: string,
+      station: string,
+      record: Explanation | undefined,
+      version: string | undefined,
+      digest: string,
+    ) => {
+      if (!unattended || utcDay(day) < cutoff) return false;
+      if (kind === "gap") return known.has(day);
+      const stored = byId.get(station);
+      return !!stored && askable(source, stored) && !servesAnother(record, version, digest);
     };
     // The held rows of each station-day this run read, for `verify`, and the
     // rows a current record accepted, by day.
@@ -369,14 +386,19 @@ export async function compactDaily({
           };
           heldNow.set(day, entries);
         }
-        if (accepts(explained[day]?.[key], version, digest, now)) {
+        const record = explained[day]?.[key];
+        if (accepts(record, version, digest, now)) {
           accepted.set(day, (accepted.get(day) ?? 0) + rows.length);
           return;
         }
         for (const r of rows) {
-          if (r.kind === "gap" && deferWithdrawal(day, label, r.time)) continue;
           const reason = r.kind === "gap" ? "has a gap" : "differs from the export";
-          report(day, `${label} ${reason}`, r.time);
+          report(
+            day,
+            `${label} ${reason}`,
+            r.time,
+            warnOnly(r.kind, day, station, record, version, digest),
+          );
         }
       },
       hold(time: number, why?: string) {
@@ -512,7 +534,7 @@ export async function compactDaily({
       for (const reason of messages) console.log(`${id} ${day}: ${reason}`);
       if (deferred.has(day)) {
         (summary.warned ??= []).push(
-          `${day}: check for withdrawals before expiry. ${messages.slice(0, 3).join("; ")}`,
+          `${day}: held until the source explains it or it expires. ${messages.slice(0, 3).join("; ")}`,
         );
         continue;
       }
