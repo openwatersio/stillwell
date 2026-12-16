@@ -115,15 +115,17 @@ export async function verify({
       const rank = current && record!.outcome === "explained" ? 0 : current ? 2 : 1;
       items.push({ day, key, entry, record, rank, at });
     }
-  // A station's days are asked together, in one request a year.
-  const queue = [...Map.groupBy(items, (i) => i.key).values()].sort((a, b) => {
+  // A station's days are asked together, in one request an epoch's year, so
+  // no two workers ask one station at once.
+  const queue = [...Map.groupBy(items, (i) => i.entry.station).values()].sort((a, b) => {
     const first = (g: typeof a) => [
       Math.min(...g.map((i) => i.rank)),
       Math.min(...g.map((i) => i.at)),
     ];
     const [ra, ta] = first(a);
     const [rb, tb] = first(b);
-    return ra! - rb! || ta! - tb! || (a[0]!.key < b[0]!.key ? -1 : 1);
+    const [sa, sb] = [a[0]!.entry.station, b[0]!.entry.station];
+    return ra! - rb! || ta! - tb! || (sa < sb ? -1 : 1);
   });
   const byId = new Map(stations.map((s) => [s.id, s]));
   type Counted = Outcome | "refresh failed" | "skipped" | "not asked";
@@ -166,7 +168,7 @@ export async function verify({
   let stopped: string | undefined;
   /** Station-days recorded `error` by a failure other than the run's deadline, or any a block stopped. */
   let refused = 0;
-  /** Ask about one station-epoch's held days, recording each day's outcome. */
+  /** Ask about one station's held days, recording each day's outcome. */
   const askGroup = async (group: Item[]) => {
     if (stopped || Date.now() >= end) {
       count("not asked", group.length);
@@ -242,15 +244,17 @@ export async function verify({
         return;
       }
       for (const { item } of asking) attempt(item);
-      for (const [year, days] of Map.groupBy(asking, ({ item }) => item.entry.year)) {
-        const answers = await ask(
-          station,
-          entry.epoch,
-          year,
-          days.flatMap((d) => d.rows),
-        );
-        for (const { item, rows } of days) record(item, decide(rows, answers.answer, answers));
-      }
+      for (const ofEpoch of Map.groupBy(asking, ({ item }) => item.entry.epoch).values())
+        for (const days of Map.groupBy(ofEpoch, ({ item }) => item.entry.year).values()) {
+          const { epoch, year } = days[0]!.item.entry;
+          const answers = await ask(
+            station,
+            epoch,
+            year,
+            days.flatMap((d) => d.rows),
+          );
+          for (const { item, rows } of days) record(item, decide(rows, answers.answer, answers));
+        }
     } catch (error) {
       // A day whose record compaction still accepts keeps it.
       const left = group.filter((item) => !resolved.has(item));

@@ -164,7 +164,9 @@ describe("scripts/sources.ts imports", () => {
 describe("scheduled jobs for a source with no list yet", () => {
   it("skips daily export before opening the live store", () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-export-"));
-    const out = spawnSync(process.execPath, ["server/export.ts", "eccc", "2026-12-07"], {
+    // Yesterday, always inside the live window.
+    const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const out = spawnSync(process.execPath, ["server/export.ts", "eccc", day], {
       encoding: "utf8",
       env: { ...process.env, STILLWELL_STORE: root, STILLWELL_LIVE: "" },
     });

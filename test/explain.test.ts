@@ -750,6 +750,67 @@ describe("verify", () => {
       assert.equal(explained[name]![heldKey(st.id, 1)]!.outcome, "explained", st.id);
   });
 
+  it("asks one station's epochs in turn, never at once", async () => {
+    const root = store();
+    const since = "2026-03-01T00:00:00Z";
+    // A source that archives previous epochs asks a closed one on the same datum too.
+    const a = station("a", {
+      epochs: [epoch(1, { state: "closed", until: since }), epoch(2, { since })],
+    });
+    const b = station("b");
+    for (const [e, time] of [
+      [1, Date.UTC(2026, 1, 10)],
+      [2, day],
+    ] as const) {
+      await writeObservations(
+        seriesPath(root, "levels", "test", "a", 2026, e),
+        [at(time + HOUR, 1)],
+        "NAP",
+      );
+      // Station b has a gap on the later day too, written with a's.
+      await writeDays(
+        root,
+        [a.id, ...(e === 2 ? [b.id] : [])].flatMap((id) => [
+          { ...at(time, 1), station: id, epoch: id === a.id ? e : 1 },
+          { ...at(time + HOUR, 1), station: id, epoch: id === a.id ? e : 1 },
+        ]),
+      );
+    }
+    await writeObservations(
+      seriesPath(root, "levels", "test", "b", 2026),
+      [at(day + HOUR, 1)],
+      "NAP",
+    );
+    await compact(root, [a, b], Date.UTC(2026, 1, 10), 60);
+    await compact(root, [a, b], day);
+    const open = new Map<string, number>();
+    let most = 0;
+    let both = false;
+    const s = source(
+      {},
+      {
+        observations: async (st, from, to) => {
+          s.asked.push([st.id, from.toISOString(), to.toISOString()]);
+          open.set(st.id, (open.get(st.id) ?? 0) + 1);
+          most = Math.max(most, open.get(st.id)!);
+          both ||= open.size === 2;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          if (open.get(st.id) === 1) open.delete(st.id);
+          else open.set(st.id, open.get(st.id)! - 1);
+          return [Date.UTC(2026, 1, 10), day].flatMap((t) => [at(t - HOUR, 1), at(t + HOUR, 1)]);
+        },
+        metadata: { id: "test", archive: "previous" } as Source["metadata"],
+      },
+    );
+    await verify({ source: s, stations: [a, b], store: root, concurrency: 2 });
+    assert.equal(s.asked.filter(([id]) => id === a.id).length, 2);
+    assert.equal(most, 1);
+    assert.ok(both, "the other worker asks station b meanwhile");
+    const explained = await readExplained(root, "test");
+    assert.equal(explained["2026-02-10"]![heldKey(a.id, 1)]!.outcome, "explained");
+    assert.equal(explained[name]![heldKey(a.id, 2)]!.outcome, "explained");
+  });
+
   it("takes a year of minute readings, more than a call's arguments hold", async () => {
     const root = store();
     const a = station("a", { interval_s: 60 });
