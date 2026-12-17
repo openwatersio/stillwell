@@ -12,18 +12,18 @@
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.4.10",
-    "@astrojs/starlight": "0.43.2",
+    "@astrojs/starlight": "0.43.3",
     "@duckdb/duckdb-wasm": "1.32.0",
     "@duckdb/node-api": "2.0.0-r.1",
     "@observablehq/plot": "0.6.19",
     "@slackwater/engine": "1.0.0-beta.17",
-    "astro": "7.4.14",
+    "astro": "7.5.1",
     "fzstd": "0.1.1",
-    "hyparquet": "1.35.0",
-    "jsdom": "31.1.0",
+    "hyparquet": "1.35.1",
+    "jsdom": "31.3.0",
     "markdown-it": "15.0.3"
   },
   "devDependencies": {
-    "wrangler": "4.172.1"
+    "wrangler": "4.173.1"
   }
 }
