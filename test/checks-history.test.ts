@@ -40,6 +40,11 @@ const EMPTY = {
   below: null,
   above: null,
   years: null,
+  epoch: null,
+  since: null,
+  before: null,
+  step_m: null,
+  threshold_m: null,
 } as const;
 
 const row = (finding: Finding, station: string, more: Partial<CheckRow> = {}): CheckRow => ({

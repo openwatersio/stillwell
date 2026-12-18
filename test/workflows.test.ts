@@ -474,6 +474,7 @@ describe("Ingest concurrency and fit budget", () => {
       "publish",
       "requalify coops all 2020 2021",
       "stations coops --no-publish",
+      "steps coops",
       "verify coops --budget 30",
       "withhold coops",
     ];

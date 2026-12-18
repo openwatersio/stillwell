@@ -48,6 +48,7 @@ import type { Erratum } from "../src/errata.ts";
 import { JUDGE, RULES, readAnalysis, writeAnalysis } from "../src/store/analysis.ts";
 import type { Fit, FittedCandidate } from "../src/fit/fit.ts";
 import { readConstituents, readFits, writeFits } from "../src/fit/store.ts";
+import { readSteps, writeSteps } from "../src/store/days.ts";
 import { Flag, type ListedStation, type Source, type SourceMetadata } from "../src/schema.ts";
 import * as gesla from "../src/sources/gesla/index.ts";
 import * as uhslc from "../src/sources/uhslc/index.ts";
@@ -682,7 +683,22 @@ describe("withhold", () => {
       [fitted("test/d1"), fitted("test/k")],
       [candidate("test/d1"), candidate("test/k")],
     );
+    // And the zero steps found in its values.
+    const step = (station: string) => ({
+      station,
+      epoch: 1,
+      rule: "level_across_gap" as const,
+      since: "2001-03-01T00:00:00.000Z",
+      before: "2001-01-01T00:00:00.000Z",
+      step_m: 1,
+      threshold_m: 0.5,
+    });
+    await writeSteps(store, "test", [step("test/d1"), step("test/k")]);
     const again = await dropFiles(store, "test", drop, { remove });
+    assert.deepEqual(
+      (await readSteps(store, "test"))!.map((s) => s.station),
+      ["test/k"],
+    );
     assert.deepEqual(again.ids, []);
     assert.deepEqual(again.cleared, ["test/d1"]);
     assert.deepEqual([...(await readFits(store, "test")).keys()], ["test/k"]);
