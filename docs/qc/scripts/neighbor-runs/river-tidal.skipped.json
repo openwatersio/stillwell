@@ -1,0 +1,8 @@
+{
+  "skipped": {
+    "year split between datum epochs, or outside every epoch": 9,
+    "fewer than three usable neighbors, or under 200 days in the test year": 9,
+    "fewer than three neighbors in range": 5,
+    "at the place of a station already drawn": 13
+  }
+}
