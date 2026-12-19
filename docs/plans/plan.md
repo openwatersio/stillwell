@@ -4,6 +4,8 @@ How this repo becomes the water-level store and API ([api.md](api.md) has the AP
 
 It also becomes slackwater-database's source of harmonic constants and tidal datums, fitted here from each originator's record rather than taken from TICON, which was fitted to GESLA's copies. TICON's constants and GESLA's records have carried too many errors (local time labeled as UTC at WSV and RWS, Hong Kong an hour early, JODC year-end truncation, swapped constituent definitions), and they update about once a year. This repo fits harmonics and reduces datums from records fetched from each originator, with correct UTC clocks, QC flags and provenance, and publishes them as files in the store. slackwater-database reads those files, decides which fits ship, and packages them.
 
+The [Deception Pass proposal](current-observations.md) takes one published NOAA current series through a Stillwell fit to an offline Slackwater comparison. The broader current archive follows separately. The water-level store, station list, live jobs and API stay unchanged.
+
 ## Where it stands
 
 - Adapters for the 19 sources the [README](../../README.md#sources) lists, writing to the store on R2, with each source's station list, datum epochs and links between sources in the store ([stations.md](../stations.md)).
