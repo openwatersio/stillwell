@@ -11,6 +11,8 @@
     "bulkExport": { "@id": "sw:bulkExport", "@type": "@id" },
     "storeOffline": { "@id": "sw:storeOffline", "@type": "@id" },
     "distributeDerivative": { "@id": "sw:distributeDerivative", "@type": "@id" },
+    "source": { "@id": "sw:source" },
+    "product": { "@id": "sw:product", "@container": "@set" },
     "station": { "@id": "sw:station", "@container": "@set" },
     "deployment": { "@id": "sw:deployment", "@container": "@set" },
     "observationPeriod": { "@id": "sw:observationPeriod" },

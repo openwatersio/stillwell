@@ -379,7 +379,16 @@ describe("parseGrant", () => {
     assert.deepEqual(grantOf(json).permissions[0]!.duties[1], { action: "delete", within: "P30D" });
   });
 
-  it("maps no term that ODRL's own context defines", () => {
+  it("maps a target's source and product to Stillwell's own terms", () => {
+    // ODRL's context gives both words another meaning, so the profile's context, read second, takes them.
+    const context = JSON.parse(
+      readFileSync(new URL("../src/rights/v1.jsonld", import.meta.url), "utf8"),
+    );
+    assert.equal(context["@context"].source["@id"], "sw:source");
+    assert.equal(context["@context"].product["@id"], "sw:product");
+  });
+
+  it("maps no other term that ODRL's own context defines", () => {
     const context = JSON.parse(
       readFileSync(new URL("../src/rights/v1.jsonld", import.meta.url), "utf8"),
     );
@@ -410,8 +419,6 @@ describe("parseGrant", () => {
       "action",
       "profile",
       "uid",
-      "source",
-      "product",
     ];
     const clash = Object.keys(context["@context"]).filter((key) => odrl.includes(key));
     assert.deepEqual(clash, []);
