@@ -348,4 +348,11 @@ describe("parseGrant", () => {
     const classGrant = grantOf(fixture("grant-research-class"));
     assert.equal(isGrant({ ...classGrant, keyClass: undefined }), false);
   });
+
+  it("docs/rights-decisions.md has an example grant that parses", () => {
+    const doc = readFileSync(new URL("../docs/rights-decisions.md", import.meta.url), "utf8");
+    const block = /```json\n([\s\S]*?)\n```/.exec(doc)?.[1];
+    assert.ok(block, "docs/rights-decisions.md has no json block");
+    grantOf(JSON.parse(block));
+  });
 });
