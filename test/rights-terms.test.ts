@@ -11,6 +11,7 @@ import {
   PRODUCTS,
   PROFILE,
   ORIGINS,
+  PRIVATE_EVIDENCE,
   PURPOSES,
   STILLWELL,
 } from "../src/rights/vocabulary.ts";
@@ -117,8 +118,15 @@ describe("parseTerms", () => {
     assert.ok(isTerms(terms));
   });
 
+  it("refuses an Agreement by name", () => {
+    mentions(
+      refused((t) => (t["@type"] = "Agreement")),
+      '@type "Agreement" is not in this profile',
+    );
+  });
+
   it("refuses keys this profile does not define by name", () => {
-    for (const key of ["restsOn", "revocationWithin", "unconfirmed"])
+    for (const key of ["assignee", "restsOn", "revocationWithin", "unconfirmed"])
       mentions(
         refused((t) => (t[key] = "x")),
         `"${key}"`,
@@ -531,10 +539,8 @@ describe("parseTerms", () => {
       "readOn",
       "section",
       "digest",
-      "Set",
-      "Agreement",
-      "assignee",
-      STILLWELL,
+      "private",
+      ...PRIVATE_EVIDENCE,
     ];
     const missing = terms.filter((term) => !doc.includes(`\`${term}\``));
     assert.deepEqual(missing, []);
@@ -909,89 +915,14 @@ describe("parseTerms, record invariants", () => {
   });
 });
 
-describe("parseTerms, a provider's agreement with Stillwell", () => {
-  it("reads the agreement", () => {
-    const terms = termsOf(fixture("agreement"));
-    assert.equal(terms.type, "Agreement");
-    assert.equal(terms.assignee, STILLWELL);
-    assert.equal(terms.uid, "urn:stillwell:grant:example-fee-agency:1");
-    assert.equal(terms.source, "example-fee-agency");
-    assert.deepEqual(
-      terms.permissions.map((rule) => rule.action),
-      ["publish", "fit"],
-    );
-    assert.deepEqual(terms.permissions[0]!.target.products, ["levels"]);
-    assert.deepEqual(terms.permissions[0]!.authorized, {
-      from: new Date("2027-01-01T00:00:00Z"),
-      to: new Date("2028-01-01T00:00:00Z"),
-    });
-    assert.ok(isTerms(terms));
-  });
-
-  it("reads a Set as a Set with no assignee", () => {
-    const terms = termsOf(fixture("public-set"));
-    assert.equal(terms.type, "Set");
-    assert.equal(terms.assignee, undefined);
-  });
-
-  it("refuses an agreement whose assignee is not Stillwell", () => {
-    for (const assignee of [
-      "urn:stillwell:party:example-agency",
-      "urn:openwaters:account:example",
-      undefined,
-    ])
-      mentions(
-        refused((t) => {
-          if (assignee === undefined) delete t.assignee;
-          else t.assignee = assignee;
-        }, "agreement"),
-        "an agreement in this profile is a provider's with Stillwell",
-      );
-  });
-
-  it("refuses a Set with an assignee", () => {
-    mentions(
-      refused((t) => (t.assignee = STILLWELL), "public-set"),
-      '"assignee"',
-    );
-  });
-
-  it("refuses a uid of the other type's grammar", () => {
-    mentions(
-      refused((t) => (t.uid = "urn:stillwell:terms:example-fee-agency:1"), "agreement"),
-      "urn:stillwell:grant:<slug>:<version>",
-    );
-    mentions(
-      refused((t) => (t.uid = "urn:stillwell:grant:example-open:1"), "public-set"),
-      "urn:stillwell:terms:<slug>:<version>",
-    );
-  });
-
-  it("holds an agreement to the same invariants as a Set", () => {
-    mentions(
-      refused((t) => (t.permission = []), "agreement"),
-      "at least one permission or prohibition",
-    );
-    mentions(
-      refused((t) => (t.permission[1].target.source = "example-other"), "agreement"),
-      '"example-other"',
-    );
-    mentions(
-      refused((t) => (t.restsOn = []), "agreement"),
-      '"restsOn"',
-    );
-  });
-});
-
 describe("parseTerms, repeats and parties", () => {
   const permission = (t: Json) => t.permission[0];
 
-  it("refuses Stillwell as the assigner of a Set or an Agreement", () => {
-    for (const name of ["public-set", "agreement"])
-      mentions(
-        refused((t) => (t.assigner = STILLWELL), name),
-        `assigner ${JSON.stringify(STILLWELL)}`,
-      );
+  it("refuses Stillwell as the assigner", () => {
+    mentions(
+      refused((t) => (t.assigner = STILLWELL)),
+      `assigner ${JSON.stringify(STILLWELL)}`,
+    );
   });
 
   it("refuses a repeated duty, by action, except notices with different text", () => {
@@ -1037,13 +968,9 @@ describe("parseTerms, repeats and parties", () => {
     assert.equal(termsOf(json).permissions[0]!.evidence!.length, 3);
   });
 
-  it("checks parties and source in isTerms", () => {
+  it("checks the source in isTerms", () => {
     const set = termsOf(fixture("public-set"));
-    const agreement = termsOf(fixture("agreement"));
-    assert.ok(isTerms(set) && isTerms(agreement));
-    assert.equal(isTerms({ ...set, assignee: STILLWELL }), false);
-    assert.equal(isTerms({ ...agreement, assignee: undefined }), false);
-    assert.equal(isTerms({ ...agreement, assignee: "urn:stillwell:party:example-agency" }), false);
+    assert.ok(isTerms(set));
     assert.equal(isTerms({ ...set, source: "example-other" }), false);
   });
 
@@ -1063,5 +990,77 @@ describe("parseTerms, repeats and parties", () => {
         refused((t) => (permission(t).duty[0].text = text)),
         "attribute",
       );
+  });
+});
+
+describe("parseTerms, public facts and private findings", () => {
+  const permission = (t: Json) => t.permission[0];
+  const cite =
+    (...entries: unknown[]) =>
+    (t: Json) =>
+      (permission(t).evidence = entries);
+
+  it("reads private evidence of each kind", () => {
+    for (const kind of PRIVATE_EVIDENCE) {
+      const json = rich();
+      cite({ private: kind, readOn: "2026-10-01" })(json);
+      assert.deepEqual(termsOf(json).permissions[0]!.evidence, [
+        { private: kind, readOn: "2026-10-01" },
+      ]);
+    }
+  });
+
+  it("reads the fee set's rule that rests on a private finding", () => {
+    const rule = termsOf(fixture("fee-set")).permissions.find(
+      (each) => each.action === "storeOffline",
+    );
+    assert.deepEqual(rule?.evidence, [{ private: "correspondence", readOn: "2026-11-20" }]);
+  });
+
+  it("refuses an unknown private kind by name", () => {
+    mentions(refused(cite({ private: "rumour", readOn: "2026-10-01" })), '"rumour"');
+  });
+
+  it("refuses a url, section or digest beside private, by name", () => {
+    const extra = {
+      url: "https://example.org/terms",
+      section: "2",
+      digest: `sha256:${"0".repeat(64)}`,
+    };
+    for (const [key, value] of Object.entries(extra))
+      mentions(
+        refused(cite({ private: "agreement", readOn: "2026-10-01", [key]: value })),
+        `"${key}"`,
+      );
+  });
+
+  it("refuses a private finding without a real readOn date", () => {
+    mentions(refused(cite({ private: "decision" })), "readOn");
+    mentions(refused(cite({ private: "decision", readOn: "2026-13-01" })), "2026-13-01");
+  });
+
+  it("refuses two private findings of the same kind and date in one rule", () => {
+    const finding = { private: "correspondence", readOn: "2026-10-01" };
+    mentions(refused(cite(finding, { ...finding })), "correspondence");
+    const json = rich();
+    cite(finding, { ...finding, readOn: "2026-10-02" }, { ...finding, private: "decision" })(json);
+    assert.equal(termsOf(json).permissions[0]!.evidence!.length, 3);
+  });
+
+  it("checks private evidence in isTerms", () => {
+    const json = rich();
+    cite({ private: "agreement", readOn: "2026-10-01" })(json);
+    const terms = termsOf(json);
+    assert.ok(isTerms(terms));
+    const kind = structuredClone(terms) as any;
+    kind.permissions[0].evidence[0].private = "rumour";
+    assert.equal(isTerms(kind), false);
+    const extra = structuredClone(terms) as any;
+    extra.permissions[0].evidence[0].url = "https://example.org/terms";
+    assert.equal(isTerms(extra), false);
+  });
+
+  it("maps private to the profile", () => {
+    assert.equal(readContext()["@context"].private?.["@id"], "sw:private");
   });
 });

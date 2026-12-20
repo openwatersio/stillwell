@@ -28,7 +28,8 @@
     "url": { "@id": "sw:url", "@type": "@id" },
     "readOn": { "@id": "sw:readOn" },
     "section": { "@id": "sw:section" },
-    "digest": { "@id": "sw:digest" }
+    "digest": { "@id": "sw:digest" },
+    "private": { "@id": "sw:private" }
   },
   "@graph": [
     { "@id": "sw:fit", "odrl:includedIn": { "@id": "odrl:derive" } },

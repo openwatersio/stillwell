@@ -1,7 +1,7 @@
 /** The IRI of Stillwell's rights profile, which every record names in `profile`. */
 export const PROFILE = "https://stillwell.openwaters.io/ns/rights/v1";
 
-/** The party that is Stillwell, the assignee of every agreement in the profile. */
+/** The party that is Stillwell, which is never a provider and so never a record's assigner. */
 export const STILLWELL = "urn:stillwell:party:stillwell";
 
 /** Every action a rule may name: ODRL's `derive`, `display`, `distribute`, `reproduce` and `grantUse`, and the profile's own. */
@@ -69,6 +69,20 @@ export type Origin = "supplied" | "computed";
 
 /** The origins in the vocabulary. */
 export const ORIGINS: readonly Origin[] = ["supplied", "computed"];
+
+/**
+ * The kinds of private finding a rule's evidence may rest on: the provider agreed it with Stillwell in
+ * writing, the provider said it in reply to a question, or Stillwell's maintainers decided it while
+ * the provider's answer is awaited.
+ */
+export type PrivateEvidence = "agreement" | "correspondence" | "decision";
+
+/** The private evidence kinds in the vocabulary. */
+export const PRIVATE_EVIDENCE: readonly PrivateEvidence[] = [
+  "agreement",
+  "correspondence",
+  "decision",
+];
 
 /** The purposes a `purpose` constraint may name. */
 export const PURPOSES = ["commercial", "research", "education", "personal", "navigation"] as const;

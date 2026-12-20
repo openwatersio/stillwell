@@ -56,6 +56,25 @@
           "digest": "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
         }
       ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "example-fee-agency",
+        "product": ["predictions"]
+      },
+      "duty": [
+        {
+          "action": "delete",
+          "within": "P30D"
+        }
+      ],
+      "evidence": [
+        {
+          "private": "correspondence",
+          "readOn": "2026-11-20"
+        }
+      ]
     }
   ],
   "prohibition": [

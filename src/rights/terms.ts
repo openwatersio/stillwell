@@ -8,10 +8,11 @@ import {
   STILLWELL,
   DERIVED,
   ORIGINS,
+  PRIVATE_EVIDENCE,
   PURPOSES,
   TERRITORIES,
 } from "./vocabulary.ts";
-import type { Action, DutyAction, Origin, Product } from "./vocabulary.ts";
+import type { Action, DutyAction, Origin, PrivateEvidence, Product } from "./vocabulary.ts";
 import { sourceIdProblem } from "../sources/ids.ts";
 
 /** A span of UTC time, half-open `[from, to)`; a missing side is unbounded. */
@@ -37,13 +38,22 @@ export interface Duty {
   within?: string;
 }
 
-/** Where in the provider's published terms a rule was read, and when. */
-export interface Evidence {
+/** A public fact: where in the provider's published terms a rule was read, and when. */
+export interface PublicEvidence {
   url: string;
   readOn: string;
   section?: string;
   digest?: string;
 }
+
+/** A private finding: what kind it is and its date; it names no person, document or tracker. */
+export interface PrivateFinding {
+  private: PrivateEvidence;
+  readOn: string;
+}
+
+/** What a rule rests on: a public fact or a private finding. */
+export type Evidence = PublicEvidence | PrivateFinding;
 
 /**
  * One permission or prohibition: an action on a target during `authorized`, within the purposes,
@@ -61,15 +71,10 @@ export interface Rule {
   evidence?: Evidence[];
 }
 
-/**
- * A record read from JSON: a `Set`, the terms a provider publishes for everyone, or an `Agreement`,
- * what a provider has agreed with Stillwell; with the provider, the one source it covers and its rules.
- */
+/** A source's terms read from JSON: the provider, the one source they cover and their rules. */
 export interface Terms {
-  type: "Set" | "Agreement";
   uid: string;
   assigner: string;
-  assignee?: string;
   source: string;
   permissions: Rule[];
   prohibitions: Rule[];
@@ -77,8 +82,8 @@ export interface Terms {
 
 const CONTEXT = ["http://www.w3.org/ns/odrl.jsonld", `${PROFILE}.jsonld`];
 const PROVIDER_PARTY = /^urn:stillwell:party:[a-z0-9-]+$/;
-/** A record id: `urn:stillwell:terms:<slug>:<version>` for a Set, `urn:stillwell:grant:<slug>:<version>` for an Agreement. */
-const UID = /^urn:stillwell:(terms|grant):[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
+/** A terms id: `urn:stillwell:terms:<slug>:<version>`. */
+const UID = /^urn:stillwell:terms:[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
@@ -93,7 +98,6 @@ const TERMS_KEYS = new Set([
   "assigner",
   "permission",
   "prohibition",
-  "assignee",
 ]);
 const RULE_KEYS = new Set(["action", "target", "constraint", "duty", "evidence"]);
 const TARGET_KEYS = new Set([
@@ -128,9 +132,7 @@ function visible(value: unknown): value is string {
 }
 
 /**
- * Reads a record in Stillwell's profile: a source's published terms, an ODRL `Set`, or a provider's
- * agreement with Stillwell, an ODRL `Agreement`. Anything the profile does
- * not define is refused by name, and errors are collected across the whole record; within one entry,
+ * Reads a source's terms, an ODRL `Set` in Stillwell's profile. Anything the profile does not define is refused by name, and errors are collected across the whole record; within one entry,
  * an error that leaves the rest unreadable ends the checks on that entry. Nothing missing is read as
  * permitted.
  */
@@ -152,19 +154,11 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
   if (json.profile !== PROFILE) errors.push(`profile ${q(json.profile)} must be ${q(PROFILE)}`);
 
   const type = json["@type"];
-  if (type !== "Set" && type !== "Agreement")
-    errors.push(`@type ${q(type)} must be "Set" or "Agreement"`);
+  if (type === "Agreement") errors.push(`@type "Agreement" is not in this profile`);
+  else if (type !== "Set") errors.push(`@type ${q(type)} must be "Set"`);
 
-  const kind = type === "Agreement" ? "grant" : "terms";
-  const uid = typeof json.uid === "string" && UID.exec(json.uid)?.[1] === kind ? json.uid : "";
-  if (!uid) errors.push(`uid ${q(json.uid)} must be urn:stillwell:${kind}:<slug>:<version>`);
-
-  if (type === "Agreement" && json.assignee !== STILLWELL)
-    errors.push(
-      `assignee ${q(json.assignee)} must be ${q(STILLWELL)}: an agreement in this profile is a provider's with Stillwell`,
-    );
-  if (type !== "Agreement" && json.assignee !== undefined)
-    errors.push(`a Set has no "assignee", found ${q(json.assignee)}`);
+  const uid = typeof json.uid === "string" && UID.test(json.uid) ? json.uid : "";
+  if (!uid) errors.push(`uid ${q(json.uid)} must be urn:stillwell:terms:<slug>:<version>`);
 
   const assigner =
     typeof json.assigner === "string" &&
@@ -186,11 +180,8 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
     errors.push(`rules name more than one source: ${sources.map((id) => q(id)).join(" and ")}`);
 
   const source = rules[0]?.target.source;
-  if (errors.length > 0 || source === undefined || (type !== "Set" && type !== "Agreement"))
-    return { errors };
-  const terms: Terms = { type, uid, assigner, source, permissions, prohibitions };
-  if (type === "Agreement") terms.assignee = STILLWELL;
-  return { terms };
+  if (errors.length > 0 || source === undefined) return { errors };
+  return { terms: { uid, assigner, source, permissions, prohibitions } };
 }
 
 /** Every source string a list of rules names, read even from rules that are otherwise refused. */
@@ -589,6 +580,20 @@ function evidenceOf(value: unknown, at: string, errors: string[]): Evidence[] | 
       errors.push(`${where} must be an object`);
       return;
     }
+    if ("private" in entry) {
+      const finding = findingOf(entry, where, errors);
+      if (!finding) return;
+      const repeat = list.some(
+        (other) =>
+          "private" in other &&
+          other.private === finding.private &&
+          other.readOn === finding.readOn,
+      );
+      if (repeat)
+        errors.push(`${where}: a second ${q(finding.private)} finding on ${finding.readOn}`);
+      else list.push(finding);
+      return;
+    }
     for (const key of Object.keys(entry))
       if (!EVIDENCE_KEYS.has(key)) errors.push(`${where}: unknown key ${q(key)}`);
     const { url, readOn, section, digest } = entry;
@@ -598,8 +603,8 @@ function evidenceOf(value: unknown, at: string, errors: string[]): Evidence[] | 
       errors.push(`${where}: section ${q(section)} needs at least one visible character`);
     if (digest !== undefined && (typeof digest !== "string" || !DIGEST.test(digest)))
       errors.push(`${where}: digest ${q(digest)} is not sha256: and 64 lower-case hex digits`);
-    const cited: Evidence = { url: url as string, readOn: readOn as string };
-    if (list.some((other) => other.url === url && other.section === section))
+    const cited: PublicEvidence = { url: url as string, readOn: readOn as string };
+    if (list.some((other) => "url" in other && other.url === url && other.section === section))
       errors.push(
         `${where}: ${q(url)} is already cited${section === undefined ? "" : ` for section ${q(section)}`}`,
       );
@@ -608,6 +613,20 @@ function evidenceOf(value: unknown, at: string, errors: string[]): Evidence[] | 
     list.push(cited);
   });
   return errors.length > before ? undefined : list;
+}
+
+/** A private finding: its kind and a real `YYYY-MM-DD` date, with no other key. */
+function findingOf(entry: Json, where: string, errors: string[]): PrivateFinding | undefined {
+  const before = errors.length;
+  for (const key of Object.keys(entry))
+    if (key !== "private" && key !== "readOn")
+      errors.push(`${where}: ${q(key)} is not allowed on private evidence`);
+  const { private: kind, readOn } = entry;
+  if (typeof kind !== "string" || !PRIVATE_EVIDENCE.includes(kind as PrivateEvidence))
+    errors.push(`${where}: unknown private evidence ${q(kind)}`);
+  if (!isDay(readOn)) errors.push(`${where}: readOn ${q(readOn)} is not a YYYY-MM-DD date`);
+  if (errors.length > before) return undefined;
+  return { private: kind as PrivateEvidence, readOn: readOn as string };
 }
 
 /** Whether a value is an absolute https URL with a host. */
@@ -688,6 +707,12 @@ function isRule(value: unknown): boolean {
 }
 
 function isEvidence(value: unknown): boolean {
+  if (isObject(value) && "private" in value)
+    return (
+      PRIVATE_EVIDENCE.includes(value.private as PrivateEvidence) &&
+      isString(value.readOn) &&
+      Object.keys(value).every((key) => key === "private" || key === "readOn")
+    );
   return (
     isObject(value) &&
     isString(value.url) &&
@@ -704,12 +729,9 @@ function isEvidence(value: unknown): boolean {
 export function isTerms(value: unknown): value is Terms {
   return (
     isObject(value) &&
-    (value.type === "Set" || value.type === "Agreement") &&
     isString(value.uid) &&
-    optional(value.assignee, isString) &&
     isString(value.assigner) &&
     isString(value.source) &&
-    (value.type === "Agreement" ? value.assignee === STILLWELL : value.assignee === undefined) &&
     every(value.permissions, isRule) &&
     every(value.prohibitions, isRule) &&
     [...(value.permissions as Json[]), ...(value.prohibitions as Json[])].every(
