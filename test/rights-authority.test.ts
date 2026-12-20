@@ -220,8 +220,9 @@ describe("checkAuthority", () => {
     mentions(found, provider.uid);
   });
 
-  it("refuses an empty restsOn", () => {
-    assert.ok(reasons((c) => (c.restsOn = [])).length > 0);
+  it("refuses an empty restsOn on a grant built without parseGrant", () => {
+    const customer = grantOf(fixture("customer-a"));
+    assert.ok(checkAuthority({ ...customer, restsOn: [] }, [provider]).length > 0);
   });
 
   it("refuses a customer grant resting on another customer grant", () => {

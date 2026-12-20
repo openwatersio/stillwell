@@ -379,6 +379,119 @@ describe("parseGrant", () => {
     assert.deepEqual(grantOf(json).permissions[0]!.duties[1], { action: "delete", within: "P30D" });
   });
 
+  it("refuses an attribute or notice duty without text, and text that is only whitespace", () => {
+    mentions(
+      refused((g) => delete g.permission[0].duty[0].text),
+      "attribute",
+    );
+    mentions(
+      refused((g) => (g.permission[0].duty[0].text = "  \n")),
+      "attribute",
+    );
+    mentions(
+      refused((g) => g.permission[0].duty.push({ action: "notice" })),
+      "notice",
+    );
+    mentions(
+      refused((g) => g.permission[0].duty.push({ action: "report", text: "Monthly" })),
+      "report",
+    );
+    const json = fixture("provider");
+    json.permission[0].duty.push({ action: "report" }, { action: "notice", text: "See terms" });
+    assert.equal(grantOf(json).permissions[0]!.duties.length, 3);
+  });
+
+  it("refuses a provider grant that rests on anything, and a customer grant that rests on nothing", () => {
+    mentions(
+      refused((g) => (g.restsOn = ["urn:stillwell:grant:other-agency:1"])),
+      "restsOn",
+    );
+    mentions(
+      refused((g) => (g.restsOn = []), "customer-a"),
+      "restsOn",
+    );
+  });
+
+  it("refuses a uid or restsOn entry outside the grant id grammar", () => {
+    for (const uid of [
+      "urn:stillwell:grant:unversioned",
+      "urn:stillwell:grant:urn:openwaters:account:customer42:1",
+      "urn:stillwell:grant:Example-Agency:1",
+      "urn:stillwell:grant:example--agency:1",
+      "urn:stillwell:grant:example-agency:01",
+      "urn:stillwell:grant:example-agency:0",
+      "urn:stillwell:party:example-agency:1",
+    ])
+      mentions(
+        refused((g) => (g.uid = uid)),
+        uid,
+      );
+    mentions(
+      refused((g) => (g.uid = "urn:stillwell:terms:example-agency:1")),
+      "urn:stillwell:terms:example-agency:1",
+    );
+    mentions(
+      refused((g) => (g.uid = "urn:stillwell:grant:example-open:1"), "public-set"),
+      "urn:stillwell:grant:example-open:1",
+    );
+    mentions(
+      refused((g) => (g.restsOn = ["urn:stillwell:grant:example-agency"]), "customer-a"),
+      "restsOn",
+    );
+    assert.equal(
+      grantOf({ ...fixture("provider"), uid: "urn:stillwell:grant:example-agency:12" }).uid,
+      "urn:stillwell:grant:example-agency:12",
+    );
+  });
+
+  it("refuses a customer grant whose uid contains the account id", () => {
+    mentions(
+      refused((g) => (g.uid = "urn:stillwell:grant:example-customer-a:1"), "customer-a"),
+      "account",
+    );
+  });
+
+  it("refuses a duration component of more than nine digits or with a fraction, and one under PT5M", () => {
+    for (const within of [
+      "PT299.999999999999999S",
+      "PT300.5S",
+      "PT1234567890S",
+      `PT${"9".repeat(309)}S`,
+      "PT4M59S",
+    ])
+      mentions(
+        refused((g) => (g.revocationWithin = within)),
+        within.slice(0, 20),
+      );
+    for (const within of ["PT5M", "PT300S", "P1D"]) {
+      const json = fixture("provider");
+      json.revocationWithin = within;
+      grantOf(json);
+    }
+    mentions(
+      refused((g) => g.permission[0].duty.push({ action: "delete", within: "P1.5D" })),
+      "P1.5D",
+    );
+  });
+
+  it("refuses a deployment unless the target names exactly one station", () => {
+    mentions(
+      refused((g) => (g.permission[0].target.deployment = ["2"])),
+      "deployment",
+    );
+    mentions(
+      refused((g) => {
+        g.permission[0].target.station = ["s1", "s2"];
+        g.permission[0].target.deployment = ["2"];
+      }),
+      "deployment",
+    );
+    const json = fixture("provider");
+    json.permission[0].target.station = ["s1"];
+    json.permission[0].target.deployment = ["2"];
+    assert.deepEqual(grantOf(json).permissions[0]!.target.deployments, ["2"]);
+  });
+
   it("maps a target's source and product to Stillwell's own terms", () => {
     // ODRL's context gives both words another meaning, so the profile's context, read second, takes them.
     const context = JSON.parse(

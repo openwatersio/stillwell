@@ -67,7 +67,7 @@ const provider2 = variant("provider", (p) => {
   }
 });
 const customerA2 = variant("customer-a", (c) => {
-  c.uid = "urn:stillwell:grant:example-customer-a:2";
+  c.uid = "urn:stillwell:grant:example-grant-a:2";
   c.restsOn = [provider2.uid];
   for (const rule of c.permission) {
     rule.target.source = "example-restricted-2";
@@ -223,7 +223,7 @@ describe("decide", () => {
     }
 
     const onOpen = variant("customer-a", (c) => {
-      c.uid = "urn:stillwell:grant:example-customer-a:4";
+      c.uid = "urn:stillwell:grant:example-grant-a:4";
       c.restsOn = [publicSet.uid];
       c.permission = [
         {
@@ -255,7 +255,7 @@ describe("decide", () => {
       })),
     });
     const research = variant("customer-a", (c) => {
-      c.uid = "urn:stillwell:grant:example-customer-a:3";
+      c.uid = "urn:stillwell:grant:example-grant-a:3";
       c.restsOn = [researchSet.uid];
       c.permission = [
         {

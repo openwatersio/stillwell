@@ -57,12 +57,14 @@ export interface Grant {
 
 const CONTEXT = ["http://www.w3.org/ns/odrl.jsonld", `${PROFILE}.jsonld`];
 const PROVIDER_PARTY = /^urn:stillwell:party:[a-z0-9-]+$/;
+const ACCOUNT_PREFIX = "urn:openwaters:account:";
 const CUSTOMER_PARTY = /^urn:openwaters:account:[A-Za-z0-9_-]+$/;
-const UID = /^urn:stillwell:[a-z]+:[A-Za-z0-9._:-]+$/;
+/** A grant id: `urn:stillwell:grant:<slug>:<version>` for an Agreement, `urn:stillwell:terms:<slug>:<version>` for a Set. */
+const UID = /^urn:stillwell:(grant|terms):([a-z0-9]+(?:-[a-z0-9]+)*):[1-9][0-9]*$/;
 const SOURCE_ID = /^[a-z0-9][a-z0-9-]*$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
 const DURATION =
-  /^P(?!$)(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/;
+  /^P(?!$)(?:(\d{1,9})Y)?(?:(\d{1,9})M)?(?:(\d{1,9})W)?(?:(\d{1,9})D)?(?:T(?=\d)(?:(\d{1,9})H)?(?:(\d{1,9})M)?(?:(\d{1,9})S)?)?$/;
 
 const GRANT_KEYS = new Set([
   "@context",
@@ -115,21 +117,33 @@ export function parseGrant(json: unknown): { grant: Grant } | { errors: string[]
     errors.push(`@type ${q(type)} must be "Agreement" or "Set"`);
 
   let uid = "";
-  if (typeof json.uid === "string" && UID.test(json.uid)) uid = json.uid;
-  else errors.push(`uid ${q(json.uid)} must be a urn:stillwell URN`);
+  const kind = type === "Set" ? "terms" : "grant";
+  if (typeof json.uid === "string" && UID.exec(json.uid)?.[1] === kind) uid = json.uid;
+  else errors.push(`uid ${q(json.uid)} must be urn:stillwell:${kind}:<slug>:<version>`);
 
   const assigner = party(json.assigner, "assigner", errors);
   const assignee =
     json.assignee === undefined ? undefined : party(json.assignee, "assignee", errors);
   const restsOn = restsOnOf(json.restsOn, type, errors);
   parties(type, assigner, assignee, errors);
+  if (type === "Agreement" && assigner !== undefined && assignee !== undefined) {
+    if (assignee === STILLWELL && restsOn.length > 0)
+      errors.push("restsOn must be empty on a provider grant");
+    if (assigner === STILLWELL && restsOn.length === 0 && Array.isArray(json.restsOn))
+      errors.push("restsOn must name at least one grant on a customer grant");
+    const account = assignee.startsWith(ACCOUNT_PREFIX)
+      ? assignee.slice(ACCOUNT_PREFIX.length).toLowerCase()
+      : undefined;
+    if (uid && account && UID.exec(uid)![2]!.includes(account))
+      errors.push("uid of a customer grant must not contain the account id");
+  }
 
   if (json.revocationWithin !== undefined) {
     const ms =
       typeof json.revocationWithin === "string" ? durationMs(json.revocationWithin) : undefined;
     if (ms === undefined)
       errors.push(`revocationWithin ${q(json.revocationWithin)} is not an ISO 8601 duration`);
-    else if (ms < REVOCATION_WINDOW_MS)
+    else if (ms <= 0 || ms < REVOCATION_WINDOW_MS)
       errors.push(`revocationWithin ${q(json.revocationWithin)} is shorter than PT5M`);
   }
 
@@ -166,7 +180,9 @@ function restsOnOf(value: unknown, type: unknown, errors: string[]): string[] {
     return [];
   }
   if (!Array.isArray(value) || value.some((uid) => typeof uid !== "string" || !UID.test(uid))) {
-    errors.push(`restsOn ${q(value)} must be an array of grant uids on an Agreement`);
+    errors.push(
+      `restsOn ${q(value)} must be an array of urn:stillwell:grant or urn:stillwell:terms ids on an Agreement`,
+    );
     return [];
   }
   return value as string[];
@@ -202,7 +218,10 @@ function parties(
   }
 }
 
-/** Parses a duration to milliseconds, counting a year as 365 days and a month as 30; undefined if malformed. */
+/**
+ * Parses a duration to milliseconds, counting a year as 365 days and a month as 30. Each component
+ * is at most nine digits and seconds take no fraction; undefined if malformed or not finite.
+ */
 function durationMs(value: string): number | undefined {
   const m = DURATION.exec(value);
   if (!m) return undefined;
@@ -210,15 +229,15 @@ function durationMs(value: string): number | undefined {
     .slice(1)
     .map((s) => (s ? Number(s) : 0));
   const day = 86_400_000;
-  return (
+  const ms =
     years! * 365 * day +
     months! * 30 * day +
     weeks! * 7 * day +
     days! * day +
     hours! * 3_600_000 +
     minutes! * 60_000 +
-    seconds! * 1000
-  );
+    seconds! * 1000;
+  return Number.isFinite(ms) ? ms : undefined;
 }
 
 /** A full ISO 8601 UTC date string as a Date, or undefined if it is anything else or not a real instant. */
@@ -353,6 +372,8 @@ function targetOf(value: unknown, at: string, errors: string[]): Target | undefi
     );
     if (products) target.products = products as Product[];
   }
+  if (target.deployments && target.stations?.length !== 1)
+    errors.push(`${at}: a deployment needs a station list of exactly one station`);
   if (value.observationPeriod !== undefined) {
     const observed = periodOf(value.observationPeriod, `${at}.observationPeriod`, errors);
     if (observed) target.observed = observed;
@@ -479,15 +500,12 @@ function dutyOf(value: unknown, at: string, errors: string[]): Duty | undefined 
     return undefined;
   }
   const duty: Duty = { action: action as DutyAction };
-  if (value.text !== undefined) {
-    if (
-      typeof value.text !== "string" ||
-      value.text === "" ||
-      (action !== "attribute" && action !== "notice")
-    )
-      errors.push(`${at}: text ${q(value.text)} is not allowed on ${q(action)}`);
-    else duty.text = value.text;
-  }
+  const textual = action === "attribute" || action === "notice";
+  if (value.text !== undefined && !textual)
+    errors.push(`${at}: text ${q(value.text)} is not allowed on ${q(action)}`);
+  else if (textual && (typeof value.text !== "string" || value.text.trim() === ""))
+    errors.push(`${at}: ${q(action)} needs text with at least one visible character`);
+  else if (textual) duty.text = value.text as string;
   if (value.within !== undefined) {
     if (action !== "delete") errors.push(`${at}: "within" is only allowed on a delete duty`);
     else if (typeof value.within !== "string" || durationMs(value.within) === undefined)
