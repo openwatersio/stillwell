@@ -1,0 +1,541 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import { isTerms, parseTerms, type Terms } from "../src/rights/terms.ts";
+import {
+  ACTIONS,
+  DUTY_ACTIONS,
+  INCLUDED_IN,
+  OPERANDS,
+  OPERATORS,
+  PRODUCTS,
+  PROFILE,
+  PURPOSES,
+} from "../src/rights/vocabulary.ts";
+
+type Json = Record<string, any>;
+
+function fixture(name: string): Json {
+  return JSON.parse(
+    readFileSync(new URL(`./fixtures/rights/${name}.jsonld`, import.meta.url), "utf8"),
+  );
+}
+
+/** A Set whose first permission carries a narrowed target, constraints and duties, for tests to mutate. */
+function rich(): Json {
+  return {
+    "@context": [
+      "http://www.w3.org/ns/odrl.jsonld",
+      "https://stillwell.openwaters.io/ns/rights/v1.jsonld",
+    ],
+    "@type": "Set",
+    uid: "urn:stillwell:terms:example-agency:1",
+    profile: PROFILE,
+    assigner: "urn:stillwell:party:example-agency",
+    permission: [
+      {
+        action: "deliverApi",
+        target: {
+          source: "example-restricted",
+          product: ["levels", "predictions"],
+          observationPeriod: { from: "2000-01-01T00:00:00Z", to: "2020-01-01T00:00:00Z" },
+        },
+        constraint: [
+          { leftOperand: "dateTime", operator: "gteq", rightOperand: "2026-01-01T00:00:00Z" },
+          { leftOperand: "dateTime", operator: "lt", rightOperand: "2027-01-01T00:00:00Z" },
+          { leftOperand: "purpose", operator: "isAnyOf", rightOperand: ["commercial", "research"] },
+        ],
+        duty: [{ action: "attribute", text: "Example Agency" }],
+      },
+    ],
+    prohibition: [{ action: "bulkExport", target: { source: "example-restricted" } }],
+  };
+}
+
+function termsOf(json: unknown): Terms {
+  const result = parseTerms(json);
+  assert.ok("terms" in result, "errors" in result ? result.errors.join("; ") : "");
+  return result.terms;
+}
+
+/** The errors from a clone of the rich Set (or a named fixture) after `mutate`, which must refuse. */
+function refused(mutate: (terms: Json) => void, name?: string): string[] {
+  const json = name ? fixture(name) : rich();
+  mutate(json);
+  const result = parseTerms(json);
+  assert.ok("errors" in result, "expected the terms to be refused");
+  return result.errors;
+}
+
+function mentions(errors: string[], term: string) {
+  assert.ok(
+    errors.some((error) => error.includes(term)),
+    `no error names ${term}: ${errors.join("; ")}`,
+  );
+}
+
+function readContext(): Json {
+  return JSON.parse(readFileSync(new URL("../src/rights/v1.jsonld", import.meta.url), "utf8"));
+}
+
+function readDoc(): string {
+  return readFileSync(new URL("../docs/rights.md", import.meta.url), "utf8");
+}
+
+describe("parseTerms", () => {
+  it("reads a narrowed permission", () => {
+    const terms = termsOf(rich());
+    assert.equal(terms.uid, "urn:stillwell:terms:example-agency:1");
+    assert.equal(terms.assigner, "urn:stillwell:party:example-agency");
+    assert.deepEqual(terms.permissions[0], {
+      action: "deliverApi",
+      target: {
+        source: "example-restricted",
+        products: ["levels", "predictions"],
+        observed: { from: new Date("2000-01-01T00:00:00Z"), to: new Date("2020-01-01T00:00:00Z") },
+      },
+      authorized: { from: new Date("2026-01-01T00:00:00Z"), to: new Date("2027-01-01T00:00:00Z") },
+      purposes: ["commercial", "research"],
+      duties: [{ action: "attribute", text: "Example Agency" }],
+    });
+    assert.deepEqual(
+      terms.prohibitions.map((rule) => rule.action),
+      ["bulkExport"],
+    );
+  });
+
+  it("reads the public set", () => {
+    const terms = termsOf(fixture("public-set"));
+    assert.deepEqual(
+      terms.permissions.map((rule) => rule.action),
+      ["derive", "distribute", "reproduce", "display", "grantUse"],
+    );
+    assert.deepEqual(terms.permissions[0]!.authorized, {});
+    assert.equal(terms.permissions[0]!.purposes, undefined);
+    assert.ok(isTerms(terms));
+  });
+
+  it("refuses an Agreement by name", () => {
+    mentions(
+      refused((t) => (t["@type"] = "Agreement")),
+      '@type "Agreement" is not in this profile',
+    );
+  });
+
+  it("refuses the keys of a private grant by name", () => {
+    for (const key of ["assignee", "restsOn", "revocationWithin"])
+      mentions(
+        refused((t) => (t[key] = "x")),
+        `"${key}"`,
+      );
+  });
+
+  it("refuses an assigner that is not a provider party, and a uid outside the terms grammar", () => {
+    for (const assigner of ["urn:stillwell:party:Example", "urn:openwaters:account:abc", "someone"])
+      mentions(
+        refused((t) => (t.assigner = assigner)),
+        assigner,
+      );
+    for (const uid of [
+      "urn:stillwell:grant:example-agency:1",
+      "urn:stillwell:terms:unversioned",
+      "urn:stillwell:terms:Example-Agency:1",
+      "urn:stillwell:terms:example--agency:1",
+      "urn:stillwell:terms:example-agency:01",
+      "urn:stillwell:terms:example-agency:0",
+    ])
+      mentions(
+        refused((t) => (t.uid = uid)),
+        uid,
+      );
+    assert.equal(
+      termsOf({ ...rich(), uid: "urn:stillwell:terms:example-agency:12" }).uid,
+      "urn:stillwell:terms:example-agency:12",
+    );
+  });
+
+  it("leaves a side of authorized open when dateTime has no bound there", () => {
+    const json = rich();
+    json.permission[0].constraint = [
+      { leftOperand: "dateTime", operator: "lt", rightOperand: "2027-01-01T00:00:00Z" },
+    ];
+    assert.deepEqual(termsOf(json).permissions[0]!.authorized, {
+      to: new Date("2027-01-01T00:00:00Z"),
+    });
+  });
+
+  it("turns gt and lteq into the half-open interval", () => {
+    const json = rich();
+    json.permission[0].constraint = [
+      { leftOperand: "dateTime", operator: "gt", rightOperand: "2026-01-01T00:00:00Z" },
+      { leftOperand: "dateTime", operator: "lteq", rightOperand: "2026-12-31T23:59:59Z" },
+    ];
+    assert.deepEqual(termsOf(json).permissions[0]!.authorized, {
+      from: new Date("2026-01-01T00:00:00.001Z"),
+      to: new Date("2026-12-31T23:59:59.001Z"),
+    });
+  });
+
+  it("reads territories and a delete duty", () => {
+    const json = rich();
+    json.permission[0].constraint.push({
+      leftOperand: "spatial",
+      operator: "isAnyOf",
+      rightOperand: ["CA", "US"],
+    });
+    json.permission[0].duty.push({ action: "delete", within: "P30D" });
+    const rule = termsOf(json).permissions[0]!;
+    assert.deepEqual(rule.territories, ["CA", "US"]);
+    assert.deepEqual(rule.duties[1], { action: "delete", within: "P30D" });
+  });
+
+  it("refuses what is not an object", () => {
+    for (const value of [null, [], "terms", 3, undefined]) {
+      assert.ok("errors" in parseTerms(value));
+    }
+  });
+
+  it("refuses an unknown top-level key by name", () => {
+    mentions(
+      refused((t) => (t.foo = 1)),
+      '"foo"',
+    );
+  });
+
+  it("refuses a wrong context, profile and type", () => {
+    mentions(
+      refused((t) => (t["@context"] = ["http://www.w3.org/ns/odrl.jsonld"])),
+      "@context",
+    );
+    mentions(
+      refused((t) => (t.profile = "https://example.com/other")),
+      "https://example.com/other",
+    );
+    mentions(
+      refused((t) => (t["@type"] = "Offer")),
+      '"Offer"',
+    );
+    assert.equal(PROFILE, fixture("public-set").profile);
+  });
+
+  it("refuses an unknown action by name", () => {
+    mentions(
+      refused((t) => (t.permission[0].action = "sell")),
+      '"sell"',
+    );
+  });
+
+  it("refuses an unknown operand by name", () => {
+    mentions(
+      refused((t) => (t.permission[0].constraint[0].leftOperand = "count")),
+      '"count"',
+    );
+  });
+
+  it("refuses an unknown operator by name", () => {
+    mentions(
+      refused((t) => (t.permission[0].constraint[0].operator = "neq")),
+      '"neq"',
+    );
+  });
+
+  it("refuses an operator its operand does not take", () => {
+    mentions(
+      refused((t) => (t.permission[0].constraint[2].operator = "lt")),
+      '"lt"',
+    );
+  });
+
+  it("refuses an unknown product by name", () => {
+    mentions(
+      refused((t) => (t.permission[0].target.product = ["currents"])),
+      '"currents"',
+    );
+  });
+
+  it("refuses an unknown purpose and territory by name", () => {
+    mentions(
+      refused((t) => (t.permission[0].constraint[2].rightOperand = ["trading"])),
+      '"trading"',
+    );
+    mentions(
+      refused((t) =>
+        t.permission[0].constraint.push({
+          leftOperand: "spatial",
+          operator: "eq",
+          rightOperand: "Canada",
+        }),
+      ),
+      '"Canada"',
+    );
+  });
+
+  it("refuses an unknown duty by name", () => {
+    mentions(
+      refused((t) => (t.permission[0].duty[0].action = "pay")),
+      '"pay"',
+    );
+  });
+
+  it("refuses a duty on a prohibition and within on a duty that does not take it", () => {
+    mentions(
+      refused((t) => t.prohibition.push({ ...t.permission[0], action: "bulkExport" })),
+      "duty",
+    );
+    mentions(
+      refused((t) => (t.permission[0].duty[0].within = "P30D")),
+      '"within"',
+    );
+  });
+
+  it("refuses an unknown key in a rule, target and duty by name", () => {
+    mentions(
+      refused((t) => (t.permission[0].price = 1)),
+      '"price"',
+    );
+    mentions(
+      refused((t) => (t.permission[0].target.region = "x")),
+      '"region"',
+    );
+    mentions(
+      refused((t) => (t.permission[0].duty[0].fee = 1)),
+      '"fee"',
+    );
+  });
+
+  it("refuses a date that is not full ISO 8601 in UTC", () => {
+    mentions(
+      refused((t) => (t.permission[0].constraint[0].rightOperand = "2026-01-01")),
+      '"2026-01-01"',
+    );
+    mentions(
+      refused((t) => (t.permission[0].target.observationPeriod.from = "2000-01-01T00:00:00+02:00")),
+      "2000-01-01T00:00:00+02:00",
+    );
+    mentions(
+      refused((t) => (t.permission[0].constraint[0].rightOperand = "2026-02-30T00:00:00Z")),
+      "2026-02-30T00:00:00Z",
+    );
+  });
+
+  it("refuses an interval whose from is after its to", () => {
+    mentions(
+      refused((t) => {
+        t.permission[0].target.observationPeriod = {
+          from: "2020-01-01T00:00:00Z",
+          to: "2000-01-01T00:00:00Z",
+        };
+      }),
+      "observationPeriod",
+    );
+    mentions(
+      refused((t) => (t.permission[0].constraint[0].rightOperand = "2028-01-01T00:00:00Z")),
+      "dateTime",
+    );
+  });
+
+  it("collects every error", () => {
+    const errors = refused((t) => {
+      t.foo = 1;
+      t.permission[0].action = "sell";
+      t.permission[0].target.product = ["currents"];
+      t["@type"] = "Agreement";
+    });
+    for (const term of ['"foo"', '"sell"', '"currents"', '"Agreement"']) mentions(errors, term);
+  });
+
+  it("refuses a territory that is not an assigned ISO 3166-1 code, and accepts one that is", () => {
+    const withTerritory = (code: string) => (t: Json) =>
+      t.permission[0].constraint.push({
+        leftOperand: "spatial",
+        operator: "eq",
+        rightOperand: code,
+      });
+    mentions(refused(withTerritory("UK")), '"UK"');
+    mentions(refused(withTerritory("ZZ")), '"ZZ"');
+    const json = rich();
+    withTerritory("GB")(json);
+    assert.deepEqual(termsOf(json).permissions[0]!.territories, ["GB"]);
+  });
+
+  it("refuses an observationPeriod with neither from nor to", () => {
+    mentions(
+      refused((t) => (t.permission[0].target.observationPeriod = {})),
+      "observationPeriod",
+    );
+  });
+
+  it("refuses a delete duty whose within has no length, more than nine digits or a fraction", () => {
+    for (const within of ["P0D", "PT0S", "P1.5D", "PT1234567890S", `PT${"9".repeat(309)}S`, "soon"])
+      mentions(
+        refused((t) => t.permission[0].duty.push({ action: "delete", within })),
+        within.slice(0, 20),
+      );
+    const json = rich();
+    json.permission[0].duty.push({ action: "delete", within: "P30D" });
+    assert.deepEqual(termsOf(json).permissions[0]!.duties[1], { action: "delete", within: "P30D" });
+  });
+
+  it("refuses an attribute or notice duty without text, and text that is only whitespace", () => {
+    mentions(
+      refused((t) => delete t.permission[0].duty[0].text),
+      "attribute",
+    );
+    mentions(
+      refused((t) => (t.permission[0].duty[0].text = "  \n")),
+      "attribute",
+    );
+    mentions(
+      refused((t) => t.permission[0].duty.push({ action: "notice" })),
+      "notice",
+    );
+    mentions(
+      refused((t) => t.permission[0].duty.push({ action: "report", text: "Monthly" })),
+      "report",
+    );
+    const json = rich();
+    json.permission[0].duty.push({ action: "report" }, { action: "notice", text: "See terms" });
+    assert.equal(termsOf(json).permissions[0]!.duties.length, 3);
+  });
+
+  it("refuses a value JSON cannot hold, never throwing", () => {
+    const circular: Json = {};
+    circular.self = circular;
+    for (const value of [BigInt(1), circular])
+      for (const key of ["uid", "profile", "assigner", "@type"])
+        mentions(
+          refused((t) => (t[key] = value)),
+          key,
+        );
+  });
+
+  it("returns errors, never throws, for any value in any slot", () => {
+    const circular: Json = {};
+    circular.self = circular;
+    const values = [undefined, null, 0, -1, NaN, "", "x", [], [null], {}, BigInt(1), circular];
+    const paths: ((t: Json, v: unknown) => void)[] = [
+      (t, v) => (t.permission = v),
+      (t, v) => (t.permission[0] = v),
+      (t, v) => (t.permission[0].target = v),
+      (t, v) => (t.permission[0].target.product = v),
+      (t, v) => (t.permission[0].constraint = v),
+      (t, v) => (t.permission[0].constraint[0] = v),
+      (t, v) => (t.permission[0].constraint[2].rightOperand = v),
+      (t, v) => (t.permission[0].duty = v),
+      (t, v) => (t.permission[0].duty[0] = v),
+      (t, v) => (t.prohibition = v),
+    ];
+    for (const path of paths)
+      for (const value of values) {
+        const json = rich();
+        path(json, value);
+        const result = parseTerms(json);
+        assert.ok("terms" in result || result.errors.length > 0);
+      }
+  });
+
+  it("refuses a deployment unless the target names exactly one station", () => {
+    mentions(
+      refused((t) => (t.permission[0].target.deployment = ["2"])),
+      "deployment",
+    );
+    mentions(
+      refused((t) => {
+        t.permission[0].target.station = ["s1", "s2"];
+        t.permission[0].target.deployment = ["2"];
+      }),
+      "deployment",
+    );
+    const json = rich();
+    json.permission[0].target.station = ["s1"];
+    json.permission[0].target.deployment = ["2"];
+    assert.deepEqual(termsOf(json).permissions[0]!.target.deployments, ["2"]);
+  });
+
+  it("checks the shape of terms with isTerms", () => {
+    assert.ok(isTerms(termsOf(rich())));
+    for (const value of [
+      null,
+      {},
+      { uid: "x", assigner: "y", permissions: [{}], prohibitions: [] },
+    ])
+      assert.equal(isTerms(value), false);
+  });
+
+  it("maps a target's source and product to Stillwell's own terms", () => {
+    // ODRL's context gives both words another meaning, so the profile's context, read second, takes them.
+    const context = readContext();
+    assert.equal(context["@context"].source["@id"], "sw:source");
+    assert.equal(context["@context"].product["@id"], "sw:product");
+  });
+
+  it("maps no other term that ODRL's own context defines", () => {
+    const odrl = [
+      "derive",
+      "display",
+      "distribute",
+      "reproduce",
+      "grantUse",
+      "attribute",
+      "compensate",
+      "obtainConsent",
+      "dateTime",
+      "spatial",
+      "purpose",
+      "delete",
+      "eq",
+      "lt",
+      "lteq",
+      "gt",
+      "gteq",
+      "isAnyOf",
+      "permission",
+      "prohibition",
+      "duty",
+      "constraint",
+      "target",
+      "assigner",
+      "assignee",
+      "action",
+      "profile",
+      "uid",
+    ];
+    const clash = Object.keys(readContext()["@context"]).filter((key) => odrl.includes(key));
+    assert.deepEqual(clash, []);
+  });
+
+  it("maps no term that belongs to private grants", () => {
+    const context = readContext()["@context"];
+    for (const key of ["restsOn", "revocationWithin"]) assert.equal(context[key], undefined);
+  });
+
+  it("matches the context's includedIn declarations to the vocabulary", () => {
+    const declared = Object.fromEntries(
+      readContext()["@graph"].map((entry: Json) => [
+        entry["@id"].replace("sw:", ""),
+        entry["odrl:includedIn"]["@id"].replace("odrl:", ""),
+      ]),
+    );
+    assert.deepEqual(declared, INCLUDED_IN);
+  });
+
+  it("docs/rights.md names every action, product, operand, operator, purpose and duty", () => {
+    const doc = readDoc();
+    const terms = [
+      ...ACTIONS,
+      ...PRODUCTS,
+      ...OPERANDS,
+      ...OPERATORS,
+      ...PURPOSES,
+      ...DUTY_ACTIONS,
+    ];
+    const missing = terms.filter((term) => !doc.includes(`\`${term}\``));
+    assert.deepEqual(missing, []);
+  });
+
+  it("docs/rights.md has an example Set that parses", () => {
+    const block = /```json\n([\s\S]*?)\n```/.exec(readDoc())?.[1];
+    assert.ok(block, "docs/rights.md has no json block");
+    termsOf(JSON.parse(block));
+  });
+});

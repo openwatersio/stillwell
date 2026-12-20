@@ -1,0 +1,32 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "odrl": "http://www.w3.org/ns/odrl/2/",
+    "sw": "https://stillwell.openwaters.io/ns/rights/v1#",
+    "fit": { "@id": "sw:fit", "@type": "@id" },
+    "publish": { "@id": "sw:publish", "@type": "@id" },
+    "deliverApi": { "@id": "sw:deliverApi", "@type": "@id" },
+    "bulkExport": { "@id": "sw:bulkExport", "@type": "@id" },
+    "storeOffline": { "@id": "sw:storeOffline", "@type": "@id" },
+    "distributeDerivative": { "@id": "sw:distributeDerivative", "@type": "@id" },
+    "source": { "@id": "sw:source" },
+    "product": { "@id": "sw:product", "@container": "@set" },
+    "station": { "@id": "sw:station", "@container": "@set" },
+    "deployment": { "@id": "sw:deployment", "@container": "@set" },
+    "observationPeriod": { "@id": "sw:observationPeriod" },
+    "from": { "@id": "sw:from" },
+    "to": { "@id": "sw:to" },
+    "notice": { "@id": "sw:notice", "@type": "@id" },
+    "report": { "@id": "sw:report", "@type": "@id" },
+    "within": { "@id": "sw:within" },
+    "text": { "@id": "sw:text" }
+  },
+  "@graph": [
+    { "@id": "sw:fit", "odrl:includedIn": { "@id": "odrl:derive" } },
+    { "@id": "sw:publish", "odrl:includedIn": { "@id": "odrl:distribute" } },
+    { "@id": "sw:deliverApi", "odrl:includedIn": { "@id": "odrl:distribute" } },
+    { "@id": "sw:bulkExport", "odrl:includedIn": { "@id": "odrl:distribute" } },
+    { "@id": "sw:distributeDerivative", "odrl:includedIn": { "@id": "odrl:distribute" } },
+    { "@id": "sw:storeOffline", "odrl:includedIn": { "@id": "odrl:reproduce" } }
+  ]
+}

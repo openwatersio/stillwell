@@ -1,0 +1,136 @@
+# Rights profile
+
+How a source's published terms are written down and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)) and the terms reader ([`terms.ts`](../src/rights/terms.ts)).
+
+The profile is a closed subset of [W3C ODRL 2.2](https://www.w3.org/TR/odrl-model/): it uses ODRL 2.2's terms where ODRL has them, adds its own under a fixed context, and is read by Stillwell's own parser. It is not read by a general JSON-LD or ODRL processor, and no such processor has checked it. Anything the profile does not define is refused by name, and nothing missing is read as permitted.
+
+The profile is `https://stillwell.openwaters.io/ns/rights/v1`. Its context file ships in this repository and is never fetched.
+
+## What a terms record is
+
+A terms record describes what a source's published terms permit and prohibit: who may do what with which data, when, and what they owe for it. It is an ODRL `Set`. Its `assigner` is the provider that publishes the terms, a provider party such as `urn:stillwell:party:example-agency`, and it has no assignee: the terms apply to everyone who reads the data.
+
+A record's `uid` is `urn:stillwell:terms:<slug>:<version>`. The slug is lower-case letters and digits in hyphen-separated words (`[a-z0-9]+(-[a-z0-9]+)*`), and the version is a positive integer with no leading zero, so a revision of a provider's terms is a new record.
+
+## The shape of a terms record
+
+```json
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:example-agency:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:example-agency",
+  "permission": [
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "example-agency",
+        "product": ["levels", "predictions"],
+        "observationPeriod": {
+          "from": "2000-01-01T00:00:00Z"
+        }
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Agency"
+        }
+      ]
+    }
+  ],
+  "prohibition": [
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "example-agency"
+      }
+    }
+  ]
+}
+```
+
+- `@context` is exactly the two entries shown, and `profile` is the profile's IRI.
+- `permission` and `prohibition` are arrays of rules. A rule has one `action`, a `target`, optional `constraint`s and, on a permission only, `duty` entries.
+- In every duration each component is at most nine digits and seconds take no fraction. A year counts as 365 days and a month as 30.
+
+[`test/fixtures/rights/public-set.jsonld`](../test/fixtures/rights/public-set.jsonld) is a whole record for an openly licensed source.
+
+## Actions
+
+An action is one of ODRL's five or one of the profile's six. Each profile action is included in an ODRL action, so a permission for the broader action covers the narrower one: a `distribute` permission covers `publish`, and no permission for `publish` covers `distribute`.
+
+| Action                 | Included in  | What it means in Stillwell                                   |
+| ---------------------- | ------------ | ------------------------------------------------------------ |
+| `derive`               | none         | Compute a new product from the data.                         |
+| `display`              | none         | Show the data to a person.                                   |
+| `distribute`           | none         | Pass the data to others.                                     |
+| `reproduce`            | none         | Copy the data.                                               |
+| `grantUse`             | none         | Let others use the data, on terms inside the provider's own. |
+| `fit`                  | `derive`     | Fit harmonic constants to a station's levels.                |
+| `publish`              | `distribute` | Put the data in the public archive.                          |
+| `deliverApi`           | `distribute` | Deliver the data through the authenticated API.              |
+| `bulkExport`           | `distribute` | Deliver the data as files in bulk.                           |
+| `distributeDerivative` | `distribute` | Pass on a product computed from the data.                    |
+| `storeOffline`         | `reproduce`  | Keep a copy for use without a connection.                    |
+
+## Targets and dates
+
+A `target` names a `source` and narrows it. Every narrowing is optional, and an absent one covers everything.
+
+- `station` and `deployment` are non-empty lists of station and deployment IDs. A target with `deployment` names exactly one station, since a deployment ID belongs to its station.
+- `product` is a non-empty list drawn from `levels`, `extremes`, `predictions`, `fits`, `constituents` and `datums`. The last four are computed from observations rather than observed.
+- `observationPeriod` is `{ "from", "to" }`, which observations the rule covers. It needs at least one of the two; an empty period is refused.
+
+A rule has two kinds of date, and they answer different questions. `observationPeriod` says which observations are covered. A `dateTime` constraint says when the use is authorized. Terms for 2000 to 2020 observations can authorize use only during 2026.
+
+Every date is a full ISO 8601 UTC date ending in `Z`, and a period is half-open: `from` is included and `to` is not. A `from` that is not before its `to` is refused.
+
+## Constraints
+
+A constraint is `{ "leftOperand", "operator", "rightOperand" }`.
+
+| Operand    | Operators                  | Right operand                                                                                                |
+| ---------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `dateTime` | `gteq`, `gt`, `lt`, `lteq` | A date. At most one lower bound and one upper bound.                                                         |
+| `purpose`  | `eq`, `isAnyOf`            | One of `commercial`, `research`, `education`, `personal`, `navigation`, or a list of them.                   |
+| `spatial`  | `eq`, `isAnyOf`            | An assigned ISO 3166-1 alpha-2 country code such as `CA`, or a list of them. `UK` and `ZZ` are not assigned. |
+
+A rule has at most one constraint on each operand other than `dateTime`. A `dateTime` constraint with `gt` or `lteq` is moved by a millisecond so the bound is exclusive or inclusive as written, and two bounds that leave no time authorized are refused. A rule with no constraint is authorized at any time, for any purpose, in any territory.
+
+## Duties
+
+A permission may carry duties, which are what the holder owes for the use.
+
+- `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one character that is not whitespace.
+- `report` is usage reporting to the provider.
+- `delete` removes what was received, and may carry `within`, a positive ISO 8601 duration. `P0D` and `PT0S` are refused.
+
+`text` belongs to `attribute` and `notice` only, and `within` to `delete` only. A prohibition has no duties.
+
+## What validation refuses
+
+`parseTerms` collects every error and returns them all. It never throws, whatever it is given. It refuses:
+
+- an unknown key at any level, and an unknown action, operand, operator, product, purpose or duty;
+- a `@context` or `profile` other than the profile's own, an `Agreement`, which is not in this profile, any other `@type` but `Set`, and a `uid` outside the terms id grammar;
+- an `assigner` that is not a provider party;
+- a `delete` duty whose `within` is not a positive duration, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
+- a territory that is not an assigned ISO 3166-1 alpha-2 code;
+- an empty `station`, `deployment` or `product` list, a `deployment` without a `station` list of exactly one station, a source ID that is not lower-case letters, digits and hyphens, and a date that is not a full UTC date or not a real instant;
+- a second constraint on any operand but `dateTime`, a second lower or upper `dateTime` bound, and an operator the operand does not allow;
+- a duty on a prohibition, a `text` or `within` on a duty that does not take it, and an `attribute` or `notice` duty without visible `text`.
+
+## What this layer does not do
+
+A terms record describes a source's published terms and nothing else. Private grants to named recipients, and deciding whether a given request may be served, are separate work. Nothing here changes what Stillwell serves.
