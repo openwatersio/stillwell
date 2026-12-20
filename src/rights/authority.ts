@@ -102,8 +102,14 @@ export function checkAuthority(grant: Grant, registry: Grant[]): string[] {
   const reasons: string[] = [];
   const upstreams: Grant[] = [];
   for (const uid of grant.restsOn) {
-    const found = registry.find((candidate) => candidate.uid === uid);
-    if (!found) reasons.push(`grant ${grant.uid} rests on ${uid}, which is not in the registry`);
+    const matches = registry.filter((candidate) => candidate.uid === uid);
+    const found = matches[0];
+    if (matches.length > 1)
+      reasons.push(
+        `grant ${grant.uid} rests on ${uid}, which appears more than once in the registry`,
+      );
+    else if (!found)
+      reasons.push(`grant ${grant.uid} rests on ${uid}, which is not in the registry`);
     else if (
       found.type === "Agreement" &&
       found.assignee === STILLWELL &&
@@ -128,13 +134,17 @@ export function checkAuthority(grant: Grant, registry: Grant[]): string[] {
     }
     if (!covering.some((permission) => dutiesCarried(permission, rule.duties)))
       reasons.push(`${where} drops a duty required by ${names}`);
-    const sublicensed = permissions.some(
+    const sublicensing = permissions.filter(
       (permission) =>
         (permission.action === "grantUse" || permission.action === "distribute") &&
         reaches(permission, rule),
     );
-    if (!sublicensed)
+    if (sublicensing.length === 0)
       reasons.push(`${where} is not covered by a grantUse or distribute permission in ${names}`);
+    else if (!sublicensing.some((permission) => dutiesCarried(permission, rule.duties)))
+      reasons.push(
+        `${where} drops a duty required by a grantUse or distribute permission in ${names}`,
+      );
     if (prohibitions.some((prohibition) => overlaps(prohibition, rule)))
       reasons.push(`${where} overlaps a prohibition in ${names}`);
   }

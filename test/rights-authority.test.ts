@@ -230,6 +230,68 @@ describe("checkAuthority", () => {
     mentions(found, other.uid);
   });
 
+  it("refuses a customer grant that rests on itself", () => {
+    const self = grantOf(fixture("customer-a"));
+    const found = checkAuthority({ ...self, restsOn: [self.uid] }, [provider, self]);
+    mentions(found, self.uid);
+  });
+
+  it("refuses a customer grant that rests on a provider grant and a customer grant", () => {
+    const other = grantOf(fixture("customer-b"));
+    const found = reasons((c) => (c.restsOn = [provider.uid, other.uid]), [provider, other]);
+    mentions(found, other.uid);
+  });
+
+  it("refuses a rule that a prohibition in an upstream Set overlaps", () => {
+    const set = grantOf({
+      ...fixture("public-set"),
+      prohibition: [{ action: "deliverApi", target: { source: "example-open" } }],
+    });
+    const customer = grantOf({
+      ...fixture("customer-a"),
+      restsOn: [set.uid],
+      permission: [
+        {
+          action: "deliverApi",
+          target: { source: "example-open", product: ["levels"] },
+          duty: [{ action: "attribute", text: "Example Open Agency" }],
+        },
+      ],
+    });
+    mentions(checkAuthority(customer, [set]), "prohibition");
+  });
+
+  it("names the uid when two registry grants share it", () => {
+    const twin = providerWithout(() => {});
+    const found = reasons(() => {}, [provider, twin]);
+    mentions(found, provider.uid);
+    assert.ok(
+      found.some((reason) => reason.includes("more than once")),
+      found.join("; "),
+    );
+  });
+
+  it("refuses when the customer rule drops a duty of the grantUse permission", () => {
+    const strict = providerWithout((p) =>
+      p.permission
+        .find((r: Json) => r.action === "grantUse")
+        .duty.push({ action: "notice", text: "Example notice" }),
+    );
+    const found = reasons(() => {}, [strict]);
+    mentions(found, "deliverApi");
+    mentions(found, "grantUse");
+    assert.deepEqual(
+      reasons(
+        (c) =>
+          c.permission.forEach((r: Json) =>
+            r.duty.push({ action: "notice", text: "Example notice" }),
+          ),
+        [strict],
+      ),
+      [],
+    );
+  });
+
   it("refuses a grant that is not a customer Agreement, with one reason", () => {
     assert.equal(checkAuthority(provider, [provider]).length, 1);
     assert.equal(checkAuthority(grantOf(fixture("public-set")), [provider]).length, 1);

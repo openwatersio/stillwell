@@ -88,6 +88,10 @@ describe("decide", () => {
     const decision = decide(request({ action: "bulkExport", product: "levels" }), base, NOW);
     assert.equal(decision.effect, "deny");
     assert.deepEqual(decision.grants, []);
+    assert.ok(
+      decision.reasons.some((reason) => reason.includes("r1-north")),
+      decision.reasons.join("; "),
+    );
   });
 
   it("denies customer B and an anonymous caller the restricted station, naming no account", () => {
@@ -381,5 +385,64 @@ describe("decide", () => {
       NOW,
     );
     assert.equal(decision.effect, "deny");
+  });
+
+  it("denies a derived product when the fit permission is limited to other products", () => {
+    const limited = variant("provider", (p) => {
+      p.permission.find((rule: Json) => rule.action === "fit").target.product = ["constituents"];
+    });
+    const decision = decide(request(), registry([limited, customerA]), NOW);
+    assert.equal(decision.effect, "deny");
+    assert.ok(
+      decision.reasons.some((reason) => reason.includes("fitting")),
+      decision.reasons.join("; "),
+    );
+  });
+
+  it("denies a request when a prohibition in an upstream Set bars it", () => {
+    const barred = grantOf({
+      ...fixture("public-set"),
+      prohibition: [{ action: "deliverApi", target: { source: "example-open" } }],
+    });
+    const onSet = variant("customer-a", (c) => {
+      c.restsOn = [barred.uid];
+      c.permission = [
+        {
+          action: "deliverApi",
+          target: { source: "example-open", product: ["levels"] },
+          duty: [{ action: "attribute", text: "Example Open Agency" }],
+        },
+      ];
+    });
+    const subject: Subject = { source: "example-open", id: "o1", restricted: true };
+    const decision = decide(
+      request({ product: "levels", subjects: [subject] }),
+      registry([barred, onSet]),
+      NOW,
+    );
+    assert.equal(decision.effect, "deny");
+    assert.deepEqual(decision.grants, []);
+  });
+
+  it("matches a territory-limited permission only to a request stating a listed territory", () => {
+    const canada = variant("customer-a", (c) => {
+      c.permission[0].constraint.push({
+        leftOperand: "spatial",
+        operator: "isAnyOf",
+        rightOperand: ["CA"],
+      });
+    });
+    const grants = registry([provider, canada]);
+    assert.equal(decide(request({ territory: "CA" }), grants, NOW).effect, "permit");
+    assert.equal(decide(request({ territory: "US" }), grants, NOW).effect, "deny");
+    assert.equal(decide(request({ territory: undefined }), grants, NOW).effect, "deny");
+  });
+
+  it("leaves a request open when a matched restricted station sits beside an unmatched open one", () => {
+    const open: Subject = { source: "example-open", id: "o1", restricted: false };
+    const decision = decide(request({ subjects: [station(), open] }), base, NOW);
+    assert.equal(decision.effect, "open");
+    assert.deepEqual(decision.grants, []);
+    assert.deepEqual(decision.duties, []);
   });
 });

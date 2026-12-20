@@ -261,6 +261,7 @@ function evaluate(
             if (
               actionCovers(up.action, "fit") &&
               holds(up.target, subject) &&
+              (!up.target.products || up.target.products.includes(request.product)) &&
               !mismatch(up, grant.uid, request, now, false)
             )
               fits.push(up);
