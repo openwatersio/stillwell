@@ -463,6 +463,13 @@ describe("parseGrant", () => {
       }, "customer-a"),
       "account",
     );
+    mentions(
+      refused((g) => {
+        g.assignee = "urn:openwaters:account:acme2024";
+        g.uid = "urn:stillwell:grant:acme:2024";
+      }, "customer-a"),
+      "account",
+    );
   });
 
   it("refuses a value JSON cannot hold, never throwing", () => {

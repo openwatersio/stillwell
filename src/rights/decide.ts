@@ -87,26 +87,36 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
   const revocations = readable ? registry.revocations : [];
   const notes = readable ? [] : [UNREAD_REGISTRY];
 
-  // A uid that more than one grant carries names no grant: every grant carrying it is absent.
-  const carriers = new Map<string, number>();
-  for (const grant of grants) carriers.set(grant.uid, (carriers.get(grant.uid) ?? 0) + 1);
-  const shared = (uid: string) => (carriers.get(uid) ?? 0) > 1;
+  // A uid that more than one grant carries names no grant for permissions: no copy permits
+  // anything. The prohibitions of every copy the decision reaches still apply, unrevoked, since a
+  // revocation cannot be tied to one copy.
+  const carriers = new Map<string, Grant[]>();
+  for (const grant of grants) carriers.set(grant.uid, [...(carriers.get(grant.uid) ?? []), grant]);
+  const shared = (uid: string) => (carriers.get(uid)?.length ?? 0) > 1;
   const byUid = new Map<string, Grant>();
   for (const grant of grants) if (!shared(grant.uid)) byUid.set(grant.uid, grant);
 
+  // A revocation whose instant is not a valid date ends its grant's permissions from the
+  // beginning and leaves its prohibitions in force.
   const revokedAt = new Map<string, Date>();
+  const validlyRevokedAt = new Map<string, Date>();
   for (const revocation of revocations) {
     if (!byUid.has(revocation.grant)) continue;
     const at = valid(revocation.at) ? revocation.at : new Date(-8.64e15);
-    const earlier = revokedAt.get(revocation.grant);
-    if (!earlier || at < earlier) revokedAt.set(revocation.grant, at);
+    earliest(revokedAt, revocation.grant, at);
+    if (valid(revocation.at)) earliest(validlyRevokedAt, revocation.grant, at);
   }
   const revoked = (uid: string) => {
     const at = revokedAt.get(uid);
     return at !== undefined && at <= now;
   };
+  const prohibitionsRevoked = (uid: string) => {
+    const at = validlyRevokedAt.get(uid);
+    return at !== undefined && at <= now;
+  };
 
   const held: Grant[] = [];
+  const copies: Grant[] = [];
   const chains: Chain[] = [];
   const unusable: { grant: Grant; why: string }[] = [];
   if (request.recipient !== undefined)
@@ -118,6 +128,7 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
       )
         continue;
       if (shared(grant.uid)) {
+        copies.push(grant);
         unusable.push({ grant, why: `grant ${grant.uid} appears more than once in the registry` });
         continue;
       }
@@ -126,12 +137,24 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
       if (why) unusable.push({ grant, why });
       else chains.push({ grant, upstreams: grant.restsOn.map((uid) => byUid.get(uid)!) });
     }
-  const inForce = held.filter((grant) => !revoked(grant.uid));
+
+  // Every grant the recipient holds whose prohibitions apply, usable or not, and every grant
+  // behind one of them whose prohibitions apply: present once and not revoked, or every copy of
+  // a shared uid.
+  const own = [...held.filter((grant) => !prohibitionsRevoked(grant.uid)), ...copies];
+  const behind: Grant[] = [];
+  for (const uid of new Set(own.flatMap((grant) => grant.restsOn))) {
+    if (shared(uid)) behind.push(...carriers.get(uid)!);
+    else {
+      const upstream = byUid.get(uid);
+      if (upstream && !prohibitionsRevoked(uid)) behind.push(upstream);
+    }
+  }
 
   const uses: Use[] = [];
   const unmatched: { subject: Subject; misses: string[] }[] = [];
   for (const subject of request.subjects) {
-    const result = evaluate(request, subject, chains, inForce, unusable, now);
+    const result = evaluate(request, subject, chains, own, behind, unusable, now);
     if ("use" in result) uses.push(result.use);
     else unmatched.push({ subject, misses: [...new Set(result.misses)] });
   }
@@ -139,9 +162,11 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
   if (unmatched.length === 0) {
     const read = [
       ...held,
+      ...copies,
+      ...behind,
       ...held.flatMap((grant) => grant.restsOn.flatMap((uid) => byUid.get(uid) ?? [])),
     ];
-    return permit(uses, chains, untilOf(request, read, revokedAt, now));
+    return permit(uses, chains, untilOf(request, read, validlyRevokedAt, now));
   }
 
   const reasons = unmatched
@@ -322,14 +347,16 @@ function unusableBecause(
 }
 
 /**
- * One subject's use under the recipient's grants, or the reasons it has none. `inForce` is every
- * unrevoked grant the recipient holds, usable or not, whose prohibitions all apply.
+ * One subject's use under the recipient's grants, or the reasons it has none. `own` is every grant
+ * the recipient holds, usable or not, whose prohibitions apply, and `behind` every grant behind
+ * one of them whose prohibitions apply.
  */
 function evaluate(
   request: Request,
   subject: Subject,
   chains: Chain[],
-  inForce: Grant[],
+  own: Grant[],
+  behind: Grant[],
   unusable: { grant: Grant; why: string }[],
   now: Date,
 ): { use: Use } | { misses: string[] } {
@@ -337,15 +364,14 @@ function evaluate(
   const uses: Action[] = derived ? [request.action, "fit"] : [request.action];
 
   const barring: { rule: Rule; uid: string; action: Action }[] = [];
-  for (const grant of inForce)
+  for (const grant of own)
     for (const rule of grant.prohibitions)
       for (const action of uses) barring.push({ rule, uid: grant.uid, action });
-  for (const chain of chains)
-    for (const grant of chain.upstreams)
-      for (const rule of grant.prohibitions) {
-        for (const action of uses) barring.push({ rule, uid: grant.uid, action });
-        if (sublicenses(rule.action)) barring.push({ rule, uid: grant.uid, action: rule.action });
-      }
+  for (const grant of behind)
+    for (const rule of grant.prohibitions) {
+      for (const action of uses) barring.push({ rule, uid: grant.uid, action });
+      if (sublicenses(rule.action)) barring.push({ rule, uid: grant.uid, action: rule.action });
+    }
   for (const { rule, uid, action } of barring)
     if (prohibits(rule, action, request, subject) && within(now, rule.authorized))
       return { misses: [`a prohibition in grant ${uid} forbids ${action} of ${request.product}`] };
@@ -518,6 +544,12 @@ function span(interval: Interval): string {
 function named(subject: Subject): string {
   const station = `${subject.source} station ${subject.id}`;
   return subject.deployment === undefined ? station : `${station} deployment ${subject.deployment}`;
+}
+
+/** Records `at` for a uid unless an earlier instant is already recorded. */
+function earliest(instants: Map<string, Date>, uid: string, at: Date): void {
+  const earlier = instants.get(uid);
+  if (!earlier || at < earlier) instants.set(uid, at);
 }
 
 /** Whether a value is a Date holding a real instant. */

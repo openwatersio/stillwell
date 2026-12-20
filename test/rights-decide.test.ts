@@ -338,20 +338,124 @@ describe("decide", () => {
     );
   });
 
-  it("reads no prohibition from a grant whose uid another grant shares", () => {
+  it("applies the prohibitions of a recipient's grant whose uid another grant shares", () => {
     const strict = variant("customer-a", (c) => {
       c.uid = "urn:stillwell:grant:example-grant-a:2";
       c.prohibition = [
         { action: "deliverApi", target: { source: "example-restricted", station: ["r1-barred"] } },
       ];
     });
+    const barred = request({ subjects: [station("r1-barred")] });
+    for (const revocations of [[], [{ grant: strict.uid, at: date("2026-05-01T00:00:00Z") }]]) {
+      const decision = decide(
+        barred,
+        registry([provider, customerA, strict, strict], revocations),
+        NOW,
+      );
+      assert.equal(decision.effect, "deny", decision.reasons.join("; "));
+      assert.ok(
+        decision.reasons.some((reason) => reason.includes(`a prohibition in grant ${strict.uid}`)),
+        decision.reasons.join("; "),
+      );
+    }
+  });
+
+  it("applies the prohibitions of a shared-uid grant behind the recipient's, beside another usable chain", () => {
+    const barredProvider = variant("provider", (p) => {
+      p.prohibition = [
+        { action: "deliverApi", target: { source: "example-restricted", station: ["r1-barred"] } },
+      ];
+    });
+    const provider3 = variant(
+      "provider",
+      (p) => (p.uid = "urn:stillwell:grant:example-agency-3:1"),
+    );
+    const customerA3 = variant("customer-a", (c) => {
+      c.uid = "urn:stillwell:grant:example-grant-a:3";
+      c.restsOn = [provider3.uid];
+    });
+    const barred = request({ subjects: [station("r1-barred")] });
+    assert.equal(
+      decide(barred, registry([provider, customerA, provider3, customerA3]), NOW).effect,
+      "permit",
+    );
     const decision = decide(
-      request({ subjects: [station("r1-barred")] }),
-      registry([provider, customerA, strict, strict]),
+      barred,
+      registry([barredProvider, barredProvider, customerA, provider3, customerA3]),
       NOW,
     );
+    assert.equal(decision.effect, "deny", decision.reasons.join("; "));
+    assert.ok(
+      decision.reasons.some((reason) => reason.includes(`a prohibition in grant ${provider.uid}`)),
+      decision.reasons.join("; "),
+    );
+  });
+
+  it("ends a permit at the start of a prohibition in a grant whose uid another grant shares", () => {
+    const later = variant("customer-a", (c) => {
+      c.uid = "urn:stillwell:grant:example-grant-a:2";
+      c.prohibition = [
+        {
+          action: "deliverApi",
+          target: { source: "example-restricted" },
+          constraint: [
+            { leftOperand: "dateTime", operator: "gteq", rightOperand: "2026-07-15T00:00:00Z" },
+          ],
+        },
+      ];
+    });
+    const decision = decide(request(), registry([provider, customerA, later, later]), NOW);
     assert.equal(decision.effect, "permit", decision.reasons.join("; "));
-    assert.deepEqual(decision.grants, [customerA.uid, provider.uid].sort());
+    assert.deepEqual(decision.until, date("2026-07-15T00:00:00Z"));
+  });
+
+  it("applies the prohibitions behind a recipient's grant that rests on a missing grant", () => {
+    const barredProvider = variant("provider", (p) => {
+      p.prohibition = [
+        { action: "deliverApi", target: { source: "example-restricted", station: ["r1-barred"] } },
+      ];
+    });
+    const halfMissing = variant("customer-a", (c) => {
+      c.restsOn = [barredProvider.uid, "urn:stillwell:grant:example-missing:1"];
+    });
+    const provider3 = variant(
+      "provider",
+      (p) => (p.uid = "urn:stillwell:grant:example-agency-3:1"),
+    );
+    const customerA3 = variant("customer-a", (c) => {
+      c.uid = "urn:stillwell:grant:example-grant-a:3";
+      c.restsOn = [provider3.uid];
+    });
+    const decision = decide(
+      request({ subjects: [station("r1-barred")] }),
+      registry([barredProvider, halfMissing, provider3, customerA3]),
+      NOW,
+    );
+    assert.equal(decision.effect, "deny", decision.reasons.join("; "));
+  });
+
+  it("keeps the prohibitions of a grant whose revocation instant is not a valid date", () => {
+    const strict = variant("customer-a", (c) => {
+      c.uid = "urn:stillwell:grant:example-grant-a:2";
+      c.prohibition = [
+        { action: "deliverApi", target: { source: "example-restricted", station: ["r1-barred"] } },
+      ];
+    });
+    const grants = [provider, customerA, strict];
+    const barred = request({ subjects: [station("r1-barred")] });
+    assert.equal(
+      decide(barred, registry(grants, [{ grant: strict.uid, at: new Date(Number.NaN) }]), NOW)
+        .effect,
+      "deny",
+    );
+    assert.equal(
+      decide(
+        request(),
+        registry([provider, customerA], [{ grant: customerA.uid, at: new Date(Number.NaN) }]),
+        NOW,
+      ).effect,
+      "deny",
+    );
   });
 
   it("returns a decision for a malformed request, denying it with a reason", () => {

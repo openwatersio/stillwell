@@ -134,7 +134,9 @@ export function parseGrant(json: unknown): { grant: Grant } | { errors: string[]
     const account = assignee.startsWith(ACCOUNT_PREFIX)
       ? bare(assignee.slice(ACCOUNT_PREFIX.length))
       : "";
-    if (uid && account.length >= 6 && bare(UID.exec(uid)![2]!).includes(account))
+    // The slug followed by the version: urn:stillwell:grant:<slug>:<version> without its prefix.
+    const id = bare(uid.split(":").slice(3).join(""));
+    if (uid && account.length >= 6 && id.includes(account))
       errors.push("uid of a customer grant must not contain the account id");
   }
 
