@@ -49,13 +49,14 @@ One record per adapter, in the adapter's directory, and every rule in it names t
 - Evidence per rule: the terms URL, the date read, the section and a digest of the page as read.
 - Station and contributor exceptions, where an adapter has them, are rules narrowed by station.
 - A test derives `commercial_use` and `redistribution` from each record and fails where they differ from the adapter's metadata. A known disagreement is listed in one checked-in table, with either its issue number or a note that Stillwell holds the data under an agreement with the provider. The test fails on an unlisted disagreement, and on a listed one that no longer differs.
+- The same test refuses an `Agreement` in an adapter's directory, so a private one cannot be committed beside the public record.
 - A second reader checks each record against its evidence before it is committed.
 
 The two fields keep the meaning [the schema](../../src/schema.ts) gives them. `redistribution` is whether the terms let anyone republish the data, whatever the purpose, so a non-commercial licence leaves it true. `commercial_use` is a source's default and each station's own answer, so the derivation is made per station and a station-narrowed rule changes only its stations. The derivation is written against the records, where each rule it reads has a real case to pin it.
 
 ## Rights in data and limits on the service
 
-A record says what may be done with a provider's data. It says nothing about how much of Stillwell's service a caller may use. Stillwell limits requests, volume and bulk transfer for every caller and every source, open licences included, so that no one's use runs up the cost of serving everyone else. A licence that forbids adding restrictions to the data, as CC BY does, governs what a recipient may do with what it has received. It does not oblige Stillwell to deliver any amount of it. Those limits belong to the API's keys and terms of use, not to a rights record.
+A record says what may be done with a provider's data. It says nothing about how much of Stillwell's service a caller may use. Stillwell may limit requests, volume and bulk transfer for any caller and any source, open licences included, so that no one's use runs up the cost of serving everyone else. The [plan](plan.md) lists rate limits as later work. A licence that forbids adding restrictions to the data, as CC BY does, governs what a recipient may do with what it has received. It does not oblige Stillwell to deliver any amount of it. Such limits belong to the API's keys and terms of use, not to a rights record.
 
 ## Order of work
 
