@@ -32,14 +32,16 @@ Two booleans carry a source's terms today. `license.redistribution` picks the [s
 
 ## The profile
 
-Documented in [Distribution rights profile](../rights.md). A record is an ODRL `Set` assigned by the provider, with `permission` and `prohibition` rules. Each rule has one action, a target, constraints, duties and evidence.
+Documented in [Rights profile](../rights.md). A record is an ODRL `Set` assigned by the provider, with `permission` and `prohibition` rules. Each rule has one action, a target, constraints, duties and evidence.
 
 - **Actions.** From ODRL: `derive`, `display`, `distribute`, `reproduce`, `grantUse`. Profile actions, each included in an ODRL one: `fit`, `publish`, `deliverApi`, `bulkExport`, `storeOffline`, `distributeDerivative`.
 - **Targets** are a source, narrowed by `station`, `deployment`, `product`, `observationPeriod` and `origin`. `origin` separates a product the provider supplies from one Stillwell computes from the provider's observations, since a provider can license its own predictions and forbid fitting new ones.
 - **Constraints.** `dateTime`, `purpose`, `spatial`, `predictionHorizon` (how far ahead a prediction may reach) and `stationCount`.
 - **Duties.** `attribute`, `notice`, `report`, `delete`, `refresh` (re-fetch a series the provider revises), `compensate` (a fee or royalty is owed; the amount is never in the record) and `obtainConsent` (the provider's authorisation comes first).
-- **Only what is confirmed.** A use the published terms do not settle has no rule. Absence is never permission.
-- **Public facts and private findings.** Each rule rests on evidence. A public fact is a page anyone can read: its URL, the date read, the section and a digest. A private finding is something a provider agreed with Stillwell or said in reply, or a decision the maintainers made while an answer is awaited. The record gives its kind and date and nothing else. The agreement or reply is not published, and a record cites no person, document or tracker.
+- **Only what is confirmed.** A use the provider has not settled has no rule from the provider. Absence is never permission.
+- **Who a rule is for, and whose it is.** A rule from a provider's public pages applies to everyone. A rule resting on an agreement or a reply names Stillwell as its assignee and applies to Stillwell alone. A rule resting on a maintainers' decision names Stillwell as its assigner too, and is never read as the provider's permission.
+- **Maintainers' decisions.** Some providers publish no licence, publish pages that leave a use open, or never answer. The maintainers then decide from the best public information they have and their reading of it, as [Sources](../contributing/sources.md) describes for relayed and unlicensed data. A record states that decision as a rule of Stillwell's own, beside the public pages it rests on. It gives way to the owner: a station comes down when its owner asks, and a refusal withholds it.
+- **Public facts and private findings.** Each rule rests on evidence. A public fact is a page anyone can read: its URL, the date read, the section and a digest. A private finding is something a provider agreed with Stillwell or said in reply, or a maintainers' decision. The record gives its kind and date and nothing else. The agreement or reply is not published, and a record cites no person, document or tracker.
 
 ## Records
 
@@ -49,9 +51,9 @@ One record per adapter, in the adapter's directory, and every rule in it names t
 - Evidence per rule, public or private.
 - Station and contributor exceptions, where an adapter has them, are rules narrowed by station.
 - A test derives `commercial_use` and `redistribution` from each record and fails where they differ from the adapter's metadata. A known disagreement is listed in one checked-in table. The test fails on an unlisted disagreement, and on a listed one that no longer differs.
-- A second reader checks each record against its evidence before it is committed.
+- A second reader checks each record against its public evidence before it is committed. The maintainers keep the original of every private finding, and one of them checks a rule that rests on it.
 
-The two fields keep the meaning [the schema](../../src/schema.ts) gives them. `redistribution` is whether the terms let anyone republish the data, whatever the purpose, so a non-commercial licence leaves it true. `commercial_use` is a source's default and each station's own answer, so the derivation is made per station and a station-narrowed rule changes only its stations. The derivation is written against the records, where each rule it reads has a real case to pin it.
+The two fields keep the meaning [the schema](../../src/schema.ts) gives them. `redistribution` is whether anyone may republish the data, whatever the purpose, so a non-commercial licence leaves it true. Only a rule that applies to everyone can make it true from the provider's side. A rule for Stillwell alone, or a maintainers' decision, is reported as the basis the public store rests on. `commercial_use` is a source's default and each station's own answer, so the derivation is made per station and a station-narrowed rule changes only its stations. The derivation is written against the records, where each rule it reads has a real case to pin it.
 
 ## Rights in data and limits on the service
 
