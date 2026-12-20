@@ -75,3 +75,9 @@ export type DutyAction = "attribute" | "notice" | "report" | "delete";
 
 /** The duty actions in the vocabulary. */
 export const DUTY_ACTIONS: readonly DutyAction[] = ["attribute", "notice", "report", "delete"];
+
+/** The constraint operands a rule may use: when use is authorized, what it is for, and where. */
+export const OPERANDS = ["dateTime", "purpose", "spatial"] as const;
+
+/** The constraint operators a rule may use. */
+export const OPERATORS = ["eq", "lt", "lteq", "gt", "gteq", "isAnyOf"] as const;

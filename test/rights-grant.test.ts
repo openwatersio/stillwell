@@ -2,7 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { parseGrant, type Grant } from "../src/rights/grant.ts";
-import { INCLUDED_IN, PROFILE, STILLWELL } from "../src/rights/vocabulary.ts";
+import {
+  ACTIONS,
+  DUTY_ACTIONS,
+  INCLUDED_IN,
+  OPERANDS,
+  OPERATORS,
+  PRODUCTS,
+  PROFILE,
+  PURPOSES,
+  STILLWELL,
+} from "../src/rights/vocabulary.ts";
 
 type Json = Record<string, any>;
 
@@ -348,5 +358,27 @@ describe("parseGrant", () => {
       ]),
     );
     assert.deepEqual(declared, INCLUDED_IN);
+  });
+
+  it("docs/rights.md names every action, product, operand, operator, purpose and duty", () => {
+    const doc = readFileSync(new URL("../docs/rights.md", import.meta.url), "utf8");
+    const terms = [
+      ...ACTIONS,
+      ...PRODUCTS,
+      ...OPERANDS,
+      ...OPERATORS,
+      ...PURPOSES,
+      ...DUTY_ACTIONS,
+    ];
+    const missing = terms.filter((term) => !doc.includes(`\`${term}\``));
+    assert.deepEqual(missing, []);
+  });
+
+  it("docs/rights.md has an example that parses", () => {
+    const doc = readFileSync(new URL("../docs/rights.md", import.meta.url), "utf8");
+    const block = /```json\n([\s\S]*?)\n```/.exec(doc)?.[1];
+    assert.ok(block, "docs/rights.md has no json block");
+    const result = parseGrant(JSON.parse(block));
+    assert.ok("grant" in result, "errors" in result ? result.errors.join("; ") : "");
   });
 });

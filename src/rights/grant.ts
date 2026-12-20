@@ -1,6 +1,8 @@
 import {
   ACTIONS,
   DUTY_ACTIONS,
+  OPERANDS,
+  OPERATORS,
   PRODUCTS,
   PROFILE,
   PURPOSES,
@@ -77,7 +79,6 @@ const RULE_KEYS = new Set(["action", "target", "constraint", "duty"]);
 const TARGET_KEYS = new Set(["source", "station", "deployment", "product", "observationPeriod"]);
 const DUTY_KEYS = new Set(["action", "text", "within"]);
 
-const OPERATORS = ["eq", "lt", "lteq", "gt", "gteq", "isAnyOf"];
 const DATE_OPERATORS = ["gteq", "gt", "lt", "lteq"];
 const SET_OPERATORS = ["eq", "isAnyOf"];
 
@@ -400,11 +401,11 @@ function constraintsOf(value: unknown, at: string, errors: string[]): Constraint
       if (!["leftOperand", "operator", "rightOperand"].includes(key))
         errors.push(`${where}: unknown key ${q(key)}`);
     const { leftOperand: operand, operator, rightOperand: right } = entry;
-    if (operand !== "dateTime" && operand !== "purpose" && operand !== "spatial") {
+    if (typeof operand !== "string" || !(OPERANDS as readonly string[]).includes(operand)) {
       errors.push(`${where}: unknown operand ${q(operand)}`);
       return;
     }
-    if (typeof operator !== "string" || !OPERATORS.includes(operator)) {
+    if (typeof operator !== "string" || !(OPERATORS as readonly string[]).includes(operator)) {
       errors.push(`${where}: unknown operator ${q(operator)}`);
       return;
     }

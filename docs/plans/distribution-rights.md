@@ -46,6 +46,8 @@ The work has two parts. The first builds the system that records grants and deci
 
 ### The profile
 
+The profile's documentation is [Distribution rights profile](../rights.md).
+
 Profile `https://stillwell.openwaters.io/ns/rights/v1`, with a context file shipped in the repository and never fetched. A grant is an `Agreement` with `uid` (which includes its version), `profile`, `assigner`, `assignee`, and `permission` and `prohibition` rules. Each rule has one `action`, a `target`, `constraint`s and, on permissions, `duty`s. Evidence, revocation history and commercial terms sit in a private envelope around the agreement, outside the policy.
 
 - **Parties** are opaque URNs. `urn:stillwell:party:stillwell` is Stillwell. A provider grant has the provider as assigner and Stillwell as assignee. A customer grant has Stillwell as assigner and an Open Waters account as assignee, named by the account's owner ID: the random ID an account keeps until it closes, which stays the same when its tokens change and when a person's account becomes an organization's. An owner ID is private, as a grant is.
