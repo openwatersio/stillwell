@@ -1,20 +1,25 @@
 # Rights profile
 
-How a source's published terms are written down and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)) and the terms reader ([`terms.ts`](../src/rights/terms.ts)).
+How a source's published terms, and a provider's agreement with Stillwell, are written down and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)) and the reader for both kinds of record ([`terms.ts`](../src/rights/terms.ts)).
 
 The profile is a closed subset of [W3C ODRL 2.2](https://www.w3.org/TR/odrl-model/): it uses ODRL 2.2's terms where ODRL has them, adds its own under a fixed context, and is read by Stillwell's own parser. It is not read by a general JSON-LD or ODRL processor, and no such processor has checked it. Anything the profile does not define is refused by name, and nothing missing is read as permitted.
 
 The profile is `https://stillwell.openwaters.io/ns/rights/v1`. Its context file ships in this repository and is never fetched.
 
-## What a terms record is
+## Published terms and agreements
 
-A terms record describes what a source's published terms permit and prohibit: who may do what with which data, when, and what they owe for it. It is an ODRL `Set`. Its `assigner` is the provider that publishes the terms, a provider party such as `urn:stillwell:party:example-agency`, and it has no assignee: the terms apply to everyone who reads the data.
+A record describes what a provider permits and prohibits for one source: who may do what with which data, when, and what they owe for it. There are two kinds, and they share every rule, target, constraint, duty and piece of evidence below.
+
+- **A `Set`** is what a provider publishes for everyone. Its `assigner` is the provider, a provider party such as `urn:stillwell:party:example-agency`, and it has no `assignee`. It is public, and lives beside the source's adapter.
+- **An `Agreement`** is what a provider has agreed with Stillwell. Its `assigner` is the provider and its `assignee` is always Stillwell, `urn:stillwell:party:stillwell`; any other assignee is refused. An agreement is private and is never in this repository. Where one exists, it, not the published terms, says what Stillwell may do with that provider's data.
+
+A record holds only what its terms confirm. A use the terms do not settle is absent from the record, and an absent use is not permitted.
 
 A record describes one source. Every rule's `target` names the same `source`, and the parsed record carries it as `source`; a provider that publishes several sources has a record for each. A record holds at least one permission or prohibition.
 
-A record's `uid` is `urn:stillwell:terms:<slug>:<version>`. The slug is lower-case letters and digits in hyphen-separated words (`[a-z0-9]+(-[a-z0-9]+)*`), and the version is a positive integer with no leading zero, so a revision of a provider's terms is a new record.
+A `Set`'s `uid` is `urn:stillwell:terms:<slug>:<version>`, and an `Agreement`'s is `urn:stillwell:grant:<slug>:<version>`. The slug is lower-case letters and digits in hyphen-separated words (`[a-z0-9]+(-[a-z0-9]+)*`), and the version is a positive integer with no leading zero, so a revision of a provider's terms or agreement is a new record.
 
-## The shape of a terms record
+## The shape of a record
 
 ```json
 {
@@ -64,7 +69,6 @@ A record's `uid` is `urn:stillwell:terms:<slug>:<version>`. The slug is lower-ca
 
 - `@context` is exactly the two entries shown, and `profile` is the profile's IRI.
 - `permission` and `prohibition` are arrays of rules. A rule has one `action`, a `target`, optional `constraint`s, optional `evidence` and, on a permission only, `duty` entries.
-- `unconfirmed` is optional. It lists uses the terms leave open; see [Unconfirmed uses](#unconfirmed-uses).
 - In every duration each component is at most nine digits and seconds take no fraction. A year counts as 365 days and a month as 30.
 
 [`test/fixtures/rights/public-set.jsonld`](../test/fixtures/rights/public-set.jsonld) is a whole record for an openly licensed source, and [`test/fixtures/rights/fee-set.jsonld`](../test/fixtures/rights/fee-set.jsonld) one for a source that charges for its predictions and uses every term below.
@@ -125,7 +129,7 @@ A permission may carry duties, which are what the holder owes for the use.
 - `obtainConsent` is ODRL's action: the provider must authorise the use before it happens. It may carry `text` saying how to ask.
 - `refresh` means the holder must fetch the data again within `within`, a required positive ISO 8601 duration, because the provider revises what it publishes.
 
-`text` belongs to `attribute`, `notice` and `obtainConsent` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text`, a citation's `section` or an unconfirmed `question`, the text holds at least one character that is not whitespace, a separator, a control character or a format character such as a zero-width space. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A prohibition has no duties.
+`text` belongs to `attribute`, `notice` and `obtainConsent` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text` or a citation's `section`, the text holds at least one character that is not whitespace, a separator, a control character or a format character such as a zero-width space. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A prohibition has no duties.
 
 ## Evidence
 
@@ -138,17 +142,13 @@ A rule may carry `evidence`, a non-empty list of citations of the published term
 
 Evidence says where a rule came from. It changes nothing about what the rule permits or prohibits.
 
-## Unconfirmed uses
-
-`unconfirmed` lists uses that the published terms do not settle, each with the `question` to put to the provider. An entry is `{ "action", "question", "product" }`: an action from the vocabulary, a question with at least one visible character, and an optional non-empty `product` list. An action appears at most once for the same products, in any order. An entry is refused when a permission or prohibition with the same action already covers one of its products, where a rule or entry without a `product` list covers every product; only the same action counts, so a `distribute` permission does not settle an unconfirmed `publish`. An entry is an annotation and creates no rule: a use listed here is neither permitted nor prohibited by it.
-
 ## What validation refuses
 
 `parseTerms` collects errors across the whole record and returns them together. Within one entry, an error that leaves the rest of the entry unreadable, such as an unknown operand, ends the checks on that entry; an unknown operand and an unknown operator are both reported, and so are an unknown duty and its text with nothing visible in it. It never throws, whatever it is given. It refuses:
 
 - an unknown key at any level, and an unknown action, operand, operator, product, origin, purpose or duty;
-- a `@context` or `profile` other than the profile's own, an `Agreement`, which is not in this profile, any other `@type` but `Set`, and a `uid` outside the terms id grammar;
-- an `assigner` that is not a provider party, a record with no permission and no prohibition, and one whose rules name more than one source;
+- a `@context` or `profile` other than the profile's own, a `@type` other than `Set` or `Agreement`, and a `uid` outside its type's grammar;
+- an `assigner` that is not a provider party, an `Agreement` whose `assignee` is not Stillwell, a `Set` with an `assignee`, a record with no permission and no prohibition, and one whose rules name more than one source;
 - a hole in any array, read as a missing entry;
 - a `delete` duty whose `within` is not a positive duration, a `refresh` duty without one, a `predictionHorizon` that is not a positive duration, a `stationCount` that is not a positive whole number, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
 - a territory that is not an assigned ISO 3166-1 alpha-2 code;
@@ -156,8 +156,7 @@ Evidence says where a rule came from. It changes nothing about what the rule per
 - a second constraint on any operand but `dateTime`, a second lower or upper `dateTime` bound, and an operator the operand does not allow;
 - a duty on a prohibition, a `text` or `within` on a duty that does not take it, an `attribute` or `notice` duty without visible `text`, and an `obtainConsent` duty whose `text` has none;
 - empty `evidence`, a citation whose `url` is not an https URL, whose `readOn` is not a real `YYYY-MM-DD` date, whose `section` is blank or whose `digest` is not a sha256 digest;
-- an `unconfirmed` entry with no visible `question`, an empty `product` list, an action already listed for the same products, or a use a rule with the same action already settles.
 
 ## What this layer does not do
 
-A terms record describes a source's published terms and nothing else. Private grants to named recipients, and deciding whether a given request may be served, are separate work. Nothing here changes what Stillwell serves.
+A record describes what a provider permits, publicly or to Stillwell, and nothing else. Grants from Stillwell to its own recipients, and deciding whether a given request may be served, are separate work. Nothing here changes what Stillwell serves.

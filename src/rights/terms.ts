@@ -5,6 +5,7 @@ import {
   OPERATORS,
   PRODUCTS,
   PROFILE,
+  STILLWELL,
   DERIVED,
   ORIGINS,
   PURPOSES,
@@ -60,27 +61,24 @@ export interface Rule {
   evidence?: Evidence[];
 }
 
-/** A use the published terms do not settle, with the question to put to the provider. */
-export interface Unconfirmed {
-  action: Action;
-  question: string;
-  products?: Product[];
-}
-
-/** A source's published terms read from JSON: the provider that publishes them, the one source they cover, their rules and the uses they leave open. */
+/**
+ * A record read from JSON: a `Set`, the terms a provider publishes for everyone, or an `Agreement`,
+ * what a provider has agreed with Stillwell; with the provider, the one source it covers and its rules.
+ */
 export interface Terms {
+  type: "Set" | "Agreement";
   uid: string;
   assigner: string;
+  assignee?: string;
   source: string;
   permissions: Rule[];
   prohibitions: Rule[];
-  unconfirmed: Unconfirmed[];
 }
 
 const CONTEXT = ["http://www.w3.org/ns/odrl.jsonld", `${PROFILE}.jsonld`];
 const PROVIDER_PARTY = /^urn:stillwell:party:[a-z0-9-]+$/;
-/** A terms id: `urn:stillwell:terms:<slug>:<version>`. */
-const UID = /^urn:stillwell:terms:[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
+/** A record id: `urn:stillwell:terms:<slug>:<version>` for a Set, `urn:stillwell:grant:<slug>:<version>` for an Agreement. */
+const UID = /^urn:stillwell:(terms|grant):[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
@@ -95,7 +93,7 @@ const TERMS_KEYS = new Set([
   "assigner",
   "permission",
   "prohibition",
-  "unconfirmed",
+  "assignee",
 ]);
 const RULE_KEYS = new Set(["action", "target", "constraint", "duty", "evidence"]);
 const TARGET_KEYS = new Set([
@@ -108,7 +106,6 @@ const TARGET_KEYS = new Set([
 ]);
 const DUTY_KEYS = new Set(["action", "text", "within"]);
 const EVIDENCE_KEYS = new Set(["url", "readOn", "section", "digest"]);
-const UNCONFIRMED_KEYS = new Set(["action", "question", "product"]);
 
 const DATE_OPERATORS = ["gteq", "gt", "lt", "lteq"];
 const SET_OPERATORS = ["eq", "isAnyOf"];
@@ -131,7 +128,8 @@ function visible(value: unknown): value is string {
 }
 
 /**
- * Reads a source's published terms, an ODRL `Set` in Stillwell's profile. Anything the profile does
+ * Reads a record in Stillwell's profile: a source's published terms, an ODRL `Set`, or a provider's
+ * agreement with Stillwell, an ODRL `Agreement`. Anything the profile does
  * not define is refused by name, and errors are collected across the whole record; within one entry,
  * an error that leaves the rest unreadable ends the checks on that entry. Nothing missing is read as
  * permitted.
@@ -154,11 +152,19 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
   if (json.profile !== PROFILE) errors.push(`profile ${q(json.profile)} must be ${q(PROFILE)}`);
 
   const type = json["@type"];
-  if (type === "Agreement") errors.push(`@type "Agreement" is not in this profile`);
-  else if (type !== "Set") errors.push(`@type ${q(type)} must be "Set"`);
+  if (type !== "Set" && type !== "Agreement")
+    errors.push(`@type ${q(type)} must be "Set" or "Agreement"`);
 
-  const uid = typeof json.uid === "string" && UID.test(json.uid) ? json.uid : "";
-  if (!uid) errors.push(`uid ${q(json.uid)} must be urn:stillwell:terms:<slug>:<version>`);
+  const kind = type === "Agreement" ? "grant" : "terms";
+  const uid = typeof json.uid === "string" && UID.exec(json.uid)?.[1] === kind ? json.uid : "";
+  if (!uid) errors.push(`uid ${q(json.uid)} must be urn:stillwell:${kind}:<slug>:<version>`);
+
+  if (type === "Agreement" && json.assignee !== STILLWELL)
+    errors.push(
+      `assignee ${q(json.assignee)} must be ${q(STILLWELL)}: an agreement in this profile is a provider's with Stillwell`,
+    );
+  if (type !== "Agreement" && json.assignee !== undefined)
+    errors.push(`a Set has no "assignee", found ${q(json.assignee)}`);
 
   const assigner =
     typeof json.assigner === "string" && PROVIDER_PARTY.test(json.assigner) ? json.assigner : "";
@@ -167,19 +173,19 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
   const permissions = rulesOf(json.permission, "permission", errors);
   const prohibitions = rulesOf(json.prohibition, "prohibition", errors);
   const rules = [...permissions, ...prohibitions];
-  const unconfirmed = unconfirmedOf(json.unconfirmed, permissions, prohibitions, errors);
 
   const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
   if (count(json.permission) + count(json.prohibition) === 0)
-    errors.push("terms need at least one permission or prohibition");
+    errors.push("a record needs at least one permission or prohibition");
   const sources = [...new Set(rules.map((rule) => rule.target.source))];
   if (sources.length > 1)
     errors.push(`rules name more than one source: ${sources.map((id) => q(id)).join(" and ")}`);
 
-  if (errors.length > 0 || sources.length !== 1) return { errors };
-  return {
-    terms: { uid, assigner, source: sources[0]!, permissions, prohibitions, unconfirmed },
-  };
+  if (errors.length > 0 || sources.length !== 1 || (type !== "Set" && type !== "Agreement"))
+    return { errors };
+  const terms: Terms = { type, uid, assigner, source: sources[0]!, permissions, prohibitions };
+  if (type === "Agreement") terms.assignee = STILLWELL;
+  return { terms };
 }
 
 /** A value quoted for an error message; a value JSON cannot hold is named by its type. */
@@ -600,74 +606,6 @@ function isDay(value: unknown): boolean {
   );
 }
 
-/**
- * The uses the terms leave open. An action appears at most once for the same product list, and never
- * where a rule with the same action already covers one of its products.
- */
-function unconfirmedOf(
-  value: unknown,
-  permissions: Rule[],
-  prohibitions: Rule[],
-  errors: string[],
-): Unconfirmed[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) {
-    errors.push("unconfirmed must be an array");
-    return [];
-  }
-  const list: Unconfirmed[] = [];
-  const seen = new Set<string>();
-  slots(value).forEach((entry, i) => {
-    const at = `unconfirmed[${i}]`;
-    if (!isObject(entry)) {
-      errors.push(`${at} must be an object`);
-      return;
-    }
-    const before = errors.length;
-    for (const key of Object.keys(entry))
-      if (!UNCONFIRMED_KEYS.has(key)) errors.push(`${at}: unknown key ${q(key)}`);
-    const { action, question } = entry;
-    if (typeof action !== "string" || !ACTIONS.includes(action as Action))
-      errors.push(`${at}: unknown action ${q(action)}`);
-    if (!visible(question)) errors.push(`${at}: question needs at least one visible character`);
-    const products =
-      entry.product === undefined
-        ? undefined
-        : (listOf(
-            entry.product,
-            `${at}.product`,
-            (item) => PRODUCTS.includes(item as Product),
-            "product",
-            errors,
-          ) as Product[] | undefined);
-    if (errors.length > before) return;
-    const key = `${action as string} ${products ? [...products].sort().join(",") : "*"}`;
-    if (seen.has(key)) {
-      errors.push(`${at}: ${q(action)} appears twice for the same products`);
-      return;
-    }
-    seen.add(key);
-    const overlaps = (rule: Rule) =>
-      rule.action === action &&
-      (rule.target.products === undefined ||
-        products === undefined ||
-        rule.target.products.some((product) => products.includes(product)));
-    const settled = permissions.some(overlaps)
-      ? "permission"
-      : prohibitions.some(overlaps)
-        ? "prohibition"
-        : undefined;
-    if (settled) {
-      errors.push(`${at}: a ${settled} on ${q(action)} already settles it`);
-      return;
-    }
-    const open: Unconfirmed = { action: action as Action, question: question as string };
-    if (products) open.products = products;
-    list.push(open);
-  });
-  return list;
-}
-
 /** Whether a value is an array whose every slot, holes included, satisfies `test`. */
 function every(value: unknown, test: (item: unknown) => boolean): value is unknown[] {
   return Array.isArray(value) && Array.from(value).every(test);
@@ -733,17 +671,6 @@ function isEvidence(value: unknown): boolean {
   );
 }
 
-function isUnconfirmed(value: unknown): boolean {
-  return (
-    isObject(value) &&
-    ACTIONS.includes(value.action as Action) &&
-    isString(value.question) &&
-    optional(value.products, (products) =>
-      every(products, (item) => PRODUCTS.includes(item as Product)),
-    )
-  );
-}
-
 /**
  * Whether a value has the shape of the terms `parseTerms` returns, down to every rule, target, date
  * and duty, so the code that reads terms can read it without throwing.
@@ -751,11 +678,12 @@ function isUnconfirmed(value: unknown): boolean {
 export function isTerms(value: unknown): value is Terms {
   return (
     isObject(value) &&
+    (value.type === "Set" || value.type === "Agreement") &&
     isString(value.uid) &&
+    optional(value.assignee, isString) &&
     isString(value.assigner) &&
     isString(value.source) &&
     every(value.permissions, isRule) &&
-    every(value.prohibitions, isRule) &&
-    every(value.unconfirmed, isUnconfirmed)
+    every(value.prohibitions, isRule)
   );
 }

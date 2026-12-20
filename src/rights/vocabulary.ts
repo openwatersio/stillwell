@@ -1,5 +1,8 @@
-/** The IRI of Stillwell's rights profile, which a terms record names in `profile`. */
+/** The IRI of Stillwell's rights profile, which every record names in `profile`. */
 export const PROFILE = "https://stillwell.openwaters.io/ns/rights/v1";
+
+/** The party that is Stillwell, the assignee of every agreement in the profile. */
+export const STILLWELL = "urn:stillwell:party:stillwell";
 
 /** Every action a rule may name: ODRL's `derive`, `display`, `distribute`, `reproduce` and `grantUse`, and the profile's own. */
 export type Action =

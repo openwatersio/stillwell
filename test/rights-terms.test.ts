@@ -12,6 +12,7 @@ import {
   PROFILE,
   ORIGINS,
   PURPOSES,
+  STILLWELL,
 } from "../src/rights/vocabulary.ts";
 
 type Json = Record<string, any>;
@@ -116,15 +117,8 @@ describe("parseTerms", () => {
     assert.ok(isTerms(terms));
   });
 
-  it("refuses an Agreement by name", () => {
-    mentions(
-      refused((t) => (t["@type"] = "Agreement")),
-      '@type "Agreement" is not in this profile',
-    );
-  });
-
-  it("refuses the keys of a private grant by name", () => {
-    for (const key of ["assignee", "restsOn", "revocationWithin"])
+  it("refuses keys this profile does not define by name", () => {
+    for (const key of ["restsOn", "revocationWithin", "unconfirmed"])
       mentions(
         refused((t) => (t[key] = "x")),
         `"${key}"`,
@@ -340,9 +334,9 @@ describe("parseTerms", () => {
       t.foo = 1;
       t.permission[0].action = "sell";
       t.permission[0].target.product = ["currents"];
-      t["@type"] = "Agreement";
+      t["@type"] = "Offer";
     });
-    for (const term of ['"foo"', '"sell"', '"currents"', '"Agreement"']) mentions(errors, term);
+    for (const term of ['"foo"', '"sell"', '"currents"', '"Offer"']) mentions(errors, term);
   });
 
   it("refuses a territory that is not an assigned ISO 3166-1 code, and accepts one that is", () => {
@@ -507,7 +501,8 @@ describe("parseTerms", () => {
 
   it("maps no term that belongs to private grants", () => {
     const context = readContext()["@context"];
-    for (const key of ["restsOn", "revocationWithin"]) assert.equal(context[key], undefined);
+    for (const key of ["restsOn", "revocationWithin", "unconfirmed", "question"])
+      assert.equal(context[key], undefined);
   });
 
   it("matches the context's includedIn declarations to the vocabulary", () => {
@@ -536,8 +531,10 @@ describe("parseTerms", () => {
       "readOn",
       "section",
       "digest",
-      "unconfirmed",
-      "question",
+      "Set",
+      "Agreement",
+      "assignee",
+      STILLWELL,
     ];
     const missing = terms.filter((term) => !doc.includes(`\`${term}\``));
     assert.deepEqual(missing, []);
@@ -575,22 +572,13 @@ describe("parseTerms, the licensing vocabulary", () => {
     assert.deepEqual(terms.prohibitions[0]!.evidence, [
       { url: "https://example.org/fee-agency/licence", readOn: "2026-11-02", section: "4.2" },
     ]);
-    assert.deepEqual(terms.unconfirmed, [
-      {
-        action: "storeOffline",
-        products: ["predictions"],
-        question:
-          "May a licensee keep predictions on a device for use without a connection, and for how long?",
-      },
-    ]);
     assert.ok(isTerms(terms));
   });
 
-  it("leaves origin, evidence and unconfirmed out when a record has none", () => {
+  it("leaves origin and evidence out when a rule has none", () => {
     const terms = termsOf(rich());
     assert.equal(terms.permissions[0]!.target.origin, undefined);
     assert.equal(terms.permissions[0]!.evidence, undefined);
-    assert.deepEqual(terms.unconfirmed, []);
   });
 
   it("reads an origin of supplied or computed, and refuses any other by name", () => {
@@ -727,8 +715,6 @@ describe("parseTerms, the licensing vocabulary", () => {
       "readOn",
       "section",
       "digest",
-      "unconfirmed",
-      "question",
     ])
       assert.equal(context[term]?.["@id"], `sw:${term}`, term);
   });
@@ -763,59 +749,6 @@ describe("parseTerms, the licensing vocabulary", () => {
     );
   });
 
-  it("refuses an unconfirmed entry that is malformed or repeats an action for the same products", () => {
-    const entry = { action: "storeOffline", question: "May a copy be kept offline?" };
-    const json = rich();
-    json.unconfirmed = [entry, { ...entry, product: ["predictions"] }];
-    assert.equal(termsOf(json).unconfirmed.length, 2);
-    mentions(
-      refused((t) => (t.unconfirmed = [{ ...entry, action: "sell" }])),
-      '"sell"',
-    );
-    mentions(
-      refused((t) => (t.unconfirmed = [{ ...entry, question: " " }])),
-      "question",
-    );
-    mentions(
-      refused((t) => (t.unconfirmed = [{ ...entry, product: ["currents"] }])),
-      '"currents"',
-    );
-    mentions(
-      refused((t) => (t.unconfirmed = [{ ...entry, product: [] }])),
-      "product",
-    );
-    mentions(
-      refused((t) => (t.unconfirmed = [{ ...entry, note: "x" }])),
-      '"note"',
-    );
-    mentions(
-      refused((t) => (t.unconfirmed = [entry, { ...entry, question: "Again?" }])),
-      "storeOffline",
-    );
-    mentions(
-      refused(
-        (t) =>
-          (t.unconfirmed = [
-            { ...entry, product: ["fits", "predictions"] },
-            { ...entry, product: ["predictions", "fits"] },
-          ]),
-      ),
-      "storeOffline",
-    );
-    mentions(
-      refused((t) => (t.unconfirmed = entry)),
-      "unconfirmed",
-    );
-  });
-
-  it("creates no rule from an unconfirmed entry", () => {
-    const json = rich();
-    json.unconfirmed = [{ action: "publish", question: "May the archive be public?" }];
-    const terms = termsOf(json);
-    assert.equal(terms.permissions.length, 1);
-    assert.equal(terms.prohibitions.length, 1);
-  });
-
   it("returns errors, never throws, for any value in a new slot", () => {
     const circular: Json = {};
     circular.self = circular;
@@ -824,8 +757,6 @@ describe("parseTerms, the licensing vocabulary", () => {
       (t, v) => (permission(t).target.origin = v),
       (t, v) => (permission(t).evidence = v),
       (t, v) => (permission(t).evidence = [v]),
-      (t, v) => (t.unconfirmed = v),
-      (t, v) => (t.unconfirmed = [v]),
       (t, v) =>
         permission(t).constraint.push({
           leftOperand: "stationCount",
@@ -896,48 +827,15 @@ describe("parseTerms, record invariants", () => {
       refused((t) => {
         delete t.permission;
         delete t.prohibition;
-        t.unconfirmed = [{ action: "publish", question: "May the archive be public?" }];
       }),
       "at least one permission or prohibition",
     );
-  });
-
-  it("refuses an unconfirmed entry a rule with the same action already settles", () => {
-    const entry = (product?: string[]) => ({
-      action: "deliverApi",
-      question: "Is this allowed?",
-      ...(product ? { product } : {}),
-    });
-    for (const product of [undefined, ["levels"], ["fits", "predictions"]])
-      mentions(
-        refused((t) => (t.unconfirmed = [entry(product)])),
-        "deliverApi",
-      );
-    mentions(
-      refused((t) => (t.unconfirmed = [{ ...entry(), action: "bulkExport" }])),
-      "bulkExport",
-    );
-    const json = rich();
-    json.unconfirmed = [entry(["fits"]), { action: "distribute", question: "Is this allowed?" }];
-    assert.equal(termsOf(json).unconfirmed.length, 2);
-    const open = fixture("public-set");
-    open.unconfirmed = [{ action: "publish", question: "May the archive be public?" }];
-    assert.equal(termsOf(open).unconfirmed.length, 1);
   });
 
   it("refuses a repeated product, by name", () => {
     mentions(
       refused((t) => (permission(t).target.product = ["levels", "predictions", "levels"])),
       '"levels"',
-    );
-    mentions(
-      refused(
-        (t) =>
-          (t.unconfirmed = [
-            { action: "storeOffline", question: "Offline?", product: ["fits", "fits"] },
-          ]),
-      ),
-      '"fits"',
     );
   });
 
@@ -993,10 +891,6 @@ describe("parseTerms, record invariants", () => {
         ),
         "section",
       );
-      mentions(
-        refused((t) => (t.unconfirmed = [{ action: "storeOffline", question: text }])),
-        "question",
-      );
     }
     const json = rich();
     permission(json).duty[0].text = `${ZWSP}Example${ZWSP}`;
@@ -1013,5 +907,79 @@ describe("parseTerms, record invariants", () => {
     const duty = refused((t) => (permission(t).duty[0] = { action: "pay", text: " " }));
     mentions(duty, '"pay"');
     mentions(duty, "visible");
+  });
+});
+
+describe("parseTerms, a provider's agreement with Stillwell", () => {
+  it("reads the agreement", () => {
+    const terms = termsOf(fixture("agreement"));
+    assert.equal(terms.type, "Agreement");
+    assert.equal(terms.assignee, STILLWELL);
+    assert.equal(terms.uid, "urn:stillwell:grant:example-fee-agency:1");
+    assert.equal(terms.source, "example-fee-agency");
+    assert.deepEqual(
+      terms.permissions.map((rule) => rule.action),
+      ["publish", "fit"],
+    );
+    assert.deepEqual(terms.permissions[0]!.target.products, ["levels"]);
+    assert.deepEqual(terms.permissions[0]!.authorized, {
+      from: new Date("2027-01-01T00:00:00Z"),
+      to: new Date("2028-01-01T00:00:00Z"),
+    });
+    assert.ok(isTerms(terms));
+  });
+
+  it("reads a Set as a Set with no assignee", () => {
+    const terms = termsOf(fixture("public-set"));
+    assert.equal(terms.type, "Set");
+    assert.equal(terms.assignee, undefined);
+  });
+
+  it("refuses an agreement whose assignee is not Stillwell", () => {
+    for (const assignee of [
+      "urn:stillwell:party:example-agency",
+      "urn:openwaters:account:example",
+      undefined,
+    ])
+      mentions(
+        refused((t) => {
+          if (assignee === undefined) delete t.assignee;
+          else t.assignee = assignee;
+        }, "agreement"),
+        "an agreement in this profile is a provider's with Stillwell",
+      );
+  });
+
+  it("refuses a Set with an assignee", () => {
+    mentions(
+      refused((t) => (t.assignee = STILLWELL), "public-set"),
+      '"assignee"',
+    );
+  });
+
+  it("refuses a uid of the other type's grammar", () => {
+    mentions(
+      refused((t) => (t.uid = "urn:stillwell:terms:example-fee-agency:1"), "agreement"),
+      "urn:stillwell:grant:<slug>:<version>",
+    );
+    mentions(
+      refused((t) => (t.uid = "urn:stillwell:grant:example-open:1"), "public-set"),
+      "urn:stillwell:terms:<slug>:<version>",
+    );
+  });
+
+  it("holds an agreement to the same invariants as a Set", () => {
+    mentions(
+      refused((t) => (t.permission = []), "agreement"),
+      "at least one permission or prohibition",
+    );
+    mentions(
+      refused((t) => (t.permission[1].target.source = "example-other"), "agreement"),
+      '"example-other"',
+    );
+    mentions(
+      refused((t) => (t.restsOn = []), "agreement"),
+      '"restsOn"',
+    );
   });
 });

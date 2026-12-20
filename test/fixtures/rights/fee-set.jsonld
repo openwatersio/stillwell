@@ -72,12 +72,5 @@
         }
       ]
     }
-  ],
-  "unconfirmed": [
-    {
-      "action": "storeOffline",
-      "product": ["predictions"],
-      "question": "May a licensee keep predictions on a device for use without a connection, and for how long?"
-    }
   ]
 }
