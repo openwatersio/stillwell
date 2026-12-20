@@ -11,6 +11,7 @@ import {
   TERRITORIES,
 } from "./vocabulary.ts";
 import type { Action, DutyAction, Origin, Product } from "./vocabulary.ts";
+import { sourceIdProblem } from "../sources/ids.ts";
 
 /** A span of UTC time, half-open `[from, to)`; a missing side is unbounded. */
 export interface Interval {
@@ -66,10 +67,11 @@ export interface Unconfirmed {
   products?: Product[];
 }
 
-/** A source's published terms read from JSON: the provider that publishes them, their rules and the uses they leave open. */
+/** A source's published terms read from JSON: the provider that publishes them, the one source they cover, their rules and the uses they leave open. */
 export interface Terms {
   uid: string;
   assigner: string;
+  source: string;
   permissions: Rule[];
   prohibitions: Rule[];
   unconfirmed: Unconfirmed[];
@@ -79,7 +81,6 @@ const CONTEXT = ["http://www.w3.org/ns/odrl.jsonld", `${PROFILE}.jsonld`];
 const PROVIDER_PARTY = /^urn:stillwell:party:[a-z0-9-]+$/;
 /** A terms id: `urn:stillwell:terms:<slug>:<version>`. */
 const UID = /^urn:stillwell:terms:[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
-const SOURCE_ID = /^[a-z0-9][a-z0-9-]*$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
@@ -119,9 +120,21 @@ function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** An array's slots in order, a hole read as undefined so it is refused like any other bad entry. */
+function slots(value: unknown[]): unknown[] {
+  return Array.from(value);
+}
+
+/** Whether text holds a character that is not whitespace, a control or format character, or a separator. */
+function visible(value: unknown): value is string {
+  return typeof value === "string" && /[^\p{Z}\p{C}]/u.test(value);
+}
+
 /**
  * Reads a source's published terms, an ODRL `Set` in Stillwell's profile. Anything the profile does
- * not define is refused by name, and every error is collected; nothing missing is read as permitted.
+ * not define is refused by name, and errors are collected across the whole record; within one entry,
+ * an error that leaves the rest unreadable ends the checks on that entry. Nothing missing is read as
+ * permitted.
  */
 export function parseTerms(json: unknown): { terms: Terms } | { errors: string[] } {
   const errors: string[] = [];
@@ -134,7 +147,7 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
   if (
     !Array.isArray(context) ||
     context.length !== CONTEXT.length ||
-    context.some((entry, i) => entry !== CONTEXT[i])
+    slots(context).some((entry, i) => entry !== CONTEXT[i])
   )
     errors.push(`@context must be exactly ${JSON.stringify(CONTEXT)}`);
 
@@ -153,10 +166,20 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
 
   const permissions = rulesOf(json.permission, "permission", errors);
   const prohibitions = rulesOf(json.prohibition, "prohibition", errors);
-  const unconfirmed = unconfirmedOf(json.unconfirmed, errors);
+  const rules = [...permissions, ...prohibitions];
+  const unconfirmed = unconfirmedOf(json.unconfirmed, permissions, prohibitions, errors);
 
-  if (errors.length > 0) return { errors };
-  return { terms: { uid, assigner, permissions, prohibitions, unconfirmed } };
+  const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
+  if (count(json.permission) + count(json.prohibition) === 0)
+    errors.push("terms need at least one permission or prohibition");
+  const sources = [...new Set(rules.map((rule) => rule.target.source))];
+  if (sources.length > 1)
+    errors.push(`rules name more than one source: ${sources.map((id) => q(id)).join(" and ")}`);
+
+  if (errors.length > 0 || sources.length !== 1) return { errors };
+  return {
+    terms: { uid, assigner, source: sources[0]!, permissions, prohibitions, unconfirmed },
+  };
 }
 
 /** A value quoted for an error message; a value JSON cannot hold is named by its type. */
@@ -223,7 +246,7 @@ function rulesOf(value: unknown, field: "permission" | "prohibition", errors: st
     return [];
   }
   const rules: Rule[] = [];
-  value.forEach((entry, i) => {
+  slots(value).forEach((entry, i) => {
     const rule = ruleOf(entry, `${field}[${i}]`, field === "permission", errors);
     if (rule) rules.push(rule);
   });
@@ -258,7 +281,7 @@ function ruleOf(
   if (permission && value.duty !== undefined) {
     if (!Array.isArray(value.duty)) fail("duty must be an array");
     else
-      value.duty.forEach((entry, i) => {
+      slots(value.duty).forEach((entry, i) => {
         const duty = dutyOf(entry, `${at}.duty[${i}]`, errors);
         if (duty) duties.push(duty);
       });
@@ -282,7 +305,7 @@ function ruleOf(
   return rule;
 }
 
-/** A string array of known values, or undefined with errors naming what is not known. */
+/** A non-empty string array of known values, none repeated, or undefined with errors naming each one that is not. */
 function listOf(
   value: unknown,
   at: string,
@@ -295,11 +318,17 @@ function listOf(
     return undefined;
   }
   let ok = true;
-  for (const item of value)
+  const seen = new Set<string>();
+  for (const item of slots(value)) {
     if (typeof item !== "string" || !known(item)) {
       errors.push(`${at}: unknown ${noun} ${q(item)}`);
       ok = false;
+    } else if (seen.has(item)) {
+      errors.push(`${at}: repeated ${noun} ${q(item)}`);
+      ok = false;
     }
+    if (typeof item === "string") seen.add(item);
+  }
   return ok ? (value as string[]) : undefined;
 }
 
@@ -313,8 +342,9 @@ function targetOf(value: unknown, at: string, errors: string[]): Target | undefi
     if (!TARGET_KEYS.has(key)) errors.push(`${at}: unknown key ${q(key)}`);
 
   const source = value.source;
-  if (typeof source !== "string" || !SOURCE_ID.test(source))
-    errors.push(`${at}: source ${q(source)} is not a source id`);
+  const problem = typeof source === "string" ? sourceIdProblem(source) : null;
+  if (typeof source !== "string") errors.push(`${at}: source ${q(source)} is not a source id`);
+  else if (problem) errors.push(`${at}: source ${problem}`);
 
   const target: Target = { source: typeof source === "string" ? source : "" };
   const id = (item: string) => item.length > 0;
@@ -395,7 +425,7 @@ function constraintsOf(value: unknown, at: string, errors: string[]): Constraint
   }
   const seen = new Set<string>();
   const authorized = result.authorized;
-  value.forEach((entry, i) => {
+  slots(value).forEach((entry, i) => {
     const where = `${at}.constraint[${i}]`;
     if (!isObject(entry)) {
       errors.push(`${where} must be an object`);
@@ -405,14 +435,13 @@ function constraintsOf(value: unknown, at: string, errors: string[]): Constraint
       if (!["leftOperand", "operator", "rightOperand"].includes(key))
         errors.push(`${where}: unknown key ${q(key)}`);
     const { leftOperand: operand, operator, rightOperand: right } = entry;
-    if (typeof operand !== "string" || !(OPERANDS as readonly string[]).includes(operand)) {
-      errors.push(`${where}: unknown operand ${q(operand)}`);
-      return;
-    }
-    if (typeof operator !== "string" || !(OPERATORS as readonly string[]).includes(operator)) {
-      errors.push(`${where}: unknown operator ${q(operator)}`);
-      return;
-    }
+    const knownOperand =
+      typeof operand === "string" && (OPERANDS as readonly string[]).includes(operand);
+    const knownOperator =
+      typeof operator === "string" && (OPERATORS as readonly string[]).includes(operator);
+    if (!knownOperand) errors.push(`${where}: unknown operand ${q(operand)}`);
+    if (!knownOperator) errors.push(`${where}: unknown operator ${q(operator)}`);
+    if (!knownOperand || !knownOperator) return;
     const allowed =
       operand === "dateTime"
         ? DATE_OPERATORS
@@ -490,17 +519,19 @@ function dutyOf(value: unknown, at: string, errors: string[]): Duty | undefined 
   const action = value.action;
   if (typeof action !== "string" || !DUTY_ACTIONS.includes(action as DutyAction)) {
     errors.push(`${at}: unknown duty ${q(action)}`);
+    if (value.text !== undefined && !visible(value.text))
+      errors.push(`${at}: text ${q(value.text)} has no visible character`);
     return undefined;
   }
   const duty: Duty = { action: action as DutyAction };
   const needsText = action === "attribute" || action === "notice";
   const takesText = needsText || action === "obtainConsent";
-  const visible = typeof value.text === "string" && value.text.trim() !== "";
+  const shown = visible(value.text);
   if (value.text !== undefined && !takesText)
     errors.push(`${at}: text ${q(value.text)} is not allowed on ${q(action)}`);
-  else if (needsText && !visible)
+  else if (needsText && !shown)
     errors.push(`${at}: ${q(action)} needs text with at least one visible character`);
-  else if (value.text !== undefined && !visible)
+  else if (value.text !== undefined && !shown)
     errors.push(`${at}: ${q(action)} text needs at least one visible character`);
   else if (value.text !== undefined) duty.text = value.text as string;
   const takesWithin = action === "delete" || action === "refresh";
@@ -524,7 +555,7 @@ function evidenceOf(value: unknown, at: string, errors: string[]): Evidence[] | 
   }
   const before = errors.length;
   const list: Evidence[] = [];
-  Array.from(value).forEach((entry, i) => {
+  slots(value).forEach((entry, i) => {
     const where = `${at}.evidence[${i}]`;
     if (!isObject(entry)) {
       errors.push(`${where} must be an object`);
@@ -535,7 +566,7 @@ function evidenceOf(value: unknown, at: string, errors: string[]): Evidence[] | 
     const { url, readOn, section, digest } = entry;
     if (!isHttps(url)) errors.push(`${where}: url ${q(url)} is not an https URL`);
     if (!isDay(readOn)) errors.push(`${where}: readOn ${q(readOn)} is not a YYYY-MM-DD date`);
-    if (section !== undefined && (typeof section !== "string" || section.trim() === ""))
+    if (section !== undefined && !visible(section))
       errors.push(`${where}: section ${q(section)} needs at least one visible character`);
     if (digest !== undefined && (typeof digest !== "string" || !DIGEST.test(digest)))
       errors.push(`${where}: digest ${q(digest)} is not sha256: and 64 lower-case hex digits`);
@@ -569,8 +600,16 @@ function isDay(value: unknown): boolean {
   );
 }
 
-/** The uses the terms leave open; an action appears at most once for the same product list. */
-function unconfirmedOf(value: unknown, errors: string[]): Unconfirmed[] {
+/**
+ * The uses the terms leave open. An action appears at most once for the same product list, and never
+ * where a rule with the same action already covers one of its products.
+ */
+function unconfirmedOf(
+  value: unknown,
+  permissions: Rule[],
+  prohibitions: Rule[],
+  errors: string[],
+): Unconfirmed[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) {
     errors.push("unconfirmed must be an array");
@@ -578,7 +617,7 @@ function unconfirmedOf(value: unknown, errors: string[]): Unconfirmed[] {
   }
   const list: Unconfirmed[] = [];
   const seen = new Set<string>();
-  Array.from(value).forEach((entry, i) => {
+  slots(value).forEach((entry, i) => {
     const at = `unconfirmed[${i}]`;
     if (!isObject(entry)) {
       errors.push(`${at} must be an object`);
@@ -590,8 +629,7 @@ function unconfirmedOf(value: unknown, errors: string[]): Unconfirmed[] {
     const { action, question } = entry;
     if (typeof action !== "string" || !ACTIONS.includes(action as Action))
       errors.push(`${at}: unknown action ${q(action)}`);
-    if (typeof question !== "string" || question.trim() === "")
-      errors.push(`${at}: question needs at least one visible character`);
+    if (!visible(question)) errors.push(`${at}: question needs at least one visible character`);
     const products =
       entry.product === undefined
         ? undefined
@@ -609,6 +647,20 @@ function unconfirmedOf(value: unknown, errors: string[]): Unconfirmed[] {
       return;
     }
     seen.add(key);
+    const overlaps = (rule: Rule) =>
+      rule.action === action &&
+      (rule.target.products === undefined ||
+        products === undefined ||
+        rule.target.products.some((product) => products.includes(product)));
+    const settled = permissions.some(overlaps)
+      ? "permission"
+      : prohibitions.some(overlaps)
+        ? "prohibition"
+        : undefined;
+    if (settled) {
+      errors.push(`${at}: a ${settled} on ${q(action)} already settles it`);
+      return;
+    }
     const open: Unconfirmed = { action: action as Action, question: question as string };
     if (products) open.products = products;
     list.push(open);
@@ -672,7 +724,13 @@ function isRule(value: unknown): boolean {
 }
 
 function isEvidence(value: unknown): boolean {
-  return isObject(value) && isString(value.url) && isString(value.readOn);
+  return (
+    isObject(value) &&
+    isString(value.url) &&
+    isString(value.readOn) &&
+    optional(value.section, isString) &&
+    optional(value.digest, isString)
+  );
 }
 
 function isUnconfirmed(value: unknown): boolean {
@@ -695,6 +753,7 @@ export function isTerms(value: unknown): value is Terms {
     isObject(value) &&
     isString(value.uid) &&
     isString(value.assigner) &&
+    isString(value.source) &&
     every(value.permissions, isRule) &&
     every(value.prohibitions, isRule) &&
     every(value.unconfirmed, isUnconfirmed)

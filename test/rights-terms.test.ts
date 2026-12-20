@@ -849,3 +849,169 @@ describe("parseTerms, the licensing vocabulary", () => {
       }
   });
 });
+
+describe("parseTerms, record invariants", () => {
+  const permission = (t: Json) => t.permission[0];
+  const ZWSP = "\u200b";
+
+  it("reads the source the record describes", () => {
+    assert.equal(termsOf(rich()).source, "example-restricted");
+    assert.equal(termsOf(fixture("public-set")).source, "example-open");
+    assert.equal(termsOf(fixture("fee-set")).source, "example-fee-agency");
+  });
+
+  it("refuses a record whose rules name more than one source, naming both", () => {
+    const errors = refused((t) => (t.prohibition[0].target.source = "example-other"));
+    mentions(errors, '"example-restricted"');
+    mentions(errors, '"example-other"');
+  });
+
+  it("refuses a source id the site or store reserves, with the reason", () => {
+    for (const source of ["1agency", "reports", "docs-agency", "stations"])
+      mentions(
+        refused((t) => {
+          permission(t).target.source = source;
+          t.prohibition[0].target.source = source;
+        }),
+        `"${source}"`,
+      );
+    mentions(
+      refused((t) => {
+        permission(t).target.source = "reports";
+        t.prohibition[0].target.source = "reports";
+      }),
+      "Worker",
+    );
+  });
+
+  it("refuses a record with no permission and no prohibition", () => {
+    mentions(
+      refused((t) => {
+        t.permission = [];
+        t.prohibition = [];
+      }),
+      "at least one permission or prohibition",
+    );
+    mentions(
+      refused((t) => {
+        delete t.permission;
+        delete t.prohibition;
+        t.unconfirmed = [{ action: "publish", question: "May the archive be public?" }];
+      }),
+      "at least one permission or prohibition",
+    );
+  });
+
+  it("refuses an unconfirmed entry a rule with the same action already settles", () => {
+    const entry = (product?: string[]) => ({
+      action: "deliverApi",
+      question: "Is this allowed?",
+      ...(product ? { product } : {}),
+    });
+    for (const product of [undefined, ["levels"], ["fits", "predictions"]])
+      mentions(
+        refused((t) => (t.unconfirmed = [entry(product)])),
+        "deliverApi",
+      );
+    mentions(
+      refused((t) => (t.unconfirmed = [{ ...entry(), action: "bulkExport" }])),
+      "bulkExport",
+    );
+    const json = rich();
+    json.unconfirmed = [entry(["fits"]), { action: "distribute", question: "Is this allowed?" }];
+    assert.equal(termsOf(json).unconfirmed.length, 2);
+    const open = fixture("public-set");
+    open.unconfirmed = [{ action: "publish", question: "May the archive be public?" }];
+    assert.equal(termsOf(open).unconfirmed.length, 1);
+  });
+
+  it("refuses a repeated product, by name", () => {
+    mentions(
+      refused((t) => (permission(t).target.product = ["levels", "predictions", "levels"])),
+      '"levels"',
+    );
+    mentions(
+      refused(
+        (t) =>
+          (t.unconfirmed = [
+            { action: "storeOffline", question: "Offline?", product: ["fits", "fits"] },
+          ]),
+      ),
+      '"fits"',
+    );
+  });
+
+  it("checks optional evidence fields in isTerms", () => {
+    const terms = termsOf(fixture("fee-set"));
+    assert.ok(isTerms(terms));
+    for (const field of ["section", "digest"]) {
+      const bad = structuredClone(terms) as any;
+      bad.permissions[0].evidence[0][field] = 3;
+      assert.equal(isTerms(bad), false, field);
+    }
+  });
+
+  it("refuses holes in every array it reads", () => {
+    const hole = <T>(items: T[], at: number): T[] => {
+      const out = [...items];
+      delete out[at];
+      return out;
+    };
+    const cases: ((t: Json) => void)[] = [
+      (t) => (t["@context"] = hole(t["@context"], 1)),
+      (t) => (t.permission = [...t.permission, ,]),
+      (t) => (t.prohibition = [, ...t.prohibition]),
+      (t) => (permission(t).constraint = [...permission(t).constraint, ,]),
+      (t) => (permission(t).duty = [, ...permission(t).duty]),
+      (t) => (permission(t).target.product = hole(["levels", "fits", "predictions"], 1)),
+      (t) => (permission(t).target.station = hole(["s1", "s2"], 0)),
+      (t) => (permission(t).constraint[2].rightOperand = hole(["research", "commercial"], 0)),
+    ];
+    for (const mutate of cases) refused(mutate);
+  });
+
+  it("refuses text with nothing visible in it", () => {
+    for (const text of [ZWSP, " \u00a0\u2028", "\u0007", "\ufeff"]) {
+      mentions(
+        refused((t) => (permission(t).duty[0].text = text)),
+        "attribute",
+      );
+      mentions(
+        refused((t) => permission(t).duty.push({ action: "notice", text })),
+        "notice",
+      );
+      mentions(
+        refused((t) => permission(t).duty.push({ action: "obtainConsent", text })),
+        "obtainConsent",
+      );
+      mentions(
+        refused(
+          (t) =>
+            (permission(t).evidence = [
+              { url: "https://example.org/terms", readOn: "2026-01-01", section: text },
+            ]),
+        ),
+        "section",
+      );
+      mentions(
+        refused((t) => (t.unconfirmed = [{ action: "storeOffline", question: text }])),
+        "question",
+      );
+    }
+    const json = rich();
+    permission(json).duty[0].text = `${ZWSP}Example${ZWSP}`;
+    termsOf(json);
+  });
+
+  it("reports both wrong fields of one constraint and one duty", () => {
+    const constraint = refused((t) => {
+      permission(t).constraint[0].leftOperand = "count";
+      permission(t).constraint[0].operator = "neq";
+    });
+    mentions(constraint, '"count"');
+    mentions(constraint, '"neq"');
+    const duty = refused((t) => (permission(t).duty[0] = { action: "pay", text: " " }));
+    mentions(duty, '"pay"');
+    mentions(duty, "visible");
+  });
+});

@@ -10,6 +10,8 @@ The profile is `https://stillwell.openwaters.io/ns/rights/v1`. Its context file 
 
 A terms record describes what a source's published terms permit and prohibit: who may do what with which data, when, and what they owe for it. It is an ODRL `Set`. Its `assigner` is the provider that publishes the terms, a provider party such as `urn:stillwell:party:example-agency`, and it has no assignee: the terms apply to everyone who reads the data.
 
+A record describes one source. Every rule's `target` names the same `source`, and the parsed record carries it as `source`; a provider that publishes several sources has a record for each. A record holds at least one permission or prohibition.
+
 A record's `uid` is `urn:stillwell:terms:<slug>:<version>`. The slug is lower-case letters and digits in hyphen-separated words (`[a-z0-9]+(-[a-z0-9]+)*`), and the version is a positive integer with no leading zero, so a revision of a provider's terms is a new record.
 
 ## The shape of a terms record
@@ -87,10 +89,10 @@ An action is one of ODRL's five or one of the profile's six. Each profile action
 
 ## Targets and dates
 
-A `target` names a `source` and narrows it. Every narrowing is optional, and an absent one covers everything.
+A `target` names a `source` and narrows it. A source ID follows the rules for source IDs in [`src/sources/ids.ts`](../src/sources/ids.ts): lower-case letters, digits and hyphens starting with a letter, and not a name the site or the store reserves, such as `reports`, `stations` or one starting with `docs`. Every narrowing is optional, and an absent one covers everything.
 
 - `station` and `deployment` are non-empty lists of station and deployment IDs. A target with `deployment` names exactly one station, since a deployment ID belongs to its station.
-- `product` is a non-empty list drawn from `levels`, `extremes`, `predictions`, `fits`, `constituents` and `datums`. The last four are computed from observations rather than observed.
+- `product` is a non-empty list, with no product repeated, drawn from `levels`, `extremes`, `predictions`, `fits`, `constituents` and `datums`. The last four are computed from observations rather than observed.
 - `origin` is `supplied`, the provider's own product delivered as the provider supplies it, or `computed`, a product Stillwell computes from the provider's observations. Terms often treat the two differently: a provider may license its own predictions and say nothing of predictions computed from its levels. An absent `origin` covers both. `levels` and `extremes` are always observed, so a target whose `product` list holds only those cannot be `computed`.
 - `observationPeriod` is `{ "from", "to" }`, which observations the rule covers. It needs at least one of the two; an empty period is refused.
 
@@ -116,14 +118,14 @@ A rule has at most one constraint on each operand other than `dateTime`. A `date
 
 A permission may carry duties, which are what the holder owes for the use.
 
-- `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one character that is not whitespace.
+- `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one visible character.
 - `report` is usage reporting to the provider.
 - `delete` removes what was received, and may carry `within`, a positive ISO 8601 duration. `P0D` and `PT0S` are refused.
 - `compensate` is ODRL's action: a fee or royalty is owed for the use. The amount and the way it is paid are never in the record, and the duty takes no `text` or `within`.
 - `obtainConsent` is ODRL's action: the provider must authorise the use before it happens. It may carry `text` saying how to ask.
 - `refresh` means the holder must fetch the data again within `within`, a required positive ISO 8601 duration, because the provider revises what it publishes.
 
-`text` belongs to `attribute`, `notice` and `obtainConsent` only, and is required on the first two. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A prohibition has no duties.
+`text` belongs to `attribute`, `notice` and `obtainConsent` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text`, a citation's `section` or an unconfirmed `question`, the text holds at least one character that is not whitespace, a separator, a control character or a format character such as a zero-width space. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A prohibition has no duties.
 
 ## Evidence
 
@@ -138,22 +140,23 @@ Evidence says where a rule came from. It changes nothing about what the rule per
 
 ## Unconfirmed uses
 
-`unconfirmed` lists uses that the published terms do not settle, each with the `question` to put to the provider. An entry is `{ "action", "question", "product" }`: an action from the vocabulary, a question with at least one visible character, and an optional non-empty `product` list. An action appears at most once for the same products, in any order. An entry is an annotation and creates no rule: a use listed here is neither permitted nor prohibited by it.
+`unconfirmed` lists uses that the published terms do not settle, each with the `question` to put to the provider. An entry is `{ "action", "question", "product" }`: an action from the vocabulary, a question with at least one visible character, and an optional non-empty `product` list. An action appears at most once for the same products, in any order. An entry is refused when a permission or prohibition with the same action already covers one of its products, where a rule or entry without a `product` list covers every product; only the same action counts, so a `distribute` permission does not settle an unconfirmed `publish`. An entry is an annotation and creates no rule: a use listed here is neither permitted nor prohibited by it.
 
 ## What validation refuses
 
-`parseTerms` collects every error and returns them all. It never throws, whatever it is given. It refuses:
+`parseTerms` collects errors across the whole record and returns them together. Within one entry, an error that leaves the rest of the entry unreadable, such as an unknown operand, ends the checks on that entry; an unknown operand and an unknown operator are both reported, and so are an unknown duty and its text with nothing visible in it. It never throws, whatever it is given. It refuses:
 
 - an unknown key at any level, and an unknown action, operand, operator, product, origin, purpose or duty;
 - a `@context` or `profile` other than the profile's own, an `Agreement`, which is not in this profile, any other `@type` but `Set`, and a `uid` outside the terms id grammar;
-- an `assigner` that is not a provider party;
+- an `assigner` that is not a provider party, a record with no permission and no prohibition, and one whose rules name more than one source;
+- a hole in any array, read as a missing entry;
 - a `delete` duty whose `within` is not a positive duration, a `refresh` duty without one, a `predictionHorizon` that is not a positive duration, a `stationCount` that is not a positive whole number, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
 - a territory that is not an assigned ISO 3166-1 alpha-2 code;
-- an empty `station`, `deployment` or `product` list, a `deployment` without a `station` list of exactly one station, a source ID that is not lower-case letters, digits and hyphens, a date that is not a full UTC date or not a real instant, and a `computed` origin on a target of observed products only;
+- an empty `station`, `deployment` or `product` list, a value repeated in any list, a `deployment` without a `station` list of exactly one station, a source ID that `src/sources/ids.ts` refuses, a date that is not a full UTC date or not a real instant, and a `computed` origin on a target of observed products only;
 - a second constraint on any operand but `dateTime`, a second lower or upper `dateTime` bound, and an operator the operand does not allow;
 - a duty on a prohibition, a `text` or `within` on a duty that does not take it, an `attribute` or `notice` duty without visible `text`, and an `obtainConsent` duty whose `text` has none;
 - empty `evidence`, a citation whose `url` is not an https URL, whose `readOn` is not a real `YYYY-MM-DD` date, whose `section` is blank or whose `digest` is not a sha256 digest;
-- an `unconfirmed` entry with no visible `question`, an empty `product` list, or an action already listed for the same products.
+- an `unconfirmed` entry with no visible `question`, an empty `product` list, an action already listed for the same products, or a use a rule with the same action already settles.
 
 ## What this layer does not do
 
