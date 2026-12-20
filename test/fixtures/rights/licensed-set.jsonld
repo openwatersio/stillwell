@@ -1,0 +1,120 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:example-licensed:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:example-licensed-agency",
+  "permission": [
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "example-licensed",
+        "product": ["levels"],
+        "observationPeriod": {
+          "from": "2000-01-01T00:00:00Z",
+          "to": "2020-01-01T00:00:00Z"
+        }
+      },
+      "constraint": [
+        {
+          "leftOperand": "dateTime",
+          "operator": "gteq",
+          "rightOperand": "2026-01-01T00:00:00Z"
+        },
+        {
+          "leftOperand": "dateTime",
+          "operator": "lt",
+          "rightOperand": "2027-01-01T00:00:00Z"
+        },
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["commercial", "research", "education"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Licensed Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/licensed-agency/terms",
+          "readOn": "2026-11-02",
+          "section": "2"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "example-licensed",
+        "product": ["predictions"],
+        "origin": "supplied"
+      },
+      "constraint": [
+        {
+          "leftOperand": "predictionHorizon",
+          "operator": "lteq",
+          "rightOperand": "P7D"
+        },
+        {
+          "leftOperand": "stationCount",
+          "operator": "lteq",
+          "rightOperand": 50
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Licensed Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/licensed-agency/terms",
+          "readOn": "2026-11-02",
+          "section": "3"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "assignee": "urn:stillwell:party:stillwell",
+      "target": {
+        "source": "example-licensed"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Licensed Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "private": "agreement",
+          "readOn": "2026-11-20"
+        }
+      ]
+    }
+  ],
+  "prohibition": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "example-licensed"
+      },
+      "evidence": [
+        {
+          "url": "https://example.org/licensed-agency/terms",
+          "readOn": "2026-11-02",
+          "section": "4"
+        }
+      ]
+    }
+  ]
+}
