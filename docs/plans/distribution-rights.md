@@ -87,7 +87,7 @@ Each step is a pull request that passes `npm run check` on its own.
 
 1. The profile, context, validator, `decide`, synthetic fixtures and the profile's documentation. No behaviour changes.
 2. The registry and the `grants` commands, with the root-overlap check and read-back.
-3. API and cache enforcement behind the optional recipient, with the acceptance tests from the issue.
+3. API and cache enforcement behind the optional recipient, with the acceptance tests from the issue, and the revocation window in the [terms guide](../../site/src/content/docs/docs/guides/terms.mdx).
 4. Restricted catalogue and export checks.
 5. Usage records and the provider report.
 
@@ -111,11 +111,11 @@ Research runs one agent per source against the source's own published terms, aft
 - **Duties.** `report` and `delete` are Stillwell's obligations to the provider. `decide` returns them, `audit` lists the ones falling due, and a customer receives them as terms. No purge job exists while no restricted data does.
 - **Derived fields.** `redistribution` is true when the record permits `publish` for every product with no recipient limit. `commercial_use` is true when it permits `deliverApi` and `distribute` with no purpose constraint. A rule that research could not settle is absent from the record and listed under the record's `unconfirmed` annotation with the question for the provider, so the public `Set` stays plain ODRL. A known disagreement with an adapter's metadata is listed in one checked-in table with its issue number, and the test fails on an unlisted disagreement or a listed one that no longer differs.
 
-## Open for the maintainer
+## Decided
 
-1. **Whether a grant can widen the open API's answer.** Proposed: a grant can permit a named recipient a station the open API refuses for `commercial_use`, such as a research user and a research-only record. It can never permit a withheld record, and a prohibition never narrows what anyone can download from the public store.
-2. **How soon a revocation takes effect.** Proposed: within five minutes. The Worker reloads grants every minute, and a response decided under a grant is cached for no more than five.
-3. **The gateway's side.** The gateway resolves a token to its account's owner ID, sends that and a request ID on the service binding, strips any such header a caller sent, and does not cache responses that are `private`. That change is made in the gateway's repository.
+- **A grant can widen the open API's answer.** A grant can permit a named recipient a station the open API refuses for `commercial_use`, such as a research user and a research-only record. It can never permit a withheld record, and a prohibition never narrows what anyone can download from the public store.
+- **A revocation takes effect within five minutes.** The Worker reloads grants every minute, and a response decided under a grant is cached for no more than five. Stillwell's published terms state this window, and so does the profile's documentation, so a provider knows it before it grants anything. A provider grant that asks for a shorter window fails validation.
+- **The gateway's side.** The gateway resolves a token to its account's owner ID, sends that and a request ID on the service binding, strips any such header a caller sent, and does not cache responses that are `private`. That change is made in the gateway's repository.
 
 ## Left to the builder
 
