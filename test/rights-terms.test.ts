@@ -10,6 +10,7 @@ import {
   OPERATORS,
   PRODUCTS,
   PROFILE,
+  ORIGINS,
   PURPOSES,
 } from "../src/rights/vocabulary.ts";
 
@@ -519,15 +520,24 @@ describe("parseTerms", () => {
     assert.deepEqual(declared, INCLUDED_IN);
   });
 
-  it("docs/rights.md names every action, product, operand, operator, purpose and duty", () => {
+  it("docs/rights.md names every term of the vocabulary", () => {
     const doc = readDoc();
     const terms = [
       ...ACTIONS,
       ...PRODUCTS,
+      ...ORIGINS,
       ...OPERANDS,
       ...OPERATORS,
       ...PURPOSES,
       ...DUTY_ACTIONS,
+      "origin",
+      "evidence",
+      "url",
+      "readOn",
+      "section",
+      "digest",
+      "unconfirmed",
+      "question",
     ];
     const missing = terms.filter((term) => !doc.includes(`\`${term}\``));
     assert.deepEqual(missing, []);
@@ -537,5 +547,305 @@ describe("parseTerms", () => {
     const block = /```json\n([\s\S]*?)\n```/.exec(readDoc())?.[1];
     assert.ok(block, "docs/rights.md has no json block");
     termsOf(JSON.parse(block));
+  });
+});
+
+describe("parseTerms, the licensing vocabulary", () => {
+  const permission = (t: Json) => t.permission[0];
+
+  it("reads the fee set", () => {
+    const terms = termsOf(fixture("fee-set"));
+    const rule = terms.permissions[0]!;
+    assert.equal(rule.target.origin, "supplied");
+    assert.equal(rule.predictionHorizon, "P7D");
+    assert.equal(rule.stationCount, 100);
+    assert.deepEqual(
+      rule.duties.map((duty) => duty.action),
+      ["attribute", "notice", "compensate", "obtainConsent", "refresh"],
+    );
+    assert.deepEqual(rule.duties[4], { action: "refresh", within: "P1D" });
+    assert.deepEqual(rule.evidence, [
+      {
+        url: "https://example.org/fee-agency/licence",
+        readOn: "2026-11-02",
+        section: "3.1",
+        digest: "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      },
+    ]);
+    assert.deepEqual(terms.prohibitions[0]!.evidence, [
+      { url: "https://example.org/fee-agency/licence", readOn: "2026-11-02", section: "4.2" },
+    ]);
+    assert.deepEqual(terms.unconfirmed, [
+      {
+        action: "storeOffline",
+        products: ["predictions"],
+        question:
+          "May a licensee keep predictions on a device for use without a connection, and for how long?",
+      },
+    ]);
+    assert.ok(isTerms(terms));
+  });
+
+  it("leaves origin, evidence and unconfirmed out when a record has none", () => {
+    const terms = termsOf(rich());
+    assert.equal(terms.permissions[0]!.target.origin, undefined);
+    assert.equal(terms.permissions[0]!.evidence, undefined);
+    assert.deepEqual(terms.unconfirmed, []);
+  });
+
+  it("reads an origin of supplied or computed, and refuses any other by name", () => {
+    for (const origin of ORIGINS) {
+      const json = rich();
+      permission(json).target.origin = origin;
+      assert.equal(termsOf(json).permissions[0]!.target.origin, origin);
+    }
+    mentions(
+      refused((t) => (permission(t).target.origin = "derived")),
+      '"derived"',
+    );
+    mentions(
+      refused((t) => (permission(t).target.origin = 1)),
+      "origin",
+    );
+  });
+
+  it("refuses a computed origin on a target of observed products only", () => {
+    for (const product of [["levels"], ["extremes"], ["levels", "extremes"]])
+      mentions(
+        refused((t) => {
+          permission(t).target.product = product;
+          permission(t).target.origin = "computed";
+        }),
+        "computed",
+      );
+    const json = rich();
+    permission(json).target.origin = "computed";
+    assert.equal(termsOf(json).permissions[0]!.target.origin, "computed");
+  });
+
+  it("reads a predictionHorizon, and refuses another operator or a duration that is not one", () => {
+    const horizon = (operator: string, right: unknown) => (t: Json) =>
+      permission(t).constraint.push({
+        leftOperand: "predictionHorizon",
+        operator,
+        rightOperand: right,
+      });
+    const json = rich();
+    horizon("lteq", "P1Y")(json);
+    assert.equal(termsOf(json).permissions[0]!.predictionHorizon, "P1Y");
+    mentions(refused(horizon("lt", "P1Y")), '"lt"');
+    mentions(refused(horizon("eq", "P1Y")), '"eq"');
+    for (const right of ["P0D", "PT0S", "P1.5D", "PT1234567890S", "a week", 7])
+      mentions(refused(horizon("lteq", right)), JSON.stringify(right).slice(0, 20));
+    mentions(
+      refused((t) => {
+        horizon("lteq", "P1D")(t);
+        horizon("lteq", "P2D")(t);
+      }),
+      "predictionHorizon",
+    );
+  });
+
+  it("reads a stationCount, and refuses another operator or a count that is not a positive integer", () => {
+    const count = (operator: string, right: unknown) => (t: Json) =>
+      permission(t).constraint.push({ leftOperand: "stationCount", operator, rightOperand: right });
+    const json = rich();
+    count("lteq", 1)(json);
+    assert.equal(termsOf(json).permissions[0]!.stationCount, 1);
+    mentions(refused(count("gteq", 10)), '"gteq"');
+    for (const right of [0, -1, 1.5, "10", 2 ** 53, NaN, null])
+      mentions(refused(count("lteq", right)), "stationCount");
+  });
+
+  it("reads compensate with nothing else, and refuses text or within on it", () => {
+    const json = rich();
+    permission(json).duty.push({ action: "compensate" });
+    assert.deepEqual(termsOf(json).permissions[0]!.duties[1], { action: "compensate" });
+    mentions(
+      refused((t) => permission(t).duty.push({ action: "compensate", text: "100 a year" })),
+      "compensate",
+    );
+    mentions(
+      refused((t) => permission(t).duty.push({ action: "compensate", within: "P30D" })),
+      '"within"',
+    );
+  });
+
+  it("reads obtainConsent with or without text, and refuses blank text or within on it", () => {
+    const json = rich();
+    permission(json).duty.push(
+      { action: "obtainConsent" },
+      { action: "obtainConsent", text: "Write to the agency" },
+    );
+    assert.deepEqual(termsOf(json).permissions[0]!.duties.slice(1), [
+      { action: "obtainConsent" },
+      { action: "obtainConsent", text: "Write to the agency" },
+    ]);
+    mentions(
+      refused((t) => permission(t).duty.push({ action: "obtainConsent", text: " " })),
+      "obtainConsent",
+    );
+    mentions(
+      refused((t) => permission(t).duty.push({ action: "obtainConsent", within: "P1D" })),
+      '"within"',
+    );
+  });
+
+  it("reads refresh with a within, and refuses one without it, with text, or with no length", () => {
+    const json = rich();
+    permission(json).duty.push({ action: "refresh", within: "PT6H" });
+    assert.deepEqual(termsOf(json).permissions[0]!.duties[1], {
+      action: "refresh",
+      within: "PT6H",
+    });
+    mentions(
+      refused((t) => permission(t).duty.push({ action: "refresh" })),
+      "refresh",
+    );
+    mentions(
+      refused((t) => permission(t).duty.push({ action: "refresh", within: "P1D", text: "x" })),
+      "refresh",
+    );
+    for (const within of ["P0D", "daily"])
+      mentions(
+        refused((t) => permission(t).duty.push({ action: "refresh", within })),
+        within,
+      );
+  });
+
+  it("maps compensate and obtainConsent to ODRL and refresh to the profile", () => {
+    const context = readContext()["@context"];
+    assert.equal(context.compensate, undefined);
+    assert.equal(context.obtainConsent, undefined);
+    for (const term of [
+      "refresh",
+      "origin",
+      "predictionHorizon",
+      "stationCount",
+      "evidence",
+      "url",
+      "readOn",
+      "section",
+      "digest",
+      "unconfirmed",
+      "question",
+    ])
+      assert.equal(context[term]?.["@id"], `sw:${term}`, term);
+  });
+
+  it("refuses evidence that is not a list of well-formed citations", () => {
+    const cite = (entry: unknown) => (t: Json) => (permission(t).evidence = [entry]);
+    const good = { url: "https://example.org/terms", readOn: "2026-02-28" };
+    const json = rich();
+    cite(good)(json);
+    assert.deepEqual(termsOf(json).permissions[0]!.evidence, [good]);
+    mentions(
+      refused((t) => (permission(t).evidence = [])),
+      "evidence",
+    );
+    mentions(
+      refused((t) => (permission(t).evidence = good)),
+      "evidence",
+    );
+    mentions(refused(cite({ ...good, url: "http://example.org/terms" })), "http://example.org");
+    mentions(refused(cite({ ...good, url: "https://" })), '"https://"');
+    mentions(refused(cite({ ...good, readOn: "2026-02-30" })), "2026-02-30");
+    mentions(refused(cite({ ...good, readOn: "2026-2-3" })), "2026-2-3");
+    mentions(refused(cite({ ...good, section: "" })), "section");
+    mentions(refused(cite({ ...good, digest: "sha256:ABC" })), "sha256:ABC");
+    mentions(refused(cite({ ...good, digest: `md5:${"0".repeat(64)}` })), "md5:");
+    mentions(refused(cite({ ...good, page: 3 })), '"page"');
+    mentions(refused(cite({ readOn: "2026-02-28" })), "url");
+    mentions(refused(cite(null)), "evidence");
+    mentions(
+      refused((t) => (t.prohibition[0].evidence = [{ ...good, readOn: "yesterday" }])),
+      "yesterday",
+    );
+  });
+
+  it("refuses an unconfirmed entry that is malformed or repeats an action for the same products", () => {
+    const entry = { action: "storeOffline", question: "May a copy be kept offline?" };
+    const json = rich();
+    json.unconfirmed = [entry, { ...entry, product: ["predictions"] }];
+    assert.equal(termsOf(json).unconfirmed.length, 2);
+    mentions(
+      refused((t) => (t.unconfirmed = [{ ...entry, action: "sell" }])),
+      '"sell"',
+    );
+    mentions(
+      refused((t) => (t.unconfirmed = [{ ...entry, question: " " }])),
+      "question",
+    );
+    mentions(
+      refused((t) => (t.unconfirmed = [{ ...entry, product: ["currents"] }])),
+      '"currents"',
+    );
+    mentions(
+      refused((t) => (t.unconfirmed = [{ ...entry, product: [] }])),
+      "product",
+    );
+    mentions(
+      refused((t) => (t.unconfirmed = [{ ...entry, note: "x" }])),
+      '"note"',
+    );
+    mentions(
+      refused((t) => (t.unconfirmed = [entry, { ...entry, question: "Again?" }])),
+      "storeOffline",
+    );
+    mentions(
+      refused(
+        (t) =>
+          (t.unconfirmed = [
+            { ...entry, product: ["fits", "predictions"] },
+            { ...entry, product: ["predictions", "fits"] },
+          ]),
+      ),
+      "storeOffline",
+    );
+    mentions(
+      refused((t) => (t.unconfirmed = entry)),
+      "unconfirmed",
+    );
+  });
+
+  it("creates no rule from an unconfirmed entry", () => {
+    const json = rich();
+    json.unconfirmed = [{ action: "publish", question: "May the archive be public?" }];
+    const terms = termsOf(json);
+    assert.equal(terms.permissions.length, 1);
+    assert.equal(terms.prohibitions.length, 1);
+  });
+
+  it("returns errors, never throws, for any value in a new slot", () => {
+    const circular: Json = {};
+    circular.self = circular;
+    const values = [undefined, null, 0, NaN, "", [], [null], [{}], {}, BigInt(1), circular];
+    const paths: ((t: Json, v: unknown) => void)[] = [
+      (t, v) => (permission(t).target.origin = v),
+      (t, v) => (permission(t).evidence = v),
+      (t, v) => (permission(t).evidence = [v]),
+      (t, v) => (t.unconfirmed = v),
+      (t, v) => (t.unconfirmed = [v]),
+      (t, v) =>
+        permission(t).constraint.push({
+          leftOperand: "stationCount",
+          operator: "lteq",
+          rightOperand: v,
+        }),
+      (t, v) =>
+        permission(t).constraint.push({
+          leftOperand: "predictionHorizon",
+          operator: "lteq",
+          rightOperand: v,
+        }),
+      (t, v) => permission(t).duty.push({ action: "refresh", within: v }),
+    ];
+    for (const path of paths)
+      for (const value of values) {
+        const json = rich();
+        path(json, value);
+        const result = parseTerms(json);
+        assert.ok("terms" in result || result.errors.length > 0);
+      }
   });
 });

@@ -5,10 +5,12 @@ import {
   OPERATORS,
   PRODUCTS,
   PROFILE,
+  DERIVED,
+  ORIGINS,
   PURPOSES,
   TERRITORIES,
 } from "./vocabulary.ts";
-import type { Action, DutyAction, Product } from "./vocabulary.ts";
+import type { Action, DutyAction, Origin, Product } from "./vocabulary.ts";
 
 /** A span of UTC time, half-open `[from, to)`; a missing side is unbounded. */
 export interface Interval {
@@ -16,38 +18,61 @@ export interface Interval {
   to?: Date;
 }
 
-/** What a rule covers: a source, narrowed by station, deployment, product and the observation period. */
+/** What a rule covers: a source, narrowed by station, deployment, product, origin and the observation period. */
 export interface Target {
   source: string;
   stations?: string[];
   deployments?: string[];
   products?: Product[];
+  origin?: Origin;
   observed?: Interval;
 }
 
-/** An obligation on a permission; `within` is an ISO 8601 duration and belongs to `delete` only. */
+/** An obligation on a permission; `within` is an ISO 8601 duration and belongs to `delete` and `refresh` only. */
 export interface Duty {
   action: DutyAction;
   text?: string;
   within?: string;
 }
 
-/** One permission or prohibition: an action on a target during `authorized`, within the purposes and territories, with its duties. */
+/** Where in the provider's published terms a rule was read, and when. */
+export interface Evidence {
+  url: string;
+  readOn: string;
+  section?: string;
+  digest?: string;
+}
+
+/**
+ * One permission or prohibition: an action on a target during `authorized`, within the purposes,
+ * territories, prediction horizon and station count, with its duties and the evidence for it.
+ */
 export interface Rule {
   action: Action;
   target: Target;
   authorized: Interval;
   purposes?: string[];
   territories?: string[];
+  predictionHorizon?: string;
+  stationCount?: number;
   duties: Duty[];
+  evidence?: Evidence[];
 }
 
-/** A source's published terms read from JSON: the provider that publishes them and their rules. */
+/** A use the published terms do not settle, with the question to put to the provider. */
+export interface Unconfirmed {
+  action: Action;
+  question: string;
+  products?: Product[];
+}
+
+/** A source's published terms read from JSON: the provider that publishes them, their rules and the uses they leave open. */
 export interface Terms {
   uid: string;
   assigner: string;
   permissions: Rule[];
   prohibitions: Rule[];
+  unconfirmed: Unconfirmed[];
 }
 
 const CONTEXT = ["http://www.w3.org/ns/odrl.jsonld", `${PROFILE}.jsonld`];
@@ -55,6 +80,8 @@ const PROVIDER_PARTY = /^urn:stillwell:party:[a-z0-9-]+$/;
 /** A terms id: `urn:stillwell:terms:<slug>:<version>`. */
 const UID = /^urn:stillwell:terms:[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
 const SOURCE_ID = /^[a-z0-9][a-z0-9-]*$/;
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
 const DURATION =
   /^P(?!$)(?:(\d{1,9})Y)?(?:(\d{1,9})M)?(?:(\d{1,9})W)?(?:(\d{1,9})D)?(?:T(?=\d)(?:(\d{1,9})H)?(?:(\d{1,9})M)?(?:(\d{1,9})S)?)?$/;
@@ -67,13 +94,24 @@ const TERMS_KEYS = new Set([
   "assigner",
   "permission",
   "prohibition",
+  "unconfirmed",
 ]);
-const RULE_KEYS = new Set(["action", "target", "constraint", "duty"]);
-const TARGET_KEYS = new Set(["source", "station", "deployment", "product", "observationPeriod"]);
+const RULE_KEYS = new Set(["action", "target", "constraint", "duty", "evidence"]);
+const TARGET_KEYS = new Set([
+  "source",
+  "station",
+  "deployment",
+  "product",
+  "origin",
+  "observationPeriod",
+]);
 const DUTY_KEYS = new Set(["action", "text", "within"]);
+const EVIDENCE_KEYS = new Set(["url", "readOn", "section", "digest"]);
+const UNCONFIRMED_KEYS = new Set(["action", "question", "product"]);
 
 const DATE_OPERATORS = ["gteq", "gt", "lt", "lteq"];
 const SET_OPERATORS = ["eq", "isAnyOf"];
+const BOUND_OPERATORS = ["lteq"];
 
 type Json = Record<string, unknown>;
 
@@ -115,9 +153,10 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
 
   const permissions = rulesOf(json.permission, "permission", errors);
   const prohibitions = rulesOf(json.prohibition, "prohibition", errors);
+  const unconfirmed = unconfirmedOf(json.unconfirmed, errors);
 
   if (errors.length > 0) return { errors };
-  return { terms: { uid, assigner, permissions, prohibitions } };
+  return { terms: { uid, assigner, permissions, prohibitions, unconfirmed } };
 }
 
 /** A value quoted for an error message; a value JSON cannot hold is named by its type. */
@@ -149,6 +188,14 @@ function durationMs(value: string): number | undefined {
     minutes! * 60_000 +
     seconds! * 1000;
   return Number.isFinite(ms) ? ms : undefined;
+}
+
+/** An error naming `value` unless it is a positive ISO 8601 duration; undefined if it is one. */
+function durationError(value: unknown, field: string): string | undefined {
+  const ms = typeof value === "string" ? durationMs(value) : undefined;
+  if (ms === undefined) return `${field} ${q(value)} is not an ISO 8601 duration`;
+  if (ms <= 0) return `${field} ${q(value)} is not a positive duration`;
+  return undefined;
 }
 
 /** A full ISO 8601 UTC date string as a Date, or undefined if it is anything else or not a real instant. */
@@ -217,6 +264,9 @@ function ruleOf(
       });
   }
 
+  const evidence =
+    value.evidence === undefined ? undefined : evidenceOf(value.evidence, at, errors);
+
   if (errors.length > before || target === undefined) return undefined;
   const rule: Rule = {
     action: action as Action,
@@ -226,6 +276,9 @@ function ruleOf(
   };
   if (constraints.purposes) rule.purposes = constraints.purposes;
   if (constraints.territories) rule.territories = constraints.territories;
+  if (constraints.predictionHorizon) rule.predictionHorizon = constraints.predictionHorizon;
+  if (constraints.stationCount) rule.stationCount = constraints.stationCount;
+  if (evidence) rule.evidence = evidence;
   return rule;
 }
 
@@ -283,6 +336,16 @@ function targetOf(value: unknown, at: string, errors: string[]): Target | undefi
     );
     if (products) target.products = products as Product[];
   }
+  if (value.origin !== undefined) {
+    if (typeof value.origin !== "string" || !ORIGINS.includes(value.origin as Origin))
+      errors.push(`${at}: unknown origin ${q(value.origin)}`);
+    else if (
+      value.origin === "computed" &&
+      target.products?.every((product) => !DERIVED.has(product))
+    )
+      errors.push(`${at}: origin "computed" does not apply to observed products only`);
+    else target.origin = value.origin as Origin;
+  }
   if (target.deployments && target.stations?.length !== 1)
     errors.push(`${at}: a deployment needs a station list of exactly one station`);
   if (value.observationPeriod !== undefined) {
@@ -319,6 +382,8 @@ interface Constraints {
   authorized: Interval;
   purposes?: string[];
   territories?: string[];
+  predictionHorizon?: string;
+  stationCount?: number;
 }
 
 function constraintsOf(value: unknown, at: string, errors: string[]): Constraints {
@@ -348,7 +413,12 @@ function constraintsOf(value: unknown, at: string, errors: string[]): Constraint
       errors.push(`${where}: unknown operator ${q(operator)}`);
       return;
     }
-    const allowed = operand === "dateTime" ? DATE_OPERATORS : SET_OPERATORS;
+    const allowed =
+      operand === "dateTime"
+        ? DATE_OPERATORS
+        : operand === "purpose" || operand === "spatial"
+          ? SET_OPERATORS
+          : BOUND_OPERATORS;
     if (!allowed.includes(operator)) {
       errors.push(`${where}: operator ${q(operator)} is not allowed for ${operand}`);
       return;
@@ -376,6 +446,18 @@ function constraintsOf(value: unknown, at: string, errors: string[]): Constraint
       return;
     }
     seen.add(operand);
+    if (operand === "predictionHorizon") {
+      const error = durationError(right, "predictionHorizon");
+      if (error) errors.push(`${where}: ${error}`);
+      else result.predictionHorizon = right as string;
+      return;
+    }
+    if (operand === "stationCount") {
+      if (typeof right !== "number" || !Number.isSafeInteger(right) || right < 1)
+        errors.push(`${where}: stationCount ${q(right)} is not a positive whole number`);
+      else result.stationCount = right;
+      return;
+    }
     const items = operator === "eq" ? [right] : right;
     const known =
       operand === "purpose"
@@ -411,21 +493,127 @@ function dutyOf(value: unknown, at: string, errors: string[]): Duty | undefined 
     return undefined;
   }
   const duty: Duty = { action: action as DutyAction };
-  const textual = action === "attribute" || action === "notice";
-  if (value.text !== undefined && !textual)
+  const needsText = action === "attribute" || action === "notice";
+  const takesText = needsText || action === "obtainConsent";
+  const visible = typeof value.text === "string" && value.text.trim() !== "";
+  if (value.text !== undefined && !takesText)
     errors.push(`${at}: text ${q(value.text)} is not allowed on ${q(action)}`);
-  else if (textual && (typeof value.text !== "string" || value.text.trim() === ""))
+  else if (needsText && !visible)
     errors.push(`${at}: ${q(action)} needs text with at least one visible character`);
-  else if (textual) duty.text = value.text as string;
-  if (value.within !== undefined) {
-    if (action !== "delete") errors.push(`${at}: "within" is only allowed on a delete duty`);
-    else if (typeof value.within !== "string" || durationMs(value.within) === undefined)
-      errors.push(`${at}: within ${q(value.within)} is not an ISO 8601 duration`);
-    else if (durationMs(value.within)! <= 0)
-      errors.push(`${at}: within ${q(value.within)} is not a positive duration`);
-    else duty.within = value.within;
+  else if (value.text !== undefined && !visible)
+    errors.push(`${at}: ${q(action)} text needs at least one visible character`);
+  else if (value.text !== undefined) duty.text = value.text as string;
+  const takesWithin = action === "delete" || action === "refresh";
+  if (value.within !== undefined && !takesWithin)
+    errors.push(`${at}: "within" is only allowed on a delete or refresh duty`);
+  else if (value.within === undefined && action === "refresh")
+    errors.push(`${at}: "refresh" needs within, a positive ISO 8601 duration`);
+  else if (value.within !== undefined) {
+    const error = durationError(value.within, "within");
+    if (error) errors.push(`${at}: ${error}`);
+    else duty.within = value.within as string;
   }
   return errors.length > before ? undefined : duty;
+}
+
+/** A rule's evidence: a non-empty list of citations of the published terms. */
+function evidenceOf(value: unknown, at: string, errors: string[]): Evidence[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) {
+    errors.push(`${at}.evidence must be a non-empty array`);
+    return undefined;
+  }
+  const before = errors.length;
+  const list: Evidence[] = [];
+  Array.from(value).forEach((entry, i) => {
+    const where = `${at}.evidence[${i}]`;
+    if (!isObject(entry)) {
+      errors.push(`${where} must be an object`);
+      return;
+    }
+    for (const key of Object.keys(entry))
+      if (!EVIDENCE_KEYS.has(key)) errors.push(`${where}: unknown key ${q(key)}`);
+    const { url, readOn, section, digest } = entry;
+    if (!isHttps(url)) errors.push(`${where}: url ${q(url)} is not an https URL`);
+    if (!isDay(readOn)) errors.push(`${where}: readOn ${q(readOn)} is not a YYYY-MM-DD date`);
+    if (section !== undefined && (typeof section !== "string" || section.trim() === ""))
+      errors.push(`${where}: section ${q(section)} needs at least one visible character`);
+    if (digest !== undefined && (typeof digest !== "string" || !DIGEST.test(digest)))
+      errors.push(`${where}: digest ${q(digest)} is not sha256: and 64 lower-case hex digits`);
+    const cited: Evidence = { url: url as string, readOn: readOn as string };
+    if (section !== undefined) cited.section = section as string;
+    if (digest !== undefined) cited.digest = digest as string;
+    list.push(cited);
+  });
+  return errors.length > before ? undefined : list;
+}
+
+/** Whether a value is an absolute https URL with a host. */
+function isHttps(value: unknown): boolean {
+  if (typeof value !== "string" || !value.startsWith("https://")) return false;
+  try {
+    return new URL(value).hostname !== "";
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a value is a `YYYY-MM-DD` calendar date that exists. */
+function isDay(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const m = DAY.exec(value);
+  if (!m) return false;
+  const [year, month, day] = m.slice(1).map(Number);
+  const date = new Date(Date.UTC(year!, month! - 1, day!));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() + 1 === month && date.getUTCDate() === day
+  );
+}
+
+/** The uses the terms leave open; an action appears at most once for the same product list. */
+function unconfirmedOf(value: unknown, errors: string[]): Unconfirmed[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    errors.push("unconfirmed must be an array");
+    return [];
+  }
+  const list: Unconfirmed[] = [];
+  const seen = new Set<string>();
+  Array.from(value).forEach((entry, i) => {
+    const at = `unconfirmed[${i}]`;
+    if (!isObject(entry)) {
+      errors.push(`${at} must be an object`);
+      return;
+    }
+    const before = errors.length;
+    for (const key of Object.keys(entry))
+      if (!UNCONFIRMED_KEYS.has(key)) errors.push(`${at}: unknown key ${q(key)}`);
+    const { action, question } = entry;
+    if (typeof action !== "string" || !ACTIONS.includes(action as Action))
+      errors.push(`${at}: unknown action ${q(action)}`);
+    if (typeof question !== "string" || question.trim() === "")
+      errors.push(`${at}: question needs at least one visible character`);
+    const products =
+      entry.product === undefined
+        ? undefined
+        : (listOf(
+            entry.product,
+            `${at}.product`,
+            (item) => PRODUCTS.includes(item as Product),
+            "product",
+            errors,
+          ) as Product[] | undefined);
+    if (errors.length > before) return;
+    const key = `${action as string} ${products ? [...products].sort().join(",") : "*"}`;
+    if (seen.has(key)) {
+      errors.push(`${at}: ${q(action)} appears twice for the same products`);
+      return;
+    }
+    seen.add(key);
+    const open: Unconfirmed = { action: action as Action, question: question as string };
+    if (products) open.products = products;
+    list.push(open);
+  });
+  return list;
 }
 
 /** Whether a value is an array whose every slot, holes included, satisfies `test`. */
@@ -454,6 +642,7 @@ function isTarget(value: unknown): boolean {
     optional(value.products, (products) =>
       every(products, (item) => PRODUCTS.includes(item as Product)),
     ) &&
+    optional(value.origin, (origin) => ORIGINS.includes(origin as Origin)) &&
     optional(value.observed, isInterval)
   );
 }
@@ -475,7 +664,25 @@ function isRule(value: unknown): boolean {
     isInterval(value.authorized) &&
     optional(value.purposes, isStrings) &&
     optional(value.territories, isStrings) &&
-    every(value.duties, isDuty)
+    optional(value.predictionHorizon, isString) &&
+    optional(value.stationCount, (count) => typeof count === "number") &&
+    every(value.duties, isDuty) &&
+    optional(value.evidence, (list) => every(list, isEvidence))
+  );
+}
+
+function isEvidence(value: unknown): boolean {
+  return isObject(value) && isString(value.url) && isString(value.readOn);
+}
+
+function isUnconfirmed(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    ACTIONS.includes(value.action as Action) &&
+    isString(value.question) &&
+    optional(value.products, (products) =>
+      every(products, (item) => PRODUCTS.includes(item as Product)),
+    )
   );
 }
 
@@ -489,6 +696,7 @@ export function isTerms(value: unknown): value is Terms {
     isString(value.uid) &&
     isString(value.assigner) &&
     every(value.permissions, isRule) &&
-    every(value.prohibitions, isRule)
+    every(value.prohibitions, isRule) &&
+    every(value.unconfirmed, isUnconfirmed)
   );
 }

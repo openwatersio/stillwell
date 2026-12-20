@@ -19,7 +19,18 @@
     "notice": { "@id": "sw:notice", "@type": "@id" },
     "report": { "@id": "sw:report", "@type": "@id" },
     "within": { "@id": "sw:within" },
-    "text": { "@id": "sw:text" }
+    "text": { "@id": "sw:text" },
+    "refresh": { "@id": "sw:refresh", "@type": "@id" },
+    "origin": { "@id": "sw:origin" },
+    "predictionHorizon": { "@id": "sw:predictionHorizon", "@type": "@id" },
+    "stationCount": { "@id": "sw:stationCount", "@type": "@id" },
+    "evidence": { "@id": "sw:evidence", "@container": "@set" },
+    "url": { "@id": "sw:url", "@type": "@id" },
+    "readOn": { "@id": "sw:readOn" },
+    "section": { "@id": "sw:section" },
+    "digest": { "@id": "sw:digest" },
+    "unconfirmed": { "@id": "sw:unconfirmed", "@container": "@set" },
+    "question": { "@id": "sw:question" }
   },
   "@graph": [
     { "@id": "sw:fit", "odrl:includedIn": { "@id": "odrl:derive" } },

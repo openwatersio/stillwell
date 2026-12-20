@@ -61,17 +61,38 @@ export const DERIVED: ReadonlySet<Product> = new Set<Product>([
   "datums",
 ]);
 
+/** Where a target's data comes from: the provider's own product as supplied, or computed by Stillwell from the provider's observations. */
+export type Origin = "supplied" | "computed";
+
+/** The origins in the vocabulary. */
+export const ORIGINS: readonly Origin[] = ["supplied", "computed"];
+
 /** The purposes a `purpose` constraint may name. */
 export const PURPOSES = ["commercial", "research", "education", "personal", "navigation"] as const;
 
-/** The obligations a permission may carry. */
-export type DutyAction = "attribute" | "notice" | "report" | "delete";
+/** The obligations a permission may carry: ODRL's `attribute`, `delete`, `compensate` and `obtainConsent`, and the profile's own. */
+export type DutyAction =
+  "attribute" | "notice" | "report" | "delete" | "compensate" | "obtainConsent" | "refresh";
 
 /** The duty actions in the vocabulary. */
-export const DUTY_ACTIONS: readonly DutyAction[] = ["attribute", "notice", "report", "delete"];
+export const DUTY_ACTIONS: readonly DutyAction[] = [
+  "attribute",
+  "notice",
+  "report",
+  "delete",
+  "compensate",
+  "obtainConsent",
+  "refresh",
+];
 
-/** The constraint operands a rule may use: when use is authorized, what it is for, and where. */
-export const OPERANDS = ["dateTime", "purpose", "spatial"] as const;
+/** The constraint operands a rule may use: when use is authorized, what it is for, where, how far ahead a prediction reaches, and how many stations one delivery covers. */
+export const OPERANDS = [
+  "dateTime",
+  "purpose",
+  "spatial",
+  "predictionHorizon",
+  "stationCount",
+] as const;
 
 /** The constraint operators a rule may use. */
 export const OPERATORS = ["eq", "lt", "lteq", "gt", "gteq", "isAnyOf"] as const;

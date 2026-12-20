@@ -61,10 +61,11 @@ A record's `uid` is `urn:stillwell:terms:<slug>:<version>`. The slug is lower-ca
 ```
 
 - `@context` is exactly the two entries shown, and `profile` is the profile's IRI.
-- `permission` and `prohibition` are arrays of rules. A rule has one `action`, a `target`, optional `constraint`s and, on a permission only, `duty` entries.
+- `permission` and `prohibition` are arrays of rules. A rule has one `action`, a `target`, optional `constraint`s, optional `evidence` and, on a permission only, `duty` entries.
+- `unconfirmed` is optional. It lists uses the terms leave open; see [Unconfirmed uses](#unconfirmed-uses).
 - In every duration each component is at most nine digits and seconds take no fraction. A year counts as 365 days and a month as 30.
 
-[`test/fixtures/rights/public-set.jsonld`](../test/fixtures/rights/public-set.jsonld) is a whole record for an openly licensed source.
+[`test/fixtures/rights/public-set.jsonld`](../test/fixtures/rights/public-set.jsonld) is a whole record for an openly licensed source, and [`test/fixtures/rights/fee-set.jsonld`](../test/fixtures/rights/fee-set.jsonld) one for a source that charges for its predictions and uses every term below.
 
 ## Actions
 
@@ -90,6 +91,7 @@ A `target` names a `source` and narrows it. Every narrowing is optional, and an 
 
 - `station` and `deployment` are non-empty lists of station and deployment IDs. A target with `deployment` names exactly one station, since a deployment ID belongs to its station.
 - `product` is a non-empty list drawn from `levels`, `extremes`, `predictions`, `fits`, `constituents` and `datums`. The last four are computed from observations rather than observed.
+- `origin` is `supplied`, the provider's own product delivered as the provider supplies it, or `computed`, a product Stillwell computes from the provider's observations. Terms often treat the two differently: a provider may license its own predictions and say nothing of predictions computed from its levels. An absent `origin` covers both. `levels` and `extremes` are always observed, so a target whose `product` list holds only those cannot be `computed`.
 - `observationPeriod` is `{ "from", "to" }`, which observations the rule covers. It needs at least one of the two; an empty period is refused.
 
 A rule has two kinds of date, and they answer different questions. `observationPeriod` says which observations are covered. A `dateTime` constraint says when the use is authorized. Terms for 2000 to 2020 observations can authorize use only during 2026.
@@ -100,13 +102,15 @@ Every date is a full ISO 8601 UTC date ending in `Z`, and a period is half-open:
 
 A constraint is `{ "leftOperand", "operator", "rightOperand" }`.
 
-| Operand    | Operators                  | Right operand                                                                                                |
-| ---------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `dateTime` | `gteq`, `gt`, `lt`, `lteq` | A date. At most one lower bound and one upper bound.                                                         |
-| `purpose`  | `eq`, `isAnyOf`            | One of `commercial`, `research`, `education`, `personal`, `navigation`, or a list of them.                   |
-| `spatial`  | `eq`, `isAnyOf`            | An assigned ISO 3166-1 alpha-2 country code such as `CA`, or a list of them. `UK` and `ZZ` are not assigned. |
+| Operand             | Operators                  | Right operand                                                                                                |
+| ------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `dateTime`          | `gteq`, `gt`, `lt`, `lteq` | A date. At most one lower bound and one upper bound.                                                         |
+| `purpose`           | `eq`, `isAnyOf`            | One of `commercial`, `research`, `education`, `personal`, `navigation`, or a list of them.                   |
+| `spatial`           | `eq`, `isAnyOf`            | An assigned ISO 3166-1 alpha-2 country code such as `CA`, or a list of them. `UK` and `ZZ` are not assigned. |
+| `predictionHorizon` | `lteq`                     | A positive ISO 8601 duration: how far past the time of a request a prediction may reach.                     |
+| `stationCount`      | `lteq`                     | A positive whole number: the most stations one product or delivery may cover.                                |
 
-A rule has at most one constraint on each operand other than `dateTime`. A `dateTime` constraint with `gt` or `lteq` is moved by a millisecond so the bound is exclusive or inclusive as written, and two bounds that leave no time authorized are refused. A rule with no constraint is authorized at any time, for any purpose, in any territory.
+A rule has at most one constraint on each operand other than `dateTime`. A `dateTime` constraint with `gt` or `lteq` is moved by a millisecond so the bound is exclusive or inclusive as written, and two bounds that leave no time authorized are refused. A rule with no constraint is authorized at any time, for any purpose, in any territory, for predictions of any reach and for any number of stations.
 
 ## Duties
 
@@ -115,21 +119,41 @@ A permission may carry duties, which are what the holder owes for the use.
 - `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one character that is not whitespace.
 - `report` is usage reporting to the provider.
 - `delete` removes what was received, and may carry `within`, a positive ISO 8601 duration. `P0D` and `PT0S` are refused.
+- `compensate` is ODRL's action: a fee or royalty is owed for the use. The amount and the way it is paid are never in the record, and the duty takes no `text` or `within`.
+- `obtainConsent` is ODRL's action: the provider must authorise the use before it happens. It may carry `text` saying how to ask.
+- `refresh` means the holder must fetch the data again within `within`, a required positive ISO 8601 duration, because the provider revises what it publishes.
 
-`text` belongs to `attribute` and `notice` only, and `within` to `delete` only. A prohibition has no duties.
+`text` belongs to `attribute`, `notice` and `obtainConsent` only, and is required on the first two. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A prohibition has no duties.
+
+## Evidence
+
+A rule may carry `evidence`, a non-empty list of citations of the published terms it was read from. Each citation has:
+
+- `url`, the https address of the terms;
+- `readOn`, the `YYYY-MM-DD` date the terms were read there, which must be a real calendar date;
+- `section`, optional, the clause or heading the rule comes from;
+- `digest`, optional, `sha256:` followed by the 64 lower-case hex digits of the document as read, so a later reading can tell whether the text changed.
+
+Evidence says where a rule came from. It changes nothing about what the rule permits or prohibits.
+
+## Unconfirmed uses
+
+`unconfirmed` lists uses that the published terms do not settle, each with the `question` to put to the provider. An entry is `{ "action", "question", "product" }`: an action from the vocabulary, a question with at least one visible character, and an optional non-empty `product` list. An action appears at most once for the same products, in any order. An entry is an annotation and creates no rule: a use listed here is neither permitted nor prohibited by it.
 
 ## What validation refuses
 
 `parseTerms` collects every error and returns them all. It never throws, whatever it is given. It refuses:
 
-- an unknown key at any level, and an unknown action, operand, operator, product, purpose or duty;
+- an unknown key at any level, and an unknown action, operand, operator, product, origin, purpose or duty;
 - a `@context` or `profile` other than the profile's own, an `Agreement`, which is not in this profile, any other `@type` but `Set`, and a `uid` outside the terms id grammar;
 - an `assigner` that is not a provider party;
-- a `delete` duty whose `within` is not a positive duration, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
+- a `delete` duty whose `within` is not a positive duration, a `refresh` duty without one, a `predictionHorizon` that is not a positive duration, a `stationCount` that is not a positive whole number, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
 - a territory that is not an assigned ISO 3166-1 alpha-2 code;
-- an empty `station`, `deployment` or `product` list, a `deployment` without a `station` list of exactly one station, a source ID that is not lower-case letters, digits and hyphens, and a date that is not a full UTC date or not a real instant;
+- an empty `station`, `deployment` or `product` list, a `deployment` without a `station` list of exactly one station, a source ID that is not lower-case letters, digits and hyphens, a date that is not a full UTC date or not a real instant, and a `computed` origin on a target of observed products only;
 - a second constraint on any operand but `dateTime`, a second lower or upper `dateTime` bound, and an operator the operand does not allow;
-- a duty on a prohibition, a `text` or `within` on a duty that does not take it, and an `attribute` or `notice` duty without visible `text`.
+- a duty on a prohibition, a `text` or `within` on a duty that does not take it, an `attribute` or `notice` duty without visible `text`, and an `obtainConsent` duty whose `text` has none;
+- empty `evidence`, a citation whose `url` is not an https URL, whose `readOn` is not a real `YYYY-MM-DD` date, whose `section` is blank or whose `digest` is not a sha256 digest;
+- an `unconfirmed` entry with no visible `question`, an empty `product` list, or an action already listed for the same products.
 
 ## What this layer does not do
 
