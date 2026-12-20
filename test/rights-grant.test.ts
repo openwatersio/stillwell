@@ -1,0 +1,352 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import { parseGrant, type Grant } from "../src/rights/grant.ts";
+import { INCLUDED_IN, PROFILE, STILLWELL } from "../src/rights/vocabulary.ts";
+
+type Json = Record<string, any>;
+
+function fixture(name: string): Json {
+  return JSON.parse(
+    readFileSync(new URL(`./fixtures/rights/${name}.jsonld`, import.meta.url), "utf8"),
+  );
+}
+
+function grantOf(json: unknown): Grant {
+  const result = parseGrant(json);
+  assert.ok("grant" in result, "errors" in result ? result.errors.join("; ") : "");
+  return result.grant;
+}
+
+/** The errors from a clone of `provider` after `mutate`, which must refuse. */
+function refused(mutate: (grant: Json) => void, name = "provider"): string[] {
+  const json = fixture(name);
+  mutate(json);
+  const result = parseGrant(json);
+  assert.ok("errors" in result, "expected the grant to be refused");
+  return result.errors;
+}
+
+function mentions(errors: string[], term: string) {
+  assert.ok(
+    errors.some((error) => error.includes(term)),
+    `no error names ${term}: ${errors.join("; ")}`,
+  );
+}
+
+describe("parseGrant", () => {
+  it("reads the provider grant", () => {
+    const grant = grantOf(fixture("provider"));
+    assert.equal(grant.type, "Agreement");
+    assert.equal(grant.assignee, STILLWELL);
+    assert.deepEqual(grant.restsOn, []);
+    assert.deepEqual(
+      grant.permissions.map((rule) => rule.action),
+      ["deliverApi", "fit", "grantUse", "storeOffline"],
+    );
+    assert.deepEqual(grant.permissions[0], {
+      action: "deliverApi",
+      target: {
+        source: "example-restricted",
+        products: ["levels", "predictions"],
+        observed: { from: new Date("2000-01-01T00:00:00Z"), to: new Date("2020-01-01T00:00:00Z") },
+      },
+      authorized: { from: new Date("2026-01-01T00:00:00Z"), to: new Date("2027-01-01T00:00:00Z") },
+      purposes: ["commercial", "research"],
+      duties: [{ action: "attribute", text: "Example Agency" }],
+    });
+  });
+
+  it("reads the customer grant", () => {
+    const grant = grantOf(fixture("customer-a"));
+    assert.equal(grant.assigner, STILLWELL);
+    assert.equal(grant.assignee, "urn:openwaters:account:example-customer-a");
+    assert.deepEqual(grant.restsOn, ["urn:stillwell:grant:example-agency:1"]);
+    assert.deepEqual(
+      grant.permissions.map((rule) => rule.action),
+      ["deliverApi", "storeOffline"],
+    );
+    assert.deepEqual(grant.permissions[0]!.target.products, ["predictions"]);
+    assert.deepEqual(grant.permissions[0]!.authorized, {
+      from: new Date("2026-03-01T00:00:00Z"),
+      to: new Date("2026-09-01T00:00:00Z"),
+    });
+  });
+
+  it("reads the public set", () => {
+    const grant = grantOf(fixture("public-set"));
+    assert.equal(grant.type, "Set");
+    assert.equal(grant.assignee, undefined);
+    assert.deepEqual(
+      grant.permissions.map((rule) => rule.action),
+      ["derive", "distribute", "reproduce", "display", "grantUse"],
+    );
+    assert.deepEqual(grant.permissions[0]!.authorized, {});
+    assert.equal(grant.permissions[0]!.purposes, undefined);
+  });
+
+  it("leaves a side of authorized open when dateTime has no bound there", () => {
+    const grant = grantOf(
+      (() => {
+        const json = fixture("provider");
+        json.permission[0].constraint = [
+          { leftOperand: "dateTime", operator: "lt", rightOperand: "2027-01-01T00:00:00Z" },
+        ];
+        return json;
+      })(),
+    );
+    assert.deepEqual(grant.permissions[0]!.authorized, { to: new Date("2027-01-01T00:00:00Z") });
+  });
+
+  it("turns gt and lteq into the half-open interval", () => {
+    const json = fixture("provider");
+    json.permission[0].constraint = [
+      { leftOperand: "dateTime", operator: "gt", rightOperand: "2026-01-01T00:00:00Z" },
+      { leftOperand: "dateTime", operator: "lteq", rightOperand: "2026-12-31T23:59:59Z" },
+    ];
+    assert.deepEqual(grantOf(json).permissions[0]!.authorized, {
+      from: new Date("2026-01-01T00:00:00.001Z"),
+      to: new Date("2026-12-31T23:59:59.001Z"),
+    });
+  });
+
+  it("reads territories and a delete duty", () => {
+    const json = fixture("provider");
+    json.permission[0].constraint.push({
+      leftOperand: "spatial",
+      operator: "isAnyOf",
+      rightOperand: ["CA", "US"],
+    });
+    json.permission[0].duty.push({ action: "delete", within: "P30D" });
+    const rule = grantOf(json).permissions[0]!;
+    assert.deepEqual(rule.territories, ["CA", "US"]);
+    assert.deepEqual(rule.duties[1], { action: "delete", within: "P30D" });
+  });
+
+  it("refuses what is not an object", () => {
+    for (const value of [null, [], "grant", 3]) {
+      assert.ok("errors" in parseGrant(value));
+    }
+  });
+
+  it("refuses an unknown top-level key by name", () => {
+    mentions(
+      refused((g) => (g.foo = 1)),
+      '"foo"',
+    );
+  });
+
+  it("refuses a wrong context, profile and type", () => {
+    mentions(
+      refused((g) => (g["@context"] = ["http://www.w3.org/ns/odrl.jsonld"])),
+      "@context",
+    );
+    mentions(
+      refused((g) => (g.profile = "https://example.com/other")),
+      "https://example.com/other",
+    );
+    mentions(
+      refused((g) => (g["@type"] = "Offer")),
+      '"Offer"',
+    );
+    assert.equal(PROFILE, fixture("provider").profile);
+  });
+
+  it("refuses an unknown action by name", () => {
+    mentions(
+      refused((g) => (g.permission[0].action = "sell")),
+      '"sell"',
+    );
+  });
+
+  it("refuses an unknown operand by name", () => {
+    mentions(
+      refused((g) => (g.permission[0].constraint[0].leftOperand = "count")),
+      '"count"',
+    );
+  });
+
+  it("refuses an unknown operator by name", () => {
+    mentions(
+      refused((g) => (g.permission[0].constraint[0].operator = "neq")),
+      '"neq"',
+    );
+  });
+
+  it("refuses an operator its operand does not take", () => {
+    mentions(
+      refused((g) => (g.permission[0].constraint[2].operator = "lt")),
+      '"lt"',
+    );
+  });
+
+  it("refuses an unknown product by name", () => {
+    mentions(
+      refused((g) => (g.permission[0].target.product = ["currents"])),
+      '"currents"',
+    );
+  });
+
+  it("refuses an unknown purpose and territory by name", () => {
+    mentions(
+      refused((g) => (g.permission[0].constraint[2].rightOperand = ["trading"])),
+      '"trading"',
+    );
+    mentions(
+      refused((g) =>
+        g.permission[0].constraint.push({
+          leftOperand: "spatial",
+          operator: "eq",
+          rightOperand: "Canada",
+        }),
+      ),
+      '"Canada"',
+    );
+  });
+
+  it("refuses an unknown duty by name", () => {
+    mentions(
+      refused((g) => (g.permission[0].duty[0].action = "compensate")),
+      '"compensate"',
+    );
+  });
+
+  it("refuses a duty on a prohibition and within on a duty that is not delete", () => {
+    mentions(
+      refused((g) => g.prohibition.push({ ...g.permission[0], action: "bulkExport" })),
+      "duty",
+    );
+    mentions(
+      refused((g) => (g.permission[0].duty[0].within = "P30D")),
+      '"within"',
+    );
+  });
+
+  it("refuses an unknown key in a rule, target and duty by name", () => {
+    mentions(
+      refused((g) => (g.permission[0].price = 1)),
+      '"price"',
+    );
+    mentions(
+      refused((g) => (g.permission[0].target.region = "x")),
+      '"region"',
+    );
+    mentions(
+      refused((g) => (g.permission[0].duty[0].fee = 1)),
+      '"fee"',
+    );
+  });
+
+  it("refuses a revocation window under five minutes", () => {
+    mentions(
+      refused((g) => (g.revocationWithin = "PT1M")),
+      "PT1M",
+    );
+    mentions(
+      refused((g) => (g.revocationWithin = "soon")),
+      '"soon"',
+    );
+  });
+
+  it("accepts a revocation window over five minutes", () => {
+    const json = fixture("provider");
+    json.revocationWithin = "PT1H";
+    grantOf(json);
+  });
+
+  it("refuses a date that is not full ISO 8601 in UTC", () => {
+    mentions(
+      refused((g) => (g.permission[0].constraint[0].rightOperand = "2026-01-01")),
+      '"2026-01-01"',
+    );
+    mentions(
+      refused((g) => (g.permission[0].target.observationPeriod.from = "2000-01-01T00:00:00+02:00")),
+      "2000-01-01T00:00:00+02:00",
+    );
+    mentions(
+      refused((g) => (g.permission[0].constraint[0].rightOperand = "2026-02-30T00:00:00Z")),
+      "2026-02-30T00:00:00Z",
+    );
+  });
+
+  it("refuses an interval whose from is after its to", () => {
+    mentions(
+      refused((g) => {
+        g.permission[0].target.observationPeriod = {
+          from: "2020-01-01T00:00:00Z",
+          to: "2000-01-01T00:00:00Z",
+        };
+      }),
+      "observationPeriod",
+    );
+    mentions(
+      refused((g) => (g.permission[0].constraint[0].rightOperand = "2028-01-01T00:00:00Z")),
+      "dateTime",
+    );
+  });
+
+  it("refuses parties that do not fit the grant's type", () => {
+    mentions(
+      refused((g) => (g.assigner = STILLWELL)),
+      STILLWELL,
+    );
+    mentions(
+      refused((g) => (g.assignee = "urn:stillwell:party:example-agency")),
+      "exactly one",
+    );
+    mentions(
+      refused((g) => (g.assignee = "someone")),
+      '"someone"',
+    );
+    mentions(
+      refused((g) => (g.assignee = "urn:openwaters:account:a b"), "customer-a"),
+      "a b",
+    );
+    mentions(
+      refused((g) => (g.assigner = "urn:openwaters:account:example-customer-a"), "customer-a"),
+      "urn:openwaters:account:example-customer-a",
+    );
+  });
+
+  it("refuses a Set with an assignee or restsOn, and an Agreement without them", () => {
+    mentions(
+      refused((g) => (g.assignee = STILLWELL), "public-set"),
+      "assignee",
+    );
+    mentions(
+      refused((g) => (g.restsOn = []), "public-set"),
+      "restsOn",
+    );
+    mentions(
+      refused((g) => delete g.restsOn),
+      "restsOn",
+    );
+    mentions(
+      refused((g) => delete g.assignee),
+      "assignee",
+    );
+  });
+
+  it("collects every error", () => {
+    const errors = refused((g) => {
+      g.foo = 1;
+      g.permission[0].action = "sell";
+      g.permission[0].target.product = ["currents"];
+      g.revocationWithin = "PT1M";
+    });
+    for (const term of ['"foo"', '"sell"', '"currents"', "PT1M"]) mentions(errors, term);
+  });
+
+  it("matches the context's includedIn declarations to the vocabulary", () => {
+    const context = JSON.parse(
+      readFileSync(new URL("../src/rights/v1.jsonld", import.meta.url), "utf8"),
+    );
+    const declared = Object.fromEntries(
+      context["@graph"].map((entry: Json) => [
+        entry["@id"].replace("sw:", ""),
+        entry["odrl:includedIn"]["@id"].replace("odrl:", ""),
+      ]),
+    );
+    assert.deepEqual(declared, INCLUDED_IN);
+  });
+});
