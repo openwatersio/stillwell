@@ -71,11 +71,23 @@ export function covers(a: Rule, b: Rule): boolean {
   return actionCovers(a.action, b.action) && reaches(a, b);
 }
 
+/** Whether an action lets Stillwell pass rights on to a customer: `grantUse` or `distribute`. */
+export function sublicenses(action: Action): boolean {
+  return action === "grantUse" || action === "distribute";
+}
+
 /** Whether a prohibition's action relates to the rule's and the two can apply to the same use. */
 function overlaps(prohibition: Rule, rule: Rule): boolean {
   return (
     (actionCovers(prohibition.action, rule.action) ||
       actionCovers(rule.action, prohibition.action)) &&
+    reachesOverlap(prohibition, rule)
+  );
+}
+
+/** Whether two rules can apply to the same use, whatever their actions. */
+function reachesOverlap(prohibition: Rule, rule: Rule): boolean {
+  return (
     targetsOverlap(prohibition.target, rule.target) &&
     intervalsOverlap(prohibition.authorized, rule.authorized) &&
     listsOverlap(prohibition.purposes, rule.purposes) &&
@@ -93,7 +105,11 @@ function dutiesCarried(upstream: Rule, duties: Rule["duties"]): boolean {
   );
 }
 
-/** Why a customer grant exceeds the provider grants it rests on; empty when it doesn't. */
+/**
+ * Why a customer grant exceeds the provider grants it rests on; empty when it doesn't. Each customer
+ * permission rests on one grant that both covers it and lets Stillwell sublicense it: permissions
+ * from two grants never combine.
+ */
 export function checkAuthority(grant: Grant, registry: Grant[]): string[] {
   if (grant.type !== "Agreement" || grant.assigner !== STILLWELL)
     return [`grant ${grant.uid} is not a customer Agreement from Stillwell`];
@@ -122,31 +138,50 @@ export function checkAuthority(grant: Grant, registry: Grant[]): string[] {
   if (upstreams.length === 0) return reasons;
 
   const names = upstreams.map((upstream) => upstream.uid).join(", ");
-  const permissions = upstreams.flatMap((upstream) => upstream.permissions);
   const prohibitions = upstreams.flatMap((upstream) => upstream.prohibitions);
 
   for (const rule of grant.permissions) {
     const where = `permission ${rule.action} of ${grant.uid}`;
-    const covering = permissions.filter((permission) => covers(permission, rule));
-    if (covering.length === 0) {
-      reasons.push(`${where} is not covered by ${names}`);
-      continue;
-    }
-    if (!covering.some((permission) => dutiesCarried(permission, rule.duties)))
-      reasons.push(`${where} drops a duty required by ${names}`);
-    const sublicensing = permissions.filter(
-      (permission) =>
-        (permission.action === "grantUse" || permission.action === "distribute") &&
-        reaches(permission, rule),
+    const covering = upstreams.filter((upstream) =>
+      upstream.permissions.some((permission) => covers(permission, rule)),
     );
-    if (sublicensing.length === 0)
-      reasons.push(`${where} is not covered by a grantUse or distribute permission in ${names}`);
-    else if (!sublicensing.some((permission) => dutiesCarried(permission, rule.duties)))
+    const carrying = covering.filter((upstream) =>
+      upstream.permissions.some(
+        (permission) => covers(permission, rule) && dutiesCarried(permission, rule.duties),
+      ),
+    );
+    const sublicensing = carrying.filter((upstream) =>
+      upstream.permissions.some(
+        (permission) => sublicenses(permission.action) && reaches(permission, rule),
+      ),
+    );
+    const inside = sublicensing.some((upstream) =>
+      upstream.permissions.some(
+        (permission) =>
+          sublicenses(permission.action) &&
+          reaches(permission, rule) &&
+          dutiesCarried(permission, rule.duties),
+      ),
+    );
+    if (covering.length === 0) reasons.push(`${where} is not covered by ${names}`);
+    else if (carrying.length === 0) reasons.push(`${where} drops a duty required by ${names}`);
+    else if (sublicensing.length === 0)
       reasons.push(
-        `${where} drops a duty required by a grantUse or distribute permission in ${names}`,
+        `${where} is not covered by a grantUse or distribute permission in the grant that covers it, ${carrying.map((upstream) => upstream.uid).join(", ")}`,
       );
+    else if (!inside)
+      reasons.push(
+        `${where} drops a duty required by a grantUse or distribute permission in ${sublicensing.map((upstream) => upstream.uid).join(", ")}`,
+      );
+
     if (prohibitions.some((prohibition) => overlaps(prohibition, rule)))
       reasons.push(`${where} overlaps a prohibition in ${names}`);
+    else if (
+      prohibitions.some(
+        (prohibition) => sublicenses(prohibition.action) && reachesOverlap(prohibition, rule),
+      )
+    )
+      reasons.push(`${where} overlaps a prohibition on grantUse or distribute in ${names}`);
   }
   return reasons;
 }

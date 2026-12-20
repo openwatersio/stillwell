@@ -191,8 +191,68 @@ describe("checkAuthority", () => {
       }),
     );
     const found = reasons(() => {}, [prohibits]);
+    // A distribute prohibition also bars sublicensing, so storeOffline is refused as well.
+    assert.equal(found.length, 2, found.join("; "));
     mentions(found, "deliverApi");
-    assert.equal(found.length, 1);
+    mentions(found, "storeOffline");
+  });
+
+  it("refuses every rule that an upstream grantUse prohibition overlaps, even on one station", () => {
+    for (const target of [
+      { source: "example-restricted" },
+      { source: "example-restricted", station: ["s1"] },
+    ]) {
+      const noSublicense = providerWithout((p) =>
+        p.prohibition.push({ action: "grantUse", target }),
+      );
+      const found = reasons(() => {}, [noSublicense]);
+      assert.equal(found.length, 2, found.join("; "));
+      mentions(found, "deliverApi");
+      mentions(found, "storeOffline");
+      mentions(found, "grantUse");
+    }
+    const elsewhere = providerWithout((p) =>
+      p.prohibition.push({ action: "grantUse", target: { source: "example-research" } }),
+    );
+    assert.deepEqual(
+      reasons(() => {}, [elsewhere]),
+      [],
+    );
+  });
+
+  it("never combines the permission for an action with sublicensing from another grant", () => {
+    const delivers = providerWithout((p) => {
+      p.permission = p.permission.filter((r: Json) => r.action !== "grantUse");
+    });
+    const sublicenses = providerWithout((p) => {
+      p.uid = "urn:stillwell:grant:example-agency-sublicense:1";
+      p.permission = p.permission.filter((r: Json) => r.action === "grantUse");
+    });
+    const found = reasons(
+      (c) => (c.restsOn = [delivers.uid, sublicenses.uid]),
+      [delivers, sublicenses],
+    );
+    mentions(found, "deliverApi");
+    mentions(found, "grantUse");
+  });
+
+  it("accepts a customer grant whose rules each rest on a different provider grant", () => {
+    const second = providerWithout((p) => {
+      p.uid = "urn:stillwell:grant:example-agency-2:1";
+      p.assigner = "urn:stillwell:party:example-agency-2";
+      for (const r of p.permission) r.target.source = "example-restricted-2";
+    });
+    const found = reasons(
+      (c) => {
+        c.restsOn = [provider.uid, second.uid];
+        c.permission.push({
+          ...c.permission[0],
+          target: { ...c.permission[0].target, source: "example-restricted-2" },
+        });
+      },
+      [provider, second],
+    );
+    assert.deepEqual(found, []);
   });
 
   it("ignores a prohibition that cannot overlap", () => {
