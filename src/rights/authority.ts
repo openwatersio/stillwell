@@ -1,0 +1,142 @@
+import type { Grant, Interval, Rule, Target } from "./grant.ts";
+import { INCLUDED_IN, STILLWELL } from "./vocabulary.ts";
+import type { Action } from "./vocabulary.ts";
+
+/** Whether action `a` is `b` or an ancestor of `b` through INCLUDED_IN. */
+function actionCovers(a: Action, b: Action): boolean {
+  for (let current: Action | undefined = b; current; current = INCLUDED_IN[current])
+    if (current === a) return true;
+  return false;
+}
+
+/** Whether interval `a` contains interval `b`; an absent bound is unlimited. */
+function intervalContains(a: Interval, b: Interval): boolean {
+  if (a.from && !(b.from && b.from >= a.from)) return false;
+  if (a.to && !(b.to && b.to <= a.to)) return false;
+  return true;
+}
+
+/** Whether two half-open intervals share an instant. */
+function intervalsOverlap(a: Interval, b: Interval): boolean {
+  const from = a.from && b.from ? (a.from > b.from ? a.from : b.from) : (a.from ?? b.from);
+  const to = a.to && b.to ? (a.to < b.to ? a.to : b.to) : (a.to ?? b.to);
+  return !from || !to || from < to;
+}
+
+/** Whether limit `a` holds every item of limit `b`; an absent limit is unlimited. */
+function listContains(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  if (!a) return true;
+  return b !== undefined && b.every((item) => a.includes(item));
+}
+
+/** Whether two limits share an item; an absent limit shares with everything. */
+function listsOverlap(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  return !a || !b || a.some((item) => b.includes(item));
+}
+
+/** Whether target `a` holds all of target `b`. */
+function targetContains(a: Target, b: Target): boolean {
+  return (
+    a.source === b.source &&
+    listContains(a.stations, b.stations) &&
+    listContains(a.deployments, b.deployments) &&
+    listContains(a.products, b.products) &&
+    intervalContains(a.observed ?? {}, b.observed ?? {})
+  );
+}
+
+/** Whether two targets can name the same observations. */
+function targetsOverlap(a: Target, b: Target): boolean {
+  return (
+    a.source === b.source &&
+    listsOverlap(a.stations, b.stations) &&
+    listsOverlap(a.deployments, b.deployments) &&
+    listsOverlap(a.products, b.products) &&
+    intervalsOverlap(a.observed ?? {}, b.observed ?? {})
+  );
+}
+
+/** Whether `a` is at least as wide as `b` in target, period, purposes and territories, whatever the actions. */
+function reaches(a: Rule, b: Rule): boolean {
+  return (
+    targetContains(a.target, b.target) &&
+    intervalContains(a.authorized, b.authorized) &&
+    listContains(a.purposes, b.purposes) &&
+    listContains(a.territories, b.territories)
+  );
+}
+
+/** Whether a covers b: same or broader action, target, authorized period, purposes and territories. */
+export function covers(a: Rule, b: Rule): boolean {
+  return actionCovers(a.action, b.action) && reaches(a, b);
+}
+
+/** Whether a prohibition's action relates to the rule's and the two can apply to the same use. */
+function overlaps(prohibition: Rule, rule: Rule): boolean {
+  return (
+    (actionCovers(prohibition.action, rule.action) ||
+      actionCovers(rule.action, prohibition.action)) &&
+    targetsOverlap(prohibition.target, rule.target) &&
+    intervalsOverlap(prohibition.authorized, rule.authorized) &&
+    listsOverlap(prohibition.purposes, rule.purposes) &&
+    listsOverlap(prohibition.territories, rule.territories)
+  );
+}
+
+/** Whether every duty of `upstream` appears in `duties`, compared by action, text and within. */
+function dutiesCarried(upstream: Rule, duties: Rule["duties"]): boolean {
+  return upstream.duties.every((needed) =>
+    duties.some(
+      (duty) =>
+        duty.action === needed.action && duty.text === needed.text && duty.within === needed.within,
+    ),
+  );
+}
+
+/** Why a customer grant exceeds the provider grants it rests on; empty when it doesn't. */
+export function checkAuthority(grant: Grant, registry: Grant[]): string[] {
+  if (grant.type !== "Agreement" || grant.assigner !== STILLWELL)
+    return [`grant ${grant.uid} is not a customer Agreement from Stillwell`];
+  if (grant.restsOn.length === 0) return [`grant ${grant.uid} rests on no provider grant`];
+
+  const reasons: string[] = [];
+  const upstreams: Grant[] = [];
+  for (const uid of grant.restsOn) {
+    const found = registry.find((candidate) => candidate.uid === uid);
+    if (!found) reasons.push(`grant ${grant.uid} rests on ${uid}, which is not in the registry`);
+    else if (
+      found.type === "Agreement" &&
+      found.assignee === STILLWELL &&
+      found.assigner !== STILLWELL
+    )
+      upstreams.push(found);
+    else if (found.type === "Set") upstreams.push(found);
+    else reasons.push(`grant ${grant.uid} rests on ${uid}, which is not a provider grant`);
+  }
+  if (upstreams.length === 0) return reasons;
+
+  const names = upstreams.map((upstream) => upstream.uid).join(", ");
+  const permissions = upstreams.flatMap((upstream) => upstream.permissions);
+  const prohibitions = upstreams.flatMap((upstream) => upstream.prohibitions);
+
+  for (const rule of grant.permissions) {
+    const where = `permission ${rule.action} of ${grant.uid}`;
+    const covering = permissions.filter((permission) => covers(permission, rule));
+    if (covering.length === 0) {
+      reasons.push(`${where} is not covered by ${names}`);
+      continue;
+    }
+    if (!covering.some((permission) => dutiesCarried(permission, rule.duties)))
+      reasons.push(`${where} drops a duty required by ${names}`);
+    const sublicensed = permissions.some(
+      (permission) =>
+        (permission.action === "grantUse" || permission.action === "distribute") &&
+        reaches(permission, rule),
+    );
+    if (!sublicensed)
+      reasons.push(`${where} is not covered by a grantUse or distribute permission in ${names}`);
+    if (prohibitions.some((prohibition) => overlaps(prohibition, rule)))
+      reasons.push(`${where} overlaps a prohibition in ${names}`);
+  }
+  return reasons;
+}

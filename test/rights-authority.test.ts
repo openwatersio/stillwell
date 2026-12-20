@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import { checkAuthority, covers } from "../src/rights/authority.ts";
+import { parseGrant, type Grant, type Rule } from "../src/rights/grant.ts";
+
+type Json = Record<string, any>;
+
+function fixture(name: string): Json {
+  return JSON.parse(
+    readFileSync(new URL(`./fixtures/rights/${name}.jsonld`, import.meta.url), "utf8"),
+  );
+}
+
+function grantOf(json: unknown): Grant {
+  const result = parseGrant(json);
+  assert.ok("grant" in result, "errors" in result ? result.errors.join("; ") : "");
+  return result.grant;
+}
+
+const provider = grantOf(fixture("provider"));
+
+/** The reasons for a clone of `customer-a` after `mutate`, checked against `registry`. */
+function reasons(mutate: (customer: Json) => void, registry: Grant[] = [provider]): string[] {
+  const json = fixture("customer-a");
+  mutate(json);
+  return checkAuthority(grantOf(json), registry);
+}
+
+function mentions(found: string[], term: string) {
+  assert.ok(
+    found.some((reason) => reason.includes(term)),
+    `no reason names ${term}: ${found.join("; ")}`,
+  );
+}
+
+function providerWithout(mutate: (json: Json) => void): Grant {
+  const json = fixture("provider");
+  mutate(json);
+  return grantOf(json);
+}
+
+describe("checkAuthority", () => {
+  it("accepts customer-a and customer-b against the provider", () => {
+    assert.deepEqual(checkAuthority(grantOf(fixture("customer-a")), [provider]), []);
+    assert.deepEqual(checkAuthority(grantOf(fixture("customer-b")), [provider]), []);
+  });
+
+  it("refuses an action the provider does not grant", () => {
+    const found = reasons((c) => {
+      c.permission.push({ ...c.permission[0], action: "bulkExport" });
+    });
+    mentions(found, "bulkExport");
+    mentions(found, provider.uid);
+  });
+
+  it("refuses a period that runs past the provider's", () => {
+    mentions(
+      reasons((c) => (c.permission[0].constraint[1].rightOperand = "2027-06-01T00:00:00Z")),
+      "deliverApi",
+    );
+  });
+
+  it("refuses an unbounded period where the provider's is bounded", () => {
+    mentions(
+      reasons((c) => (c.permission[0].constraint = [c.permission[0].constraint[2]])),
+      "deliverApi",
+    );
+  });
+
+  it("refuses a product the provider does not grant", () => {
+    mentions(
+      reasons((c) => (c.permission[0].target.product = ["levels", "fits"])),
+      "deliverApi",
+    );
+  });
+
+  it("refuses an observation period wider than the provider's", () => {
+    mentions(
+      reasons((c) => (c.permission[0].target.observationPeriod.from = "1990-01-01T00:00:00Z")),
+      "deliverApi",
+    );
+  });
+
+  it("refuses purposes dropped where the provider limits them", () => {
+    mentions(
+      reasons((c) => (c.permission[0].constraint = c.permission[0].constraint.slice(0, 2))),
+      "deliverApi",
+    );
+  });
+
+  it("refuses a purpose the provider does not grant", () => {
+    mentions(
+      reasons((c) => (c.permission[0].constraint[2].rightOperand = ["commercial", "education"])),
+      "deliverApi",
+    );
+  });
+
+  it("refuses a territory limit absent from the customer's rule only where upstream has one", () => {
+    assert.deepEqual(
+      reasons((c) =>
+        c.permission[0].constraint.push({
+          leftOperand: "spatial",
+          operator: "isAnyOf",
+          rightOperand: ["CA", "US"],
+        }),
+      ),
+      [],
+    );
+    const limited = providerWithout((p) =>
+      p.permission.forEach((rule: Json) =>
+        rule.constraint.push({ leftOperand: "spatial", operator: "eq", rightOperand: "CA" }),
+      ),
+    );
+    mentions(
+      reasons(() => {}, [limited]),
+      "deliverApi",
+    );
+  });
+
+  it("refuses a station the provider's station list lacks, and an unlimited station list under a limited one", () => {
+    const limited = providerWithout((p) =>
+      p.permission.forEach((rule: Json) => (rule.target.station = ["s1", "s2"])),
+    );
+    mentions(
+      reasons(() => {}, [limited]),
+      "deliverApi",
+    );
+    assert.deepEqual(
+      reasons((c) => c.permission.forEach((r: Json) => (r.target.station = ["s1"])), [limited]),
+      [],
+    );
+    mentions(
+      reasons((c) => c.permission.forEach((r: Json) => (r.target.station = ["s3"])), [limited]),
+      "deliverApi",
+    );
+  });
+
+  it("refuses a different source", () => {
+    mentions(
+      reasons((c) => (c.permission[0].target.source = "example-research")),
+      "deliverApi",
+    );
+  });
+
+  it("refuses when the attribute duty is dropped", () => {
+    mentions(
+      reasons((c) => (c.permission[0].duty = [])),
+      "deliverApi",
+    );
+  });
+
+  it("refuses when a duty's text differs", () => {
+    mentions(
+      reasons((c) => (c.permission[0].duty[0].text = "Someone Else")),
+      "deliverApi",
+    );
+  });
+
+  it("refuses when the provider grants no grantUse", () => {
+    const noGrantUse = providerWithout(
+      (p) => (p.permission = p.permission.filter((r: Json) => r.action !== "grantUse")),
+    );
+    mentions(
+      reasons(() => {}, [noGrantUse]),
+      "deliverApi",
+    );
+  });
+
+  it("accepts distribute in place of grantUse", () => {
+    const distributes = providerWithout((p) =>
+      p.permission.forEach((r: Json) => {
+        if (r.action === "grantUse") r.action = "distribute";
+      }),
+    );
+    assert.deepEqual(
+      reasons(() => {}, [distributes]),
+      [],
+    );
+  });
+
+  it("refuses when a provider prohibition overlaps the rule", () => {
+    const prohibits = providerWithout((p) =>
+      p.prohibition.push({
+        action: "distribute",
+        target: { source: "example-restricted", product: ["predictions"] },
+        constraint: [
+          { leftOperand: "dateTime", operator: "gteq", rightOperand: "2026-06-01T00:00:00Z" },
+          { leftOperand: "dateTime", operator: "lt", rightOperand: "2026-07-01T00:00:00Z" },
+        ],
+      }),
+    );
+    const found = reasons(() => {}, [prohibits]);
+    mentions(found, "deliverApi");
+    assert.equal(found.length, 1);
+  });
+
+  it("ignores a prohibition that cannot overlap", () => {
+    const elsewhere = providerWithout((p) =>
+      p.prohibition.push(
+        { action: "deliverApi", target: { source: "example-research" } },
+        { action: "fit", target: { source: "example-restricted", product: ["predictions"] } },
+        {
+          action: "deliverApi",
+          target: { source: "example-restricted" },
+          constraint: [
+            { leftOperand: "dateTime", operator: "gteq", rightOperand: "2026-09-01T00:00:00Z" },
+          ],
+        },
+      ),
+    );
+    assert.deepEqual(
+      reasons(() => {}, [elsewhere]),
+      [],
+    );
+  });
+
+  it("refuses a restsOn uid the registry does not hold", () => {
+    const found = reasons(() => {}, []);
+    mentions(found, provider.uid);
+  });
+
+  it("refuses an empty restsOn", () => {
+    assert.ok(reasons((c) => (c.restsOn = [])).length > 0);
+  });
+
+  it("refuses a customer grant resting on another customer grant", () => {
+    const other = grantOf(fixture("customer-b"));
+    const found = reasons((c) => (c.restsOn = [other.uid]), [other]);
+    mentions(found, other.uid);
+  });
+
+  it("refuses a grant that is not a customer Agreement, with one reason", () => {
+    assert.equal(checkAuthority(provider, [provider]).length, 1);
+    assert.equal(checkAuthority(grantOf(fixture("public-set")), [provider]).length, 1);
+  });
+
+  it("accepts a customer grant resting on a public Set, and refuses a missing duty", () => {
+    const set = grantOf(fixture("public-set"));
+    const customer = (duty: Json[]) =>
+      grantOf({
+        ...fixture("customer-a"),
+        restsOn: [set.uid],
+        permission: [
+          {
+            action: "deliverApi",
+            target: { source: "example-open", product: ["levels"] },
+            duty,
+          },
+        ],
+      });
+    assert.deepEqual(
+      checkAuthority(customer([{ action: "attribute", text: "Example Open Agency" }]), [set]),
+      [],
+    );
+    mentions(checkAuthority(customer([]), [set]), "deliverApi");
+  });
+
+  it("never puts a party id in a reason", () => {
+    const found = reasons((c) => {
+      c.permission.push({ ...c.permission[0], action: "bulkExport" });
+    });
+    for (const reason of found) assert.ok(!reason.includes("urn:openwaters:account"), reason);
+    for (const reason of found) assert.ok(!reason.includes("urn:stillwell:party"), reason);
+  });
+});
+
+describe("covers", () => {
+  const rule = (json: Json): Rule => grantOf(json).permissions[0]!;
+  const a = rule(fixture("provider"));
+  const b = rule(fixture("customer-a"));
+
+  it("covers the same rule, and a narrower one", () => {
+    assert.ok(covers(a, a));
+    assert.ok(covers(a, b));
+  });
+
+  it("does not cover a broader rule", () => {
+    assert.ok(!covers(b, a));
+  });
+
+  it("covers a narrower action through INCLUDED_IN", () => {
+    const distribute: Rule = { ...a, action: "distribute" };
+    assert.ok(covers(distribute, { ...a, action: "deliverApi" }));
+    assert.ok(!covers({ ...a, action: "deliverApi" }, distribute));
+  });
+});
