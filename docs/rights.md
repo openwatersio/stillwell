@@ -10,6 +10,8 @@ The profile is `https://stillwell.openwaters.io/ns/rights/v1`. Its context file 
 
 A terms record describes what a provider permits and prohibits for one source: who may do what with which data, when, and what they owe for it. It is an ODRL `Set`. Its `assigner` is the provider, a provider party such as `urn:stillwell:party:example-agency`, and never Stillwell, `urn:stillwell:party:stillwell`. The record names no assignee, so its rules apply to everyone, except a rule that names Stillwell as its own `assignee`, which applies to Stillwell alone.
 
+A source's record lives beside its adapter, at `src/sources/<id>/rights.jsonld`, and its `uid` and every rule's `source` use that ID. [`src/sources/coops/rights.jsonld`](../src/sources/coops/rights.jsonld) is a worked example, read from NOAA CO-OPS's published terms alone.
+
 ## Public facts and private findings
 
 A record lives beside its source's adapter and is public. Each rule rests on evidence that is either a public fact, a page anyone can read, or a private finding. Where a provider has agreed or said something to Stillwell that its pages do not, the record carries the rule with private evidence, and the agreement or reply itself is not published. The maintainers keep the original of every private finding, and a private finding is checked by a maintainer who has it.
