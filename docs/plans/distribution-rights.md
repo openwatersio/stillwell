@@ -17,7 +17,7 @@ The work has two parts. The first builds the system that records grants and deci
 
 ## Non-goals
 
-- Payment processing, billing, token issuance and rate limits. Open Waters accounts hold a caller's identity, plan and tokens, and revoke a token. The gateway checks the token. Stillwell never sees one.
+- Payment processing, billing, token issuance and rate limits. Open Waters accounts hold a caller's identity, plan and keys, and revoke a key. Stillwell checks a token as [aiscast](https://github.com/openwatersio/aiscast) does and issues none.
 - A general ODRL or JSON-LD processor. The profile is a closed subset and anything outside it is refused.
 - Negotiating with any agency, adding a restricted source, or changing any source's `commercial_use` or `redistribution`. Research that disagrees with a current value opens an issue.
 - Tidal currents. [Their plan](current-observations.md) pins grant versions in its own records and reuses this decision function.
@@ -74,9 +74,10 @@ Grants are immutable JSON files, one per version, under a `grants/` root that `s
 
 ### Enforcement
 
-- **Two revocations.** Accounts revoke a token or close an account, and the gateway then stops asserting that owner. Stillwell revokes a grant, and the owner's valid token then gets the open API's answer. Neither stands in for the other.
-- **Freshness.** The Worker keeps the last set of grants it read and uses it for up to five minutes past a failed reload, the limit Open Waters services give an entitlement snapshot. Past that, private grants permit nothing and the open path carries on. A revocation it has read stays in force however old the set is. Nothing missing ever means permitted.
-- **API.** `apiHandler` takes an optional recipient, the owner ID. The Worker reads it from a header the gateway sets on the service binding after checking the caller's token against the account, and the open path with no recipient behaves exactly as today, 451 included. With a recipient, the handler asks `decide` before reading, and again on every cache hit.
+- **Two revocations.** Accounts revoke a key, replace a token or close an account, and Stillwell then refuses that token. Stillwell revokes a grant, and the owner's valid token then gets the open API's answer. Neither stands in for the other.
+- **Freshness.** The Worker keeps the last accounts feed and the last set of grants it read, and uses each for up to five minutes past a failed reload, the limit aiscast gives the feed. Past that, private grants permit nothing and the open path carries on. A revoked key, a replaced token and a revoked grant it has read stay refused however old the copy is. Nothing missing ever means permitted.
+- **Tokens.** A caller sends the token aiscast mints for an Open Waters account's key, `ak1.<claims>.<signature>`, as `Authorization: Bearer`. The gateway passes the request through unchanged. The Worker verifies the Ed25519 signature against the issuers' public keys it is configured with, checks the expiry, and refuses a subject the accounts feed lists as revoked, or a token issued before its key's replacement. The feed maps the token's key to its account's owner ID. A key the feed lists under two accounts maps to neither. A token that fails any check is refused with 401 and never falls back to the open answer, so a caller learns its token is bad.
+- **API.** `apiHandler` takes an optional recipient, the owner ID the Worker resolved. A request with no token behaves exactly as today, 451 included. With a recipient, the handler asks `decide` before reading, and again on every cache hit.
 - **Caches.** A response decided under a grant is `private`, is keyed by recipient and grant versions, and never outlives the decision's expiry. The shared key and the last-good copy hold only open responses. A revocation changes the grant versions, so old keys stop matching.
 - **Catalogues and files.** Restricted stations get their own catalogue under the restricted root. Public `stations.parquet`, `sources.json`, `errata.json` and checks files never list them. Direct object access is refused by the bucket being private, and exports ask `decide` per file.
 - **Usage.** Each granted delivery appends a record of grant version, recipient, product, period and count, keyed by a request ID so a retry counts once. A report script totals usage per provider grant and applies synthetic revenue-share terms.
@@ -87,7 +88,7 @@ Each step is a pull request that passes `npm run check` on its own.
 
 1. The profile, context, validator, `decide`, synthetic fixtures and the profile's documentation. No behaviour changes.
 2. The registry and the `grants` commands, with the root-overlap check and read-back.
-3. API and cache enforcement behind the optional recipient, with the acceptance tests from the issue, and the revocation window in the [terms guide](../../site/src/content/docs/docs/guides/terms.mdx).
+3. Token verification and the accounts feed reader, then API and cache enforcement behind the optional recipient, with the acceptance tests from the issue, and the revocation window in the [terms guide](../../site/src/content/docs/docs/guides/terms.mdx).
 4. Restricted catalogue and export checks.
 5. Usage records and the provider report.
 
@@ -115,8 +116,8 @@ Research runs one agent per source against the source's own published terms, aft
 
 - **A grant can widen the open API's answer.** A grant can permit a named recipient a station the open API refuses for `commercial_use`, such as a research user and a research-only record. It can never permit a withheld record, and a prohibition never narrows what anyone can download from the public store.
 - **A revocation takes effect within five minutes.** The Worker reloads grants every minute, and a response decided under a grant is cached for no more than five. Stillwell's published terms state this window, and so does the profile's documentation, so a provider knows it before it grants anything. A provider grant that asks for a shorter window fails validation.
-- **The gateway's side.** The gateway resolves a token to its account's owner ID, sends that and a request ID on the service binding, strips any such header a caller sent, and does not cache responses that are `private`. That change is made in the gateway's repository.
+- **Tokens and checks are aiscast's.** Stillwell verifies the same tokens against the same issuers and reads the same accounts feed for owners, revoked keys and replaced tokens. The gateway stays a pass-through, and responses decided under a grant are `private`, so nothing between the Worker and the caller stores them. The feed is read with a credential of Stillwell's own.
 
 ## Left to the builder
 
-File and function names, the exact URN shapes, the JSON layout of the private envelope, the header name agreed with the gateway, and how fixtures are organised in `test/`.
+File and function names, the exact URN shapes, the JSON layout of the private envelope, and how fixtures are organised in `test/`.
