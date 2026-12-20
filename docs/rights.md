@@ -1,6 +1,6 @@
 # Rights profile
 
-How a source's published terms are written down and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)) and the terms reader ([`terms.ts`](../src/rights/terms.ts)).
+How a source's published terms are written down and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)) the terms reader ([`terms.ts`](../src/rights/terms.ts)) and the summary ([`describe.ts`](../src/rights/describe.ts)).
 
 The profile is a closed subset of [W3C ODRL 2.2](https://www.w3.org/TR/odrl-model/): it uses ODRL 2.2's terms where ODRL has them, adds its own under a fixed context, and is read by Stillwell's own parser. It is not read by a general JSON-LD or ODRL processor, and no such processor has checked it. Anything the profile does not define is refused by name, and nothing missing is read as permitted.
 
@@ -154,6 +154,15 @@ Evidence says where a rule came from. It changes nothing about what the rule per
 - a duty on a prohibition, a `text` or `within` on a duty that does not take it, an `attribute` or `notice` duty without visible `text`, and an `obtainConsent` duty whose `text` has none;
 - empty `evidence`, a citation whose `url` is not an https URL, whose `readOn` is not a real `YYYY-MM-DD` date, whose `section` is blank or whose `digest` is not a sha256 digest;
 - an `unconfirmed` entry with no visible `question`, an empty `product` list, or an action already listed for the same products.
+
+## Summary
+
+`summarize` reduces a terms record to two answers, for listing sources side by side. It is conservative: anything the record leaves unclear is `false`.
+
+- `redistribution` is true when a `publish` or `distribute` permission covers the whole source, with no `station`, `deployment`, `product` or `observationPeriod` narrowing and no `computed` origin, carries no constraint on `purpose`, `spatial`, `stationCount` or `predictionHorizon`, and owes no `compensate` or `obtainConsent` duty; and no prohibition on `publish` or `distribute` covers the whole source without a constraint. Terms that allow distribution only for some purposes, even every purpose but one, do not count.
+- `commercialUse` is true when a `distribute` or `deliverApi` permission meets the same conditions, except that its `purpose` constraint may be absent or include `commercial`; and no prohibition on `distribute` or `deliverApi` names no purpose or names `commercial`.
+
+A `dateTime` constraint on a permission does not change either answer.
 
 ## What this layer does not do
 
