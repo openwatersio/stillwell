@@ -17,7 +17,7 @@ The work has two parts. The first builds the system that records grants and deci
 
 ## Non-goals
 
-- Payment processing, billing, token issuance and rate limits. The gateway owns caller identity.
+- Payment processing, billing, token issuance and rate limits. Open Waters accounts hold a caller's identity, plan and tokens, and revoke a token. The gateway checks the token. Stillwell never sees one.
 - A general ODRL or JSON-LD processor. The profile is a closed subset and anything outside it is refused.
 - Negotiating with any agency, adding a restricted source, or changing any source's `commercial_use` or `redistribution`. Research that disagrees with a current value opens an issue.
 - Tidal currents. [Their plan](current-observations.md) pins grant versions in its own records and reuses this decision function.
@@ -48,7 +48,7 @@ The work has two parts. The first builds the system that records grants and deci
 
 Profile `https://stillwell.openwaters.io/ns/rights/v1`, with a context file shipped in the repository and never fetched. A grant is an `Agreement` with `uid` (which includes its version), `profile`, `assigner`, `assignee`, and `permission` and `prohibition` rules. Each rule has one `action`, a `target`, `constraint`s and, on permissions, `duty`s. Evidence, revocation history and commercial terms sit in a private envelope around the agreement, outside the policy.
 
-- **Parties** are opaque URNs. `urn:stillwell:party:stillwell` is Stillwell. A provider grant has the provider as assigner and Stillwell as assignee. A customer grant has Stillwell as assigner.
+- **Parties** are opaque URNs. `urn:stillwell:party:stillwell` is Stillwell. A provider grant has the provider as assigner and Stillwell as assignee. A customer grant has Stillwell as assigner and an Open Waters account as assignee, named by the account's owner ID: the random ID an account keeps until it closes, which stays the same when its tokens change and when a person's account becomes an organization's. An owner ID is private, as a grant is.
 - **Actions.** From ODRL: `derive`, `display`, `distribute`, `grantUse`, and the duty `attribute`. Profile actions, each declared `includedIn` an ODRL action: `fit` (harmonic fitting), `publish` (the public archive), `deliverApi` (authenticated API delivery), `bulkExport`, `storeOffline`, `distributeDerivative`.
 - **Targets** are a source, narrowed by profile refinements `station`, `deployment`, `product` (`levels`, `extremes`, `predictions`, `fits`, `constituents`, `datums`) and `observationPeriod`.
 - **Constraints.** `dateTime` is when use is authorized. `observationPeriod` is which observations are covered. `purpose` and `spatial` carry use and territory limits from closed lists. Operators are `eq`, `lt`, `lteq`, `gt`, `gteq`, `isAnyOf`.
@@ -74,7 +74,9 @@ Grants are immutable JSON files, one per version, under a `grants/` root that `s
 
 ### Enforcement
 
-- **API.** `apiHandler` takes an optional recipient. The Worker reads it from a header the gateway sets on the service binding, and the open path with no recipient behaves exactly as today, 451 included. With a recipient, the handler asks `decide` before reading, and again on every cache hit.
+- **Two revocations.** Accounts revoke a token or close an account, and the gateway then stops asserting that owner. Stillwell revokes a grant, and the owner's valid token then gets the open API's answer. Neither stands in for the other.
+- **Freshness.** The Worker keeps the last set of grants it read and uses it for up to five minutes past a failed reload, the limit Open Waters services give an entitlement snapshot. Past that, private grants permit nothing and the open path carries on. A revocation it has read stays in force however old the set is. Nothing missing ever means permitted.
+- **API.** `apiHandler` takes an optional recipient, the owner ID. The Worker reads it from a header the gateway sets on the service binding after checking the caller's token against the account, and the open path with no recipient behaves exactly as today, 451 included. With a recipient, the handler asks `decide` before reading, and again on every cache hit.
 - **Caches.** A response decided under a grant is `private`, is keyed by recipient and grant versions, and never outlives the decision's expiry. The shared key and the last-good copy hold only open responses. A revocation changes the grant versions, so old keys stop matching.
 - **Catalogues and files.** Restricted stations get their own catalogue under the restricted root. Public `stations.parquet`, `sources.json`, `errata.json` and checks files never list them. Direct object access is refused by the bucket being private, and exports ask `decide` per file.
 - **Usage.** Each granted delivery appends a record of grant version, recipient, product, period and count, keyed by a request ID so a retry counts once. A report script totals usage per provider grant and applies synthetic revenue-share terms.
@@ -112,8 +114,8 @@ Research runs one agent per source against the source's own published terms, aft
 ## Open for the maintainer
 
 1. **Whether a grant can widen the open API's answer.** Proposed: a grant can permit a named recipient a station the open API refuses for `commercial_use`, such as a research user and a research-only record. It can never permit a withheld record, and a prohibition never narrows what anyone can download from the public store.
-2. **How soon a revocation takes effect.** Proposed: within ten minutes, the interval at which the Worker reloads its catalogue, with responses decided under a grant cached for no more than five.
-3. **The gateway's side.** This plan assumes the gateway authenticates the caller, maps it to a party URN, sends that and a request ID on the service binding, and does not cache responses that are `private`. That change is made in the gateway's repository.
+2. **How soon a revocation takes effect.** Proposed: within five minutes. The Worker reloads grants every minute, and a response decided under a grant is cached for no more than five.
+3. **The gateway's side.** The gateway resolves a token to its account's owner ID, sends that and a request ID on the service binding, strips any such header a caller sent, and does not cache responses that are `private`. That change is made in the gateway's repository.
 
 ## Left to the builder
 
