@@ -279,11 +279,13 @@ describe("decide", () => {
     assert.equal(decide(request({ subjects, purpose: undefined }), grants, NOW).effect, "open");
   });
 
-  it("throws on two grants sharing a uid, naming it", () => {
+  it("denies when two grants share a uid, naming it", () => {
     const twin = variant("customer-b", (c) => (c.uid = customerA.uid));
-    assert.throws(
-      () => decide(request(), registry([provider, customerA, twin]), NOW),
-      (error: unknown) => error instanceof Error && error.message.includes(customerA.uid),
+    const decision = decide(request(), registry([provider, customerA, twin]), NOW);
+    assert.equal(decision.effect, "deny");
+    assert.ok(
+      decision.reasons.some((reason) => reason.includes(customerA.uid)),
+      decision.reasons.join("; "),
     );
   });
 
@@ -330,8 +332,14 @@ describe("decide", () => {
     );
   });
 
-  it("applies a purpose-limited prohibition only to a request stating that purpose", () => {
+  it("applies a purpose-limited prohibition to a request stating that purpose or none", () => {
+    const anyPurpose = variant("provider", (p) => {
+      for (const rule of p.permission)
+        rule.constraint = rule.constraint.filter((c: Json) => c.leftOperand !== "purpose");
+    });
     const noCommercial = variant("customer-a", (c) => {
+      for (const rule of c.permission)
+        rule.constraint = rule.constraint.filter((c: Json) => c.leftOperand !== "purpose");
       c.prohibition = [
         {
           action: "distribute",
@@ -340,9 +348,203 @@ describe("decide", () => {
         },
       ];
     });
-    const grants = registry([provider, noCommercial]);
+    const grants = registry([anyPurpose, noCommercial]);
     assert.equal(decide(request({ purpose: "commercial" }), grants, NOW).effect, "deny");
+    assert.equal(decide(request({ purpose: undefined }), grants, NOW).effect, "deny");
     assert.equal(decide(request({ purpose: "research" }), grants, NOW).effect, "permit");
+  });
+
+  it("applies a territory-limited prohibition to a request stating that territory or none", () => {
+    const notInUs = variant("customer-a", (c) => {
+      c.prohibition = [
+        {
+          action: "deliverApi",
+          target: { source: "example-restricted" },
+          constraint: [{ leftOperand: "spatial", operator: "eq", rightOperand: "US" }],
+        },
+      ];
+    });
+    const grants = registry([provider, notInUs]);
+    assert.equal(decide(request({ territory: "US" }), grants, NOW).effect, "deny");
+    assert.equal(decide(request({ territory: undefined }), grants, NOW).effect, "deny");
+    assert.equal(decide(request({ territory: "CA" }), grants, NOW).effect, "permit");
+  });
+
+  it("holds a computed product to the purposes and territories of the fit permission", () => {
+    const researchFit = variant("provider", (p) => {
+      const fit = p.permission.find((rule: Json) => rule.action === "fit");
+      fit.constraint[2].rightOperand = ["research"];
+    });
+    const byPurpose = registry([researchFit, customerA]);
+    assert.equal(decide(request({ purpose: "commercial" }), byPurpose, NOW).effect, "deny");
+    assert.equal(decide(request({ purpose: "research" }), byPurpose, NOW).effect, "permit");
+
+    const canadaFit = variant("provider", (p) => {
+      p.permission
+        .find((rule: Json) => rule.action === "fit")
+        .constraint.push({ leftOperand: "spatial", operator: "eq", rightOperand: "CA" });
+    });
+    const byTerritory = registry([canadaFit, customerA]);
+    assert.equal(decide(request({ territory: "US" }), byTerritory, NOW).effect, "deny");
+    assert.equal(decide(request({ territory: undefined }), byTerritory, NOW).effect, "deny");
+    assert.equal(decide(request({ territory: "CA" }), byTerritory, NOW).effect, "permit");
+  });
+
+  it("denies a computed product when the customer grant prohibits fit or derive", () => {
+    for (const action of ["fit", "derive"]) {
+      const noFit = variant("customer-a", (c) => {
+        c.prohibition = [{ action, target: { source: "example-restricted" } }];
+      });
+      const decision = decide(request(), registry([provider, noFit]), NOW);
+      assert.equal(decision.effect, "deny", action);
+    }
+  });
+
+  it("denies a station an upstream grantUse prohibition names", () => {
+    const noSublicense = variant("provider", (p) => {
+      p.prohibition = [
+        { action: "grantUse", target: { source: "example-restricted", station: ["r1-barred"] } },
+      ];
+    });
+    const decision = decide(
+      request({ subjects: [station("r1-barred")] }),
+      registry([noSublicense, customerA]),
+      NOW,
+    );
+    assert.equal(decision.effect, "deny");
+    assert.ok(decision.reasons.some((reason) => reason.includes("r1-barred")));
+  });
+
+  it("never takes the fit for a computed product from a grant other than the one that covers it", () => {
+    const delivers = variant("provider", (p) => {
+      p.permission = p.permission.filter((rule: Json) => rule.action !== "fit");
+    });
+    const fits = variant("provider", (p) => {
+      p.uid = "urn:stillwell:grant:example-agency-fit:1";
+      p.permission = p.permission.filter((rule: Json) => rule.action === "fit");
+    });
+    const both = variant("customer-a", (c) => (c.restsOn = [delivers.uid, fits.uid]));
+    const decision = decide(request(), registry([delivers, fits, both]), NOW);
+    assert.equal(decision.effect, "deny");
+  });
+
+  it("keeps the prohibitions of a recipient's unusable grant, and drops a revoked grant's", () => {
+    const strict = variant("customer-a", (c) => {
+      c.uid = "urn:stillwell:grant:example-grant-a:2";
+      c.permission = [{ ...c.permission[0], action: "bulkExport" }];
+      c.prohibition = [
+        { action: "deliverApi", target: { source: "example-restricted", station: ["r1-barred"] } },
+      ];
+    });
+    const subjects = [station("r1-barred")];
+    const decision = decide(request({ subjects }), registry([provider, customerA, strict]), NOW);
+    assert.equal(decision.effect, "deny");
+    const revoked = registry(
+      [provider, customerA, strict],
+      [{ grant: strict.uid, at: date("2026-05-01T00:00:00Z") }],
+    );
+    assert.equal(decide(request({ subjects }), revoked, NOW).effect, "permit");
+  });
+
+  it("denies a purpose or territory outside the profile's lists, naming it", () => {
+    for (const over of [{ purpose: "bogus" }, { territory: "ZZ" }]) {
+      const decision = decide(request(over), base, NOW);
+      assert.equal(decision.effect, "deny");
+      const value = Object.values(over)[0]!;
+      assert.ok(
+        decision.reasons.some((reason) => reason.includes(value)),
+        decision.reasons.join("; "),
+      );
+    }
+  });
+
+  it("denies an action or product outside the vocabulary, naming it", () => {
+    const open: Subject = { source: "example-open", id: "o1", restricted: false };
+    for (const over of [
+      { action: "sell" },
+      { product: "currents" },
+    ] as unknown as Partial<Request>[]) {
+      const decision = decide(request({ ...over, subjects: [open] }), base, NOW);
+      assert.equal(decision.effect, "deny");
+      const value = Object.values(over)[0] as string;
+      assert.ok(
+        decision.reasons.some((reason) => reason.includes(value)),
+        decision.reasons.join("; "),
+      );
+    }
+  });
+
+  it("denies a station whose restricted or withheld flag is not a boolean", () => {
+    const open = { source: "example-open", id: "o1" };
+    for (const subject of [
+      { ...open },
+      { ...open, restricted: "no" },
+      { ...open, restricted: false, withheld: "yes" },
+    ] as unknown as Subject[]) {
+      const decision = decide(
+        request({ product: "levels", subjects: [subject] }),
+        registry([publicSet]),
+        NOW,
+      );
+      assert.equal(decision.effect, "deny", JSON.stringify(subject));
+    }
+  });
+
+  it("leaves an open station open when a prohibition names it, and denies a restricted one", () => {
+    const barred = variant("customer-a", (c) => {
+      c.restsOn = [publicSet.uid];
+      c.permission = [
+        {
+          action: "deliverApi",
+          target: { source: "example-open", product: ["levels"] },
+          duty: [{ action: "attribute", text: "Example Open Agency" }],
+        },
+      ];
+      c.prohibition = [{ action: "deliverApi", target: { source: "example-open" } }];
+    });
+    const ask = (restricted: boolean) =>
+      decide(
+        request({
+          product: "levels",
+          subjects: [{ source: "example-open", id: "o1", restricted }],
+        }),
+        registry([publicSet, barred]),
+        NOW,
+      ).effect;
+    assert.equal(ask(false), "open");
+    assert.equal(ask(true), "deny");
+  });
+
+  it("ends a permit when a permission that adds a duty begins", () => {
+    const reporting = variant("customer-a", (c) => {
+      const later = structuredClone(c.permission[0]);
+      later.constraint[0].rightOperand = "2026-07-01T00:00:00Z";
+      later.duty.push({ action: "report" });
+      c.permission.push(later);
+    });
+    const decision = decide(request(), registry([provider, reporting]), NOW);
+    assert.equal(decision.effect, "permit");
+    assert.deepEqual(decision.until, date("2026-07-01T00:00:00Z"));
+  });
+
+  it("ends a permit at a revocation of any grant the recipient holds", () => {
+    const other = variant("customer-a", (c) => {
+      c.uid = "urn:stillwell:grant:example-grant-a:2";
+      c.permission = c.permission.filter((rule: Json) => rule.action === "storeOffline");
+      c.prohibition = [
+        { action: "deliverApi", target: { source: "example-restricted", station: ["r1-barred"] } },
+      ];
+    });
+    const decision = decide(
+      request(),
+      registry(
+        [provider, customerA, other],
+        [{ grant: other.uid, at: date("2026-07-01T00:00:00Z") }],
+      ),
+      NOW,
+    );
+    assert.equal(decision.effect, "permit");
+    assert.deepEqual(decision.until, date("2026-07-01T00:00:00Z"));
   });
 
   it("ends a permit at the start of a prohibition that has not begun", () => {
@@ -438,11 +640,13 @@ describe("decide", () => {
     assert.equal(decide(request({ territory: undefined }), grants, NOW).effect, "deny");
   });
 
-  it("leaves a request open when a matched restricted station sits beside an unmatched open one", () => {
+  it("denies a matched station beside an unmatched open one, asking for the open one separately", () => {
     const open: Subject = { source: "example-open", id: "o1", restricted: false };
     const decision = decide(request({ subjects: [station(), open] }), base, NOW);
-    assert.equal(decision.effect, "open");
-    assert.deepEqual(decision.grants, []);
-    assert.deepEqual(decision.duties, []);
+    assert.equal(decision.effect, "deny");
+    assert.equal(decision.reasons.length, 1, decision.reasons.join("; "));
+    assert.ok(decision.reasons[0]!.includes("example-open station o1"));
+    assert.ok(decision.reasons[0]!.includes("separate"));
+    assert.ok(!decision.reasons[0]!.includes("r1-north"));
   });
 });
