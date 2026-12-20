@@ -5,6 +5,7 @@ import {
   intervalsOverlap,
   sublicenses,
 } from "./authority.ts";
+import { isGrant } from "./grant.ts";
 import type { Duty, Grant, Interval, Rule, Target } from "./grant.ts";
 import { ACTIONS, DERIVED, PRODUCTS, PURPOSES, STILLWELL, TERRITORIES } from "./vocabulary.ts";
 import type { Action, Product } from "./vocabulary.ts";
@@ -69,21 +70,32 @@ interface Use {
 }
 
 const OPEN_REASON = "no private grant bears on this request; the public rules answer it";
+const UNREAD_REGISTRY =
+  "the registry is not a list of parsed grants and revocations, so no private grant was read";
 
-/** Decides a recipient's request from the grants behind it; anything unclear is denied. */
+/**
+ * Decides a recipient's request from the grants behind it; anything unclear is denied. It returns
+ * a decision for any input: a malformed request is denied, and a malformed registry is read as
+ * holding no private grant.
+ */
 export function decide(request: Request, registry: Registry, now: Date): Decision {
-  const byUid = new Map<string, Grant>();
-  for (const grant of registry.grants) {
-    if (byUid.has(grant.uid))
-      return deny([`grant ${grant.uid} appears more than once in the registry`]);
-    byUid.set(grant.uid, grant);
-  }
-
   const invalid = invalidRequest(request, now);
   if (invalid.length > 0) return deny(invalid);
 
+  const readable = wellFormed(registry);
+  const grants = readable ? registry.grants : [];
+  const revocations = readable ? registry.revocations : [];
+  const notes = readable ? [] : [UNREAD_REGISTRY];
+
+  // A uid that more than one grant carries names no grant: every grant carrying it is absent.
+  const carriers = new Map<string, number>();
+  for (const grant of grants) carriers.set(grant.uid, (carriers.get(grant.uid) ?? 0) + 1);
+  const shared = (uid: string) => (carriers.get(uid) ?? 0) > 1;
+  const byUid = new Map<string, Grant>();
+  for (const grant of grants) if (!shared(grant.uid)) byUid.set(grant.uid, grant);
+
   const revokedAt = new Map<string, Date>();
-  for (const revocation of registry.revocations) {
+  for (const revocation of revocations) {
     if (!byUid.has(revocation.grant)) continue;
     const at = valid(revocation.at) ? revocation.at : new Date(-8.64e15);
     const earlier = revokedAt.get(revocation.grant);
@@ -98,15 +110,19 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
   const chains: Chain[] = [];
   const unusable: { grant: Grant; why: string }[] = [];
   if (request.recipient !== undefined)
-    for (const grant of registry.grants) {
+    for (const grant of grants) {
       if (
         grant.type !== "Agreement" ||
         grant.assigner !== STILLWELL ||
         grant.assignee !== request.recipient
       )
         continue;
+      if (shared(grant.uid)) {
+        unusable.push({ grant, why: `grant ${grant.uid} appears more than once in the registry` });
+        continue;
+      }
       held.push(grant);
-      const why = unusableBecause(grant, byUid, revoked, registry.grants);
+      const why = unusableBecause(grant, byUid, shared, revoked, grants);
       if (why) unusable.push({ grant, why });
       else chains.push({ grant, upstreams: grant.restsOn.map((uid) => byUid.get(uid)!) });
     }
@@ -117,7 +133,7 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
   for (const subject of request.subjects) {
     const result = evaluate(request, subject, chains, inForce, unusable, now);
     if ("use" in result) uses.push(result.use);
-    else unmatched.push({ subject, misses: result.misses });
+    else unmatched.push({ subject, misses: [...new Set(result.misses)] });
   }
 
   if (unmatched.length === 0) {
@@ -138,41 +154,92 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
       return `${named(subject)}: ${why}`;
     });
   const open = unmatched.filter(({ subject }) => !subject.restricted);
-  if (uses.length > 0 && open.length > 0)
-    reasons.push(
-      `${open.map(({ subject }) => named(subject)).join(", ")} ${open.length === 1 ? "has" : "have"} no grant for this use; ask for ${open.length === 1 ? "it" : "them"} in a separate request`,
+  if (uses.length > 0 && open.length > 0) {
+    const listed = open.map(({ subject, misses }) =>
+      misses.length > 0 ? `${named(subject)} (${misses.join("; ")})` : named(subject),
     );
+    reasons.push(
+      `${listed.join(", ")} ${open.length === 1 ? "has" : "have"} no grant for this use; ask for ${open.length === 1 ? "it" : "them"} in a separate request`,
+    );
+  }
   if (reasons.length === 0)
-    return { effect: "open", grants: [], duties: [], reasons: [OPEN_REASON] };
-  return deny(reasons);
+    return { effect: "open", grants: [], duties: [], reasons: [OPEN_REASON, ...notes] };
+  return deny([...reasons, ...notes]);
 }
 
-/** Why a request cannot be decided at all: no station, a withheld or malformed one, a value outside the vocabulary, or no valid time. */
-function invalidRequest(request: Request, now: Date): string[] {
-  if (!(ACTIONS as readonly string[]).includes(request.action))
-    return [`the action ${JSON.stringify(request.action)} is not in the vocabulary`];
-  if (!(PRODUCTS as readonly string[]).includes(request.product))
-    return [`the product ${JSON.stringify(request.product)} is not in the vocabulary`];
-  if (request.purpose !== undefined && !(PURPOSES as readonly string[]).includes(request.purpose))
-    return [`the purpose ${JSON.stringify(request.purpose)} is not in the vocabulary`];
-  if (request.territory !== undefined && !TERRITORIES.has(request.territory))
-    return [`the territory ${JSON.stringify(request.territory)} is not an assigned country code`];
+/** Whether a registry is an object holding a list of parsed grants and a list of revocations, each naming a grant. */
+function wellFormed(registry: unknown): registry is Registry {
+  return (
+    isObject(registry) &&
+    Array.isArray(registry.grants) &&
+    Array.from(registry.grants).every(isGrant) &&
+    Array.isArray(registry.revocations) &&
+    Array.from(registry.revocations).every(
+      (revocation) => isObject(revocation) && typeof revocation.grant === "string",
+    )
+  );
+}
+
+/** Why a request cannot be decided at all: not a request, no station, a withheld or malformed one, a value outside the vocabulary, or no valid time. */
+function invalidRequest(request: unknown, now: unknown): string[] {
+  if (!isObject(request)) return ["the request is not an object"];
+  if (request.recipient !== undefined && typeof request.recipient !== "string")
+    return ["the recipient is not an account id"];
+  if (!(ACTIONS as readonly unknown[]).includes(request.action))
+    return [`the action ${shown(request.action)} is not in the vocabulary`];
+  if (!(PRODUCTS as readonly unknown[]).includes(request.product))
+    return [`the product ${shown(request.product)} is not in the vocabulary`];
+  if (request.purpose !== undefined && !(PURPOSES as readonly unknown[]).includes(request.purpose))
+    return [`the purpose ${shown(request.purpose)} is not in the vocabulary`];
+  if (
+    request.territory !== undefined &&
+    !(typeof request.territory === "string" && TERRITORIES.has(request.territory))
+  )
+    return [`the territory ${shown(request.territory)} is not an assigned country code`];
   if (!Array.isArray(request.subjects) || request.subjects.length === 0)
     return ["the request names no station"];
-  const malformed = request.subjects.filter(
-    (subject) =>
-      typeof subject.restricted !== "boolean" ||
-      (subject.withheld !== undefined && typeof subject.withheld !== "boolean"),
+  const subjects = Array.from(request.subjects as unknown[]);
+  const malformed = subjects.flatMap((subject, i) =>
+    isSubject(subject)
+      ? []
+      : [
+          `${isObject(subject) && typeof subject.source === "string" && typeof subject.id === "string" ? named(subject as unknown as Subject) : `station ${i + 1} of the request`} is not a station: it needs a string source and id, a boolean restricted flag, and optionally a string deployment and a boolean withheld flag`,
+        ],
   );
-  if (malformed.length > 0)
-    return malformed.map((subject) => `${named(subject)} has no restricted or withheld flag`);
-  const withheld = request.subjects.filter((subject) => subject.withheld === true);
+  if (malformed.length > 0) return malformed;
+  const withheld = (subjects as Subject[]).filter((subject) => subject.withheld === true);
   if (withheld.length > 0) return withheld.map((subject) => `${named(subject)} is withheld`);
   if (!valid(now)) return ["the decision has no valid time"];
-  const { observed } = request;
-  if (!valid(observed.from) || !valid(observed.to) || observed.from >= observed.to)
+  const observed = request.observed;
+  if (
+    !isObject(observed) ||
+    !valid(observed.from) ||
+    !valid(observed.to) ||
+    observed.from >= observed.to
+  )
     return ["the observed range is not a range"];
   return [];
+}
+
+/** Whether a value is a well-formed subject. */
+function isSubject(value: unknown): value is Subject {
+  return (
+    isObject(value) &&
+    typeof value.source === "string" &&
+    typeof value.id === "string" &&
+    (value.deployment === undefined || typeof value.deployment === "string") &&
+    typeof value.restricted === "boolean" &&
+    (value.withheld === undefined || typeof value.withheld === "boolean")
+  );
+}
+
+/** A request value for a reason: a string quoted, anything else by its type. */
+function shown(value: unknown): string {
+  return typeof value === "string" ? JSON.stringify(value) : `of type ${typeof value}`;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** A denial with its reasons. */
@@ -237,16 +304,20 @@ function untilOf(
 function unusableBecause(
   grant: Grant,
   byUid: Map<string, Grant>,
+  shared: (uid: string) => boolean,
   revoked: (uid: string) => boolean,
   registry: Grant[],
 ): string | undefined {
   if (revoked(grant.uid)) return `grant ${grant.uid} is revoked`;
   for (const uid of grant.restsOn) {
+    if (shared(uid))
+      return `grant ${grant.uid} rests on ${uid}, which appears more than once in the registry`;
     if (!byUid.has(uid)) return `grant ${grant.uid} rests on ${uid}, which is not in the registry`;
     if (revoked(uid)) return `grant ${grant.uid} rests on ${uid}, which is revoked`;
   }
-  if (checkAuthority(grant, registry).length > 0)
-    return `grant ${grant.uid} exceeds the grants it rests on`;
+  const exceeds = checkAuthority(grant, registry);
+  if (exceeds.length > 0)
+    return `grant ${grant.uid} exceeds the grants it rests on: ${exceeds.join("; ")}`;
   return undefined;
 }
 
@@ -450,6 +521,6 @@ function named(subject: Subject): string {
 }
 
 /** Whether a value is a Date holding a real instant. */
-function valid(date: Date): boolean {
+function valid(date: unknown): date is Date {
   return date instanceof Date && !Number.isNaN(date.getTime());
 }

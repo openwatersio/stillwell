@@ -132,9 +132,9 @@ export function parseGrant(json: unknown): { grant: Grant } | { errors: string[]
     if (assigner === STILLWELL && restsOn.length === 0 && Array.isArray(json.restsOn))
       errors.push("restsOn must name at least one grant on a customer grant");
     const account = assignee.startsWith(ACCOUNT_PREFIX)
-      ? assignee.slice(ACCOUNT_PREFIX.length).toLowerCase()
-      : undefined;
-    if (uid && account && UID.exec(uid)![2]!.includes(account))
+      ? bare(assignee.slice(ACCOUNT_PREFIX.length))
+      : "";
+    if (uid && account.length >= 6 && bare(UID.exec(uid)![2]!).includes(account))
       errors.push("uid of a customer grant must not contain the account id");
   }
 
@@ -157,9 +157,18 @@ export function parseGrant(json: unknown): { grant: Grant } | { errors: string[]
   return { grant };
 }
 
-/** A value quoted for an error message. */
+/** Letters and digits only, lower-cased, so ids that differ only in separators and case compare equal. */
+function bare(id: string): string {
+  return id.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+}
+
+/** A value quoted for an error message; a value JSON cannot hold is named by its type. */
 function q(value: unknown): string {
-  return typeof value === "string" ? JSON.stringify(value) : (JSON.stringify(value) ?? "undefined");
+  try {
+    return JSON.stringify(value) ?? "undefined";
+  } catch {
+    return `a ${typeof value} JSON cannot hold`;
+  }
 }
 
 /** A party URN of a known shape, or undefined with an error naming it. */
@@ -515,4 +524,72 @@ function dutyOf(value: unknown, at: string, errors: string[]): Duty | undefined 
     else duty.within = value.within;
   }
   return errors.length > before ? undefined : duty;
+}
+
+/** Whether a value is an array whose every slot, holes included, satisfies `test`. */
+function every(value: unknown, test: (item: unknown) => boolean): value is unknown[] {
+  return Array.isArray(value) && Array.from(value).every(test);
+}
+
+function optional(value: unknown, test: (value: unknown) => boolean): boolean {
+  return value === undefined || test(value);
+}
+
+const isString = (value: unknown): value is string => typeof value === "string";
+const isStrings = (value: unknown) => every(value, isString);
+const isInstant = (value: unknown) => value instanceof Date && !Number.isNaN(value.getTime());
+
+function isInterval(value: unknown): boolean {
+  return isObject(value) && optional(value.from, isInstant) && optional(value.to, isInstant);
+}
+
+function isTarget(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    isString(value.source) &&
+    optional(value.stations, isStrings) &&
+    optional(value.deployments, isStrings) &&
+    optional(value.products, (products) =>
+      every(products, (item) => PRODUCTS.includes(item as Product)),
+    ) &&
+    optional(value.observed, isInterval)
+  );
+}
+
+function isDuty(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    DUTY_ACTIONS.includes(value.action as DutyAction) &&
+    optional(value.text, isString) &&
+    optional(value.within, isString)
+  );
+}
+
+function isRule(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    ACTIONS.includes(value.action as Action) &&
+    isTarget(value.target) &&
+    isInterval(value.authorized) &&
+    optional(value.purposes, isStrings) &&
+    optional(value.territories, isStrings) &&
+    every(value.duties, isDuty)
+  );
+}
+
+/**
+ * Whether a value has the shape of a grant `parseGrant` returns, down to every rule, target, date
+ * and duty, so the code that reads grants can read it without throwing.
+ */
+export function isGrant(value: unknown): value is Grant {
+  return (
+    isObject(value) &&
+    isString(value.uid) &&
+    (value.type === "Agreement" || value.type === "Set") &&
+    isString(value.assigner) &&
+    optional(value.assignee, isString) &&
+    isStrings(value.restsOn) &&
+    every(value.permissions, isRule) &&
+    every(value.prohibitions, isRule)
+  );
 }

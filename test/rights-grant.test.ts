@@ -449,6 +449,39 @@ describe("parseGrant", () => {
       refused((g) => (g.uid = "urn:stillwell:grant:example-customer-a:1"), "customer-a"),
       "account",
     );
+    mentions(
+      refused((g) => {
+        g.assignee = "urn:openwaters:account:acme_corp";
+        g.uid = "urn:stillwell:grant:acme-corp:1";
+      }, "customer-a"),
+      "account",
+    );
+    mentions(
+      refused((g) => {
+        g.assignee = "urn:openwaters:account:Example_Customer_A";
+        g.uid = "urn:stillwell:grant:deal-examplecustomera-2026:1";
+      }, "customer-a"),
+      "account",
+    );
+  });
+
+  it("refuses a value JSON cannot hold, never throwing", () => {
+    const circular: Json = {};
+    circular.self = circular;
+    for (const value of [BigInt(1), circular])
+      for (const key of ["uid", "profile", "assigner", "revocationWithin"])
+        mentions(
+          refused((g) => (g[key] = value)),
+          key,
+        );
+  });
+
+  it("checks a customer grant's uid against an account id only when it has six letters or digits", () => {
+    for (const assignee of ["urn:openwaters:account:a", "urn:openwaters:account:a-b_c"])
+      assert.equal(
+        grantOf({ ...fixture("customer-a"), assignee, uid: "urn:stillwell:grant:abc-alpha:1" }).uid,
+        "urn:stillwell:grant:abc-alpha:1",
+      );
   });
 
   it("refuses a duration component of more than nine digits or with a fraction, and one under PT5M", () => {

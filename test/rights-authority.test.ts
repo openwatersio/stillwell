@@ -259,7 +259,7 @@ describe("checkAuthority", () => {
     const elsewhere = providerWithout((p) =>
       p.prohibition.push(
         { action: "deliverApi", target: { source: "example-research" } },
-        { action: "fit", target: { source: "example-restricted", product: ["predictions"] } },
+        { action: "fit", target: { source: "example-restricted", product: ["levels"] } },
         {
           action: "deliverApi",
           target: { source: "example-restricted" },
@@ -377,6 +377,92 @@ describe("checkAuthority", () => {
       [],
     );
     mentions(checkAuthority(customer([]), [set]), "deliverApi");
+  });
+
+  it("refuses a computed product, or no product list, without a fit in the grant that covers it", () => {
+    const noFit = providerWithout((p) => {
+      p.permission = p.permission.filter((r: Json) => r.action !== "fit");
+    });
+    mentions(
+      reasons(() => {}, [noFit]),
+      "fitting",
+    );
+    const anyProduct = providerWithout((p) => {
+      p.permission = p.permission.filter((r: Json) => r.action !== "fit");
+      for (const r of p.permission) delete r.target.product;
+    });
+    mentions(
+      reasons((c) => c.permission.forEach((r: Json) => delete r.target.product), [anyProduct]),
+      "fitting",
+    );
+    assert.deepEqual(
+      reasons((c) => c.permission.forEach((r: Json) => (r.target.product = ["levels"])), [noFit]),
+      [],
+    );
+  });
+
+  it("refuses a fit that covers too short a period, too few products, or sits in another grant", () => {
+    const shortFit = providerWithout((p) => {
+      p.permission.find((r: Json) => r.action === "fit").constraint[1].rightOperand =
+        "2026-06-01T00:00:00Z";
+    });
+    mentions(
+      reasons(() => {}, [shortFit]),
+      "fitting",
+    );
+    const otherFit = providerWithout((p) => {
+      p.permission.find((r: Json) => r.action === "fit").target.product = ["levels", "fits"];
+    });
+    mentions(
+      reasons(() => {}, [otherFit]),
+      "fitting",
+    );
+    const delivers = providerWithout((p) => {
+      p.permission = p.permission.filter((r: Json) => r.action !== "fit");
+    });
+    const fits = providerWithout((p) => {
+      p.uid = "urn:stillwell:grant:example-agency-fit:1";
+      p.permission = p.permission.filter((r: Json) => r.action === "fit");
+    });
+    mentions(
+      reasons((c) => (c.restsOn = [delivers.uid, fits.uid]), [delivers, fits]),
+      "fitting",
+    );
+    const derives = providerWithout((p) => {
+      p.permission.find((r: Json) => r.action === "fit").action = "derive";
+    });
+    assert.deepEqual(
+      reasons(() => {}, [derives]),
+      [],
+    );
+  });
+
+  it("refuses a computed product that an upstream fit or derive prohibition overlaps", () => {
+    for (const action of ["fit", "derive"]) {
+      const barred = providerWithout((p) =>
+        p.prohibition.push({
+          action,
+          target: { source: "example-restricted", product: ["predictions"] },
+        }),
+      );
+      mentions(
+        reasons(() => {}, [barred]),
+        "prohibition",
+      );
+    }
+  });
+
+  it("returns a reason, never throwing, for a grant or registry of the wrong shape", () => {
+    const customer = grantOf(fixture("customer-a"));
+    for (const [grant, registry] of [
+      [null, [provider]],
+      [{}, [provider]],
+      [{ ...customer, permissions: [null] }, [provider]],
+      [customer, null],
+      [customer, [null]],
+      [customer, [{ ...provider, permissions: [{ action: "fit" }] }]],
+    ] as unknown as [Grant, Grant[]][])
+      assert.ok(checkAuthority(grant, registry).length > 0);
   });
 
   it("never puts a party id in a reason", () => {

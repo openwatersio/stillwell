@@ -1,5 +1,6 @@
+import { isGrant } from "./grant.ts";
 import type { Grant, Interval, Rule, Target } from "./grant.ts";
-import { INCLUDED_IN, STILLWELL } from "./vocabulary.ts";
+import { DERIVED, INCLUDED_IN, STILLWELL } from "./vocabulary.ts";
 import type { Action } from "./vocabulary.ts";
 
 /** Whether action `a` is `b` or an ancestor of `b` through INCLUDED_IN. */
@@ -106,11 +107,24 @@ function dutiesCarried(upstream: Rule, duties: Rule["duties"]): boolean {
 }
 
 /**
+ * The part of a permission that is a computed product, as a `fit` of those products, or undefined
+ * when it names only observed products. A permission with no product list names every product.
+ */
+function computedPart(rule: Rule): Rule | undefined {
+  const products = (rule.target.products ?? [...DERIVED]).filter((product) => DERIVED.has(product));
+  if (products.length === 0) return undefined;
+  return { ...rule, action: "fit", target: { ...rule.target, products } };
+}
+
+/**
  * Why a customer grant exceeds the provider grants it rests on; empty when it doesn't. Each customer
- * permission rests on one grant that both covers it and lets Stillwell sublicense it: permissions
- * from two grants never combine.
+ * permission rests on one grant that covers it, lets Stillwell sublicense it, and for a computed
+ * product lets Stillwell fit it: permissions from two grants never combine.
  */
 export function checkAuthority(grant: Grant, registry: Grant[]): string[] {
+  if (!isGrant(grant)) return ["the grant checked is not a parsed grant"];
+  if (!Array.isArray(registry) || !Array.from(registry).every(isGrant))
+    return [`grant ${grant.uid} is checked against a registry that is not a list of parsed grants`];
   if (grant.type !== "Agreement" || grant.assigner !== STILLWELL)
     return [`grant ${grant.uid} is not a customer Agreement from Stillwell`];
   if (grant.restsOn.length === 0) return [`grant ${grant.uid} rests on no provider grant`];
@@ -142,6 +156,7 @@ export function checkAuthority(grant: Grant, registry: Grant[]): string[] {
 
   for (const rule of grant.permissions) {
     const where = `permission ${rule.action} of ${grant.uid}`;
+    const computed = computedPart(rule);
     const covering = upstreams.filter((upstream) =>
       upstream.permissions.some((permission) => covers(permission, rule)),
     );
@@ -155,7 +170,7 @@ export function checkAuthority(grant: Grant, registry: Grant[]): string[] {
         (permission) => sublicenses(permission.action) && reaches(permission, rule),
       ),
     );
-    const inside = sublicensing.some((upstream) =>
+    const inside = sublicensing.filter((upstream) =>
       upstream.permissions.some(
         (permission) =>
           sublicenses(permission.action) &&
@@ -169,12 +184,32 @@ export function checkAuthority(grant: Grant, registry: Grant[]): string[] {
       reasons.push(
         `${where} is not covered by a grantUse or distribute permission in the grant that covers it, ${carrying.map((upstream) => upstream.uid).join(", ")}`,
       );
-    else if (!inside)
+    else if (inside.length === 0)
       reasons.push(
         `${where} drops a duty required by a grantUse or distribute permission in ${sublicensing.map((upstream) => upstream.uid).join(", ")}`,
       );
+    else if (
+      computed &&
+      !inside.some((upstream) =>
+        upstream.permissions.some(
+          (permission) =>
+            actionCovers(permission.action, "fit") &&
+            targetContains(permission.target, computed.target) &&
+            intervalContains(permission.authorized, computed.authorized),
+        ),
+      )
+    )
+      reasons.push(
+        `${where} has no fit or derive permission for fitting ${computed.target.products!.join(", ")} in the grant that covers it, ${inside.map((upstream) => upstream.uid).join(", ")}`,
+      );
 
-    if (prohibitions.some((prohibition) => overlaps(prohibition, rule)))
+    if (
+      prohibitions.some(
+        (prohibition) =>
+          overlaps(prohibition, rule) ||
+          (computed !== undefined && overlaps(prohibition, computed)),
+      )
+    )
       reasons.push(`${where} overlaps a prohibition in ${names}`);
     else if (
       prohibitions.some(

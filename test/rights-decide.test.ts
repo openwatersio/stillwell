@@ -204,9 +204,19 @@ describe("decide", () => {
     const both = variant("customer-a", (c) => {
       for (const rule of c.permission) rule.target.product = ["levels", "predictions"];
     });
-    const grants = registry([noFit, both]);
-    assert.equal(decide(request({ product: "predictions" }), grants, NOW).effect, "deny");
-    assert.equal(decide(request({ product: "levels" }), grants, NOW).effect, "permit");
+    const levels = variant("customer-a", (c) => {
+      for (const rule of c.permission) rule.target.product = ["levels"];
+    });
+    const denied = decide(request({ product: "predictions" }), registry([noFit, both]), NOW);
+    assert.equal(denied.effect, "deny");
+    assert.ok(
+      denied.reasons.some((reason) => reason.includes("fitting")),
+      denied.reasons.join("; "),
+    );
+    assert.equal(
+      decide(request({ product: "levels" }), registry([noFit, levels]), NOW).effect,
+      "permit",
+    );
   });
 
   it("leaves an open station open, and permits it under a grant only to its holder", () => {
@@ -279,14 +289,180 @@ describe("decide", () => {
     assert.equal(decide(request({ subjects, purpose: undefined }), grants, NOW).effect, "open");
   });
 
-  it("denies when two grants share a uid, naming it", () => {
+  it("treats a recipient's grant whose uid another grant shares as absent, naming the uid", () => {
+    const open: Subject = { source: "example-open", id: "o1", restricted: false };
     const twin = variant("customer-b", (c) => (c.uid = customerA.uid));
-    const decision = decide(request(), registry([provider, customerA, twin]), NOW);
+    for (const grants of [
+      [provider, customerA, twin],
+      [provider, customerA, customerA],
+    ]) {
+      const decision = decide(request(), registry(grants), NOW);
+      assert.equal(decision.effect, "deny");
+      assert.ok(
+        decision.reasons.some((reason) => reason.includes(customerA.uid)),
+        decision.reasons.join("; "),
+      );
+      const unrestricted = request({ product: "levels", subjects: [open] });
+      assert.equal(decide(unrestricted, registry(grants), NOW).effect, "open");
+    }
+  });
+
+  it("treats a grant behind the recipient's whose uid another grant shares as absent, naming the uid", () => {
+    const open: Subject = { source: "example-open", id: "o1", restricted: false };
+    const grants = registry([provider, provider, customerA]);
+    const decision = decide(request(), grants, NOW);
     assert.equal(decision.effect, "deny");
     assert.ok(
-      decision.reasons.some((reason) => reason.includes(customerA.uid)),
+      decision.reasons.some((reason) => reason.includes(provider.uid)),
       decision.reasons.join("; "),
     );
+    const unrestricted = request({ product: "levels", subjects: [open] });
+    assert.equal(decide(unrestricted, grants, NOW).effect, "open");
+  });
+
+  it("ignores a shared uid that the decision does not read", () => {
+    const open: Subject = { source: "example-open", id: "o1", restricted: false };
+    const twinB = grantOf(fixture("customer-b"));
+    const grants = registry([provider, customerA, customerB, twinB]);
+    assert.equal(
+      decide(request({ product: "levels", subjects: [open] }), grants, NOW).effect,
+      "open",
+    );
+    assert.equal(decide(request(), grants, NOW).effect, "permit");
+
+    const sets = registry([publicSet, publicSet]);
+    assert.equal(
+      decide(request({ recipient: undefined, product: "levels", subjects: [open] }), sets, NOW)
+        .effect,
+      "open",
+    );
+  });
+
+  it("reads no prohibition from a grant whose uid another grant shares", () => {
+    const strict = variant("customer-a", (c) => {
+      c.uid = "urn:stillwell:grant:example-grant-a:2";
+      c.prohibition = [
+        { action: "deliverApi", target: { source: "example-restricted", station: ["r1-barred"] } },
+      ];
+    });
+    const decision = decide(
+      request({ subjects: [station("r1-barred")] }),
+      registry([provider, customerA, strict, strict]),
+      NOW,
+    );
+    assert.equal(decision.effect, "permit", decision.reasons.join("; "));
+    assert.deepEqual(decision.grants, [customerA.uid, provider.uid].sort());
+  });
+
+  it("returns a decision for a malformed request, denying it with a reason", () => {
+    const circular: Json = {};
+    circular.self = circular;
+    const good = request();
+    const requests: unknown[] = [
+      null,
+      undefined,
+      {},
+      0,
+      "request",
+      [],
+      { ...good, subjects: [null] },
+      { ...good, subjects: [5] },
+      { ...good, subjects: [{ source: 1, id: "r1-north", restricted: true }] },
+      { ...good, subjects: [{ source: "example-restricted", id: null, restricted: true }] },
+      { ...good, subjects: [{ ...station(), deployment: 5 }] },
+      { ...good, subjects: "r1-north" },
+      { ...good, observed: undefined },
+      { ...good, observed: null },
+      { ...good, observed: { from: "2010-01-01T00:00:00Z", to: good.observed.to } },
+      { ...good, observed: { from: new Date(Number.NaN), to: good.observed.to } },
+      { ...good, observed: { from: good.observed.from } },
+      { ...good, recipient: 5 },
+      { ...good, action: BigInt(10) },
+      { ...good, product: circular },
+      { ...good, purpose: circular },
+      { ...good, territory: BigInt(1) },
+    ];
+    for (const [i, bad] of requests.entries()) {
+      const decision = decide(bad as Request, base, NOW);
+      assert.equal(decision.effect, "deny", `request ${i}`);
+      assert.ok(decision.reasons.length > 0);
+    }
+    for (const now of [new Date(Number.NaN), "2026-06-01T00:00:00Z", null, undefined])
+      assert.equal(decide(request(), base, now as Date).effect, "deny", String(now));
+  });
+
+  it("treats a malformed registry's grants as absent, denying restricted stations and leaving open ones open", () => {
+    const open: Subject = { source: "example-open", id: "o1", restricted: false };
+    const registries: unknown[] = [
+      null,
+      undefined,
+      {},
+      5,
+      "grants",
+      [],
+      { grants: null, revocations: [] },
+      { grants: [provider, customerA] },
+      { grants: [provider, customerA], revocations: null },
+      { grants: [null], revocations: [] },
+      { grants: [{}], revocations: [] },
+      { grants: [provider, customerA], revocations: [null] },
+      { grants: [provider, customerA], revocations: [{ grant: 5, at: NOW }] },
+      { grants: [provider, { ...customerA, permissions: [null] }], revocations: [] },
+      { grants: [provider, { ...customerA, restsOn: [5] }], revocations: [] },
+      {
+        grants: [
+          provider,
+          { ...customerA, prohibitions: [{ ...customerA.permissions[0]!, target: null }] },
+        ],
+        revocations: [],
+      },
+      {
+        grants: [
+          provider,
+          {
+            ...customerA,
+            permissions: [{ ...customerA.permissions[0]!, authorized: { from: "2026-03-01" } }],
+          },
+        ],
+        revocations: [],
+      },
+      {
+        grants: [
+          provider,
+          { ...customerA, permissions: [{ ...customerA.permissions[0]!, duties: [null] }] },
+        ],
+        revocations: [],
+      },
+    ];
+    for (const [i, bad] of registries.entries()) {
+      const label = `registry ${i}`;
+      const restricted = decide(request(), bad as Registry, NOW);
+      assert.equal(restricted.effect, "deny", label);
+      assert.ok(restricted.reasons.length > 0);
+      const unrestricted = decide(
+        request({ product: "levels", subjects: [open] }),
+        bad as Registry,
+        NOW,
+      );
+      assert.equal(unrestricted.effect, "open", label);
+    }
+  });
+
+  it("gives an unmatched open station's own reasons in a mixed request's denial", () => {
+    const open: Subject = { source: "example-open", id: "o1", restricted: false };
+    const barred = variant("customer-a", (c) => {
+      c.prohibition = [{ action: "deliverApi", target: { source: "example-open" } }];
+    });
+    const decision = decide(
+      request({ subjects: [station(), open] }),
+      registry([provider, barred]),
+      NOW,
+    );
+    assert.equal(decision.effect, "deny");
+    assert.equal(decision.reasons.length, 1, decision.reasons.join("; "));
+    assert.ok(decision.reasons[0]!.includes("example-open station o1"));
+    assert.ok(decision.reasons[0]!.includes(`a prohibition in grant ${barred.uid}`));
+    assert.ok(decision.reasons[0]!.includes("separate"));
   });
 
   it("denies a request that names no subject", () => {
