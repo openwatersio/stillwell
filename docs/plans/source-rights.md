@@ -22,6 +22,7 @@ Two booleans carry a source's terms today. `license.redistribution` picks the [s
 
 - A record that copies a provider's terms. Summaries are in our own words, with the URL, the date read and a digest of the page.
 - An unknown or unsettled term read as permission.
+- A record read as a promise of unlimited service.
 
 ## Approaches
 
@@ -37,24 +38,29 @@ Documented in [Distribution rights profile](../rights.md). A record is an ODRL `
 - **Targets** are a source, narrowed by `station`, `deployment`, `product`, `observationPeriod` and `origin`. `origin` separates a product the provider supplies from one Stillwell computes from the provider's observations, since a provider can license its own predictions and forbid fitting new ones.
 - **Constraints.** `dateTime`, `purpose`, `spatial`, `predictionHorizon` (how far ahead a prediction may reach) and `stationCount`.
 - **Duties.** `attribute`, `notice`, `report`, `delete`, `refresh` (re-fetch a series the provider revises), `compensate` (a fee or royalty is owed; the amount is never in the record) and `obtainConsent` (the provider's authorisation comes first).
-- **Unconfirmed.** A use the published terms do not settle is absent from the rules and listed with the question for the provider.
+- **Only what is confirmed.** A use the published terms do not settle has no rule. Absence is never permission.
+- **Agreements.** Where a provider has agreed something with Stillwell that its published terms do not say, that is an ODRL `Agreement` from the provider to Stillwell in the same vocabulary. It is private and never in this repository. The published record stays what the provider tells everyone.
 
 ## Records
 
-One record per adapter, in the adapter's directory.
+One record per adapter, in the adapter's directory, and every rule in it names that adapter's source.
 
 - One rule per profile action the terms speak to, with duties and constraints.
 - Evidence per rule: the terms URL, the date read, the section and a digest of the page as read.
 - Station and contributor exceptions, where an adapter has them, are rules narrowed by station.
-- A test derives `commercial_use` and `redistribution` from each record and fails where they differ from the adapter's metadata. A known disagreement is listed in one checked-in table with its issue number. The test fails on an unlisted disagreement, and on a listed one that no longer differs.
+- A test derives `commercial_use` and `redistribution` from each record and fails where they differ from the adapter's metadata. A known disagreement is listed in one checked-in table, with either its issue number or a note that Stillwell holds the data under an agreement with the provider. The test fails on an unlisted disagreement, and on a listed one that no longer differs.
 - A second reader checks each record against its evidence before it is committed.
 
-`redistribution` is true when a record permits publishing every product to anyone with no purpose, territory, fee or consent attached. `commercial_use` is true when it permits delivery with no bar on commercial purposes and no fee or consent attached.
+The two fields keep the meaning [the schema](../../src/schema.ts) gives them. `redistribution` is whether the terms let anyone republish the data, whatever the purpose, so a non-commercial licence leaves it true. `commercial_use` is a source's default and each station's own answer, so the derivation is made per station and a station-narrowed rule changes only its stations. The derivation is written against the records, where each rule it reads has a real case to pin it.
+
+## Rights in data and limits on the service
+
+A record says what may be done with a provider's data. It says nothing about how much of Stillwell's service a caller may use. Stillwell limits requests, volume and bulk transfer for every caller and every source, open licences included, so that no one's use runs up the cost of serving everyone else. A licence that forbids adding restrictions to the data, as CC BY does, governs what a recipient may do with what it has received. It does not oblige Stillwell to deliver any amount of it. Those limits belong to the API's keys and terms of use, not to a rights record.
 
 ## Order of work
 
 Each step is a pull request that passes `npm run check` on its own.
 
-1. The profile, its reader, the derivation of the two booleans, and the profile's documentation.
-2. Records for the sources whose research agrees with the adapter, with the derivation test.
+1. The profile, its reader and the profile's documentation.
+2. Records for the sources whose research agrees with the adapter, with the derivation of the two fields and its test.
 3. Records for the sources where research disagrees or could not finish, each with its issue.
