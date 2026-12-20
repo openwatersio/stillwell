@@ -62,7 +62,7 @@ A grant is validated before it can be activated. Unknown keys, actions, operands
 
 ### Decision
 
-`decide(request, grants, now)` is pure. The request names recipient, action, product, stations, observation range, and optional purpose and territory. The answer is `permit` or `deny`, the grant versions that determined it, the duties that carry forward, the instant the answer stops holding (the earliest expiry among those grants), and reasons an operator can read.
+`decide(request, grants, now)` is pure. The request names recipient, action, product, stations, observation range, and optional purpose and territory. The answer is `permit`, `deny` or `open`, the grant versions that determined it, the duties that carry forward, the instant the answer stops holding (the earliest change to anything read for it: an expiry, a later start, a revocation), and reasons an operator can read.
 
 - A prohibition beats a permission. Absence is denial under a private grant.
 - A revoked or expired grant permits nothing from its revocation or expiry instant.
