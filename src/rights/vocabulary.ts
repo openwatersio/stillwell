@@ -1,11 +1,8 @@
-/** The IRI of Stillwell's rights profile, which a grant names in `profile`. */
+/** The IRI of Stillwell's rights profile, which every record names in `profile`. */
 export const PROFILE = "https://stillwell.openwaters.io/ns/rights/v1";
 
-/** The party that is Stillwell: assignee of a provider grant, assigner of a customer grant. */
+/** The party that is Stillwell, which is never a provider and so never a record's assigner. */
 export const STILLWELL = "urn:stillwell:party:stillwell";
-
-/** The longest a revocation may take to apply, in milliseconds: five minutes. */
-export const REVOCATION_WINDOW_MS = 300_000;
 
 /** Every action a rule may name: ODRL's `derive`, `display`, `distribute`, `reproduce` and `grantUse`, and the profile's own. */
 export type Action =
@@ -67,17 +64,53 @@ export const DERIVED: ReadonlySet<Product> = new Set<Product>([
   "datums",
 ]);
 
+/** Where a target's data comes from: the provider's own product as supplied, or computed by Stillwell from the provider's observations. */
+export type Origin = "supplied" | "computed";
+
+/** The origins in the vocabulary. */
+export const ORIGINS: readonly Origin[] = ["supplied", "computed"];
+
+/**
+ * The kinds of private finding a rule's evidence may rest on: the provider agreed it with Stillwell in
+ * writing, the provider said it in reply to a question, or it is a decision: the maintainers' own
+ * reading of the best public information they have, made where the provider's pages do not settle a
+ * use and the provider has not answered.
+ */
+export type PrivateEvidence = "agreement" | "correspondence" | "decision";
+
+/** The private evidence kinds in the vocabulary. */
+export const PRIVATE_EVIDENCE: readonly PrivateEvidence[] = [
+  "agreement",
+  "correspondence",
+  "decision",
+];
+
 /** The purposes a `purpose` constraint may name. */
 export const PURPOSES = ["commercial", "research", "education", "personal", "navigation"] as const;
 
-/** The obligations a permission may carry. */
-export type DutyAction = "attribute" | "notice" | "report" | "delete";
+/** The obligations a permission may carry: ODRL's `attribute`, `delete`, `compensate` and `obtainConsent`, and the profile's own. */
+export type DutyAction =
+  "attribute" | "notice" | "report" | "delete" | "compensate" | "obtainConsent" | "refresh";
 
 /** The duty actions in the vocabulary. */
-export const DUTY_ACTIONS: readonly DutyAction[] = ["attribute", "notice", "report", "delete"];
+export const DUTY_ACTIONS: readonly DutyAction[] = [
+  "attribute",
+  "notice",
+  "report",
+  "delete",
+  "compensate",
+  "obtainConsent",
+  "refresh",
+];
 
-/** The constraint operands a rule may use: when use is authorized, what it is for, and where. */
-export const OPERANDS = ["dateTime", "purpose", "spatial"] as const;
+/** The constraint operands a rule may use: when use is authorized, what it is for, where, how far ahead a prediction reaches, and how many stations one delivery covers. */
+export const OPERANDS = [
+  "dateTime",
+  "purpose",
+  "spatial",
+  "predictionHorizon",
+  "stationCount",
+] as const;
 
 /** The constraint operators a rule may use. */
 export const OPERATORS = ["eq", "lt", "lteq", "gt", "gteq", "isAnyOf"] as const;

@@ -34,7 +34,7 @@ src/fit/               harmonic fits: which values a fit reads, the candidate co
 src/realtime/          the poller's live store client, poll and schedule (workers/live/README.md)
 src/jobs/              the migrations' format, the checks on the commands a step runs, the counts a chained Ingest run goes by, the stations a budgeted backfill left, and the plan and record of applied errata
 src/migrations/        the store work each merged change needs, which the Migrations workflow runs (see docs/contributing/operations.md)
-src/rights/            the distribution rights profile: its vocabulary, grant reader, authority check and decision (docs/rights.md)
+src/rights/            the rights profile: its vocabulary and the reader for a source's terms (docs/rights.md)
 src/api/               the levels API's parameters, datum conversion and responses
 server/                the poller (ingest.ts), its passes (pass.ts) and its daily-file export (export.ts), which run in workers/live's container
 src/                   shared pieces: HTTP, anonymous FTP and the response cache, the schema, QC, station lists and datum epochs, harmonics

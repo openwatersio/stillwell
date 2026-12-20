@@ -1,23 +1,36 @@
-# Distribution rights profile
+# Rights profile
 
-How a grant of rights to data is written and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)), the grant reader ([`grant.ts`](../src/rights/grant.ts)), the authority check ([`authority.ts`](../src/rights/authority.ts)) and the decision ([`decide.ts`](../src/rights/decide.ts)). The [design](plans/distribution-rights.md) says what the system is for.
+How the terms a source is used under are written down and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)) and the terms reader ([`terms.ts`](../src/rights/terms.ts)).
 
 The profile is a closed subset of [W3C ODRL 2.2](https://www.w3.org/TR/odrl-model/): it uses ODRL 2.2's terms where ODRL has them, adds its own under a fixed context, and is read by Stillwell's own parser. It is not read by a general JSON-LD or ODRL processor, and no such processor has checked it. Anything the profile does not define is refused by name, and nothing missing is read as permitted.
 
 The profile is `https://stillwell.openwaters.io/ns/rights/v1`. Its context file ships in this repository and is never fetched.
 
-## What a grant is
+## What a terms record is
 
-A grant says who may do what with which data, when, and what they owe for it. There are two kinds.
+A terms record describes what a provider permits and prohibits for one source: who may do what with which data, when, and what they owe for it. It is an ODRL `Set`. Its `assigner` is the provider, a provider party such as `urn:stillwell:party:example-agency`, and never Stillwell, `urn:stillwell:party:stillwell`. The record names no assignee, so its rules apply to everyone, except a rule that names Stillwell as its own `assignee`, which applies to Stillwell alone.
 
-- **An `Agreement`** is private. It has an assigner and an assignee, and exactly one of them is Stillwell, `urn:stillwell:party:stillwell`. A provider grant has the provider as assigner and Stillwell as assignee, and an empty `restsOn`. A customer grant has Stillwell as assigner and an Open Waters account as assignee, and names in `restsOn` at least one provider grant or `Set` it rests on. There are only these two tiers. A provider party looks like `urn:stillwell:party:example-agency`, and an account like `urn:openwaters:account:example-customer-a`.
-- **A `Set`** is public. It records the terms a source publishes for itself. Its assigner is a provider party, and it has no assignee and no `restsOn`. A customer grant may rest on a `Set`.
+## Public facts and private findings
 
-A grant's `uid` is `urn:stillwell:grant:<slug>:<version>` for an `Agreement` and `urn:stillwell:terms:<slug>:<version>` for a `Set`. The slug is lower-case letters and digits in hyphen-separated words (`[a-z0-9]+(-[a-z0-9]+)*`), and the version is a positive integer with no leading zero, so a new version is a new grant. `restsOn` entries follow the same grammar. A customer grant's id never carries its account's id: grant ids appear in reasons, and an account is private. The account id is compared with the slug followed by the version, each with every character that is not a letter or digit removed and the rest in lower case, so account `acme_corp` is found in `urn:stillwell:grant:acme-corp:1` and account `acme2024` in `urn:stillwell:grant:acme:2024`. The check applies only when the account id has at least six letters and digits, so a short id refuses no unrelated slug.
+A record lives beside its source's adapter and is public. Each rule rests on evidence that is either a public fact, a page anyone can read, or a private finding. Where a provider has agreed or said something to Stillwell that its pages do not, the record carries the rule with private evidence, and the agreement or reply itself is not published. The maintainers keep the original of every private finding, and a private finding is checked by a maintainer who has it.
 
-## The shape of a grant
+A rule's own `assignee` and `assigner` say who it is for and whose position it is, and the parsed rule carries both as `holder` and `by`, so a reader never has to inspect evidence to know:
 
-This is the first permission of the provider grant in [`test/fixtures/rights/provider.jsonld`](../test/fixtures/rights/provider.jsonld). The other permissions in that file repeat its shape with another action.
+| Evidence                                      | Rule's `assignee` | Rule's `assigner` | `holder`    | `by`        |
+| --------------------------------------------- | ----------------- | ----------------- | ----------- | ----------- |
+| public facts only, or none                    | none              | none              | `everyone`  | `provider`  |
+| an `agreement` or `correspondence` finding    | Stillwell         | none              | `stillwell` | `provider`  |
+| a `decision` finding, and public facts if any | Stillwell         | Stillwell         | `stillwell` | `stillwell` |
+
+Any other combination is refused, and so is a rule-level `assignee` or `assigner` other than Stillwell. A decision may also cite the public pages it rests on, but never an agreement or correspondence.
+
+A rule by the provider holds only what the provider's pages, its agreement with Stillwell or its reply to Stillwell confirm. A use none of them settles is absent from the record, and an absent use is not permitted. A rule by Stillwell, a decision, is not the provider's permission: it records the maintainers' own reading of the best public information they have, made where the provider's pages do not settle a use and the provider has not answered. It is Stillwell's position, and it gives way to the owner: a station comes down when its owner asks (see [Withheld stations](contributing/sources.md#withheld-stations)). A reader deriving what the provider permits ignores it.
+
+A record describes one source. Every rule's `target` names the same `source`, and the parsed record carries it as `source`; a provider that publishes several sources has a record for each. A record holds at least one permission or prohibition.
+
+A record's `uid` is `urn:stillwell:terms:<slug>:<version>`. The slug is lower-case letters and digits in hyphen-separated words (`[a-z0-9]+(-[a-z0-9]+)*`), and the version is a positive integer with no leading zero, so a revision of a provider's terms is a new record.
+
+## The shape of a record
 
 ```json
 {
@@ -25,39 +38,25 @@ This is the first permission of the provider grant in [`test/fixtures/rights/pro
     "http://www.w3.org/ns/odrl.jsonld",
     "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
   ],
-  "@type": "Agreement",
-  "uid": "urn:stillwell:grant:example-agency:1",
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:example-agency:1",
   "profile": "https://stillwell.openwaters.io/ns/rights/v1",
   "assigner": "urn:stillwell:party:example-agency",
-  "assignee": "urn:stillwell:party:stillwell",
-  "restsOn": [],
-  "revocationWithin": "PT5M",
   "permission": [
     {
       "action": "deliverApi",
       "target": {
-        "source": "example-restricted",
+        "source": "example-agency",
         "product": ["levels", "predictions"],
         "observationPeriod": {
-          "from": "2000-01-01T00:00:00Z",
-          "to": "2020-01-01T00:00:00Z"
+          "from": "2000-01-01T00:00:00Z"
         }
       },
       "constraint": [
         {
-          "leftOperand": "dateTime",
-          "operator": "gteq",
-          "rightOperand": "2026-01-01T00:00:00Z"
-        },
-        {
-          "leftOperand": "dateTime",
-          "operator": "lt",
-          "rightOperand": "2027-01-01T00:00:00Z"
-        },
-        {
           "leftOperand": "purpose",
           "operator": "isAnyOf",
-          "rightOperand": ["commercial", "research"]
+          "rightOperand": ["research", "education"]
         }
       ],
       "duty": [
@@ -68,112 +67,118 @@ This is the first permission of the provider grant in [`test/fixtures/rights/pro
       ]
     }
   ],
-  "prohibition": []
+  "prohibition": [
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "example-agency"
+      }
+    }
+  ]
 }
 ```
 
 - `@context` is exactly the two entries shown, and `profile` is the profile's IRI.
-- `revocationWithin` is optional. It is an ISO 8601 duration and no shorter than `PT5M`; `PT5M` itself is accepted.
+- `permission` and `prohibition` are arrays of rules. A rule has one `action`, a `target`, optional `constraint`s, optional `evidence` and, on a permission only, `duty` entries.
 - In every duration each component is at most nine digits and seconds take no fraction. A year counts as 365 days and a month as 30.
-- `permission` and `prohibition` are arrays of rules. A rule has one `action`, a `target`, optional `constraint`s and, on a permission only, `duty` entries.
+
+[`test/fixtures/rights/public-set.jsonld`](../test/fixtures/rights/public-set.jsonld) is a whole record for an openly licensed source, and [`test/fixtures/rights/fee-set.jsonld`](../test/fixtures/rights/fee-set.jsonld) one for a source that charges for its predictions and uses every term below.
 
 ## Actions
 
 An action is one of ODRL's five or one of the profile's six. Each profile action is included in an ODRL action, so a permission for the broader action covers the narrower one: a `distribute` permission covers `publish`, and no permission for `publish` covers `distribute`.
 
-| Action                 | Included in  | What it means in Stillwell                               |
-| ---------------------- | ------------ | -------------------------------------------------------- |
-| `derive`               | none         | Compute a new product from the data.                     |
-| `display`              | none         | Show the data to a person.                               |
-| `distribute`           | none         | Pass the data to others.                                 |
-| `reproduce`            | none         | Copy the data.                                           |
-| `grantUse`             | none         | Let a customer use the data, on terms inside this grant. |
-| `fit`                  | `derive`     | Fit harmonic constants to a station's levels.            |
-| `publish`              | `distribute` | Put the data in the public archive.                      |
-| `deliverApi`           | `distribute` | Deliver the data through the authenticated API.          |
-| `bulkExport`           | `distribute` | Deliver the data as files in bulk.                       |
-| `distributeDerivative` | `distribute` | Pass on a product computed from the data.                |
-| `storeOffline`         | `reproduce`  | Keep a copy for use without a connection.                |
+| Action                 | Included in  | What it means in Stillwell                                   |
+| ---------------------- | ------------ | ------------------------------------------------------------ |
+| `derive`               | none         | Compute a new product from the data.                         |
+| `display`              | none         | Show the data to a person.                                   |
+| `distribute`           | none         | Pass the data to others.                                     |
+| `reproduce`            | none         | Copy the data.                                               |
+| `grantUse`             | none         | Let others use the data, on terms inside the provider's own. |
+| `fit`                  | `derive`     | Fit harmonic constants to a station's levels.                |
+| `publish`              | `distribute` | Put the data in the public archive.                          |
+| `deliverApi`           | `distribute` | Deliver the data through the authenticated API.              |
+| `bulkExport`           | `distribute` | Deliver the data as files in bulk.                           |
+| `distributeDerivative` | `distribute` | Pass on a product computed from the data.                    |
+| `storeOffline`         | `reproduce`  | Keep a copy for use without a connection.                    |
 
 ## Targets and dates
 
-A `target` names a `source` and narrows it. Every narrowing is optional, and an absent one covers everything.
+A `target` names a `source` and narrows it. A source ID follows the rules for source IDs in [`src/sources/ids.ts`](../src/sources/ids.ts): lower-case letters, digits and hyphens starting with a letter, and not a name the site or the store reserves, such as `reports`, `stations` or one starting with `docs`. Every narrowing is optional, and an absent one covers everything.
 
 - `station` and `deployment` are non-empty lists of station and deployment IDs. A target with `deployment` names exactly one station, since a deployment ID belongs to its station.
-- `product` is a non-empty list drawn from `levels`, `extremes`, `predictions`, `fits`, `constituents` and `datums`. The last four are computed from observations rather than observed.
+- `product` is a non-empty list, with no product repeated, drawn from `levels`, `extremes`, `predictions`, `fits`, `constituents` and `datums`. The last four are computed from observations rather than observed.
+- `origin` is `supplied`, the provider's own product delivered as the provider supplies it, or `computed`, a product Stillwell computes from the provider's observations. Terms often treat the two differently: a provider may license its own predictions and say nothing of predictions computed from its levels. An absent `origin` covers both. `levels` and `extremes` are always observed, so a target whose `product` list holds only those cannot be `computed`.
 - `observationPeriod` is `{ "from", "to" }`, which observations the rule covers. It needs at least one of the two; an empty period is refused.
 
-A rule has two kinds of date, and they answer different questions. `observationPeriod` says which observations are covered. A `dateTime` constraint says when the use is authorized. A grant for 2000 to 2020 observations can be authorized for use only during 2026.
+A rule has two kinds of date, and they answer different questions. `observationPeriod` says which observations are covered. A `dateTime` constraint says when the use is authorized. Terms for 2000 to 2020 observations can authorize use only during 2026.
 
 Every date is a full ISO 8601 UTC date ending in `Z`, and a period is half-open: `from` is included and `to` is not. A `from` that is not before its `to` is refused.
 
 ## Constraints
 
-A constraint is `{ "leftOperand", "operator", "rightOperand" }`. There are three operands.
+A constraint is `{ "leftOperand", "operator", "rightOperand" }`.
 
-| Operand    | Operators                  | Right operand                                                                                                |
-| ---------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `dateTime` | `gteq`, `gt`, `lt`, `lteq` | A date. At most one lower bound and one upper bound.                                                         |
-| `purpose`  | `eq`, `isAnyOf`            | One of `commercial`, `research`, `education`, `personal`, `navigation`, or a list of them.                   |
-| `spatial`  | `eq`, `isAnyOf`            | An assigned ISO 3166-1 alpha-2 country code such as `CA`, or a list of them. `UK` and `ZZ` are not assigned. |
+| Operand             | Operators                  | Right operand                                                                                                |
+| ------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `dateTime`          | `gteq`, `gt`, `lt`, `lteq` | A date. At most one lower bound and one upper bound.                                                         |
+| `purpose`           | `eq`, `isAnyOf`            | One of `commercial`, `research`, `education`, `personal`, `navigation`, or a list of them.                   |
+| `spatial`           | `eq`, `isAnyOf`            | An assigned ISO 3166-1 alpha-2 country code such as `CA`, or a list of them. `UK` and `ZZ` are not assigned. |
+| `predictionHorizon` | `lteq`                     | A positive ISO 8601 duration: how far past the time of a request a prediction may reach.                     |
+| `stationCount`      | `lteq`                     | A positive whole number: the most stations one product or delivery may cover.                                |
 
-A rule has at most one `purpose` and one `spatial` constraint. A `dateTime` constraint with `gt` or `lteq` is moved by a millisecond so the bound is exclusive or inclusive as written, and two bounds that leave no time authorized are refused. A rule with no constraint is authorized at any time, for any purpose, in any territory. The operators `lt`, `lteq`, `gt` and `gteq` apply to dates only.
+A rule has at most one constraint on each operand other than `dateTime`. A `dateTime` constraint with `gt` or `lteq` is moved by a millisecond so the bound is exclusive or inclusive as written, and two bounds that leave no time authorized are refused. A rule with no constraint is authorized at any time, for any purpose, in any territory, for predictions of any reach and for any number of stations.
 
 ## Duties
 
-A permission may carry duties.
+A permission may carry duties, which are what the holder owes for the use.
 
-- `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one character that is not whitespace.
+- `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one visible character.
 - `report` is usage reporting to the provider.
 - `delete` removes what was received, and may carry `within`, a positive ISO 8601 duration. `P0D` and `PT0S` are refused.
+- `compensate` is ODRL's action: a fee or royalty is owed for the use. The amount and the way it is paid are never in the record, and the duty takes no `text` or `within`.
+- `obtainConsent` is ODRL's action: the provider must authorise the use before it happens. It may carry `text` saying how to ask.
+- `refresh` means the holder must fetch the data again within `within`, a required positive ISO 8601 duration, because the provider revises what it publishes.
 
-`text` belongs to `attribute` and `notice` only, and `within` to `delete` only. `report` and `delete` take no `text`. A prohibition has no duties.
+`text` belongs to `attribute`, `notice` and `obtainConsent` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text` or a citation's `section`, the text holds at least one character that is not whitespace, a separator, a control character or a format character such as a zero-width space. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A rule carries each duty action at most once, except `notice`, which may appear once for each different text. A prohibition has no duties.
+
+## Evidence
+
+A rule may carry `evidence`, a non-empty list of what it rests on. Each entry is exactly one of two kinds.
+
+A public fact cites the published terms the rule was read from:
+
+- `url`, the https address of the terms;
+- `readOn`, the `YYYY-MM-DD` date the terms were read there, which must be a real calendar date;
+- `section`, optional, the clause or heading the rule comes from;
+- `digest`, optional, `sha256:` followed by the 64 lower-case hex digits of the document as read, so a later reading can tell whether the text changed.
+
+A private finding is `{ "private", "readOn" }` and nothing else; a `url`, `section` or `digest` beside `private` is refused. `private` is one of:
+
+- `agreement`, the provider agreed it with Stillwell in writing;
+- `correspondence`, the provider said it in reply to a question;
+- `decision`, the maintainers' own reading of the best public information they have, made where the provider's pages do not settle a use and the provider has not answered; see [Public facts and private findings](#public-facts-and-private-findings).
+
+`readOn` is the date of the agreement, reply or decision. A private finding names no person, document or tracker.
+
+Evidence says where a rule came from. It changes nothing about what the rule permits or prohibits.
 
 ## What validation refuses
 
-`parseGrant` collects every error and returns them all. It refuses:
+`parseTerms` collects errors across the whole record and returns them together. Within one entry, an error that leaves the rest of the entry unreadable, such as an unknown operand, ends the checks on that entry; an unknown operand and an unknown operator are both reported, and so are an unknown duty and its text with nothing visible in it. It never throws, whatever it is given. It refuses:
 
-- an unknown key at any level, and an unknown action, operand, operator, product, purpose or duty;
-- a `@context` or `profile` other than the profile's own, a `@type` other than `Agreement` or `Set`, a `uid` or `restsOn` entry outside the grant id grammar, and a customer grant whose uid carries its account's id, compared as above;
-- a party that is not Stillwell, a provider party or an account;
-- an `Agreement` with no assignee, with neither party Stillwell or with both, a provider grant whose assigner is not a provider party or whose `restsOn` is not empty, and a customer grant whose assignee is not an account or whose `restsOn` is empty;
-- a `Set` with an assignee or `restsOn`, or an assigner that is not a provider party;
-- a `revocationWithin` that is not a duration or is shorter than `PT5M`, a `delete` duty whose `within` is not a positive duration, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
+- an unknown key at any level, and an unknown action, operand, operator, product, origin, purpose or duty;
+- a `@context` or `profile` other than the profile's own, an `Agreement`, which is not in this profile, any other `@type` but `Set`, and a `uid` outside the terms id grammar;
+- an `assigner` that is not a provider party or that is Stillwell, since a provider is never Stillwell, a record with no permission and no prohibition, and one whose rules name more than one source;
+- a rule-level `assignee` or `assigner` other than Stillwell, and a rule whose parties do not match its evidence as the table above sets out;
+- a hole in any array, read as a missing entry;
+- a `delete` duty whose `within` is not a positive duration, a `refresh` duty without one, a `predictionHorizon` that is not a positive duration, a `stationCount` that is not a positive whole number, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
 - a territory that is not an assigned ISO 3166-1 alpha-2 code;
-- an empty `station`, `deployment` or `product` list, a `deployment` without a `station` list of exactly one station, a source ID that is not lower-case letters, digits and hyphens, and a date that is not a full UTC date or not a real instant;
-- a second `purpose`, `spatial`, lower `dateTime` or upper `dateTime` constraint, and an operator the operand does not allow;
-- a duty on a prohibition, a `text` or `within` on a duty that does not take it, and an `attribute` or `notice` duty without visible `text`.
+- an empty `station`, `deployment` or `product` list, a value repeated in any list, a duty action repeated in one rule except `notice` with different text, two public facts in one rule with the same `url` and `section`, two private findings in one rule of the same kind and date, a `deployment` without a `station` list of exactly one station, a source ID that `src/sources/ids.ts` refuses, a date that is not a full UTC date or not a real instant, and a `computed` origin on a target of observed products only;
+- a second constraint on any operand but `dateTime`, a second lower or upper `dateTime` bound, and an operator the operand does not allow;
+- a duty on a prohibition, a `text` or `within` on a duty that does not take it, an `attribute` or `notice` duty without visible `text`, and an `obtainConsent` duty whose `text` has none;
+- empty `evidence`, a private finding of an unknown kind or with any key but `private` and `readOn`, a public fact whose `url` is not an https URL, whose `readOn` is not a real `YYYY-MM-DD` date, whose `section` is blank or whose `digest` is not a sha256 digest;
 
-A grant that parses is not yet valid for a customer. `checkAuthority` also checks that a customer grant stays inside the grants it rests on, and gives every reason it does not. Each of the customer grant's permissions needs one grant it rests on that holds all of
+## What this layer does not do
 
-- a permission that covers its action, target, authorized period, purposes and territories, as wide or wider, and carries every one of its duties, with the same text and `within`;
-- a `grantUse` or `distribute` permission that reaches at least as far in target, period, purposes and territories, and whose duties it also carries;
-- when its products include a computed one, or it names no products, a `fit` or `derive` permission whose target holds its target narrowed to the computed products, and whose authorized period contains its own. The purposes and territories of that permission are applied when a request is decided.
-
-Permissions in two different grants never combine: a grant that permits delivery and another that permits sublicensing do not together let Stillwell sublicense delivery, and a grant that permits delivering predictions and another that permits fitting them do not together let Stillwell sublicense the predictions. A customer grant may still rest on several grants, so that different permissions rest on different ones.
-
-No prohibition in a grant it rests on may overlap it, and neither may a prohibition on `grantUse` or `distribute` that overlaps its target, authorized period, purposes and territories, whatever its action: that prohibition takes away the right to sublicense. For a computed product, no `fit` or `derive` prohibition may overlap the permission narrowed to its computed products. A customer grant that rests on nothing, on a grant that is not in the registry or that appears there more than once, on another customer grant, or on itself is refused. A grant or registry that is not made of parsed grants gets a reason too, never an exception.
-
-## How a decision is reached
-
-`decide` takes a request, the registry's grants and revocations, and the time. It is pure, anything unclear is denied, and it returns a decision for any input, however malformed. A request names the recipient, action, product, the stations (each a station or one deployment of it, and whether its source is restricted), the observed range, and optionally a purpose and a territory. The observed range is the observations the use reads. For a computed product it is the range of observations the product was computed from, which the caller supplies; it is never the times the product describes.
-
-1. **Refuse a request that is not one.** A request that is not an object, a recipient that is not a string, an action or product outside the vocabulary, a purpose outside the purpose list, a territory that is not an assigned code, no station, a station that is not an object with a string source and id, a boolean restricted flag, and if present a string deployment and a boolean withheld flag, a withheld station, a time that is not a valid instant, or an observed range that is not two valid instants in order is denied, and the reason names the value when it is a string.
-   A registry that is not an object holding a list of parsed grants and a list of revocations that each name a grant is read as holding no private grant: a restricted station is denied, the others are `open`, and a reason says the registry was not read.
-2. **Find the recipient's grants.** These are the customer `Agreement`s that Stillwell assigns to the recipient. A request with no recipient has none. A uid that more than one grant in the registry carries names no grant for permissions: no copy's permissions are read. A recipient's grant with such a uid is unusable, and so is a customer grant that rests on one; the reason names the uid. The prohibitions of every copy still apply, as step 4 says, so duplicating a grant can only narrow the answer. A shared uid that the request does not reach changes nothing.
-3. **Set aside unusable grants.** A grant is revoked from its revocation instant. A revocation whose instant is not a valid date revokes its grant's permissions from the beginning and leaves its prohibitions in force. A customer grant is unusable if it or any grant it rests on is revoked, if a grant it rests on is not in the registry or appears there more than once, or if it fails `checkAuthority`, whose reasons the denial repeats. An unusable grant permits nothing, but its own prohibitions still apply unless it is itself revoked.
-4. **Apply prohibitions, for each station.** These are the prohibitions in every unrevoked grant the recipient holds, usable or not, and in every unrevoked grant that one of those rests on, whether or not the grant resting on it is usable. A uid that more than one grant carries adds the prohibitions of every copy: every copy whose assignee is the recipient, and every copy of a uid that one of the recipient's grants rests on. Those copies count as unrevoked, since a revocation cannot be tied to one copy. A prohibition that reaches the use denies the station while it is in force. For a computed product, a prohibition on `fit` or `derive` reaches the use as well, whether it sits in the customer grant or behind it. A prohibition on `grantUse` or `distribute` in a grant behind a usable one reaches any use of the stations, products and observations it names, whatever the action. A prohibition limited to purposes matches a request that states one of them and a request that states none, and not a request that states another purpose; territories work the same way.
-5. **Find a permission, for each station.** A customer permission must cover the requested action, the station and the product, be authorized now, contain the observed range, and allow the purpose and territory. One grant behind it must then hold all of: a permission that does the same; a `grantUse` or `distribute` permission that does the same for the station and product; and, for a computed product, a permission that covers `fit` for that station and the requested product (a `fit` permission with a `product` list that lacks it does not count) and that is authorized now, contains the observed range and allows the purpose and territory. Permissions in two grants behind it never combine. A range that leaves the covered observations is denied whole, and the reason names the covered range.
-6. **Combine.** If every station has a permission, the answer is `permit`. It lists the customer grants and the grants behind them that supplied the permissions, the union of their duties, and `until`. If at least one station has a permission and another does not, the answer is `deny`: each restricted station without one gets its own reason, and the unrestricted ones are named in one reason that says to ask for them in a separate request, each with its own reasons when it has any, such as a prohibition that reaches it. If no station has a permission and none is restricted, the answer is `open`: no private grant bears on the request, and the rules for public data answer. Otherwise the answer is `deny`, with a reason for each restricted station.
-
-`until` is the earliest instant after now at which anything `decide` read could change the answer: the start or end of any permission or prohibition in the recipient's grants and the grants behind them, every copy of a shared uid included, whose action relates to the use and whose target holds a requested station and product, and any revocation, not yet in force, of one of those grants. It may come earlier than the answer really changes, never later.
-
-A prohibition outranks a permission, and the absence of a permission under a private grant is a denial. A private grant, by a permission or a prohibition, never narrows what the public rules give a station whose source is not restricted: a prohibition that reaches such a station leaves it `open`. Reasons name grants and stations and are written for an operator.
-
-## Revocation
-
-Stillwell stops serving under a revoked grant within five minutes of recording the revocation. A provider reads this before granting. `decide` takes revocations as `{ grant, at }` records and applies a revocation from its instant `at`: a grant is revoked at `at` and after. The five minutes are the time a decision already made can still be served. `parseGrant` refuses a `revocationWithin` shorter than `PT5M`, so no grant asks for less than the five minutes a provider is told.
-
-## What is private and what is public
-
-An `Agreement` is private: its parties, the account that holds a customer grant, the evidence behind it and any commercial term. A `Set` is public: it names a provider and states what the provider already allows everyone, and it is read like any other grant. A reason from `decide` names grants and stations, never an account.
+A record describes what a provider permits and nothing else. Grants from Stillwell to its own recipients, and deciding whether a given request may be served, are separate work. Nothing here changes what Stillwell serves.

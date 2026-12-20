@@ -3,8 +3,6 @@
     "@version": 1.1,
     "odrl": "http://www.w3.org/ns/odrl/2/",
     "sw": "https://stillwell.openwaters.io/ns/rights/v1#",
-    "restsOn": { "@id": "sw:restsOn", "@type": "@id", "@container": "@set" },
-    "revocationWithin": { "@id": "sw:revocationWithin" },
     "fit": { "@id": "sw:fit", "@type": "@id" },
     "publish": { "@id": "sw:publish", "@type": "@id" },
     "deliverApi": { "@id": "sw:deliverApi", "@type": "@id" },
@@ -21,7 +19,17 @@
     "notice": { "@id": "sw:notice", "@type": "@id" },
     "report": { "@id": "sw:report", "@type": "@id" },
     "within": { "@id": "sw:within" },
-    "text": { "@id": "sw:text" }
+    "text": { "@id": "sw:text" },
+    "refresh": { "@id": "sw:refresh", "@type": "@id" },
+    "origin": { "@id": "sw:origin" },
+    "predictionHorizon": { "@id": "sw:predictionHorizon", "@type": "@id" },
+    "stationCount": { "@id": "sw:stationCount", "@type": "@id" },
+    "evidence": { "@id": "sw:evidence", "@container": "@set" },
+    "url": { "@id": "sw:url", "@type": "@id" },
+    "readOn": { "@id": "sw:readOn" },
+    "section": { "@id": "sw:section" },
+    "digest": { "@id": "sw:digest" },
+    "private": { "@id": "sw:private" }
   },
   "@graph": [
     { "@id": "sw:fit", "odrl:includedIn": { "@id": "odrl:derive" } },
