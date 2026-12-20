@@ -82,7 +82,11 @@ export const OPERANDS = ["dateTime", "purpose", "spatial"] as const;
 /** The constraint operators a rule may use. */
 export const OPERATORS = ["eq", "lt", "lteq", "gt", "gteq", "isAnyOf"] as const;
 
-/** The officially assigned ISO 3166-1 alpha-2 country codes, which a `spatial` constraint may name. */
+/**
+ * The officially assigned ISO 3166-1 alpha-2 country codes, which a `spatial` constraint may name.
+ * Source: the ISO 3166 Maintenance Agency's list of officially assigned codes; user-assigned,
+ * exceptionally reserved and transitionally reserved codes such as `UK` and `ZZ` are not in it.
+ */
 export const TERRITORIES: ReadonlySet<string> = new Set([
   "AD",
   "AE",
