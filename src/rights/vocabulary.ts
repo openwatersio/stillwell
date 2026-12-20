@@ -72,8 +72,9 @@ export const ORIGINS: readonly Origin[] = ["supplied", "computed"];
 
 /**
  * The kinds of private finding a rule's evidence may rest on: the provider agreed it with Stillwell in
- * writing, the provider said it in reply to a question, or Stillwell's maintainers decided it while
- * the provider's answer is awaited.
+ * writing, the provider said it in reply to a question, or it is a decision: the maintainers' own
+ * reading of the best public information they have, made where the provider's pages do not settle a
+ * use and the provider has not answered.
  */
 export type PrivateEvidence = "agreement" | "correspondence" | "decision";
 

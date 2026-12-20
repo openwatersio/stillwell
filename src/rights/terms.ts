@@ -58,6 +58,9 @@ export type Evidence = PublicEvidence | PrivateFinding;
 /**
  * One permission or prohibition: an action on a target during `authorized`, within the purposes,
  * territories, prediction horizon and station count, with its duties and the evidence for it.
+ * `holder` is who the rule is for: everyone, or Stillwell alone. `by` is whose position it is: the
+ * provider's, or Stillwell's own decision, its maintainers' reading of the best public information
+ * they have where the provider's pages do not settle a use and the provider has not answered.
  */
 export interface Rule {
   action: Action;
@@ -69,6 +72,8 @@ export interface Rule {
   stationCount?: number;
   duties: Duty[];
   evidence?: Evidence[];
+  holder: "everyone" | "stillwell";
+  by: "provider" | "stillwell";
 }
 
 /** A source's terms read from JSON: the provider, the one source they cover and their rules. */
@@ -99,7 +104,15 @@ const TERMS_KEYS = new Set([
   "permission",
   "prohibition",
 ]);
-const RULE_KEYS = new Set(["action", "target", "constraint", "duty", "evidence"]);
+const RULE_KEYS = new Set([
+  "action",
+  "assigner",
+  "assignee",
+  "target",
+  "constraint",
+  "duty",
+  "evidence",
+]);
 const TARGET_KEYS = new Set([
   "source",
   "station",
@@ -132,7 +145,7 @@ function visible(value: unknown): value is string {
 }
 
 /**
- * Reads a source's terms, an ODRL `Set` in Stillwell's profile. Anything the profile does not define is refused by name, and errors are collected across the whole record; within one entry,
+ * Reads a source's terms, an ODRL `Set` in Stillwell's rights profile. Anything the profile does not define is refused by name, and errors are collected across the whole record; within one entry,
  * an error that leaves the rest unreadable ends the checks on that entry. Nothing missing is read as
  * permitted.
  */
@@ -309,12 +322,15 @@ function ruleOf(
   const evidence =
     value.evidence === undefined ? undefined : evidenceOf(value.evidence, at, errors);
 
-  if (errors.length > before || target === undefined) return undefined;
+  const parties = partiesOf(value, evidence, at, errors);
+
+  if (errors.length > before || target === undefined || parties === undefined) return undefined;
   const rule: Rule = {
     action: action as Action,
     target,
     authorized: constraints.authorized,
     duties,
+    ...parties,
   };
   if (constraints.purposes) rule.purposes = constraints.purposes;
   if (constraints.territories) rule.territories = constraints.territories;
@@ -322,6 +338,66 @@ function ruleOf(
   if (constraints.stationCount) rule.stationCount = constraints.stationCount;
   if (evidence) rule.evidence = evidence;
   return rule;
+}
+
+/** Who a rule is for and whose position it is, as its evidence implies. */
+function partiesImplied(evidence: readonly Evidence[] | undefined): Pick<Rule, "holder" | "by"> {
+  const kinds = (evidence ?? []).flatMap((entry) => ("private" in entry ? [entry.private] : []));
+  if (kinds.includes("decision")) return { holder: "stillwell", by: "stillwell" };
+  if (kinds.length > 0) return { holder: "stillwell", by: "provider" };
+  return { holder: "everyone", by: "provider" };
+}
+
+/**
+ * A rule's `holder` and `by`, checked against its own `assignee` and `assigner`: a rule the provider
+ * agreed or said to Stillwell names Stillwell as assignee, a decision names Stillwell as both and
+ * rests on nothing private but decisions, and a rule of the provider's public terms names neither.
+ */
+function partiesOf(
+  value: Json,
+  evidence: Evidence[] | undefined,
+  at: string,
+  errors: string[],
+): Pick<Rule, "holder" | "by"> | undefined {
+  const before = errors.length;
+  for (const key of ["assignee", "assigner"] as const)
+    if (value[key] !== undefined && value[key] !== STILLWELL)
+      errors.push(`${at}: ${key} ${q(value[key])} must be ${q(STILLWELL)}`);
+  if (errors.length > before || (value.evidence !== undefined && evidence === undefined))
+    return undefined;
+  const assignee = value.assignee === STILLWELL;
+  const assigner = value.assigner === STILLWELL;
+  const parties = partiesImplied(evidence);
+  const kinds = (evidence ?? []).flatMap((entry) => ("private" in entry ? [entry.private] : []));
+  if (parties.by === "stillwell") {
+    if (kinds.some((kind) => kind !== "decision"))
+      errors.push(
+        `${at}: a decision is Stillwell's own position and cannot rest on an agreement or correspondence too`,
+      );
+    if (!assignee)
+      errors.push(`${at}: a rule resting on a decision needs assignee ${q(STILLWELL)}`);
+    if (!assigner)
+      errors.push(`${at}: a rule resting on a decision needs assigner ${q(STILLWELL)}`);
+  } else if (parties.holder === "stillwell") {
+    if (!assignee)
+      errors.push(
+        `${at}: a rule resting on an agreement or correspondence needs assignee ${q(STILLWELL)}`,
+      );
+    if (assigner)
+      errors.push(
+        `${at}: a rule resting on an agreement or correspondence is the provider's and has no assigner`,
+      );
+  } else {
+    if (assignee)
+      errors.push(
+        `${at}: a rule of the provider's public terms has no assignee; it is for everyone`,
+      );
+    if (assigner)
+      errors.push(
+        `${at}: a rule of the provider's public terms has no assigner; it is the provider's`,
+      );
+  }
+  return errors.length > before ? undefined : parties;
 }
 
 /** A non-empty string array of known values, none repeated, or undefined with errors naming each one that is not. */
@@ -702,8 +778,15 @@ function isRule(value: unknown): boolean {
     optional(value.predictionHorizon, isString) &&
     optional(value.stationCount, (count) => typeof count === "number") &&
     every(value.duties, isDuty) &&
-    optional(value.evidence, (list) => every(list, isEvidence))
+    optional(value.evidence, (list) => every(list, isEvidence)) &&
+    matchesEvidence(value)
   );
+}
+
+/** Whether a rule's `holder` and `by` are the ones its evidence implies. */
+function matchesEvidence(rule: Json): boolean {
+  const implied = partiesImplied(rule.evidence as Evidence[] | undefined);
+  return rule.holder === implied.holder && rule.by === implied.by;
 }
 
 function isEvidence(value: unknown): boolean {

@@ -8,13 +8,23 @@ The profile is `https://stillwell.openwaters.io/ns/rights/v1`. Its context file 
 
 ## What a terms record is
 
-A terms record describes what a provider permits and prohibits for one source: who may do what with which data, when, and what they owe for it. It is an ODRL `Set`. Its `assigner` is the provider, a provider party such as `urn:stillwell:party:example-agency`, and never Stillwell, `urn:stillwell:party:stillwell`. It has no assignee: the terms apply to everyone who reads the data.
+A terms record describes what a provider permits and prohibits for one source: who may do what with which data, when, and what they owe for it. It is an ODRL `Set`. Its `assigner` is the provider, a provider party such as `urn:stillwell:party:example-agency`, and never Stillwell, `urn:stillwell:party:stillwell`. The record names no assignee, so its rules apply to everyone, except a rule that names Stillwell as its own `assignee`, which applies to Stillwell alone.
 
 ## Public facts and private findings
 
-A record lives beside its source's adapter and is public. Each rule rests on evidence that is either a public fact, a page anyone can read, or a private finding. Where a provider has agreed or said something to Stillwell that its pages do not, the record carries the rule with private evidence, and the agreement or reply itself is not published.
+A record lives beside its source's adapter and is public. Each rule rests on evidence that is either a public fact, a page anyone can read, or a private finding. Where a provider has agreed or said something to Stillwell that its pages do not, the record carries the rule with private evidence, and the agreement or reply itself is not published. The maintainers keep the original of every private finding, and a private finding is checked by a maintainer who has it.
 
-A record holds only what its terms confirm. A use the terms do not settle is absent from the record, and an absent use is not permitted.
+A rule's own `assignee` and `assigner` say who it is for and whose position it is, and the parsed rule carries both as `holder` and `by`, so a reader never has to inspect evidence to know:
+
+| Evidence                                      | Rule's `assignee` | Rule's `assigner` | `holder`    | `by`        |
+| --------------------------------------------- | ----------------- | ----------------- | ----------- | ----------- |
+| public facts only, or none                    | none              | none              | `everyone`  | `provider`  |
+| an `agreement` or `correspondence` finding    | Stillwell         | none              | `stillwell` | `provider`  |
+| a `decision` finding, and public facts if any | Stillwell         | Stillwell         | `stillwell` | `stillwell` |
+
+Any other combination is refused, and so is a rule-level `assignee` or `assigner` other than Stillwell. A decision may also cite the public pages it rests on, but never an agreement or correspondence.
+
+A rule by the provider holds only what the provider's pages, its agreement with Stillwell or its reply to Stillwell confirm. A use none of them settles is absent from the record, and an absent use is not permitted. A rule by Stillwell, a decision, is not the provider's permission: it records the maintainers' own reading of the best public information they have, made where the provider's pages do not settle a use and the provider has not answered. It is Stillwell's position, and it gives way to the owner: a station comes down when its owner asks (see [Withheld stations](contributing/sources.md#withheld-stations)). A reader deriving what the provider permits ignores it.
 
 A record describes one source. Every rule's `target` names the same `source`, and the parsed record carries it as `source`; a provider that publishes several sources has a record for each. A record holds at least one permission or prohibition.
 
@@ -147,7 +157,7 @@ A private finding is `{ "private", "readOn" }` and nothing else; a `url`, `secti
 
 - `agreement`, the provider agreed it with Stillwell in writing;
 - `correspondence`, the provider said it in reply to a question;
-- `decision`, Stillwell's maintainers decided it while the provider's answer is awaited.
+- `decision`, the maintainers' own reading of the best public information they have, made where the provider's pages do not settle a use and the provider has not answered; see [Public facts and private findings](#public-facts-and-private-findings).
 
 `readOn` is the date of the agreement, reply or decision. A private finding names no person, document or tracker.
 
@@ -160,6 +170,7 @@ Evidence says where a rule came from. It changes nothing about what the rule per
 - an unknown key at any level, and an unknown action, operand, operator, product, origin, purpose or duty;
 - a `@context` or `profile` other than the profile's own, an `Agreement`, which is not in this profile, any other `@type` but `Set`, and a `uid` outside the terms id grammar;
 - an `assigner` that is not a provider party or that is Stillwell, since a provider is never Stillwell, a record with no permission and no prohibition, and one whose rules name more than one source;
+- a rule-level `assignee` or `assigner` other than Stillwell, and a rule whose parties do not match its evidence as the table above sets out;
 - a hole in any array, read as a missing entry;
 - a `delete` duty whose `within` is not a positive duration, a `refresh` duty without one, a `predictionHorizon` that is not a positive duration, a `stationCount` that is not a positive whole number, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
 - a territory that is not an assigned ISO 3166-1 alpha-2 code;

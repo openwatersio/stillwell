@@ -59,6 +59,7 @@
     },
     {
       "action": "storeOffline",
+      "assignee": "urn:stillwell:party:stillwell",
       "target": {
         "source": "example-fee-agency",
         "product": ["predictions"]
@@ -84,6 +85,27 @@
         "source": "example-fee-agency"
       },
       "evidence": [
+        {
+          "url": "https://example.org/fee-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "4.2"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "assigner": "urn:stillwell:party:stillwell",
+      "assignee": "urn:stillwell:party:stillwell",
+      "target": {
+        "source": "example-fee-agency",
+        "product": ["fits"],
+        "origin": "computed"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-01"
+        },
         {
           "url": "https://example.org/fee-agency/licence",
           "readOn": "2026-11-02",

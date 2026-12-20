@@ -100,6 +100,8 @@ describe("parseTerms", () => {
       authorized: { from: new Date("2026-01-01T00:00:00Z"), to: new Date("2027-01-01T00:00:00Z") },
       purposes: ["commercial", "research"],
       duties: [{ action: "attribute", text: "Example Agency" }],
+      holder: "everyone",
+      by: "provider",
     });
     assert.deepEqual(
       terms.prohibitions.map((rule) => rule.action),
@@ -995,10 +997,15 @@ describe("parseTerms, repeats and parties", () => {
 
 describe("parseTerms, public facts and private findings", () => {
   const permission = (t: Json) => t.permission[0];
+  /** Sets a rule's evidence, and the parties its private findings call for. */
   const cite =
     (...entries: unknown[]) =>
-    (t: Json) =>
-      (permission(t).evidence = entries);
+    (t: Json) => {
+      const kinds = entries.map((entry: any) => entry?.private);
+      permission(t).evidence = entries;
+      if (kinds.some((kind) => kind !== undefined)) permission(t).assignee = STILLWELL;
+      if (kinds.includes("decision")) permission(t).assigner = STILLWELL;
+    };
 
   it("reads private evidence of each kind", () => {
     for (const kind of PRIVATE_EVIDENCE) {
@@ -1043,7 +1050,7 @@ describe("parseTerms, public facts and private findings", () => {
     const finding = { private: "correspondence", readOn: "2026-10-01" };
     mentions(refused(cite(finding, { ...finding })), "correspondence");
     const json = rich();
-    cite(finding, { ...finding, readOn: "2026-10-02" }, { ...finding, private: "decision" })(json);
+    cite(finding, { ...finding, readOn: "2026-10-02" }, { ...finding, private: "agreement" })(json);
     assert.equal(termsOf(json).permissions[0]!.evidence!.length, 3);
   });
 
@@ -1062,5 +1069,107 @@ describe("parseTerms, public facts and private findings", () => {
 
   it("maps private to the profile", () => {
     assert.equal(readContext()["@context"].private?.["@id"], "sw:private");
+  });
+});
+
+describe("parseTerms, who a rule is for and whose it is", () => {
+  const permission = (t: Json) => t.permission[0];
+  const agreed = { private: "agreement", readOn: "2026-10-01" };
+  const replied = { private: "correspondence", readOn: "2026-10-01" };
+  const decided = { private: "decision", readOn: "2026-10-01" };
+  const page = { url: "https://example.org/terms", readOn: "2026-10-01" };
+  const rule = (evidence: unknown[] | undefined, parties: Json) => (t: Json) => {
+    if (evidence) permission(t).evidence = evidence;
+    Object.assign(permission(t), parties);
+  };
+  const read = (evidence: unknown[] | undefined, parties: Json) => {
+    const json = rich();
+    rule(evidence, parties)(json);
+    const { holder, by } = termsOf(json).permissions[0]!;
+    return { holder, by };
+  };
+
+  it("reads a rule with public or no evidence as the provider's, for everyone", () => {
+    assert.deepEqual(read(undefined, {}), { holder: "everyone", by: "provider" });
+    assert.deepEqual(read([page], {}), { holder: "everyone", by: "provider" });
+  });
+
+  it("reads a rule the provider agreed or said to Stillwell as the provider's, for Stillwell", () => {
+    for (const evidence of [[agreed], [replied], [agreed, page]])
+      assert.deepEqual(read(evidence, { assignee: STILLWELL }), {
+        holder: "stillwell",
+        by: "provider",
+      });
+  });
+
+  it("reads a rule Stillwell decided as Stillwell's, for Stillwell", () => {
+    for (const evidence of [[decided], [decided, page], [decided, page, { ...page, section: "2" }]])
+      assert.deepEqual(read(evidence, { assignee: STILLWELL, assigner: STILLWELL }), {
+        holder: "stillwell",
+        by: "stillwell",
+      });
+  });
+
+  it("refuses a rule-level party that is not Stillwell, by value", () => {
+    for (const key of ["assignee", "assigner"])
+      mentions(
+        refused(rule([decided], { assignee: STILLWELL, assigner: STILLWELL, [key]: "someone" })),
+        '"someone"',
+      );
+  });
+
+  it("refuses a rule from an agreement or reply without Stillwell as assignee, or with an assigner", () => {
+    for (const evidence of [[agreed], [replied]]) {
+      mentions(refused(rule(evidence, {})), "assignee");
+      mentions(refused(rule(evidence, { assignee: STILLWELL, assigner: STILLWELL })), "assigner");
+    }
+  });
+
+  it("refuses a decision without Stillwell as both parties, or beside an agreement or reply", () => {
+    mentions(refused(rule([decided], { assignee: STILLWELL })), "assigner");
+    mentions(refused(rule([decided], { assigner: STILLWELL })), "assignee");
+    for (const other of [agreed, replied])
+      mentions(
+        refused(rule([decided, other], { assignee: STILLWELL, assigner: STILLWELL })),
+        "decision",
+      );
+  });
+
+  it("refuses rule-level parties on a rule with public or no evidence", () => {
+    for (const evidence of [undefined, [page]])
+      for (const key of ["assignee", "assigner"])
+        mentions(refused(rule(evidence, { [key]: STILLWELL })), key);
+  });
+
+  it("reads the fee set's rules for Stillwell", () => {
+    const terms = termsOf(fixture("fee-set"));
+    const rules = [...terms.permissions, ...terms.prohibitions];
+    assert.deepEqual(
+      rules.map(({ action, holder, by }) => [action, holder, by]),
+      [
+        ["deliverApi", "everyone", "provider"],
+        ["storeOffline", "stillwell", "provider"],
+        ["fit", "everyone", "provider"],
+        ["distributeDerivative", "stillwell", "stillwell"],
+      ],
+    );
+  });
+
+  it("checks holder and by against the evidence in isTerms", () => {
+    const terms = termsOf(fixture("fee-set"));
+    assert.ok(isTerms(terms));
+    const changes: ((t: any) => void)[] = [
+      (t) => (t.permissions[0].holder = "stillwell"),
+      (t) => (t.permissions[1].holder = "everyone"),
+      (t) => (t.permissions[1].by = "stillwell"),
+      (t) => (t.prohibitions[1].by = "provider"),
+      (t) => (t.permissions[0].by = "someone"),
+      (t) => delete t.permissions[0].holder,
+    ];
+    for (const change of changes) {
+      const copy = structuredClone(terms) as any;
+      change(copy);
+      assert.equal(isTerms(copy), false);
+    }
   });
 });
