@@ -8,6 +8,7 @@ import {
   PURPOSES,
   REVOCATION_WINDOW_MS,
   STILLWELL,
+  TERRITORIES,
 } from "./vocabulary.ts";
 import type { Action, DutyAction, Product } from "./vocabulary.ts";
 
@@ -172,7 +173,12 @@ function restsOnOf(value: unknown, type: unknown, errors: string[]): string[] {
 }
 
 /** The assigner and assignee a grant's type allows. */
-function parties(type: unknown, assigner?: string, assignee?: string, errors: string[] = []) {
+function parties(
+  type: unknown,
+  assigner: string | undefined,
+  assignee: string | undefined,
+  errors: string[],
+) {
   if (type === "Set") {
     if (assignee !== undefined) errors.push(`a Set has no assignee, found ${q(assignee)}`);
     if ((assigner !== undefined && !PROVIDER_PARTY.test(assigner)) || assigner === STILLWELL)
@@ -362,6 +368,7 @@ function periodOf(value: unknown, at: string, errors: string[]): Interval | unde
   }
   const before = errors.length;
   const interval: Interval = {};
+  if (!("from" in value) && !("to" in value)) errors.push(`${at}: needs a from or a to`);
   for (const key of Object.keys(value)) {
     if (key !== "from" && key !== "to") {
       errors.push(`${at}: unknown key ${q(key)}`);
@@ -441,7 +448,7 @@ function constraintsOf(value: unknown, at: string, errors: string[]): Constraint
     const known =
       operand === "purpose"
         ? (s: string) => (PURPOSES as readonly string[]).includes(s)
-        : (s: string) => /^[A-Z]{2}$/.test(s);
+        : (s: string) => TERRITORIES.has(s);
     const list = listOf(
       items,
       `${where}.rightOperand`,
@@ -485,6 +492,8 @@ function dutyOf(value: unknown, at: string, errors: string[]): Duty | undefined 
     if (action !== "delete") errors.push(`${at}: "within" is only allowed on a delete duty`);
     else if (typeof value.within !== "string" || durationMs(value.within) === undefined)
       errors.push(`${at}: within ${q(value.within)} is not an ISO 8601 duration`);
+    else if (durationMs(value.within)! <= 0)
+      errors.push(`${at}: within ${q(value.within)} is not a positive duration`);
     else duty.within = value.within;
   }
   return errors.length > before ? undefined : duty;

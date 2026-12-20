@@ -347,6 +347,76 @@ describe("parseGrant", () => {
     for (const term of ['"foo"', '"sell"', '"currents"', "PT1M"]) mentions(errors, term);
   });
 
+  it("refuses a territory that is not an assigned ISO 3166-1 code, and accepts one that is", () => {
+    const withTerritory = (code: string) => (g: Json) =>
+      g.permission[0].constraint.push({
+        leftOperand: "spatial",
+        operator: "eq",
+        rightOperand: code,
+      });
+    mentions(refused(withTerritory("UK")), '"UK"');
+    mentions(refused(withTerritory("ZZ")), '"ZZ"');
+    const json = fixture("provider");
+    withTerritory("GB")(json);
+    assert.deepEqual(grantOf(json).permissions[0]!.territories, ["GB"]);
+  });
+
+  it("refuses an observationPeriod with neither from nor to", () => {
+    mentions(
+      refused((g) => (g.permission[0].target.observationPeriod = {})),
+      "observationPeriod",
+    );
+  });
+
+  it("refuses a delete duty whose within has no length", () => {
+    for (const within of ["P0D", "PT0S"])
+      mentions(
+        refused((g) => g.permission[0].duty.push({ action: "delete", within })),
+        within,
+      );
+    const json = fixture("provider");
+    json.permission[0].duty.push({ action: "delete", within: "P30D" });
+    assert.deepEqual(grantOf(json).permissions[0]!.duties[1], { action: "delete", within: "P30D" });
+  });
+
+  it("maps no term that ODRL's own context defines", () => {
+    const context = JSON.parse(
+      readFileSync(new URL("../src/rights/v1.jsonld", import.meta.url), "utf8"),
+    );
+    const odrl = [
+      "derive",
+      "display",
+      "distribute",
+      "reproduce",
+      "grantUse",
+      "attribute",
+      "dateTime",
+      "spatial",
+      "purpose",
+      "delete",
+      "eq",
+      "lt",
+      "lteq",
+      "gt",
+      "gteq",
+      "isAnyOf",
+      "permission",
+      "prohibition",
+      "duty",
+      "constraint",
+      "target",
+      "assigner",
+      "assignee",
+      "action",
+      "profile",
+      "uid",
+      "source",
+      "product",
+    ];
+    const clash = Object.keys(context["@context"]).filter((key) => odrl.includes(key));
+    assert.deepEqual(clash, []);
+  });
+
   it("matches the context's includedIn declarations to the vocabulary", () => {
     const context = JSON.parse(
       readFileSync(new URL("../src/rights/v1.jsonld", import.meta.url), "utf8"),
