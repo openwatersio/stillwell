@@ -3,21 +3,21 @@ import { INCLUDED_IN, STILLWELL } from "./vocabulary.ts";
 import type { Action } from "./vocabulary.ts";
 
 /** Whether action `a` is `b` or an ancestor of `b` through INCLUDED_IN. */
-function actionCovers(a: Action, b: Action): boolean {
+export function actionCovers(a: Action, b: Action): boolean {
   for (let current: Action | undefined = b; current; current = INCLUDED_IN[current])
     if (current === a) return true;
   return false;
 }
 
 /** Whether interval `a` contains interval `b`; an absent bound is unlimited. */
-function intervalContains(a: Interval, b: Interval): boolean {
+export function intervalContains(a: Interval, b: Interval): boolean {
   if (a.from && !(b.from && b.from >= a.from)) return false;
   if (a.to && !(b.to && b.to <= a.to)) return false;
   return true;
 }
 
 /** Whether two half-open intervals share an instant. */
-function intervalsOverlap(a: Interval, b: Interval): boolean {
+export function intervalsOverlap(a: Interval, b: Interval): boolean {
   const from = a.from && b.from ? (a.from > b.from ? a.from : b.from) : (a.from ?? b.from);
   const to = a.to && b.to ? (a.to < b.to ? a.to : b.to) : (a.to ?? b.to);
   return !from || !to || from < to;
