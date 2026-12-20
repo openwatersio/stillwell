@@ -660,15 +660,14 @@ describe("parseTerms, the licensing vocabulary", () => {
   });
 
   it("reads obtainConsent with or without text, and refuses blank text or within on it", () => {
-    const json = rich();
-    permission(json).duty.push(
+    for (const duty of [
       { action: "obtainConsent" },
       { action: "obtainConsent", text: "Write to the agency" },
-    );
-    assert.deepEqual(termsOf(json).permissions[0]!.duties.slice(1), [
-      { action: "obtainConsent" },
-      { action: "obtainConsent", text: "Write to the agency" },
-    ]);
+    ]) {
+      const json = rich();
+      permission(json).duty.push(duty);
+      assert.deepEqual(termsOf(json).permissions[0]!.duties[1], duty);
+    }
     mentions(
       refused((t) => permission(t).duty.push({ action: "obtainConsent", text: " " })),
       "obtainConsent",
@@ -981,5 +980,88 @@ describe("parseTerms, a provider's agreement with Stillwell", () => {
       refused((t) => (t.restsOn = []), "agreement"),
       '"restsOn"',
     );
+  });
+});
+
+describe("parseTerms, repeats and parties", () => {
+  const permission = (t: Json) => t.permission[0];
+
+  it("refuses Stillwell as the assigner of a Set or an Agreement", () => {
+    for (const name of ["public-set", "agreement"])
+      mentions(
+        refused((t) => (t.assigner = STILLWELL), name),
+        `assigner ${JSON.stringify(STILLWELL)}`,
+      );
+  });
+
+  it("refuses a repeated duty, by action, except notices with different text", () => {
+    const duties: Json[][] = [
+      [
+        { action: "refresh", within: "P1D" },
+        { action: "refresh", within: "P2D" },
+      ],
+      [{ action: "delete" }, { action: "delete", within: "P1D" }],
+      [{ action: "attribute", text: "Another credit" }],
+      [{ action: "compensate" }, { action: "compensate" }],
+      [
+        { action: "notice", text: "Same" },
+        { action: "notice", text: "Same" },
+      ],
+    ];
+    for (const extra of duties)
+      mentions(
+        refused((t) => permission(t).duty.push(...extra)),
+        `"${extra[0]!.action}"`,
+      );
+    const json = rich();
+    permission(json).duty.push(
+      { action: "notice", text: "Not for navigation" },
+      { action: "notice", text: "Provisional data" },
+    );
+    assert.equal(termsOf(json).permissions[0]!.duties.length, 3);
+  });
+
+  it("refuses two citations of the same url and section in one rule", () => {
+    const cite = { url: "https://example.org/terms", readOn: "2026-01-01", section: "2" };
+    mentions(
+      refused((t) => (permission(t).evidence = [cite, { ...cite, readOn: "2026-02-01" }])),
+      "https://example.org/terms",
+    );
+    const { section, ...whole } = cite;
+    mentions(
+      refused((t) => (permission(t).evidence = [whole, whole])),
+      "https://example.org/terms",
+    );
+    const json = rich();
+    permission(json).evidence = [cite, { ...cite, section: "3" }, whole];
+    assert.equal(termsOf(json).permissions[0]!.evidence!.length, 3);
+  });
+
+  it("checks parties and source in isTerms", () => {
+    const set = termsOf(fixture("public-set"));
+    const agreement = termsOf(fixture("agreement"));
+    assert.ok(isTerms(set) && isTerms(agreement));
+    assert.equal(isTerms({ ...set, assignee: STILLWELL }), false);
+    assert.equal(isTerms({ ...agreement, assignee: undefined }), false);
+    assert.equal(isTerms({ ...agreement, assignee: "urn:stillwell:party:example-agency" }), false);
+    assert.equal(isTerms({ ...set, source: "example-other" }), false);
+  });
+
+  it("sees the source of a rule that has other errors", () => {
+    mentions(
+      refused((t) => {
+        t.prohibition[0].target.source = "example-other";
+        t.prohibition[0].action = "sell";
+      }),
+      '"example-other"',
+    );
+  });
+
+  it("treats Hangul fillers and the blank Braille pattern as not visible", () => {
+    for (const text of ["\u3164", "\u115f", "\u1160", "\uffa0", "\u2800"])
+      mentions(
+        refused((t) => (permission(t).duty[0].text = text)),
+        "attribute",
+      );
   });
 });

@@ -29,7 +29,6 @@
     "readOn": { "@id": "sw:readOn" },
     "section": { "@id": "sw:section" },
     "digest": { "@id": "sw:digest" }
-
   },
   "@graph": [
     { "@id": "sw:fit", "odrl:includedIn": { "@id": "odrl:derive" } },

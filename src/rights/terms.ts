@@ -122,9 +122,9 @@ function slots(value: unknown[]): unknown[] {
   return Array.from(value);
 }
 
-/** Whether text holds a character that is not whitespace, a control or format character, or a separator. */
+/** Whether text holds a character that is not whitespace, a control or format character, a separator, or a blank letter such as a Hangul filler. */
 function visible(value: unknown): value is string {
-  return typeof value === "string" && /[^\p{Z}\p{C}]/u.test(value);
+  return typeof value === "string" && /[^\p{Z}\p{C}\u115f\u1160\u2800\u3164\uffa0]/u.test(value);
 }
 
 /**
@@ -167,7 +167,11 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
     errors.push(`a Set has no "assignee", found ${q(json.assignee)}`);
 
   const assigner =
-    typeof json.assigner === "string" && PROVIDER_PARTY.test(json.assigner) ? json.assigner : "";
+    typeof json.assigner === "string" &&
+    PROVIDER_PARTY.test(json.assigner) &&
+    json.assigner !== STILLWELL
+      ? json.assigner
+      : "";
   if (!assigner) errors.push(`assigner ${q(json.assigner)} is not a provider party`);
 
   const permissions = rulesOf(json.permission, "permission", errors);
@@ -177,15 +181,26 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
   const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
   if (count(json.permission) + count(json.prohibition) === 0)
     errors.push("a record needs at least one permission or prohibition");
-  const sources = [...new Set(rules.map((rule) => rule.target.source))];
+  const sources = [...new Set([...sourcesOf(json.permission), ...sourcesOf(json.prohibition)])];
   if (sources.length > 1)
     errors.push(`rules name more than one source: ${sources.map((id) => q(id)).join(" and ")}`);
 
-  if (errors.length > 0 || sources.length !== 1 || (type !== "Set" && type !== "Agreement"))
+  const source = rules[0]?.target.source;
+  if (errors.length > 0 || source === undefined || (type !== "Set" && type !== "Agreement"))
     return { errors };
-  const terms: Terms = { type, uid, assigner, source: sources[0]!, permissions, prohibitions };
+  const terms: Terms = { type, uid, assigner, source, permissions, prohibitions };
   if (type === "Agreement") terms.assignee = STILLWELL;
   return { terms };
+}
+
+/** Every source string a list of rules names, read even from rules that are otherwise refused. */
+function sourcesOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return slots(value).flatMap((rule) =>
+    isObject(rule) && isObject(rule.target) && typeof rule.target.source === "string"
+      ? [rule.target.source]
+      : [],
+  );
 }
 
 /** A value quoted for an error message; a value JSON cannot hold is named by its type. */
@@ -288,8 +303,15 @@ function ruleOf(
     if (!Array.isArray(value.duty)) fail("duty must be an array");
     else
       slots(value.duty).forEach((entry, i) => {
-        const duty = dutyOf(entry, `${at}.duty[${i}]`, errors);
-        if (duty) duties.push(duty);
+        const where = `${at}.duty[${i}]`;
+        const duty = dutyOf(entry, where, errors);
+        if (!duty) return;
+        const repeat = duties.some(
+          (other) =>
+            other.action === duty.action && (duty.action !== "notice" || other.text === duty.text),
+        );
+        if (repeat) errors.push(`${where}: a second ${q(duty.action)} duty`);
+        else duties.push(duty);
       });
   }
 
@@ -577,6 +599,10 @@ function evidenceOf(value: unknown, at: string, errors: string[]): Evidence[] | 
     if (digest !== undefined && (typeof digest !== "string" || !DIGEST.test(digest)))
       errors.push(`${where}: digest ${q(digest)} is not sha256: and 64 lower-case hex digits`);
     const cited: Evidence = { url: url as string, readOn: readOn as string };
+    if (list.some((other) => other.url === url && other.section === section))
+      errors.push(
+        `${where}: ${q(url)} is already cited${section === undefined ? "" : ` for section ${q(section)}`}`,
+      );
     if (section !== undefined) cited.section = section as string;
     if (digest !== undefined) cited.digest = digest as string;
     list.push(cited);
@@ -683,7 +709,11 @@ export function isTerms(value: unknown): value is Terms {
     optional(value.assignee, isString) &&
     isString(value.assigner) &&
     isString(value.source) &&
+    (value.type === "Agreement" ? value.assignee === STILLWELL : value.assignee === undefined) &&
     every(value.permissions, isRule) &&
-    every(value.prohibitions, isRule)
+    every(value.prohibitions, isRule) &&
+    [...(value.permissions as Json[]), ...(value.prohibitions as Json[])].every(
+      (rule) => (rule.target as Json).source === value.source,
+    )
   );
 }

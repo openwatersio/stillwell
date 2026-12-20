@@ -129,7 +129,7 @@ A permission may carry duties, which are what the holder owes for the use.
 - `obtainConsent` is ODRL's action: the provider must authorise the use before it happens. It may carry `text` saying how to ask.
 - `refresh` means the holder must fetch the data again within `within`, a required positive ISO 8601 duration, because the provider revises what it publishes.
 
-`text` belongs to `attribute`, `notice` and `obtainConsent` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text` or a citation's `section`, the text holds at least one character that is not whitespace, a separator, a control character or a format character such as a zero-width space. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A prohibition has no duties.
+`text` belongs to `attribute`, `notice` and `obtainConsent` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text` or a citation's `section`, the text holds at least one character that is not whitespace, a separator, a control character or a format character such as a zero-width space. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A rule carries each duty action at most once, except `notice`, which may appear once for each different text. A prohibition has no duties.
 
 ## Evidence
 
@@ -148,11 +148,11 @@ Evidence says where a rule came from. It changes nothing about what the rule per
 
 - an unknown key at any level, and an unknown action, operand, operator, product, origin, purpose or duty;
 - a `@context` or `profile` other than the profile's own, a `@type` other than `Set` or `Agreement`, and a `uid` outside its type's grammar;
-- an `assigner` that is not a provider party, an `Agreement` whose `assignee` is not Stillwell, a `Set` with an `assignee`, a record with no permission and no prohibition, and one whose rules name more than one source;
+- an `assigner` that is not a provider party or that is Stillwell, since a provider is never Stillwell, an `Agreement` whose `assignee` is not Stillwell, a `Set` with an `assignee`, a record with no permission and no prohibition, and one whose rules name more than one source;
 - a hole in any array, read as a missing entry;
 - a `delete` duty whose `within` is not a positive duration, a `refresh` duty without one, a `predictionHorizon` that is not a positive duration, a `stationCount` that is not a positive whole number, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
 - a territory that is not an assigned ISO 3166-1 alpha-2 code;
-- an empty `station`, `deployment` or `product` list, a value repeated in any list, a `deployment` without a `station` list of exactly one station, a source ID that `src/sources/ids.ts` refuses, a date that is not a full UTC date or not a real instant, and a `computed` origin on a target of observed products only;
+- an empty `station`, `deployment` or `product` list, a value repeated in any list, a duty action repeated in one rule except `notice` with different text, two citations in one rule with the same `url` and `section`, a `deployment` without a `station` list of exactly one station, a source ID that `src/sources/ids.ts` refuses, a date that is not a full UTC date or not a real instant, and a `computed` origin on a target of observed products only;
 - a second constraint on any operand but `dateTime`, a second lower or upper `dateTime` bound, and an operator the operand does not allow;
 - a duty on a prohibition, a `text` or `within` on a duty that does not take it, an `attribute` or `notice` duty without visible `text`, and an `obtainConsent` duty whose `text` has none;
 - empty `evidence`, a citation whose `url` is not an https URL, whose `readOn` is not a real `YYYY-MM-DD` date, whose `section` is blank or whose `digest` is not a sha256 digest;
