@@ -39,21 +39,23 @@ Documented in [Rights profile](../rights.md). A record is an ODRL `Set` assigned
 - **Constraints.** `dateTime`, `purpose`, `spatial`, `predictionHorizon` (how far ahead a prediction may reach) and `stationCount`.
 - **Duties.** `attribute`, `notice`, `report`, `delete`, `refresh` (re-fetch a series the provider revises), `compensate` (a fee or royalty is owed; the amount is never in the record) and `obtainConsent` (the provider's authorisation comes first).
 - **Only what is confirmed.** A use the provider has not settled has no rule from the provider. Absence is never permission.
-- **Who a rule is for, and whose it is.** A rule from a provider's public pages applies to everyone. A rule resting on an agreement or a reply names Stillwell as its assignee and applies to Stillwell alone. A rule resting on a maintainers' decision names Stillwell as its assigner too, and is never read as the provider's permission.
-- **Maintainers' decisions.** Some providers publish no licence, publish pages that leave a use open, or never answer. The maintainers then decide from the best public information they have and their reading of it, as [Sources](../contributing/sources.md) describes for relayed and unlicensed data. A record states that decision as a rule of Stillwell's own, beside the public pages it rests on. It gives way to the owner: a station comes down when its owner asks, and a refusal withholds it.
-- **Public facts and private findings.** Each rule rests on evidence. A public fact is a page anyone can read: its URL, the date read, the section and a digest. A private finding is something a provider agreed with Stillwell or said in reply, or a maintainers' decision. The record gives its kind and date and nothing else. The agreement or reply is not published, and a record cites no person, document or tracker.
+- **Three kinds of record.** A terms record holds what the provider publishes for everyone, resting only on pages anyone can read. A decision record is Stillwell's own: what the maintainers do where a provider's pages leave a use open or the provider has not answered. A finding record holds what a provider agreed with Stillwell or said in reply; it applies to Stillwell alone, is private, and is never in this repository, which does not say whether one exists.
+- **Maintainers' decisions.** Some providers publish no licence, publish pages that leave a use open, or never answer. The maintainers then decide from the best public information they have and their reading of it, as [Sources](../contributing/sources.md) describes for relayed and unlicensed data. A decision record states that, beside the public pages it rests on. It is never read as the provider's permission, and it gives way to the owner: a station comes down when its owner asks, and a refusal withholds it.
+- **Evidence.** A public fact is a page anyone can read: its URL, the date read, the section and a digest. A decision or a finding gives its kind and date and nothing else, and no record cites a person, document or tracker.
+- **Requested duties.** A provider can ask for a credit or a notice without making it a condition, and a record says which.
+- **Checked as JSON-LD.** The profile's context is served at its URL, and the tests expand every record with an independent JSON-LD processor against it and ODRL's.
 
 ## Records
 
 One record per adapter, in the adapter's directory, and every rule in it names that adapter's source.
 
 - One rule per profile action the terms speak to, with duties and constraints.
-- Evidence per rule, public or private.
+- Evidence on every rule. A terms record cites public pages only.
 - Station and contributor exceptions, where an adapter has them, are rules narrowed by station.
 - A test derives `commercial_use` and `redistribution` from each record and fails where they differ from the adapter's metadata. A known disagreement is listed in one checked-in table. The test fails on an unlisted disagreement, and on a listed one that no longer differs.
-- A second reader checks each record against its public evidence before it is committed. The maintainers keep the original of every private finding, and one of them checks a rule that rests on it.
+- A second reader checks each record against its evidence before it is committed. The maintainers keep the original of every finding, and one of them checks a record that rests on it.
 
-The two fields keep the meaning [the schema](../../src/schema.ts) gives them. `redistribution` is whether anyone may republish the data, whatever the purpose, so a non-commercial licence leaves it true. Only a rule that applies to everyone can make it true from the provider's side. A rule for Stillwell alone, or a maintainers' decision, is reported as the basis the public store rests on. `commercial_use` is a source's default and each station's own answer, so the derivation is made per station and a station-narrowed rule changes only its stations. The derivation is written against the records, where each rule it reads has a real case to pin it.
+The two fields keep the meaning [the schema](../../src/schema.ts) gives them. `redistribution` is whether anyone may republish the data, whatever the purpose, so a non-commercial licence leaves it true. Only a terms record can make it true from the provider's side. Where the adapter's value rests on a decision record, the derivation says so. Where it rests on neither, the disagreement table lists it as held on a private basis. `commercial_use` is a source's default and each station's own answer, so the derivation is made per station and a station-narrowed rule changes only its stations. The derivation is written against the records, where each rule it reads has a real case to pin it.
 
 ## Rights in data and limits on the service
 
@@ -63,6 +65,6 @@ A record says what may be done with a provider's data. It says nothing about how
 
 Each step is a pull request that passes `npm run check` on its own.
 
-1. The profile, its reader and the profile's documentation.
+1. The profile, its reader, the profile's documentation and one source's record as the worked example.
 2. Records for the sources whose research agrees with the adapter, with the derivation of the two fields and its test.
 3. Records for the sources where research disagrees or could not finish, as the maintainers settle each.
