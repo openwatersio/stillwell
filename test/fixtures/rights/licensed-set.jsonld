@@ -12,7 +12,9 @@
       "action": "deliverApi",
       "target": {
         "source": "example-licensed",
-        "product": ["levels"],
+        "product": [
+          "levels"
+        ],
         "observationPeriod": {
           "from": "2000-01-01T00:00:00Z",
           "to": "2020-01-01T00:00:00Z"
@@ -32,7 +34,11 @@
         {
           "leftOperand": "purpose",
           "operator": "isAnyOf",
-          "rightOperand": ["commercial", "research", "education"]
+          "rightOperand": [
+            "commercial",
+            "research",
+            "education"
+          ]
         }
       ],
       "duty": [
@@ -45,7 +51,7 @@
         {
           "url": "https://example.org/licensed-agency/terms",
           "readOn": "2026-11-02",
-          "section": "2"
+          "section": "1"
         }
       ]
     },
@@ -53,7 +59,9 @@
       "action": "deliverApi",
       "target": {
         "source": "example-licensed",
-        "product": ["predictions"],
+        "product": [
+          "predictions"
+        ],
         "origin": "supplied"
       },
       "constraint": [
@@ -78,26 +86,7 @@
         {
           "url": "https://example.org/licensed-agency/terms",
           "readOn": "2026-11-02",
-          "section": "3"
-        }
-      ]
-    },
-    {
-      "action": "grantUse",
-      "assignee": "urn:stillwell:party:stillwell",
-      "target": {
-        "source": "example-licensed"
-      },
-      "duty": [
-        {
-          "action": "attribute",
-          "text": "Example Licensed Agency"
-        }
-      ],
-      "evidence": [
-        {
-          "private": "agreement",
-          "readOn": "2026-11-20"
+          "section": "2"
         }
       ]
     }
@@ -112,7 +101,7 @@
         {
           "url": "https://example.org/licensed-agency/terms",
           "readOn": "2026-11-02",
-          "section": "4"
+          "section": "3"
         }
       ]
     }

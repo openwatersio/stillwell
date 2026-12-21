@@ -2,7 +2,7 @@ import { isTerms, parseTerms } from "./terms.ts";
 import type { Rule } from "./terms.ts";
 import { PROFILE, STILLWELL } from "./vocabulary.ts";
 
-/** A rule of a customer grant: a rule of the terms grammar with no evidence and no parties of its own. */
+/** A rule of a customer grant: a rule of the record grammar with no evidence and no parties of its own. */
 export type GrantRule = Omit<Rule, "evidence" | "holder" | "by">;
 
 /** The classes of API key a grant may name as its recipient. The anonymous class is never one. */
@@ -20,7 +20,7 @@ export const CLASS_PURPOSES: Readonly<Record<KeyClass, readonly string[]>> = {
   commercial: ["commercial"],
 };
 
-/** A customer grant read from JSON: Stillwell's grant to one account or one class of keys, the terms it rests on, and its rules. */
+/** A customer grant read from JSON: Stillwell's grant to one account or one class of keys, the records it rests on, and its rules. */
 export interface Grant {
   uid: string;
   assigner: typeof STILLWELL;
@@ -38,8 +38,10 @@ const ACCOUNT = /^urn:openwaters:account:[A-Za-z0-9_-]+$/;
 const ANONYMOUS = "urn:openwaters:keys:anonymous";
 /** A customer grant id: `urn:stillwell:grant:<slug>:<version>`. */
 const UID = /^urn:stillwell:grant:[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
-/** A terms id: `urn:stillwell:terms:<slug>:<version>`. */
-const TERMS_UID = /^urn:stillwell:terms:[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
+/** The id of a record a grant may rest on: published terms or a finding, `urn:stillwell:<kind>:<slug>:<version>`. */
+const UPSTREAM_UID = /^urn:stillwell:(terms|finding):[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
+/** The id of a decision record, which no grant rests on. */
+const DECISION_UID = /^urn:stillwell:decision:/;
 
 const GRANT_KEYS = new Set([
   "@context",
@@ -52,8 +54,14 @@ const GRANT_KEYS = new Set([
   "permission",
   "prohibition",
 ]);
-/** Keys a rule of the terms grammar takes that a grant's rule does not. */
+/** Keys a record's rule takes, or other profiles' rules take, that a grant's rule does not. */
 const TERMS_ONLY_RULE_KEYS = ["evidence", "assignee", "assigner"];
+
+/**
+ * The evidence a grant's rule is read with inside its envelope, since a record's rule needs some,
+ * and taken off again: a grant is its own record and its rules carry none.
+ */
+const WRAPPED_EVIDENCE = [{ url: `${PROFILE}`, readOn: "2026-01-01" }];
 
 /** The envelope a grant's rule is read in, so it follows the terms grammar exactly. */
 const ENVELOPE = {
@@ -103,7 +111,7 @@ export function parseGrant(json: unknown): { grant: Grant } | { errors: string[]
   if (json.profile !== PROFILE) errors.push(`profile ${q(json.profile)} must be ${q(PROFILE)}`);
 
   const type = json["@type"];
-  if (type === "Set") errors.push(`@type "Set" is a source's terms, not a grant`);
+  if (type === "Set") errors.push(`@type "Set" is a rights record, not a grant`);
   else if (type !== "Agreement") errors.push(`@type ${q(type)} must be "Agreement"`);
 
   const uid = typeof json.uid === "string" && UID.test(json.uid) ? json.uid : "";
@@ -175,17 +183,24 @@ function classOf(assignee: string | undefined): KeyClass | undefined {
   return undefined;
 }
 
-/** The terms records a grant rests on: a non-empty list of terms ids, none repeated. */
+/** The records a grant rests on: a non-empty list of terms and finding ids, none repeated and no decision. */
 function restsOnOf(value: unknown, errors: string[]): string[] {
   if (!Array.isArray(value) || value.length === 0) {
-    errors.push("restsOn must be a non-empty array of urn:stillwell:terms ids");
+    errors.push("restsOn must be a non-empty array of terms or finding record ids");
     return [];
   }
   const seen = new Set<string>();
   let ok = true;
   for (const uid of Array.from(value)) {
-    if (typeof uid !== "string" || !TERMS_UID.test(uid)) {
-      errors.push(`restsOn entry ${q(uid)} must be urn:stillwell:terms:<slug>:<version>`);
+    if (typeof uid === "string" && DECISION_UID.test(uid)) {
+      errors.push(
+        `restsOn entry ${q(uid)} is a decision record, Stillwell's own position, which backs no grant`,
+      );
+      ok = false;
+    } else if (typeof uid !== "string" || !UPSTREAM_UID.test(uid)) {
+      errors.push(
+        `restsOn entry ${q(uid)} must be urn:stillwell:<kind>:<slug>:<version>, with kind terms or finding`,
+      );
       ok = false;
     } else if (seen.has(uid)) {
       errors.push(`restsOn names ${q(uid)} twice`);
@@ -218,10 +233,10 @@ function rulesOf(
       const kept: Json = {};
       for (const [key, item] of Object.entries(entry)) {
         if (TERMS_ONLY_RULE_KEYS.includes(key))
-          errors.push(`${at}: ${q(key)} belongs to a source's terms, not a grant`);
+          errors.push(`${at}: ${q(key)} belongs to a rights record, not a grant`);
         else kept[key] = item;
       }
-      inner = kept;
+      inner = { ...kept, evidence: WRAPPED_EVIDENCE };
     }
     const result = parseTerms({ ...ENVELOPE, [field]: [inner] });
     if ("errors" in result) {
@@ -233,6 +248,13 @@ function rulesOf(
     const rule = (field === "permission" ? result.terms.permissions : result.terms.prohibitions)[0];
     if (!rule) return;
     const { evidence: _evidence, holder: _holder, by: _by, ...plain } = rule;
+    const requested = plain.duties.findIndex((duty) => duty.requested);
+    if (requested >= 0) {
+      errors.push(
+        `${at}.duty[${requested}]: a grant's duty is a condition of use, never only requested`,
+      );
+      return;
+    }
     rules.push(plain);
   });
   return rules;
@@ -243,11 +265,14 @@ function isGrantRule(value: unknown): boolean {
   if (!isObject(value) || "evidence" in value || "holder" in value || "by" in value) return false;
   const target = value.target;
   const source = isObject(target) ? target.source : undefined;
+  const duties = Array.isArray(value.duties) ? Array.from(value.duties) : [];
+  if (duties.some((duty) => isObject(duty) && "requested" in duty)) return false;
   return isTerms({
-    uid: "",
-    assigner: "",
+    kind: "terms",
+    uid: ENVELOPE.uid,
+    assigner: ENVELOPE.assigner,
     source,
-    permissions: [{ ...value, holder: "everyone", by: "provider" }],
+    permissions: [{ ...value, evidence: WRAPPED_EVIDENCE, holder: "everyone", by: "provider" }],
     prohibitions: [],
   });
 }

@@ -46,6 +46,13 @@
           "action": "attribute",
           "text": "Example Agency"
         }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/agency/terms",
+          "readOn": "2026-11-02",
+          "section": "1"
+        }
       ]
     },
     {
@@ -86,6 +93,13 @@
           "action": "attribute",
           "text": "Example Agency"
         }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/agency/terms",
+          "readOn": "2026-11-02",
+          "section": "2"
+        }
       ]
     },
     {
@@ -117,6 +131,13 @@
         {
           "action": "attribute",
           "text": "Example Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/agency/terms",
+          "readOn": "2026-11-02",
+          "section": "3"
         }
       ]
     },
@@ -156,6 +177,13 @@
         {
           "action": "delete",
           "within": "P30D"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/agency/terms",
+          "readOn": "2026-11-02",
+          "section": "4"
         }
       ]
     }

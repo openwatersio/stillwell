@@ -1,5 +1,6 @@
 import {
   actionCovers,
+  decisionsIn,
   durationMs,
   intervalContains,
   intervalsOverlap,
@@ -15,7 +16,7 @@ import type { Grant, KeyClass } from "./grant.ts";
 import { isTerms } from "./terms.ts";
 import type { Duty, Interval, Target, Terms } from "./terms.ts";
 import { ACTIONS, DERIVED, ORIGINS, PRODUCTS, TERRITORIES } from "./vocabulary.ts";
-import type { Action, Origin, Product } from "./vocabulary.ts";
+import type { Action, Origin, Product, RecordKind } from "./vocabulary.ts";
 
 /** A grant's revocation, in force from `at`. */
 export interface Revocation {
@@ -23,7 +24,10 @@ export interface Revocation {
   at: Date;
 }
 
-/** Every terms record, customer grant and revocation `decide` reads. */
+/**
+ * Every record, customer grant and revocation `decide` reads. `terms` holds records of every kind:
+ * published terms, findings of what providers granted Stillwell, and Stillwell's decisions.
+ */
 export interface Registry {
   terms: Terms[];
   grants: Grant[];
@@ -70,7 +74,7 @@ export interface Request {
 export interface Decision {
   /** open: no private grant bears on it, and today's public rules answer. */
   effect: "permit" | "deny" | "open";
-  /** The customer grants and the terms records that supplied the permit. */
+  /** The customer grants and the terms or finding records that supplied the permit. */
   grants: string[];
   duties: Duty[];
   until?: Date;
@@ -91,7 +95,7 @@ interface Use {
   now: Date;
 }
 
-/** A customer grant that can be used, the terms records it rests on, and the permissions they back. */
+/** A customer grant that can be used, the records it rests on, and the permissions they back. */
 interface Chain {
   grant: Grant;
   upstreams: Terms[];
@@ -105,16 +109,16 @@ interface Supplied {
   rules: RuleLike[];
 }
 
-/** A prohibition and the record it sits in. */
+/** A prohibition and the grant or record it sits in. */
 interface Barrier {
   rule: RuleLike;
   uid: string;
-  upstream: boolean;
+  kind: "grant" | RecordKind;
 }
 
 const OPEN_REASON = "no private grant bears on this request; the public rules answer it";
 const UNREAD_REGISTRY =
-  "the registry is not a list of parsed terms, grants and revocations, so no private grant was read";
+  "the registry is not a list of parsed records, grants and revocations, so no private grant was read";
 
 /**
  * Decides a recipient's request from the grants behind it; anything unclear is denied. It returns
@@ -144,7 +148,7 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
 
   // A uid that more than one grant carries names no grant for permissions: no copy permits
   // anything. The prohibitions of every copy the decision reaches still apply, unrevoked, since a
-  // revocation cannot be tied to one copy. A terms uid works the same way.
+  // revocation cannot be tied to one copy. A record's uid works the same way.
   const carriers = new Map<string, Grant[]>();
   for (const grant of grants) carriers.set(grant.uid, [...(carriers.get(grant.uid) ?? []), grant]);
   const shared = (uid: string) => (carriers.get(uid)?.length ?? 0) > 1;
@@ -180,6 +184,7 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
     ((request.recipient !== undefined && grant.assignee === request.recipient) ||
       grant.assignee === KEY_CLASS_PARTY[keyClass]);
 
+  const decisions = decisionsIn(terms);
   const held: Grant[] = [];
   const copies: Grant[] = [];
   const chains: Chain[] = [];
@@ -201,6 +206,8 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
       if (count > 1)
         return [`grant ${grant.uid} rests on ${uid}, which appears more than once in the registry`];
       if (count === 0) return [`grant ${grant.uid} rests on ${uid}, which is not in the registry`];
+      if (termsCopies.get(uid)![0]!.kind === "decision")
+        return [`grant ${grant.uid} rests on ${uid}, a decision, which backs no grant`];
       return [];
     });
     if (missing.length > 0) {
@@ -210,29 +217,30 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
     const upstreams = grant.restsOn.map((uid) => termsCopies.get(uid)![0]!);
     const chain: Chain = { grant, upstreams, backed: [], unbacked: [] };
     for (const rule of grant.permissions) {
-      const problems = permissionProblems(grant.uid, rule, upstreams);
+      const problems = permissionProblems(grant.uid, rule, upstreams, decisions);
       if (problems.length === 0) chain.backed.push(rule);
       else
         chain.unbacked.push({
           rule,
-          why: `grant ${grant.uid} exceeds the terms it rests on: ${problems.join("; ")}`,
+          why: `grant ${grant.uid} exceeds the records it rests on: ${problems.join("; ")}`,
         });
     }
     chains.push(chain);
   }
 
-  // Every grant the request reaches whose prohibitions apply, usable or not, and every copy of
-  // every terms record one of them rests on.
+  // Every grant the request reaches whose prohibitions apply, usable or not, every copy of every
+  // record one of them rests on, and every decision of Stillwell's, which binds its own grants.
   const own = [...held.filter((grant) => !prohibitionsRevoked(grant.uid)), ...copies];
   const behind: Terms[] = [];
   for (const uid of new Set(own.flatMap((grant) => grant.restsOn)))
     behind.push(...(termsCopies.get(uid) ?? []));
+  for (const record of decisions) if (!behind.includes(record)) behind.push(record);
   const barriers: Barrier[] = [
     ...own.flatMap((grant) =>
-      grant.prohibitions.map((rule) => ({ rule, uid: grant.uid, upstream: false })),
+      grant.prohibitions.map((rule): Barrier => ({ rule, uid: grant.uid, kind: "grant" })),
     ),
     ...behind.flatMap((record) =>
-      record.prohibitions.map((rule) => ({ rule, uid: record.uid, upstream: true })),
+      record.prohibitions.map((rule): Barrier => ({ rule, uid: record.uid, kind: record.kind })),
     ),
   ];
 
@@ -256,6 +264,7 @@ export function decide(request: Request, registry: Registry, now: Date): Decisio
           rules: [...record.permissions, ...record.prohibitions],
         })),
       ),
+      ...decisions.map((record) => ({ uid: record.uid, rules: record.prohibitions })),
     ];
     return permit(uses, chains, untilOf(use, read, validlyRevokedAt));
   }
@@ -429,8 +438,8 @@ function untilOf(
 
 /**
  * One subject's use under the grants the request reaches, or the reasons it has none. `barriers`
- * holds every prohibition that applies: in those grants, usable or not, and in the terms behind
- * them.
+ * holds every prohibition that applies: in those grants, usable or not, in the records behind
+ * them, and in Stillwell's decisions.
  */
 function evaluate(
   use: Use,
@@ -443,14 +452,13 @@ function evaluate(
   const computed = use.origin === "computed";
   const actions: Action[] = computed ? [request.action, "fit"] : [request.action];
 
-  for (const { rule, uid, upstream } of barriers) {
+  for (const { rule, uid, kind } of barriers) {
+    const upstream = kind !== "grant";
     const reached = [...actions, ...(upstream && sublicenses(rule.action) ? [rule.action] : [])];
     for (const action of reached)
       if (prohibits(rule, action, use, subject) && within(now, rule.authorized))
         return {
-          misses: [
-            `a prohibition in ${upstream ? "terms" : "grant"} ${uid} forbids ${action} of ${request.product}`,
-          ],
+          misses: [`a prohibition in ${kind} ${uid} forbids ${action} of ${request.product}`],
         };
   }
 
@@ -483,7 +491,7 @@ function evaluate(
         misses.push(
           ...(behindMisses.length > 0
             ? behindMisses
-            : [`the terms behind ${uid} do not permit ${request.action} of ${request.product}`]),
+            : [`the records behind ${uid} do not permit ${request.action} of ${request.product}`]),
         );
     }
   }
@@ -530,11 +538,14 @@ function supply(
     const bearing = providerPermissions(upstream).filter(
       (rule) => need.matches(rule) && touchesFor(rule.target, use, subject, need.action),
     );
-    const fitting = bearing.filter((rule) => !mismatch(rule, `terms ${upstream.uid}`, use));
+    const fitting = bearing.filter(
+      (rule) => !mismatch(rule, `${upstream.kind} ${upstream.uid}`, use),
+    );
     if (fitting.length === 0) {
-      const why = bearing.map((rule) => mismatch(rule, `terms ${upstream.uid}`, use)!);
+      const why = bearing.map((rule) => mismatch(rule, `${upstream.kind} ${upstream.uid}`, use)!);
       return {
-        misses: why.length > 0 ? why : [`the terms ${upstream.uid} do not permit ${need.label}`],
+        misses:
+          why.length > 0 ? why : [`${upstream.kind} ${upstream.uid} does not permit ${need.label}`],
       };
     }
     rules.push(...fitting);
@@ -620,11 +631,19 @@ function mismatch(rule: RuleLike, where: string, use: Use): string | undefined {
 
 /**
  * Whether a prohibition reaches this use of the subject, whatever its authorized period. A purpose
- * or territory limit matches a request that has none as well as one with a listed value.
+ * or territory limit matches a request that has none as well as one with a listed value. A station
+ * count narrows it to requests for no more stations than that; a prediction horizon narrows it to
+ * predictions that reach no further ahead, and to a predictions request with no predicted range.
  */
 function prohibits(rule: RuleLike, action: Action, use: Use, subject: Subject): boolean {
-  const { request, purpose } = use;
+  const { request, purpose, now } = use;
+  const horizon = durationMs(rule.predictionHorizon);
   return (
+    (rule.stationCount === undefined || request.subjects.length <= rule.stationCount) &&
+    (horizon === undefined ||
+      request.product !== "predictions" ||
+      !request.predicted ||
+      request.predicted.to.getTime() <= now.getTime() + horizon) &&
     relates(rule.action, action) &&
     (action === "fit"
       ? touchesFit(rule.target, use, subject)

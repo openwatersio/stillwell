@@ -177,9 +177,9 @@ function carries(needed: Duty, duties: readonly Duty[]): boolean {
   });
 }
 
-/** Whether every duty of an upstream rule is carried by `duties`. */
+/** Whether every required duty of an upstream rule is carried by `duties`; a `requested` one need not be. */
 export function dutiesCarried(upstream: RuleLike, duties: readonly Duty[]): boolean {
-  return upstream.duties.every((needed) => carries(needed, duties));
+  return upstream.duties.every((needed) => needed.requested === true || carries(needed, duties));
 }
 
 /**
@@ -194,23 +194,37 @@ export function computedPart(rule: RuleLike): RuleLike | undefined {
   return { ...rule, action: "fit", target: { ...rule.target, products, origin: "computed" } };
 }
 
-/** The permissions of a terms record that can supply authority: the provider's, for everyone or for Stillwell. */
-export function providerPermissions(terms: Terms): RuleLike[] {
-  return terms.permissions.filter((rule) => rule.by === "provider");
+/**
+ * The permissions of a record that can supply authority: the provider's, in its published terms or
+ * in a finding of what it granted Stillwell. A decision record supplies none.
+ */
+export function providerPermissions(record: Terms): RuleLike[] {
+  if (record.kind === "decision") return [];
+  return record.permissions.filter((rule) => rule.by === "provider");
+}
+
+/** The decision records in a registry: Stillwell's own positions, whose prohibitions bind its grants. */
+export function decisionsIn(registry: Terms[]): Terms[] {
+  return registry.filter((record) => record.kind === "decision");
 }
 
 /**
- * Why one customer permission is not backed by the terms records it can rest on; empty when one
- * record backs it. That record must permit the action on a covering target with constraints at
- * least as wide, permit `grantUse` or `distribute` as widely, and for a product Stillwell computes
- * permit `fit` or `derive` of it, each carrying its duties into the customer's. Permissions from two
- * records never combine, and a rule that is Stillwell's own decision never backs a customer. A
- * prohibition in any of the records, the provider's or Stillwell's own, that overlaps the
- * permission defeats it.
+ * Why one customer permission is not backed by the records it can rest on; empty when one record
+ * backs it. That record, published terms or a finding, must permit the action on a covering target
+ * with constraints at least as wide, permit `grantUse` or `distribute` as widely, and for a product
+ * Stillwell computes permit `fit` or `derive` of it, each carrying its required duties into the
+ * customer's. Permissions from two records never combine, and a decision never backs a customer. A
+ * prohibition that overlaps the permission defeats it, whether it sits in a record the grant rests
+ * on or in one of Stillwell's `decisions`.
  */
-export function permissionProblems(grantUid: string, rule: RuleLike, upstreams: Terms[]): string[] {
+export function permissionProblems(
+  grantUid: string,
+  rule: RuleLike,
+  upstreams: Terms[],
+  decisions: Terms[] = [],
+): string[] {
   const where = `permission ${rule.action} of ${grantUid}`;
-  const names = upstreams.map((upstream) => upstream.uid).join(", ") || "no terms record";
+  const names = upstreams.map((upstream) => upstream.uid).join(", ") || "no record";
   const computed = computedPart(rule);
   const reasons: string[] = [];
 
@@ -248,7 +262,7 @@ export function permissionProblems(grantUid: string, rule: RuleLike, upstreams: 
   else if (carrying.length === 0) reasons.push(`${where} drops a duty required by ${names}`);
   else if (sublicensing.length === 0)
     reasons.push(
-      `${where} is not covered by a grantUse or distribute permission in the terms that cover it, ${carrying.map((upstream) => upstream.uid).join(", ")}`,
+      `${where} is not covered by a grantUse or distribute permission in the record that covers it, ${carrying.map((upstream) => upstream.uid).join(", ")}`,
     );
   else if (inside.length === 0)
     reasons.push(
@@ -256,29 +270,31 @@ export function permissionProblems(grantUid: string, rule: RuleLike, upstreams: 
     );
   else if (fitting.length === 0)
     reasons.push(
-      `${where} has no fit or derive permission for computing ${computed!.target.products!.join(", ")} in the terms that cover it, ${inside.map((upstream) => upstream.uid).join(", ")}`,
+      `${where} has no fit or derive permission for computing ${computed!.target.products!.join(", ")} in the record that covers it, ${inside.map((upstream) => upstream.uid).join(", ")}`,
     );
 
-  const prohibitions = upstreams.flatMap((upstream) => upstream.prohibitions);
-  if (
-    prohibitions.some(
-      (prohibition) =>
-        overlaps(prohibition, rule) || (computed !== undefined && overlaps(prohibition, computed)),
-    )
-  )
-    reasons.push(`${where} overlaps a prohibition in ${names}`);
-  else if (
-    prohibitions.some(
-      (prohibition) => sublicenses(prohibition.action) && reachesOverlap(prohibition, rule),
-    )
-  )
-    reasons.push(`${where} overlaps a prohibition on grantUse or distribute in ${names}`);
+  const records = [...upstreams, ...decisions.filter((record) => !upstreams.includes(record))];
+  const barring = (test: (prohibition: RuleLike) => boolean) =>
+    records
+      .filter((record) => record.prohibitions.some(test))
+      .map((record) => record.uid)
+      .join(", ");
+  const overlapping = barring(
+    (prohibition) =>
+      overlaps(prohibition, rule) || (computed !== undefined && overlaps(prohibition, computed)),
+  );
+  const unsublicensable = barring(
+    (prohibition) => sublicenses(prohibition.action) && reachesOverlap(prohibition, rule),
+  );
+  if (overlapping) reasons.push(`${where} overlaps a prohibition in ${overlapping}`);
+  else if (unsublicensable)
+    reasons.push(`${where} overlaps a prohibition on grantUse or distribute in ${unsublicensable}`);
   return reasons;
 }
 
 /**
- * The terms records a grant rests on, found once each in `registry`, and a reason for each it names
- * that is missing or appears more than once.
+ * The records a grant rests on, found once each in `registry`, and a reason for each it names that is
+ * missing, appears more than once, or is a decision.
  */
 export function upstreamsOf(
   grant: Grant,
@@ -294,24 +310,30 @@ export function upstreamsOf(
       );
     else if (matches.length === 0)
       reasons.push(`grant ${grant.uid} rests on ${uid}, which is not in the registry`);
+    else if (matches[0]!.kind === "decision")
+      reasons.push(`grant ${grant.uid} rests on ${uid}, a decision, which backs no grant`);
     else upstreams.push(matches[0]!);
   }
   return { upstreams, reasons };
 }
 
 /**
- * Why a customer grant exceeds the terms records it rests on; empty when it does not. Each
- * customer permission rests on one record named in `restsOn`, as `permissionProblems` sets out. It
- * never throws: a grant or registry of the wrong shape gets a reason.
+ * Why a customer grant exceeds the records it rests on; empty when it does not. Each customer
+ * permission rests on one terms or finding record named in `restsOn`, and no prohibition in those
+ * records or in the registry's decisions may overlap it, as `permissionProblems` sets out. It never
+ * throws: a grant or registry of the wrong shape gets a reason.
  */
-export function checkAuthority(grant: Grant, terms: Terms[]): string[] {
+export function checkAuthority(grant: Grant, records: Terms[]): string[] {
   if (!isGrant(grant)) return ["the grant checked is not a parsed grant"];
-  if (!Array.isArray(terms) || !Array.from(terms).every(isTerms))
-    return [`grant ${grant.uid} is checked against a registry that is not a list of parsed terms`];
-  if (grant.restsOn.length === 0) return [`grant ${grant.uid} rests on no terms record`];
-  const { upstreams, reasons } = upstreamsOf(grant, terms);
+  if (!Array.isArray(records) || !Array.from(records).every(isTerms))
+    return [
+      `grant ${grant.uid} is checked against a registry that is not a list of parsed records`,
+    ];
+  if (grant.restsOn.length === 0) return [`grant ${grant.uid} rests on no record`];
+  const { upstreams, reasons } = upstreamsOf(grant, records);
   if (upstreams.length === 0) return reasons;
+  const decisions = decisionsIn(records);
   for (const rule of grant.permissions)
-    reasons.push(...permissionProblems(grant.uid, rule, upstreams));
+    reasons.push(...permissionProblems(grant.uid, rule, upstreams, decisions));
   return reasons;
 }

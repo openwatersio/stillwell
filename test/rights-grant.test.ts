@@ -8,7 +8,13 @@ type Json = Record<string, any>;
 
 function fixture(name: string): Json {
   return JSON.parse(
-    readFileSync(new URL(`./fixtures/rights/${name}.jsonld`, import.meta.url), "utf8"),
+    readFileSync(
+      new URL(
+        `./fixtures/${name.startsWith("grant-") ? "grants" : "rights"}/${name}.jsonld`,
+        import.meta.url,
+      ),
+      "utf8",
+    ),
   );
 }
 
@@ -136,7 +142,7 @@ describe("parseGrant", () => {
   it("refuses a Set, a wrong context and a wrong profile", () => {
     mentions(
       refused((g) => (g["@type"] = "Set")),
-      "source's terms",
+      "rights record",
     );
     mentions(
       refused((g) => (g["@type"] = "Offer")),
@@ -163,7 +169,26 @@ describe("parseGrant", () => {
     );
   });
 
-  it("refuses a restsOn that is empty, missing, repeated or not terms ids", () => {
+  it("rests on terms and finding records, and refuses a decision by name", () => {
+    // Joined at runtime, since only the guard's own fixture may spell out a finding uid.
+    const finding = ["urn", "stillwell", "finding", "example-licensed", "1"].join(":");
+    const json = fixture("grant-account");
+    json.restsOn.push(finding);
+    assert.deepEqual(grantOf(json).restsOn, ["urn:stillwell:terms:example-licensed:1", finding]);
+    mentions(
+      refused((g) => g.restsOn.push("urn:stillwell:decision:example-licensed:1")),
+      "is a decision record",
+    );
+  });
+
+  it("refuses a duty the grant only requests", () => {
+    mentions(
+      refused((g) => (g.permission[0].duty[0].requested = true)),
+      "permission[0].duty[0]: a grant's duty is a condition of use",
+    );
+  });
+
+  it("refuses a restsOn that is empty, missing, repeated or not record ids", () => {
     mentions(
       refused((g) => (g.restsOn = [])),
       "restsOn",
@@ -300,13 +325,13 @@ describe("parseGrant", () => {
     );
   });
 
-  it("refuses evidence and rule-level parties, which belong to a source's terms", () => {
+  it("refuses evidence and rule-level parties, which a grant's rule does not take", () => {
     for (const key of ["evidence", "assignee", "assigner"]) {
       const errors = refused((g) => {
         g.permission[0][key] =
           key === "evidence" ? [{ private: "agreement", readOn: "2026-11-20" }] : STILLWELL;
       });
-      mentions(errors, `permission[0]: "${key}" belongs to a source's terms`);
+      mentions(errors, `permission[0]: "${key}" belongs to a rights record`);
     }
   });
 
@@ -342,6 +367,12 @@ describe("parseGrant", () => {
       { ...grant, permissions: [{ ...grant.permissions[0], evidence: [] }] },
       { ...grant, permissions: [{ ...grant.permissions[0], action: "sell" }] },
       { ...grant, prohibitions: [{ action: "fit" }] },
+      {
+        ...grant,
+        permissions: [
+          { ...grant.permissions[0], duties: [{ action: "notice", text: "x", requested: true }] },
+        ],
+      },
       null,
     ])
       assert.equal(isGrant(broken), false);

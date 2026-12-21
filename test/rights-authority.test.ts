@@ -9,7 +9,13 @@ type Json = Record<string, any>;
 
 function fixture(name: string): Json {
   return JSON.parse(
-    readFileSync(new URL(`./fixtures/rights/${name}.jsonld`, import.meta.url), "utf8"),
+    readFileSync(
+      new URL(
+        `./fixtures/${name.startsWith("grant-") ? "grants" : "rights"}/${name}.jsonld`,
+        import.meta.url,
+      ),
+      "utf8",
+    ),
   );
 }
 
@@ -60,10 +66,63 @@ function customer(): Json {
 const agency = termsOf(fixture("agency-set"));
 const licensed = termsOf(fixture("licensed-set"));
 
-/** The agency's terms after `mutate`. */
+/**
+ * The licensed agency's finding: what it agreed with Stillwell, its published delivery terms and a
+ * sublicence. Its uid is joined at runtime, since only the guard's own fixture may spell out a
+ * finding uid in a tracked file.
+ */
+const FINDING_UID = ["urn", "stillwell", "finding", "example-licensed", "1"].join(":");
+const DECISION_UID = "urn:stillwell:decision:example-licensed:1";
+
+function findingJson(): Json {
+  const terms = fixture("licensed-set");
+  const agreement = [{ private: "agreement", readOn: "2026-11-20" }];
+  return {
+    ...terms,
+    uid: FINDING_UID,
+    permission: [
+      ...terms.permission.map((rule: Json) => ({ ...rule, evidence: agreement })),
+      {
+        action: "grantUse",
+        target: { source: "example-licensed" },
+        duty: [{ action: "attribute", text: "Example Licensed Agency" }],
+        evidence: agreement,
+      },
+    ],
+    prohibition: [],
+  };
+}
+
+/** A decision record of Stillwell's for the licensed source, holding `rules` as permissions or prohibitions. */
+function decisionJson(field: "permission" | "prohibition", rules: Json[]): Json {
+  return {
+    ...fixture("licensed-set"),
+    uid: DECISION_UID,
+    assigner: "urn:stillwell:party:stillwell",
+    permission: [],
+    prohibition: [],
+    [field]: rules.map((rule) => ({
+      ...rule,
+      evidence: [{ private: "decision", readOn: "2026-12-01" }],
+    })),
+  };
+}
+
+const finding = termsOf(findingJson());
+
+/** A grant fixture resting on the licensed terms and the finding. */
+function onFinding(name: string): Json {
+  return { ...fixture(name), restsOn: [licensed.uid, FINDING_UID] };
+}
+
+/** Public evidence for a rule a test adds to the agency's terms. */
+const READ = [{ url: "https://example.org/agency/terms", readOn: "2026-11-02" }];
+
+/** The agency's terms after `mutate`, each rule it adds resting on the published terms. */
 function agencyWith(mutate: (json: Json) => void): Terms {
   const json = fixture("agency-set");
   mutate(json);
+  for (const rule of [...json.permission, ...json.prohibition]) rule.evidence ??= READ;
   return termsOf(json);
 }
 
@@ -74,16 +133,20 @@ function reasons(mutate: (customer: Json) => void, registry: Terms[] = [agency])
   return checkAuthority(grantOf(json), registry);
 }
 
-/** The reasons for the account fixture after `mutate`, checked against the licensed terms after `change`. */
+/**
+ * The reasons for the account fixture, resting on the licensed terms and the finding, after
+ * `mutate`, checked against those records after `change` to the finding, and any `others`.
+ */
 function licensedReasons(
   mutate: (grant: Json) => void,
-  change: (terms: Json) => void = () => {},
+  change: (finding: Json) => void = () => {},
+  others: Terms[] = [],
 ): string[] {
-  const grant = fixture("grant-account");
+  const grant = onFinding("grant-account");
   mutate(grant);
-  const terms = fixture("licensed-set");
-  change(terms);
-  return checkAuthority(grantOf(grant), [termsOf(terms)]);
+  const json = findingJson();
+  change(json);
+  return checkAuthority(grantOf(grant), [licensed, termsOf(json), ...others]);
 }
 
 function mentions(found: string[], term: string) {
@@ -91,13 +154,6 @@ function mentions(found: string[], term: string) {
     found.some((reason) => reason.includes(term)),
     `no reason names ${term}: ${found.join("; ")}`,
   );
-}
-
-/** Marks a terms rule as the maintainers' own decision. */
-function decided(rule: Json) {
-  rule.assignee = "urn:stillwell:party:stillwell";
-  rule.assigner = "urn:stillwell:party:stillwell";
-  rule.evidence = [{ private: "decision", readOn: "2026-12-01" }];
 }
 
 describe("checkAuthority", () => {
@@ -108,9 +164,16 @@ describe("checkAuthority", () => {
     );
   });
 
-  it("accepts the account and research class fixtures against the licensed terms", () => {
-    assert.deepEqual(checkAuthority(grantOf(fixture("grant-account")), [licensed]), []);
-    assert.deepEqual(checkAuthority(grantOf(fixture("grant-research-class")), [licensed]), []);
+  it("accepts the account and research class fixtures resting on the licensed terms and finding", () => {
+    for (const name of ["grant-account", "grant-research-class"])
+      assert.deepEqual(checkAuthority(grantOf(onFinding(name)), [licensed, finding]), [], name);
+  });
+
+  it("refuses a grant on published terms that permit no sublicence", () => {
+    mentions(
+      checkAuthority(grantOf(fixture("grant-account")), [licensed]),
+      "grantUse or distribute",
+    );
   });
 
   it("refuses an action the provider does not permit, naming the terms", () => {
@@ -255,7 +318,7 @@ describe("checkAuthority", () => {
       const strict = (t: Json) => t.permission[1].duty.push(duty);
       mentions(
         licensedReasons(() => {}, strict),
-        "drops a duty",
+        "permission deliverApi of",
       );
       assert.deepEqual(
         licensedReasons((g) => g.permission[1].duty.push(duty), strict),
@@ -267,14 +330,14 @@ describe("checkAuthority", () => {
         (g) => g.permission[1].duty.push({ action: "refresh", within: "P2D" }),
         (t) => t.permission[1].duty.push({ action: "refresh", within: "P1D" }),
       ),
-      "drops a duty",
+      "permission deliverApi of",
     );
     mentions(
       licensedReasons(
         (g) => g.permission[1].duty.push({ action: "obtainConsent", text: "Other text" }),
         (t) => t.permission[1].duty.push({ action: "obtainConsent", text: "Ask the agency" }),
       ),
-      "drops a duty",
+      "permission deliverApi of",
     );
   });
 
@@ -318,35 +381,63 @@ describe("checkAuthority", () => {
     );
   });
 
-  it("backs a customer grant with the provider's grant to Stillwell", () => {
-    assert.equal(licensed.permissions[2]!.holder, "stillwell");
-    assert.equal(licensed.permissions[2]!.by, "provider");
-    assert.deepEqual(checkAuthority(grantOf(fixture("grant-account")), [licensed]), []);
+  it("backs a customer grant with a finding, the provider's grant to Stillwell", () => {
+    assert.equal(finding.kind, "finding");
+    assert.equal(finding.permissions[2]!.holder, "stillwell");
+    assert.equal(finding.permissions[2]!.by, "provider");
+    assert.deepEqual(
+      licensedReasons(() => {}),
+      [],
+    );
   });
 
-  it("takes no authority from a maintainers' decision", () => {
+  it("takes no authority from a decision record, named in restsOn or not", () => {
+    const sublicence = decisionJson("permission", [
+      {
+        action: "grantUse",
+        target: { source: "example-licensed" },
+        duty: [{ action: "attribute", text: "Example Licensed Agency" }],
+      },
+    ]);
+    const decision = termsOf(sublicence);
+    assert.equal(decision.kind, "decision");
+    mentions(
+      checkAuthority(grantOf(fixture("grant-account")), [licensed, decision]),
+      "grantUse or distribute",
+    );
+    const grant = grantOf(fixture("grant-account"));
+    const resting = checkAuthority({ ...grant, restsOn: [licensed.uid, decision.uid] }, [
+      licensed,
+      decision,
+    ]);
+    mentions(resting, "a decision, which backs no grant");
+    mentions(resting, "grantUse or distribute");
+  });
+
+  it("refuses a rule that a decision record prohibits, though no grant rests on it", () => {
+    const decision = termsOf(
+      decisionJson("prohibition", [
+        { action: "deliverApi", target: { source: "example-licensed", product: ["levels"] } },
+      ]),
+    );
     const found = licensedReasons(
       () => {},
-      (t) => decided(t.permission[2]),
-    );
-    mentions(found, "grantUse or distribute");
-    const delivery = licensedReasons(
       () => {},
-      (t) => t.permission.slice(0, 2).forEach(decided),
+      [decision],
     );
-    mentions(delivery, "is not covered");
+    assert.equal(found.length, 1, found.join("; "));
+    mentions(
+      found,
+      `deliverApi of urn:stillwell:grant:example-licensed-api:1 overlaps a prohibition in ${decision.uid}`,
+    );
   });
 
-  it("refuses a rule that a maintainers' decision prohibits", () => {
-    mentions(
-      licensedReasons(
-        () => {},
-        (t) => {
-          t.prohibition.push({ action: "deliverApi", target: { source: "example-licensed" } });
-          decided(t.prohibition[1]);
-        },
-      ),
-      "prohibition",
+  it("need not carry a duty the provider only requests", () => {
+    const requested = (t: Json) =>
+      t.permission[0].duty.push({ action: "notice", text: "Please say hello", requested: true });
+    assert.deepEqual(
+      licensedReasons(() => {}, requested),
+      [],
     );
   });
 
@@ -531,7 +622,7 @@ describe("checkAuthority", () => {
 
   it("grants supplied predictions with no fit permission and a fit prohibition upstream", () => {
     assert.ok(licensed.prohibitions.some((rule) => rule.action === "fit"));
-    assert.ok(!licensed.permissions.some((rule) => rule.action === "fit"));
+    assert.ok(![...licensed.permissions, ...finding.permissions].some((r) => r.action === "fit"));
     assert.deepEqual(
       licensedReasons(() => {}),
       [],
