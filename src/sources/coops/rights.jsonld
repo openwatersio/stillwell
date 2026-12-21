@@ -32,6 +32,10 @@
           "action": "attribute",
           "text": "NOAA National Ocean Service, CO-OPS",
           "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
         }
       ],
       "evidence": [
@@ -84,6 +88,10 @@
           "action": "attribute",
           "text": "NOAA National Ocean Service, CO-OPS",
           "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
         }
       ],
       "evidence": [

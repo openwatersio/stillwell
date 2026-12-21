@@ -65,6 +65,17 @@ function docsExample(): any {
   return JSON.parse(doc.split("```json\n")[1]!.split("```")[0]!);
 }
 
+/** The profile's own terms: every key of `v1.jsonld`'s context but keywords and prefixes, each mapped into `sw:`. */
+function contextTerms(): string[] {
+  const context = JSON.parse(readFileSync(CONTEXTS[`${PROFILE}.jsonld`]!, "utf8"))["@context"];
+  return Object.entries(context)
+    .filter(([key, value]) => !key.startsWith("@") && typeof value !== "string")
+    .map(([key, value]) => {
+      assert.equal((value as Node)["@id"], `sw:${key}`, `${key} is the profile's`);
+      return key;
+    });
+}
+
 /** Every IRI, property and literal an expanded node holds, at any depth. */
 function termsIn(node: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(node)) for (const item of node) termsIn(item, into);
@@ -236,8 +247,10 @@ describe("the profile's terms as JSON-LD", () => {
     assert.deepEqual(values(deletion[`${SW}within`]), ["P30D"]);
   });
 
-  it("expands the record in docs/rights.md", async () => {
+  it("reads and expands the record in docs/rights.md", async () => {
     const record = docsExample();
+    const read = readTerms(JSON.stringify(record));
+    assert.ok("terms" in read, "errors" in read ? read.errors.join("; ") : "");
     const node = await expand(record);
     assert.equal(node["@id"], record.uid);
     const rule = one(node, `${ODRL}permission`);
@@ -250,7 +263,7 @@ describe("the profile's terms as JSON-LD", () => {
     assert.ok((await toRdf(record)).length > 0);
   });
 
-  it("finds every term of the vocabulary in some fixture or record", async () => {
+  it("finds every term of the vocabulary and the context in some fixture or record", async () => {
     const seen = new Set<string>();
     for (const [, file] of records) termsIn(await expand(recordAt(file)), seen);
     const iri = (term: string) => [`${ODRL}${term}`, `${SW}${term}`];
@@ -261,9 +274,7 @@ describe("the profile's terms as JSON-LD", () => {
       ...[...PRODUCTS, ...ORIGINS, ...PURPOSES, ...PRIVATE_EVIDENCE].map(
         (term): [string, string[]] => [term, [term]],
       ),
-      ...["url", "readOn", "section", "digest", "private", "requested"].map(
-        (term): [string, string[]] => [term, [`${SW}${term}`]],
-      ),
+      ...contextTerms().map((term): [string, string[]] => [term, [`${SW}${term}`]]),
     ];
     const missing = expected
       .filter(([, forms]) => !forms.some((form) => seen.has(form)))

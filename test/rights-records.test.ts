@@ -18,6 +18,14 @@ const files: [string, RecordKind][] = [
 ];
 /** The one file allowed to hold a finding record: a synthetic fixture. */
 const FINDING_FIXTURE = "test/fixtures/rights/finding-set.jsonld";
+/** The tracked files allowed to name the finding namespace: the fixture, the doc that defines it and the tests of it. */
+const NAMES_FINDINGS = new Set([
+  FINDING_FIXTURE,
+  "docs/rights.md",
+  "test/rights-records.test.ts",
+  "test/rights-terms.test.ts",
+]);
+const MIB = 1024 * 1024;
 
 /** The record in `src/sources/<id>/<file>`, which must read. */
 function recordOf(id: string, file: string): Terms {
@@ -26,19 +34,25 @@ function recordOf(id: string, file: string): Terms {
   return result.terms;
 }
 
-/** Every git-tracked JSON or JSON-LD file under a megabyte, outside node_modules and lockfiles. */
-function trackedJson(): string[] {
-  return execFileSync("git", ["ls-files", "-z", "--", "*.json", "*.jsonld"], {
+/** Every git-tracked text file of at most a mebibyte, with its text, outside node_modules and lockfiles. */
+function trackedText(): [string, string][] {
+  return execFileSync("git", ["ls-files", "-z"], {
     cwd: root,
     encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
+    maxBuffer: 64 * MIB,
   })
     .split("\0")
     .filter((path) => path !== "")
     .filter((path) => !path.split("/").includes("node_modules"))
-    .filter((path) => !/(^|\/)(package-lock|npm-shrinkwrap)\.json$/.test(path))
-    .filter((path) => existsSync(new URL(path, root)))
-    .filter((path) => statSync(new URL(path, root)).size <= 1024 * 1024);
+    .filter(
+      (path) =>
+        !/(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock)$/.test(path),
+    )
+    .filter((path) => existsSync(new URL(path, root)) && statSync(new URL(path, root)).isFile())
+    .filter((path) => statSync(new URL(path, root)).size <= MIB)
+    .map((path): [string, Buffer] => [path, readFileSync(new URL(path, root))])
+    .filter(([, bytes]) => !bytes.includes(0))
+    .map(([path, bytes]): [string, string] => [path, bytes.toString("utf8")]);
 }
 
 describe("source rights records", () => {
@@ -73,14 +87,33 @@ describe("source rights records", () => {
       });
     }
 
-  it("hold no finding record in any tracked JSON file but the synthetic fixture", () => {
-    const tracked = trackedJson();
-    assert.ok(tracked.includes(FINDING_FIXTURE), "the scan sees the fixture");
+  it("name the finding namespace in no tracked text file but the fixture, its doc and its tests", () => {
+    const tracked = trackedText();
+    assert.ok(
+      tracked.some(([path]) => path === FINDING_FIXTURE),
+      "the scan sees the fixture",
+    );
     const found = tracked
-      .filter((path) => path !== FINDING_FIXTURE)
-      .filter((path) =>
-        readFileSync(new URL(path, root), "utf8").includes("urn:stillwell:finding:"),
-      );
+      .filter(
+        ([path, text]) => !NAMES_FINDINGS.has(path) && text.includes("urn:stillwell:finding:"),
+      )
+      .map(([path]) => path);
+    assert.deepEqual(found, []);
+  });
+
+  it("hold no finding record in any tracked JSON file but the fixture, however it is spelled", () => {
+    const fixture = readFileSync(new URL(FINDING_FIXTURE, root), "utf8");
+    const escaped = readTerms(
+      fixture.replace("urn:stillwell:finding:", "urn:stillwell:\\u0066inding:"),
+    );
+    assert.ok("terms" in escaped && escaped.terms.kind === "finding", "an escaped uid still reads");
+    const found = trackedText()
+      .filter(([path]) => /\.jsonld?$/.test(path) && path !== FINDING_FIXTURE)
+      .filter(([, text]) => {
+        const result = readTerms(text);
+        return "terms" in result && result.terms.kind === "finding";
+      })
+      .map(([path]) => path);
     assert.deepEqual(found, []);
   });
 });

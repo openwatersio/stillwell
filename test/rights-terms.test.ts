@@ -1092,7 +1092,7 @@ describe("parseTerms, three kinds of record", () => {
         finding(agreed)(t);
         delete permission(t).evidence;
       }),
-      "agreement or correspondence",
+      "needs evidence",
     );
     mentions(refused(finding(agreed, decided)), "decision");
   });
@@ -1116,7 +1116,7 @@ describe("parseTerms, three kinds of record", () => {
         decision(decided)(t);
         delete permission(t).evidence;
       }),
-      "exactly one decision",
+      "needs evidence",
     );
   });
 
@@ -1178,6 +1178,9 @@ describe("parseTerms, three kinds of record", () => {
         (t) => (t.permissions[0].evidence = [{ url: "https://example.org", readOn: "2026-01-01" }]),
       ],
       [found, (t) => (t.assigner = STILLWELL)],
+      [published, (t) => delete t.permissions[0].evidence],
+      [published, (t) => (t.permissions[0].evidence = [])],
+      [decided, (t) => delete t.prohibitions[0].evidence],
       [decided, (t) => (t.prohibitions[0].by = "provider")],
       [decided, (t) => (t.assigner = "urn:stillwell:party:example-fee-agency")],
       [
@@ -1319,6 +1322,9 @@ describe("parseTerms, evidence, urls, text and ids", () => {
       "https://example.org/a^b",
       "https://example.org/a`b",
       "https://example.org/a\u0000",
+      "https://example.org/a\ud800",
+      "https://example.org/a\u200bb",
+      "https://example.org/a\ufffe",
       " https://example.org/",
     ])
       mentions(
@@ -1340,12 +1346,12 @@ describe("parseTerms, evidence, urls, text and ids", () => {
     }
   });
 
-  it("reads station and deployment ids by the store's source_id rule", () => {
+  it("reads station ids by the store's source_id and station folder rules, and deployment ids by the first", () => {
     const json = rich();
     permission(json).target.station = ["Aa0._~-"];
     permission(json).target.deployment = ["dep.1"];
     assert.deepEqual(termsOf(json).permissions[0]!.target.stations, ["Aa0._~-"]);
-    for (const id of ["a/b", "a b", "...", "a:b", "é"])
+    for (const id of ["a/b", "a b", "...", "a:b", "é", "recent", ".x", "a.parquet"])
       mentions(
         refused((t) => (permission(t).target.station = [id])),
         JSON.stringify(id),

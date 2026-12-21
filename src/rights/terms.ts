@@ -22,7 +22,7 @@ import type {
   RecordKind,
 } from "./vocabulary.ts";
 import { sourceIdProblem } from "../sources/ids.ts";
-import { isUrlSafe } from "../store/paths.ts";
+import { isStationDir, isUrlSafe } from "../store/paths.ts";
 
 /** A span of UTC time, half-open `[from, to)`; a missing side is unbounded. */
 export interface Interval {
@@ -83,7 +83,7 @@ export interface Rule {
   predictionHorizon?: string;
   stationCount?: number;
   duties: Duty[];
-  evidence?: Evidence[];
+  evidence: Evidence[];
   holder: "everyone" | "stillwell";
   by: "provider" | "stillwell";
 }
@@ -403,23 +403,23 @@ function ruleOf(
   const evidence =
     value.evidence === undefined ? undefined : evidenceOf(value.evidence, at, errors);
 
-  const evidenceRead = value.evidence === undefined || evidence !== undefined;
-  const misfit = kind && evidenceRead ? evidenceMisfit(kind, evidence) : undefined;
+  const misfit = kind && evidence ? evidenceMisfit(kind, evidence) : undefined;
   if (misfit) fail(misfit);
 
-  if (errors.length > before || target === undefined || kind === undefined) return undefined;
+  if (errors.length > before || target === undefined || kind === undefined || !evidence)
+    return undefined;
   const rule: Rule = {
     action: action as Action,
     target,
     authorized: constraints.authorized,
     duties,
+    evidence,
     ...partiesOf(kind),
   };
   if (constraints.purposes) rule.purposes = constraints.purposes;
   if (constraints.territories) rule.territories = constraints.territories;
   if (constraints.predictionHorizon) rule.predictionHorizon = constraints.predictionHorizon;
   if (constraints.stationCount) rule.stationCount = constraints.stationCount;
-  if (evidence) rule.evidence = evidence;
   return rule;
 }
 
@@ -435,11 +435,8 @@ function partiesOf(kind: RecordKind): Pick<Rule, "holder" | "by"> {
  * on public evidence only, a finding on at least one agreement or correspondence and no decision, and
  * a decision on exactly one decision and nothing else private.
  */
-function evidenceMisfit(
-  kind: RecordKind,
-  evidence: readonly Evidence[] | undefined,
-): string | undefined {
-  const kinds = (evidence ?? []).flatMap((entry) => ("private" in entry ? [entry.private] : []));
+function evidenceMisfit(kind: RecordKind, evidence: readonly Evidence[]): string | undefined {
+  const kinds = evidence.flatMap((entry) => ("private" in entry ? [entry.private] : []));
   if (kind === "terms")
     return kinds.length > 0 ? "published terms rest on public evidence only" : undefined;
   if (kind === "finding") {
@@ -497,8 +494,9 @@ function targetOf(value: unknown, at: string, errors: string[]): Target | undefi
 
   const target: Target = { source: typeof source === "string" ? source : "" };
   const id = (item: string) => isUrlSafe(item);
+  const station = (item: string) => isUrlSafe(item) && isStationDir(item);
   if (value.station !== undefined) {
-    const stations = listOf(value.station, `${at}.station`, id, "station", errors);
+    const stations = listOf(value.station, `${at}.station`, station, "station", errors);
     if (stations) target.stations = stations;
   }
   if (value.deployment !== undefined) {
@@ -766,10 +764,10 @@ function findingOf(entry: Json, where: string, errors: string[]): PrivateFinding
   return { private: kind as PrivateEvidence, readOn: readOn as string };
 }
 
-/** Whether a value is an absolute https IRI with a host, as written: no space, control character or character IRIs exclude. */
+/** Whether a value is an absolute https IRI with a host, as written: no space, control, format or surrogate character, noncharacter, or character IRIs exclude. */
 function isHttps(value: unknown): boolean {
   if (typeof value !== "string" || !value.startsWith("https://")) return false;
-  if (/[\s\p{Cc}<>"{}|\\^`]/u.test(value)) return false;
+  if (/[\s\p{Cc}\p{Cf}\p{Cs}\p{Noncharacter_Code_Point}<>"{}|\\^`]/u.test(value)) return false;
   try {
     return new URL(value).hostname !== "";
   } catch {
@@ -841,7 +839,9 @@ function isRule(value: unknown): boolean {
     optional(value.predictionHorizon, isString) &&
     optional(value.stationCount, (count) => typeof count === "number") &&
     every(value.duties, isDuty) &&
-    optional(value.evidence, (list) => every(list, isEvidence))
+    Array.isArray(value.evidence) &&
+    value.evidence.length > 0 &&
+    every(value.evidence, isEvidence)
   );
 }
 
@@ -851,7 +851,8 @@ function fitsKind(rule: Json, kind: RecordKind): boolean {
   return (
     rule.holder === parties.holder &&
     rule.by === parties.by &&
-    evidenceMisfit(kind, rule.evidence as Evidence[] | undefined) === undefined
+    Array.isArray(rule.evidence) &&
+    evidenceMisfit(kind, rule.evidence as Evidence[]) === undefined
   );
 }
 
