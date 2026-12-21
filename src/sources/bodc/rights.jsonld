@@ -1,0 +1,147 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:bodc:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:bodc",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "bodc"
+      },
+      "evidence": [
+        {
+          "url": "https://erddap.bodc.ac.uk/erddap/info/LER_ukcff_4109_001/index.html",
+          "readOn": "2026-12-21",
+          "section": "NC_GLOBAL license",
+          "digest": "sha256:da624d1a09afff881335c327ee6649bc0e8bd5e7a759a774ab1acdb32097389e"
+        },
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "You are free to",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "bodc"
+      },
+      "duty": [
+        {
+          "action": "notice",
+          "text": "The information is used under the Open Government Licence v3.0 with a link to the licence, and is not presented as official or as endorsed by the provider."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "You are free to; You must",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "bodc"
+      },
+      "duty": [
+        {
+          "action": "notice",
+          "text": "The information is used under the Open Government Licence v3.0 with a link to the licence, and is not presented as official or as endorsed by the provider."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "You are free to",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "bodc"
+      },
+      "duty": [
+        {
+          "action": "notice",
+          "text": "The information is used under the Open Government Licence v3.0 with a link to the licence, and is not presented as official or as endorsed by the provider."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "You are free to",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "bodc"
+      },
+      "evidence": [
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "Using Information under this licence",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "bodc"
+      },
+      "duty": [
+        {
+          "action": "notice",
+          "text": "The information is used under the Open Government Licence v3.0 with a link to the licence, and is not presented as official or as endorsed by the provider."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "You are free to",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "target": {
+        "source": "bodc"
+      },
+      "duty": [
+        {
+          "action": "notice",
+          "text": "The information is used under the Open Government Licence v3.0 with a link to the licence, and is not presented as official or as endorsed by the provider."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "Using Information under this licence",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

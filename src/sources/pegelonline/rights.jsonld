@@ -1,0 +1,130 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:pegelonline:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:pegelonline",
+  "permission": [
+    {
+      "action": "fit",
+      "target": { "source": "pegelonline" },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-21",
+          "section": "Opening sentence; grants 1 and 2",
+          "digest": "sha256:ca69e0e0f56cd8fbf1288f211b12b71d6ba9951deffbb219d256f1e6c2f52992"
+        },
+        {
+          "url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen",
+          "readOn": "2026-12-21",
+          "section": "1. Haftungsausschluss und Nutzungsbedingungen",
+          "digest": "sha256:d5e9194b6fb981df5eba1032c3d76d068a04123d05242a9549cb7b09e0013981"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": { "source": "pegelonline" },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-21",
+          "section": "Opening sentence; grant 1",
+          "digest": "sha256:ca69e0e0f56cd8fbf1288f211b12b71d6ba9951deffbb219d256f1e6c2f52992"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": { "source": "pegelonline" },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-21",
+          "section": "Grant 3",
+          "digest": "sha256:ca69e0e0f56cd8fbf1288f211b12b71d6ba9951deffbb219d256f1e6c2f52992"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": { "source": "pegelonline" },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-21",
+          "section": "Opening sentence; grant 1",
+          "digest": "sha256:ca69e0e0f56cd8fbf1288f211b12b71d6ba9951deffbb219d256f1e6c2f52992"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": { "source": "pegelonline" },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-21",
+          "section": "Grants 1 and 3",
+          "digest": "sha256:ca69e0e0f56cd8fbf1288f211b12b71d6ba9951deffbb219d256f1e6c2f52992"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": { "source": "pegelonline" },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-21",
+          "section": "Grants 1 and 2",
+          "digest": "sha256:ca69e0e0f56cd8fbf1288f211b12b71d6ba9951deffbb219d256f1e6c2f52992"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "pegelonline",
+        "station": ["5952020", "5952025", "5952030", "5952050", "5952060", "5952065"]
+      },
+      "duty": [
+        {
+          "action": "notice",
+          "text": "A change made to the data is stated in the source note kept with the data."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.kuestendaten.de/DE/Services/Messreihen_Dateien_Download/Download_Zeitreihen_node",
+          "readOn": "2026-12-21",
+          "section": "Nutzungsbedingungen",
+          "digest": "sha256:c24e36bd4cf0614867d6f1794a6671e3f437256d5652b262de6235339b89d871"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-21",
+          "section": "§ 3",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "target": { "source": "pegelonline" },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-21",
+          "section": "Opening sentence",
+          "digest": "sha256:ca69e0e0f56cd8fbf1288f211b12b71d6ba9951deffbb219d256f1e6c2f52992"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}
