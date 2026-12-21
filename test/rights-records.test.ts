@@ -55,6 +55,19 @@ function trackedText(): [string, string][] {
     .map(([path, bytes]): [string, string] => [path, bytes.toString("utf8")]);
 }
 
+/** Whether JSON text is a document whose `uid` is in the finding namespace, valid record or not. */
+function namesFinding(text: string): boolean {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  if (typeof json !== "object" || json === null) return false;
+  const uid = (json as Record<string, unknown>).uid;
+  return typeof uid === "string" && uid.startsWith("urn:stillwell:finding:");
+}
+
 describe("source rights records", () => {
   it("include at least one", () => {
     assert.ok(adapters.some((id) => existsSync(new URL(`${id}/rights.jsonld`, dir))));
@@ -107,12 +120,15 @@ describe("source rights records", () => {
       fixture.replace("urn:stillwell:finding:", "urn:stillwell:\\u0066inding:"),
     );
     assert.ok("terms" in escaped && escaped.terms.kind === "finding", "an escaped uid still reads");
+    const escapedText = fixture.replace("urn:stillwell:finding:", "urn:stillwell:\\u0066inding:");
+    assert.ok(namesFinding(escapedText), "an escaped uid is seen");
+    assert.ok(
+      namesFinding(escapedText.replace(/"readOn": "[^"]*"/, '"readOn": "2026-02-30"')),
+      "a finding that does not read is still seen",
+    );
     const found = trackedText()
       .filter(([path]) => /\.jsonld?$/.test(path) && path !== FINDING_FIXTURE)
-      .filter(([, text]) => {
-        const result = readTerms(text);
-        return "terms" in result && result.terms.kind === "finding";
-      })
+      .filter(([, text]) => namesFinding(text))
       .map(([path]) => path);
     assert.deepEqual(found, []);
   });
