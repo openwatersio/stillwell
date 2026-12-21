@@ -36,7 +36,7 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Credit: U.S. Geological Survey",
+          "text": "U.S. Geological Survey",
           "requested": true
         }
       ],
@@ -68,7 +68,7 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Credit: U.S. Geological Survey",
+          "text": "U.S. Geological Survey",
           "requested": true
         }
       ],
@@ -100,7 +100,7 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Credit: U.S. Geological Survey",
+          "text": "U.S. Geological Survey",
           "requested": true
         }
       ],
@@ -152,7 +152,7 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Credit: U.S. Geological Survey",
+          "text": "U.S. Geological Survey",
           "requested": true
         }
       ],

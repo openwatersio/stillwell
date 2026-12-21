@@ -36,7 +36,7 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Real time data displayed on this page are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence. Please note that data are not quality-controlled in real-time."
+          "text": "Real time data are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence v3.0. Data are not quality-controlled in real time."
         },
         {
           "action": "notice",
@@ -76,7 +76,7 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Real time data displayed on this page are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence. Please note that data are not quality-controlled in real-time."
+          "text": "Real time data are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence v3.0. Data are not quality-controlled in real time."
         },
         {
           "action": "notice",
@@ -116,7 +116,7 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Real time data displayed on this page are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence. Please note that data are not quality-controlled in real-time."
+          "text": "Real time data are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence v3.0. Data are not quality-controlled in real time."
         },
         {
           "action": "notice",
@@ -166,7 +166,7 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Real time data displayed on this page are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence. Please note that data are not quality-controlled in real-time."
+          "text": "Real time data are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence v3.0. Data are not quality-controlled in real time."
         },
         {
           "action": "notice",
@@ -202,7 +202,7 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Real time data displayed on this page are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence. Please note that data are not quality-controlled in real-time."
+          "text": "Real time data are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence v3.0. Data are not quality-controlled in real time."
         }
       ],
       "evidence": [
