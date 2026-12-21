@@ -2,9 +2,9 @@
 
 How the terms a source is used under are written down and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)) and the terms reader ([`terms.ts`](../src/rights/terms.ts)).
 
-The profile is a closed subset of [W3C ODRL 2.2](https://www.w3.org/TR/odrl-model/): it uses ODRL 2.2's terms where ODRL has them, adds its own under a fixed context, and is read by Stillwell's own parser. It is not read by a general JSON-LD or ODRL processor, and no such processor has checked it. Anything the profile does not define is refused by name, and nothing missing is read as permitted.
+The profile is a closed subset of [W3C ODRL 2.2](https://www.w3.org/TR/odrl-model/): it uses ODRL 2.2's terms where ODRL has them, adds its own under a fixed context, and is read by Stillwell's own parser. The test suite also expands every record, the fixtures and each source's, with an independent JSON-LD processor ([jsonld.js](https://github.com/digitalbazaar/jsonld.js)) in safe mode, against a copy of the W3C ODRL context and this profile's, and checks that the policy, its rules, actions, operands, duties and evidence expand to ODRL's IRIs or the profile's. That establishes that every term is defined and lands where intended. It does not evaluate a policy: the processor is not an ODRL evaluator, and conformance to the ODRL information model beyond expansion, such as a target being an asset IRI rather than the profile's description of a source, is not checked. Anything the profile does not define is refused by name, and nothing missing is read as permitted.
 
-The profile is `https://stillwell.openwaters.io/ns/rights/v1`. Its context file ships in this repository and is never fetched.
+The profile is `https://stillwell.openwaters.io/ns/rights/v1`. Its context file ships in this repository, and Stillwell's parser never fetches it; the site publishes a byte-identical copy at `https://stillwell.openwaters.io/ns/rights/v1.jsonld` for other JSON-LD processors, from [`site/public/ns/rights/v1.jsonld`](../site/public/ns/rights/v1.jsonld), which a test keeps in step with the original.
 
 ## Three kinds of record
 

@@ -20,6 +20,7 @@
     { "pattern": "stillwell.openwaters.io/_astro/*", "zone_name": "openwaters.io" },
     { "pattern": "stillwell.openwaters.io/pagefind/*", "zone_name": "openwaters.io" },
     { "pattern": "stillwell.openwaters.io/sitemap*", "zone_name": "openwaters.io" },
+    { "pattern": "stillwell.openwaters.io/ns/*", "zone_name": "openwaters.io" },
   ],
   // Pull requests upload a version with its own preview URL on workers.dev.
   "workers_dev": true,

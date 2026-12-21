@@ -56,7 +56,9 @@
   "devDependencies": {
     "@cloudflare/containers": "^0.3.7",
     "@cloudflare/workers-types": "^5.20261211.1",
+    "@types/jsonld": "^1.5.15",
     "@types/node": "^26.6.12",
+    "jsonld": "^9.0.0",
     "prettier": "^3.10.3",
     "prettier-plugin-astro": "^1.1.2",
     "typescript": "^7.0.2",
