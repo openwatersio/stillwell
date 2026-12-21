@@ -6,31 +6,27 @@ The profile is a closed subset of [W3C ODRL 2.2](https://www.w3.org/TR/odrl-mode
 
 The profile is `https://stillwell.openwaters.io/ns/rights/v1`. Its context file ships in this repository and is never fetched.
 
-## What a terms record is
+## Three kinds of record
 
-A terms record describes what a provider permits and prohibits for one source: who may do what with which data, when, and what they owe for it. It is an ODRL `Set`. Its `assigner` is the provider, a provider party such as `urn:stillwell:party:example-agency`, and never Stillwell, `urn:stillwell:party:stillwell`. The record names no assignee, so its rules apply to everyone, except a rule that names Stillwell as its own `assignee`, which applies to Stillwell alone.
+A record describes what is permitted and prohibited for one source: who may do what with which data, when, and what they owe for it. Every record is an ODRL `Set`, and the namespace of its `uid` says which of three kinds it is. The kind decides who its rules are for and whose position they are, and the parsed record and each parsed rule carry both, as `kind`, and as `holder` and `by`, so a reader needs no table.
 
-A source's record lives beside its adapter, at `src/sources/<id>/rights.jsonld`, and its `uid` and every rule's `source` use that ID. [`src/sources/coops/rights.jsonld`](../src/sources/coops/rights.jsonld) is a worked example, read from NOAA CO-OPS's published terms alone.
+| Kind       | `uid`                                     | `assigner`   | Evidence on each rule                                              | `holder` / `by`           | Lives                               |
+| ---------- | ----------------------------------------- | ------------ | ------------------------------------------------------------------ | ------------------------- | ----------------------------------- |
+| `terms`    | `urn:stillwell:terms:<slug>:<version>`    | the provider | public facts only                                                  | `everyone` / `provider`   | `src/sources/<id>/rights.jsonld`    |
+| `decision` | `urn:stillwell:decision:<slug>:<version>` | Stillwell    | exactly one `decision`, and any public facts                       | `stillwell` / `stillwell` | `src/sources/<id>/decisions.jsonld` |
+| `finding`  | `urn:stillwell:finding:<slug>:<version>`  | the provider | at least one `agreement` or `correspondence`, and any public facts | `stillwell` / `provider`  | never in this repository            |
 
-## Public facts and private findings
+A provider is a provider party such as `urn:stillwell:party:example-agency`, and Stillwell is `urn:stillwell:party:stillwell`. A record whose namespace, assigner and evidence do not agree is refused.
 
-A record lives beside its source's adapter and is public. Each rule rests on evidence that is either a public fact, a page anyone can read, or a private finding. Where a provider has agreed or said something to Stillwell that its pages do not, the record carries the rule with private evidence, and the agreement or reply itself is not published. The maintainers keep the original of every private finding, and a private finding is checked by a maintainer who has it.
+- **Published terms** say what the provider tells everyone. A rule holds only what the provider's pages confirm; a use they do not settle is absent from the record, and an absent use is not permitted.
+- **A decision record** is Stillwell's own position, the maintainers' reading of the best public information they have, made where the provider's pages leave a use open or the provider has not answered. It is not the provider's permission, and a reader deriving what the provider permits ignores it. It gives way to the owner: a station comes down when its owner asks (see [Withheld stations](contributing/sources.md#withheld-stations)).
+- **A finding record** holds what a provider agreed or said to Stillwell that its pages do not. It is private and is never committed here, and this repository does not say whether one exists for any source. The maintainers keep the original of every agreement and reply, and a finding is checked by a maintainer who has it.
 
-A rule's own `assignee` and `assigner` say who it is for and whose position it is, and the parsed rule carries both as `holder` and `by`, so a reader never has to inspect evidence to know:
-
-| Evidence                                      | Rule's `assignee` | Rule's `assigner` | `holder`    | `by`        |
-| --------------------------------------------- | ----------------- | ----------------- | ----------- | ----------- |
-| public facts only, or none                    | none              | none              | `everyone`  | `provider`  |
-| an `agreement` or `correspondence` finding    | Stillwell         | none              | `stillwell` | `provider`  |
-| a `decision` finding, and public facts if any | Stillwell         | Stillwell         | `stillwell` | `stillwell` |
-
-Any other combination is refused, and so is a rule-level `assignee` or `assigner` other than Stillwell. A decision may also cite the public pages it rests on, but never an agreement or correspondence.
-
-A rule by the provider holds only what the provider's pages, its agreement with Stillwell or its reply to Stillwell confirm. A use none of them settles is absent from the record, and an absent use is not permitted. A rule by Stillwell, a decision, is not the provider's permission: it records the maintainers' own reading of the best public information they have, made where the provider's pages do not settle a use and the provider has not answered. It is Stillwell's position, and it gives way to the owner: a station comes down when its owner asks (see [Withheld stations](contributing/sources.md#withheld-stations)). A reader deriving what the provider permits ignores it.
+Records of a source live beside its adapter, and their `uid` and every rule's `source` use the adapter's ID. [`src/sources/coops/rights.jsonld`](../src/sources/coops/rights.jsonld) is a worked example, read from NOAA CO-OPS's published terms alone.
 
 A record describes one source. Every rule's `target` names the same `source`, and the parsed record carries it as `source`; a provider that publishes several sources has a record for each. A record holds at least one permission or prohibition.
 
-A record's `uid` is `urn:stillwell:terms:<slug>:<version>`. The slug is lower-case letters and digits in hyphen-separated words (`[a-z0-9]+(-[a-z0-9]+)*`), and the version is a positive integer with no leading zero, so a revision of a provider's terms is a new record.
+In a `uid`, the slug is lower-case letters and digits in hyphen-separated words (`[a-z0-9]+(-[a-z0-9]+)*`), and the version is a positive integer with no leading zero, so a revision is a new record.
 
 ## The shape of a record
 
@@ -135,14 +131,14 @@ A rule has at most one constraint on each operand other than `dateTime`. A `date
 
 A permission may carry duties, which are what the holder owes for the use.
 
-- `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one visible character.
+- `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one visible character. Either may carry `"requested": true` when the provider asks for it without making it a condition of use; without `requested` the duty is required. `requested` is only ever `true`, and belongs to these two duties alone.
 - `report` is usage reporting to the provider.
 - `delete` removes what was received, and may carry `within`, a positive ISO 8601 duration. `P0D` and `PT0S` are refused.
 - `compensate` is ODRL's action: a fee or royalty is owed for the use. The amount and the way it is paid are never in the record, and the duty takes no `text` or `within`.
 - `obtainConsent` is ODRL's action: the provider must authorise the use before it happens. It may carry `text` saying how to ask.
 - `refresh` means the holder must fetch the data again within `within`, a required positive ISO 8601 duration, because the provider revises what it publishes.
 
-`text` belongs to `attribute`, `notice` and `obtainConsent` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text` or a citation's `section`, the text holds at least one character that is not whitespace, a separator, a control character or a format character such as a zero-width space. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A rule carries each duty action at most once, except `notice`, which may appear once for each different text. A prohibition has no duties.
+`text` belongs to `attribute`, `notice` and `obtainConsent` only, `requested` to `attribute` and `notice` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text` or a citation's `section`, the text holds at least one character that is not whitespace, a separator, a control character or a format character such as a zero-width space. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A rule carries each duty action at most once, except `notice`, which may appear once for each different text. A prohibition has no duties.
 
 ## Evidence
 
@@ -159,7 +155,7 @@ A private finding is `{ "private", "readOn" }` and nothing else; a `url`, `secti
 
 - `agreement`, the provider agreed it with Stillwell in writing;
 - `correspondence`, the provider said it in reply to a question;
-- `decision`, the maintainers' own reading of the best public information they have, made where the provider's pages do not settle a use and the provider has not answered; see [Public facts and private findings](#public-facts-and-private-findings).
+- `decision`, the maintainers' own reading of the best public information they have, made where the provider's pages do not settle a use and the provider has not answered; see [Three kinds of record](#three-kinds-of-record).
 
 `readOn` is the date of the agreement, reply or decision. A private finding names no person, document or tracker.
 
@@ -170,9 +166,9 @@ Evidence says where a rule came from. It changes nothing about what the rule per
 `parseTerms` collects errors across the whole record and returns them together. Within one entry, an error that leaves the rest of the entry unreadable, such as an unknown operand, ends the checks on that entry; an unknown operand and an unknown operator are both reported, and so are an unknown duty and its text with nothing visible in it. It never throws, whatever it is given. It refuses:
 
 - an unknown key at any level, and an unknown action, operand, operator, product, origin, purpose or duty;
-- a `@context` or `profile` other than the profile's own, an `Agreement`, which is not in this profile, any other `@type` but `Set`, and a `uid` outside the terms id grammar;
-- an `assigner` that is not a provider party or that is Stillwell, since a provider is never Stillwell, a record with no permission and no prohibition, and one whose rules name more than one source;
-- a rule-level `assignee` or `assigner` other than Stillwell, and a rule whose parties do not match its evidence as the table above sets out;
+- a `@context` or `profile` other than the profile's own, an `Agreement`, which is not in this profile, any other `@type` but `Set`, and a `uid` outside the record id grammar or its three namespaces;
+- a published terms or finding record whose `assigner` is not a provider party, a decision record whose `assigner` is not Stillwell, a record with no permission and no prohibition, and one whose rules name more than one source;
+- a rule whose evidence does not fit its record's kind as the table above sets out, and an `assignee` or `assigner` on a rule;
 - a hole in any array, read as a missing entry;
 - a `delete` duty whose `within` is not a positive duration, a `refresh` duty without one, a `predictionHorizon` that is not a positive duration, a `stationCount` that is not a positive whole number, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
 - a territory that is not an assigned ISO 3166-1 alpha-2 code;

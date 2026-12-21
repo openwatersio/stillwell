@@ -10,9 +10,17 @@ import {
   ORIGINS,
   PRIVATE_EVIDENCE,
   PURPOSES,
+  RECORD_KINDS,
   TERRITORIES,
 } from "./vocabulary.ts";
-import type { Action, DutyAction, Origin, PrivateEvidence, Product } from "./vocabulary.ts";
+import type {
+  Action,
+  DutyAction,
+  Origin,
+  PrivateEvidence,
+  Product,
+  RecordKind,
+} from "./vocabulary.ts";
 import { sourceIdProblem } from "../sources/ids.ts";
 
 /** A span of UTC time, half-open `[from, to)`; a missing side is unbounded. */
@@ -31,11 +39,15 @@ export interface Target {
   observed?: Interval;
 }
 
-/** An obligation on a permission; `within` is an ISO 8601 duration and belongs to `delete` and `refresh` only. */
+/**
+ * An obligation on a permission; `within` is an ISO 8601 duration and belongs to `delete` and
+ * `refresh` only. A `requested` attribute or notice is asked for without being a condition of use.
+ */
 export interface Duty {
   action: DutyAction;
   text?: string;
   within?: string;
+  requested?: true;
 }
 
 /** A public fact: where in the provider's published terms a rule was read, and when. */
@@ -59,8 +71,7 @@ export type Evidence = PublicEvidence | PrivateFinding;
  * One permission or prohibition: an action on a target during `authorized`, within the purposes,
  * territories, prediction horizon and station count, with its duties and the evidence for it.
  * `holder` is who the rule is for: everyone, or Stillwell alone. `by` is whose position it is: the
- * provider's, or Stillwell's own decision, its maintainers' reading of the best public information
- * they have where the provider's pages do not settle a use and the provider has not answered.
+ * provider's, or Stillwell's own decision. Both follow from the record's kind.
  */
 export interface Rule {
   action: Action;
@@ -76,8 +87,9 @@ export interface Rule {
   by: "provider" | "stillwell";
 }
 
-/** A source's terms read from JSON: the provider, the one source they cover and their rules. */
+/** A record read from JSON: its kind, who it is from, the one source it covers and its rules. */
 export interface Terms {
+  kind: RecordKind;
   uid: string;
   assigner: string;
   source: string;
@@ -87,8 +99,8 @@ export interface Terms {
 
 const CONTEXT = ["http://www.w3.org/ns/odrl.jsonld", `${PROFILE}.jsonld`];
 const PROVIDER_PARTY = /^urn:stillwell:party:[a-z0-9-]+$/;
-/** A terms id: `urn:stillwell:terms:<slug>:<version>`. */
-const UID = /^urn:stillwell:terms:[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
+/** A record id, `urn:stillwell:<kind>:<slug>:<version>`, whose namespace is the record's kind. */
+const UID = /^urn:stillwell:(terms|decision|finding):[a-z0-9]+(?:-[a-z0-9]+)*:[1-9][0-9]*$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
@@ -104,15 +116,7 @@ const TERMS_KEYS = new Set([
   "permission",
   "prohibition",
 ]);
-const RULE_KEYS = new Set([
-  "action",
-  "assigner",
-  "assignee",
-  "target",
-  "constraint",
-  "duty",
-  "evidence",
-]);
+const RULE_KEYS = new Set(["action", "target", "constraint", "duty", "evidence"]);
 const TARGET_KEYS = new Set([
   "source",
   "station",
@@ -121,7 +125,7 @@ const TARGET_KEYS = new Set([
   "origin",
   "observationPeriod",
 ]);
-const DUTY_KEYS = new Set(["action", "text", "within"]);
+const DUTY_KEYS = new Set(["action", "text", "within", "requested"]);
 const EVIDENCE_KEYS = new Set(["url", "readOn", "section", "digest"]);
 
 const DATE_OPERATORS = ["gteq", "gt", "lt", "lteq"];
@@ -145,7 +149,8 @@ function visible(value: unknown): value is string {
 }
 
 /**
- * Reads a source's terms, an ODRL `Set` in Stillwell's rights profile. Anything the profile does not define is refused by name, and errors are collected across the whole record; within one entry,
+ * Reads a record, an ODRL `Set` in Stillwell's rights profile: a provider's published terms, a
+ * decision of Stillwell's, or a finding. Anything the profile does not define is refused by name, and errors are collected across the whole record; within one entry,
  * an error that leaves the rest unreadable ends the checks on that entry. Nothing missing is read as
  * permitted.
  */
@@ -170,19 +175,22 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
   if (type === "Agreement") errors.push(`@type "Agreement" is not in this profile`);
   else if (type !== "Set") errors.push(`@type ${q(type)} must be "Set"`);
 
-  const uid = typeof json.uid === "string" && UID.test(json.uid) ? json.uid : "";
-  if (!uid) errors.push(`uid ${q(json.uid)} must be urn:stillwell:terms:<slug>:<version>`);
+  const match = typeof json.uid === "string" ? UID.exec(json.uid) : null;
+  const kind = match?.[1] as RecordKind | undefined;
+  const uid = match ? (json.uid as string) : "";
+  if (!uid)
+    errors.push(
+      `uid ${q(json.uid)} must be urn:stillwell:<kind>:<slug>:<version>, with kind terms, decision or finding`,
+    );
 
-  const assigner =
-    typeof json.assigner === "string" &&
-    PROVIDER_PARTY.test(json.assigner) &&
-    json.assigner !== STILLWELL
-      ? json.assigner
-      : "";
-  if (!assigner) errors.push(`assigner ${q(json.assigner)} is not a provider party`);
+  const assigner = typeof json.assigner === "string" ? json.assigner : "";
+  if (kind === "decision" && assigner !== STILLWELL)
+    errors.push(`assigner ${q(json.assigner)} of a decision record must be ${q(STILLWELL)}`);
+  else if (kind !== "decision" && (!PROVIDER_PARTY.test(assigner) || assigner === STILLWELL))
+    errors.push(`assigner ${q(json.assigner)} is not a provider party`);
 
-  const permissions = rulesOf(json.permission, "permission", errors);
-  const prohibitions = rulesOf(json.prohibition, "prohibition", errors);
+  const permissions = rulesOf(json.permission, "permission", kind, errors);
+  const prohibitions = rulesOf(json.prohibition, "prohibition", kind, errors);
   const rules = [...permissions, ...prohibitions];
 
   const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
@@ -193,8 +201,8 @@ export function parseTerms(json: unknown): { terms: Terms } | { errors: string[]
     errors.push(`rules name more than one source: ${sources.map((id) => q(id)).join(" and ")}`);
 
   const source = rules[0]?.target.source;
-  if (errors.length > 0 || source === undefined) return { errors };
-  return { terms: { uid, assigner, source, permissions, prohibitions } };
+  if (errors.length > 0 || source === undefined || kind === undefined) return { errors };
+  return { terms: { kind, uid, assigner, source, permissions, prohibitions } };
 }
 
 /** Every source string a list of rules names, read even from rules that are otherwise refused. */
@@ -264,7 +272,12 @@ function dateOf(value: unknown): Date | undefined {
   return real ? date : undefined;
 }
 
-function rulesOf(value: unknown, field: "permission" | "prohibition", errors: string[]): Rule[] {
+function rulesOf(
+  value: unknown,
+  field: "permission" | "prohibition",
+  kind: RecordKind | undefined,
+  errors: string[],
+): Rule[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) {
     errors.push(`${field} must be an array`);
@@ -272,7 +285,7 @@ function rulesOf(value: unknown, field: "permission" | "prohibition", errors: st
   }
   const rules: Rule[] = [];
   slots(value).forEach((entry, i) => {
-    const rule = ruleOf(entry, `${field}[${i}]`, field === "permission", errors);
+    const rule = ruleOf(entry, `${field}[${i}]`, field === "permission", kind, errors);
     if (rule) rules.push(rule);
   });
   return rules;
@@ -282,6 +295,7 @@ function ruleOf(
   value: unknown,
   at: string,
   permission: boolean,
+  kind: RecordKind | undefined,
   errors: string[],
 ): Rule | undefined {
   if (!isObject(value)) {
@@ -322,15 +336,17 @@ function ruleOf(
   const evidence =
     value.evidence === undefined ? undefined : evidenceOf(value.evidence, at, errors);
 
-  const parties = partiesOf(value, evidence, at, errors);
+  const evidenceRead = value.evidence === undefined || evidence !== undefined;
+  const misfit = kind && evidenceRead ? evidenceMisfit(kind, evidence) : undefined;
+  if (misfit) fail(misfit);
 
-  if (errors.length > before || target === undefined || parties === undefined) return undefined;
+  if (errors.length > before || target === undefined || kind === undefined) return undefined;
   const rule: Rule = {
     action: action as Action,
     target,
     authorized: constraints.authorized,
     duties,
-    ...parties,
+    ...partiesOf(kind),
   };
   if (constraints.purposes) rule.purposes = constraints.purposes;
   if (constraints.territories) rule.territories = constraints.territories;
@@ -340,64 +356,35 @@ function ruleOf(
   return rule;
 }
 
-/** Who a rule is for and whose position it is, as its evidence implies. */
-function partiesImplied(evidence: readonly Evidence[] | undefined): Pick<Rule, "holder" | "by"> {
-  const kinds = (evidence ?? []).flatMap((entry) => ("private" in entry ? [entry.private] : []));
-  if (kinds.includes("decision")) return { holder: "stillwell", by: "stillwell" };
-  if (kinds.length > 0) return { holder: "stillwell", by: "provider" };
-  return { holder: "everyone", by: "provider" };
+/** Who a record's rules are for and whose position they are, which its kind decides. */
+function partiesOf(kind: RecordKind): Pick<Rule, "holder" | "by"> {
+  if (kind === "terms") return { holder: "everyone", by: "provider" };
+  if (kind === "finding") return { holder: "stillwell", by: "provider" };
+  return { holder: "stillwell", by: "stillwell" };
 }
 
 /**
- * A rule's `holder` and `by`, checked against its own `assignee` and `assigner`: a rule the provider
- * agreed or said to Stillwell names Stillwell as assignee, a decision names Stillwell as both and
- * rests on nothing private but decisions, and a rule of the provider's public terms names neither.
+ * Why a rule's evidence does not fit its record's kind, or undefined if it does: published terms rest
+ * on public evidence only, a finding on at least one agreement or correspondence and no decision, and
+ * a decision on exactly one decision and nothing else private.
  */
-function partiesOf(
-  value: Json,
-  evidence: Evidence[] | undefined,
-  at: string,
-  errors: string[],
-): Pick<Rule, "holder" | "by"> | undefined {
-  const before = errors.length;
-  for (const key of ["assignee", "assigner"] as const)
-    if (value[key] !== undefined && value[key] !== STILLWELL)
-      errors.push(`${at}: ${key} ${q(value[key])} must be ${q(STILLWELL)}`);
-  if (errors.length > before || (value.evidence !== undefined && evidence === undefined))
-    return undefined;
-  const assignee = value.assignee === STILLWELL;
-  const assigner = value.assigner === STILLWELL;
-  const parties = partiesImplied(evidence);
+function evidenceMisfit(
+  kind: RecordKind,
+  evidence: readonly Evidence[] | undefined,
+): string | undefined {
   const kinds = (evidence ?? []).flatMap((entry) => ("private" in entry ? [entry.private] : []));
-  if (parties.by === "stillwell") {
-    if (kinds.some((kind) => kind !== "decision"))
-      errors.push(
-        `${at}: a decision is Stillwell's own position and cannot rest on an agreement or correspondence too`,
-      );
-    if (!assignee)
-      errors.push(`${at}: a rule resting on a decision needs assignee ${q(STILLWELL)}`);
-    if (!assigner)
-      errors.push(`${at}: a rule resting on a decision needs assigner ${q(STILLWELL)}`);
-  } else if (parties.holder === "stillwell") {
-    if (!assignee)
-      errors.push(
-        `${at}: a rule resting on an agreement or correspondence needs assignee ${q(STILLWELL)}`,
-      );
-    if (assigner)
-      errors.push(
-        `${at}: a rule resting on an agreement or correspondence is the provider's and has no assigner`,
-      );
-  } else {
-    if (assignee)
-      errors.push(
-        `${at}: a rule of the provider's public terms has no assignee; it is for everyone`,
-      );
-    if (assigner)
-      errors.push(
-        `${at}: a rule of the provider's public terms has no assigner; it is the provider's`,
-      );
+  if (kind === "terms")
+    return kinds.length > 0 ? "published terms rest on public evidence only" : undefined;
+  if (kind === "finding") {
+    if (kinds.includes("decision")) return "a finding record holds no decision";
+    if (kinds.length === 0)
+      return "a rule of a finding record rests on at least one agreement or correspondence";
+    return undefined;
   }
-  return errors.length > before ? undefined : parties;
+  if (kinds.some((each) => each !== "decision"))
+    return "a decision record holds no agreement or correspondence";
+  if (kinds.length !== 1) return "a rule of a decision record rests on exactly one decision";
+  return undefined;
 }
 
 /** A non-empty string array of known values, none repeated, or undefined with errors naming each one that is not. */
@@ -629,6 +616,13 @@ function dutyOf(value: unknown, at: string, errors: string[]): Duty | undefined 
   else if (value.text !== undefined && !shown)
     errors.push(`${at}: ${q(action)} text needs at least one visible character`);
   else if (value.text !== undefined) duty.text = value.text as string;
+  if (value.requested !== undefined) {
+    if (!needsText)
+      errors.push(`${at}: "requested" is only allowed on an attribute or notice duty`);
+    else if (value.requested !== true)
+      errors.push(`${at}: requested ${q(value.requested)} must be true, or absent when required`);
+    else duty.requested = true;
+  }
   const takesWithin = action === "delete" || action === "refresh";
   if (value.within !== undefined && !takesWithin)
     errors.push(`${at}: "within" is only allowed on a delete or refresh duty`);
@@ -763,7 +757,8 @@ function isDuty(value: unknown): boolean {
     isObject(value) &&
     DUTY_ACTIONS.includes(value.action as DutyAction) &&
     optional(value.text, isString) &&
-    optional(value.within, isString)
+    optional(value.within, isString) &&
+    optional(value.requested, (requested) => requested === true)
   );
 }
 
@@ -778,15 +773,18 @@ function isRule(value: unknown): boolean {
     optional(value.predictionHorizon, isString) &&
     optional(value.stationCount, (count) => typeof count === "number") &&
     every(value.duties, isDuty) &&
-    optional(value.evidence, (list) => every(list, isEvidence)) &&
-    matchesEvidence(value)
+    optional(value.evidence, (list) => every(list, isEvidence))
   );
 }
 
-/** Whether a rule's `holder` and `by` are the ones its evidence implies. */
-function matchesEvidence(rule: Json): boolean {
-  const implied = partiesImplied(rule.evidence as Evidence[] | undefined);
-  return rule.holder === implied.holder && rule.by === implied.by;
+/** Whether a rule's `holder`, `by` and evidence are the ones its record's kind calls for. */
+function fitsKind(rule: Json, kind: RecordKind): boolean {
+  const parties = partiesOf(kind);
+  return (
+    rule.holder === parties.holder &&
+    rule.by === parties.by &&
+    evidenceMisfit(kind, rule.evidence as Evidence[] | undefined) === undefined
+  );
 }
 
 function isEvidence(value: unknown): boolean {
@@ -810,15 +808,22 @@ function isEvidence(value: unknown): boolean {
  * and duty, so the code that reads terms can read it without throwing.
  */
 export function isTerms(value: unknown): value is Terms {
-  return (
-    isObject(value) &&
-    isString(value.uid) &&
-    isString(value.assigner) &&
-    isString(value.source) &&
-    every(value.permissions, isRule) &&
-    every(value.prohibitions, isRule) &&
-    [...(value.permissions as Json[]), ...(value.prohibitions as Json[])].every(
-      (rule) => (rule.target as Json).source === value.source,
-    )
+  if (
+    !isObject(value) ||
+    !RECORD_KINDS.includes(value.kind as RecordKind) ||
+    !isString(value.uid) ||
+    UID.exec(value.uid)?.[1] !== value.kind ||
+    !isString(value.assigner) ||
+    !isString(value.source) ||
+    !every(value.permissions, isRule) ||
+    !every(value.prohibitions, isRule)
+  )
+    return false;
+  const kind = value.kind as RecordKind;
+  const fromStillwell = value.assigner === STILLWELL;
+  if (kind === "decision" ? !fromStillwell : fromStillwell || !PROVIDER_PARTY.test(value.assigner))
+    return false;
+  return [...(value.permissions as Json[]), ...(value.prohibitions as Json[])].every(
+    (rule) => (rule.target as Json).source === value.source && fitsKind(rule, kind),
   );
 }

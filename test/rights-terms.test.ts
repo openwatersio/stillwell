@@ -13,6 +13,7 @@ import {
   ORIGINS,
   PRIVATE_EVIDENCE,
   PURPOSES,
+  RECORD_KINDS,
   STILLWELL,
 } from "../src/rights/vocabulary.ts";
 
@@ -543,6 +544,8 @@ describe("parseTerms", () => {
       "digest",
       "private",
       ...PRIVATE_EVIDENCE,
+      ...RECORD_KINDS,
+      "requested",
     ];
     const missing = terms.filter((term) => !doc.includes(`\`${term}\``));
     assert.deepEqual(missing, []);
@@ -995,76 +998,195 @@ describe("parseTerms, repeats and parties", () => {
   });
 });
 
-describe("parseTerms, public facts and private findings", () => {
+describe("parseTerms, three kinds of record", () => {
   const permission = (t: Json) => t.permission[0];
-  /** Sets a rule's evidence, and the parties its private findings call for. */
-  const cite =
-    (...entries: unknown[]) =>
+  const agreed = { private: "agreement", readOn: "2026-10-01" };
+  const replied = { private: "correspondence", readOn: "2026-10-01" };
+  const decided = { private: "decision", readOn: "2026-10-01" };
+  const page = { url: "https://example.org/terms", readOn: "2026-10-01" };
+  /** Makes the rich Set a finding record whose first rule rests on `evidence`. */
+  const finding =
+    (...evidence: unknown[]) =>
     (t: Json) => {
-      const kinds = entries.map((entry: any) => entry?.private);
-      permission(t).evidence = entries;
-      if (kinds.some((kind) => kind !== undefined)) permission(t).assignee = STILLWELL;
-      if (kinds.includes("decision")) permission(t).assigner = STILLWELL;
+      t.uid = "urn:stillwell:finding:example-agency:1";
+      t.prohibition = [];
+      permission(t).evidence = evidence;
     };
+  /** Makes the rich Set a decision record whose first rule rests on `evidence`. */
+  const decision =
+    (...evidence: unknown[]) =>
+    (t: Json) => {
+      t.uid = "urn:stillwell:decision:example-agency:1";
+      t.assigner = STILLWELL;
+      t.prohibition = [];
+      permission(t).evidence = evidence;
+    };
+  const parsed = (mutate: (t: Json) => void) => {
+    const json = rich();
+    mutate(json);
+    return termsOf(json);
+  };
+  const parties = (terms: Terms) =>
+    [...terms.permissions, ...terms.prohibitions].map(({ holder, by }) => [holder, by]);
 
-  it("reads private evidence of each kind", () => {
-    for (const kind of PRIVATE_EVIDENCE) {
-      const json = rich();
-      cite({ private: kind, readOn: "2026-10-01" })(json);
-      assert.deepEqual(termsOf(json).permissions[0]!.evidence, [
-        { private: kind, readOn: "2026-10-01" },
-      ]);
+  it("reads published terms as the provider's, for everyone", () => {
+    for (const terms of [
+      termsOf(rich()),
+      termsOf(fixture("public-set")),
+      termsOf(fixture("fee-set")),
+    ]) {
+      assert.equal(terms.kind, "terms");
+      for (const pair of parties(terms)) assert.deepEqual(pair, ["everyone", "provider"]);
     }
   });
 
-  it("reads the fee set's rule that rests on a private finding", () => {
-    const rule = termsOf(fixture("fee-set")).permissions.find(
-      (each) => each.action === "storeOffline",
+  it("reads a finding record as the provider's, for Stillwell", () => {
+    const terms = termsOf(fixture("finding-set"));
+    assert.equal(terms.kind, "finding");
+    assert.equal(terms.assigner, "urn:stillwell:party:example-fee-agency");
+    for (const pair of parties(terms)) assert.deepEqual(pair, ["stillwell", "provider"]);
+    assert.deepEqual(terms.permissions[0]!.evidence, [
+      { private: "correspondence", readOn: "2026-11-20" },
+    ]);
+    for (const evidence of [[agreed], [replied], [agreed, page], [agreed, replied]])
+      assert.equal(parsed(finding(...evidence)).kind, "finding");
+  });
+
+  it("reads a decision record as Stillwell's, for Stillwell", () => {
+    const terms = termsOf(fixture("decision-set"));
+    assert.equal(terms.kind, "decision");
+    assert.equal(terms.assigner, STILLWELL);
+    for (const pair of parties(terms)) assert.deepEqual(pair, ["stillwell", "stillwell"]);
+    for (const evidence of [[decided], [decided, page], [page, decided, { ...page, section: "2" }]])
+      assert.equal(parsed(decision(...evidence)).kind, "decision");
+  });
+
+  it("refuses private evidence in published terms", () => {
+    for (const entry of [agreed, replied, decided])
+      mentions(
+        refused((t) => (permission(t).evidence = [entry])),
+        "public",
+      );
+  });
+
+  it("refuses a finding record from Stillwell, or with a rule that rests on no agreement or reply", () => {
+    mentions(
+      refused((t) => {
+        finding(agreed)(t);
+        t.assigner = STILLWELL;
+      }),
+      "assigner",
     );
-    assert.deepEqual(rule?.evidence, [{ private: "correspondence", readOn: "2026-11-20" }]);
+    for (const evidence of [[page], []])
+      mentions(
+        refused(finding(...evidence)),
+        evidence.length ? "agreement or correspondence" : "evidence",
+      );
+    mentions(
+      refused((t) => {
+        finding(agreed)(t);
+        delete permission(t).evidence;
+      }),
+      "agreement or correspondence",
+    );
+    mentions(refused(finding(agreed, decided)), "decision");
   });
 
-  it("refuses an unknown private kind by name", () => {
-    mentions(refused(cite({ private: "rumour", readOn: "2026-10-01" })), '"rumour"');
+  it("refuses a decision record from a provider, or whose rule does not rest on exactly one decision", () => {
+    mentions(
+      refused((t) => {
+        decision(decided)(t);
+        t.assigner = "urn:stillwell:party:example-agency";
+      }),
+      "assigner",
+    );
+    mentions(refused(decision(page)), "exactly one decision");
+    mentions(
+      refused(decision(decided, { ...decided, readOn: "2026-10-02" })),
+      "exactly one decision",
+    );
+    for (const other of [agreed, replied]) mentions(refused(decision(decided, other)), "decision");
+    mentions(
+      refused((t) => {
+        decision(decided)(t);
+        delete permission(t).evidence;
+      }),
+      "exactly one decision",
+    );
   });
 
-  it("refuses a url, section or digest beside private, by name", () => {
+  it("refuses a uid outside the three namespaces", () => {
+    mentions(
+      refused((t) => (t.uid = "urn:stillwell:grant:example-agency:1")),
+      "urn:stillwell:grant:example-agency:1",
+    );
+  });
+
+  it("refuses rule-level parties as unknown keys", () => {
+    for (const key of ["assignee", "assigner"])
+      mentions(
+        refused((t) => (permission(t)[key] = STILLWELL)),
+        `"${key}"`,
+      );
+  });
+
+  it("reads private evidence of each kind, and refuses a malformed one", () => {
+    assert.deepEqual(parsed(finding(agreed)).permissions[0]!.evidence, [agreed]);
+    mentions(refused(finding({ private: "rumour", readOn: "2026-10-01" })), '"rumour"');
     const extra = {
       url: "https://example.org/terms",
       section: "2",
       digest: `sha256:${"0".repeat(64)}`,
     };
     for (const [key, value] of Object.entries(extra))
-      mentions(
-        refused(cite({ private: "agreement", readOn: "2026-10-01", [key]: value })),
-        `"${key}"`,
-      );
+      mentions(refused(finding({ ...agreed, [key]: value })), `"${key}"`);
+    mentions(refused(decision({ private: "decision" })), "readOn");
+    mentions(refused(decision({ private: "decision", readOn: "2026-13-01" })), "2026-13-01");
+    mentions(refused(finding(replied, { ...replied })), "correspondence");
+    assert.equal(
+      parsed(finding(replied, { ...replied, readOn: "2026-10-02" }, agreed)).permissions[0]!
+        .evidence!.length,
+      3,
+    );
   });
 
-  it("refuses a private finding without a real readOn date", () => {
-    mentions(refused(cite({ private: "decision" })), "readOn");
-    mentions(refused(cite({ private: "decision", readOn: "2026-13-01" })), "2026-13-01");
-  });
-
-  it("refuses two private findings of the same kind and date in one rule", () => {
-    const finding = { private: "correspondence", readOn: "2026-10-01" };
-    mentions(refused(cite(finding, { ...finding })), "correspondence");
-    const json = rich();
-    cite(finding, { ...finding, readOn: "2026-10-02" }, { ...finding, private: "agreement" })(json);
-    assert.equal(termsOf(json).permissions[0]!.evidence!.length, 3);
-  });
-
-  it("checks private evidence in isTerms", () => {
-    const json = rich();
-    cite({ private: "agreement", readOn: "2026-10-01" })(json);
-    const terms = termsOf(json);
-    assert.ok(isTerms(terms));
-    const kind = structuredClone(terms) as any;
-    kind.permissions[0].evidence[0].private = "rumour";
-    assert.equal(isTerms(kind), false);
-    const extra = structuredClone(terms) as any;
-    extra.permissions[0].evidence[0].url = "https://example.org/terms";
-    assert.equal(isTerms(extra), false);
+  it("checks kind, parties and evidence together in isTerms", () => {
+    const records = ["fee-set", "finding-set", "decision-set"].map((name) =>
+      termsOf(fixture(name)),
+    );
+    for (const terms of records) assert.ok(isTerms(terms));
+    const [published, found, decided] = records as [Terms, Terms, Terms];
+    const broken: [Terms, (t: any) => void][] = [
+      [published, (t) => (t.kind = "finding")],
+      [published, (t) => (t.kind = "rumour")],
+      [published, (t) => (t.permissions[0].holder = "stillwell")],
+      [published, (t) => (t.permissions[0].by = "stillwell")],
+      [
+        published,
+        (t) => (t.permissions[0].evidence = [{ private: "agreement", readOn: "2026-01-01" }]),
+      ],
+      [published, (t) => (t.assigner = STILLWELL)],
+      [published, (t) => (t.uid = "urn:stillwell:decision:example-fee-agency:1")],
+      [found, (t) => (t.permissions[0].holder = "everyone")],
+      [
+        found,
+        (t) => (t.permissions[0].evidence = [{ url: "https://example.org", readOn: "2026-01-01" }]),
+      ],
+      [found, (t) => (t.assigner = STILLWELL)],
+      [decided, (t) => (t.prohibitions[0].by = "provider")],
+      [decided, (t) => (t.assigner = "urn:stillwell:party:example-fee-agency")],
+      [
+        decided,
+        (t) => (t.prohibitions[0].evidence = [{ private: "agreement", readOn: "2026-01-01" }]),
+      ],
+      [published, (t) => (t.permissions[0].evidence[0].private = "rumour")],
+      [found, (t) => (t.permissions[0].evidence[0].url = "https://example.org/terms")],
+    ];
+    for (const [terms, change] of broken) {
+      const copy = structuredClone(terms) as any;
+      change(copy);
+      assert.equal(isTerms(copy), false, String(change));
+    }
   });
 
   it("maps private to the profile", () => {
@@ -1072,104 +1194,38 @@ describe("parseTerms, public facts and private findings", () => {
   });
 });
 
-describe("parseTerms, who a rule is for and whose it is", () => {
+describe("parseTerms, requested duties", () => {
   const permission = (t: Json) => t.permission[0];
-  const agreed = { private: "agreement", readOn: "2026-10-01" };
-  const replied = { private: "correspondence", readOn: "2026-10-01" };
-  const decided = { private: "decision", readOn: "2026-10-01" };
-  const page = { url: "https://example.org/terms", readOn: "2026-10-01" };
-  const rule = (evidence: unknown[] | undefined, parties: Json) => (t: Json) => {
-    if (evidence) permission(t).evidence = evidence;
-    Object.assign(permission(t), parties);
-  };
-  const read = (evidence: unknown[] | undefined, parties: Json) => {
+
+  it("reads a requested attribute or notice", () => {
     const json = rich();
-    rule(evidence, parties)(json);
-    const { holder, by } = termsOf(json).permissions[0]!;
-    return { holder, by };
-  };
-
-  it("reads a rule with public or no evidence as the provider's, for everyone", () => {
-    assert.deepEqual(read(undefined, {}), { holder: "everyone", by: "provider" });
-    assert.deepEqual(read([page], {}), { holder: "everyone", by: "provider" });
+    permission(json).duty[0].requested = true;
+    permission(json).duty.push({ action: "notice", text: "Please credit us", requested: true });
+    assert.deepEqual(termsOf(json).permissions[0]!.duties, [
+      { action: "attribute", text: "Example Agency", requested: true },
+      { action: "notice", text: "Please credit us", requested: true },
+    ]);
   });
 
-  it("reads a rule the provider agreed or said to Stillwell as the provider's, for Stillwell", () => {
-    for (const evidence of [[agreed], [replied], [agreed, page]])
-      assert.deepEqual(read(evidence, { assignee: STILLWELL }), {
-        holder: "stillwell",
-        by: "provider",
-      });
-  });
-
-  it("reads a rule Stillwell decided as Stillwell's, for Stillwell", () => {
-    for (const evidence of [[decided], [decided, page], [decided, page, { ...page, section: "2" }]])
-      assert.deepEqual(read(evidence, { assignee: STILLWELL, assigner: STILLWELL }), {
-        holder: "stillwell",
-        by: "stillwell",
-      });
-  });
-
-  it("refuses a rule-level party that is not Stillwell, by value", () => {
-    for (const key of ["assignee", "assigner"])
+  it("refuses requested on any other duty, and any value but true", () => {
+    for (const duty of [
+      { action: "compensate", requested: true },
+      { action: "refresh", within: "P1D", requested: true },
+      { action: "delete", requested: true },
+      { action: "obtainConsent", requested: true },
+    ])
       mentions(
-        refused(rule([decided], { assignee: STILLWELL, assigner: STILLWELL, [key]: "someone" })),
-        '"someone"',
+        refused((t) => permission(t).duty.push(duty)),
+        "requested",
+      );
+    for (const value of [false, "true", 1, null])
+      mentions(
+        refused((t) => (permission(t).duty[0].requested = value)),
+        "requested",
       );
   });
 
-  it("refuses a rule from an agreement or reply without Stillwell as assignee, or with an assigner", () => {
-    for (const evidence of [[agreed], [replied]]) {
-      mentions(refused(rule(evidence, {})), "assignee");
-      mentions(refused(rule(evidence, { assignee: STILLWELL, assigner: STILLWELL })), "assigner");
-    }
-  });
-
-  it("refuses a decision without Stillwell as both parties, or beside an agreement or reply", () => {
-    mentions(refused(rule([decided], { assignee: STILLWELL })), "assigner");
-    mentions(refused(rule([decided], { assigner: STILLWELL })), "assignee");
-    for (const other of [agreed, replied])
-      mentions(
-        refused(rule([decided, other], { assignee: STILLWELL, assigner: STILLWELL })),
-        "decision",
-      );
-  });
-
-  it("refuses rule-level parties on a rule with public or no evidence", () => {
-    for (const evidence of [undefined, [page]])
-      for (const key of ["assignee", "assigner"])
-        mentions(refused(rule(evidence, { [key]: STILLWELL })), key);
-  });
-
-  it("reads the fee set's rules for Stillwell", () => {
-    const terms = termsOf(fixture("fee-set"));
-    const rules = [...terms.permissions, ...terms.prohibitions];
-    assert.deepEqual(
-      rules.map(({ action, holder, by }) => [action, holder, by]),
-      [
-        ["deliverApi", "everyone", "provider"],
-        ["storeOffline", "stillwell", "provider"],
-        ["fit", "everyone", "provider"],
-        ["distributeDerivative", "stillwell", "stillwell"],
-      ],
-    );
-  });
-
-  it("checks holder and by against the evidence in isTerms", () => {
-    const terms = termsOf(fixture("fee-set"));
-    assert.ok(isTerms(terms));
-    const changes: ((t: any) => void)[] = [
-      (t) => (t.permissions[0].holder = "stillwell"),
-      (t) => (t.permissions[1].holder = "everyone"),
-      (t) => (t.permissions[1].by = "stillwell"),
-      (t) => (t.prohibitions[1].by = "provider"),
-      (t) => (t.permissions[0].by = "someone"),
-      (t) => delete t.permissions[0].holder,
-    ];
-    for (const change of changes) {
-      const copy = structuredClone(terms) as any;
-      change(copy);
-      assert.equal(isTerms(copy), false);
-    }
+  it("maps requested to the profile", () => {
+    assert.equal(readContext()["@context"].requested?.["@id"], "sw:requested");
   });
 });

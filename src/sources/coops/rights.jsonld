@@ -13,6 +13,12 @@
       "target": {
         "source": "coops"
       },
+      "duty": [
+        {
+          "action": "notice",
+          "text": "Products Stillwell computes from these observations are Stillwell's own and are not official NOAA products."
+        }
+      ],
       "evidence": [
         {
           "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
@@ -27,6 +33,13 @@
       "target": {
         "source": "coops"
       },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        }
+      ],
       "evidence": [
         {
           "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
@@ -47,6 +60,13 @@
       "target": {
         "source": "coops"
       },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        }
+      ],
       "evidence": [
         {
           "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
@@ -61,6 +81,13 @@
       "target": {
         "source": "coops"
       },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        }
+      ],
       "evidence": [
         {
           "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
@@ -95,6 +122,17 @@
       "target": {
         "source": "coops"
       },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Products Stillwell computes from these observations are Stillwell's own and are not official NOAA products."
+        }
+      ],
       "evidence": [
         {
           "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
