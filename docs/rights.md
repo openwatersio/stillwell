@@ -62,6 +62,13 @@ In a `uid`, the slug is lower-case letters and digits in hyphen-separated words 
           "action": "attribute",
           "text": "Example Agency"
         }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
+        }
       ]
     }
   ],
@@ -70,14 +77,21 @@ In a `uid`, the slug is lower-case letters and digits in hyphen-separated words 
       "action": "bulkExport",
       "target": {
         "source": "example-agency"
-      }
+      },
+      "evidence": [
+        {
+          "url": "https://example.org/agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Bulk access"
+        }
+      ]
     }
   ]
 }
 ```
 
 - `@context` is exactly the two entries shown, and `profile` is the profile's IRI.
-- `permission` and `prohibition` are arrays of rules. A rule has one `action`, a `target`, optional `constraint`s, optional `evidence` and, on a permission only, `duty` entries.
+- `permission` and `prohibition` are arrays of rules. A rule has one `action`, a `target`, optional `constraint`s, `evidence` and, on a permission only, `duty` entries.
 - In every duration each component is at most nine digits and seconds take no fraction. A year counts as 365 days and a month as 30.
 
 [`test/fixtures/rights/public-set.jsonld`](../test/fixtures/rights/public-set.jsonld) is a whole record for an openly licensed source, and [`test/fixtures/rights/fee-set.jsonld`](../test/fixtures/rights/fee-set.jsonld) one for a source that charges for its predictions and uses every term below.
@@ -86,25 +100,25 @@ In a `uid`, the slug is lower-case letters and digits in hyphen-separated words 
 
 An action is one of ODRL's five or one of the profile's six. Each profile action is included in an ODRL action, so a permission for the broader action covers the narrower one: a `distribute` permission covers `publish`, and no permission for `publish` covers `distribute`.
 
-| Action                 | Included in  | What it means in Stillwell                                   |
-| ---------------------- | ------------ | ------------------------------------------------------------ |
-| `derive`               | none         | Compute a new product from the data.                         |
-| `display`              | none         | Show the data to a person.                                   |
-| `distribute`           | none         | Pass the data to others.                                     |
-| `reproduce`            | none         | Copy the data.                                               |
-| `grantUse`             | none         | Let others use the data, on terms inside the provider's own. |
-| `fit`                  | `derive`     | Fit harmonic constants to a station's levels.                |
-| `publish`              | `distribute` | Put the data in the public archive.                          |
-| `deliverApi`           | `distribute` | Deliver the data through the authenticated API.              |
-| `bulkExport`           | `distribute` | Deliver the data as files in bulk.                           |
-| `distributeDerivative` | `distribute` | Pass on a product computed from the data.                    |
-| `storeOffline`         | `reproduce`  | Keep a copy for use without a connection.                    |
+| Action                 | Included in  | What it means in Stillwell                                                         |
+| ---------------------- | ------------ | ---------------------------------------------------------------------------------- |
+| `derive`               | none         | Compute a new product from the data.                                               |
+| `display`              | none         | Show the data to a person.                                                         |
+| `distribute`           | none         | Pass the data to others.                                                           |
+| `reproduce`            | none         | Copy the data.                                                                     |
+| `grantUse`             | none         | Let others use the data, on terms inside the provider's own.                       |
+| `fit`                  | `derive`     | Fit harmonic constants to a station's levels.                                      |
+| `publish`              | `distribute` | Put the data in the public archive.                                                |
+| `deliverApi`           | `distribute` | Deliver the data through Stillwell's API, whether or not the caller is identified. |
+| `bulkExport`           | `distribute` | Deliver the data as files in bulk.                                                 |
+| `distributeDerivative` | `distribute` | Pass on a product computed from the data.                                          |
+| `storeOffline`         | `reproduce`  | Keep a copy for use without a connection.                                          |
 
 ## Targets and dates
 
 A `target` names a `source` and narrows it. A source ID follows the rules for source IDs in [`src/sources/ids.ts`](../src/sources/ids.ts): lower-case letters, digits and hyphens starting with a letter, and not a name the site or the store reserves, such as `reports`, `stations` or one starting with `docs`. Every narrowing is optional, and an absent one covers everything.
 
-- `station` and `deployment` are non-empty lists of station and deployment IDs. A target with `deployment` names exactly one station, since a deployment ID belongs to its station.
+- `station` is a non-empty list of the source's own station IDs, each the `source_id` a station has in the archive without its `<source>/` prefix, and `deployment` a non-empty list of the source's deployment IDs. Both follow the repository's rule for a `source_id`: letters, digits, `_`, `.`, `~` and `-`, and not only dots. A target with `deployment` names exactly one station, since a deployment ID belongs to its station.
 - `product` is a non-empty list, with no product repeated, drawn from `levels`, `extremes`, `predictions`, `fits`, `constituents` and `datums`. The last four are computed from observations rather than observed.
 - `origin` is `supplied`, the provider's own product delivered as the provider supplies it, or `computed`, a product Stillwell computes from the provider's observations. Terms often treat the two differently: a provider may license its own predictions and say nothing of predictions computed from its levels. An absent `origin` covers both. `levels` and `extremes` are always observed, so a target whose `product` list holds only those cannot be `computed`.
 - `observationPeriod` is `{ "from", "to" }`, which observations the rule covers. It needs at least one of the two; an empty period is refused.
@@ -138,15 +152,15 @@ A permission may carry duties, which are what the holder owes for the use.
 - `obtainConsent` is ODRL's action: the provider must authorise the use before it happens. It may carry `text` saying how to ask.
 - `refresh` means the holder must fetch the data again within `within`, a required positive ISO 8601 duration, because the provider revises what it publishes.
 
-`text` belongs to `attribute`, `notice` and `obtainConsent` only, `requested` to `attribute` and `notice` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text` or a citation's `section`, the text holds at least one character that is not whitespace, a separator, a control character or a format character such as a zero-width space. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A rule carries each duty action at most once, except `notice`, which may appear once for each different text. A prohibition has no duties.
+`text` belongs to `attribute`, `notice` and `obtainConsent` only, `requested` to `attribute` and `notice` only, and is required on the first two. Wherever the profile asks for visible text, in a duty's `text` or a citation's `section`, the text holds at least one letter or number. A Hangul filler is not a letter for this purpose, and a mark, symbol, emoji, variation selector or zero-width character alone is not enough. `within` belongs to `delete` and `refresh` only, and is required on `refresh`. A rule carries each duty action at most once, except `notice`, which may appear once for each different text. A prohibition has no duties.
 
 ## Evidence
 
-A rule may carry `evidence`, a non-empty list of what it rests on. Each entry is exactly one of two kinds.
+Every rule carries `evidence`, a non-empty list of what it rests on, in every kind of record. Each entry is exactly one of two kinds.
 
 A public fact cites the published terms the rule was read from:
 
-- `url`, the https address of the terms;
+- `url`, the address of the terms: an absolute `https:` IRI exactly as written, with no whitespace, control character or any of `<`, `>`, `"`, `{`, `}`, `|`, `\`, `^` and the backtick;
 - `readOn`, the `YYYY-MM-DD` date the terms were read there, which must be a real calendar date;
 - `section`, optional, the clause or heading the rule comes from;
 - `digest`, optional, `sha256:` followed by the 64 lower-case hex digits of the document as read, so a later reading can tell whether the text changed.
@@ -163,6 +177,8 @@ Evidence says where a rule came from. It changes nothing about what the rule per
 
 ## What validation refuses
 
+`readTerms` reads a record from its JSON text. It decodes the text itself and refuses a key repeated in one object, naming the key and where it is; two spellings of a key that decode the same, such as one with an escape, are the same key, and text inside a string value is not a key. It then hands the decoded record to `parseTerms`, and like `parseTerms` it never throws.
+
 `parseTerms` collects errors across the whole record and returns them together. Within one entry, an error that leaves the rest of the entry unreadable, such as an unknown operand, ends the checks on that entry; an unknown operand and an unknown operator are both reported, and so are an unknown duty and its text with nothing visible in it. It never throws, whatever it is given. It refuses:
 
 - an unknown key at any level, and an unknown action, operand, operator, product, origin, purpose or duty;
@@ -172,10 +188,10 @@ Evidence says where a rule came from. It changes nothing about what the rule per
 - a hole in any array, read as a missing entry;
 - a `delete` duty whose `within` is not a positive duration, a `refresh` duty without one, a `predictionHorizon` that is not a positive duration, a `stationCount` that is not a positive whole number, a duration component of more than nine digits or with a fraction, and an `observationPeriod` with neither `from` nor `to`;
 - a territory that is not an assigned ISO 3166-1 alpha-2 code;
-- an empty `station`, `deployment` or `product` list, a value repeated in any list, a duty action repeated in one rule except `notice` with different text, two public facts in one rule with the same `url` and `section`, two private findings in one rule of the same kind and date, a `deployment` without a `station` list of exactly one station, a source ID that `src/sources/ids.ts` refuses, a date that is not a full UTC date or not a real instant, and a `computed` origin on a target of observed products only;
+- an empty `station`, `deployment` or `product` list, a station or deployment ID that breaks the `source_id` rule, a value repeated in any list, a duty action repeated in one rule except `notice` with different text, two public facts in one rule with the same `url` and `section`, two private findings in one rule of the same kind and date, a `deployment` without a `station` list of exactly one station, a source ID that `src/sources/ids.ts` refuses, a date that is not a full UTC date or not a real instant, and a `computed` origin on a target of observed products only;
 - a second constraint on any operand but `dateTime`, a second lower or upper `dateTime` bound, and an operator the operand does not allow;
 - a duty on a prohibition, a `text` or `within` on a duty that does not take it, an `attribute` or `notice` duty without visible `text`, and an `obtainConsent` duty whose `text` has none;
-- empty `evidence`, a private finding of an unknown kind or with any key but `private` and `readOn`, a public fact whose `url` is not an https URL, whose `readOn` is not a real `YYYY-MM-DD` date, whose `section` is blank or whose `digest` is not a sha256 digest;
+- a rule without `evidence`, empty `evidence`, a private finding of an unknown kind or with any key but `private` and `readOn`, a public fact whose `url` is not an absolute `https:` IRI as written above, whose `readOn` is not a real `YYYY-MM-DD` date, whose `section` is blank or whose `digest` is not a sha256 digest;
 
 ## What this layer does not do
 

@@ -22,6 +22,7 @@ import type {
   RecordKind,
 } from "./vocabulary.ts";
 import { sourceIdProblem } from "../sources/ids.ts";
+import { isUrlSafe } from "../store/paths.ts";
 
 /** A span of UTC time, half-open `[from, to)`; a missing side is unbounded. */
 export interface Interval {
@@ -143,9 +144,74 @@ function slots(value: unknown[]): unknown[] {
   return Array.from(value);
 }
 
-/** Whether text holds a character that is not whitespace, a control or format character, a separator, or a blank letter such as a Hangul filler. */
+/** Whether text holds a letter or a number, a blank letter such as a Hangul filler aside. */
 function visible(value: unknown): value is string {
-  return typeof value === "string" && /[^\p{Z}\p{C}\u115f\u1160\u2800\u3164\uffa0]/u.test(value);
+  return typeof value === "string" && /[^\P{L}\u115f\u1160\u3164\uffa0]|\p{N}/u.test(value);
+}
+
+/**
+ * Reads a record from its JSON text: refuses text that is not JSON, and any object that repeats a
+ * key, however the key is escaped, then reads what it holds with `parseTerms`. Never throws.
+ */
+export function readTerms(text: string): { terms: Terms } | { errors: string[] } {
+  if (typeof text !== "string") return { errors: ["a record's text must be a string"] };
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    return { errors: [`not JSON: ${(error as Error).message}`] };
+  }
+  const repeats = repeatedKeys(text);
+  const result = parseTerms(json);
+  if (repeats.length === 0) return result;
+  return { errors: [...repeats, ...("errors" in result ? result.errors : [])] };
+}
+
+/** An object or array open while `repeatedKeys` scans, with the path that leads to it. */
+type Frame =
+  | { kind: "object"; path: string; keys: Set<string>; key?: string; expectKey: boolean }
+  | { kind: "array"; path: string; index: number };
+
+/**
+ * An error for each key an object in `text` repeats, naming the key and the object's path. `text`
+ * must be valid JSON, so every quote outside a string opens one, and each key is compared decoded.
+ */
+function repeatedKeys(text: string): string[] {
+  const errors: string[] = [];
+  const stack: Frame[] = [];
+  const childPath = () => {
+    const top = stack.at(-1);
+    if (!top) return "";
+    if (top.kind === "array") return `${top.path}[${top.index}]`;
+    return top.path ? `${top.path}.${top.key}` : (top.key ?? "");
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      const top = stack.at(-1);
+      if (top?.kind === "object" && top.expectKey) {
+        const key = JSON.parse(text.slice(i, j + 1)) as string;
+        if (top.keys.has(key)) errors.push(`repeated key ${q(key)} in ${top.path || "the record"}`);
+        top.keys.add(key);
+        top.key = key;
+        top.expectKey = false;
+      }
+      i = j;
+    } else if (c === "{") {
+      stack.push({ kind: "object", path: childPath(), keys: new Set(), expectKey: true });
+    } else if (c === "[") {
+      stack.push({ kind: "array", path: childPath(), index: 0 });
+    } else if (c === "}" || c === "]") {
+      stack.pop();
+    } else if (c === ",") {
+      const top = stack.at(-1);
+      if (top?.kind === "object") top.expectKey = true;
+      else if (top) top.index++;
+    }
+  }
+  return errors;
 }
 
 /**
@@ -333,6 +399,7 @@ function ruleOf(
       });
   }
 
+  if (value.evidence === undefined) fail("a rule needs evidence");
   const evidence =
     value.evidence === undefined ? undefined : evidenceOf(value.evidence, at, errors);
 
@@ -429,7 +496,7 @@ function targetOf(value: unknown, at: string, errors: string[]): Target | undefi
   else if (problem) errors.push(`${at}: source ${problem}`);
 
   const target: Target = { source: typeof source === "string" ? source : "" };
-  const id = (item: string) => item.length > 0;
+  const id = (item: string) => isUrlSafe(item);
   if (value.station !== undefined) {
     const stations = listOf(value.station, `${at}.station`, id, "station", errors);
     if (stations) target.stations = stations;
@@ -699,9 +766,10 @@ function findingOf(entry: Json, where: string, errors: string[]): PrivateFinding
   return { private: kind as PrivateEvidence, readOn: readOn as string };
 }
 
-/** Whether a value is an absolute https URL with a host. */
+/** Whether a value is an absolute https IRI with a host, as written: no space, control character or character IRIs exclude. */
 function isHttps(value: unknown): boolean {
   if (typeof value !== "string" || !value.startsWith("https://")) return false;
+  if (/[\s\p{Cc}<>"{}|\\^`]/u.test(value)) return false;
   try {
     return new URL(value).hostname !== "";
   } catch {

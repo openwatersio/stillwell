@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { isTerms, parseTerms, type Terms } from "../src/rights/terms.ts";
+import { isTerms, parseTerms, readTerms, type Terms } from "../src/rights/terms.ts";
 import {
   ACTIONS,
   DUTY_ACTIONS,
@@ -24,6 +24,9 @@ function fixture(name: string): Json {
     readFileSync(new URL(`./fixtures/rights/${name}.jsonld`, import.meta.url), "utf8"),
   );
 }
+
+/** A public page a test rule rests on. */
+const PAGE = { url: "https://example.org/terms", readOn: "2026-01-01" };
 
 /** A Set whose first permission carries a narrowed target, constraints and duties, for tests to mutate. */
 function rich(): Json {
@@ -50,9 +53,12 @@ function rich(): Json {
           { leftOperand: "purpose", operator: "isAnyOf", rightOperand: ["commercial", "research"] },
         ],
         duty: [{ action: "attribute", text: "Example Agency" }],
+        evidence: [PAGE],
       },
     ],
-    prohibition: [{ action: "bulkExport", target: { source: "example-restricted" } }],
+    prohibition: [
+      { action: "bulkExport", target: { source: "example-restricted" }, evidence: [PAGE] },
+    ],
   };
 }
 
@@ -101,6 +107,7 @@ describe("parseTerms", () => {
       authorized: { from: new Date("2026-01-01T00:00:00Z"), to: new Date("2027-01-01T00:00:00Z") },
       purposes: ["commercial", "research"],
       duties: [{ action: "attribute", text: "Example Agency" }],
+      evidence: [PAGE],
       holder: "everyone",
       by: "provider",
     });
@@ -586,10 +593,8 @@ describe("parseTerms, the licensing vocabulary", () => {
     assert.ok(isTerms(terms));
   });
 
-  it("leaves origin and evidence out when a rule has none", () => {
-    const terms = termsOf(rich());
-    assert.equal(terms.permissions[0]!.target.origin, undefined);
-    assert.equal(terms.permissions[0]!.evidence, undefined);
+  it("leaves origin out when a target has none", () => {
+    assert.equal(termsOf(rich()).permissions[0]!.target.origin, undefined);
   });
 
   it("reads an origin of supplied or computed, and refuses any other by name", () => {
@@ -1227,5 +1232,130 @@ describe("parseTerms, requested duties", () => {
 
   it("maps requested to the profile", () => {
     assert.equal(readContext()["@context"].requested?.["@id"], "sw:requested");
+  });
+});
+
+describe("readTerms", () => {
+  const text = (json: unknown) => JSON.stringify(json);
+  const errorsOf = (source: string) => {
+    const result = readTerms(source);
+    assert.ok("errors" in result, "expected the text to be refused");
+    return result.errors;
+  };
+
+  it("reads a record's text", () => {
+    assert.equal(readTermsOk(text(rich())).uid, "urn:stillwell:terms:example-agency:1");
+  });
+
+  it("refuses text that is not JSON, never throwing", () => {
+    for (const source of ["", "{", "nul", "[1,]", '{"a":1}x'])
+      assert.ok(errorsOf(source).length > 0);
+    assert.ok("errors" in readTerms(3 as unknown as string));
+  });
+
+  it("refuses a repeated key, naming it and where it is", () => {
+    const record = text(rich());
+    mentions(errorsOf(record.replace('"uid":', '"uid":"x","uid":')), '"uid"');
+    const nested = record.replace(
+      '"source":"example-restricted",',
+      '"source":"a","source":"example-restricted",',
+    );
+    const errors = errorsOf(nested);
+    mentions(errors, '"source"');
+    mentions(errors, "permission[0].target");
+    mentions(errorsOf(record.replace('"uid":', '"\\u0075id":"x","uid":')), '"uid"');
+  });
+
+  it("counts escaped spellings of one key as the same key", () => {
+    mentions(errorsOf('{"ab":1,"a\\u0062":2}'), '"ab"');
+  });
+
+  it("does not count a key's text inside a string value, or keys in separate objects", () => {
+    const json = rich();
+    json.permission[0].duty[0].text = '"uid": "x", "uid"';
+    readTermsOk(text(json));
+    assert.equal(readTermsOk(text(rich())).prohibitions.length, 1);
+  });
+
+  it("finds a repeat inside an array of objects", () => {
+    const record = text(rich()).replace(
+      '"action":"bulkExport"',
+      '"action":"bulkExport","action":"publish"',
+    );
+    mentions(errorsOf(record), "prohibition[0]");
+  });
+});
+
+/** The record `readTerms` reads from `source`, which must accept it. */
+function readTermsOk(source: string): Terms {
+  const result = readTerms(source);
+  assert.ok("terms" in result, "errors" in result ? result.errors.join("; ") : "");
+  return result.terms;
+}
+
+describe("parseTerms, evidence, urls, text and ids", () => {
+  const permission = (t: Json) => t.permission[0];
+
+  it("refuses a rule without evidence, in every kind of record", () => {
+    mentions(
+      refused((t) => delete permission(t).evidence),
+      "evidence",
+    );
+    mentions(
+      refused((t) => delete t.prohibition[0].evidence),
+      "evidence",
+    );
+  });
+
+  it("refuses a url that is not an absolute https IRI as written", () => {
+    for (const url of [
+      "https://example.org/a b",
+      "https://example.org/a\tb",
+      "https://example.org/<a>",
+      'https://example.org/"a"',
+      "https://example.org/{a}",
+      "https://example.org/a|b",
+      "https://example.org/a\\b",
+      "https://example.org/a^b",
+      "https://example.org/a`b",
+      "https://example.org/a\u0000",
+      " https://example.org/",
+    ])
+      mentions(
+        refused((t) => (permission(t).evidence = [{ ...PAGE, url }])),
+        "url",
+      );
+  });
+
+  it("needs a letter or number in visible text", () => {
+    for (const text of ["\ufe0f", "\u0301\u0301", "...", "\u2014", "\u00a9", "\ud83c\udf0a"])
+      mentions(
+        refused((t) => (permission(t).duty[0].text = text)),
+        "attribute",
+      );
+    for (const text of ["Cafe\u0301 Agency", "Agence ma\u0302ree", "\u6c34\u4f4d", "2026"]) {
+      const json = rich();
+      permission(json).duty[0].text = text;
+      termsOf(json);
+    }
+  });
+
+  it("reads station and deployment ids by the store's source_id rule", () => {
+    const json = rich();
+    permission(json).target.station = ["Aa0._~-"];
+    permission(json).target.deployment = ["dep.1"];
+    assert.deepEqual(termsOf(json).permissions[0]!.target.stations, ["Aa0._~-"]);
+    for (const id of ["a/b", "a b", "...", "a:b", "é"])
+      mentions(
+        refused((t) => (permission(t).target.station = [id])),
+        JSON.stringify(id),
+      );
+    mentions(
+      refused((t) => {
+        permission(t).target.station = ["s1"];
+        permission(t).target.deployment = ["a/1"];
+      }),
+      '"a/1"',
+    );
   });
 });
