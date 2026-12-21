@@ -2,7 +2,19 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import jsonld from "jsonld";
-import { ACTIONS, INCLUDED_IN, PROFILE } from "../src/rights/vocabulary.ts";
+import { readTerms } from "../src/rights/terms.ts";
+import {
+  ACTIONS,
+  DUTY_ACTIONS,
+  INCLUDED_IN,
+  OPERANDS,
+  OPERATORS,
+  ORIGINS,
+  PRIVATE_EVIDENCE,
+  PRODUCTS,
+  PROFILE,
+  PURPOSES,
+} from "../src/rights/vocabulary.ts";
 
 const ODRL = "http://www.w3.org/ns/odrl/2/";
 const SW = `${PROFILE}#`;
@@ -31,6 +43,38 @@ async function expand(record: unknown): Promise<Node> {
   const expanded = await jsonld.expand(record as jsonld.JsonLdDocument, options);
   assert.equal(expanded.length, 1);
   return expanded[0] as Node;
+}
+
+/** A record as N-Quads, converted in safe mode. */
+async function toRdf(record: unknown): Promise<string> {
+  const options = { documentLoader, safe: true, format: "application/n-quads" };
+  return (await jsonld.toRDF(record as jsonld.JsonLdDocument, options as any)) as unknown as string;
+}
+
+/** A record read from its file, which must pass Stillwell's own reader first. */
+function recordAt(file: URL): any {
+  const text = readFileSync(file, "utf8");
+  const result = readTerms(text);
+  assert.ok("terms" in result, "errors" in result ? result.errors.join("; ") : "");
+  return JSON.parse(text);
+}
+
+/** The first json example in docs/rights.md. */
+function docsExample(): any {
+  const doc = readFileSync(new URL("../docs/rights.md", import.meta.url), "utf8");
+  return JSON.parse(doc.split("```json\n")[1]!.split("```")[0]!);
+}
+
+/** Every IRI, property and literal an expanded node holds, at any depth. */
+function termsIn(node: unknown, into = new Set<string>()): Set<string> {
+  if (Array.isArray(node)) for (const item of node) termsIn(item, into);
+  else if (node && typeof node === "object")
+    for (const [key, value] of Object.entries(node)) {
+      into.add(key);
+      if ((key === "@id" || key === "@value") && typeof value === "string") into.add(value);
+      else termsIn(value, into);
+    }
+  return into;
 }
 
 const fixtures = new URL("./fixtures/rights/", import.meta.url);
@@ -79,8 +123,9 @@ describe("rights records as JSON-LD", () => {
 
   for (const [name, file] of records)
     it(`${name} expands to ODRL and the profile`, async () => {
-      const record = JSON.parse(readFileSync(file, "utf8"));
+      const record = recordAt(file);
       const node = await expand(record);
+      assert.ok((await toRdf(record)).length > 0, "converts to RDF in safe mode");
       assert.deepEqual(node["@type"], [`${ODRL}Set`]);
       assert.equal(node["@id"], record.uid, "uid is the policy's @id");
       assert.deepEqual(one(node, `${ODRL}profile`), { "@id": PROFILE });
@@ -158,6 +203,75 @@ describe("rights records as JSON-LD", () => {
   });
 });
 
+describe("the profile's terms as JSON-LD", () => {
+  it("expands a narrowed target, its constraints and its duties", async () => {
+    const record = recordAt(new URL("narrowed-set.jsonld", fixtures));
+    const node = await expand(record);
+    const values = (nodes: Node[]) => nodes.map((value) => value["@value"]);
+    const [api, offline] = node[`${ODRL}permission`] as Node[];
+
+    const target = one(api!, `${ODRL}target`);
+    assert.deepEqual(values(target[`${SW}origin`]), ["supplied"]);
+    assert.deepEqual(values(target[`${SW}station`]), ["example-1001", "example-1002"]);
+    const period = one(target, `${SW}observationPeriod`);
+    assert.deepEqual(values(period[`${SW}from`]), ["2000-01-01T00:00:00Z"]);
+    assert.deepEqual(values(period[`${SW}to`]), ["2021-01-01T00:00:00Z"]);
+    assert.deepEqual(values(one(offline!, `${ODRL}target`)[`${SW}deployment`]), [
+      "example-1001.d2",
+    ]);
+    const computed = one(node[`${ODRL}prohibition`][0], `${ODRL}target`);
+    assert.deepEqual(values(computed[`${SW}origin`]), ["computed"]);
+
+    for (const [i, rule] of [api!, offline!].entries())
+      record.permission[i].constraint.forEach((source: Node, j: number) => {
+        const constraint = rule[`${ODRL}constraint`][j];
+        assert.equal(one(constraint, `${ODRL}leftOperand`)["@id"], `${ODRL}${source.leftOperand}`);
+        assert.equal(one(constraint, `${ODRL}operator`)["@id"], `${ODRL}${source.operator}`);
+        assert.deepEqual(values(constraint[`${ODRL}rightOperand`]), [source.rightOperand].flat());
+      });
+
+    assert.equal(one(api![`${ODRL}duty`][1], `${ODRL}action`)["@id"], `${SW}report`);
+    const deletion = one(offline!, `${ODRL}duty`);
+    assert.equal(one(deletion, `${ODRL}action`)["@id"], `${ODRL}delete`);
+    assert.deepEqual(values(deletion[`${SW}within`]), ["P30D"]);
+  });
+
+  it("expands the record in docs/rights.md", async () => {
+    const record = docsExample();
+    const node = await expand(record);
+    assert.equal(node["@id"], record.uid);
+    const rule = one(node, `${ODRL}permission`);
+    assert.equal(one(rule, `${ODRL}action`)["@id"], `${SW}deliverApi`);
+    assert.equal(
+      one(one(rule, `${ODRL}constraint`), `${ODRL}leftOperand`)["@id"],
+      `${ODRL}purpose`,
+    );
+    assert.ok(one(node, `${ODRL}prohibition`)[`${SW}evidence`]);
+    assert.ok((await toRdf(record)).length > 0);
+  });
+
+  it("finds every term of the vocabulary in some fixture or record", async () => {
+    const seen = new Set<string>();
+    for (const [, file] of records) termsIn(await expand(recordAt(file)), seen);
+    const iri = (term: string) => [`${ODRL}${term}`, `${SW}${term}`];
+    const expected: [string, string[]][] = [
+      ...[...ACTIONS, ...DUTY_ACTIONS, ...OPERANDS, ...OPERATORS].map(
+        (term): [string, string[]] => [term, iri(term)],
+      ),
+      ...[...PRODUCTS, ...ORIGINS, ...PURPOSES, ...PRIVATE_EVIDENCE].map(
+        (term): [string, string[]] => [term, [term]],
+      ),
+      ...["url", "readOn", "section", "digest", "private", "requested"].map(
+        (term): [string, string[]] => [term, [`${SW}${term}`]],
+      ),
+    ];
+    const missing = expected
+      .filter(([, forms]) => !forms.some((form) => seen.has(form)))
+      .map(([term]) => term);
+    assert.deepEqual(missing, []);
+  });
+});
+
 describe("the site's copy of the profile's context", () => {
   it("is byte-identical to src/rights/v1.jsonld", () => {
     const served = readFileSync(new URL("../site/public/ns/rights/v1.jsonld", import.meta.url));
@@ -169,5 +283,10 @@ describe("the site's copy of the profile's context", () => {
     assert.equal(`${PROFILE}.jsonld`, "https://stillwell.openwaters.io/ns/rights/v1.jsonld");
     const config = readFileSync(new URL("../site/wrangler.jsonc", import.meta.url), "utf8");
     assert.ok(config.includes('"stillwell.openwaters.io/ns/*"'), "a route for /ns/ to the site");
+    const headers = readFileSync(new URL("../site/public/_headers", import.meta.url), "utf8");
+    assert.match(
+      headers,
+      /^\/ns\/\*\n  Access-Control-Allow-Origin: \*\n  Content-Type: application\/ld\+json$/m,
+    );
   });
 });
