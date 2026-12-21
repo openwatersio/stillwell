@@ -6,13 +6,13 @@ Design for [#945](https://github.com/openwatersio/stillwell/issues/945). It buil
 
 A provider can let Stillwell serve selected customers while keeping its files out of the public archive, and a customer can be allowed one use of a product and not another. Two booleans carry terms today. `license.redistribution` picks the [store](../../src/store/stores.ts) and each station's `commercial_use` gates the [open API](../../src/api/handler.ts). Neither says who may receive a product or what they may do with it.
 
-The source rights work records, for each source, what its provider permits. This plan adds what Stillwell grants its own recipients on top of those records, and the decision that answers each request.
+The source rights work records, for each source, what its provider permits. This plan covers what Stillwell grants its own recipients on top of those records, and the decision that answers each request.
 
 ## Goals
 
-- One decision function answers: may this recipient, with this key, do this action with this product from these stations over this observation period, at this time, and under which grant and terms versions and duties.
-- Customer grants are versioned ODRL 2.2 agreements in the same closed profile as the terms records, which Stillwell validates and evaluates itself.
-- A customer grant never exceeds the terms record it rests on, and a maintainers' decision never backs one.
+- One decision function answers: may this recipient, with this key, do this action with this product from these stations over this observation period, at this time, and under which grant and record versions and duties.
+- Customer grants are versioned ODRL 2.2 agreements in the same closed profile as the rights records, which Stillwell validates and evaluates itself.
+- A customer grant never exceeds the terms or finding record it rests on, and a decision record never backs one.
 
 ## Non-goals
 
@@ -39,8 +39,8 @@ The source rights work records, for each source, what its provider permits. This
 ## Approaches
 
 1. **Extend the booleans.** Add fields such as `customers` and `export` to source metadata. Cheap, but customer identities would sit in public adapter code, there is no version, evidence or revocation, and each new use adds a field. Rejected.
-2. **A separate provider grant beside each source's terms.** A second private record of what a provider gave Stillwell. It duplicates what the terms record already holds as rules for Stillwell alone, and two records of one provider's position can disagree. Rejected.
-3. **Customer grants that rest on the terms records, evaluated by a small pure module.** One upstream record per source, a grant per recipient in the same vocabulary, and a validator that refuses what the evaluator does not implement. Chosen.
+2. **A grant format of Stillwell's own beside the rights records.** Customer grants in a schema separate from ODRL. Simple to read, but every constraint the rights records use would be defined twice, and checking a grant against its upstream would mean translating between the two. Rejected.
+3. **Customer grants that rest on the rights records, evaluated by a small pure module.** Each grant names the terms and finding records behind it, is written in the same vocabulary, and is refused by a validator wherever the evaluator does not implement a term. Chosen.
 
 ## The system
 
@@ -48,15 +48,15 @@ The source rights work records, for each source, what its provider permits. This
 
 Documented in [Customer grants and decisions](../rights-decisions.md).
 
-- **Upstream** is a source's terms record. Its rules by the provider supply authority: those for everyone and those the provider gave Stillwell alone. A rule that is the maintainers' own decision records Stillwell's position and never backs a grant to anyone else.
+- **Upstream** is a source's rights records. The provider's rules supply authority: a terms record's rules for everyone and a finding record's rules for Stillwell alone. A decision record holds the maintainers' own position and never backs a grant to anyone else, though its prohibitions bind every grant.
 - **Parties.** A customer grant has Stillwell as assigner and, as assignee, an Open Waters account named by the account's owner ID: the random ID an account keeps until it closes, which stays the same when its tokens change and when a person's account becomes an organization's. An owner ID is private, as a grant is.
 - **Key classes.** An account holds several API keys, and each key attests one use when it is made. A research key is made by its holder declaring that the key is used for research only. A commercial key is made by a confirmed card payment. An anonymous key is the default every caller has, given out without an account, sometimes behind the API on the caller's behalf and sometimes asked for up front. A grant's assignee is either one account or a key class, `urn:openwaters:keys:research` or `urn:openwaters:keys:commercial`, and a class grant covers every key of that class. A research mirror is one grant to the research class. No grant names the anonymous class: an anonymous key gets the open API's answer.
-- **Rules** use the grammar of the terms records: actions, targets with `origin`, constraints with `predictionHorizon` and `stationCount`, and duties. A grant's rules carry no evidence; the grant itself is the record.
-- **Validation.** A grant is validated before it can be activated. Unknown keys, actions, operands, operators, products or parties are refused by name. Each permission must rest on one terms record named in `restsOn` that permits the action, permits `grantUse` or `distribute` for it, and for a product Stillwell computes permits `fit`, with constraints at least as wide and every duty carried. A grant for a source whose `redistribution` is true is valid and changes nothing public.
+- **Rules** use the grammar of the terms records: actions, targets with `origin`, constraints with `predictionHorizon` and `stationCount`, and duties. A grant's rules carry no evidence; the grant itself is the record. Its duties are conditions of use, never only requested.
+- **Validation.** A grant is validated before it can be activated. Unknown keys, actions, operands, operators, products or parties are refused by name. Each permission must rest on one terms or finding record named in `restsOn` that permits the action, permits `grantUse` or `distribute` for it, and for a product Stillwell computes permits `fit`, with constraints at least as wide and every required duty carried. A `restsOn` entry naming a decision record is refused. A grant for a source whose `redistribution` is true is valid and changes nothing public.
 
 ### Decision
 
-`decide(request, registry, now)` is pure. The request names recipient, key class, action, product, origin, stations, observation range, predicted range and optional territory. The purpose is the one the caller's key attests, never one the caller states: a research key's requests are `research`, a commercial key's are `commercial`, and no key attests `navigation`. The answer is `permit`, `deny` or `open`, the grant and terms versions that determined it, the duties that carry forward, the instant the answer stops holding (the earliest change to anything read for it: an expiry, a later start, a revocation), and reasons an operator can read.
+`decide(request, registry, now)` is pure. The request names recipient, key class, action, product, origin, stations, observation range, predicted range and optional territory. The purpose is the one the caller's key attests, never one the caller states: a research key's requests are `research`, a commercial key's are `commercial`, and no key attests `navigation`. The answer is `permit`, `deny` or `open`, the grant and record versions that determined it, the duties that carry forward, the instant the answer stops holding (the earliest change to anything read for it: an expiry, a later start, a revocation), and reasons an operator can read.
 
 - A prohibition beats a permission. Absence is denial under a private grant.
 - A revoked or expired grant permits nothing from its revocation or expiry instant.
@@ -66,7 +66,7 @@ Documented in [Customer grants and decisions](../rights-decisions.md).
 
 ### Registry
 
-Grants are immutable JSON files, one per version, under a `grants/` root that `storeOfSource`'s overlap check extends to: never inside or equal to the public store. A revocation is a new file naming the grant and the instant. Nothing is edited in place. The terms records come from the adapters' directories. `ingest grants register|audit|withdraw` validates, writes and reads back. `audit` lists what each recipient can do and why, for operators only.
+Grants are immutable JSON files, one per version, under a `grants/` root that `storeOfSource`'s overlap check extends to: never inside or equal to the public store. A revocation is a new file naming the grant and the instant. Nothing is edited in place. The terms and decision records come from the adapters' directories; finding records are private and live beside the grants. `ingest grants register|audit|withdraw` validates, writes and reads back. `audit` lists what each recipient can do and why, for operators only.
 
 ### Enforcement
 
@@ -76,7 +76,7 @@ Grants are immutable JSON files, one per version, under a `grants/` root that `s
 - **API.** `apiHandler` takes an optional recipient: the owner ID and key class the Worker resolved. A request with no token, or with an anonymous key, gets the open answer, 451 included. An anonymous key adds only per-request controls such as rate limits. With a recipient, the handler asks `decide` before reading, and again on every cache hit.
 - **Caches.** A response decided under a grant is `private`, is keyed by recipient and grant versions, and never outlives the decision's expiry. The shared key and the last-good copy hold only open responses. A revocation changes the grant versions, so old keys stop matching.
 - **Catalogues and files.** Restricted stations get their own catalogue under the restricted root. Public `stations.parquet`, `sources.json`, `errata.json` and checks files never list them. Direct object access is refused by the bucket being private, and exports ask `decide` per file.
-- **Usage.** Each granted delivery appends a record of grant version, key, owner, product, period and count, keyed by a request ID so a retry counts once. Usage is tallied per key and billing period, which is what a commercial key is charged on and what a provider's share is worked out from. A report script totals usage per terms record and applies synthetic revenue-share terms.
+- **Usage.** Each granted delivery appends a record of grant version, key, owner, product, period and count, keyed by a request ID so a retry counts once. Usage is tallied per key and billing period, which is what a commercial key is charged on and what a provider's share is worked out from. A report script totals usage per upstream record and applies synthetic revenue-share terms.
 
 ### Order of work
 
@@ -101,7 +101,7 @@ Each step is a pull request that passes `npm run check` on its own, after the so
 - **A revocation takes effect within five minutes.** The Worker reloads grants every minute, and a response decided under a grant is cached for no more than five. Stillwell's published terms state this window, and so does the [decisions documentation](../rights-decisions.md#revocation), so a provider knows it before it grants anything.
 - **Tokens and checks are aiscast's.** Stillwell verifies the same tokens against the same issuers and reads the same accounts feed for owners, revoked keys and replaced tokens. The gateway stays a pass-through, and responses decided under a grant are `private`, so nothing between the Worker and the caller stores them. The feed is read with a credential of Stillwell's own.
 - **A key attests its use.** Purpose comes from the class of the key a request carries, recorded when the key was made, and a grant can name a class of keys as its recipient. Stillwell's terms tell providers that a research key rests on its holder's declaration and a commercial key on a payment.
-- **A maintainers' decision serves Stillwell alone.** It lets Stillwell serve a source where the provider has not answered, and it gives way to the owner. It never backs a grant to a customer, so a customer's rights always trace to something the provider published or agreed.
+- **A decision record serves Stillwell alone.** It lets Stillwell serve a source where the provider has not answered, and it gives way to the owner. It never backs a grant to a customer, so a customer's rights always trace to something the provider published or agreed. Its prohibitions still bar every grant.
 
 ## Needed from accounts
 
