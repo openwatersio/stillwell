@@ -1,0 +1,34 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:decision:example-fee-agency:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:stillwell",
+  "permission": [],
+  "prohibition": [
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "example-fee-agency",
+        "product": [
+          "fits"
+        ],
+        "origin": "computed"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-01"
+        },
+        {
+          "url": "https://example.org/fee-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "4.2"
+        }
+      ]
+    }
+  ]
+}

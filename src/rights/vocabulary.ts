@@ -1,7 +1,17 @@
 /** The IRI of Stillwell's rights profile, which every record names in `profile`. */
 export const PROFILE = "https://stillwell.openwaters.io/ns/rights/v1";
 
-/** The party that is Stillwell, which is never a provider and so never a record's assigner. */
+/**
+ * The kinds of record, each named by its uid's namespace: a provider's published `terms`, for
+ * everyone; Stillwell's own `decision`, for itself; and a `finding`, what a provider agreed or said to
+ * Stillwell, which is private and never in this repository.
+ */
+export type RecordKind = "terms" | "decision" | "finding";
+
+/** The record kinds in the vocabulary. */
+export const RECORD_KINDS: readonly RecordKind[] = ["terms", "decision", "finding"];
+
+/** The party that is Stillwell: the assigner of a decision record, and never of any other. */
 export const STILLWELL = "urn:stillwell:party:stillwell";
 
 /** Every action a rule may name: ODRL's `derive`, `display`, `distribute`, `reproduce` and `grantUse`, and the profile's own. */

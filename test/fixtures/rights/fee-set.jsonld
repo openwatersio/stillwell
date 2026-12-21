@@ -12,7 +12,9 @@
       "action": "deliverApi",
       "target": {
         "source": "example-fee-agency",
-        "product": ["predictions"],
+        "product": [
+          "predictions"
+        ],
         "origin": "supplied"
       },
       "constraint": [
@@ -56,26 +58,6 @@
           "digest": "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
         }
       ]
-    },
-    {
-      "action": "storeOffline",
-      "assignee": "urn:stillwell:party:stillwell",
-      "target": {
-        "source": "example-fee-agency",
-        "product": ["predictions"]
-      },
-      "duty": [
-        {
-          "action": "delete",
-          "within": "P30D"
-        }
-      ],
-      "evidence": [
-        {
-          "private": "correspondence",
-          "readOn": "2026-11-20"
-        }
-      ]
     }
   ],
   "prohibition": [
@@ -85,27 +67,6 @@
         "source": "example-fee-agency"
       },
       "evidence": [
-        {
-          "url": "https://example.org/fee-agency/licence",
-          "readOn": "2026-11-02",
-          "section": "4.2"
-        }
-      ]
-    },
-    {
-      "action": "distributeDerivative",
-      "assigner": "urn:stillwell:party:stillwell",
-      "assignee": "urn:stillwell:party:stillwell",
-      "target": {
-        "source": "example-fee-agency",
-        "product": ["fits"],
-        "origin": "computed"
-      },
-      "evidence": [
-        {
-          "private": "decision",
-          "readOn": "2026-12-01"
-        },
         {
           "url": "https://example.org/fee-agency/licence",
           "readOn": "2026-11-02",

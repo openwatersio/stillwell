@@ -18,6 +18,13 @@
           "action": "attribute",
           "text": "Example Open Agency"
         }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
+        }
       ]
     },
     {
@@ -29,6 +36,13 @@
         {
           "action": "attribute",
           "text": "Example Open Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
         }
       ]
     },
@@ -42,6 +56,13 @@
           "action": "attribute",
           "text": "Example Open Agency"
         }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
+        }
       ]
     },
     {
@@ -54,6 +75,13 @@
           "action": "attribute",
           "text": "Example Open Agency"
         }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
+        }
       ]
     },
     {
@@ -65,6 +93,13 @@
         {
           "action": "attribute",
           "text": "Example Open Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
         }
       ]
     }

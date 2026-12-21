@@ -9,7 +9,7 @@
 export const SOURCE_ID = /^[a-z][a-z0-9-]*$/;
 
 /** IDs the site's Worker routes as `/<name>/*` (site/wrangler.jsonc). */
-export const ROUTED = ["sources", "data", "reports", "_astro", "pagefind"];
+export const ROUTED = ["sources", "data", "reports", "_astro", "pagefind", "ns"];
 
 /** Prefixes the site's Worker routes as `/<prefix>*`, which take any ID that starts with one (site/wrangler.jsonc). */
 export const ROUTED_PREFIXES = ["docs", "query", "sitemap"];

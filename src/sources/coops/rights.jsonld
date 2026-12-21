@@ -27,6 +27,17 @@
       "target": {
         "source": "coops"
       },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
+        }
+      ],
       "evidence": [
         {
           "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
@@ -47,6 +58,17 @@
       "target": {
         "source": "coops"
       },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
+        }
+      ],
       "evidence": [
         {
           "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
@@ -61,18 +83,23 @@
       "target": {
         "source": "coops"
       },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
+        }
+      ],
       "evidence": [
         {
           "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
           "readOn": "2026-12-20",
           "section": "Use of Data and Products",
           "digest": "sha256:4af265156e195fda2a8c4457af5bd2f73b74d70cd9219f3a4ae94d2d2543363c"
-        },
-        {
-          "url": "https://api.tidesandcurrents.noaa.gov/api/prod/",
-          "readOn": "2026-12-20",
-          "section": "API Throttling",
-          "digest": "sha256:2f35c273fdb3eeca2aa98111d0ed62998500c2ed9f4c507b0543d919dd6b4da5"
         }
       ]
     },
@@ -95,6 +122,17 @@
       "target": {
         "source": "coops"
       },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
+        }
+      ],
       "evidence": [
         {
           "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
