@@ -1,0 +1,179 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:jma:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:jma",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "jma"
+      },
+      "evidence": [
+        {
+          "url": "https://www.jma.go.jp/jma/en/copyright.html",
+          "readOn": "2026-12-21",
+          "section": "Terms of Use",
+          "digest": "sha256:ff851548d5d8351c5b64abb3b253a540469a98c8fc25ad539b8b51a4b89d6f62"
+        },
+        {
+          "url": "https://www.digital.go.jp/resources/open_data/public_data_license_v1.0",
+          "readOn": "2026-12-21",
+          "section": "Clause 1",
+          "digest": "sha256:cc4ef808d4fde8ca01928a501959bb6e115e1067387d79990e73cb20e7603adc"
+        },
+        {
+          "url": "https://www.data.jma.go.jp/kaiyou/db/tide/genbo/index.php",
+          "readOn": "2026-12-21",
+          "section": "Whole page",
+          "digest": "sha256:3267f5eec674ad5497c571f885e3d6c6f76ec2ed60ed03365ca6016173c46042"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "jma"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Source: Japan Meteorological Agency website (https://www.data.jma.go.jp/kaiyou/db/tide/genbo/index.php)"
+        },
+        {
+          "action": "notice",
+          "text": "Edited content says that it was edited and is not presented as made by the Government of Japan."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.digital.go.jp/resources/open_data/public_data_license_v1.0",
+          "readOn": "2026-12-21",
+          "section": "Clause 1",
+          "digest": "sha256:cc4ef808d4fde8ca01928a501959bb6e115e1067387d79990e73cb20e7603adc"
+        },
+        {
+          "url": "https://www.jma.go.jp/jma/en/copyright.html",
+          "readOn": "2026-12-21",
+          "section": "Important note on Public Data License (Version 1.0), 1) Source citation",
+          "digest": "sha256:ff851548d5d8351c5b64abb3b253a540469a98c8fc25ad539b8b51a4b89d6f62"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "jma"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Source: Japan Meteorological Agency website (https://www.data.jma.go.jp/kaiyou/db/tide/genbo/index.php)"
+        },
+        {
+          "action": "notice",
+          "text": "Edited content says that it was edited and is not presented as made by the Government of Japan."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.digital.go.jp/resources/open_data/public_data_license_v1.0",
+          "readOn": "2026-12-21",
+          "section": "Clause 1",
+          "digest": "sha256:cc4ef808d4fde8ca01928a501959bb6e115e1067387d79990e73cb20e7603adc"
+        },
+        {
+          "url": "https://www.jma.go.jp/jma/en/copyright.html",
+          "readOn": "2026-12-21",
+          "section": "Terms of Use",
+          "digest": "sha256:ff851548d5d8351c5b64abb3b253a540469a98c8fc25ad539b8b51a4b89d6f62"
+        },
+        {
+          "url": "https://www.jma.go.jp/jma/en/copyright.html",
+          "readOn": "2026-12-21",
+          "section": "Important note on Public Data License (Version 1.0), 1) Source citation",
+          "digest": "sha256:ff851548d5d8351c5b64abb3b253a540469a98c8fc25ad539b8b51a4b89d6f62"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "jma"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Source: Japan Meteorological Agency website (https://www.data.jma.go.jp/kaiyou/db/tide/genbo/index.php)"
+        },
+        {
+          "action": "notice",
+          "text": "Edited content says that it was edited and is not presented as made by the Government of Japan."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.digital.go.jp/resources/open_data/public_data_license_v1.0",
+          "readOn": "2026-12-21",
+          "section": "Clause 1",
+          "digest": "sha256:cc4ef808d4fde8ca01928a501959bb6e115e1067387d79990e73cb20e7603adc"
+        },
+        {
+          "url": "https://www.jma.go.jp/jma/en/copyright.html",
+          "readOn": "2026-12-21",
+          "section": "Important note on Public Data License (Version 1.0), 1) Source citation",
+          "digest": "sha256:ff851548d5d8351c5b64abb3b253a540469a98c8fc25ad539b8b51a4b89d6f62"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "jma"
+      },
+      "evidence": [
+        {
+          "url": "https://www.digital.go.jp/resources/open_data/public_data_license_v1.0",
+          "readOn": "2026-12-21",
+          "section": "Clause 1",
+          "digest": "sha256:cc4ef808d4fde8ca01928a501959bb6e115e1067387d79990e73cb20e7603adc"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "jma"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Source: Japan Meteorological Agency website (https://www.data.jma.go.jp/kaiyou/db/tide/genbo/index.php)"
+        },
+        {
+          "action": "notice",
+          "text": "Edited content says that it was edited and is not presented as made by the Government of Japan."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.jma.go.jp/jma/en/copyright.html",
+          "readOn": "2026-12-21",
+          "section": "Important note on Public Data License (Version 1.0), 1) Source citation",
+          "digest": "sha256:ff851548d5d8351c5b64abb3b253a540469a98c8fc25ad539b8b51a4b89d6f62"
+        },
+        {
+          "url": "https://www.digital.go.jp/resources/open_data/public_data_license_v1.0",
+          "readOn": "2026-12-21",
+          "section": "Clause 1",
+          "digest": "sha256:cc4ef808d4fde8ca01928a501959bb6e115e1067387d79990e73cb20e7603adc"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

@@ -1,0 +1,201 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:usgs:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:usgs",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "usgs"
+      },
+      "evidence": [
+        {
+          "url": "https://api.waterdata.usgs.gov/ogcapi/v1/openapi?f=json",
+          "readOn": "2026-12-21",
+          "section": "info.license; info.termsOfService",
+          "digest": "sha256:f24a18a9ae2595587b3eefe1f0c97bc9f60a9a7394d4680e9c48c1e5f865348d"
+        },
+        {
+          "url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2. Waiver",
+          "digest": "sha256:8ee54734cec027a1425096df5f852aec68f4ed0680dbd2dbbe5ae18f0e27b3de"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "usgs"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Credit: U.S. Geological Survey",
+          "requested": true
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://api.waterdata.usgs.gov/ogcapi/v1/openapi?f=json",
+          "readOn": "2026-12-21",
+          "section": "info.license; info.termsOfService",
+          "digest": "sha256:f24a18a9ae2595587b3eefe1f0c97bc9f60a9a7394d4680e9c48c1e5f865348d"
+        },
+        {
+          "url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2. Waiver",
+          "digest": "sha256:8ee54734cec027a1425096df5f852aec68f4ed0680dbd2dbbe5ae18f0e27b3de"
+        },
+        {
+          "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+          "readOn": "2026-12-20",
+          "section": "Credit"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "usgs"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Credit: U.S. Geological Survey",
+          "requested": true
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://api.waterdata.usgs.gov/ogcapi/v1/openapi?f=json",
+          "readOn": "2026-12-21",
+          "section": "info.license; info.termsOfService",
+          "digest": "sha256:f24a18a9ae2595587b3eefe1f0c97bc9f60a9a7394d4680e9c48c1e5f865348d"
+        },
+        {
+          "url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2. Waiver",
+          "digest": "sha256:8ee54734cec027a1425096df5f852aec68f4ed0680dbd2dbbe5ae18f0e27b3de"
+        },
+        {
+          "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+          "readOn": "2026-12-20",
+          "section": "Credit"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "usgs"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Credit: U.S. Geological Survey",
+          "requested": true
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://api.waterdata.usgs.gov/ogcapi/v1/openapi?f=json",
+          "readOn": "2026-12-21",
+          "section": "info.license; info.termsOfService",
+          "digest": "sha256:f24a18a9ae2595587b3eefe1f0c97bc9f60a9a7394d4680e9c48c1e5f865348d"
+        },
+        {
+          "url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2. Waiver",
+          "digest": "sha256:8ee54734cec027a1425096df5f852aec68f4ed0680dbd2dbbe5ae18f0e27b3de"
+        },
+        {
+          "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+          "readOn": "2026-12-20",
+          "section": "Credit"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "usgs"
+      },
+      "evidence": [
+        {
+          "url": "https://api.waterdata.usgs.gov/ogcapi/v1/openapi?f=json",
+          "readOn": "2026-12-21",
+          "section": "info.license; info.termsOfService",
+          "digest": "sha256:f24a18a9ae2595587b3eefe1f0c97bc9f60a9a7394d4680e9c48c1e5f865348d"
+        },
+        {
+          "url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2. Waiver",
+          "digest": "sha256:8ee54734cec027a1425096df5f852aec68f4ed0680dbd2dbbe5ae18f0e27b3de"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "usgs"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Credit: U.S. Geological Survey",
+          "requested": true
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://api.waterdata.usgs.gov/ogcapi/v1/openapi?f=json",
+          "readOn": "2026-12-21",
+          "section": "info.license; info.termsOfService",
+          "digest": "sha256:f24a18a9ae2595587b3eefe1f0c97bc9f60a9a7394d4680e9c48c1e5f865348d"
+        },
+        {
+          "url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2. Waiver",
+          "digest": "sha256:8ee54734cec027a1425096df5f852aec68f4ed0680dbd2dbbe5ae18f0e27b3de"
+        },
+        {
+          "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+          "readOn": "2026-12-20",
+          "section": "Credit"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "target": {
+        "source": "usgs"
+      },
+      "evidence": [
+        {
+          "url": "https://api.waterdata.usgs.gov/ogcapi/v1/openapi?f=json",
+          "readOn": "2026-12-21",
+          "section": "info.license; info.termsOfService",
+          "digest": "sha256:f24a18a9ae2595587b3eefe1f0c97bc9f60a9a7394d4680e9c48c1e5f865348d"
+        },
+        {
+          "url": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2. Waiver; 3. Public License Fallback",
+          "digest": "sha256:8ee54734cec027a1425096df5f852aec68f4ed0680dbd2dbbe5ae18f0e27b3de"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

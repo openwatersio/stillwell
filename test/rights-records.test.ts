@@ -92,11 +92,21 @@ describe("source rights records", () => {
         }
       });
 
-      it(`${id}/${file} credits the source as its adapter does`, () => {
-        const attribution = sources[id]!.metadata.attribution;
-        for (const rule of recordOf(id, file).permissions)
-          for (const duty of rule.duties ?? [])
-            if (duty.action === "attribute") assert.equal(duty.text, attribution, rule.action);
+      it(`${id}/${file} gives the same credit on every rule that passes the same material on`, () => {
+        const outward = recordOf(id, file).permissions.filter((rule) =>
+          ["publish", "deliverApi", "bulkExport", "distributeDerivative"].includes(rule.action),
+        );
+        const key = (rule: (typeof outward)[number]) =>
+          JSON.stringify([rule.target, rule.authorized, rule.purposes, rule.territories]);
+        const dutiesOf = (rule: (typeof outward)[number], action: string) =>
+          rule.duties
+            .filter((duty) => duty.action === action)
+            .map((duty) => JSON.stringify(duty))
+            .sort();
+        for (const rule of outward) {
+          const first = outward.find((other) => key(other) === key(rule))!;
+          assert.deepEqual(dutiesOf(rule, "attribute"), dutiesOf(first, "attribute"), rule.action);
+        }
       });
     }
 

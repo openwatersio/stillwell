@@ -66,5 +66,6 @@ A record says what may be done with a provider's data. It says nothing about how
 Each step is a pull request that passes `npm run check` on its own.
 
 1. The profile, its reader, the profile's documentation and one source's record as the worked example.
-2. Records for the sources whose research agrees with the adapter, with the derivation of the two fields and its test.
-3. Records for the sources where research disagrees or could not finish, as the maintainers settle each.
+2. Terms records for the sources whose published terms settle every use they state.
+3. The derivation of the two fields from a source's records, with its test.
+4. Decision records for the sources whose published terms leave a use unsettled, and records for the sources where the terms conflict, as the maintainers settle each.

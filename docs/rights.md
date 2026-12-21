@@ -139,13 +139,15 @@ A constraint is `{ "leftOperand", "operator", "rightOperand" }`.
 | `predictionHorizon` | `lteq`                     | A positive ISO 8601 duration: how far past the time of a request a prediction may reach.                     |
 | `stationCount`      | `lteq`                     | A positive whole number: the most stations one product or delivery may cover.                                |
 
+A use has one purpose. A use for commercial advantage is `commercial` whatever its field, so a consultancy's research and a commercial vessel's navigation are `commercial`, and a licence that allows only non-commercial use is written as the other four.
+
 A rule has at most one constraint on each operand other than `dateTime`. A `dateTime` constraint with `gt` or `lteq` is moved by a millisecond so the bound is exclusive or inclusive as written, and two bounds that leave no time authorized are refused. A rule with no constraint is authorized at any time, for any purpose, in any territory, for predictions of any reach and for any number of stations.
 
 ## Duties
 
 A permission may carry duties, which are what the holder owes for the use.
 
-- `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one visible character. Either may carry `"requested": true` when the provider asks for it without making it a condition of use; without `requested` the duty is required. `requested` is only ever `true`, and belongs to these two duties alone.
+- `attribute` and `notice` carry `text`, the credit or the notice to show, with at least one visible character. Either may carry `"requested": true` when the provider asks for it without making it a condition of use; without `requested` the duty is required. `requested` is only ever `true`, and belongs to these two duties alone. In a terms record, a credit is the provider's own line as its pages give it. Where an adapter's `attribution` differs from that line, the record keeps the provider's and the adapter is what changes. A record gives the same credit on every rule that passes the same material on.
 - `report` is usage reporting to the provider.
 - `delete` removes what was received, and may carry `within`, a positive ISO 8601 duration. `P0D` and `PT0S` are refused.
 - `compensate` is ODRL's action: a fee or royalty is owed for the use. The amount and the way it is paid are never in the record, and the duty takes no `text` or `within`.

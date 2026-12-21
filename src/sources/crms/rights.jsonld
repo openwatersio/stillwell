@@ -1,0 +1,137 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:crms:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:crms",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "crms"
+      },
+      "evidence": [
+        {
+          "url": "https://cims.coastal.la.gov/About.aspx",
+          "readOn": "2026-12-21",
+          "section": "Copyrights and Trademarks",
+          "digest": "sha256:2ee938dd1e2f60e3ad05465b134704476a5c0ededf3cf9f969c2210c05d89d3f"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "crms"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Credit: Coastal Protection and Restoration Authority (CPRA)",
+          "requested": true
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://cims.coastal.la.gov/About.aspx",
+          "readOn": "2026-12-21",
+          "section": "Disclaimer",
+          "digest": "sha256:2ee938dd1e2f60e3ad05465b134704476a5c0ededf3cf9f969c2210c05d89d3f"
+        },
+        {
+          "url": "https://cims.coastal.la.gov/About.aspx",
+          "readOn": "2026-12-21",
+          "section": "Copyrights and Trademarks",
+          "digest": "sha256:605771b5768f89b0a1ce1445f44e88d6b1eafe12f9ead52da904f503e9a14fe4"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "crms"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Credit: Coastal Protection and Restoration Authority (CPRA)",
+          "requested": true
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://cims.coastal.la.gov/About.aspx",
+          "readOn": "2026-12-21",
+          "section": "Disclaimer; Copyrights and Trademarks",
+          "digest": "sha256:2ee938dd1e2f60e3ad05465b134704476a5c0ededf3cf9f969c2210c05d89d3f"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "crms"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Credit: Coastal Protection and Restoration Authority (CPRA)",
+          "requested": true
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://cims.coastal.la.gov/About.aspx",
+          "readOn": "2026-12-21",
+          "section": "Disclaimer",
+          "digest": "sha256:2ee938dd1e2f60e3ad05465b134704476a5c0ededf3cf9f969c2210c05d89d3f"
+        },
+        {
+          "url": "https://cims.coastal.la.gov/About.aspx",
+          "readOn": "2026-12-21",
+          "section": "Copyrights and Trademarks",
+          "digest": "sha256:605771b5768f89b0a1ce1445f44e88d6b1eafe12f9ead52da904f503e9a14fe4"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "crms"
+      },
+      "evidence": [
+        {
+          "url": "https://cims.coastal.la.gov/About.aspx",
+          "readOn": "2026-12-21",
+          "section": "Disclaimer",
+          "digest": "sha256:2ee938dd1e2f60e3ad05465b134704476a5c0ededf3cf9f969c2210c05d89d3f"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "crms"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Credit: Coastal Protection and Restoration Authority (CPRA)",
+          "requested": true
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://cims.coastal.la.gov/About.aspx",
+          "readOn": "2026-12-21",
+          "section": "Copyrights and Trademarks",
+          "digest": "sha256:2ee938dd1e2f60e3ad05465b134704476a5c0ededf3cf9f969c2210c05d89d3f"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}
