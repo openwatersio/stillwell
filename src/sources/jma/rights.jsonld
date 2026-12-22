@@ -42,7 +42,11 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Source: Japan Meteorological Agency website (https://www.data.jma.go.jp/kaiyou/db/tide/genbo/index.php)"
+          "text": "Source: Japan Meteorological Agency website"
+        },
+        {
+          "action": "notice",
+          "text": "The source citation gives the address of the Japan Meteorological Agency page the data came from."
         },
         {
           "action": "notice",
@@ -72,7 +76,11 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Source: Japan Meteorological Agency website (https://www.data.jma.go.jp/kaiyou/db/tide/genbo/index.php)"
+          "text": "Source: Japan Meteorological Agency website"
+        },
+        {
+          "action": "notice",
+          "text": "The source citation gives the address of the Japan Meteorological Agency page the data came from."
         },
         {
           "action": "notice",
@@ -108,7 +116,11 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Source: Japan Meteorological Agency website (https://www.data.jma.go.jp/kaiyou/db/tide/genbo/index.php)"
+          "text": "Source: Japan Meteorological Agency website"
+        },
+        {
+          "action": "notice",
+          "text": "The source citation gives the address of the Japan Meteorological Agency page the data came from."
         },
         {
           "action": "notice",
@@ -152,7 +164,11 @@
       "duty": [
         {
           "action": "attribute",
-          "text": "Source: Japan Meteorological Agency website (https://www.data.jma.go.jp/kaiyou/db/tide/genbo/index.php)"
+          "text": "Source: Japan Meteorological Agency website"
+        },
+        {
+          "action": "notice",
+          "text": "The source citation gives the address of the Japan Meteorological Agency page the data came from."
         },
         {
           "action": "notice",

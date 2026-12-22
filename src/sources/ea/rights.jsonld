@@ -213,6 +213,10 @@
         {
           "action": "attribute",
           "text": "This uses Environment Agency tide gauge data from the real-time data API (Beta)"
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Open Government Licence v3.0 is given where possible."
         }
       ],
       "evidence": [

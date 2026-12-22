@@ -18,7 +18,7 @@
           "url": "https://www.coastalmonitoring.org/ccoresources/api/",
           "readOn": "2026-12-21",
           "section": "1. Terms of use",
-          "digest": "sha256:2fdd8041b83d2e7d2a77748ff896187df0c59dbc91d6bc83fec9442a09bd53c2"
+          "digest": "sha256:3f9cb5afde263aea0fb88f74b491950fe7e31db51b1527e4e576c806379e3c21"
         },
         {
           "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
@@ -52,7 +52,7 @@
           "url": "https://www.coastalmonitoring.org/ccoresources/api/",
           "readOn": "2026-12-21",
           "section": "1. Terms of use",
-          "digest": "sha256:2fdd8041b83d2e7d2a77748ff896187df0c59dbc91d6bc83fec9442a09bd53c2"
+          "digest": "sha256:3f9cb5afde263aea0fb88f74b491950fe7e31db51b1527e4e576c806379e3c21"
         },
         {
           "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
@@ -92,7 +92,7 @@
           "url": "https://www.coastalmonitoring.org/ccoresources/api/",
           "readOn": "2026-12-21",
           "section": "1. Terms of use",
-          "digest": "sha256:2fdd8041b83d2e7d2a77748ff896187df0c59dbc91d6bc83fec9442a09bd53c2"
+          "digest": "sha256:3f9cb5afde263aea0fb88f74b491950fe7e31db51b1527e4e576c806379e3c21"
         },
         {
           "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
@@ -117,6 +117,10 @@
         {
           "action": "attribute",
           "text": "Real time data are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence v3.0. Data are not quality-controlled in real time."
+        },
+        {
+          "action": "notice",
+          "text": "Real-time data are not quality-controlled when displayed."
         },
         {
           "action": "notice",
@@ -170,6 +174,10 @@
         },
         {
           "action": "notice",
+          "text": "Real-time data are not quality-controlled when displayed."
+        },
+        {
+          "action": "notice",
           "text": "A link to the Open Government Licence v3.0 is given where possible."
         }
       ],
@@ -203,6 +211,10 @@
         {
           "action": "attribute",
           "text": "Real time data are from the National Network of Regional Coastal Monitoring Programmes, made freely available under the terms of the Open Government Licence v3.0. Data are not quality-controlled in real time."
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Open Government Licence v3.0 is given where possible."
         }
       ],
       "evidence": [
