@@ -214,6 +214,10 @@
         },
         {
           "action": "notice",
+          "text": "Real-time data are not quality-controlled when displayed."
+        },
+        {
+          "action": "notice",
           "text": "A link to the Open Government Licence v3.0 is given where possible."
         }
       ],

@@ -13,13 +13,6 @@
       "target": {
         "source": "crms"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["commercial", "research", "education", "personal"]
-        }
-      ],
       "evidence": [
         {
           "url": "https://cims.coastal.la.gov/About.aspx",
@@ -34,13 +27,6 @@
       "target": {
         "source": "crms"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["commercial", "research", "education", "personal"]
-        }
-      ],
       "duty": [
         {
           "action": "attribute",
@@ -68,13 +54,6 @@
       "target": {
         "source": "crms"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["commercial", "research", "education", "personal"]
-        }
-      ],
       "duty": [
         {
           "action": "attribute",
@@ -96,13 +75,6 @@
       "target": {
         "source": "crms"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["commercial", "research", "education", "personal"]
-        }
-      ],
       "duty": [
         {
           "action": "attribute",
@@ -130,13 +102,6 @@
       "target": {
         "source": "crms"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["commercial", "research", "education", "personal"]
-        }
-      ],
       "evidence": [
         {
           "url": "https://cims.coastal.la.gov/About.aspx",
@@ -151,13 +116,6 @@
       "target": {
         "source": "crms"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["commercial", "research", "education", "personal"]
-        }
-      ],
       "duty": [
         {
           "action": "attribute",
