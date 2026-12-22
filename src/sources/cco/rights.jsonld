@@ -233,6 +233,12 @@
           "readOn": "2026-12-21",
           "section": "1. Terms of use",
           "digest": "sha256:3f9cb5afde263aea0fb88f74b491950fe7e31db51b1527e4e576c806379e3c21"
+        },
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "You must",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
         }
       ]
     }
