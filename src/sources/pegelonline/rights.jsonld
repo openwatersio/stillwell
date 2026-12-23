@@ -1,0 +1,358 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:pegelonline:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:pegelonline",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "pegelonline"
+      },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-23",
+          "section": "Opening sentence; grants 1 and 2",
+          "digest": "sha256:b9721c737aeb5a2a818a6364157d2f6206681b332f87966662bee8c37fd032a9"
+        },
+        {
+          "url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen",
+          "readOn": "2026-12-23",
+          "section": "1. Haftungsausschluss und Nutzungsbedingungen",
+          "digest": "sha256:d5e9194b6fb981df5eba1032c3d76d068a04123d05242a9549cb7b09e0013981"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "pegelonline"
+      },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-23",
+          "section": "Opening sentence; grant 1",
+          "digest": "sha256:b9721c737aeb5a2a818a6364157d2f6206681b332f87966662bee8c37fd032a9"
+        },
+        {
+          "url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen",
+          "readOn": "2026-12-23",
+          "section": "1. Haftungsausschluss und Nutzungsbedingungen",
+          "digest": "sha256:d5e9194b6fb981df5eba1032c3d76d068a04123d05242a9549cb7b09e0013981"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "pegelonline"
+      },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-23",
+          "section": "Grant 3",
+          "digest": "sha256:b9721c737aeb5a2a818a6364157d2f6206681b332f87966662bee8c37fd032a9"
+        },
+        {
+          "url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen",
+          "readOn": "2026-12-23",
+          "section": "1. Haftungsausschluss und Nutzungsbedingungen",
+          "digest": "sha256:d5e9194b6fb981df5eba1032c3d76d068a04123d05242a9549cb7b09e0013981"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "pegelonline"
+      },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-23",
+          "section": "Opening sentence; grant 1",
+          "digest": "sha256:b9721c737aeb5a2a818a6364157d2f6206681b332f87966662bee8c37fd032a9"
+        },
+        {
+          "url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen",
+          "readOn": "2026-12-23",
+          "section": "1. Haftungsausschluss und Nutzungsbedingungen",
+          "digest": "sha256:d5e9194b6fb981df5eba1032c3d76d068a04123d05242a9549cb7b09e0013981"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "pegelonline"
+      },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-23",
+          "section": "Grants 1 and 3",
+          "digest": "sha256:b9721c737aeb5a2a818a6364157d2f6206681b332f87966662bee8c37fd032a9"
+        },
+        {
+          "url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen",
+          "readOn": "2026-12-23",
+          "section": "1. Haftungsausschluss und Nutzungsbedingungen",
+          "digest": "sha256:d5e9194b6fb981df5eba1032c3d76d068a04123d05242a9549cb7b09e0013981"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "pegelonline"
+      },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-23",
+          "section": "Grants 1 and 2",
+          "digest": "sha256:b9721c737aeb5a2a818a6364157d2f6206681b332f87966662bee8c37fd032a9"
+        },
+        {
+          "url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen",
+          "readOn": "2026-12-23",
+          "section": "1. Haftungsausschluss und Nutzungsbedingungen",
+          "digest": "sha256:d5e9194b6fb981df5eba1032c3d76d068a04123d05242a9549cb7b09e0013981"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "target": {
+        "source": "pegelonline"
+      },
+      "evidence": [
+        {
+          "url": "https://www.govdata.de/dl-de/zero-2-0",
+          "readOn": "2026-12-23",
+          "section": "Opening sentence",
+          "digest": "sha256:b9721c737aeb5a2a818a6364157d2f6206681b332f87966662bee8c37fd032a9"
+        },
+        {
+          "url": "https://www.pegelonline.wsv.de/gast/nutzungsbedingungen",
+          "readOn": "2026-12-23",
+          "section": "1. Haftungsausschluss und Nutzungsbedingungen",
+          "digest": "sha256:d5e9194b6fb981df5eba1032c3d76d068a04123d05242a9549cb7b09e0013981"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "pegelonline",
+        "station": ["5952020", "5952025", "5952030", "5952050", "5952060", "5952065"]
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+        },
+        {
+          "action": "notice",
+          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
+        },
+        {
+          "action": "notice",
+          "text": "A change made to the data is stated in the source note."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.kuestendaten.de/DE/Services/Messreihen_Dateien_Download/Download_Zeitreihen_node",
+          "readOn": "2026-12-23",
+          "section": "Nutzungsbedingungen",
+          "digest": "sha256:de025de8439c625f5bdb9c5681352bac7448a7b72d1992e6c6b02e89610ce101"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 3",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 2 (2) no. 1",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "pegelonline",
+        "station": ["5952020", "5952025", "5952030", "5952050", "5952060", "5952065"]
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+        },
+        {
+          "action": "notice",
+          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
+        },
+        {
+          "action": "notice",
+          "text": "A change made to the data is stated in the source note."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.kuestendaten.de/DE/Services/Messreihen_Dateien_Download/Download_Zeitreihen_node",
+          "readOn": "2026-12-23",
+          "section": "Nutzungsbedingungen",
+          "digest": "sha256:de025de8439c625f5bdb9c5681352bac7448a7b72d1992e6c6b02e89610ce101"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 3",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 2 (2) no. 3",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "pegelonline",
+        "station": ["5952020", "5952025", "5952030", "5952050", "5952060", "5952065"]
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+        },
+        {
+          "action": "notice",
+          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
+        },
+        {
+          "action": "notice",
+          "text": "A change made to the data is stated in the source note."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.kuestendaten.de/DE/Services/Messreihen_Dateien_Download/Download_Zeitreihen_node",
+          "readOn": "2026-12-23",
+          "section": "Nutzungsbedingungen",
+          "digest": "sha256:de025de8439c625f5bdb9c5681352bac7448a7b72d1992e6c6b02e89610ce101"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 3",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 2 (2) no. 1",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "pegelonline",
+        "station": ["5952020", "5952025", "5952030", "5952050", "5952060", "5952065"]
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+        },
+        {
+          "action": "notice",
+          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
+        },
+        {
+          "action": "notice",
+          "text": "A change made to the data is stated in the source note."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.kuestendaten.de/DE/Services/Messreihen_Dateien_Download/Download_Zeitreihen_node",
+          "readOn": "2026-12-23",
+          "section": "Nutzungsbedingungen",
+          "digest": "sha256:de025de8439c625f5bdb9c5681352bac7448a7b72d1992e6c6b02e89610ce101"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 3",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 2 (2) nos. 1 and 2",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "target": {
+        "source": "pegelonline",
+        "station": ["5952020", "5952025", "5952030", "5952050", "5952060", "5952065"]
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+        },
+        {
+          "action": "notice",
+          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
+        },
+        {
+          "action": "notice",
+          "text": "A change made to the data is stated in the source note."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.kuestendaten.de/DE/Services/Messreihen_Dateien_Download/Download_Zeitreihen_node",
+          "readOn": "2026-12-23",
+          "section": "Nutzungsbedingungen",
+          "digest": "sha256:de025de8439c625f5bdb9c5681352bac7448a7b72d1992e6c6b02e89610ce101"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 3",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 2 (2) no. 1",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}
