@@ -59,8 +59,10 @@ async function apart(
  * touches: `flaggedSpan` counts an erratum's runs together, so it passes with one of them never loaded.
  */
 async function flagged(store: StoreReader, e: Erratum) {
+  if (!e.since || !e.until)
+    throw new Error(`${e.id} has an open span, whose years can't be counted`);
   await flaggedSpan(store, e, undefined, { requireSourceFlag: true });
-  for (const [since, until] of e.days ?? [[e.since!, e.until!]])
+  for (const [since, until] of e.days ?? [[e.since, e.until]])
     for (let from = since; from < until;) {
       const next = `${Number(from.slice(0, 4)) + 1}-01-01`;
       const to = next < until ? next : until;
@@ -109,7 +111,7 @@ export default {
       response:
         "The levels are kept on the gauge's own zero, and neither station gives an offset to Ordnance Datum. A height SEPA changes is taken as given.",
       evidence:
-        "With SEPA's heights applied, the mean level at its other gauges with a height is 0.27 to 0.63 m above Ordnance Datum in 2026, and within 0.2 m of the Environment Agency's nearest gauge, leaving out Musselburgh and Kingston, which dry at low water and whose high waters agree within 0.1 m. We refuse a height that puts a gauge 0.3 m or more from the gauges around it. Arbroath's is −0.09 m, 0.50 m below Aberdeen (`ea/E70739`), with its high and low waters both low. Tarbert's is 0.24 m, 0.32 m below Millport (`ea/E74039`) and 0.27 m below Girvan. By SEPA's daily means Arbroath has sat 0.3 to 0.5 m low against Buckie since 2007, and Tarbert 0.2 to 0.35 m low against Girvan since 1999, so neither gauge moved.",
+        "With SEPA's heights applied, the mean level at its other gauges with a height is 0.27 to 0.63 m above Ordnance Datum in 2026, and within 0.2 m of the Environment Agency's nearest gauge, leaving out Musselburgh and Kingston, which dry at low water and whose high waters agree within 0.1 m. The heights were reviewed by hand in December 2026, and one that put a gauge 0.3 m or more from the gauges around it was left out. Arbroath's is −0.09 m, 0.50 m below Aberdeen (`ea/E70739`), with its high and low waters both low. Tarbert's is 0.24 m, 0.32 m below Millport (`ea/E74039`) and 0.27 m below Girvan. By SEPA's daily means Arbroath has sat 0.3 to 0.5 m low against Buckie since 2007, and Tarbert 0.2 to 0.35 m low against Girvan since 1999, so neither gauge moved.",
       reported: null,
       report: null,
       check: async (store, e) => {

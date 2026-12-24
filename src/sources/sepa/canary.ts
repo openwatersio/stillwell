@@ -4,7 +4,7 @@ import type { Probes } from "../canary.ts";
 import { source } from "./index.ts";
 
 export const probes: Probes = {
-  // Oban, by the series the list gives it.
+  // Oban, from the time the list says its series starts.
   sepa: {
     run: async (start, end) => {
       const oban = (await source.stations()).find((s) => s.source_id === "490749");

@@ -185,10 +185,22 @@ function referenceOf({ station_gauge_datum_from: ms }: Series): ListedStation["r
 const ESTUARY = new Set(["133138", "14914"]);
 
 /**
- * When SEPA's own checks start, inferred from its codes: ten gauges have levels of 1997 to 2014 that it brought from an
- * earlier database and still codes unchecked (200), and only one month since has that code.
+ * When SEPA's own checks start at the gauges with levels of 1997 to 2014 that it brought from an earlier database and
+ * still codes unchecked (200), inferred from that code, which none of them has since. Nothing shows a start at another.
  */
 const QC_START = "2015-01-01T00:00:00Z";
+const IMPORTED = new Set([
+  "116009", // Buckie
+  "116037", // Tarbert
+  "133137", // Girvan
+  "133138", // Renfrew
+  "133139", // Rothesay
+  "14914", // Newport
+  "234187", // Corpach
+  "336675", // Arbroath
+  "341339", // Musselburgh
+  "494728", // Kingairloch
+]);
 
 /**
  * Every gauge with a tidal level parameter, by its 15-minute series, the finest of the 20 series SEPA
@@ -225,7 +237,7 @@ async function stations(): Promise<SepaStation[]> {
     if (Number.isNaN(first) || Number.isNaN(last))
       throw new Error(`${id}'s series runs from ${s.from || "no date"} to ${s.to || "no date"}`);
     const live = last >= Date.now() - YEAR_MS;
-    const unchecked = first < Date.parse(QC_START);
+    const imported = IMPORTED.has(s.station_no);
     return {
       ...stationDefaults(metadata),
       id,
@@ -247,8 +259,8 @@ async function stations(): Promise<SepaStation[]> {
       same_as: [],
       status: live ? "active" : "inactive",
       live,
-      source_qc_start: unchecked ? QC_START : null,
-      source_qc_start_inferred: unchecked ? true : null,
+      source_qc_start: imported ? QC_START : null,
+      source_qc_start_inferred: imported ? true : null,
       min_interval_s: 3600,
       source_url: null,
       series_from: s.from,
@@ -281,7 +293,8 @@ const VALUES = {
   md_returnfields: "ts_shortname,ts_unitsymbol,station_no,stationparameter_no,timezone,ts_spacing",
   returnfields: "Timestamp,Value,Quality Code",
   timezone: "UTC",
-  // SEPA then gives every quarter hour of the span, with no value where it holds none, so a stretch left out shows.
+  // SEPA then gives every quarter hour of the span asked for, with no value where it holds none, so a stretch left out
+  // shows: https://timeseriesdoc.sepa.org.uk/api-documentation/api-function-reference/optioned-return-fields/
   gapdetection: "fillrange",
 };
 

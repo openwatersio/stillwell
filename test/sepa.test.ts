@@ -183,13 +183,24 @@ describe("sepa stations", () => {
     );
   });
 
-  it("starts SEPA's checks in 2015, where a gauge has levels from before", async () => {
+  it("starts SEPA's checks in 2015 at the ten gauges with levels it imported, and gives no start at another", async () => {
     const start = async (id: string) => {
       const s = await listed(id);
       return [s.source_qc_start, s.source_qc_start_inferred];
     };
     assert.deepEqual(await start("sepa/116037"), ["2015-01-01T00:00:00Z", true]);
-    assert.deepEqual(await start("sepa/536545"), [null, null]);
+    // Kirkwall starts in 2017. Gourock starts in 2014, with levels coded unchecked, but none imported.
+    for (const id of ["sepa/536545", "sepa/363624"])
+      assert.deepEqual(await start(id), [null, null], id);
+    serve(SERIES);
+    const started = (await sepa.source.stations()).filter((s) => s.source_qc_start);
+    assert.deepEqual(
+      started.map((s) => s.source_id),
+      [
+        ...["116009", "116037", "133137", "133138", "133139", "14914", "234187", "336675"],
+        ...["341339", "494728"],
+      ],
+    );
   });
 
   it("picks the 15-minute series among a gauge's others, in any order", async () => {
@@ -506,6 +517,25 @@ describe("sepa levels", () => {
     );
   });
 
+  it("reads a span from a series' mid-morning start, and one that runs past its end", async () => {
+    const station = await listed("sepa/363624");
+    const answer = (last: string, days: string[]) => (url: URL) => {
+      const [start, end] = ["from", "to"].map((name) => url.searchParams.get(name)!);
+      return withDays(
+        holding(quarters(start!, end!, (stamp) => (stamp <= last ? 1 : null))),
+        days,
+      ).map((r) => ({ ...r, station_no: "363624" }));
+    };
+    const read = (start: string, end: string) =>
+      sepa.source.observations!(station, new Date(start), new Date(end));
+    serve(SERIES, answer("9", ["2014-09-13"]));
+    assert.equal((await read("2014-01-01Z", "2014-09-15Z")).length, 53 + 2 * 96);
+    assert.deepEqual(asked("from"), ["2014-09-12T10:45:00Z"]);
+    serve(SERIES, answer("2020-05-06T23:30:00.000Z", ["2020-05-06"]));
+    assert.equal((await read("2020-05-06Z", "2020-05-09Z")).length, 95);
+    assert.deepEqual(asked("to"), ["2020-05-09T00:00:00Z"]);
+  });
+
   it("leaves out the mean of a day that runs past the span", async () => {
     const station = await listed("sepa/536545");
     const data = quarters("2026-12-01Z", "2026-12-02Z", () => null);
@@ -685,6 +715,11 @@ describe("sepa flagged errata", () => {
         assert.match(await failure(e, store), new RegExp(`no .* levels from ${since} to`), e.id);
       }
     }
+  });
+
+  it("fail with an open span, whose missing years they couldn't tell", async () => {
+    const e = flagged.find((e) => e.id === "sepa-gourock-2014-drift")!;
+    assert.match(await failure({ ...e, until: null }, reader(null)), /open span/);
   });
 
   it("fail where SEPA's own codes weren't kept", async () => {
