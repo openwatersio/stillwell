@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { afterEach, describe, it } from "node:test";
-import { DatumChanged } from "../src/epochs.ts";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import type { StoreReader } from "../src/errata.ts";
 import { Blocked, fetchText, HttpError, setTransport, type RequestOptions } from "../src/http.ts";
 import { Flag, type ListedStation, type Station } from "../src/schema.ts";
+import firstLoad from "../src/migrations/20261224-sepa-first-load.ts";
+import { errata } from "../src/sources/index.ts";
 import * as sepa from "../src/sources/sepa/index.ts";
+import { mergeStationList } from "../src/stations.ts";
 
 const fixture = (name: string) =>
   readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf8");
@@ -14,36 +19,61 @@ const SERIES = JSON.parse(fixture("sepa-series.json")) as string[][];
 const KIRKWALL_SERIES = JSON.parse(fixture("sepa-kirkwall-series.json")) as string[][];
 /** Two hours of Kirkwall and Stromness, 1 December 2026. */
 const VALUES = JSON.parse(fixture("sepa-values.json")) as Reply[];
+/** Kirkcudbright Bay's levels and daily means, 8 to 16 October 2018, most of them a gap, with SEPA's own rows for it. */
+const GAP = JSON.parse(fixture("sepa-gap.json")) as Reply[];
+/** When the series list was recorded. */
+const RECORDED = Date.parse("2026-12-24T14:30:00Z");
 
 interface Reply {
-  ts_id: string;
   station_no: string;
   rows: string;
   data: [string, number | null, number][];
   [field: string]: unknown;
 }
 
+type Row = Reply["data"][number];
+
+const DAILY = { ts_shortname: "HDay.Mean", ts_spacing: "P1D" };
+
 /** `reply` with the daily means SEPA sends beside it, on the days that start at 09:00 UTC on each of `days`. */
 const withDays = (reply: object, days: string[] = []) => [
   reply,
   {
     ...VALUES[0],
-    ts_id: "61107010",
-    ts_shortname: "HDay.Mean",
-    ts_spacing: "P1D",
+    ...DAILY,
     rows: `${days.length}`,
     data: days.map((day) => [`${day}T09:00:00.000Z`, 1, 50]),
   },
 ];
 
+/** Every quarter hour from `start` to `end`, as SEPA fills a span: `level` at each, or a gap. */
+function quarters(start: string, end: string, level: (stamp: string) => number | null): Row[] {
+  const rows: Row[] = [];
+  for (let t = Date.parse(start); t <= Date.parse(end); t += 900_000) {
+    const stamp = new Date(t).toISOString();
+    const value = level(stamp);
+    rows.push([stamp, value, value === null ? -1 : 50]);
+  }
+  return rows;
+}
+
+const holding = (data: unknown[]) => ({ ...VALUES[0], rows: `${data.length}`, data });
+
+/** Answers a request with a gap for the whole of its span. */
+const empty = (url: URL) => {
+  const [start, end] = ["from", "to"].map((name) => url.searchParams.get(name)!);
+  return withDays(holding(quarters(start!, end!, () => null)));
+};
+
 let requests: { url: URL; options: RequestOptions }[] = [];
 
-/** Answers the series list with `series` and a request for values with `values`, or its text. */
+/** Answers the series list with `series` and a request for values with `values`, its text, or what it gives for the URL. */
 function serve(series: unknown, values: unknown = VALUES): void {
   requests = [];
   setTransport(async (url, options) => {
     requests.push({ url: new URL(url), options });
-    const answer = url.includes("getTimeseriesList") ? series : values;
+    const asked = url.includes("getTimeseriesList") ? series : values;
+    const answer = typeof asked === "function" ? asked(new URL(url)) : asked;
     if (answer instanceof Error) throw answer;
     return typeof answer === "string" ? answer : JSON.stringify(answer);
   });
@@ -73,7 +103,11 @@ async function listed(id: string, series: unknown = SERIES): Promise<Station> {
 const from = new Date("2026-12-01T00:00:00Z");
 const to = new Date("2026-12-01T02:00:00Z");
 
-afterEach(() => setTransport(fetchText));
+beforeEach(() => mock.timers.enable({ apis: ["Date"], now: RECORDED }));
+afterEach(() => {
+  mock.timers.reset();
+  setTransport(fetchText);
+});
 
 describe("sepa stations", () => {
   it("lists every gauge with a 15-minute tidal series, Tide Gauge in its name or not", async () => {
@@ -107,7 +141,6 @@ describe("sepa stations", () => {
       ],
     );
     const gourock = stations.find((s) => s.id === "sepa/363624") as sepa.SepaStation;
-    assert.equal(gourock.ts_id, "59507010");
     assert.equal(gourock.series_from, "2014-09-12T10:45:00.000Z");
     assert.equal(gourock.datum, "GZ");
     assert.equal(gourock.interval_s, 900);
@@ -125,13 +158,38 @@ describe("sepa stations", () => {
     assert.equal(requests[0]!.options.fresh, true);
   });
 
-  it("retires a gauge whose series ended over a year ago", async () => {
+  it("retires a gauge whose series ended over 365 days ago", async () => {
+    const inactive = async (now: number) => {
+      mock.timers.setTime(now);
+      serve(SERIES);
+      return (await sepa.source.stations())
+        .filter((s) => s.status === "inactive" || !s.live)
+        .map((s) => s.id);
+    };
+    assert.deepEqual(await inactive(RECORDED), ["sepa/363624"]);
+    const last = Date.parse("2020-05-06T23:30:00Z");
+    assert.deepEqual(await inactive(last + 365 * 86_400_000), []);
+    assert.deepEqual(await inactive(last + 365 * 86_400_000 + 1), ["sepa/363624"]);
+  });
+
+  it("calls the gauges within the Clyde's and the Tay's estuaries estuary ones", async () => {
     serve(SERIES);
-    const stations = await sepa.source.stations();
     assert.deepEqual(
-      stations.filter((s) => s.status === "inactive" || !s.live).map((s) => s.id),
-      ["sepa/363624"],
+      (await sepa.source.stations()).filter((s) => s.kind !== "coastal").map((s) => [s.id, s.kind]),
+      [
+        ["sepa/133138", "estuary"],
+        ["sepa/14914", "estuary"],
+      ],
     );
+  });
+
+  it("starts SEPA's checks in 2015, where a gauge has levels from before", async () => {
+    const start = async (id: string) => {
+      const s = await listed(id);
+      return [s.source_qc_start, s.source_qc_start_inferred];
+    };
+    assert.deepEqual(await start("sepa/116037"), ["2015-01-01T00:00:00Z", true]);
+    assert.deepEqual(await start("sepa/536545"), [null, null]);
   });
 
   it("picks the 15-minute series among a gauge's others, in any order", async () => {
@@ -139,7 +197,7 @@ describe("sepa stations", () => {
     assert.equal(rows.length, 20);
     for (const order of [rows, rows.toReversed()]) {
       const station = (await listed("sepa/536545", [header, ...order])) as sepa.SepaStation;
-      assert.equal(station.ts_id, "61102010");
+      assert.equal(station.series_from, "2017-05-04T20:45:00.000Z");
     }
   });
 
@@ -171,6 +229,31 @@ describe("sepa stations", () => {
     await assert.rejects(sepa.source.stations(), /station_gauge_datum/);
   });
 
+  it("refuses a list that would lose a gauge unseen", async () => {
+    const refused = async (series: string[][], message: RegExp) => {
+      serve(series);
+      await assert.rejects(sepa.source.stations(), message);
+    };
+    const short = SERIES.map((r) => (r[0] === "536545" ? r.slice(0, 5) : r));
+    await refused(short, /incomplete row.*536545/);
+    for (const field of ["station_no", "stationparameter_no", "ts_shortname"])
+      await refused(changed("536545", { [field]: "" }), /incomplete row.*Kirkwall/);
+    await refused(
+      SERIES.map((r, i) => [...r, i ? "" : "station_no"]),
+      /repeats a column/,
+    );
+  });
+
+  it("refuses a series whose dates aren't real", async () => {
+    for (const [field, date] of [
+      ["from", "2017-02-30T20:45:00.000Z"],
+      ["to", ""],
+    ] as const) {
+      serve(changed("536545", { [field]: date }));
+      await assert.rejects(sepa.source.stations(), /536545's series runs from/);
+    }
+  });
+
   it("refuses a gauge with no position", async () => {
     serve(changed("536545", { station_latitude: "" }));
     await assert.rejects(sepa.source.stations(), /536545.*position/);
@@ -180,8 +263,21 @@ describe("sepa stations", () => {
 describe("sepa gauge datum", () => {
   it("is the gauge zero's height above Ordnance Datum, so what a level adds", async () => {
     assert.deepEqual((await listed("sepa/506171")).datums, { AOD: -4.142 });
-    // Given with no unit, but not zero, which SEPA's blank default is.
+    // Given with no unit, and found to agree with the levels.
     assert.deepEqual((await listed("sepa/133137")).datums, { AOD: -1.374 });
+    assert.deepEqual((await listed("sepa/14914")).datums, { AOD: -2.9 });
+  });
+
+  it("takes a height with no unit only at a gauge where that height was checked", async () => {
+    for (const [id, fields] of [
+      ["133137", { station_gauge_datum: "-1.4" }],
+      ["490749", { station_gauge_datum_unit: "---" }],
+      ["490749", { station_gauge_datum_unit: "" }],
+    ] as const) {
+      const station = await listed(`sepa/${id}`, changed(id, fields));
+      assert.deepEqual(station.datums, {}, id);
+      assert.equal((station as unknown as ListedStation).no_datums, true, id);
+    }
   });
 
   it("takes a zero only where SEPA gives its unit and the levels were found to bear it out", async () => {
@@ -201,11 +297,13 @@ describe("sepa gauge datum", () => {
     }
   });
 
-  it("clears a contradicted height the store holds, and no other", async () => {
+  it("clears a height the store holds once SEPA gives one that's refused, and not when it gives none", async () => {
     const cleared = async (id: string, series?: unknown) =>
       ((await listed(id, series)) as unknown as ListedStation).no_datums;
     assert.equal(await cleared("sepa/336675"), true);
     assert.equal(await cleared("sepa/536545"), undefined);
+    const zeroed = changed("490749", { station_gauge_datum: "0.0" });
+    assert.equal(await cleared("sepa/490749", zeroed), true);
     // A height SEPA leaves out once isn't one it withdrew.
     const none = changed("536545", { station_gauge_datum: "" });
     assert.equal(await cleared("sepa/536545", none), undefined);
@@ -235,7 +333,39 @@ describe("sepa gauge datum", () => {
     const reference = async (series?: unknown) =>
       ((await listed("sepa/133139", series)) as unknown as ListedStation).reference;
     assert.deepEqual(await reference(), { id: "2016-06-08T10:45:00Z", since: "2016-06-08" });
-    assert.equal(await reference(changed("133139", { station_gauge_datum_from: "" })), null);
+    for (const ms of ["", "99999999999999999"])
+      assert.equal(await reference(changed("133139", { station_gauge_datum_from: ms })), null);
+  });
+
+  it("opens an epoch at a new zero, and not when SEPA reissues a series under another ID", async () => {
+    const refresh = async (previous: Parameters<typeof mergeStationList>[0], series: unknown) => {
+      serve(series);
+      const { stations, changes } = mergeStationList(previous, await sepa.source.stations(), {
+        now: "2026-12-24T14:30:00Z",
+        offsets: [0, 0],
+        decisions: {},
+        splits: sepa.source.overrides!.splits!,
+        archive: sepa.metadata.archive,
+        seriesChanged: sepa.source.seriesChanged,
+      });
+      return { stations, changes: changes.map((c) => `${c.event} ${c.key}`) };
+    };
+    const epochs = (stations: Station[]) =>
+      (stations.find((s) => s.id === "sepa/536545") as { epochs?: { state: string }[] }).epochs!;
+    const { stations } = await refresh([], SERIES);
+    const reissued = changed("536545", { ts_id: "7" });
+    const first = await refresh(stations, reissued);
+    const second = await refresh(first.stations, reissued);
+    assert.deepEqual([first.changes, second.changes], [[], []]);
+    assert.deepEqual(epochs(second.stations), epochs(stations));
+
+    const moved = changed("536545", {
+      station_gauge_datum_from: `${Date.parse("2026-12-20T10:00:00Z")}`,
+    });
+    const after = await refresh(second.stations, moved);
+    assert.equal(after.changes.length, 1);
+    assert.equal(epochs(after.stations).length, 2);
+    assert.deepEqual((await refresh(after.stations, moved)).changes, []);
   });
 });
 
@@ -256,11 +386,11 @@ describe("sepa levels", () => {
   it("maps SEPA's quality codes", async () => {
     const station = await listed("sepa/536545");
     const codes = [50, 100, 140, 150, 200, 254, 77];
-    const data = codes.map((q, i) => [VALUES[0]!.data[i]![0], 1, q]);
-    serve(SERIES, withDays({ ...VALUES[0], rows: `${data.length}`, data }));
+    const data = VALUES[0]!.data.map(([stamp], i) => [stamp, 1, codes[i] ?? 50]);
+    serve(SERIES, withDays({ ...VALUES[0], data }));
     const rows = await sepa.source.observations!(station, from, to);
     assert.deepEqual(
-      rows.map((r) => r.flag),
+      rows.slice(0, codes.length).map((r) => r.flag),
       [
         Flag.good,
         Flag.interpolated,
@@ -293,7 +423,7 @@ describe("sepa levels", () => {
 
   it("asks a year in one request, under SEPA's limit on values, and caches only settled ones", async () => {
     const station = await listed("sepa/536545");
-    serve(SERIES, withDays({ ...VALUES[0], rows: "0", data: [] }));
+    serve(SERIES, empty);
     const year = new Date().getUTCFullYear();
     for (const y of [2018, year - 1])
       await sepa.source.observations!(
@@ -309,38 +439,79 @@ describe("sepa levels", () => {
 
   it("asks for no time to come, which would cost credits and hold nothing", async () => {
     const station = await listed("sepa/536545");
-    serve(SERIES, withDays({ ...VALUES[0], rows: "0", data: [] }));
+    serve(SERIES, empty);
     const year = new Date().getUTCFullYear();
     const span = (y: number) => [new Date(`${y}-01-01Z`), new Date(`${y + 1}-01-01Z`)] as const;
     assert.deepEqual(await sepa.source.observations!(station, ...span(year + 1)), []);
     assert.equal(requests.length, 0);
-    const before = Date.now();
+    mock.timers.setTime(RECORDED + 100_000);
     await sepa.source.observations!(station, ...span(year));
-    const asks = Date.parse(asked("to")[0]!);
-    assert.ok(asks >= before - 1000 && asks <= Date.now(), asked("to")[0]!);
+    assert.deepEqual(asked("to"), ["2026-12-24T14:30:00Z"]);
   });
 
-  it("refuses a reply without a day SEPA gives a mean for, whatever its count of rows says", async () => {
+  it("reads a gap from the quarter hours SEPA states it has no value for", async () => {
+    const station = await listed("sepa/506171");
+    serve(SERIES, GAP);
+    const [start, end] = [new Date("2018-10-08Z"), new Date("2018-10-16Z")];
+    const rows = await sepa.source.observations!(station, start, end);
+    assert.deepEqual(asked("gapdetection"), ["fillrange"]);
+    // The last quarter hour is the end asked for, which is left out.
+    const held = GAP[0]!.data.slice(0, -1).filter(([, level]) => level !== null).length;
+    assert.equal(rows.length, held);
+    const days = new Set(rows.map((r) => new Date(r.time).toISOString().slice(0, 10)));
+    assert.deepEqual([...days], ["2018-10-08", "2018-10-09", "2018-10-15"]);
+  });
+
+  it("refuses a reply that lacks any quarter hour asked for, whatever its count of rows says", async () => {
     const station = await listed("sepa/536545");
-    const read = (levels: string[], days: string[]) => {
-      const data = levels.map((time) => [`${time}:00.000Z`, 1, 50]);
-      serve(SERIES, withDays({ ...VALUES[0], rows: `${data.length}`, data }, days));
-      const [start, end] = [new Date("2026-12-01Z"), new Date("2026-12-05Z")];
-      return sepa.source.observations!(station, start, end);
+    const month = [new Date("2026-12-01Z"), new Date("2026-12-05Z")] as const;
+    const data = quarters("2026-12-01Z", "2026-12-05Z", () => 1);
+    const refused = async (rows: Row[], message: RegExp) => {
+      serve(SERIES, withDays(holding(rows)));
+      await assert.rejects(sepa.source.observations!(station, ...month), message);
+      serve(SERIES, [holding(rows)]);
+      const swept = await sepa.source.recent!([station], ...month);
+      assert.match(String(swept.get("sepa/536545")), message);
     };
-    const days = ["2026-12-01", "2026-12-02", "2026-12-03"];
-    assert.equal(
-      (await read(["2026-12-01T09:00", "2026-12-03T08:45", "2026-12-03T09:00"], days)).length,
-      3,
+    // One reading a day has a level on each day SEPA gives a mean for.
+    await refused(
+      data.filter(([stamp]) => stamp.includes("T09:00")),
+      /4 of 385 quarter hours/,
     );
+    await refused(data.slice(0, 1), /1 of 385 quarter hours/);
+    await refused(data.with(7, data[6]!), /gives 2026-12-01T01:30.* in place of 2026-12-01T01:45/);
+    await refused(data.with(7, ["2026-12-01T01:40:00.000Z", 1, 50]), /T01:40/);
+    await refused(data.with(7, ["2026-11-31T01:45:00.000Z", 1, 50]), /2026-11-31/);
+  });
+
+  it("refuses a gap over a day SEPA gives a mean for", async () => {
+    const station = await listed("sepa/506171");
+    const [start, end] = [new Date("2018-10-08Z"), new Date("2018-10-16Z")];
+    // SEPA gives 9 October's mean, from 09:00, and those levels run from 14:15 to 16:15.
+    const withheld = GAP[0]!.data.map((row): Row =>
+      row[0].startsWith("2018-10-09") ? [row[0], null, -1] : row,
+    );
+    serve(SERIES, [{ ...GAP[0], data: withheld }, GAP[1]]);
     await assert.rejects(
-      read(["2026-12-01T09:00", "2026-12-03T09:00"], days),
-      /536545.*2026-12-02T09:00/,
+      sepa.source.observations!(station, start, end),
+      /506171.*no level on the day from 2018-10-09T09:00/,
     );
-    // The last day runs past the end asked for, and a gap has no mean.
-    assert.equal((await read(["2026-12-01T09:00"], ["2026-12-01", "2026-12-04"])).length, 1);
-    serve(SERIES, [VALUES[0]]);
-    await assert.rejects(sepa.source.observations!(station, from, to), /daily means/);
+    serve(SERIES, [GAP[0]]);
+    await assert.rejects(sepa.source.observations!(station, start, end), /no replies.*HDay.Mean/);
+    const bad = GAP[1]!.data.with(0, ["2018-02-30T09:00:00.000Z", 1, 50]);
+    serve(SERIES, [GAP[0], { ...GAP[1], data: bad }]);
+    await assert.rejects(
+      sepa.source.observations!(station, start, end),
+      /daily mean at 2018-02-30/,
+    );
+  });
+
+  it("leaves out the mean of a day that runs past the span", async () => {
+    const station = await listed("sepa/536545");
+    const data = quarters("2026-12-01Z", "2026-12-02Z", () => null);
+    serve(SERIES, withDays(holding(data), ["2026-11-30", "2026-12-01"]));
+    const [start, end] = [new Date("2026-12-01Z"), new Date("2026-12-02Z")];
+    assert.deepEqual(await sepa.source.observations!(station, start, end), []);
   });
 
   it("refuses a level that isn't a number", async () => {
@@ -360,11 +531,14 @@ describe("sepa levels", () => {
       await assert.rejects(sepa.source.observations!(station, from, to), message);
     };
     await refused([{ ...VALUES[0], data: VALUES[0]!.data.slice(1) }], /8 of 9 rows/);
-    await refused([VALUES[1]], /no reply for sepa\/536545/i);
-    await refused([], /no reply for sepa\/536545/i);
-    await refused([{ ...VALUES[0], station_no: "1" }], /station_no/);
+    await refused([VALUES[1]], /no replies for sepa\/536545/);
+    await refused([], /no replies for sepa\/536545/);
+    await refused([VALUES[0], VALUES[0]], /2 replies for sepa\/536545/);
     await refused([{ ...VALUES[0], ts_unitsymbol: "mm" }], /ts_unitsymbol/);
-    await refused([{ ...VALUES[0], ts_shortname: "HDay.Mean" }], /ts_shortname/);
+    await refused(
+      [{ ...VALUES[0], ts_shortname: "HDay.Mean" }],
+      /no replies for sepa\/536545's 15m/,
+    );
     await refused([{ ...VALUES[0], timezone: "GMT+1" }], /timezone/);
     await refused([{ ...VALUES[0], columns: "Timestamp,Quality Code,Value" }], /columns/);
     await refused({ type: "error", message: "no" }, /isn't a list/);
@@ -393,14 +567,42 @@ describe("sepa levels", () => {
     );
   });
 
-  it("asks for a reissued series to be listed again", async () => {
-    const was = await listed("sepa/536545");
-    const is = await listed("sepa/536545", changed("536545", { ts_id: "7" }));
-    assert.equal(sepa.source.seriesChanged!(was, was), null);
-    assert.match(sepa.source.seriesChanged!(was, is)!, /61102010.*7|7.*61102010/);
-    serve(SERIES, [{ ...VALUES[0], ts_id: "7" }]);
-    const swept = await sepa.source.recent!([was], from, to);
-    assert.ok(swept.get("sepa/536545") instanceof DatumChanged);
+  it("stops the run on a refusal sent as an answer, and keeps none in the cache", async () => {
+    const station = await listed("sepa/536545");
+    const cache = mkdtempSync(join(tmpdir(), "sepa-cache-"));
+    const old = process.env.STILLWELL_CACHE;
+    process.env.STILLWELL_CACHE = cache;
+    // Loaded anew, since the cache's folder is read when it loads.
+    const { cachedText } = (await import(
+      `../src/cache.ts?${"sepa"}`
+    )) as typeof import("../src/cache.ts");
+    if (old === undefined) delete process.env.STILLWELL_CACHE;
+    else process.env.STILLWELL_CACHE = old;
+    const fetched = globalThis.fetch;
+    const answer = async (body: unknown) => {
+      globalThis.fetch = async () => new Response(JSON.stringify(body));
+      setTransport(cachedText);
+      const [start, end] = [new Date("2020-01-01Z"), new Date("2020-01-02Z")];
+      return sepa.source.observations!(station, start, end);
+    };
+    const held = () => readdirSync(cache, { recursive: true }).filter((p) => String(p).length > 40);
+    try {
+      const spent = { type: "error", code: "X", message: "Credit limit exceeded." };
+      await assert.rejects(answer(spent), Blocked);
+      assert.deepEqual(held(), []);
+      await assert.rejects(
+        answer({ type: "error", message: "no" }),
+        (error: Error) => !(error instanceof Blocked) && /isn't a list/.test(error.message),
+      );
+      await assert.rejects(answer(withDays(holding([]))), /0 of 97 quarter hours/);
+      assert.deepEqual(held(), []);
+      const data = quarters("2020-01-01Z", "2020-01-02Z", () => 1);
+      assert.equal((await answer(withDays(holding(data)))).length, 96);
+      assert.equal(held().length, 1);
+    } finally {
+      globalThis.fetch = fetched;
+      rmSync(cache, { recursive: true });
+    }
   });
 });
 
@@ -422,7 +624,7 @@ describe("sepa recent", () => {
     const stations = [await listed("sepa/536545"), await listed("sepa/536544")];
     serve(SERIES, [VALUES[1]]);
     let swept = await sepa.source.recent!(stations, from, to);
-    assert.match(String(swept.get("sepa/536545")), /no reply/i);
+    assert.match(String(swept.get("sepa/536545")), /no replies/);
     assert.equal((swept.get("sepa/536544") as unknown[]).length, 8);
     serve(SERIES, [VALUES[0], { ...VALUES[1], data: [] }]);
     swept = await sepa.source.recent!(stations, from, to);
@@ -430,9 +632,74 @@ describe("sepa recent", () => {
     assert.match(String(swept.get("sepa/536544")), /0 of 9 rows/);
   });
 
+  it("reads up to the last quarter hour, whenever it's asked", async () => {
+    const station = await listed("sepa/536545");
+    serve(SERIES);
+    const swept = await sepa.source.recent!(
+      [station],
+      new Date("2026-11-30T23:46:10Z"),
+      new Date("2026-12-01T02:07:00Z"),
+    );
+    assert.deepEqual(
+      [asked("from"), asked("to")],
+      [["2026-12-01T00:00:00Z"], ["2026-12-01T02:00:00Z"]],
+    );
+    assert.equal((swept.get("sepa/536545") as unknown[]).length, 9);
+  });
+
   it("asks nothing with no gauge to read", async () => {
     serve(SERIES);
     assert.equal((await sepa.source.recent!([], from, to)).size, 0);
     assert.equal(requests.length, 0);
+  });
+});
+
+describe("sepa flagged errata", () => {
+  const flagged = errata.filter((e) => e.source === "sepa" && e.handling === "flagged");
+  type Run = [string, string];
+  /** A level at noon of each day, flagged by us over a good one, but none within `gap`. */
+  const reader = (gap: Run | null, source_flag: Flag | undefined = Flag.good) =>
+    ({
+      levels: async (_: string, since: string, until: string) => {
+        const rows = [];
+        for (let t = Date.parse(since) + 12 * 3_600_000; t < Date.parse(until); t += 86_400_000)
+          if (!gap || t < Date.parse(gap[0]) || t >= Date.parse(gap[1]))
+            rows.push({ time: t, level: 0, flag: Flag.suspect, source_flag, epoch: 1 });
+        return rows;
+      },
+    }) as unknown as StoreReader;
+  // The days about each span aren't ours to flag, which these flag as well: only spans are read here.
+  const failure = async (e: (typeof flagged)[number], store: StoreReader) =>
+    String(await e.check!(store, e).catch((error: Error) => error));
+
+  it("fail with one of their runs never loaded", async () => {
+    assert.equal(flagged.length, 9);
+    for (const e of flagged) {
+      const runs = (e.days ?? [[e.since, e.until]]) as Run[];
+      for (const [since, until] of runs) {
+        const store = reader([since, until]);
+        const inner = store.levels.bind(store);
+        const [first, last] = [runs[0]![0], runs.at(-1)![1]];
+        // No level on the days either side of the span, so `flaggedSpan` has none to judge there.
+        store.levels = async (id, a, b) => (a >= last || b <= first ? [] : inner(id, a, b));
+        assert.match(await failure(e, store), new RegExp(`no .* levels from ${since} to`), e.id);
+      }
+    }
+  });
+
+  it("fail where SEPA's own codes weren't kept", async () => {
+    const lost = reader(null, undefined);
+    lost.levels = async (_, since) => [
+      { time: Date.parse(since), level: 0, flag: Flag.suspect, epoch: 1 },
+    ];
+    for (const e of flagged) assert.match(await failure(e, lost), /lost a source flag/, e.id);
+  });
+});
+
+describe("sepa's first load", () => {
+  it("reads the years from 2026 again when a step is retried", () => {
+    const steps = firstLoad.steps.map((s) => ("ingest" in s && s.ingest) || "");
+    const last = steps.filter((s) => s.startsWith("backfill") && Number(s.split(" ")[4]) > 2026);
+    assert.deepEqual(last, ["backfill sepa all 2026 2028"]);
   });
 });

@@ -3,8 +3,10 @@ import {
   flaggedSpan,
   splitInto,
   type ErrataFile,
+  type Erratum,
   type StoreReader,
 } from "../../errata.ts";
+import { WRONG_ZEROS } from "./index.ts";
 
 /** `station`'s levels from `since` to before `until`, a day by default; throws when the store holds none. */
 async function levels(store: StoreReader, id: string, since: string, until = dayAfter(since, 1)) {
@@ -52,6 +54,21 @@ async function apart(
     );
 }
 
+/**
+ * Throws unless `e`'s levels are suspect and keep SEPA's own codes, and each of its runs holds some in every year it
+ * touches: `flaggedSpan` counts an erratum's runs together, so it passes with one of them never loaded.
+ */
+async function flagged(store: StoreReader, e: Erratum) {
+  await flaggedSpan(store, e, undefined, { requireSourceFlag: true });
+  for (const [since, until] of e.days ?? [[e.since!, e.until!]])
+    for (let from = since; from < until;) {
+      const next = `${Number(from.slice(0, 4)) + 1}-01-01`;
+      const to = next < until ? next : until;
+      await levels(store, e.stations![0]!, from, to);
+      from = to;
+    }
+}
+
 /** How the offsets that follow were found, and what counts as one. */
 const FOUND =
   "Found by comparing SEPA's daily mean at each gauge with those of the four nearest of its other gauges, each less its own median, and looking for a week or more about 0.4 m or further off. Each run's ends were then read in the 15-minute levels, most of them against the tide at the nearest gauge in GESLA.";
@@ -92,7 +109,7 @@ export default {
       response:
         "The levels are kept on the gauge's own zero, and neither station gives an offset to Ordnance Datum. A height SEPA changes is taken as given.",
       evidence:
-        "With SEPA's heights applied, the mean level at its other gauges with a height is 0.27 to 0.63 m above Ordnance Datum in 2026, and within 0.2 m of the Environment Agency's nearest gauge, leaving out Musselburgh and Kingston, which dry at low water and whose high waters agree within 0.1 m. Arbroath's is −0.09 m, 0.50 m below Aberdeen (`ea/E70739`), with its high and low waters both low. Tarbert's is 0.24 m, 0.32 m below Millport (`ea/E74039`) and 0.27 m below Girvan. By SEPA's daily means Arbroath has sat 0.3 to 0.5 m low against Buckie since 2007, and Tarbert 0.2 to 0.35 m low against Girvan since 1999, so neither gauge moved.",
+        "With SEPA's heights applied, the mean level at its other gauges with a height is 0.27 to 0.63 m above Ordnance Datum in 2026, and within 0.2 m of the Environment Agency's nearest gauge, leaving out Musselburgh and Kingston, which dry at low water and whose high waters agree within 0.1 m. We refuse a height that puts a gauge 0.3 m or more from the gauges around it. Arbroath's is −0.09 m, 0.50 m below Aberdeen (`ea/E70739`), with its high and low waters both low. Tarbert's is 0.24 m, 0.32 m below Millport (`ea/E74039`) and 0.27 m below Girvan. By SEPA's daily means Arbroath has sat 0.3 to 0.5 m low against Buckie since 2007, and Tarbert 0.2 to 0.35 m low against Girvan since 1999, so neither gauge moved.",
       reported: null,
       report: null,
       check: async (store, e) => {
@@ -104,8 +121,13 @@ export default {
         }
         const above = async (id: string, height: number) =>
           mean(await levels(store, id, "2025-01-01", "2026-01-01")) + height;
-        const arbroath = await above("sepa/336675", -3.19);
-        const tarbert = (await above("sepa/116037", -1.777)) - (await above("sepa/133137", -1.374));
+        const girvan = (await store.station("sepa/133137"))?.datums.AOD;
+        if (girvan === undefined)
+          throw new Error("sepa/133137 gives no offset to compare Tarbert with");
+        const arbroath = await above("sepa/336675", WRONG_ZEROS["336675"]);
+        const tarbert =
+          (await above("sepa/116037", WRONG_ZEROS["116037"])) -
+          (await above("sepa/133137", girvan));
         if (arbroath > 0.05 || tarbert > -0.15)
           throw new Error(
             `SEPA's heights put 2025 at ${arbroath.toFixed(2)} m at Arbroath, and Tarbert ${tarbert.toFixed(2)} m from Girvan`,
@@ -133,7 +155,7 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        await flagged(store, e);
         await tideless(
           store,
           e.stations![0]!,
@@ -170,7 +192,7 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        await flagged(store, e);
         await tideless(
           store,
           e.stations![0]!,
@@ -193,7 +215,7 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        await flagged(store, e);
         await moved(store, e.stations![0]!, "2014-12-21", "2014-09-17", 4);
       },
     },
@@ -214,7 +236,7 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        await flagged(store, e);
         await moved(store, e.stations![0]!, "2004-02-08", "2004-02-06", 0.5);
       },
     },
@@ -232,7 +254,7 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        await flagged(store, e);
         await apart(
           store,
           e.stations![0]!,
@@ -263,7 +285,7 @@ export default {
       report: null,
       check: async (store, e) => {
         const id = e.stations![0]!;
-        await flaggedSpan(store, e);
+        await flagged(store, e);
         const highest = Math.max(...(await levels(store, id, "2008-06-20", "2008-06-23")));
         if (highest > 3.5)
           throw new Error(`${id} reaches ${highest.toFixed(2)} m from 20 to 22 June 2008`);
@@ -289,7 +311,7 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        await flagged(store, e);
         await apart(
           store,
           e.stations![0]!,
@@ -314,7 +336,7 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        await flagged(store, e);
         await moved(store, e.stations![0]!, "2016-07-19", "2016-09-02", -0.4);
       },
     },
@@ -336,7 +358,7 @@ export default {
       reported: null,
       report: null,
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        await flagged(store, e);
         await tideless(store, e.stations![0]!, ["2018-08-19", "2018-08-25", "2018-10-05"], 0.1);
       },
     },

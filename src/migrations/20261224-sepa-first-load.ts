@@ -58,8 +58,8 @@ const ERRATA_YEARS: [string, number, number][] = [
 
 // SEPA charges about 36 credits for a gauge's year, or as much of it as has passed, and 5,000 a day is all its
 // documentation gives a caller with no key. In December 2026 the steps cost about 4,350, and each ten days of 2027 add
-// 21. A step SEPA refuses for credits keeps the years it wrote, and `--skip-written` leaves those out when the step is
-// retried another day. The year under way is read each time, and one that hasn't begun costs nothing.
+// 21. A step SEPA refuses for credits fails, keeps the years it wrote, and waits for a maintainer to dispatch `retry` or
+// for a fix to merge. `--skip-written` then leaves those years out. A year that hasn't begun costs nothing.
 export default {
   description:
     "Load SEPA's tide gauges from 2023, Gourock's whole record, and the years its errata read",
@@ -71,8 +71,9 @@ export default {
     })),
     { ingest: `backfill ${metadata.id} ${GOUROCK} 2014 2021 --skip-written` },
     { ingest: `backfill ${metadata.id} all ${SINCE} 2026 --skip-written` },
-    // 2027 is there for a run after New Year, which would otherwise leave its first days to the poller.
-    { ingest: `backfill ${metadata.id} all 2026 2028 --skip-written` },
+    // 2027 is there for a run after New Year, which would otherwise leave its first days to the poller. Neither year is
+    // skipped, since 2026 written in December and retried in January would lack its last days.
+    { ingest: `backfill ${metadata.id} all 2026 2028` },
     { ingest: `compact ${metadata.id} --rebuild-bounds` },
     { ingest: "publish" },
     {
