@@ -2,8 +2,8 @@
 import { DAY_MS, type Probes } from "../canary.ts";
 import * as estonia from "./index.ts";
 
-/** Checked years stay under 0.75, and telemetry over 0.85, in any ten days since 2019. */
-const TELEMETRY_SHARE = 0.8;
+/** Every station's telemetry is over this, and in each checked year some stations have a share of 0. */
+const TELEMETRY_SHARE = 0.75;
 
 export const probes: Probes = {
   // The station list, any station it lacks, Kunda's newest days, and whether the first year taken as preliminary still is.
@@ -15,10 +15,11 @@ export const probes: Probes = {
       if (unlisted.length)
         throw new Error(`The agency has coastal stations the adapter doesn't list: ${unlisted}`);
       const year = estonia.checked.through + 1;
-      const share = await estonia.telemetryShare(year);
-      if (share < TELEMETRY_SHARE)
+      const shares = await estonia.telemetryShares(year);
+      const replaced = [...shares].filter(([, share]) => share < TELEMETRY_SHARE);
+      if (replaced.length)
         throw new Error(
-          `The agency has replaced ${year} with checked data: check the errata in it, then set \`checked.through\` to ${year}`,
+          `The agency has replaced ${year} with checked data at ${replaced.length} of ${shares.size} stations (${replaced.map(([code]) => code).join(", ")}): check the errata in it, then set \`checked.through\` to ${year}. The others may be replaced too, since checked values can keep the telemetry's digits`,
         );
       return estonia.levels(
         "26045",

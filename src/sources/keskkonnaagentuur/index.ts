@@ -45,9 +45,6 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const SERIES = "WL avg";
 
-/** The service cuts an answer here with status 200 and no sign of it in the body. */
-const ROW_LIMIT = 20_000;
-
 /** No station has values before this. */
 const RECORD_START = Date.parse("2012-01-01T00:00:00Z");
 
@@ -94,24 +91,30 @@ async function pace(): Promise<void> {
 /** `2024-12-31T18:00:00`, the service's form of a UTC time. */
 const stamp = (time: number) => new Date(time).toISOString().slice(0, 19);
 
-function query(filters: [string, string][]): Promise<string> {
+/** The service cuts a long answer at a row limit and calls it a success, so a `whole` one is counted, which nearly doubles its time. */
+async function query(
+  filters: [string, string][],
+  { whole = true } = {},
+): Promise<Record<string, unknown>[]> {
   const params = new URLSearchParams([["aegrida_nimi", `eq.${SERIES}`], ...filters]);
   // Checked data replaces a past year's values at the same address, so none is read from the cache.
-  return getText(`${SERVICE}?${params}`, {
+  const text = await getText(`${SERVICE}?${params}`, {
     fresh: true,
     pace,
-    headers: { Accept: "application/json" },
+    whole,
+    headers: { Accept: "application/json", ...(whole && { Prefer: "count=exact" }) },
   });
+  return list(text);
 }
 
 /** The service answers by station code in seconds, and times out on any other filter over a span of days. */
 const COASTAL: [string, string] = ["jaam_kood", `in.(${Object.keys(RELAYS).join(",")})`];
+/** Hours a station had no value for are rows too. */
+const WITH_VALUE: [string, string] = ["vaartus", "not.is.null"];
 
 function list(text: string): Record<string, unknown>[] {
   const rows: unknown = JSON.parse(text);
   if (!Array.isArray(rows)) throw new Error("The agency's answer isn't a list of rows");
-  if (rows.length >= ROW_LIMIT)
-    throw new Error(`The agency's answer reaches its ${ROW_LIMIT}-row limit, so it may be cut`);
   return rows as Record<string, unknown>[];
 }
 
@@ -122,6 +125,12 @@ const TALLINN = new Intl.DateTimeFormat("sv-SE", {
 });
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:00:00$/;
 
+/** The service's UTC time, or NaN where it isn't a real hour. */
+function timeOf(utc: unknown): number {
+  const time = typeof utc === "string" && TIME.test(utc) ? Date.parse(`${utc}Z`) : NaN;
+  return Number.isFinite(time) && stamp(time) === utc ? time : NaN;
+}
+
 /** An hour's start and its mean, in centimeters above the gauge zero. */
 interface Hour {
   time: number;
@@ -129,20 +138,16 @@ interface Hour {
 }
 
 /** A station's hours that have a value, in order. Exported for tests. */
-export function parse(text: string, code: string): Hour[] {
+export function parse(rows: Record<string, unknown>[], code: string): Hour[] {
   const out: Hour[] = [];
   let last = -Infinity;
-  for (const row of list(text)) {
+  for (const row of rows) {
     const said = JSON.stringify(row);
     if (String(row.jaam_kood) !== code || row.aegrida_nimi !== SERIES)
       throw new Error(`The agency sent ${code} a row of another station or series: ${said}`);
     const { timeline_ts_utc: utc, timeline_ts_local: local, vaartus: cm } = row;
-    const time = typeof utc === "string" && TIME.test(utc) ? Date.parse(`${utc}Z`) : NaN;
-    if (
-      !Number.isFinite(time) ||
-      stamp(time) !== utc ||
-      (cm !== null && (typeof cm !== "number" || !Number.isFinite(cm)))
-    )
+    const time = timeOf(utc);
+    if (!Number.isFinite(time) || (cm !== null && (typeof cm !== "number" || !Number.isFinite(cm))))
       throw new Error(`The agency sent ${code} a row this adapter can't read: ${said}`);
     if (time <= last) throw new Error(`The agency sent ${code} a time out of order: ${said}`);
     last = time;
@@ -195,7 +200,7 @@ const firstHour = (time: Date) => Math.ceil(time.getTime() / HOUR_MS - 0.5) * HO
 export async function levels(code: string, start: Date, end: Date): Promise<Observation[]> {
   // The service stamps an hour with its start (erratum `keskkonnaagentuur-hours-stamped-at-start`).
   const from = Math.max(firstHour(start), RECORD_START);
-  const to = firstHour(end);
+  const to = Math.min(firstHour(end), Date.now());
   const out: Observation[] = [];
   for (let a = from; a < to;) {
     const b = Math.min(to, Date.UTC(new Date(a).getUTCFullYear() + 1, 0, 1));
@@ -209,14 +214,15 @@ export async function levels(code: string, start: Date, end: Date): Promise<Obse
       ]),
       code,
     );
-    if (!hours.length) await confirmEmpty(a, b);
+    const inside = hours.filter(({ time }) => time >= a && time < b);
+    if (!inside.length) await confirmEmpty(a, b);
     const lines = filled(hours);
-    for (const { time, cm } of hours) {
-      if (time < a || time >= b) continue;
+    for (const { time, cm } of inside) {
       const replaced = new Date(time).getUTCFullYear() <= checked.through;
       out.push({
         time: time + HOUR_MS / 2,
         level: Math.round(cm * 10 - 5000) / 1000,
+        // A filled hour the agency hasn't checked stays preliminary, so the refetch reads it again.
         flag: Math.max(
           replaced ? Flag.good : Flag.preliminary,
           lines.has(time) ? Flag.interpolated : Flag.good,
@@ -234,21 +240,22 @@ const LATE_MS = 5 * DAY_MS;
 /** Throws where the service holds no coastal station's values over [a, b), since it then lost them all. */
 async function confirmEmpty(a: number, b: number): Promise<void> {
   if (a > Date.now() - LATE_MS) return;
-  const others = list(
-    await query([
+  const others = await query(
+    [
       ["select", "jaam_kood,timeline_ts_utc"],
       COASTAL,
+      WITH_VALUE,
       ["timeline_ts_utc", `gte.${stamp(a)}`],
       ["timeline_ts_utc", `lt.${stamp(b)}`],
       ["limit", "1"],
-    ]),
+    ],
+    { whole: false },
   );
   if (!others.length)
     throw new Error(`The agency's service has no coastal levels at all from ${stamp(a)}`);
 }
 
 const DESCRIBED = "jaam_kood,jaam_nimi,jaam_laiuskraad,jaam_pikkuskraad,timeline_ts_utc";
-/** Fifteen stations' hours over this stay well inside the row limit. */
 const LISTED_MS = 7 * DAY_MS;
 /** A station silent for longer is `inactive`. */
 const ACTIVE_MS = 60 * DAY_MS;
@@ -259,22 +266,25 @@ export async function stations(): Promise<ListedStation[]> {
   const recent = await query([
     ["select", DESCRIBED],
     COASTAL,
+    WITH_VALUE,
     ["timeline_ts_utc", `gte.${stamp(Date.now() - LISTED_MS)}`],
     ["order", "timeline_ts_utc.desc,jaam_kood"],
   ]);
-  for (const row of list(recent)) {
+  for (const row of recent) {
     const code = String(row.jaam_kood);
     if (!latest.has(code)) latest.set(code, row);
   }
   for (const code of Object.keys(RELAYS)) {
     if (latest.has(code)) continue;
-    const [row] = list(
-      await query([
+    const [row] = await query(
+      [
         ["select", DESCRIBED],
         ["jaam_kood", `eq.${code}`],
+        WITH_VALUE,
         ["order", "timeline_ts_utc.desc"],
         ["limit", "1"],
-      ]),
+      ],
+      { whole: false },
     );
     if (!row) throw new Error(`The agency's service has no levels for station ${code}`);
     latest.set(code, row);
@@ -282,15 +292,17 @@ export async function stations(): Promise<ListedStation[]> {
   return [...latest]
     .map(([code, row]): ListedStation => {
       const { jaam_nimi: name, jaam_laiuskraad: lat, jaam_pikkuskraad: lon } = row;
-      const newest = Date.parse(`${String(row.timeline_ts_utc)}Z`);
+      const newest = timeOf(row.timeline_ts_utc);
+      const relay = RELAYS[code];
       if (
+        !relay ||
+        String(row.jaam_kood) !== code ||
         typeof name !== "string" ||
         typeof lat !== "number" ||
         typeof lon !== "number" ||
         !Number.isFinite(newest)
       )
         throw new Error(`The agency describes station ${code} as ${JSON.stringify(row)}`);
-      const relay = RELAYS[code];
       return {
         ...stationDefaults(metadata),
         id: `${metadata.id}/${code}`,
@@ -307,7 +319,7 @@ export async function stations(): Promise<ListedStation[]> {
         first: null,
         last: null,
         tide_station: null,
-        same_as: relay ? [`cmems/${relay}`] : [],
+        same_as: [`cmems/${relay}`],
         status: newest > Date.now() - ACTIVE_MS ? "active" : "inactive",
         live: false,
         min_interval_s: null,
@@ -319,32 +331,46 @@ export async function stations(): Promise<ListedStation[]> {
 
 /** The codes of the stations with a level at `hour` whose full names say they're coastal, as `rannikujaam` does. */
 export async function coastalCodes(hour: Date): Promise<string[]> {
-  const rows = list(
-    await query([
+  const rows = await query(
+    [
       ["select", "jaam_kood"],
       ["jaam_taisnimi", "ilike.*rannik*"],
       ["timeline_ts_utc", `eq.${stamp(hour.getTime())}`],
-    ]),
+    ],
+    // A search by name takes half the service's one-minute limit already, and counting doubles it.
+    { whole: false },
   );
   return rows.map((row) => String(row.jaam_kood));
 }
 
+/** The fewest values, of ten days' 240, that can tell a station's telemetry from checked data. */
+const SHARE_VALUES = 48;
+
 /**
- * The share of coastal values over the first days of `year` given to a
- * hundredth of a centimeter, as nearly all telemetry is and checked data isn't.
+ * Each station's share of values over the first ten days of `year` given to a
+ * hundredth of a centimeter, as about nine in ten telemetry values are, and at
+ * some stations no checked one is.
  */
-export async function telemetryShare(year: number): Promise<number> {
+export async function telemetryShares(year: number): Promise<Map<string, number>> {
   const start = Date.UTC(year, 0, 1);
-  const values = list(
-    await query([
-      ["select", "vaartus"],
-      COASTAL,
-      ["timeline_ts_utc", `gte.${stamp(start)}`],
-      ["timeline_ts_utc", `lt.${stamp(start + 10 * DAY_MS)}`],
-      ["vaartus", "not.is.null"],
-    ]),
-  ).map((row) => Number(row.vaartus) * 10);
-  return values.filter((v) => Math.abs(v - Math.round(v)) > 1e-6).length / values.length;
+  const rows = await query([
+    ["select", "jaam_kood,vaartus"],
+    COASTAL,
+    ["timeline_ts_utc", `gte.${stamp(start)}`],
+    ["timeline_ts_utc", `lt.${stamp(start + 10 * DAY_MS)}`],
+    WITH_VALUE,
+  ]);
+  const shares = new Map<string, number>();
+  for (const [code, own] of Map.groupBy(rows, (row) => String(row.jaam_kood))) {
+    const tenths = own.map((row) => Number(row.vaartus) * 10);
+    const finer = tenths.filter((v) => Math.abs(v - Math.round(v)) > 1e-6);
+    if (own.length >= SHARE_VALUES) shares.set(code, finer.length / own.length);
+  }
+  if (!shares.size)
+    throw new Error(
+      `The agency's service has ${rows.length} values in early ${year}: no station has enough values to tell checked data by`,
+    );
+  return shares;
 }
 
 export const source: Source = {
@@ -352,7 +378,7 @@ export const source: Source = {
   // The poller doesn't read the source, so the refetch brings in every station's new months too.
   schedule: {
     refetch: (today) => [
-      ["all", firstOfMonth(today, -2), firstOfMonth(today, 1)],
+      ["all", firstOfMonth(today, -2), firstOfMonth(today, 1), "--with-inactive"],
       ["preliminary", `${yearOf(today) - REFETCH_YEARS}`, firstOfMonth(today, 1)],
     ],
   },

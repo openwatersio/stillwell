@@ -9,14 +9,13 @@ Hourly mean sea levels at the coastal stations of the Estonian Environment Agenc
 
 ## Processing and revisions
 
-- **Units:** centimeters above the gauge zero, which the agency puts at −500 cm in EH2000 at every coastal station. The store takes 500 off and rounds to the millimeter.
-- **Datum:** `EH2000`, Estonia's height system and its realization of the European EVRS, tied to the Amsterdam zero. Estonia used the Baltic system (BK77, the Kronstadt zero) until 2018, and the agency's older publications give levels in it. The service's values are on one zero throughout: from 2012 to 2026, the yearly median difference from Tallinn University of Technology's, the Finnish Meteorological Institute's and SMHI's gauges stays within about 8 cm, with no step around 2018 near the 15 to 24 cm between the two systems. So no station has a datum epoch.
+- **Units:** centimeters above the gauge zero, which the agency's [description of the dataset](https://keskkonnaportaal.ee/et/avaandmed/hudroloogilise-seire-andmestik/hudroloogilise-seire-andmestiku-kirjeldus) puts at −500 cm in EH2000 at every coastal station. The store takes 500 off and rounds to the millimeter.
+- **Datum:** `EH2000`, Estonia's height system and its realization of the European EVRS, tied to the Amsterdam zero. Estonia used the Baltic system (BK77, the Kronstadt zero) until 2018, and the agency's older publications give levels in it. The service's values are on one zero throughout, with no step at the change against Tallinn University of Technology's, the Finnish Meteorological Institute's and SMHI's gauges, so no station has a datum epoch.
 - **Times:** the service gives each hour in UTC and in local time, and the two agree at every value through every change of summer time. The time is the start of the hour averaged, which the agency doesn't say, so each mean is stored half an hour later, at the middle of its hour (erratum `keskkonnaagentuur-hours-stamped-at-start`).
-- **Flags:** the service has none. A value is `good` in a year the agency has replaced with checked data and `preliminary` after, and `interpolated` inside a long straight line that fills a gap (erratum `keskkonnaagentuur-straight-lines`). Levels copied from another station, stuck, stepped or spiking are flagged `suspect`, each by an erratum.
-- **When values count as final:** the agency replaces a calendar year's telemetry with checked data, after the first quarter of the next year by its own account, at the same address and with nothing to say so. The two can be told apart by their digits: nearly nine in ten telemetry values have a hundredth of a centimeter, and across the stations far fewer checked ones do. By that test the change falls exactly at a UTC new year, the same one at every station. `checked` in `index.ts` holds the last year replaced, and the weekly canary fails once the next one is. After it's moved on, the monthly refetch reads that year again as `good`.
+- **Flags:** the service has none. A value is `preliminary` until the agency replaces its year with checked data. After that it's `good`, or `interpolated` inside a long straight line that fills a gap (erratum `keskkonnaagentuur-straight-lines`). Levels copied from another station, stuck, stepped or spiking are flagged `suspect`, each by an erratum.
+- **When values count as final:** the agency replaces a calendar year's telemetry with checked data, after the first quarter of the next year by its own account, at the same address and with nothing to say so. The two can be told apart by their digits: about nine in ten telemetry values have a hundredth of a centimeter, and in every checked year some stations have none that do. By that test the change falls exactly at a UTC new year. `checked` in `index.ts` holds the last year replaced, and the weekly canary fails once any station's next year is. After it's moved on, the monthly refetch reads that year again as `good`.
 - **Freshness:** the service is updated once a day with the values up to the end of the local day before, so no station is polled hourly.
-- **Links:** Copernicus Marine relays these gauges' telemetry from 2026 (institution `ESTEA`), and each station is linked to that record of it. The two share an originator, so one can't check the other. Copernicus and GESLA also hold Tallinn University of Technology's own gauges, at some of the same harbors, which are different instruments.
-- **Independent checks:** the Baltic has almost no tide, so `clock-check` has nothing to work with. Hourly levels were compared at shifted times with Tallinn University of Technology's gauge at Virtsu instead, 190 m from the agency's. The comparison tells an hour's start, middle and end apart, and can't show an error of a few minutes. That gauge, the university's others and the Finnish and Swedish ones are also the reference for the datum and the errata.
+- **Independent checks:** the Baltic has almost no tide, so `clock-check` has nothing to work with. Hourly levels were compared at shifted times with Tallinn University of Technology's gauge at Virtsu instead, 190 m from the agency's. The comparison tells an hour's start, middle and end apart, and can't show an error of a few minutes. That gauge, the university's others and the Finnish and Swedish ones are also the reference for the datum and the errata. Copernicus's records of the agency's gauges come from the agency too, so they aren't independent.
 
 ## Known limitations
 
@@ -27,18 +26,18 @@ Hourly mean sea levels at the coastal stations of the Estonian Environment Agenc
 
 ## Running ingest
 
-- **Limits:** a query returns at most 20,000 rows, and one that would return more is cut with nothing to say so. The adapter asks for one station and one year at a time and fails on an answer that reaches the limit. The agency states no rate limit, and requests start at least a second apart. One takes about 5 seconds.
-- **Filters:** the service answers in seconds where the query names station codes. A filter on the station's name over a span of days times out after a minute, so the station list asks for the known codes, and the canary looks for coastal stations it doesn't have.
-- **Empty answers:** where a station has no values, the adapter asks whether any coastal station does, and fails if none does.
+- **Limits:** a query returns at most 20,000 rows, and a longer answer is cut and still sent as a success. The adapter asks for one station and one year at a time, has the service count the rows that match, and fails where the answer holds fewer. That shows the answer wasn't cut. It can't show that the agency's table is whole. The agency states no rate limit, and requests start at least a second apart. A station's year takes about 11 seconds, 4 or 5 of them for the count.
+- **Filters:** the service answers in seconds where the query names station codes. A filter on the station's name over a span of days times out after a minute, so the station list asks for the known codes, and the canary looks for coastal stations it doesn't have. Its search takes nearly half that minute, and counting would double it, so it isn't counted.
+- **Empty answers:** where a station has no values in the time asked for, the adapter asks whether any coastal station has one, and fails if none does. It doesn't ask about a span that starts in the last five days, which can be empty because the service is late. An outage then reads as no values, and the next refetch fills it.
 
 ### Backfill
 
 ```bash
-node scripts/ingest.ts backfill keskkonnaagentuur all 2012 2027 --with-inactive
+node scripts/ingest.ts backfill keskkonnaagentuur all 2012 2028 --with-inactive
 ```
 
-That is one request for each station and year, and a second one where the year is empty: about half an hour.
+That is one request for each station and year, and a second one where the year is empty: about a quarter of an hour.
 
 ### Scheduled runs
 
-Monthly refreshes the list, fetches every station's last two months and this one, and reads each station again from its earliest preliminary value.
+Monthly refreshes the list, fetches every station's last two months and this one, those silent for over 60 days (`inactive`) included, and reads each station again from its earliest preliminary value.
