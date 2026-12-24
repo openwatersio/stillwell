@@ -1,0 +1,19 @@
+{
+  "/KiWIS/KiWIS": {
+    "$": "array",
+    "$[]": "array | object",
+    "$[].columns": "string",
+    "$[].data": "array",
+    "$[].data[]": "array",
+    "$[].data[][]": "number | string",
+    "$[].rows": "string",
+    "$[].station_no": "string",
+    "$[].stationparameter_no": "string",
+    "$[].timezone": "string",
+    "$[].ts_id": "string",
+    "$[].ts_shortname": "string",
+    "$[].ts_spacing": "string",
+    "$[].ts_unitsymbol": "string",
+    "$[][]": "string"
+  }
+}

@@ -30,6 +30,7 @@ import { source as pegelonline } from "./pegelonline/index.ts";
 import { source as qld } from "./qld/index.ts";
 import { source as refmar } from "./refmar/index.ts";
 import { source as rws } from "./rws/index.ts";
+import { source as sepa } from "./sepa/index.ts";
 import { source as sfwmd } from "./sfwmd/index.ts";
 import { source as smhi } from "./smhi/index.ts";
 import { source as socib } from "./socib/index.ts";
@@ -62,6 +63,7 @@ import pegelonlineErrata from "./pegelonline/errata.ts";
 import qldErrata from "./qld/errata.ts";
 import refmarErrata from "./refmar/errata.ts";
 import rwsErrata from "./rws/errata.ts";
+import sepaErrata from "./sepa/errata.ts";
 import sfwmdErrata from "./sfwmd/errata.ts";
 import smhiErrata from "./smhi/errata.ts";
 import socibErrata from "./socib/errata.ts";
@@ -100,6 +102,7 @@ const adapters: Record<string, Source> = {
   qld,
   refmar,
   rws,
+  sepa,
   sfwmd,
   smhi,
   socib,
@@ -147,6 +150,7 @@ export const errataFiles: Record<string, ErrataFile> = {
   qld: qldErrata,
   refmar: refmarErrata,
   rws: rwsErrata,
+  sepa: sepaErrata,
   sfwmd: sfwmdErrata,
   smhi: smhiErrata,
   socib: socibErrata,
