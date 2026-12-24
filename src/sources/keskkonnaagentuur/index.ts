@@ -27,7 +27,8 @@ export const metadata: SourceMetadata = {
     commercial_use: true,
     redistribution: true,
   },
-  attribution: "Estonian Environment Agency (Keskkonnaagentuur)",
+  attribution: "Keskkonnaagentuur",
+  // Both are on https://www.ilmateenistus.ee/meist/kontakt/.
   contact: {
     email: "klienditugi@envir.ee",
     url: "https://www.ilmateenistus.ee/meist/tagasiside/",
