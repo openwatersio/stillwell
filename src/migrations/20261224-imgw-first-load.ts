@@ -1,6 +1,11 @@
 import type { Migration } from "../jobs/migrations.ts";
 import { metadata } from "../sources/imgw/index.ts";
-import { exists, readObservationFile, readPublishedStations } from "../store/parquet.ts";
+import {
+  readObservationFile,
+  readObservationsBetween,
+  readPublishedStations,
+  readYearStats,
+} from "../store/parquet.ts";
 import { seriesPath, stationsPath } from "../store/paths.ts";
 import { readYears } from "../store/years.ts";
 
@@ -31,7 +36,8 @@ const LAST_YEAR = 2026;
 const EMPTY = { station: "154190050", year: 2023 };
 const GDYNIA = "154180120";
 const GDYNIA_SPLIT = "2014-01-01T00:00:00Z";
-const TEN_MINUTES_MS = 600_000;
+/** A day of levels, room for IMGW to issue a month again before this runs. */
+const SPARE = 144;
 
 export default {
   description: "Load IMGW-PIB's Baltic and lagoon levels from the start of its archive",
@@ -45,6 +51,7 @@ export default {
     { ingest: "publish" },
     {
       check: "Every IMGW gauge is published on its own zero with its whole archive and no more",
+      // It counts levels, so a gauge short by up to `SPARE` passes, and so do levels with wrong values.
       async verify(store) {
         const published = new Map(
           (await readPublishedStations(stationsPath(store)))
@@ -56,13 +63,10 @@ export default {
 
         const inventory = await readYears(store, metadata.id);
         if (!inventory) throw new Error("IMGW has no inventory");
-        const files = new Map<string, number>();
+        const files = new Set<string>();
         for (const row of inventory.values()) {
           if (row.year === null) throw new Error(`${row.id} is marked as being written`);
-          files.set(
-            `${row.id} ${row.epoch} ${row.year}`,
-            (row.flags ?? []).reduce((a, b) => a + b, 0),
-          );
+          files.add(`${row.id} ${row.epoch} ${row.year}`);
         }
 
         for (const [id, [first, expected]] of Object.entries(ARCHIVE)) {
@@ -81,31 +85,30 @@ export default {
           if (Number(station.first?.slice(0, 4)) !== first)
             throw new Error(`${station.id} starts at ${station.first}, not in ${first}`);
 
+          const ended: string[] = [];
           let stored = 0;
           for (let year = first; year <= LAST_YEAR; year++) {
             if (id === EMPTY.station && year === EMPTY.year) continue;
             const epoch = id === GDYNIA && year >= 2014 ? 2 : 1;
             const key = `${station.id} ${epoch} ${year}`;
-            const levels = files.get(key);
-            if (
-              levels === undefined ||
-              !(await exists(seriesPath(store, "levels", metadata.id, id, year, epoch)))
-            )
+            if (!files.delete(key))
               throw new Error(`${station.id} has no ${year} file in epoch ${epoch}`);
-            stored += levels;
-            files.delete(key);
+            const path = seriesPath(store, "levels", metadata.id, id, year, epoch);
+            if (year < LAST_YEAR) ended.push(path);
+            // Later levels don't count, or they would stand in for lost ones.
+            else
+              stored += (await readObservationsBetween(path, Date.UTC(year, 0, 1), COUNTED_TO))
+                .length;
           }
-          // IMGW can issue a month again with a few levels more or fewer.
-          const fewest = expected * 0.998;
-          // Levels since the count add at most one every ten minutes.
-          const most = expected * 1.002 + (Date.now() - COUNTED_TO) / TEN_MINUTES_MS;
-          if (stored < fewest || stored > most)
+          for (const { flags } of (await readYearStats(ended)).values())
+            stored += flags.reduce((a, b) => a + b, 0);
+          if (Math.abs(stored - expected) > SPARE)
             throw new Error(
-              `${station.id} holds ${stored} levels to ${LAST_YEAR}, not about ${expected}`,
+              `${station.id} holds ${stored} levels to the end of November 2026, not ${expected}`,
             );
         }
         // The poller can have begun a file for a year since.
-        const unexpected = [...files.keys()].filter(
+        const unexpected = [...files].filter(
           (key) => Number(key.split(" ")[2]) <= LAST_YEAR || !(key.split(/[/ ]/)[1]! in ARCHIVE),
         );
         if (unexpected.length)
