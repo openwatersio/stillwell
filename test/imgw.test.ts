@@ -3,9 +3,11 @@ import { readFile } from "node:fs/promises";
 import { after, beforeEach, test } from "node:test";
 import { DatumChanged } from "../src/epochs.ts";
 import { fetchText, setTransport, type RequestOptions } from "../src/http.ts";
-import { Flag, type Station } from "../src/schema.ts";
+import { Flag, type Station, type StoredStation } from "../src/schema.ts";
 import { forgetMonths, pacing, parseRows, recent, stations } from "../src/sources/imgw/index.ts";
+import { probes } from "../src/sources/imgw/canary.ts";
 import { sourceOf } from "../src/sources/index.ts";
+import { mergeStationList } from "../src/stations.ts";
 
 const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
 type Row = Record<string, string | null>;
@@ -32,7 +34,8 @@ function serve(live: Row[] = LIVE, zips = ZIPS): void {
 
 const changed = (id: string, fields: Row) =>
   LIVE.map((r) => (r.id_stacji === id ? { ...r, ...fields } : r));
-const listed = async () => (await stations()) as unknown as (Station & { gauge_zero_m: number })[];
+const listed = async (previous?: Station[]) =>
+  (await stations(previous)) as unknown as (Station & { gauge_zero_m: number })[];
 
 beforeEach(() => {
   pacing.requestMs = 0;
@@ -63,25 +66,73 @@ test("lists the coastal and lagoon gauges alone, each on its own zero with the z
   assert.equal((lebsko as { reference?: unknown }).reference, null);
 });
 
-test("a listed gauge the reply leaves out, or places at 0, 0, keeps its entry", async () => {
+const without = (id: string) => LIVE.filter((r) => r.id_stacji !== id);
+/** Replies that say too little of Gdynia to confirm its zero. */
+const UNCONFIRMED: [string, Row[]][] = [
+  ["left out", without("154180120")],
+  ["at 0, 0", changed("154180120", { lat: "0", lon: "0" })],
+  ["with no zero", changed("154180120", { rzedna_zerawodowskazu: null })],
+  ["with a zero it can't read", changed("154180120", { rzedna_zerawodowskazu: "-4,913" })],
+  ["with a zero past any number", changed("154180120", { rzedna_zerawodowskazu: "9".repeat(310) })],
+  ["with a level that has no stamp", changed("154180120", { stan_wody_data_pomiaru: null })],
+];
+
+test("a gauge whose zero a reply doesn't confirm keeps its entry, and the other gauges refresh", async () => {
   const before = await listed();
-  serve(LIVE.filter((r) => r.id_stacji !== "154180120"));
-  assert.deepEqual(await stations(before), before);
-  serve(changed("154180120", { lat: "0", lon: "0" }));
-  assert.deepEqual(await stations(before), before);
-  assert.equal(
-    (await stations()).length,
-    before.length - 1,
-    "with no entry to keep, it isn't listed",
-  );
+  for (const [what, live] of UNCONFIRMED) {
+    serve(live);
+    const after = await listed(before);
+    const others = (list: Station[]) => list.filter((s) => s.id !== "imgw/154180120");
+    assert.deepEqual(others(after), others(before), what);
+    const gdynia = after.find((s) => s.id === "imgw/154180120")!;
+    assert.deepEqual([gdynia.datum, gdynia.gauge_zero_m], [null, -4.913], what);
+  }
   serve([]);
   await assert.rejects(stations(before), /no stations/);
 });
 
-test("a gauge zero missing from one reply keeps the one the list has", async () => {
-  const before = await listed();
-  serve(changed("154180120", { rzedna_zerawodowskazu: null }));
-  assert.deepEqual(await stations(before), before);
+test("a reply that doesn't confirm a gauge's zero doesn't stretch its epoch past the last that did", async () => {
+  const refresh = async (previous: StoredStation[], live: Row[], now: string) => {
+    serve(live);
+    return mergeStationList(previous, await stations(previous), {
+      now,
+      offsets: [0, 0],
+      decisions: {},
+      archive: "previous",
+    });
+  };
+  const moved = changed("154180120", { rzedna_zerawodowskazu: "-5.080" });
+  const gdynia = (list: { stations: StoredStation[] }) =>
+    list.stations.find((s) => s.id === "imgw/154180120")!;
+  for (const [what, live] of UNCONFIRMED) {
+    const january = await refresh([], LIVE, "2027-01-02T00:00:00.000Z");
+    const february = await refresh(january.stations, live, "2027-02-02T00:00:00.000Z");
+    assert.deepEqual(february.changes, [], what);
+    assert.equal((gdynia(february) as { gauge_zero_m?: number }).gauge_zero_m, -4.913, what);
+    assert.equal(gdynia(february).datum, "ZERO", what);
+    const march = await refresh(february.stations, moved, "2027-03-02T00:00:00.000Z");
+    assert.deepEqual(
+      gdynia(march).epochs.map((e) => [e.since, e.until]),
+      [
+        [null, "2027-01-02T00:00:00Z"],
+        ["2027-03-02T00:00:00Z", null],
+      ],
+      what,
+    );
+  }
+});
+
+test("a first list, and so the canary, fails on a reply short of a gauge", async () => {
+  for (const live of [
+    LIVE.filter((r) => r.id_stacji === "154180120"),
+    without("154190050"),
+    changed("154180120", { lat: "0", lon: "0" }),
+  ]) {
+    serve(live);
+    await assert.rejects(stations(), /no usable entry for/);
+    const day = [new Date("2026-12-24T00:00Z"), new Date("2026-12-24T14:00Z")] as const;
+    await assert.rejects(async () => probes.imgw!.run(...day), /no usable entry for/);
+  }
 });
 
 test("reads the live level in meters at its UTC stamp, once for every station", async () => {
@@ -192,7 +243,7 @@ test("a month the archive should hold fails when it answers that it doesn't", as
   await assert.rejects(read("2026-11-01", "2026-12-01"), /2026-11/);
 });
 
-test("only a settled month's zip may come from the cache, and only a zip is kept", async (t) => {
+test("only a settled month's zip may come from the cache", async (t) => {
   t.mock.method(Date, "now", () => Date.parse("2026-12-24T12:00:00Z"));
   const gdynia = (await listed()).find((s) => s.id === "imgw/154180120")!;
   await imgw.observations!(gdynia, new Date("2024-06-01"), new Date("2024-07-01"));
@@ -200,8 +251,6 @@ test("only a settled month's zip may come from the cache, and only a zip is kept
   const [old, latest] = calls.filter((c) => c.url.endsWith(".zip"));
   assert.equal(old!.options.fresh, false);
   assert.equal(latest!.options.fresh, true);
-  assert.equal(old!.options.keep!(ZIPS["2024-06"]!), true);
-  assert.equal(old!.options.keep!(NOT_FOUND), false);
 });
 
 const parse = async (text: string) => parseRows(new Blob([text]).stream(), "2024-06");
@@ -227,7 +276,7 @@ test("reads a row after a byte order mark, which one month's file has at each of
   assert.deepEqual(got.get("154180120")!.level, [4950, 4960]);
 });
 
-test("a scoped row it can't read fails the month, and another station's doesn't", async () => {
+test("a row it can't read fails the month", async () => {
   const good = at("00:00", "495.0");
   for (const bad of [
     at("00:10", ""),
@@ -241,10 +290,6 @@ test("a scoped row it can't read fails the month, and another station's doesn't"
     ` ${at("00:10", "495.0")}`,
   ])
     await assert.rejects(rows(good + bad), /2024-06/, bad);
-  assert.equal(
-    (await rows(good + at("00:10", "", "", "149180010"))).get("154180120")!.time.length,
-    1,
-  );
 });
 
 test("a file with no level rows fails rather than read as a month with no data", async () => {
@@ -256,13 +301,55 @@ test("a file with no level rows fails rather than read as a month with no data",
 
 test("a month's file that stops early fails rather than replace the stored month", async () => {
   const start = at("00:00", "495.0") + at("00:10", "496.0");
-  const other = (day: string) => `154230040;B00020S;2024-06-${day} 06:00;98.0\r\n`;
+  const other = (day: string, id = "154230040") => `${id};B00020S;2024-06-${day} 06:00;98.0\r\n`;
   const early = /2024-06: the file stops/;
   // Rows run by gauge and then time, so a file cut short ends within a gauge.
   await assert.rejects(parse(other("30") + start), early, "cut within a gauge the store takes");
   await assert.rejects(parse(start + other("29")), early, "issued before the month ended");
-  const whole = await parse(other("30") + start + other("04"));
+  const whole = await parse(other("30", "149180010") + start + other("04"));
   assert.equal(whole.get("154180120")!.time.length, 2, "another gauge can stop during the month");
+  for (const cut of ["154230040;B00020S;2024-06-30 0", "154230040;B00020S;2024-06-30 06:00;9"])
+    await assert.rejects(parse(other("30", "149180010") + start + cut), /2024-06/, "cut in a row");
+});
+
+test("any gauge's row it can't read, blank line or split block fails the month", async () => {
+  const good = at("00:00", "495.0");
+  const river = (hm: string) => at(hm, "80.0", "", "149180010");
+  for (const text of [
+    good + at("00:10", "", "", "149180010"),
+    `${good}\r\n`,
+    `${good}\r\n${at("00:10", "495.0")}`,
+    good + river("00:00") + at("00:10", "495.0"),
+    river("00:00") + good + river("00:10"),
+    good + at("00:10", "9".repeat(310)),
+  ])
+    await assert.rejects(rows(text), /2024-06/, JSON.stringify(text.slice(0, 120)));
+});
+
+test("keeps a cached month only where it reads whole", async () => {
+  const gdynia = (await listed()).find((s) => s.id === "imgw/154180120")!;
+  await imgw.observations!(gdynia, new Date("2024-06-01"), new Date("2024-07-01"));
+  const keep = calls.at(-1)!.options.keep!;
+  assert.equal(await keep(ZIPS["2024-06"]!), true);
+  assert.equal(await keep(Buffer.from("PK\u0003\u0004 cut short").toString("base64")), false);
+  const damaged = Buffer.from(ZIPS["2024-06"]!, "base64");
+  damaged[60]! ^= 1;
+  assert.equal(await keep(damaged.toString("base64")), false);
+  assert.equal(await keep(NOT_FOUND), false);
+});
+
+test("Monthly reads every gauge again, a stopped one included", () => {
+  assert.deepEqual(imgw.schedule?.lists?.(new Date("2027-03-02T00:00Z")), [
+    ["all", "2026", "2027-02-01", "--refetch", "--with-inactive"],
+  ]);
+});
+
+test("credits IMGW with its source line and then its notice that the data is processed", async () => {
+  const record = JSON.parse(
+    await readFile(new URL("../src/sources/imgw/rights.jsonld", import.meta.url), "utf8"),
+  ) as { permission: { action: string; duty?: { text: string }[] }[] };
+  const duties = record.permission.find((p) => p.action === "deliverApi")!.duty!;
+  assert.equal(imgw.metadata.attribution, `${duties.map((d) => d.text).join(". ")}.`);
 });
 
 test("a gauge is active by its latest real level, and keeps its status where it has none", async (t) => {

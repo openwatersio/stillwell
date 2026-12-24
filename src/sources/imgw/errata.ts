@@ -38,7 +38,7 @@ export default {
       evidence:
         "Six-hour changes at Osłonka against Tolkmicko, a quarter at a time: they fit best with Osłonka 110 to 180 minutes late in each quarter of 2008 to 2012 that both gauges cover, 230 minutes late in the first half of 2013, and within 20 minutes of zero in every quarter from October 2013 to the end of 2015. Yearly fits stay within 20 minutes after that. In the first half of 2013 they are half the size of Tolkmicko's. On 1 to 5 September 2013 Tolkmicko moves 96 cm and Osłonka 35 cm. No other source in the store has a copy of Osłonka's record.",
       check: async (store, e) => {
-        await flaggedSpan(store, { ...e, since: "2013-01-01" }, undefined, { sinceDay: false });
+        await flaggedSpan(store, e);
         const range = async (id: string) => {
           const levels = (await store.levels(id, "2013-09-01", "2013-09-06")).map((o) => o.level);
           if (levels.length < 500) throw new Error(`${id} holds ${levels.length} levels`);

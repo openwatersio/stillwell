@@ -38,7 +38,7 @@ const OUTWARD = new Set([
  * The sources whose adapter credits them in other words than the provider's own line, which the
  * record keeps. An adapter that takes up the provider's line comes off this list.
  */
-const CREDIT_DIFFERS = new Set(["bodc", "crms", "ea", "imas-tasmania", "jma"]);
+const CREDIT_DIFFERS = new Set(["bodc", "crms", "ea", "imas-tasmania", "imgw", "jma"]);
 
 /** The record in `src/sources/<id>/<file>`, which must read. */
 function recordOf(id: string, file: string): Terms {

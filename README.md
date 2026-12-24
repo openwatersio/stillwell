@@ -26,7 +26,6 @@ The public store aims to hold any source that publishes water level data and all
 - [California DWR](src/sources/dwr/README.md): 15-minute stage at tidal gauges in the Sacramento–San Joaquin Delta.
 - [Environment Agency](src/sources/ea/README.md): real-time 15-minute tidal levels around England and the UK network.
 - [GESLA](src/sources/gesla/README.md): GESLA 4.1's static release of sea level records from more than 40 agencies.
-- [IMGW-PIB](src/sources/imgw/README.md): 10-minute levels at Poland's Baltic coast and lagoon gauges, from 2008.
 - [ISPRA](src/sources/ispra/README.md): 10-minute levels from Italy's national tide gauge network, 2010 to 2023, from the open monthly files.
 - [IWLS](src/sources/iwls/README.md): hourly levels from the Canadian Hydrographic Service's live water level service, for non-commercial research.
 - [JMA](src/sources/jma/README.md): hourly tide levels at Japanese gauges.
