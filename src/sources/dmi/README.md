@@ -5,7 +5,7 @@ Observed sea level at DMI's and the Danish Coastal Authority's tide gauges in De
 ## Data included
 
 - **Stations:** each gauge is `dmi/<id>`, with DMI's station ID (`dmi/30017` for Hornbæk). DMI gives a gauge a new ID when it replaces it, so the long records are split: Hornbæk is `30018` (1891 to 1991) and `30017` (1991 on), Gedser `31618` and `31616`, Esbjerg `25148` and `25149`. Many sites have a primary gauge (`I`) and a secondary one (`II`) under separate IDs. A station whose record includes years the Coastal Authority owned it carries the Coastal Authority's credit too. DMI's [historical availability](https://www.dmi.dk/friedata/dokumentation/data/ocean-obs-data-stations-historical-availability) page gives each parameter's first year at each station.
-- **Not listed:** the API also serves municipalities' and ports' gauges, which DMI's terms don't cover, and DMI's gauges that have only `sea_reg` (below). A gauge handed to another owner, such as a port, ends the day before the handover, so the store holds none of the new owner's values. A gauge whose first owner is neither DMI nor the Coastal Authority isn't listed.
+- **Not listed:** the API also serves municipalities' and ports' gauges, which DMI's terms don't name, and DMI's gauges that have only `sea_reg` (below). A gauge handed to another owner, such as a port, ends the day before the handover, so the store holds none of the new owner's values. A gauge whose first owner is neither DMI nor the Coastal Authority isn't listed.
 - **Levels:** every 10 minutes since mid-2001; every 15 or 30 minutes, or hourly, before that.
 
 ## Processing and revisions
