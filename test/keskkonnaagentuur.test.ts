@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { yearsToFetch } from "../src/backfill.ts";
 import { Flag } from "../src/schema.ts";
 import * as estonia from "../src/sources/keskkonnaagentuur/index.ts";
 import { planFor } from "../src/sources/schedule.ts";
+import { writeObservations } from "../src/store/parquet.ts";
+import { seriesDir, seriesPath } from "../src/store/paths.ts";
 
 const fixture = (name: string) =>
   readFileSync(new URL(`fixtures/keskkonnaagentuur-${name}.json`, import.meta.url), "utf8");
@@ -371,8 +376,37 @@ describe("keskkonnaagentuur", () => {
   it("reads quiet stations too in the monthly refetch", async () => {
     assert.deepEqual(await planFor("refetch", estonia.source, at("2027-01-09T00:00:00Z")), [
       ["all", "2026-11-01", "2027-02-01", "--with-inactive"],
-      ["all", "2024", "2025", "--with-inactive"],
+      ["all", "2024", "2025", "--refetch", "--with-inactive"],
       ["preliminary", "2024", "2027-02-01"],
     ]);
+  });
+
+  it("reads the newest checked year again although the store holds it whole and final", async () => {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-estonia-"));
+    try {
+      const months = [...Array(12).keys()].map((m) => ({
+        time: Date.UTC(2024, m, 28, 12),
+        level: 1,
+        flag: Flag.good,
+      }));
+      await writeObservations(
+        seriesPath(root, "levels", "keskkonnaagentuur", "26045", 2024),
+        months,
+        "EH2000",
+      );
+      const now = at("2027-01-09T00:00:00Z");
+      const plan = await planFor("refetch", estonia.source, now);
+      const run = plan.find(([who, start]) => who === "all" && start === "2024")!;
+      const years = await yearsToFetch(
+        seriesDir(root, "levels", "keskkonnaagentuur", "26045"),
+        at(`${run[1]}-01-01T00:00:00Z`),
+        at(`${run[2]}-01-01T00:00:00Z`),
+        run.includes("--refetch") ? "none" : "complete",
+        now.getTime(),
+      );
+      assert.equal(years.fetch.length, 1);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
   });
 });

@@ -381,7 +381,7 @@ export const source: Source = {
   schedule: {
     refetch: (today) => [
       ["all", firstOfMonth(today, -2), firstOfMonth(today, 1), "--with-inactive"],
-      ["all", `${checked.through}`, `${checked.through + 1}`, "--with-inactive"],
+      ["all", `${checked.through}`, `${checked.through + 1}`, "--refetch", "--with-inactive"],
       ["preliminary", `${yearOf(today) - REFETCH_YEARS}`, firstOfMonth(today, 1)],
     ],
   },
