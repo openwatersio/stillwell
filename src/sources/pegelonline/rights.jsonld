@@ -194,7 +194,7 @@
         },
         {
           "action": "notice",
-          "text": "A change made to the data is flagged as a change."
+          "text": "A change made to the data is noted in the source note that came with it."
         }
       ],
       "evidence": [
@@ -231,7 +231,7 @@
         },
         {
           "action": "notice",
-          "text": "A change made to the data is flagged as a change."
+          "text": "A change made to the data is noted in the source note that came with it."
         }
       ],
       "evidence": [
@@ -268,7 +268,7 @@
         },
         {
           "action": "notice",
-          "text": "A change made to the data is flagged as a change."
+          "text": "A change made to the data is noted in the source note that came with it."
         }
       ],
       "evidence": [
@@ -338,7 +338,7 @@
         },
         {
           "action": "notice",
-          "text": "A change made to the data is flagged as a change."
+          "text": "A change made to the data is noted in the source note that came with it."
         }
       ],
       "evidence": [
@@ -375,7 +375,7 @@
         },
         {
           "action": "notice",
-          "text": "A change made to the data is flagged as a change."
+          "text": "A change made to the data is noted in the source note that came with it."
         }
       ],
       "evidence": [
