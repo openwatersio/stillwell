@@ -27,7 +27,11 @@ const INTERVAL_S = 900;
 const UNIT = "m";
 /** The gauge's own zero, which SEPA's levels are measured from. */
 const DATUM = "GZ";
-const YEAR_MS = 365 * 86_400_000;
+const DAY_MS = 86_400_000;
+const YEAR_MS = 365 * DAY_MS;
+/** SEPA's daily means, each stamped with the start of its day, 09:00 UTC. */
+const DAILY = "HDay.Mean";
+const DAY_START_MS = 9 * 3_600_000;
 
 export const metadata: SourceMetadata = {
   id: "sepa",
@@ -116,16 +120,29 @@ function parseSeries([header, ...rows]: string[][]): Series[] {
 }
 
 /**
- * The height of a gauge's zero above Ordnance Datum, or none where SEPA doesn't say. SEPA gives some gauges 0 and
- * a blank unit, which can't be told from a field nobody filled in (question `sepa-gauge-datum-zero`).
+ * The gauges whose zero SEPA puts at Ordnance Datum, and whose levels were found to agree. A height of 0 can also be
+ * a field nobody filled in (question `sepa-gauge-datum-zero`), so one at any other gauge is left out.
  */
+const ZERO_AT_AOD = new Set([
+  "492364", // Cromarty
+  "494728", // Kingairloch
+  "503411", // Kingston, by its high waters alone, since it dries
+  "511674", // Eriskay
+  "511675", // Berneray
+  "536544", // Stromness
+  "536545", // Kirkwall
+]);
+
+/** The height of a gauge's zero above Ordnance Datum, or none where SEPA doesn't say. */
 function datumsOf({
+  station_no,
   station_gauge_datum: value,
   station_gauge_datum_unit: unit,
 }: Series): Record<string, number> {
   const height = value.trim() === "" ? NaN : Number(value);
   const blank = unit === "" || unit === "---";
-  if (!Number.isFinite(height) || (!blank && unit !== "AOD") || (blank && height === 0)) return {};
+  if (!Number.isFinite(height) || (!blank && unit !== "AOD")) return {};
+  if (height === 0 && (blank || !ZERO_AT_AOD.has(station_no))) return {};
   return { AOD: height };
 }
 
@@ -211,7 +228,9 @@ async function stations(): Promise<SepaStation[]> {
 interface Reply {
   ts_id: string;
   station_no: string;
+  ts_shortname: string;
   rows: string;
+  /** Times, values and quality codes. */
   data: [string, number | null, number][];
 }
 
@@ -248,11 +267,41 @@ const FLAGS: Record<number, Flag> = {
   254: Flag.preliminary, // unchecked
 };
 
+function refuseCut(id: string, { rows, data }: Reply): void {
+  if (Number(rows) !== data.length)
+    throw new Error(`SEPA's ${id} reply holds ${data.length} of ${rows} rows`);
+}
+
+/**
+ * Throws when `levels` has none on a day within [start, end) that SEPA gives a mean for. A reply's count of rows is of
+ * those it sent, so it can't show a stretch SEPA left out, and a stored month would be replaced by what came.
+ */
+function refuseMissingDays(
+  { id, source_id }: Station,
+  replies: Reply[],
+  levels: Observation[],
+  start: number,
+  end: number,
+): void {
+  const daily = replies.find((r) => r.station_no === source_id && r.ts_shortname === DAILY);
+  if (!daily) throw new Error(`SEPA sent no daily means for ${id}`);
+  refuseCut(id, daily);
+  const held = new Set(levels.map(({ time }) => Math.floor((time - DAY_START_MS) / DAY_MS)));
+  for (const [stamp, mean] of daily.data) {
+    const from = Date.parse(stamp);
+    const day = (from - DAY_START_MS) / DAY_MS;
+    if (!Number.isInteger(day)) throw new Error(`${id} has a daily mean at ${stamp}`);
+    if (mean !== null && from >= start && from + DAY_MS <= end && !held.has(day))
+      throw new Error(`SEPA's ${id} reply has no level on the day from ${stamp}, which has a mean`);
+  }
+}
+
 /** `station`'s levels over [start, end) from the reply that holds its series. */
 function read(station: Station, replies: Reply[], start: Date, end: Date): Observation[] {
   const { id, source_id, ts_id } = station as SepaStation;
   const reply =
-    replies.find((r) => r.ts_id === ts_id) ?? replies.find((r) => r.station_no === source_id);
+    replies.find((r) => r.ts_id === ts_id) ??
+    replies.find((r) => r.station_no === source_id && r.ts_shortname === SERIES);
   if (!reply) throw new Error(`SEPA sent no reply for ${id}`);
   const wrong = Object.entries({ ...IS, station_no: source_id }).find(
     ([field, value]) => (reply as unknown as Record<string, unknown>)[field] !== value,
@@ -266,12 +315,13 @@ function read(station: Station, replies: Reply[], start: Date, end: Date): Obser
       `${id} is now ${reissued(ts_id, reply.ts_id)}; run ingest stations`,
       DATUM,
     );
-  if (Number(reply.rows) !== reply.data.length)
-    throw new Error(`SEPA's ${id} reply holds ${reply.data.length} of ${reply.rows} rows`);
+  refuseCut(id, reply);
   const out: Observation[] = [];
   for (const [stamp, level, code] of reply.data) {
     const time = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(stamp) ? Date.parse(stamp) : NaN;
     if (Number.isNaN(time)) throw new Error(`${id} has a level at ${stamp}`);
+    if (level !== null && !Number.isFinite(level))
+      throw new Error(`${id}'s level at ${stamp} isn't a number: ${level}`);
     // `to` is inclusive.
     if (level === null || time < start.getTime() || time >= end.getTime()) continue;
     out.push({ time, level, flag: FLAGS[code] ?? Flag.suspect });
@@ -288,15 +338,23 @@ function refuseDatum(station: Station): void {
 
 async function observations(station: Station, start: Date, end: Date): Promise<Observation[]> {
   refuseDatum(station);
-  const { ts_id, series_from } = station as SepaStation;
+  const { source_id, series_from } = station as SepaStation;
   // A request costs credits by the time it spans, whether SEPA holds values there or not.
   const from = Math.max(start.getTime(), Date.parse(series_from));
-  if (from >= end.getTime()) return [];
+  const to = Math.min(end.getTime(), Math.floor(Date.now() / 1000) * 1000);
+  if (from >= to) return [];
   const replies = await ask<Reply[]>(
-    { ...VALUES, ts_id, from: isoSecond(from), to: isoSecond(end.getTime()) },
+    {
+      ...VALUES,
+      ts_path: [SERIES, DAILY].map((name) => `1/${source_id}/${PARAMETER}/${name}`).join(","),
+      from: isoSecond(from),
+      to: isoSecond(to),
+    },
     { fresh: end.getUTCFullYear() >= new Date().getUTCFullYear() - REFETCH_YEARS },
   );
-  return read(station, replies, start, end);
+  const levels = read(station, replies, start, end);
+  refuseMissingDays(station, replies, levels, from, to);
+  return levels;
 }
 
 async function recent(

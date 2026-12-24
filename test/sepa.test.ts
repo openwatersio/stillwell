@@ -23,6 +23,19 @@ interface Reply {
   [field: string]: unknown;
 }
 
+/** `reply` with the daily means SEPA sends beside it, on the days that start at 09:00 UTC on each of `days`. */
+const withDays = (reply: object, days: string[] = []) => [
+  reply,
+  {
+    ...VALUES[0],
+    ts_id: "61107010",
+    ts_shortname: "HDay.Mean",
+    ts_spacing: "P1D",
+    rows: `${days.length}`,
+    data: days.map((day) => [`${day}T09:00:00.000Z`, 1, 50]),
+  },
+];
+
 let requests: { url: URL; options: RequestOptions }[] = [];
 
 /** Answers the series list with `series` and a request for values with `values`, or its text. */
@@ -171,10 +184,13 @@ describe("sepa gauge datum", () => {
     assert.deepEqual((await listed("sepa/133137")).datums, { AOD: -1.374 });
   });
 
-  it("takes a zero only where SEPA gives its unit", async () => {
-    assert.deepEqual((await listed("sepa/536545")).datums, { AOD: 0 });
-    for (const id of ["sepa/116009", "sepa/234184", "sepa/234187"])
-      assert.deepEqual((await listed(id)).datums, {}, id);
+  it("takes a zero only where SEPA gives its unit and the levels were found to bear it out", async () => {
+    for (const id of ["492364", "494728", "503411", "511674", "511675", "536544", "536545"])
+      assert.deepEqual((await listed(`sepa/${id}`)).datums, { AOD: 0 }, id);
+    for (const id of ["116009", "234184", "234187"])
+      assert.deepEqual((await listed(`sepa/${id}`)).datums, {}, id);
+    const zeroed = changed("490749", { station_gauge_datum: "0.0" });
+    assert.deepEqual((await listed("sepa/490749", zeroed)).datums, {});
   });
 
   it("leaves out the two heights the levels contradict, and takes a new one", async () => {
@@ -226,12 +242,12 @@ describe("sepa gauge datum", () => {
 describe("sepa levels", () => {
   it("reads one gauge's levels in meters with UTC times, the end left out", async () => {
     const station = await listed("sepa/536545");
-    serve(SERIES, [VALUES[0]]);
+    serve(SERIES, withDays(VALUES[0]!));
     const rows = await sepa.source.observations!(station, from, to);
     assert.equal(rows.length, 8);
     assert.deepEqual(rows[0], { time: from.getTime(), level: 0.444, flag: Flag.preliminary });
     assert.equal(rows.at(-1)!.time, Date.parse("2026-12-01T01:45:00Z"));
-    assert.deepEqual(asked("ts_id"), ["61102010"]);
+    assert.deepEqual(asked("ts_path"), ["1/536545/TL/15m.Cmd,1/536545/TL/HDay.Mean"]);
     assert.deepEqual(asked("from"), ["2026-12-01T00:00:00Z"]);
     assert.deepEqual(asked("to"), ["2026-12-01T02:00:00Z"]);
     assert.deepEqual(asked("timezone"), ["UTC"]);
@@ -241,7 +257,7 @@ describe("sepa levels", () => {
     const station = await listed("sepa/536545");
     const codes = [50, 100, 140, 150, 200, 254, 77];
     const data = codes.map((q, i) => [VALUES[0]!.data[i]![0], 1, q]);
-    serve(SERIES, [{ ...VALUES[0], rows: `${data.length}`, data }]);
+    serve(SERIES, withDays({ ...VALUES[0], rows: `${data.length}`, data }));
     const rows = await sepa.source.observations!(station, from, to);
     assert.deepEqual(
       rows.map((r) => r.flag),
@@ -260,7 +276,7 @@ describe("sepa levels", () => {
   it("leaves out a time with no value", async () => {
     const station = await listed("sepa/536545");
     const data = VALUES[0]!.data.map((r, i) => (i === 3 ? [r[0], null, 254] : r));
-    serve(SERIES, [{ ...VALUES[0], data }]);
+    serve(SERIES, withDays({ ...VALUES[0], data }));
     assert.equal((await sepa.source.observations!(station, from, to)).length, 7);
   });
 
@@ -277,7 +293,7 @@ describe("sepa levels", () => {
 
   it("asks a year in one request, under SEPA's limit on values, and caches only settled ones", async () => {
     const station = await listed("sepa/536545");
-    serve(SERIES, [{ ...VALUES[0], rows: "0", data: [] }]);
+    serve(SERIES, withDays({ ...VALUES[0], rows: "0", data: [] }));
     const year = new Date().getUTCFullYear();
     for (const y of [2018, year - 1])
       await sepa.source.observations!(
@@ -289,6 +305,52 @@ describe("sepa levels", () => {
       requests.map((r) => r.options.fresh),
       [false, true],
     );
+  });
+
+  it("asks for no time to come, which would cost credits and hold nothing", async () => {
+    const station = await listed("sepa/536545");
+    serve(SERIES, withDays({ ...VALUES[0], rows: "0", data: [] }));
+    const year = new Date().getUTCFullYear();
+    const span = (y: number) => [new Date(`${y}-01-01Z`), new Date(`${y + 1}-01-01Z`)] as const;
+    assert.deepEqual(await sepa.source.observations!(station, ...span(year + 1)), []);
+    assert.equal(requests.length, 0);
+    const before = Date.now();
+    await sepa.source.observations!(station, ...span(year));
+    const asks = Date.parse(asked("to")[0]!);
+    assert.ok(asks >= before - 1000 && asks <= Date.now(), asked("to")[0]!);
+  });
+
+  it("refuses a reply without a day SEPA gives a mean for, whatever its count of rows says", async () => {
+    const station = await listed("sepa/536545");
+    const read = (levels: string[], days: string[]) => {
+      const data = levels.map((time) => [`${time}:00.000Z`, 1, 50]);
+      serve(SERIES, withDays({ ...VALUES[0], rows: `${data.length}`, data }, days));
+      const [start, end] = [new Date("2026-12-01Z"), new Date("2026-12-05Z")];
+      return sepa.source.observations!(station, start, end);
+    };
+    const days = ["2026-12-01", "2026-12-02", "2026-12-03"];
+    assert.equal(
+      (await read(["2026-12-01T09:00", "2026-12-03T08:45", "2026-12-03T09:00"], days)).length,
+      3,
+    );
+    await assert.rejects(
+      read(["2026-12-01T09:00", "2026-12-03T09:00"], days),
+      /536545.*2026-12-02T09:00/,
+    );
+    // The last day runs past the end asked for, and a gap has no mean.
+    assert.equal((await read(["2026-12-01T09:00"], ["2026-12-01", "2026-12-04"])).length, 1);
+    serve(SERIES, [VALUES[0]]);
+    await assert.rejects(sepa.source.observations!(station, from, to), /daily means/);
+  });
+
+  it("refuses a level that isn't a number", async () => {
+    const station = await listed("sepa/536545");
+    for (const level of ["0.444", "NaN", {}]) {
+      const data = VALUES[0]!.data.with(0, [VALUES[0]!.data[0]![0], level as never, 50]);
+      serve(SERIES, [{ ...VALUES[0], data }]);
+      const swept = await sepa.source.recent!([station], from, to);
+      assert.match(String(swept.get("sepa/536545")), /isn't a number/, String(level));
+    }
   });
 
   it("refuses a reply cut short, or of another series, unit or time zone", async () => {
