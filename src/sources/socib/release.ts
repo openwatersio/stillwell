@@ -50,14 +50,30 @@ const doubles = (bytes: Uint8Array) => {
   return Float64Array.from({ length: bytes.length / 8 }, (_, i) => view.getFloat64(i * 8, true));
 };
 
+/** `series`, or throws where its times aren't whole minutes in order, which `observed` searches them by, or its columns differ in length. */
+export function whole<T extends Series>(series: T): T {
+  const { time, level, qc } = series;
+  if (level.length !== time.length || qc.length !== time.length)
+    throw new Error(
+      `SOCIB's file has ${time.length} times, ${level.length} levels and ${qc.length} flags`,
+    );
+  time.forEach((t, i) => {
+    // A NaN's remainder is NaN, so it fails here too.
+    if (t % MINUTE_MS !== 0) throw new Error(`SOCIB's time ${t} isn't a whole minute`);
+    if (i && t <= time[i - 1]!)
+      throw new Error(`SOCIB's times are out of order at ${new Date(t).toISOString()}`);
+  });
+  return series;
+}
+
 /** A release file's series. The layout stands only for the file whose checksum it was read from. */
 export function readRelease(file: Buffer, { rows, TIME, SLEV, SLEV_QC }: Layout): Series {
-  return {
+  return whole({
     // A day's fraction in a double is short of whole milliseconds by less than a microsecond.
     time: doubles(inflate(file, TIME, rows, 8)).map((day) => EPOCH + Math.round(day * DAY_MS)),
     level: doubles(inflate(file, SLEV, rows, 8)),
     qc: inflate(file, SLEV_QC, rows, 1),
-  };
+  });
 }
 
 /** SOCIB's flags on the store's scale. 6 is a spike in the monthly files' own convention; the release, in Copernicus Marine's, never holds it. */
@@ -82,21 +98,14 @@ function firstAt(time: Float64Array, at: number): number {
   return low;
 }
 
-/** A series' levels over [start, end). A fill is a gap whatever its flag (erratum `socib-missing-flagged-good`). */
+/** The levels over [start, end) of a series `whole` has passed. A fill is a gap whatever its flag (erratum `socib-missing-flagged-good`). */
 export function observed(
   { time, level, qc }: Series,
   start = -Infinity,
   end = Infinity,
 ): Observation[] {
-  if (level.length !== time.length || qc.length !== time.length)
-    throw new Error(
-      `SOCIB's file has ${time.length} times, ${level.length} levels and ${qc.length} flags`,
-    );
   const out: Observation[] = [];
   for (let i = firstAt(time, start); i < time.length && time[i]! < end; i++) {
-    if (time[i]! % MINUTE_MS) throw new Error(`SOCIB's time ${time[i]} isn't a whole minute`);
-    if (i && time[i]! <= time[i - 1]!)
-      throw new Error(`SOCIB's times are out of order at ${new Date(time[i]!).toISOString()}`);
     const flag = FLAGS.get(qc[i]!);
     if (flag === undefined) throw new Error(`SOCIB's file has the flag ${qc[i]}`);
     if (flag === null || !(Math.abs(level[i]!) < FILL)) continue;

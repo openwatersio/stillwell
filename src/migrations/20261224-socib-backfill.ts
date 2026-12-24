@@ -2,13 +2,13 @@ import type { Migration } from "../jobs/migrations.ts";
 import { Flag } from "../schema.ts";
 import { errata } from "../sources/index.ts";
 import { metadata } from "../sources/socib/index.ts";
-import { errataReader } from "../store/errata-reader.ts";
+import { checkPublishedErrata } from "../store/errata-reader.ts";
 import { readObservationFile, readPublishedStations } from "../store/parquet.ts";
 import { seriesPath, stationsPath } from "../store/paths.ts";
-import { readYears } from "../store/years.ts";
+import { readYears, type YearRow } from "../store/years.ts";
 
 /** Each gauge's datum epochs in order: the first year of its files, and the levels a local run found in each year's. */
-const COUNTS: Record<string, [from: number, levels: number[]][]> = {
+export const COUNTS: Record<string, [from: number, levels: number[]][]> = {
   Station_Andratx: [[2023, [184_570, 525_243, 498_956, 507_519]]],
   Station_ColoniaSantPere: [[2024, [148_963, 340_513, 15_264]]],
   Station_Pollensa: [
@@ -44,8 +44,8 @@ const COUNTS: Record<string, [from: number, levels: number[]][]> = {
   ],
 };
 
-/** The year the counts were taken in. A run after it also finds files of the years since. */
-const COUNTED = 2026;
+/** When the counts were taken. The newest files still grow after it, and a run in a later year also finds that year's. */
+export const COUNTED = Date.parse("2026-12-24T00:00Z");
 
 /** Levels as SOCIB's files give them, in meters and with SOCIB's flag: at the turn of a year, around each handover from the release, and at levels it flags bad. */
 const SAMPLES: [station: string, epoch: number, time: string, level: number, flag: Flag][] = [
@@ -67,6 +67,43 @@ const SAMPLES: [station: string, epoch: number, time: string, level: number, fla
   ["Station_SaRapita", 2, "2025-12-11T11:40Z", 0.0476, Flag.good],
 ];
 
+const MINUTE_MS = 60_000;
+/** Into a year by this, some gauge has sent a level, though any one can be out for months. */
+const ALL_SILENT_MS = 5 * 86_400_000;
+
+/** Throws unless the inventory's year files are those of `COUNTS`, each with about its levels, and any since. */
+export function checkYears(
+  rows: Iterable<Pick<YearRow, "id" | "epoch" | "year" | "flags">>,
+  now: number,
+): void {
+  const found = new Map([...rows].map((r) => [`${r.id} ${r.epoch} ${r.year}`, r]));
+  const counted = new Date(COUNTED).getUTCFullYear();
+  const wrong: string[] = [];
+  const since = new Set<number>();
+  for (const [station, epochs] of Object.entries(COUNTS)) {
+    const id = `${metadata.id}/${station}`;
+    for (const [i, [from, counts]] of epochs.entries())
+      for (const [j, count] of counts.entries()) {
+        const key = `${id} ${i + 1} ${from + j}`;
+        const levels = found.get(key)?.flags?.reduce((sum, n) => sum + n, 0) ?? 0;
+        found.delete(key);
+        // SOCIB can still change a few minutes of a month, and add those since the count.
+        const grown =
+          i === epochs.length - 1 && from + j === counted
+            ? (Math.min(now, Date.UTC(counted + 1, 0, 1)) - COUNTED) / MINUTE_MS
+            : 0;
+        if (!(levels >= count * 0.99 && levels <= count * 1.01 + grown))
+          wrong.push(`${key} holds ${levels} levels, not about ${count}`);
+      }
+    for (let year = counted + 1; year <= new Date(now).getUTCFullYear(); year++)
+      if (found.delete(`${id} ${epochs.length} ${year}`)) since.add(year);
+  }
+  for (let year = counted + 1; Date.UTC(year, 0, 1) + ALL_SILENT_MS < now; year++)
+    if (!since.has(year)) wrong.push(`no gauge holds ${year}`);
+  for (const key of found.keys()) wrong.push(`${key} isn't expected`);
+  if (wrong.length) throw new Error(`the inventory is wrong: ${wrong.join("; ")}`);
+}
+
 export default {
   description: "Backfill SOCIB's Balearic tide gauges",
   touches: [metadata.id],
@@ -86,11 +123,9 @@ export default {
         const names = published.map((s) => s.source_id).sort();
         if (names.join() !== Object.keys(COUNTS).sort().join())
           throw new Error(`the store publishes SOCIB's ${names.join(", ")}`);
-        const files = new Set(
-          [...((await readYears(store, metadata.id))?.values() ?? [])].map(
-            (f) => `${f.id} ${f.epoch} ${f.year}`,
-          ),
-        );
+        const inventory = await readYears(store, metadata.id);
+        if (!inventory) throw new Error("the store has no inventory of SOCIB's years");
+        checkYears(inventory.values(), Date.now());
         for (const row of published) {
           const epochs = COUNTS[row.source_id]!;
           if (
@@ -110,12 +145,10 @@ export default {
               const { rows, datums } = await readObservationFile(
                 seriesPath(store, "levels", metadata.id, row.source_id, year, epoch),
               );
-              // SOCIB can still change a few minutes of a month.
               if (datums.join() !== "geoid" || rows.length < count * 0.99)
                 throw new Error(
                   `${row.id} holds ${rows.length} levels in ${year}, epoch ${epoch}, on ${datums.join(", ")}, not about ${count} on geoid`,
                 );
-              files.delete(`${row.id} ${epoch} ${year}`);
               const held = new Map(rows.map((r) => [r.time, r]));
               for (const [name, e, time, level, flag] of SAMPLES) {
                 if (name !== row.source_id || e !== epoch || Number(time.slice(0, 4)) !== year)
@@ -131,14 +164,11 @@ export default {
                   );
               }
             }
-          for (let year = COUNTED + 1; year <= new Date().getUTCFullYear(); year++)
-            files.delete(`${row.id} ${epochs.length} ${year}`);
         }
-        if (files.size) throw new Error(`the store also holds ${[...files].join(", ")}`);
-        // Errata check reads these next, and the Alcúdia and Palma gauges they compare with.
-        const reader = errataReader(() => store, store);
-        for (const erratum of errata.filter((e) => e.source === metadata.id))
-          await erratum.check!(reader, erratum);
+        await checkPublishedErrata(
+          store,
+          errata.filter((e) => e.source === metadata.id),
+        );
       },
     },
   ],

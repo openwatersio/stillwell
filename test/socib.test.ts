@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, test } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import { fetchText, setTransport } from "../src/http.ts";
 import { Flag, type Observation } from "../src/schema.ts";
 import { readMonth } from "../src/sources/socib/month.ts";
-import { observed, readRelease, type Layout } from "../src/sources/socib/release.ts";
+import { observed, readRelease, whole, type Layout } from "../src/sources/socib/release.ts";
 
 const read = (name: string) => readFileSync(new URL(`fixtures/${name}`, import.meta.url));
 
@@ -53,11 +53,11 @@ test("the SOCIB release is refused when a flag, a time or a size isn't what it h
   const flagged = { ...series, qc: series.qc.with(5, 8) };
   assert.throws(() => observed(flagged), /flag 8/);
   const lost = { ...series, qc: series.qc.subarray(0, 10) };
-  assert.throws(() => observed(lost), /10 flags/);
+  assert.throws(() => whole(lost), /10 flags/);
   const shifted = { ...series, time: series.time.map((t) => t + 1234) };
-  assert.throws(() => observed(shifted), /whole minute/);
+  assert.throws(() => whole(shifted), /whole minute/);
   const back = { ...series, time: series.time.with(3, series.time[2]!) };
-  assert.throws(() => observed(back), /order/);
+  assert.throws(() => whole(back), /order/);
   assert.throws(() => readRelease(release, { ...layout, rows: 60 }), /rows/);
 });
 
@@ -88,7 +88,33 @@ test("a monthly SOCIB file whose times are a fixed dimension reads too", () => {
   assert.throws(() => readMonth(file.subarray(0, -8)), /bytes/);
 });
 
-test("a monthly SOCIB file cut short,on another epoch or without its flags is refused", () => {
+/** `file` with each double of `values`, a time in seconds or a level, written over by its new one. */
+function rewritten(file: Buffer, values: [from: number, to: number][]): Buffer {
+  const out = Buffer.from(file);
+  for (const [from, to] of values) {
+    const was = Buffer.alloc(8);
+    was.writeDoubleBE(from);
+    const at = file.indexOf(was);
+    assert.ok(at > 0 && file.indexOf(was, at + 1) < 0);
+    out.writeDoubleBE(to, at);
+  }
+  return out;
+}
+
+test("a monthly SOCIB file with one bad time is refused, whatever reading is beside it", () => {
+  const file = read("socib-pollensa-2012-03.nc");
+  const month = readMonth(file);
+  const levels = observed(month).map((o) => o.time);
+  const gap = month.time.findIndex((t, i) => i > 0 && !levels.includes(t));
+  assert.ok(gap > 0);
+  for (const at of [gap, month.time.length - 1]) {
+    const [before, time] = [month.time[at - 1]! / 1000, month.time[at]! / 1000];
+    for (const bad of [NaN, Infinity, before, time + 1])
+      assert.throws(() => readMonth(rewritten(file, [[time, bad]])), /whole minute|order/);
+  }
+});
+
+test("a monthly SOCIB file cut short, on another epoch or without its flags is refused", () => {
   const file = read("socib-portocristo-2026-08.nc");
   const renamed = (from: string, to: string) =>
     Buffer.from(file.toString("latin1").replaceAll(from, to), "latin1");
@@ -156,25 +182,81 @@ test("the SOCIB list holds the six gauges, active where SOCIB still updates thei
   assert.ok(stations.every((s) => s.commercial_use && /SOCIB/.test(s.attribution)));
 });
 
+const SEA = "https://thredds.socib.es/thredds/catalog/mooring/sea_level";
+const TIDE = "https://thredds.socib.es/thredds/catalog/mooring/tide_gauge";
+
+/** `run`'s warnings. */
+async function warnings(t: TestContext, run: () => Promise<unknown>): Promise<string> {
+  const warn = t.mock.method(console, "warn", () => {});
+  await run();
+  warn.mock.restore();
+  return warn.mock.calls.map((c) => c.arguments.join(" ")).join("\n");
+}
+
 test("a newer SOCIB release, a new gauge directory or a missing one is reported", async () => {
-  const sea = "https://thredds.socib.es/thredds/catalog/mooring/sea_level/catalog.xml";
   const reviews = async (replies: Record<string, string>) =>
-    (await (await adapter(replies)).source.stations()).flatMap((s) => s.review ?? []);
+    (await (await adapter(replies)).source.stations()).flatMap((s) => s.review ?? []).join();
   assert.match(
-    (
-      await reviews({ [DATACITE]: catalogs[DATACITE]!.replace("zenodo.19466980", "zenodo.2") })
-    ).join(),
+    await reviews({ [DATACITE]: catalogs[DATACITE]!.replace("zenodo.19466980", "zenodo.2") }),
     /zenodo\.2\b/,
   );
-  assert.match(
-    (
-      await reviews({
-        [sea]: catalogs[sea]!.replaceAll('name="station_sarapita"', 'name="station_ciutadella"'),
-      })
-    ).join(),
-    /station_ciutadella.*station_sarapita/,
+  for (const [parent, gauge] of [
+    [SEA, "station_sarapita"],
+    [TIDE, "station_santantoni-scb_wlog001"],
+  ]) {
+    const url = `${parent}/catalog.xml`;
+    const found = await reviews({
+      [url]: catalogs[url]!.replaceAll(`name="${gauge}"`, 'name="station_ciutadella"'),
+    });
+    assert.match(found, /new directory \w+\/station_ciutadella/);
+    assert.match(found, new RegExp(`no longer lists \\w+/${gauge}`));
+  }
+});
+
+test("a SOCIB watch that can't be read is a warning in the list refresh and an error to the canary", async (t) => {
+  const { news } = await import("../src/sources/socib/index.ts");
+  for (const [url, reply] of [
+    [DATACITE, "<html>maintenance</html>"],
+    [DATACITE, "{}"],
+    [`${SEA}/catalog.xml`, "<html>maintenance</html>"],
+    [`${TIDE}/catalog.xml`, "<html>maintenance</html>"],
+  ] as const) {
+    const { source } = await adapter({ [url]: reply });
+    const said = await warnings(t, async () => {
+      const stations = await source.stations();
+      assert.equal(stations.length, 6);
+      assert.ok(stations.every((s) => s.review === undefined));
+    });
+    assert.match(said, /weren't all checked/);
+    await adapter({ [url]: reply });
+    await assert.rejects(
+      news((error) => {
+        throw error;
+      }),
+    );
+  }
+});
+
+test("a SOCIB gauge isn't inactive by a date that can't be read or a list with no files", async () => {
+  const url = `${SEA}/station_andratx-scb_vrs20002/L1/catalog.xml`;
+  const list = catalogs[url]!;
+  const stations = async (reply: string) => (await adapter({ [url]: reply })).source.stations();
+  for (const date of ["unknown", "2026-02-31T00:00:00.000Z", ""])
+    await assert.rejects(
+      stations(list.replace(/(<date type="modified">)[^<]+/, `$1${date}`)),
+      /can't read/,
+    );
+  await assert.rejects(
+    stations(list.replace(/<dataset [^>]*urlPath[^]*?<\/dataset>/g, "")),
+    /no files/,
   );
-  await assert.rejects(reviews({ [sea]: "<html>maintenance</html>" }), /catalog/);
+});
+
+test("the scheduled SOCIB backfill reads silent gauges again too", async () => {
+  const { source } = await adapter();
+  assert.deepEqual(source.schedule!.lists!(new Date("2027-03-02Z")), [
+    ["all", "2026", "2027-04-01", "--refetch", "--with-inactive"],
+  ]);
 });
 
 test("the SOCIB release stands through its last reading, and the monthly files follow it", async () => {
@@ -233,6 +315,131 @@ test("a SOCIB month whose gauge has moved is refused, and so is a year with an u
   );
 });
 
+test("a SOCIB list is refused where an entry lacks its date, and read whatever its attributes' order", async () => {
+  const url = `${SEA}/station_portocristo/L1/2025/catalog.xml`;
+  const load = async (list: string) => {
+    const { source, asked } = await adapter({
+      [url]: list,
+    });
+    const station = { ...(await source.stations())[3]!, datum: "geoid" };
+    asked.length = 0;
+    await source.observations!(station, new Date("2025-04-01Z"), new Date("2025-05-01Z")).catch(
+      (error: Error) => {
+        if (!/Not recorded/.test(error.message)) throw error;
+      },
+    );
+    return asked.filter((a) => a.includes("fileServer"));
+  };
+  const list = catalogs[url]!;
+  await assert.rejects(load(list.replace(/<date type="modified">[^<]+<\/date>/, "")), /can't read/);
+  await assert.rejects(load(list.replace(/ urlPath="[^"]+"/, "")), /can't read/);
+  await assert.rejects(load(list.replaceAll("L1_2025-10.nc", "L1_2025-13.nc")), /2025-13/);
+  await assert.rejects(load(list.replaceAll("L1_2025-10.nc", "L1_2025-00.nc")), /2025-00/);
+  const asked = await load(list);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(await load(list.replace(/( urlPath="[^"]+")/g, '$1 harvest="true"')), asked);
+});
+
+test("a SOCIB file that holds another month's times is refused", async () => {
+  const { source } = await adapter();
+  const station = { ...(await source.stations())[3]!, datum: "geoid" };
+  const file = read("socib-portocristo-2026-08.nc").toString("base64");
+  const kept: (boolean | undefined)[] = [];
+  setTransport(async (url, options) => {
+    if (url.includes("/catalog/")) return catalogs[url]!;
+    kept.push(options.keep?.(file));
+    return file;
+  });
+  const load = (from: string, to: string) =>
+    source.observations!(station, new Date(from), new Date(to));
+  assert.equal((await load("2026-08-01Z", "2026-09-01Z")).length, 19);
+  await assert.rejects(load("2026-09-01Z", "2026-10-01Z"), /2026-09\.nc holds times from 2026-08/);
+  assert.deepEqual(kept, [true, false]);
+});
+
+test("where two SOCIB deployments share a minute, the one that runs later stands in either order", async () => {
+  const url = `${SEA}/station_portocristo/L1/2025/catalog.xml`;
+  const { source } = await adapter();
+  const station = { ...(await source.stations())[3]!, datum: "geoid" };
+  const base = read("socib-portocristo-2026-08.nc");
+  const month = readMonth(base);
+  const times = [...month.time].map((t) => t / 1000);
+  const shift = Date.UTC(2025, 3, 1) / 1000 - Date.UTC(2026, 7, 1) / 1000;
+  const april = (extra: number, levels: [number, number][] = []) =>
+    rewritten(base, [
+      ...times.map((t, i): [number, number] => [t, t + shift + (i === 18 ? extra : 0)]),
+      ...levels,
+    ]);
+  const [ended, went] = [april(0), april(60, [[month.level[1]!, 0.5]])];
+  const load = async (old: Buffer, next: Buffer, list = catalogs[url]!) => {
+    const { source } = await adapter({ [url]: list });
+    setTransport(async (asked) =>
+      asked.includes("/catalog/")
+        ? asked === url
+          ? list
+          : catalogs[asked]!
+        : (asked.includes("dep20220217") ? old : next).toString("base64"),
+    );
+    return source.observations!(station, new Date("2025-04-01Z"), new Date("2025-05-01Z"));
+  };
+  const rows = await load(ended, went);
+  assert.deepEqual([rows.length, rows[1]!.level], [20, 0.5]);
+  assert.deepEqual(await load(went, ended), rows);
+  const touched = catalogs[url]!.replace("2025-04-22T09:11:08.690Z", "2026-12-01T00:00:00.000Z");
+  assert.deepEqual(await load(ended, went, touched), rows);
+  assert.equal((await load(ended, ended)).length, 19);
+  await assert.rejects(load(ended, april(0, [[month.level[1]!, 0.5]])), /differ at 2025-04/);
+});
+
+test("the SOCIB file with no sea level is passed over, and read once it has one", async () => {
+  const { source } = await adapter();
+  const file = read("socib-pollensa-2012-03.nc");
+  const shift = (Date.UTC(2022, 5, 1) - Date.UTC(2012, 2, 1)) / 1000;
+  const corrected = rewritten(
+    file,
+    [...readMonth(file).time].map((t) => [t / 1000, t / 1000 + shift]),
+  );
+  const bare = Buffer.from(corrected.toString("latin1").replaceAll("SLEV", "XLEV"), "latin1");
+  const url = `${SEA}/station_pollensa/L1/2022/catalog.xml`;
+  const listed = catalogs[`${SEA}/station_sarapita/L1/2025/catalog.xml`]!;
+  const first = /<dataset [^>]*urlPath[^]*?<\/dataset>\s*/.exec(listed)![0];
+  const months = (...names: string[]) =>
+    listed.replace(
+      /(<\/metadata>\s*)[^]*(<\/dataset>\s*<\/catalog>)/,
+      (_, a: string, b: string) =>
+        a +
+        names
+          .map((n) =>
+            first
+              .replaceAll("sarapita/L1/2025", "pollensa/L1/2022")
+              .replaceAll("dep20110505_station-sarapita_L1_2025-12", n),
+          )
+          .join("") +
+        b,
+    );
+  const load = (list: string, reply: Buffer) => {
+    setTransport(async (asked) =>
+      asked === url
+        ? list
+        : asked.endsWith("/2022/catalog.xml")
+          ? months()
+          : asked.includes("/catalog/")
+            ? catalogs[asked]!
+            : reply.toString("base64"),
+    );
+    const station = { source_id: "Station_Pollensa", datum: "geoid" } as Parameters<
+      NonNullable<typeof source.observations>
+    >[0];
+    return source.observations!(station, new Date("2022-01-01Z"), new Date("2023-01-01Z"));
+  };
+  const june = months("dep20110701_station-pollensa_L1_2022-06");
+  assert.equal((await load(june, bare)).length, 0);
+  await adapter();
+  assert.equal((await load(june, corrected)).length, 7);
+  await adapter();
+  await assert.rejects(load(months("dep20110701_station-pollensa_L1_2022-05"), bare), /no SLEV/);
+});
+
 test("a SOCIB month caught while SOCIB rewrites it is asked for again", async () => {
   const { source } = await adapter();
   let asked = 0;
@@ -252,6 +459,24 @@ test("a SOCIB month caught while SOCIB rewrites it is asked for again", async ()
   assert.deepEqual([asked, rows.length], [2, 2]);
 });
 
+test("a SOCIB month wrong in another way than its length is asked for once", async () => {
+  const { source } = await adapter();
+  let asked = 0;
+  setTransport(async (url) => {
+    if (url.includes("/catalog/")) return catalogs[url]!;
+    asked++;
+    return Buffer.from("<html>maintenance</html>").toString("base64");
+  });
+  const station = { source_id: "Station_SaRapita", datum: "geoid" } as Parameters<
+    NonNullable<typeof source.observations>
+  >[0];
+  await assert.rejects(
+    source.observations!(station, new Date("2025-12-20Z"), new Date("2026-01-01Z")),
+    /classic/,
+  );
+  assert.equal(asked, 1);
+});
+
 test("a SOCIB month cut short isn't cached", async () => {
   const { source } = await adapter();
   const kept: (boolean | undefined)[] = [];
@@ -268,14 +493,11 @@ test("a SOCIB month cut short isn't cached", async () => {
   assert.deepEqual(kept, [true, false]);
 });
 
-test("the SOCIB canary fails with no usable recent level, one that isn't a number, or a release that reads otherwise", async () => {
+test("the SOCIB canary fails with no usable recent level or one that isn't a number", async () => {
   const { sound } = await import("../src/sources/socib/canary.ts");
   const newest = [{ time: NOW, level: 0.1, flag: Flag.good }];
-  const release = [{ time: Date.UTC(2020, 0, 1), level: -0.123, flag: Flag.good }];
-  assert.equal(sound(newest, release), newest);
-  assert.throws(() => sound([], release), /empty/);
-  assert.throws(() => sound([{ ...newest[0]!, flag: Flag.bad }], release), /empty/);
-  assert.throws(() => sound([...newest, { ...newest[0]!, level: NaN }], release), /number/);
-  assert.throws(() => sound(newest, []), /release/);
-  assert.throws(() => sound(newest, [{ ...release[0]!, level: NaN }]), /release/);
+  assert.equal(sound(newest), newest);
+  assert.throws(() => sound([]), /empty/);
+  assert.throws(() => sound([{ ...newest[0]!, flag: Flag.bad }]), /empty/);
+  assert.throws(() => sound([...newest, { ...newest[0]!, level: NaN }]), /number/);
 });

@@ -1,4 +1,4 @@
-import type { Series } from "./release.ts";
+import { whole, type Series } from "./release.ts";
 
 /** Bytes a netCDF-3 value of each type takes: byte, char, short, int, float, double. */
 const SIZE = [0, 1, 1, 2, 4, 4, 8];
@@ -76,6 +76,12 @@ export interface Month extends Series {
   lon: number;
 }
 
+/** A file shorter than its header says, as one is while SOCIB adds to it. */
+export class CutShort extends Error {}
+
+/** A file with no sea level variable. */
+export class NoLevels extends Error {}
+
 /** One of SOCIB's monthly L1 files: UTC times, sea level and its flags, and where SOCIB puts the gauge. */
 export function readMonth(file: Buffer): Month {
   const { records, variables } = header(file);
@@ -92,20 +98,23 @@ export function readMonth(file: Buffer): Month {
       read(v.begin + i * (v.record ? stride : SIZE[v.type]!)),
     );
   const series = (v: Variable) => Float64Array.from(values(v, (at) => file.readDoubleBE(at)));
-  const time = find("time", 6, "seconds since 1970-01-01 00:00:00");
-  const level = find("SLEV", 6, "m");
-  const qc = find("QC_SLEV", 1);
   const end = Math.max(
     ...[...variables.values()].map((v) => v.begin + v.size + (v.record ? records - 1 : 0) * stride),
   );
   if (file.length !== end)
-    throw new Error(`SOCIB's file has ${file.length} bytes, not the ${end} its header gives`);
+    throw new (file.length < end ? CutShort : Error)(
+      `SOCIB's file has ${file.length} bytes, not the ${end} its header gives`,
+    );
+  if (!variables.has("SLEV")) throw new NoLevels("SOCIB's file has no SLEV");
+  const time = find("time", 6, "seconds since 1970-01-01 00:00:00");
+  const level = find("SLEV", 6, "m");
+  const qc = find("QC_SLEV", 1);
   if (!(time.record ? records : time.length)) throw new Error("SOCIB's file holds no times");
-  return {
+  return whole({
     time: series(time).map((s) => s * 1000),
     level: series(level),
     qc: Uint8Array.from(values(qc, (at) => file[at]!)),
     lat: file.readDoubleBE(find("LAT", 6, "degree_north").begin),
     lon: file.readDoubleBE(find("LON", 6, "degree_east").begin),
-  };
+  });
 }

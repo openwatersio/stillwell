@@ -8,10 +8,10 @@ import {
   type SourceMetadata,
 } from "../../schema.ts";
 import { firstOfMonth, unsettledFrom } from "../schedule.ts";
-import { readMonth } from "./month.ts";
+import { CutShort, NoLevels, readMonth, type Month } from "./month.ts";
 import { observed, readRelease, type Layout, type Series } from "./release.ts";
 
-const RELEASE = "10.5281/zenodo.19466980";
+export const RELEASE = "10.5281/zenodo.19466980";
 /** Versions of the release's concept DOI that have been read: the one used and those before it. */
 const KNOWN_VERSIONS = [RELEASE, "10.5281/zenodo.18222331"];
 // Zenodo's robots.txt closes its records API to crawlers, and DataCite serves the same links.
@@ -79,6 +79,7 @@ export const releases: Record<string, Release> = {
   Station_SaRapita: {
     file: "sarapita_SLEV_final_v2.nc",
     sha256: "5b26f89161dc00273844da5d8374a128f783f3165ae5c3a42a55cdba04b24f0e",
+    // Its last reading. Each level is the monthly files' own for the same minute, with sounder flags (erratum `socib-sa-rapita-monthly-flags`).
     until: "2025-12-11T11:39:00Z",
     layout: {
       rows: 7_608_037,
@@ -103,7 +104,7 @@ interface Gauge {
   name: string;
   lat: number;
   lon: number;
-  /** Its directories of monthly files, the one whose values stand first where two overlap. */
+  /** Its directories of monthly files, the first the one its page links to. */
   directories: string[];
 }
 
@@ -155,7 +156,31 @@ const GAUGES: Gauge[] = [
 /** The directory of Andratx's first gauge, whose files SOCIB has taken down (question `socib-withdrawn-months`). */
 const EMPTY_DIRECTORY = "sea_level/station_andratx";
 
-/** A month Pollença's pressure gauge sent without its pressure, so SOCIB's file has no sea level. */
+/** SOCIB's directories of one instrument's files each, which hold its raw pressures and no sea level. */
+const INSTRUMENTS = [
+  "andratx-ime_sbe26001",
+  "andratx-ime_sbe26003",
+  "andratx-ime_sbe26004",
+  "coloniasantpere-pib_sbe54004",
+  "coloniasantpere-scb_sbe26002",
+  "coloniasantpere-scb_sbe26003",
+  "pollensa-ime_sbe26002",
+  "pollensa-ime_sbe26003",
+  "pollensa-ime_sbe26004",
+  "pollensa-scb_sbe26002",
+  "portocristo-pib_sbe54001",
+  "portocristo-pib_sbe54002",
+  "portocristo-pib_sbe54003",
+  "portocristo-pib_sbe54006",
+  "sarapita-ime_sbe26003",
+  "sarapita-ime_sbe26004",
+  "sarapita-scb_sbe26002",
+  "sarapita-scb_sbe26003",
+  "sonblanc-ime_sbe26004",
+  "sonblanc-scb_sbe26001",
+].map((name) => `tide_gauge/station_${name}`);
+
+/** A month whose file has no sea level variable (erratum `socib-pollensa-2022-06-no-levels`). */
 const NO_LEVELS =
   "mooring/sea_level/station_pollensa/L1/2022/dep20110701_station-pollensa_L1_2022-06.nc";
 
@@ -180,18 +205,31 @@ interface Catalog {
   files: { path: string; modified: string }[];
 }
 
-/** A THREDDS catalog's directories and files. */
+/** A THREDDS catalog's directories and files, or throws where it holds an entry that is neither. */
 function parseCatalog(url: string, xml: string): Catalog {
   if (!/<catalog\b[^]*<\/catalog>\s*$/.test(xml))
     throw new Error(`SOCIB's answer isn't a whole THREDDS catalog: ${url}`);
-  return {
-    directories: [...xml.matchAll(/<catalogRef\b[^>]* name="([^"]+)"/g)].map((m) => m[1]!),
-    files: [
-      ...xml.matchAll(
-        /<dataset\b[^>]* urlPath="([^"]+)">[^]*?<date type="modified">([^<]+)<\/date>/g,
-      ),
-    ].map((m) => ({ path: m[1]!, modified: m[2]! })),
-  };
+  // The first dataset is the directory listed, and holds the others.
+  const [listed, ...entries] = xml.split(/<(?=(?:dataset|catalogRef)\b)/).slice(1);
+  if (!listed?.includes('name="DatasetScan"'))
+    throw new Error(`SOCIB's catalog lists no directory: ${url}`);
+  const out: Catalog = { directories: [], files: [] };
+  for (const entry of entries) {
+    const attribute = (name: string) =>
+      new RegExp(`^[^>]*\\s${name}="([^"]+)"`).exec(entry)?.[1] ?? "";
+    const [directory, path] = [attribute("name"), attribute("urlPath")];
+    const modified = /<date type="modified">([^<]+)<\/date>/.exec(entry)?.[1] ?? "";
+    if (entry.startsWith("catalogRef") && directory) out.directories.push(directory);
+    else if (path && isTime(modified)) out.files.push({ path, modified });
+    else throw new Error(`SOCIB's catalog has an entry this can't read, in ${url}: ${entry}`);
+  }
+  return out;
+}
+
+/** Whether `text` is a time as THREDDS writes it, which `Date.parse` alone would roll over from an impossible date. */
+function isTime(text: string): boolean {
+  const time = new Date(text);
+  return !Number.isNaN(time.getTime()) && time.toISOString().slice(0, 19) === text.slice(0, 19);
 }
 
 const catalogs = new Map<string, Promise<Catalog>>();
@@ -235,8 +273,8 @@ function releaseOf(release: Release): Promise<Series> {
   });
 }
 
-/** What the refresh should tell a maintainer: a release version, or a gauge's directory, this adapter doesn't know, or one gone. */
-async function news(): Promise<string[]> {
+/** The release's versions this adapter doesn't know. */
+async function newVersions(): Promise<string[]> {
   const { data } = JSON.parse(await getText(VERSIONS, { fresh: true })) as {
     data: {
       attributes: { relatedIdentifiers: { relationType: string; relatedIdentifier: string }[] };
@@ -246,29 +284,52 @@ async function news(): Promise<string[]> {
     .filter((r) => r.relationType === "HasVersion")
     .map((r) => r.relatedIdentifier);
   if (!versions.length) throw new Error("DataCite lists no version of SOCIB's release");
-  const known = [...GAUGES.flatMap((g) => g.directories), EMPTY_DIRECTORY]
-    .filter((d) => d.startsWith("sea_level/"))
-    .map((d) => d.slice("sea_level/".length));
-  const { directories } = await catalog("sea_level");
-  const added = [
-    ...versions.filter((v) => !KNOWN_VERSIONS.includes(v)).map((v) => `release version ${v}`),
-    ...directories.filter((d) => !known.includes(d)).map((d) => `sea level directory ${d}`),
-  ];
-  const gone = known.filter((d) => !directories.includes(d));
+  return versions
+    .filter((v) => !KNOWN_VERSIONS.includes(v))
+    .map((v) => `SOCIB has a new release version ${v}`);
+}
+
+/** The gauge directories under `parent` this adapter doesn't know, and those gone. */
+async function movedDirectories(parent: string): Promise<string[]> {
+  const known = [...GAUGES.flatMap((g) => g.directories), EMPTY_DIRECTORY, ...INSTRUMENTS].filter(
+    (d) => d.startsWith(`${parent}/`),
+  );
+  const listed = (await catalog(parent)).directories.map((d) => `${parent}/${d}`);
   return [
-    ...(added.length ? [`SOCIB has a new ${added.join(", ")}`] : []),
-    ...(gone.length ? [`SOCIB no longer lists ${gone.join(", ")}`] : []),
+    ...listed.filter((d) => !known.includes(d)).map((d) => `SOCIB has a new directory ${d}`),
+    ...known.filter((d) => !listed.includes(d)).map((d) => `SOCIB no longer lists ${d}`),
   ];
 }
 
+/** What a maintainer should hear of SOCIB's releases and gauges. `failed` takes the error of each list that can't be read. */
+export async function news(failed: (error: Error) => void): Promise<string[]> {
+  const out: string[] = [];
+  for (const watch of [
+    newVersions,
+    () => movedDirectories("sea_level"),
+    () => movedDirectories("tide_gauge"),
+  ])
+    try {
+      out.push(...(await watch()));
+    } catch (error) {
+      failed(error as Error);
+    }
+  return out;
+}
+
 async function stations(): Promise<ListedStation[]> {
-  const review = (await news()).join("; ");
+  // A `review` would fail the refresh, and no gauge's own listing needs these.
+  const warn = (error: Error) =>
+    console.warn(`  socib: its releases and directories weren't all checked: ${error.message}`);
+  const review = (await news(warn)).join("; ");
   const out: ListedStation[] = [];
   for (const { id, name, lat, lon, directories } of GAUGES) {
     const newest: number[] = [];
-    for (const d of directories)
-      for (const { modified } of (await catalog(`${d}/L1`)).files)
-        newest.push(Date.parse(modified));
+    for (const d of directories) {
+      const { files } = await catalog(`${d}/L1`);
+      if (!files.length) throw new Error(`SOCIB lists no files in ${d}/L1`);
+      newest.push(...files.map((f) => Date.parse(f.modified)));
+    }
     const active = Math.max(...newest) > Date.now() - SILENT_MS;
     out.push({
       ...stationDefaults(metadata),
@@ -297,61 +358,94 @@ async function stations(): Promise<ListedStation[]> {
   return out;
 }
 
-/** Whether a reply is a whole monthly file, so one cut short isn't cached. */
-function isMonth(base64: string): boolean {
-  try {
-    readMonth(Buffer.from(base64, "base64"));
-    return true;
-  } catch {
-    return false;
+interface MonthFile {
+  path: string;
+  modified: string;
+  /** The month its name gives, as [since, until). */
+  since: number;
+  until: number;
+}
+
+/** A gauge's monthly file, or throws where it is another gauge's or month's. */
+function monthOf(base64: string, gauge: Gauge, { path, since, until }: MonthFile): Month {
+  const month = readMonth(Buffer.from(base64, "base64"));
+  if (!(Math.abs(month.lat - gauge.lat) < MOVED_DEG && Math.abs(month.lon - gauge.lon) < MOVED_DEG))
+    throw new Error(
+      `${path} is at ${month.lat}, ${month.lon}, not ${gauge.id}'s ${gauge.lat}, ${gauge.lon}`,
+    );
+  const [first, last] = [month.time[0]!, month.time.at(-1)!];
+  if (first < since || last >= until)
+    throw new Error(
+      `${path} holds times from ${new Date(first).toISOString()} to ${new Date(last).toISOString()}`,
+    );
+  return month;
+}
+
+async function fetchMonth(gauge: Gauge, file: MonthFile): Promise<Month> {
+  const keep = (body: string) => {
+    try {
+      return !!monthOf(body, gauge, file);
+    } catch {
+      return false;
+    }
+  };
+  for (let tries = 0; ; tries++) {
+    // The fragment isn't sent. It keeps a cached month from standing for one SOCIB has since changed.
+    const url = `${THREDDS}/fileServer/${file.path}#${file.modified}`;
+    const body = await getText(url, { base64: true, pace, keep });
+    try {
+      return monthOf(body, gauge, file);
+    } catch (error) {
+      // Just after SOCIB adds to a file, its server can still cut it at the length it had.
+      if (!(error instanceof CutShort) || tries === 3) throw error;
+      await sleep(pacing.rewriteMs, "SOCIB to finish a file");
+    }
   }
 }
 
-/** A gauge's levels in its monthly files over [from, to). Where files overlap, the first directory's stand, then the latest changed. */
-async function monthly(gauge: Gauge, from: number, to: number): Promise<Observation[]> {
-  const rows = new Map<number, Observation>();
-  for (const directory of gauge.directories) {
-    const files: Catalog["files"] = [];
+/** Every monthly file of a gauge with a day in [from, to). */
+async function filesIn(gauge: Gauge, from: number, to: number): Promise<MonthFile[]> {
+  const out: MonthFile[] = [];
+  for (const directory of gauge.directories)
     for (const year of (await catalog(`${directory}/L1`)).directories) {
+      if (!/^\d{4}$/.test(year)) throw new Error(`SOCIB lists ${year} among ${directory}'s years`);
       if (Date.UTC(Number(year) + 1, 0, 1) <= from || Date.UTC(Number(year), 0, 1) >= to) continue;
       for (const file of (await catalog(`${directory}/L1/${year}`)).files) {
-        const [, y, m] = /_L1_(\d{4})-(\d{2})\.nc$/.exec(file.path) ?? [];
-        if (y !== year || !m) throw new Error(`SOCIB lists ${file.path} in ${directory}'s ${year}`);
-        const month = Number(m) - 1;
-        if (
-          file.path !== NO_LEVELS &&
-          Date.UTC(Number(y), month + 1, 1) > from &&
-          Date.UTC(Number(y), month, 1) < to
-        )
-          files.push(file);
+        const [, y, m] = /_L1_(\d{4})-(0[1-9]|1[0-2])\.nc$/.exec(file.path) ?? [];
+        if (y !== year) throw new Error(`SOCIB lists ${file.path} in ${directory}'s ${year}`);
+        const [since, until] = [Date.UTC(Number(y), Number(m) - 1), Date.UTC(Number(y), Number(m))];
+        if (until > from && since < to) out.push({ ...file, since, until });
       }
     }
-    files.sort((a, b) => b.modified.localeCompare(a.modified));
-    for (const { path, modified } of files) {
-      // The fragment isn't sent. It keeps a cached month from standing for one SOCIB has since changed.
-      const ask = () =>
-        getText(`${THREDDS}/fileServer/${path}#${modified}`, {
-          base64: true,
-          pace,
-          keep: isMonth,
-        });
-      let body = await ask();
-      // Just after SOCIB adds to a file, its server can still cut it at the length it had.
-      for (let tries = 0; tries < 3 && !isMonth(body); tries++) {
-        await sleep(pacing.rewriteMs, "SOCIB to finish a file");
-        body = await ask();
-      }
-      const month = readMonth(Buffer.from(body, "base64"));
-      if (!(
-        Math.abs(month.lat - gauge.lat) < MOVED_DEG && Math.abs(month.lon - gauge.lon) < MOVED_DEG
-      ))
+  return out;
+}
+
+/**
+ * A gauge's levels in its monthly files over [from, to). Where two deployments' files share a
+ * minute, the one that runs later in the month stands: it is the deployment SOCIB went on with,
+ * and the other can be left without its checks. Two that end together must agree.
+ */
+async function monthly(gauge: Gauge, from: number, to: number): Promise<Observation[]> {
+  const rows = new Map<number, { row: Observation; ends: number }>();
+  for (const file of await filesIn(gauge, from, to)) {
+    let month: Month;
+    try {
+      month = await fetchMonth(gauge, file);
+    } catch (error) {
+      if (error instanceof NoLevels && file.path === NO_LEVELS) continue;
+      throw error;
+    }
+    const ends = month.time.at(-1)!;
+    for (const row of observed(month, from, to)) {
+      const held = rows.get(row.time);
+      if (held?.ends === ends && (held.row.level !== row.level || held.row.flag !== row.flag))
         throw new Error(
-          `${path} is at ${month.lat}, ${month.lon}, not ${gauge.id}'s ${gauge.lat}, ${gauge.lon}`,
+          `${file.path} and another file that ends with it differ at ${new Date(row.time).toISOString()}`,
         );
-      for (const row of observed(month, from, to)) if (!rows.has(row.time)) rows.set(row.time, row);
+      if (!held || ends > held.ends) rows.set(row.time, { row, ends });
     }
   }
-  return [...rows.values()].sort((a, b) => a.time - b.time);
+  return [...rows.values()].map(({ row }) => row).sort((a, b) => a.time - b.time);
 }
 
 export const source: Source = {
@@ -428,8 +522,8 @@ export const source: Source = {
       },
     },
   },
-  // Nothing else fetches SOCIB, and it changes months it has published, so each list refresh reads
-  // the unsettled years and this month again.
+  // Nothing else fetches SOCIB, and it changes months it has published, a silent gauge's too, so
+  // each list refresh reads the unsettled years and this month again.
   schedule: {
     lists: (today) => [
       [
@@ -437,6 +531,7 @@ export const source: Source = {
         `${unsettledFrom(metadata.settles_after_months!, today)}`,
         firstOfMonth(today, 1),
         "--refetch",
+        "--with-inactive",
       ],
     ],
   },

@@ -7,6 +7,7 @@ import {
   type StoreReader,
 } from "../../errata.ts";
 import { Flag } from "../../schema.ts";
+import { RELEASE as DOI } from "./index.ts";
 
 type Span = [since: string, until: string];
 
@@ -45,7 +46,7 @@ const POLLENSA = "socib/Station_Pollensa";
 const PORTO_CRISTO = "socib/Station_PortoCristo";
 const SANT_ANTONI = "socib/Station_SantAntoni";
 const SA_RAPITA = "socib/Station_SaRapita";
-const RELEASE = "SOCIB's Zenodo release (https://doi.org/10.5281/zenodo.19466980)";
+const RELEASE = `SOCIB's Zenodo release (https://doi.org/${DOI})`;
 
 export default {
   errata: [
@@ -125,7 +126,7 @@ export default {
       response:
         "The record splits into datum epochs at 12:37 UTC on 12 November 2015, its first reading after the gap. The earlier one converts to the later by subtracting 0.05 m. The values stay as served.",
       evidence:
-        "Median differences of daily means from Puertos del Estado's gauges, November 2011 to July 2015 against November 2015 to December 2025: 0.044 m higher by Alcúdia, 0.054 m by Palma and 0.052 m by Ibiza. SOCIB's catalog has another pressure sensor, SCB-SBE26003, from 12 November 2015.",
+        "Median differences of daily means from Puertos del Estado's gauges, November 2011 to July 2015 against November 2015 to December 2025: 0.044 m higher by Alcúdia, 0.054 m by Palma and 0.052 m by Ibiza. SOCIB's catalog has another pressure sensor, SCB-SBE26003, from 12 November 2015, and the constant between its files' levels and their pressures goes from -1.85 to -1.89 m with it.",
       async check(store) {
         await splitInto(store, SA_RAPITA, ["2015-11-12T12:37:00Z"], [-0.05, 0]);
         await standsHigher(
@@ -138,18 +139,72 @@ export default {
       },
     },
     {
-      id: "socib-sa-rapita-2014-erratic",
+      id: "socib-sa-rapita-february-levels",
       stations: [SA_RAPITA],
-      since: "2014-02-04",
-      until: "2014-03-01",
+      days: [
+        ["2014-02-04", "2014-03-01"],
+        ["2015-02-05", "2015-03-01"],
+      ],
       handling: "flagged",
       error:
-        "From 4 to 28 February 2014 Sa Rapita's daily means swing from 10 cm below to 30 cm above where they usually stand against its neighbors'. SOCIB flags the levels good.",
+        "In February 2014, from the 4th, and February 2015, from the 5th, Sa Rapita's levels swing from about 20 cm below to 30 cm above where they usually stand against its neighbors'. SOCIB flags them good.",
       response:
-        "The span is flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
+        "The spans are flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
       evidence:
-        "Daily means less those of Puertos del Estado's Palma gauge stand at 0.04 to 0.09 m in late January and early March 2014. Between them they run from -0.04 to 0.36 m, and against Alcúdia they do the same. Copernicus Marine's and GESLA's records of the gauge start in 2020, so neither copies the error.",
+        "SOCIB's monthly files give the water and air pressure beside each level. They account for it to a millimeter in every other month they're both given, and in these two they don't. The day's median difference from Puertos del Estado's Palma gauge, 0.02 to 0.10 m in the weeks around them, runs from -0.06 to 0.37 m in 2014 and from -0.18 to 0.18 m in 2015, and from Alcúdia's it does the same. Copernicus Marine's and GESLA's records of the gauge start in 2020, so neither copies the error.",
       check: (store, e) => flaggedSpan(store, e),
+    },
+    {
+      id: "socib-sa-rapita-monthly-flags",
+      stations: [SA_RAPITA],
+      since: "2011-05-05",
+      until: "2025-12-12",
+      handling: "avoided",
+      error:
+        "SOCIB's monthly files for Sa Rapita flag about 5,200 ordinary levels bad and give about 2,700 the flag for a missing value, and flag good the 1,029 levels of 10 July 2015 that read 1.4 m low.",
+      response:
+        "The levels and flags are read from SOCIB's Zenodo release for as long as it runs, and from the monthly files after that.",
+      evidence:
+        "The two hold the same level at each of the 6,494,353 minutes they share. The monthly files have one minute the release lacks, on 18 November 2020, flagged a spike, and the release none they lack. In each of the ten longest runs the monthly files call bad, the levels stand within 4 cm of their usual difference from Puertos del Estado's Palma, Alcúdia and Ibiza gauges.",
+      async check(store) {
+        await holds(store, SA_RAPITA, "2013-06-14T00:00:00Z", -0.0906, Flag.good);
+        await holds(store, SA_RAPITA, "2015-07-10T05:11:00Z", -1.5702, Flag.bad);
+      },
+    },
+    {
+      id: "socib-pollensa-2012-dry",
+      stations: [POLLENSA],
+      since: "2012-08-28",
+      until: "2012-08-29",
+      from: "2012-08-28T10:01Z",
+      to: "2012-08-28T10:59Z",
+      handling: "flagged",
+      error:
+        "For an hour on 28 August 2012 Pollensa's pressure gauge reads about -1.89 m, as it would out of the water. SOCIB flags 14 of the levels good.",
+      response:
+        "Levels from 10:01 to before 10:59 UTC are flagged `suspect` where SOCIB calls them good, keeping the source flag as `source_flag`. The values stay as served.",
+      evidence:
+        "SOCIB's level is the water's pressure less the air's, as a height, less 1.86 m, so a gauge in the air reads about that. The levels on either side are within 0.35 m of the record's median. Copernicus Marine's and GESLA's records of the gauge start later, so neither copies the error.",
+      check: (store, e) => flaggedSpan(store, e),
+    },
+    {
+      id: "socib-pollensa-2022-06-no-levels",
+      stations: [POLLENSA],
+      since: "2022-06-01",
+      until: "2022-06-16",
+      handling: "refused",
+      error:
+        "SOCIB's file of Pollensa's pressure gauge for June 2022 has no sea level variable, unlike its other months. It runs from 1 to 15 June.",
+      response:
+        "The file is passed over, so those days are missing. It will be read once it has a sea level.",
+      evidence:
+        "The file lists the pressures and the water's temperature, with every water pressure missing, and neither `SLEV` nor its flags. From February 2020 the gauge's other files flag every level missing, so this one may have held none.",
+      async check(store) {
+        if ((await store.levels(POLLENSA, "2022-06-01", "2022-06-16")).length)
+          throw new Error(`the store holds ${POLLENSA} levels for 1 to 15 June 2022`);
+        if (!(await store.levels(POLLENSA, "2022-06-17", "2022-06-18")).length)
+          throw new Error(`the store holds no ${POLLENSA} levels for 17 June 2022`);
+      },
     },
     {
       id: "socib-pollensa-zeros",
@@ -162,7 +217,7 @@ export default {
       response:
         "The record splits into datum epochs at the first reading after each gap. The four earlier ones convert to the radar gauge's by adding 0.07, 0.13, 0.17 and 0.18 m. The values stay as served.",
       evidence:
-        "Median differences of daily means from Puertos del Estado's gauges at Alcúdia and Palma. The radar gauge's record, without January to March 2025, stands above the earlier spans by 0.069 and 0.061 m, 0.132 and 0.128 m, 0.173 and 0.162 m, and 0.184 and 0.182 m. Ibiza gives 0.055, 0.105, 0.148 and 0.181 m. The pressure and radar gauges share no reading.",
+        "Median differences of daily means from Puertos del Estado's gauges at Alcúdia and Palma. The radar gauge's record, without January to March 2025, stands above the earlier spans by 0.069 and 0.061 m, 0.132 and 0.128 m, 0.173 and 0.162 m, and 0.184 and 0.182 m. Ibiza, across the channel from Mallorca, gives 0.055, 0.105, 0.148 and 0.181 m: its own level against Alcúdia's moves between 0 and 0.05 m from year to year. The constant between the pressure gauge's levels and its pressures goes from -1.86 to -1.89 m in August 2013 and stays there, so SOCIB made no allowance for the other steps. The pressure and radar gauges share no reading.",
       async check(store) {
         await splitInto(
           store,
@@ -181,6 +236,22 @@ export default {
         await standsHigher(store, POLLENSA, ["2014-01-01", "2014-12-31"], radar, -0.17);
         await standsHigher(store, POLLENSA, ["2018-01-01", "2018-12-31"], radar, -0.18);
       },
+    },
+    {
+      id: "socib-pollensa-2024-dropouts",
+      stations: [POLLENSA],
+      since: "2024-12-04",
+      until: "2024-12-05",
+      from: "2024-12-04T12:57Z",
+      to: "2024-12-04T13:21Z",
+      handling: "flagged",
+      error:
+        "At 12:57 and 13:20 UTC on 4 December 2024 Pollensa's radar gauge reads -17.157 and -15.271 m between ordinary levels. SOCIB flags both good.",
+      response:
+        "Levels from 12:57 to before 13:21 UTC are flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
+      evidence:
+        "The minutes before and after each are within 0.2 m of each other. Andratx's radar gauge, of the same model, does the same (erratum `socib-andratx-radar-faults`). Copernicus Marine's and GESLA's records of the gauge end in 2016, so neither copies the error.",
+      check: (store, e) => flaggedSpan(store, e),
     },
     {
       id: "socib-pollensa-2025-radar-fault",
@@ -223,7 +294,7 @@ export default {
       response:
         "The record splits into datum epochs at 10:46 UTC on 8 October 2026, its first reading after the gap. The earlier one converts to the later by subtracting 0.11 m. The values stay as served.",
       evidence:
-        "Median differences of daily means from Puertos del Estado's gauges, September 2024 to 24 March 2026 against 8 October to early December 2026: 0.114 m higher by Alcúdia and 0.101 m by Palma. Ibiza, 177 km away, gives 0.17 m. The later span has 34 days to compare.",
+        "Median differences of daily means from Puertos del Estado's gauges, September 2024 to 24 March 2026 against 8 October to early December 2026: 0.114 m higher by Alcúdia, 0.115 m by Mahón and 0.101 m by Palma, over the later span's 36 days to compare. The gauges across the channel, at Ibiza and Formentera, give 0.17 and 0.16 m, since the sea there stood 5 cm higher against Alcúdia's than before: in October to December that difference has moved between -0.05 and 0.08 m from year to year, and Palma's and Mahón's by less than half as much. SOCIB's catalog has another pressure sensor, PIB-SBE54001, from October 2026, and its files keep one constant between levels and pressures throughout, -1.416 m, so it made no allowance for the change.",
       async check(store) {
         await splitInto(store, PORTO_CRISTO, ["2026-10-08T10:46:00Z"], [-0.11, 0]);
         await standsHigher(
@@ -269,8 +340,8 @@ export default {
       id: "socib-datum-reference",
       stations: "every station",
       question:
-        "Which vertical reference does the `geoid` of your sea levels stand for: a geoid model, or a height system such as EVRF or the Spanish REDNAP heights? How is each gauge's zero tied to it, and is there a leveled benchmark at each gauge?",
-      why: "With a named reference and a benchmark, the levels could be converted to other datums and compared between gauges.",
+        "How is the zero of each gauge tied to the reference your files call `geoid`, and is there a leveled benchmark at each gauge? If there is, what are its height and the zero's height below it?",
+      why: "With each zero tied to a benchmark, the levels could be converted to other datums and compared between gauges.",
       meanwhile: "The datum is stored as `geoid`, as SOCIB gives it, and converts to no other.",
     },
     {
@@ -293,8 +364,8 @@ export default {
       id: "socib-withdrawn-months",
       stations: ["socib/Station_Andratx", "socib/Station_ColoniaSantPere", POLLENSA, PORTO_CRISTO],
       question:
-        "Your THREDDS catalog lists years with no files for Andratx before August 2023 and for Colònia de Sant Pere and Porto Cristo before September 2024, and Pollensa's files stop in March 2026 though your data API lists the platform as current. Were these months withdrawn for their quality, and will they return?",
-      why: "The store would hold the earlier years, some of which Copernicus Marine relays, and Pollensa's later months.",
+        "Will you publish again on THREDDS, and when, the months of Andratx before August 2023, of Colònia de Sant Pere and Porto Cristo before September 2024, and of Pollensa after March 2026?",
+      why: "The store would hold them, where it now has only the part of the earlier ones that Copernicus Marine relays.",
       meanwhile: "Only the months THREDDS serves are stored.",
     },
     {
