@@ -1,6 +1,6 @@
 # Rights profile
 
-How the terms a source is used under are written down and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)) and the terms reader ([`terms.ts`](../src/rights/terms.ts)).
+How the terms a source is used under are written down and read, and why each choice was made. [`src/rights/`](../src/rights/) holds the code: the vocabulary ([`vocabulary.ts`](../src/rights/vocabulary.ts)), the context file ([`v1.jsonld`](../src/rights/v1.jsonld)), the terms reader ([`terms.ts`](../src/rights/terms.ts)) and the derivation of an adapter's two licence fields ([`derive.ts`](../src/rights/derive.ts)).
 
 The profile is a closed subset of [W3C ODRL 2.2](https://www.w3.org/TR/odrl-model/): it uses ODRL 2.2's terms where ODRL has them, adds its own under a fixed context, and is read by Stillwell's own parser. The test suite also expands every record, the fixtures, each source's and the example below, and converts each to RDF, with an independent JSON-LD processor ([jsonld.js](https://github.com/digitalbazaar/jsonld.js)) in safe mode, against a copy of the W3C ODRL context and this profile's, and checks that the policy, its rules, actions, operands, duties and evidence expand to ODRL's IRIs or the profile's. That establishes that every term is defined and lands where intended. It does not evaluate a policy: the processor is not an ODRL evaluator, and conformance to the ODRL information model beyond expansion, such as a target being an asset IRI rather than the profile's description of a source, is not checked. Anything the profile does not define is refused by name, and nothing missing is read as permitted.
 
@@ -123,7 +123,7 @@ A `target` names a `source` and narrows it. A source ID follows the rules for so
 - `origin` is `supplied`, the provider's own product delivered as the provider supplies it, or `computed`, a product Stillwell computes from the provider's observations. Terms often treat the two differently: a provider may license its own predictions and say nothing of predictions computed from its levels. An absent `origin` covers both. `levels` and `extremes` are always observed, so a target whose `product` list holds only those cannot be `computed`.
 - `observationPeriod` is `{ "from", "to" }`, which observations the rule covers. It needs at least one of the two; an empty period is refused.
 
-When two permissions of a record for the same action both match the same data, the narrowest governs, and the broader one does not apply to that data. A target is narrower than another when it covers only part of what the other covers: a rule that names stations is narrower than a source-wide one, and a rule that names deployments is narrower than one that names their station. So a record can state a source's general terms once and give the stations of another owner their own rule, with its own duties, without listing every other station. When neither target is narrower than the other, as with one rule narrowed by station and another by product, both apply and the holder owes the duties of both. A prohibition is not set aside this way: it applies to everything it matches.
+When two permissions of a record for the same action, or for an action and the ODRL action that includes it, both match the same data, the narrowest governs, and the broader one does not apply to that data. A target is narrower than another when it covers only part of what the other covers: a rule that names stations is narrower than a source-wide one, and a rule that names deployments is narrower than one that names their station. So a record can state a source's general terms once and give the stations of another owner their own rule, with its own duties, without listing every other station. When neither target is narrower than the other, as with one rule narrowed by station and another by product, both apply and the holder owes the duties of both. A prohibition is not set aside this way: it applies to everything it matches.
 
 A rule has two kinds of date, and they answer different questions. `observationPeriod` says which observations are covered. A `dateTime` constraint says when the use is authorized. Terms for 2000 to 2020 observations can authorize use only during 2026.
 
@@ -196,6 +196,27 @@ Evidence says where a rule came from. It changes nothing about what the rule per
 - a second constraint on any operand but `dateTime`, a second lower or upper `dateTime` bound, and an operator the operand does not allow;
 - a duty on a prohibition, a `text` or `within` on a duty that does not take it, an `attribute` or `notice` duty without visible `text`, and an `obtainConsent` duty whose `text` has none;
 - a rule without `evidence`, empty `evidence`, a private finding of an unknown kind or with any key but `private` and `readOn`, a public fact whose `url` is not an absolute `https:` IRI as written above, whose `readOn` is not a real `YYYY-MM-DD` date, whose `section` is blank or whose `digest` is not a sha256 digest;
+
+## The two licence fields
+
+An adapter states two fields about its source's licence, `redistribution` and `commercial_use` (`SourceMetadata` in [`src/schema.ts`](../src/schema.ts)). `deriveLicense` in [`derive.ts`](../src/rights/derive.ts) reads two fields of the same names from a source's records, at a time, for the source's default or for one station:
+
+- `redistribution` is true where anyone may `publish` the source's levels for at least one purpose, so a non-commercial licence leaves it true.
+- `commercial_use` is true where anyone may both `publish` them and `deliverApi` them for the `commercial` purpose.
+
+It reads the permissions for the action asked about, or the ODRL action that includes it, that reach the levels the provider supplies: at the station asked about, or source-wide for the default. A rule that names stations is an exception to the default and never part of it.
+
+- Among the permissions that cover all of those levels, the narrowest govern, as [Targets and dates](#targets-and-dates) says, and a permission for `publish` is narrower than one for `distribute`. A narrower permission governs for every purpose, whether it names it or not, so it states all the terms of what it names. One that has lapsed still governs what it names, and allows nothing.
+- Permissions for the same action and target are alternatives, as where one purpose is free and another owes a fee, and their purposes add up.
+- Permissions that differ and are not narrower than one another all apply, and so does one that covers only some deployments or observations of those levels. Only a purpose each of them allows is left.
+- A permission allows nothing while it is not authorized, where it is limited to some territories or a number of stations, and where it owes `compensate`, `obtainConsent` or `delete`: none of those lets anyone keep the levels in a public archive.
+- A prohibition in force removes its purposes, or every purpose where it names none.
+
+Each field comes with its basis. It is `terms` where the provider's terms records alone make the field true, `decision` where it takes Stillwell's decision records beside them, and `none` where the field is false. A decision permission adds only a purpose the terms leave open: one that no terms permission reaching the same levels names. Where a terms permission names a purpose, it settles that purpose, lapsed, limited or owing a fee though it be, and a permission with no `purpose` constraint names them all. A decision permission is not read where a terms permission names fewer of the levels than it does, such as one station of a source-wide decision or some deployments or observations of a station, and no decision lifts a prohibition. A finding record is never read.
+
+The derived `redistribution` is narrower than the adapter's in one case: a source whose terms ask for permission to republish is in the public store once permission is asked for, and derives as false until a record shows it given.
+
+[`test/rights-derive.test.ts`](../test/rights-derive.test.ts) derives both fields for every source that has a record, on the day it runs, and fails where either differs from the adapter's `license`. It does the same for every station the records name, against the source's default or, for a station the adapter sets apart, the `commercial_use` listed in the test's `STATION_OWN` table beside where the adapter sets it. A field known to differ is listed in the `DIFFERS` table, which gives no reason, and the test also fails on a listed field that no longer differs. A source without a record is not checked. Nothing reads the derived fields in place of the adapter's.
 
 ## What this layer does not do
 
