@@ -26,6 +26,19 @@ const NAMES_FINDINGS = new Set([
   "test/rights-terms.test.ts",
 ]);
 const MIB = 1024 * 1024;
+/** The actions that pass a source's material on to someone else. */
+const OUTWARD = new Set([
+  "distribute",
+  "publish",
+  "deliverApi",
+  "bulkExport",
+  "distributeDerivative",
+]);
+/**
+ * The sources whose adapter credits them in other words than the provider's own line, which the
+ * record keeps. An adapter that takes up the provider's line comes off this list.
+ */
+const CREDIT_DIFFERS = new Set(["crms", "ea", "imas-tasmania", "jma"]);
 
 /** The record in `src/sources/<id>/<file>`, which must read. */
 function recordOf(id: string, file: string): Terms {
@@ -92,11 +105,48 @@ describe("source rights records", () => {
         }
       });
 
-      it(`${id}/${file} credits the source as its adapter does`, () => {
+      it(`${id}/${file} gives the same credit on every rule that passes the same material on`, () => {
+        const outward = recordOf(id, file).permissions.filter((rule) => OUTWARD.has(rule.action));
+        const credits = (rule: (typeof outward)[number]) =>
+          rule.duties
+            .filter((duty) => duty.action === "attribute")
+            .map((duty) => JSON.stringify(duty))
+            .sort();
+        for (const rule of outward) {
+          const first = outward.find(
+            (other) => JSON.stringify(other.target) === JSON.stringify(rule.target),
+          )!;
+          assert.deepEqual(credits(rule), credits(first), rule.action);
+        }
+      });
+
+      it(`${id}/${file} gives each page it cites one digest`, () => {
+        const terms = recordOf(id, file);
+        const digests = new Map<string, string>();
+        for (const rule of [...terms.permissions, ...terms.prohibitions])
+          for (const entry of rule.evidence) {
+            if (!("url" in entry) || entry.digest === undefined) continue;
+            const at = `${entry.url} read on ${entry.readOn}`;
+            assert.equal(digests.get(at) ?? entry.digest, entry.digest, at);
+            digests.set(at, entry.digest);
+          }
+      });
+
+      it(`${id}/${file} credits the source as its adapter does, or is listed as differing`, () => {
         const attribution = sources[id]!.metadata.attribution;
-        for (const rule of recordOf(id, file).permissions)
-          for (const duty of rule.duties ?? [])
-            if (duty.action === "attribute") assert.equal(duty.text, attribution, rule.action);
+        const texts = new Set(
+          recordOf(id, file)
+            .permissions.filter((rule) => rule.target.stations === undefined)
+            .flatMap((rule) => rule.duties)
+            .filter((duty) => duty.action === "attribute")
+            .map((duty) => duty.text),
+        );
+        if (texts.size === 0) return;
+        assert.equal(
+          texts.has(attribution) && texts.size === 1,
+          !CREDIT_DIFFERS.has(id),
+          `${id}: the record credits ${[...texts].join(" / ")}, the adapter ${attribution}`,
+        );
       });
     }
 

@@ -1,0 +1,243 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:linz:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:linz",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "linz"
+      },
+      "evidence": [
+        {
+          "url": "https://sealevel-data.linz.govt.nz/",
+          "readOn": "2026-12-21",
+          "section": "Footer, LINZ copyright (CCBY)",
+          "digest": "sha256:7e75ccae2be6d7a0115d6b69a12f3c1f0f7e9b9d0e7d45285ebc202b6cbeeac2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2.1",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        },
+        {
+          "url": "https://www.linz.govt.nz/products-services/data/types-linz-data/sea-level-data/sea-level-data-downloads",
+          "readOn": "2026-12-24",
+          "section": "Licence notice at the foot of the page"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "linz"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Land Information New Zealand"
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are identified as changes, and the credit does not suggest LINZ endorses them."
+        },
+        {
+          "action": "notice",
+          "text": "A reference to the Creative Commons Attribution 3.0 New Zealand licence is made on all copies."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://sealevel-data.linz.govt.nz/",
+          "readOn": "2026-12-21",
+          "section": "Footer, LINZ copyright (CCBY)",
+          "digest": "sha256:7e75ccae2be6d7a0115d6b69a12f3c1f0f7e9b9d0e7d45285ebc202b6cbeeac2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2.1",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        },
+        {
+          "url": "https://www.linz.govt.nz/products-services/data/types-linz-data/sea-level-data/sea-level-data-downloads",
+          "readOn": "2026-12-24",
+          "section": "Licence notice at the foot of the page"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "Conditions: reference to this Licence",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "linz"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Land Information New Zealand"
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are identified as changes, and the credit does not suggest LINZ endorses them."
+        },
+        {
+          "action": "notice",
+          "text": "A reference to the Creative Commons Attribution 3.0 New Zealand licence is made on all copies."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://sealevel-data.linz.govt.nz/",
+          "readOn": "2026-12-21",
+          "section": "Footer, LINZ copyright (CCBY)",
+          "digest": "sha256:7e75ccae2be6d7a0115d6b69a12f3c1f0f7e9b9d0e7d45285ebc202b6cbeeac2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2.1, 2.5",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        },
+        {
+          "url": "https://www.linz.govt.nz/products-services/data/types-linz-data/sea-level-data/sea-level-data-downloads",
+          "readOn": "2026-12-24",
+          "section": "Licence notice at the foot of the page"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "Conditions: reference to this Licence",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "linz"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Land Information New Zealand"
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are identified as changes, and the credit does not suggest LINZ endorses them."
+        },
+        {
+          "action": "notice",
+          "text": "A reference to the Creative Commons Attribution 3.0 New Zealand licence is made on all copies."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://sealevel-data.linz.govt.nz/",
+          "readOn": "2026-12-21",
+          "section": "Footer, LINZ copyright (CCBY)",
+          "digest": "sha256:7e75ccae2be6d7a0115d6b69a12f3c1f0f7e9b9d0e7d45285ebc202b6cbeeac2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2.1",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        },
+        {
+          "url": "https://www.linz.govt.nz/products-services/data/types-linz-data/sea-level-data/sea-level-data-downloads",
+          "readOn": "2026-12-24",
+          "section": "Licence notice at the foot of the page"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "Conditions: reference to this Licence",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "linz"
+      },
+      "evidence": [
+        {
+          "url": "https://sealevel-data.linz.govt.nz/",
+          "readOn": "2026-12-21",
+          "section": "Footer, LINZ copyright (CCBY)",
+          "digest": "sha256:7e75ccae2be6d7a0115d6b69a12f3c1f0f7e9b9d0e7d45285ebc202b6cbeeac2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2.1",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        },
+        {
+          "url": "https://www.linz.govt.nz/products-services/data/types-linz-data/sea-level-data/sea-level-data-downloads",
+          "readOn": "2026-12-24",
+          "section": "Licence notice at the foot of the page"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "linz"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Land Information New Zealand"
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are identified as changes, and the credit does not suggest LINZ endorses them."
+        },
+        {
+          "action": "notice",
+          "text": "A reference to the Creative Commons Attribution 3.0 New Zealand licence is made on all copies."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://sealevel-data.linz.govt.nz/",
+          "readOn": "2026-12-21",
+          "section": "Footer, LINZ copyright (CCBY)",
+          "digest": "sha256:7e75ccae2be6d7a0115d6b69a12f3c1f0f7e9b9d0e7d45285ebc202b6cbeeac2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "2.1",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        },
+        {
+          "url": "https://www.linz.govt.nz/products-services/data/types-linz-data/sea-level-data/sea-level-data-downloads",
+          "readOn": "2026-12-24",
+          "section": "Licence notice at the foot of the page"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/3.0/nz/legalcode",
+          "readOn": "2026-12-21",
+          "section": "Conditions: reference to this Licence",
+          "digest": "sha256:e2bf22f809027b58601bc66d5aabd6e4c0f58adc938148b9225cc989bf9b5c6f"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}
