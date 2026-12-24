@@ -31,11 +31,9 @@ describe("source IDs", () => {
   });
 
   it("cover every route the site's Worker takes", () => {
-    const config = readFileSync("site/wrangler.jsonc", "utf8");
-    const patterns = [...config.matchAll(/"pattern":\s*"stillwell\.openwaters\.io\/([^"]*)"/g)].map(
-      (m) => m[1]!,
-    );
-    assert.ok(patterns.length > 0, "no routes read from site/wrangler.jsonc");
+    const config = readFileSync("site/cloudflare.config.ts", "utf8");
+    const patterns = [...config.matchAll(/\broute\("\/([^"]*)"\)/g)].map((m) => m[1]!);
+    assert.ok(patterns.length > 0, "no routes read from site/cloudflare.config.ts");
     for (const pattern of patterns) {
       if (pattern === "") continue;
       const folder = /^([^/*]+)\/\*$/.exec(pattern)?.[1];

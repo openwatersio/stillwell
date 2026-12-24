@@ -79,13 +79,13 @@ jobs:
         run: npx -y lockfile-lint@5.1.0 --path package-lock.json --allowed-hosts npm --validate-https --validate-integrity --validate-package-names
       - run: npm ci
       - run: npm run build
-      # stillwell.openwaters.io sends only the paths wrangler.jsonc routes to the Worker, and the rest to R2. The build
+      # stillwell.openwaters.io sends only the paths cloudflare.config.ts routes to the Worker, and the rest to R2. The build
       # renders no station pages, so a few render in the Worker's runtime.
       - run: npm run check
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: site
-          path: site/dist
+          path: site/.cloudflare/output
           include-hidden-files: true
           retention-days: 7
 
@@ -95,7 +95,7 @@ jobs:
   # a run a maintainer started: by pushing, or by adding the `preview` label. A run a bot started, such as Dependabot's
   # or Copilot's, only builds; Dependabot's get no secrets anyway. A pull request a bot opened deploys only from the
   # label, so a maintainer's push to its branch or reopening it doesn't deploy the bot's changes unreviewed. A fork's pull request gets none either
-  # (site/README.md, Deploys). It installs with --ignore-scripts and runs only Wrangler on the built site. Until an
+  # (site/README.md, Deploys). It installs with --ignore-scripts and runs only cf on the built site. Until an
   # environment holds a token, nothing deploys.
   deploy:
     needs: build
@@ -127,8 +127,8 @@ jobs:
       - uses: actions/download-artifact@v8.0.2
         with:
           name: site
-          path: site/dist
-      # A pull request's preview keeps one URL across its pushes, through its alias.
+          path: site/.cloudflare/output
+      # A pull request's preview keeps one URL across its pushes, through its alias. cf prints it to stderr.
       # bash -eo pipefail, so a failed upload fails the step through tee.
       - id: deploy
         shell: bash
@@ -141,18 +141,18 @@ jobs:
             echo "::notice::CLOUDFLARE_API_TOKEN isn't set in this environment, so nothing deploys"
             exit 0
           fi
-          # The build job, which ran the site's dependencies, wrote dist/, and Wrangler runs with the token set. So
-          # drop what in its config runs a command (a build command, container builds, environments that could carry
-          # either) and every __proto__ key, which Wrangler's parser turns into a prototype; and remove any dotenv
-          # files Wrangler could load.
-          node scripts/safe-deploy-config.mjs dist/server/wrangler.json
-          find . -name '.env*' -not -path './node_modules/*' -delete
+          # The build job, which ran the site's dependencies, wrote .cloudflare/output, and cf runs with the token set.
+          # cf refuses a built config with a key it doesn't know, such as a build command or __proto__. So remove what
+          # it does take: containers, whose images it pushes with Docker, and any dotenv files it could load.
+          rm -rf .cloudflare/output/v1/containers
+          find . \( -name '.env*' -o -name '.dev.vars*' \) -not -path './node_modules/*' -delete
           if [ -n "$PR" ]; then
-            npx wrangler versions upload --config dist/server/wrangler.json --preview-alias "pr-$PR" | tee out.txt
+            npx cf workers versions create --prebuilt --preview-alias "pr-$PR" 2>&1 | tee out.txt
             url=$(grep -oE 'https://pr-[0-9]+-[^ ]+\.workers\.dev' out.txt | head -1 || true)
-            [ -n "$url" ] || { echo "::error::wrangler printed no preview URL: turn on Preview URLs for the Worker (site/README.md, Setup)"; exit 1; }
+            [ -n "$url" ] || { echo "::error::cf printed no preview URL: turn on Preview URLs for the Worker (site/README.md, Setup)"; exit 1; }
           else
-            npx wrangler deploy --config dist/server/wrangler.json
+            # main is what's in production, so --force replaces a change made in the dashboard. Without it, cf stops.
+            npx cf deploy --prebuilt --force
             url=https://stillwell.openwaters.io/
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"

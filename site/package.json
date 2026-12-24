@@ -24,6 +24,6 @@
     "markdown-it": "15.1.1"
   },
   "devDependencies": {
-    "wrangler": "4.176.0"
+    "cf": "1.2.0"
   }
 }

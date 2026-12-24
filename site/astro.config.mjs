@@ -58,7 +58,7 @@ const gzipWasm = {
 
 export default defineConfig({
   site: "https://stillwell.openwaters.io",
-  // Pages are built ahead of time except station pages, which render per request in the Worker (wrangler.jsonc).
+  // Pages are built ahead of time except station pages, which render per request in the Worker (cloudflare.config.ts).
   // The built pages render in Node, since they read the store through DuckDB.
   output: "static",
   adapter: cloudflare({ prerenderEnvironment: "node", imageService: "passthrough" }),
