@@ -1,0 +1,129 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:imgw:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:imgw",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "imgw"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["personal", "research", "education"]
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 5",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "imgw"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["personal", "research", "education"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Źródłem pochodzenia danych jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy"
+        },
+        {
+          "action": "notice",
+          "text": "Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego zostały przetworzone"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 2, cel prywatny and cel działalności gospodarczej",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 5",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "imgw"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["personal", "research", "education"]
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 2, korzystanie",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 5",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "imgw"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["personal", "research", "education"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Źródłem pochodzenia danych jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy"
+        },
+        {
+          "action": "notice",
+          "text": "Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego zostały przetworzone"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 5",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

@@ -15,7 +15,7 @@ export default {
       evidence:
         "The archive's December 2013 and January 2014 files. The daily median difference from Hel is 7.2 to 8.4 cm on each of the last 12 days of December and 1.1 to 2.8 cm on each of the first 16 days of January. Puck, Władysławowo and Ustka show the fall too, and Hel's differences from Puck and Władysławowo show none.",
       check: async (store, e) => {
-        await splitInto(store, "imgw/154180120", ["2014-01-01T00:00:00.000Z"], [null, 0]);
+        await splitInto(store, "imgw/154180120", ["2014-01-01T00:00:00Z"], [null, 0]);
         const hel = "imgw/153180120";
         const before = await medianGap(store, hel, "imgw/154180120", "2013-12-01", e.until!);
         const after = await medianGap(store, hel, "imgw/154180120", e.until!, "2014-02-01");
@@ -36,7 +36,7 @@ export default {
       response:
         "Osłonka's levels before 23 September 2013 are flagged `suspect`, keeping IMGW's own flag as `source_flag`.",
       evidence:
-        "Six-hour changes at Osłonka against Tolkmicko, a quarter at a time: they fit best with Osłonka 110 to 180 minutes late in each quarter of 2008 to 2012 that both gauges cover, 230 minutes late in the first half of 2013, and within 20 minutes of zero in every quarter from October 2013 to the end of 2015. Yearly fits stay within 20 minutes after that. In the first half of 2013 they are half the size of Tolkmicko's. On 1 to 5 September 2013 Tolkmicko moves 96 cm and Osłonka 35 cm.",
+        "Six-hour changes at Osłonka against Tolkmicko, a quarter at a time: they fit best with Osłonka 110 to 180 minutes late in each quarter of 2008 to 2012 that both gauges cover, 230 minutes late in the first half of 2013, and within 20 minutes of zero in every quarter from October 2013 to the end of 2015. Yearly fits stay within 20 minutes after that. In the first half of 2013 they are half the size of Tolkmicko's. On 1 to 5 September 2013 Tolkmicko moves 96 cm and Osłonka 35 cm. No other source in the store has a copy of Osłonka's record.",
       check: async (store, e) => {
         await flaggedSpan(store, { ...e, since: "2013-01-01" }, undefined, { sinceDay: false });
         const range = async (id: string) => {
@@ -62,7 +62,7 @@ export default {
       response:
         "Kołobrzeg's levels on 30 and 31 March 2018 are flagged `suspect`, keeping IMGW's own flag as `source_flag`.",
       evidence:
-        "The median difference from Ustka is within 7 cm on every day from 20 February to 29 March, 20.5 cm on the 30th, 26 cm on the 31st and 2 cm on 1 April. Łeba and Świnoujście show the same rise.",
+        "The median difference from Ustka is within 7 cm on every day from 20 February to 29 March, 20.5 cm on the 30th, 26 cm on the 31st and 2 cm on 1 April. Łeba and Świnoujście show the same rise. No other source in the store has a copy of Kołobrzeg's record.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         const near = await store.levels("imgw/154150030", "2018-03-31", "2018-04-02");
@@ -85,9 +85,10 @@ export default {
       response:
         "The four levels from 09:20 to before 10:00 UTC on 29 May 2024 are flagged `suspect`, keeping IMGW's own flag as `source_flag`.",
       evidence:
-        "The archive's May 2024 file has 492 cm at 09:10, then 738, 816, 815 and 814, and 479 cm at 10:00. Łeba, 1.6 km away, stays within 12 cm all day.",
+        "The archive's May 2024 file has 492 cm at 09:10, then 738, 816, 815 and 814, and 479 cm at 10:00. Łeba, 1.6 km away, stays within 12 cm all day. No other source in the store has a copy of Łebsko's record.",
       check: async (store, e) => {
-        await flaggedSpan(store, e);
+        // Łebsko repeats 492 cm until 07:50 that day, which the store's quality checks flag themselves.
+        await flaggedSpan(store, e, undefined, { sinceDay: false });
         const high = (await store.levels("imgw/154170330", e.since!, e.until!)).filter(
           (o) => o.level > 7,
         );
@@ -108,7 +109,7 @@ export default {
       response:
         "Levels from 10:00 UTC on 22 January to before 01:20 on 23 January 2026 are flagged `suspect`, keeping IMGW's own flag as `source_flag`.",
       evidence:
-        "The archive's January 2026 file has 75 levels between 149 and 401 cm in that span, and 484 to 499 cm either side. Nowy Świat-zalew, 1.5 km away on the lagoon side, moves 16 cm on the 22nd.",
+        "The archive's January 2026 file has 75 levels between 149 and 401 cm in that span, and 484 to 499 cm either side. Nowy Świat-zalew, 1.5 km away on the lagoon side, moves 16 cm on the 22nd. No other source in the store has a copy of the gauge's record.",
       check: async (store, e) => {
         await flaggedSpan(store, e);
         const low = (await store.levels("imgw/154190180", e.since!, e.until!)).filter(

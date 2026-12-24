@@ -69,7 +69,11 @@ test("a listed gauge the reply leaves out, or places at 0, 0, keeps its entry", 
   assert.deepEqual(await stations(before), before);
   serve(changed("154180120", { lat: "0", lon: "0" }));
   assert.deepEqual(await stations(before), before);
-  assert.equal((await stations()).length, before.length - 1, "with no entry to keep, it isn't listed");
+  assert.equal(
+    (await stations()).length,
+    before.length - 1,
+    "with no entry to keep, it isn't listed",
+  );
   serve([]);
   await assert.rejects(stations(before), /no stations/);
 });
@@ -200,8 +204,10 @@ test("only a settled month's zip may come from the cache, and only a zip is kept
   assert.equal(old!.options.keep!(NOT_FOUND), false);
 });
 
-const rows = async (text: string, month = "2024-06") =>
-  parseRows(new Blob([text]).stream(), month);
+const parse = async (text: string) => parseRows(new Blob([text]).stream(), "2024-06");
+/** Every whole month's file ends with a gauge the store doesn't take. */
+const LAST_ROW = "154230040;B00020S;2024-06-30 06:00;98.0\r\n";
+const rows = (text: string) => parse(text + LAST_ROW);
 const at = (hm: string, level: string, rest = "", id = "154180120") =>
   `${id};B00020S;2024-06-01 ${hm};${level}${rest}\r\n`;
 
@@ -210,7 +216,10 @@ test("leaves out 999, which IMGW gives for a missing or wrong value", async () =
     at("00:00", "999") + at("00:10", "999.0") + at("00:20", "999,00", ";") + at("00:30", "998"),
   );
   assert.deepEqual(got.get("154180120")!.level, [9980]);
-  assert.equal((await rows(at("00:00", "-999.0") + at("00:10", "495.0"))).get("154180120")!.level.length, 1);
+  assert.equal(
+    (await rows(at("00:00", "-999.0") + at("00:10", "495.0"))).get("154180120")!.level.length,
+    1,
+  );
 });
 
 test("reads a row after a byte order mark, which one month's file has at each of its parts", async () => {
@@ -232,14 +241,45 @@ test("a scoped row it can't read fails the month, and another station's doesn't"
     ` ${at("00:10", "495.0")}`,
   ])
     await assert.rejects(rows(good + bad), /2024-06/, bad);
-  assert.equal((await rows(good + at("00:10", "", "", "149180010"))).get("154180120")!.time.length, 1);
+  assert.equal(
+    (await rows(good + at("00:10", "", "", "149180010"))).get("154180120")!.time.length,
+    1,
+  );
 });
 
 test("a file with no level rows fails rather than read as a month with no data", async () => {
-  await assert.rejects(rows(""), /2024-06/);
-  await assert.rejects(rows("<html></html>"), /2024-06/);
-  await assert.rejects(rows("154180120,B00020S,2024-06-01 00:00,495.0\r\n"), /2024-06/);
+  await assert.rejects(parse(""), /2024-06/);
+  await assert.rejects(parse("<html></html>"), /2024-06/);
+  await assert.rejects(parse("154180120,B00020S,2024-06-01 00:00,495.0\r\n"), /2024-06/);
   assert.equal((await rows(at("00:00", "80.0", "", "149180010"))).size, 0, "no scoped station");
+});
+
+test("a month's file that stops early fails rather than replace the stored month", async () => {
+  const start = at("00:00", "495.0") + at("00:10", "496.0");
+  const other = (day: string) => `154230040;B00020S;2024-06-${day} 06:00;98.0\r\n`;
+  const early = /2024-06: the file stops/;
+  // Rows run by gauge and then time, so a file cut short ends within a gauge.
+  await assert.rejects(parse(other("30") + start), early, "cut within a gauge the store takes");
+  await assert.rejects(parse(start + other("29")), early, "issued before the month ended");
+  const whole = await parse(other("30") + start + other("04"));
+  assert.equal(whole.get("154180120")!.time.length, 2, "another gauge can stop during the month");
+});
+
+test("a gauge is active by its latest real level, and keeps its status where it has none", async (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-24T14:00:00Z"));
+  const status = async (fields: Row, previous: Station[] = []) => {
+    serve(changed("154180120", fields));
+    const gdynia = (await stations(previous)).find((s) => s.id === "imgw/154180120")!;
+    return [gdynia.status, gdynia.live];
+  };
+  assert.deepEqual(await status({}), ["active", true]);
+  const stopped = { stan_wody_data_pomiaru: "2025-12-20 10:00:00" };
+  assert.deepEqual(await status(stopped), ["inactive", false]);
+  serve();
+  const before = await listed();
+  // A stamp with no level beside it isn't a reading.
+  assert.deepEqual(await status({ stan_wody: null }, before), ["active", true]);
+  assert.deepEqual(await status({ stan_wody: "999" }), ["inactive", false]);
 });
 
 test("a time given twice is read once, and fails the month where the levels differ", async () => {

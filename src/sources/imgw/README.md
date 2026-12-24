@@ -19,14 +19,14 @@ Water levels at Poland's gauges on the Baltic coast and the Szczecin and Vistula
 
 ## Known limitations
 
-- **Frozen levels:** the lagoon gauges sometimes repeat one level for days, mostly under ice. The store's quality checks flag a repeated level `suspect`, but not one that creeps by a millimeter.
+- **Frozen levels:** the lagoon gauges sometimes repeat one level for days, mostly under ice. The store's quality checks flag those levels `suspect`.
 - **Harbor waves:** Łeba's and Władysławowo's levels often jump by 10 to 30 cm within 10 minutes in rough weather, so a single level there can be far from the mean.
 
 ## Running ingest
 
 - **Limits:** IMGW publishes none. The API's answer for every station is about 550 KB, and a month's archive about 15 MB for all of Poland. Archive requests start at least two seconds apart.
 - **API:** `https://danepubliczne.imgw.pl/api/data/hydro` gives each station's latest level only (`stan_wody`, in centimeters, at `stan_wody_data_pomiaru`). One request serves a poll of every gauge. A gauge whose published zero has moved, or is missing where the list has one, gets no live levels until a list refresh.
-- **Archive:** `https://danepubliczne.imgw.pl/pl/datastore/getfiledown/Arch/Telemetria/Hydro/<year>/Hydro_<year>-<month>.zip`, where `B00020S_<year>_<month>.csv` holds the water levels: station, parameter, UTC time and centimeters. `opis_1.1.txt` in the Datastore's `/Arch/Telemetria/Hydro` folder describes it. Files to May 2024 end each row with a semicolon, and the early ones use a decimal comma. 999 marks a missing or wrong level. A row of a gauge the store takes that can't be read fails the month.
+- **Archive:** `https://danepubliczne.imgw.pl/pl/datastore/getfiledown/Arch/Telemetria/Hydro/<year>/Hydro_<year>-<month>.zip`, where `B00020S_<year>_<month>.csv` holds the water levels: station, parameter, UTC time and centimeters. `opis_1.1.txt` in the Datastore's `/Arch/Telemetria/Hydro` folder describes it. Files to May 2024 end each row with a semicolon, and the early ones use a decimal comma. 999 marks a missing or wrong level. A row of a gauge the store takes that can't be read fails the month. So does a file with no row from the month's last day, or one that ends with a gauge the store takes, since both read as cut short and a backfill would replace the stored month. Rows run by gauge and then time, and every whole file ends with a gauge the store leaves out.
 - **Missing months:** the archive answers for a month it doesn't have with a 200 and a page titled "404 Not Found". That is taken as unpublished for two months after the month ends, and as an error later.
 - **Memory:** a backfill reads each month's file once and holds the levels of every gauge the store takes, so ask for `all` rather than one station at a time.
 - **New gauges:** to take another one, add its ID to `GAUGES` in [`index.ts`](index.ts) where the API gives its `rzeka` as the Baltic, a gulf or a lagoon, then backfill it.
@@ -37,7 +37,7 @@ From nothing, about 3.4 GB in 227 files:
 
 ```bash
 node scripts/ingest.ts stations imgw
-node scripts/ingest.ts backfill imgw all 2008 2027 --with-inactive
+node scripts/ingest.ts backfill imgw all 2008 2028 --with-inactive
 node scripts/ingest.ts compact imgw --rebuild-bounds
 node scripts/ingest.ts publish
 ```

@@ -33,11 +33,12 @@ export const metadata: SourceMetadata = {
     commercial_use: false,
     redistribution: true,
   },
-  // Both sentences are the terms' own (§ 5): the credit, and the notice owed once the data is processed.
   attribution:
-    "Źródłem pochodzenia danych jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy. Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego zostały przetworzone.",
+    "Źródłem pochodzenia danych jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy",
+  // The first sentence is the notice the terms (§ 5) ask for beside the credit once data is processed.
   terms:
-    "Use for business, or for hydrological and meteorological services to shipping and fishing, needs a paid agreement with IMGW-PIB, unless the data is high-value data under Regulation (EU) 2023/138. Some of the data may be unverified.",
+    "Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego zostały przetworzone. (IMGW-PIB's data has been processed.) Use for business, for hydrological and meteorological services to shipping, fishing or farming, or for water management planning needs a paid agreement with IMGW-PIB, unless the data is high-value data under Regulation (EU) 2023/138.",
+  prominent_notice: true,
   // The terms (`license.url`) take complaints about the service at this address.
   contact: { email: "reklamacje@imgw.pl" },
   // Each monthly file holds the readings as they were taken, so a moved zero shows in them.
@@ -81,6 +82,8 @@ const FIRST_YEAR = 2008;
 const PUBLISHED_AFTER_MS = 62 * DAY_MS;
 /** A month is cached once it ended this long ago. The workflows keep no cache. */
 const CACHE_AFTER_MS = 365 * DAY_MS;
+/** A gauge with no level for a year has stopped, as the store's other lists judge it. */
+const INACTIVE_AFTER_MS = 366 * DAY_MS;
 
 /** A station as listed, with the height of its zero in meters as IMGW publishes it, null for none. */
 export type ImgwStation = ListedStation & { gauge_zero_m: number | null };
@@ -146,6 +149,13 @@ export async function stations(previous: Station[] = []): Promise<ImgwStation[]>
       continue;
     }
     const zero = zeroOf(row) ?? was?.gauge_zero_m ?? null;
+    const newest = reading(row)?.time;
+    const status =
+      newest === undefined
+        ? (was?.status ?? "inactive")
+        : newest > Date.now() - INACTIVE_AFTER_MS
+          ? "active"
+          : "inactive";
     out.push({
       ...stationDefaults(metadata),
       id: `imgw/${id}`,
@@ -165,8 +175,8 @@ export async function stations(previous: Station[] = []): Promise<ImgwStation[]>
       last: null,
       tide_station: null,
       same_as: [],
-      status: "active",
-      live: true,
+      status,
+      live: status === "active",
       // The API brings a new reading about every half hour.
       min_interval_s: 900,
       source_url: `${API}/id/${id}`,
@@ -252,13 +262,19 @@ export async function parseRows(
   const out = new Map<string, Series>();
   const seen = new Map<string, Map<number, number>>();
   let levels = false;
+  let last = "";
+  let ended = false;
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  const lastDay = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
   const read = (raw: string) => {
     // A file joined from parts has a byte order mark at the start of each, seen here as Latin-1.
     const line = raw.replace(/^\u00EF\u00BB\u00BF/, "").trimEnd();
     if (!line) return;
     if (!/^\d{9};/.test(line)) throw new Error(`IMGW ${month}: can't read the row "${line}"`);
     levels ||= ROW.test(line);
+    ended ||= line.includes(`;${lastDay} `);
     const id = line.slice(0, 9);
+    last = id;
     if (!GAUGES.has(id)) return;
     const row = ROW.exec(line);
     const time = row && row[2]!.startsWith(month) ? utc(row[2]!, row[3]!) : null;
@@ -288,6 +304,9 @@ export async function parseRows(
   }
   if (rest) read(rest);
   if (!levels) throw new Error(`IMGW ${month}: the file holds no water levels`);
+  // Rows run by gauge and then time, and every whole file ends with a gauge the store doesn't take.
+  if (!ended || GAUGES.has(last))
+    throw new Error(`IMGW ${month}: the file stops early, at gauge ${last}`);
   return out;
 }
 
