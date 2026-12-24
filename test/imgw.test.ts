@@ -127,6 +127,7 @@ test("a first list, and so the canary, fails on a reply short of a gauge", async
     LIVE.filter((r) => r.id_stacji === "154180120"),
     without("154190050"),
     changed("154180120", { lat: "0", lon: "0" }),
+    changed("153180120", { rzedna_zerawodowskazu: null }),
   ]) {
     serve(live);
     await assert.rejects(stations(), /no usable entry for/);

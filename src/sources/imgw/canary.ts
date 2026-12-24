@@ -7,9 +7,6 @@ export const probes: Probes = {
   imgw: {
     run: async (start, end) => {
       const listed = await stations();
-      const unnamed = listed.filter((s) => s.gauge_zero_m === null).map((s) => s.name);
-      if (unnamed.some((name) => name !== "Łebsko"))
-        throw new Error(`no gauge zero at ${unnamed.join(", ")}`);
       const read = await recent(
         listed,
         new Date(start.getTime() - 4 * DAY_MS),

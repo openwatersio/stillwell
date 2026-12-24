@@ -76,6 +76,9 @@ const GAUGES = new Set([
   "154190200", // Nowy Świat-zalew
 ]);
 
+/** Łebsko, the one gauge the API gives no zero. */
+const NO_ZERO = "154170330";
+
 const DAY_MS = 86_400_000;
 const FIRST_YEAR = 2008;
 /** A month's file comes out around the middle of the next month, so one this long over is missing by mistake. */
@@ -140,7 +143,9 @@ function entryOf(id: string, row: HydroRow | undefined, was?: ImgwStation): Imgw
   const lon = coordinate(row.lon, 180);
   if (!row.stacja || lat === null || lon === null) throw new Error("no name or position");
   const zero = zeroOf(row);
-  if (zero === null && (was?.gauge_zero_m ?? null) !== null) throw new Error("no gauge zero");
+  // Listed without its zero, a gauge's live levels would go unchecked against it.
+  if (zero === null && (was ? (was.gauge_zero_m ?? null) !== null : id !== NO_ZERO))
+    throw new Error("no gauge zero");
   const newest = reading(row)?.time;
   const status =
     newest === undefined
