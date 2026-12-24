@@ -1,0 +1,27 @@
+{
+  "/api/data/hydro": {
+    "$": "array",
+    "$[]": "object",
+    "$[].id_stacji": "string",
+    "$[].kilometr_biegu_rzeki": "null | string",
+    "$[].lat": "string",
+    "$[].lon": "string",
+    "$[].przeplyw": "null | string",
+    "$[].przeplyw_data": "null | string",
+    "$[].rok_zalozenia_stacji": "null | string",
+    "$[].rzedna_zerawodowskazu": "null | string",
+    "$[].rzeka": "string",
+    "$[].stacja": "string",
+    "$[].stan_alarmowy": "null | string",
+    "$[].stan_ostrzegawczy": "null | string",
+    "$[].stan_wody": "null | string",
+    "$[].stan_wody_data_pomiaru": "null | string",
+    "$[].temperatura_wody": "null | string",
+    "$[].temperatura_wody_data_pomiaru": "null | string",
+    "$[].wojewodztwo": "null | string",
+    "$[].zjawisko_lodowe": "null | string",
+    "$[].zjawisko_lodowe_data_pomiaru": "null | string",
+    "$[].zjawisko_zarastania": "null | string",
+    "$[].zjawisko_zarastania_data_pomiaru": "null | string"
+  }
+}
