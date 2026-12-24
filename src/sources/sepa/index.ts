@@ -40,8 +40,9 @@ export const metadata: SourceMetadata = {
     commercial_use: true,
     redistribution: true,
   },
+  // The licence's own statement, for a provider that words none, with SEPA named as it asks: https://timeseriesdoc.sepa.org.uk/
   attribution:
-    "Contains data from the Scottish Environment Protection Agency (SEPA), licensed under the Open Government Licence v3.0",
+    "Contains public sector information licensed under the Open Government Licence v3.0. Source: Scottish Environment Protection Agency (SEPA)",
   // The service's feedback page gives this mailbox for issues with its data.
   contact: {
     email: "hydrometry-requests@sepa.org.uk",
