@@ -149,6 +149,39 @@
       ]
     },
     {
+      "action": "fit",
+      "target": {
+        "source": "pegelonline",
+        "station": ["5952020", "5952025", "5952030", "5952050", "5952060", "5952065"]
+      },
+      "duty": [
+        {
+          "action": "notice",
+          "text": "A source note that comes with the data is kept with it."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.kuestendaten.de/DE/Services/Messreihen_Dateien_Download/Download_Zeitreihen_node",
+          "readOn": "2026-12-23",
+          "section": "Nutzungsbedingungen",
+          "digest": "sha256:de025de8439c625f5bdb9c5681352bac7448a7b72d1992e6c6b02e89610ce101"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 3",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 2 (1)",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        }
+      ]
+    },
+    {
       "action": "publish",
       "target": {
         "source": "pegelonline",
@@ -156,16 +189,12 @@
       },
       "duty": [
         {
-          "action": "attribute",
-          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+          "action": "notice",
+          "text": "A source note that comes with the data is kept with it."
         },
         {
           "action": "notice",
-          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
-        },
-        {
-          "action": "notice",
-          "text": "A change made to the data is stated in the source note."
+          "text": "A change made to the data is flagged as a change."
         }
       ],
       "evidence": [
@@ -197,16 +226,12 @@
       },
       "duty": [
         {
-          "action": "attribute",
-          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+          "action": "notice",
+          "text": "A source note that comes with the data is kept with it."
         },
         {
           "action": "notice",
-          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
-        },
-        {
-          "action": "notice",
-          "text": "A change made to the data is stated in the source note."
+          "text": "A change made to the data is flagged as a change."
         }
       ],
       "evidence": [
@@ -238,16 +263,12 @@
       },
       "duty": [
         {
-          "action": "attribute",
-          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+          "action": "notice",
+          "text": "A source note that comes with the data is kept with it."
         },
         {
           "action": "notice",
-          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
-        },
-        {
-          "action": "notice",
-          "text": "A change made to the data is stated in the source note."
+          "text": "A change made to the data is flagged as a change."
         }
       ],
       "evidence": [
@@ -272,6 +293,39 @@
       ]
     },
     {
+      "action": "storeOffline",
+      "target": {
+        "source": "pegelonline",
+        "station": ["5952020", "5952025", "5952030", "5952050", "5952060", "5952065"]
+      },
+      "duty": [
+        {
+          "action": "notice",
+          "text": "A source note that comes with the data is kept with it."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.kuestendaten.de/DE/Services/Messreihen_Dateien_Download/Download_Zeitreihen_node",
+          "readOn": "2026-12-23",
+          "section": "Nutzungsbedingungen",
+          "digest": "sha256:de025de8439c625f5bdb9c5681352bac7448a7b72d1992e6c6b02e89610ce101"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 3",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        },
+        {
+          "url": "https://www.gesetze-im-internet.de/geonutzv/BJNR054700013.html",
+          "readOn": "2026-12-23",
+          "section": "§ 2 (1)",
+          "digest": "sha256:b251f64acec366208fea8b8373384b91930a221df674ad761d20ddb49641d437"
+        }
+      ]
+    },
+    {
       "action": "distributeDerivative",
       "target": {
         "source": "pegelonline",
@@ -279,16 +333,12 @@
       },
       "duty": [
         {
-          "action": "attribute",
-          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+          "action": "notice",
+          "text": "A source note that comes with the data is kept with it."
         },
         {
           "action": "notice",
-          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
-        },
-        {
-          "action": "notice",
-          "text": "A change made to the data is stated in the source note."
+          "text": "A change made to the data is flagged as a change."
         }
       ],
       "evidence": [
@@ -320,16 +370,12 @@
       },
       "duty": [
         {
-          "action": "attribute",
-          "text": "Wasserstraßen- und Schifffahrtsverwaltung des Bundes, www.kuestendaten.de"
+          "action": "notice",
+          "text": "A source note that comes with the data is kept with it."
         },
         {
           "action": "notice",
-          "text": "The source note kept with the data also gives the title of the series and the date the data was downloaded."
-        },
-        {
-          "action": "notice",
-          "text": "A change made to the data is stated in the source note."
+          "text": "A change made to the data is flagged as a change."
         }
       ],
       "evidence": [

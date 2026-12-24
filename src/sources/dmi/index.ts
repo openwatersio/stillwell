@@ -43,7 +43,7 @@ export const metadata: SourceMetadata = {
   settles_basis: "decided",
 };
 
-/** The Coastal Authority, the one owner besides DMI that DMI's terms cover, and the credit they name. */
+/** The Coastal Authority, the one owner besides DMI that DMI's terms name. The credit is this adapter's wording; DMI's terms name none for it. */
 const COASTAL_AUTHORITY = "Kystdirektoratet / Coastal Authority";
 /** Owners whose gauges DMI's terms cover; municipalities' and ports' aren't listed. */
 const COVERED = new Set(["DMI", COASTAL_AUTHORITY]);

@@ -11,10 +11,7 @@
     {
       "action": "fit",
       "target": {
-        "source": "bodc",
-        "observationPeriod": {
-          "from": "2022-04-01T00:00:00Z"
-        }
+        "source": "bodc"
       },
       "evidence": [
         {
@@ -34,10 +31,7 @@
     {
       "action": "publish",
       "target": {
-        "source": "bodc",
-        "observationPeriod": {
-          "from": "2022-04-01T00:00:00Z"
-        }
+        "source": "bodc"
       },
       "duty": [
         {
@@ -71,10 +65,7 @@
     {
       "action": "deliverApi",
       "target": {
-        "source": "bodc",
-        "observationPeriod": {
-          "from": "2022-04-01T00:00:00Z"
-        }
+        "source": "bodc"
       },
       "duty": [
         {
@@ -108,10 +99,7 @@
     {
       "action": "bulkExport",
       "target": {
-        "source": "bodc",
-        "observationPeriod": {
-          "from": "2022-04-01T00:00:00Z"
-        }
+        "source": "bodc"
       },
       "duty": [
         {
@@ -145,10 +133,7 @@
     {
       "action": "storeOffline",
       "target": {
-        "source": "bodc",
-        "observationPeriod": {
-          "from": "2022-04-01T00:00:00Z"
-        }
+        "source": "bodc"
       },
       "evidence": [
         {
@@ -168,10 +153,7 @@
     {
       "action": "distributeDerivative",
       "target": {
-        "source": "bodc",
-        "observationPeriod": {
-          "from": "2022-04-01T00:00:00Z"
-        }
+        "source": "bodc"
       },
       "duty": [
         {
@@ -205,10 +187,7 @@
     {
       "action": "grantUse",
       "target": {
-        "source": "bodc",
-        "observationPeriod": {
-          "from": "2022-04-01T00:00:00Z"
-        }
+        "source": "bodc"
       },
       "duty": [
         {
