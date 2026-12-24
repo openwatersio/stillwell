@@ -29,15 +29,15 @@ export const metadata: SourceMetadata = {
     id: "LicenseRef-IMGW-PIB",
     name: "Regulamin udostępniania danych IMGW-PIB",
     url: "https://danepubliczne.imgw.pl/apiinfo",
-    // Free for any purpose only as high-value data, which IMGW doesn't say this is (`imgw-commercial-use`).
-    commercial_use: false,
+    // The terms (§ 5) open high-value data to any use, and Regulation (EU) 2023/138 counts environmental information as that.
+    commercial_use: true,
     redistribution: true,
   },
   attribution:
     "Źródłem pochodzenia danych jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy",
   // The first sentence is the notice the terms (§ 5) ask for beside the credit once data is processed.
   terms:
-    "Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego zostały przetworzone. (IMGW-PIB's data has been processed.) Use for business, for hydrological and meteorological services to shipping, fishing or farming, or for water management planning needs a paid agreement with IMGW-PIB, unless the data is high-value data under Regulation (EU) 2023/138.",
+    "Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego zostały przetworzone. (IMGW-PIB's data has been processed.)",
   prominent_notice: true,
   // The terms (`license.url`) take complaints about the service at this address.
   contact: { email: "reklamacje@imgw.pl" },
@@ -52,7 +52,7 @@ export const metadata: SourceMetadata = {
   empty_means_none: true,
 };
 
-/** IMGW's own gauge zero. The surface its published height is measured from isn't stated (`imgw-gauge-zero-reference`). */
+/** IMGW's own gauge zero. IMGW doesn't state the surface its published height is measured from. */
 const DATUM = "ZERO";
 /** The gauges on the open coast, its gulfs and the Szczecin and Vistula lagoons; README.md gives the rule. */
 const GAUGES = new Set([

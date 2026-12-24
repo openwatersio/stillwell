@@ -71,7 +71,7 @@ export default {
           if (
             station.datum !== "ZERO" ||
             Object.keys(station.datums ?? {}).length ||
-            station.commercial_use ||
+            !station.commercial_use ||
             station.license !== metadata.license.id ||
             !station.attribution.includes(metadata.attribution)
           )

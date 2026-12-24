@@ -13,19 +13,30 @@
       "target": {
         "source": "imgw"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["personal", "research", "education"]
-        }
-      ],
       "evidence": [
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 2, dane o wysokiej wartości",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
         {
           "url": "https://danepubliczne.imgw.pl/apiinfo",
           "readOn": "2026-12-24",
           "section": "Regulamin § 5",
           "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.1, second paragraph",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/65bee8e7-6e37-49c9-a431-67083fe22157.0004.01/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Directive 2003/4/EC, Article 2(1)(a)",
+          "digest": "sha256:4f3f0baf3b4c751860ccccb271e480be32fb32faaadd596351415c807fa8360b"
         }
       ]
     },
@@ -34,13 +45,6 @@
       "target": {
         "source": "imgw"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["personal", "research", "education"]
-        }
-      ],
       "duty": [
         {
           "action": "attribute",
@@ -55,7 +59,7 @@
         {
           "url": "https://danepubliczne.imgw.pl/apiinfo",
           "readOn": "2026-12-24",
-          "section": "Regulamin § 2, cel prywatny and cel działalności gospodarczej",
+          "section": "Regulamin § 2, dane o wysokiej wartości",
           "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
         },
         {
@@ -63,6 +67,120 @@
           "readOn": "2026-12-24",
           "section": "Regulamin § 5",
           "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.1, second paragraph",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/65bee8e7-6e37-49c9-a431-67083fe22157.0004.01/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Directive 2003/4/EC, Article 2(1)(a)",
+          "digest": "sha256:4f3f0baf3b4c751860ccccb271e480be32fb32faaadd596351415c807fa8360b"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.2(a)",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "imgw"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Źródłem pochodzenia danych jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy"
+        },
+        {
+          "action": "notice",
+          "text": "Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego zostały przetworzone"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 2, dane o wysokiej wartości",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 5",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.1, second paragraph",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/65bee8e7-6e37-49c9-a431-67083fe22157.0004.01/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Directive 2003/4/EC, Article 2(1)(a)",
+          "digest": "sha256:4f3f0baf3b4c751860ccccb271e480be32fb32faaadd596351415c807fa8360b"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.2(a)",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "imgw"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Źródłem pochodzenia danych jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy"
+        },
+        {
+          "action": "notice",
+          "text": "Dane Instytutu Meteorologii i Gospodarki Wodnej – Państwowego Instytutu Badawczego zostały przetworzone"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 2, dane o wysokiej wartości",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
+          "section": "Regulamin § 5",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.1, second paragraph",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/65bee8e7-6e37-49c9-a431-67083fe22157.0004.01/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Directive 2003/4/EC, Article 2(1)(a)",
+          "digest": "sha256:4f3f0baf3b4c751860ccccb271e480be32fb32faaadd596351415c807fa8360b"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.2(a)",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
         }
       ]
     },
@@ -71,18 +189,11 @@
       "target": {
         "source": "imgw"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["personal", "research", "education"]
-        }
-      ],
       "evidence": [
         {
           "url": "https://danepubliczne.imgw.pl/apiinfo",
           "readOn": "2026-12-24",
-          "section": "Regulamin § 2, korzystanie",
+          "section": "Regulamin § 2, dane o wysokiej wartości",
           "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
         },
         {
@@ -90,6 +201,24 @@
           "readOn": "2026-12-24",
           "section": "Regulamin § 5",
           "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.1, second paragraph",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/65bee8e7-6e37-49c9-a431-67083fe22157.0004.01/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Directive 2003/4/EC, Article 2(1)(a)",
+          "digest": "sha256:4f3f0baf3b4c751860ccccb271e480be32fb32faaadd596351415c807fa8360b"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.2(a)",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
         }
       ]
     },
@@ -98,13 +227,6 @@
       "target": {
         "source": "imgw"
       },
-      "constraint": [
-        {
-          "leftOperand": "purpose",
-          "operator": "isAnyOf",
-          "rightOperand": ["personal", "research", "education"]
-        }
-      ],
       "duty": [
         {
           "action": "attribute",
@@ -119,8 +241,32 @@
         {
           "url": "https://danepubliczne.imgw.pl/apiinfo",
           "readOn": "2026-12-24",
+          "section": "Regulamin § 2, dane o wysokiej wartości",
+          "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://danepubliczne.imgw.pl/apiinfo",
+          "readOn": "2026-12-24",
           "section": "Regulamin § 5",
           "digest": "sha256:9b82e28e580d4b22ab6475e129f4dd6d798a0c860d52b9e2f9d2bc3098418d9c"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.1, second paragraph",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/65bee8e7-6e37-49c9-a431-67083fe22157.0004.01/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Directive 2003/4/EC, Article 2(1)(a)",
+          "digest": "sha256:4f3f0baf3b4c751860ccccb271e480be32fb32faaadd596351415c807fa8360b"
+        },
+        {
+          "url": "https://publications.europa.eu/resource/cellar/a278a3e0-9864-11ed-b508-01aa75ed71a1.0006.03/DOC_1",
+          "readOn": "2026-12-24",
+          "section": "Regulation (EU) 2023/138, Annex, 2.2(a)",
+          "digest": "sha256:043f36cb25cbe2eb3a22d3413acb74f2b14c5f696c23099ea079f94fcb550762"
         }
       ]
     }

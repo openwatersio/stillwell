@@ -142,35 +142,13 @@ export default {
   retired: [],
   questions: [
     {
-      id: "imgw-gauge-zero-reference",
+      id: "imgw-gauge-zero-moves",
       stations: "every station",
       question:
-        "What surface are the coastal and lagoon gauges' zeros (`rzedna_zerawodowskazu`, such as −4.913 m at Gdynia) measured from: Amsterdam (PL-EVRF2007-NH), Kronstadt 86, or another? Has any of these gauges' zeros moved, or its published height changed, since 2008, and on what dates?",
-      why: "With the surface known, the store could give each gauge's offset to it, and its levels could be compared with the neighboring countries'. With the dates, it would keep levels on two zeros apart.",
+        "Has the zero of any coastal or lagoon gauge moved, or its published height (`rzedna_zerawodowskazu`) changed, since 2008, and on what dates?",
+      why: "The archive gives levels with no word of the zero they were read from, so levels on two zeros could stand in one record. With the dates, the store would keep them apart.",
       meanwhile:
-        "Levels are stored above each gauge's own zero (`ZERO`), with no offset to another datum. The published height is kept in the station's `gauge_zero_m`, and a change in it opens a datum epoch.",
-      asked: null,
-      answer: null,
-    },
-    {
-      id: "imgw-lebsko-gauge-zero",
-      stations: ["imgw/154170330"],
-      question:
-        "What is the height of Łebsko's gauge zero? Neither the hydro API nor the archive's station list gives one.",
-      why: "Without it, a move of the gauge's zero can't be seen, and its levels can't be put beside Łeba's.",
-      meanwhile:
-        "Łebsko's levels are stored above its own zero, with `gauge_zero_m` null. A height published later is recorded at the next list refresh.",
-      asked: null,
-      answer: null,
-    },
-    {
-      id: "imgw-commercial-use",
-      stations: "every station",
-      question:
-        "Are the hydrological telemetry readings, live and archived, high-value data under Regulation (EU) 2023/138, so that § 5 of the terms allows their free use for any purpose, business included?",
-      why: "The terms make data free for private, non-profit use, and for every purpose only where it is high-value data. They don't say which of the published data that is.",
-      meanwhile:
-        "The source is marked as not open to commercial use, and its terms are shown with the data.",
+        "Each gauge's levels are taken to stand on one zero (`ZERO`), apart from Gdynia's before and after 2014 (erratum `imgw-gdynia-step-2014`). A change in the published height opens a datum epoch.",
       asked: null,
       answer: null,
     },
