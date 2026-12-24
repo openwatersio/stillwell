@@ -19,7 +19,7 @@ export const probes: Probes = {
       const replaced = [...shares].filter(([, share]) => share < TELEMETRY_SHARE);
       if (replaced.length)
         throw new Error(
-          `The agency has replaced ${year} with checked data at ${replaced.length} of ${shares.size} stations (${replaced.map(([code]) => code).join(", ")}): check the errata in it, then set \`checked.through\` to ${year}. The others may be replaced too, since checked values can keep the telemetry's digits`,
+          `The agency has replaced ${year} with checked data at ${replaced.length} of ${shares.size} stations (${replaced.map(([code]) => code).join(", ")}): check the errata in it, then set \`checked.through\` to ${year}. The others may be replaced too, since checked values can keep the telemetry's digits, and the monthly refetch reads ${year} again at every station for those that follow`,
         );
       return estonia.levels(
         "26045",

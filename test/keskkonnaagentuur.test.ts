@@ -371,6 +371,7 @@ describe("keskkonnaagentuur", () => {
   it("reads quiet stations too in the monthly refetch", async () => {
     assert.deepEqual(await planFor("refetch", estonia.source, at("2027-01-09T00:00:00Z")), [
       ["all", "2026-11-01", "2027-02-01", "--with-inactive"],
+      ["all", "2024", "2025", "--with-inactive"],
       ["preliminary", "2024", "2027-02-01"],
     ]);
   });

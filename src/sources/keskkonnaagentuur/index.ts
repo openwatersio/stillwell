@@ -376,9 +376,12 @@ export async function telemetryShares(year: number): Promise<Map<string, number>
 export const source: Source = {
   metadata,
   // The poller doesn't read the source, so the refetch brings in every station's new months too.
+  // The agency may replace the newest checked year at some stations after others, and its values,
+  // stored as final, aren't in `preliminary`.
   schedule: {
     refetch: (today) => [
       ["all", firstOfMonth(today, -2), firstOfMonth(today, 1), "--with-inactive"],
+      ["all", `${checked.through}`, `${checked.through + 1}`, "--with-inactive"],
       ["preliminary", `${yearOf(today) - REFETCH_YEARS}`, firstOfMonth(today, 1)],
     ],
   },
