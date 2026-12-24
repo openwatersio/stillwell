@@ -100,7 +100,7 @@ CI also checks that [`package-lock.json`](package-lock.json) regenerates from [`
 Read the guide for the task at hand before starting it:
 
 - [Running ingest](docs/contributing/ingest.md): every `scripts/ingest.ts` command and its flags, and the environment variables that choose the store.
-- [Sources](docs/contributing/sources.md) covers adding a source, [checking its first load and next refresh](docs/contributing/sources.md#checking-a-new-source), recording errata and withholding stations.
+- [Sources](docs/contributing/sources.md) covers adding a source, [checking its first load and next refresh](docs/contributing/sources.md#checking-a-new-source), writing its [terms record](docs/contributing/sources.md#terms-records), recording errata and withholding stations.
 - [Operations](docs/contributing/operations.md): the scheduled workflows that write to R2, live polling, migrations, and the weekly canary.
 - [Errata runbook](docs/contributing/errata-runbook.md): working the errata report after each Monthly run, for an agent on a schedule.
 - [Checks](docs/contributing/checks.md): the TICON inventory, the clock check, the pair check, the cross-station checks, the HRoI evaluations, the fit calibration, and the definitions of published files.
