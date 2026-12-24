@@ -11,7 +11,7 @@ export interface RequestOptions extends RequestInit {
   /** Skip any cache, e.g. for real-time series that change every fetch. */
   fresh?: boolean;
   /** Whether a cache may keep this answer; a source whose values change after release says which ones can't. */
-  keep?: (text: string) => boolean;
+  keep?: (text: string) => boolean | Promise<boolean>;
   /** Waits for the source's rate limit before each request that goes out, retries included; cache hits skip it. */
   pace?: () => Promise<void>;
   /** Told how many seconds a throttled request will wait before its retry, so the source can hold its other requests as long. */

@@ -1,3 +1,4 @@
+import { crc32 } from "node:zlib";
 import { DatumChanged } from "../../epochs.ts";
 import { Blocked, getJson, getText, sleep as wait } from "../../http.ts";
 import {
@@ -366,7 +367,8 @@ export async function unzip(base64: string): Promise<Map<string, string>> {
 /**
  * Each file in a zip, by name, as a stream of its uncompressed bytes, from its
  * central directory: PEGELONLINE's local headers leave the sizes to a
- * descriptor after the data.
+ * descriptor after the data. A stream fails where its bytes don't match the
+ * length and CRC-32 given there.
  */
 export function zipEntries(base64: string): Map<string, () => ReadableStream<Uint8Array>> {
   const zip = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -379,7 +381,9 @@ export function zipEntries(base64: string): Map<string, () => ReadableStream<Uin
   let p = view.getUint32(end + 16, true);
   for (let i = view.getUint16(end + 10, true); i > 0; i--) {
     const method = view.getUint16(p + 10, true);
+    const checksum = view.getUint32(p + 16, true);
     const size = view.getUint32(p + 20, true);
+    const length = view.getUint32(p + 24, true);
     const [nameLength, extraLength, commentLength] = [28, 30, 32].map((o) =>
       view.getUint16(p + o, true),
     );
@@ -388,9 +392,25 @@ export function zipEntries(base64: string): Map<string, () => ReadableStream<Uin
     const offset = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
     const data = zip.subarray(offset, offset + size);
     if (method !== 0 && method !== 8) throw new Error(`zip method ${method}`);
+    if (files.has(name)) throw new Error(`the zip holds two files named ${name}`);
     files.set(name, () => {
       const stream = new Blob([data]).stream();
-      return method === 8 ? stream.pipeThrough(new DecompressionStream("deflate-raw")) : stream;
+      const plain =
+        method === 8 ? stream.pipeThrough(new DecompressionStream("deflate-raw")) : stream;
+      let [bytes, crc] = [0, 0];
+      return plain.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, out) {
+            bytes += chunk.length;
+            crc = crc32(chunk, crc);
+            out.enqueue(chunk);
+          },
+          flush() {
+            if (bytes !== length || crc !== checksum)
+              throw new Error(`${name} is damaged in the zip`);
+          },
+        }),
+      );
     });
     p += 46 + nameLength! + extraLength! + commentLength!;
   }
