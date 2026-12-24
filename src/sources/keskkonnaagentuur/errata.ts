@@ -6,15 +6,16 @@ type Run = [since: string, until: string];
 
 const id = (code: string) => `keskkonnaagentuur/${code}`;
 
-/** An entry over runs of UTC days at one station, whose values are flagged. */
+/** An entry over runs of UTC days at one station, and at the records that copy it (`copies`), whose values are flagged. */
 const flagged = (
   name: string,
   code: string,
   runs: Run[],
   entry: Pick<Entry, "error" | "response" | "evidence" | "from" | "to">,
+  copies: string[] = [],
 ): Entry => ({
   id: `keskkonnaagentuur-${name}`,
-  stations: [id(code)],
+  stations: [id(code), ...copies],
   ...(runs.length > 1 ? { days: runs } : { since: runs[0]![0], until: runs[0]![1] }),
   handling: "flagged",
   ...entry,
@@ -47,13 +48,25 @@ const STUCK_FOUND =
   "Found by comparing each station's range over 24 hours with the median of its two or more neighbors, including other agencies' gauges: 2 cm or less where theirs is 8 cm or more, for a day and a half or longer.";
 
 /** A station that hardly moved while its neighbors did. */
-const stuck = (name: string, code: string, runs: Run[], shown: string): Entry =>
-  flagged(`${name}-stuck`, code, runs, {
-    error:
-      "In these days the levels hardly change, or creep by millimeters a day, while the sea moves at the gauges around, as where the gauge is cut off from the sea by low water, ice or a blocked inlet.",
-    response: FLAGGED,
-    evidence: `${STUCK_FOUND} ${shown}`,
-  });
+const stuck = (
+  name: string,
+  code: string,
+  runs: Run[],
+  shown: string,
+  copies: string[] = [],
+): Entry =>
+  flagged(
+    `${name}-stuck`,
+    code,
+    runs,
+    {
+      error:
+        "In these days the levels hardly change, or creep by millimeters a day, while the sea moves at the gauges around, as where the gauge is cut off from the sea by low water, ice or a blocked inlet.",
+      response: FLAGGED,
+      evidence: `${STUCK_FOUND} ${shown}`,
+    },
+    copies,
+  );
 
 export default {
   errata: [
@@ -85,7 +98,7 @@ export default {
       error:
         "Some gaps are filled with a straight line between the values either side, up to 35 hours long, with nothing in the service to say so. Six stations have one over 22 and 23 February 2012.",
       response:
-        "An hour inside a straight line that spans ten hours or more, and rises or falls at least 1 cm, is flagged `interpolated`. Shorter ones can't be told from a quiet sea, so they aren't marked.",
+        "A straight line with ten hours or more between its ends, which rises or falls at least 1 cm, has those hours flagged `interpolated`, once the agency has checked their year. Until then they stay `preliminary`. Shorter ones can't be told from a quiet sea, so they aren't marked.",
       evidence:
         "Every station's values from 2012 on were tested: each hour of such a run lies within rounding of the line between the run's ends, while the neighboring gauges rise and fall.",
       reported: null,
@@ -229,7 +242,8 @@ export default {
         ["2026-03-13", "2026-03-15"],
         ["2026-04-18", "2026-04-21"],
       ],
-      "From 8 to 13 September 2022 the levels fall steadily from 4.99 to 4.97 m above the gauge zero, while Pärnu, Ruhnu and Virtsu move by up to 20 cm a day, up to 0.4 m lower. The two values of 9 February 2026, alone in a gap of weeks, are 0.67 m above all three.",
+      "From 8 to 13 September 2022 the levels fall steadily from 4.99 to 4.97 m above the gauge zero, while Pärnu, Ruhnu and Virtsu move by up to 20 cm a day, up to 0.4 m lower. The two values of 9 February 2026, alone in a gap of weeks, are 0.67 m above all three. Copernicus's relay (`cmems/Haademeeste`), which begins on 17 January 2026, holds the same values to within 1.4 cm at the 175 hours the two share in these days, on all 9 of them since.",
+      ["cmems/Haademeeste"],
     ),
     stuck(
       "haapsalu",
@@ -247,7 +261,8 @@ export default {
       "loksa",
       "86087",
       [["2026-02-10", "2026-02-17"]],
-      "The levels stay at 4.391 m above the gauge zero to 11 February 2026 and between 4.56 and 4.57 m to the 14th, then climb in a straight line to the 16th, up to 0.25 m from Kunda, Pirita and Helsinki.",
+      "The levels stay at 4.391 m above the gauge zero to 11 February 2026 and between 4.56 and 4.57 m to the 14th, then climb in a straight line to the 16th, up to 0.25 m from Kunda, Pirita and Helsinki. Copernicus's relay (`cmems/Loksa`) is stuck too, at all 138 hours it has in these 7 days: 0.174 m above the service to 11 February, and at the same values from the 12th.",
+      ["cmems/Loksa"],
     ),
     flagged("ristna-2024-damped", "26115", [["2024-02-25", "2024-10-09"]], {
       error:
@@ -290,7 +305,7 @@ export default {
         response:
           "The days are flagged `suspect`, whole. The agency's checked data for the two years may correct them.",
         evidence:
-          "Tallinn University of Technology's Tallinn gauge, 3 km away, and the agency's own Loksa and Paldiski show none of the steps.",
+          "Tallinn University of Technology's Tallinn gauge, 3 km away, and the agency's own Loksa and Paldiski show none of the steps. Copernicus's relay of the gauge (`cmems/Pirita`), which begins in 2026, doesn't have that year's: it reads 0.28 m above the service from 18 June to 7 July and the same before and after.",
       },
     ),
     flagged("roomassaare-2025-07-step", "26215", [["2025-07-25", "2025-07-29"]], {
@@ -317,7 +332,7 @@ export default {
           "Dirhami's hourly means jump by up to 4.2 m for a few hours, as to 939.85 cm above the gauge zero at 21:00 UTC on 9 December 2026, from 519.93 cm three hours before.",
         response: FLAGGED,
         evidence:
-          "No sea level at any Estonian station has come near it, and the levels either side of each run of spikes agree with each other.",
+          "No sea level at any Estonian station has come near it, and the levels either side of each run of spikes agree with each other. Copernicus's relay (`cmems/Dirhami`) has no value at the hours of December's spikes, and none at all on September's days.",
       },
     ),
     flagged(
@@ -332,7 +347,8 @@ export default {
         error:
           "Ristna's hourly means drop by 0.4 to 2 m for an hour or two, as to 328.27 cm above the gauge zero at 08:00 UTC on 4 August 2026, between 529.20 and 529.73 cm.",
         response: FLAGGED,
-        evidence: "The hours either side of each drop agree with each other within 1 cm or two.",
+        evidence:
+          "The hours either side of each drop agree with each other within 1 cm or two. Copernicus's relay (`cmems/Ristna`) reads on through the drops of July and August's last, and has no value at the other.",
       },
     ),
   ],
@@ -350,9 +366,10 @@ export default {
       id: "keskkonnaagentuur-checked-years",
       stations: "every station",
       question:
-        "Which years hold checked data now? Your description says the past year's are replaced once its final check is done after the first quarter, and the values of 2025 still look like the telemetry's. Could the service carry a field that says whether a value is checked?",
+        "Which years hold checked data now? Your description says the past year's are replaced once its final check is done after the first quarter, but the service doesn't show when that has happened. Could the service carry a field that says whether a value is checked?",
       why: "The store marks a value final once it's checked, and preliminary before.",
-      meanwhile: "Values through 2024 are read as checked, and later ones as preliminary.",
+      meanwhile:
+        "A year is read as checked once its values stop looking like the telemetry's, which give a hundredth of a centimeter, and as preliminary until then.",
     },
     {
       id: "keskkonnaagentuur-filled-gaps",
