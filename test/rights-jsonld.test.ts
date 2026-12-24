@@ -292,8 +292,8 @@ describe("the site's copy of the profile's context", () => {
 
   it("is served at the profile's IRI", () => {
     assert.equal(`${PROFILE}.jsonld`, "https://stillwell.openwaters.io/ns/rights/v1.jsonld");
-    const config = readFileSync(new URL("../site/wrangler.jsonc", import.meta.url), "utf8");
-    assert.ok(config.includes('"stillwell.openwaters.io/ns/*"'), "a route for /ns/ to the site");
+    const config = readFileSync(new URL("../site/cloudflare.config.ts", import.meta.url), "utf8");
+    assert.ok(config.includes('route("/ns/*")'), "a route for /ns/ to the site");
     const headers = readFileSync(new URL("../site/public/_headers", import.meta.url), "utf8");
     assert.match(
       headers,

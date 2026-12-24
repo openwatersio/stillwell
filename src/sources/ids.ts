@@ -8,10 +8,10 @@
 /** A source ID's shape: a lowercase letter, then lowercase letters, digits and `-`. */
 export const SOURCE_ID = /^[a-z][a-z0-9-]*$/;
 
-/** IDs the site's Worker routes as `/<name>/*` (site/wrangler.jsonc). */
+/** IDs the site's Worker routes as `/<name>/*` (site/cloudflare.config.ts). */
 export const ROUTED = ["sources", "data", "reports", "_astro", "pagefind", "ns"];
 
-/** Prefixes the site's Worker routes as `/<prefix>*`, which take any ID that starts with one (site/wrangler.jsonc). */
+/** Prefixes the site's Worker routes as `/<prefix>*`, which take any ID that starts with one (site/cloudflare.config.ts). */
 export const ROUTED_PREFIXES = ["docs", "query", "sitemap"];
 
 /** Names of the store's root files, which a source folder beside them would be confused with. */
