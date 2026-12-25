@@ -44,6 +44,7 @@ describe("sourcesFor", () => {
       "rws",
       "sfwmd",
       "smhi",
+      "socib",
       "uhslc",
       "unam",
       "usace",
