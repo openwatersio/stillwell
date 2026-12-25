@@ -21,6 +21,7 @@ import { source as iwls } from "./iwls/index.ts";
 import { source as jma } from "./jma/index.ts";
 import { source as jodc } from "./jodc/index.ts";
 import { source as kartverket } from "./kartverket/index.ts";
+import { source as keskkonnaagentuur } from "./keskkonnaagentuur/index.ts";
 import { source as linz } from "./linz/index.ts";
 import { source as marineInstitute } from "./marine-institute/index.ts";
 import { source as meds } from "./meds/index.ts";
@@ -50,6 +51,7 @@ import ispraErrata from "./ispra/errata.ts";
 import jmaErrata from "./jma/errata.ts";
 import jodcErrata from "./jodc/errata.ts";
 import kartverketErrata from "./kartverket/errata.ts";
+import keskkonnaagentuurErrata from "./keskkonnaagentuur/errata.ts";
 import linzErrata from "./linz/errata.ts";
 import marineInstituteErrata from "./marine-institute/errata.ts";
 import medsErrata from "./meds/errata.ts";
@@ -85,6 +87,7 @@ const adapters: Record<string, Source> = {
   jma,
   jodc,
   kartverket,
+  keskkonnaagentuur,
   linz,
   "marine-institute": marineInstitute,
   meds,
@@ -129,6 +132,7 @@ export const errataFiles: Record<string, ErrataFile> = {
   jma: jmaErrata,
   jodc: jodcErrata,
   kartverket: kartverketErrata,
+  keskkonnaagentuur: keskkonnaagentuurErrata,
   linz: linzErrata,
   "marine-institute": marineInstituteErrata,
   meds: medsErrata,

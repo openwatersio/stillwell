@@ -26,6 +26,12 @@ export interface RequestOptions extends RequestInit {
    * Azure answers an open-ended range (DWR's) with the whole file.
    */
   partial?: boolean;
+  /**
+   * Refuse an answer whose Content-Range doesn't say it holds everything the
+   * query matched, for a server that cuts one at a limit and calls it a
+   * success. PostgREST gives the total for `Prefer: count=exact`.
+   */
+  whole?: boolean;
 }
 
 /**
@@ -98,7 +104,17 @@ export async function getJson<T>(url: string, options?: RequestOptions): Promise
  */
 export async function fetchText(
   url: string,
-  { fresh: _, keep: __, pace, throttled, base64, timeout, partial, ...init }: RequestOptions = {},
+  {
+    fresh: _,
+    keep: __,
+    pace,
+    throttled,
+    base64,
+    timeout,
+    partial,
+    whole,
+    ...init
+  }: RequestOptions = {},
 ): Promise<string> {
   if (url.startsWith("ftp://")) return fetchFtp(url, pace, base64, timeout);
   return fetchWithRetry(
@@ -110,6 +126,7 @@ export async function fetchText(
     timeout,
     4,
     partial,
+    whole,
   );
 }
 
@@ -145,6 +162,12 @@ function causeOf(error: TypeError): string {
   return reason ? `: ${reason}` : "";
 }
 
+/** Whether a Content-Range, such as `0-8879/8880`, or `*\/0` for nothing, runs from the first item to the last. */
+function isWhole(range: string): boolean {
+  const [, last, total] = /^(?:\w+ )?(?:0-(\d+)|\*)\/(\d+)$/.exec(range) ?? [];
+  return total !== undefined && Number(total) === (last === undefined ? 0 : Number(last) + 1);
+}
+
 async function fetchWithRetry(
   url: string,
   init: RequestInit,
@@ -154,6 +177,7 @@ async function fetchWithRetry(
   timeout = 300,
   attempts = 4,
   partial = false,
+  whole = false,
 ): Promise<string> {
   for (let attempt = 1; ; attempt++) {
     let status: number | string;
@@ -169,6 +193,14 @@ async function fetchWithRetry(
       if (partial && response.status === 200) {
         await response.body?.cancel();
         throw new HttpError(`${init.method ?? "GET"} ${url} ignored its Range header`, "");
+      }
+      const range = response.headers.get("content-range");
+      if (whole && response.ok && !isWhole(range ?? "")) {
+        await response.body?.cancel();
+        throw new HttpError(
+          `${init.method ?? "GET"} ${url} answered with a list that isn't whole: ${range ? `content-range ${range}` : "no content-range"}`,
+          "",
+        );
       }
       // Node's Buffer; Uint8Array.toBase64 arrives after Node 24.
       if (response.ok && base64)

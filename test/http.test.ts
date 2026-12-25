@@ -45,6 +45,25 @@ describe("fetchText", () => {
     assert.equal(read, false);
   });
 
+  it("refuses an answer its server cut, or gives no total for, when asked for a whole one", async () => {
+    const answer = (range: string | null, status = 200) => {
+      globalThis.fetch = (async () =>
+        new Response("[]", {
+          status,
+          headers: range ? { "content-range": range } : {},
+        })) as typeof fetch;
+      return fetchText("https://example.test/", { whole: true });
+    };
+    assert.equal(await answer("0-8879/8880"), "[]");
+    assert.equal(await answer("items 0-8879/8880"), "[]");
+    assert.equal(await answer("*/0"), "[]");
+    await assert.rejects(answer("0-4999/8880", 206), /isn't whole: content-range 0-4999\/8880/);
+    await assert.rejects(answer("10-19/20", 206), /isn't whole/);
+    await assert.rejects(answer("*/5"), /isn't whole/);
+    await assert.rejects(answer("0-8879/*"), /isn't whole/);
+    await assert.rejects(answer(null), /isn't whole: no content-range/);
+  });
+
   it("doesn't retry a request that can't be made", async () => {
     let calls = 0;
     globalThis.fetch = (async () => {
