@@ -149,11 +149,12 @@ describe("sepa stations", () => {
     assert.match(gourock.attribution, /SEPA/);
   });
 
-  it("identifies itself in the Referer header, as SEPA asks of a caller without a key", async () => {
+  it("identifies itself by a host of its own, and asks for replies it can read", async () => {
     serve(SERIES);
     await sepa.source.stations();
     assert.deepEqual(requests[0]!.options.headers, {
-      referer: "https://github.com/openwatersio/stillwell",
+      referer: "https://stillwell.openwaters.io/",
+      "accept-encoding": "identity",
     });
     assert.equal(requests[0]!.options.fresh, true);
   });
@@ -582,9 +583,19 @@ describe("sepa levels", () => {
 
   it("stops the run once SEPA says the day's credits are spent", async () => {
     const station = await listed("sepa/536545");
-    const body = '{"type": "error", "code": "X", "message": "Credit limit exceeded."}';
-    serve(SERIES, new HttpError("GET … returned 403", body));
+    // SEPA's own refusal, in XML though JSON was asked for.
+    const body =
+      '<?xml version="1.0" ?><ExceptionReport><Exception exceptionCode="AuthCreditLimit"><ExceptionText>Credit limit exceeded for type REFERRER and key github.com</ExceptionText></Exception></ExceptionReport>';
+    serve(SERIES, new HttpError("GET … returned 429", body));
     await assert.rejects(sepa.source.observations!(station, from, to), Blocked);
+    const fetched = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => new Response(body);
+      setTransport(fetchText);
+      await assert.rejects(sepa.source.observations!(station, from, to), Blocked);
+    } finally {
+      globalThis.fetch = fetched;
+    }
     serve(SERIES, new HttpError("GET … returned 500", fixture("sepa-error.json")));
     await assert.rejects(
       sepa.source.observations!(station, from, to),

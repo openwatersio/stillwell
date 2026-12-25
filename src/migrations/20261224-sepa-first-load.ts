@@ -56,14 +56,16 @@ const ERRATA_YEARS: [string, number, number][] = [
   ["14914", 2020, 2022],
 ];
 
-// SEPA charges about 36 credits for a gauge's year, or as much of it as has passed, and 5,000 a day is all its
-// documentation gives a caller with no key. In December 2026 the steps cost about 4,350, and each ten days of 2027 add
-// 21. A step SEPA refuses for credits fails, keeps the years it wrote, and waits for a maintainer to dispatch `retry` or
+// SEPA charges about 36 credits for a gauge's year, or as much of it as has passed. It doesn't state the daily allowance
+// of a caller that names itself in Referer, which every other run here shares. In December 2026 the steps cost about
+// 4,350, and each ten days of 2027 add 21. A step SEPA refuses for credits fails, keeps the years it wrote, and waits for a maintainer to dispatch `retry` or
 // for a fix to merge. `--skip-written` then leaves those years out. A year that hasn't begun costs nothing.
 export default {
   description:
     "Load SEPA's tide gauges from 2023, Gourock's whole record, and the years its errata read",
   touches: [metadata.id],
+  fixed:
+    "SEPA counts credits by the host in Referer, so the adapter sends stillwell.openwaters.io, not github.com, whose credits other callers share",
   steps: [
     { ingest: `stations ${metadata.id} --no-publish` },
     ...ERRATA_YEARS.map(([ids, first, end]) => ({

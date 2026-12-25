@@ -13,11 +13,15 @@ import { REFETCH_YEARS } from "../schedule.ts";
 
 /** SEPA's time series service, a Kisters KiWIS one. See README.md. */
 const API = "https://timeseries.sepa.org.uk/KiWIS/KiWIS";
-/**
- * SEPA gives a caller with no key daily credits of its own by the value of this header, which it asks
- * to identify the caller: https://timeseriesdoc.sepa.org.uk/api-documentation/register-for-an-api-access-key/
- */
-const REFERER = "https://github.com/openwatersio/stillwell";
+const HEADERS = {
+  /**
+   * SEPA asks a caller with no key for a unique value here, and counts its daily credits by the host of a URL, so one on
+   * a shared host shares them: https://timeseriesdoc.sepa.org.uk/api-documentation/register-for-an-api-access-key/
+   */
+  referer: "https://stillwell.openwaters.io/",
+  /** SEPA labels a compressed refusal with an empty encoding beside `gzip`, which fetch leaves compressed. */
+  "accept-encoding": "identity",
+};
 /** The tidal level parameter, and the short name of its 15-minute series. */
 const PARAMETER = "TL";
 const SERIES = "15m.Cmd";
@@ -82,11 +86,13 @@ async function ask<T>(params: Record<string, string>, options: RequestOptions): 
   });
   let text: string;
   try {
-    text = await getText(`${API}?${query}`, { ...options, headers: { referer: REFERER } });
+    text = await getText(`${API}?${query}`, { ...options, headers: HEADERS });
   } catch (error) {
     if (!(error instanceof HttpError) || !error.body) throw error;
     throw refusal(error.message, error.body);
   }
+  // SEPA words some refusals in XML, whatever the format asked for.
+  if (text.trimStart().startsWith("<")) throw refusal("SEPA's answer isn't JSON", text);
   const answer: unknown = JSON.parse(text);
   if (!Array.isArray(answer)) throw refusal("SEPA's answer isn't a list", text);
   return answer as T;
