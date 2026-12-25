@@ -519,21 +519,16 @@ describe("sepa levels", () => {
 
   it("reads a span from a series' mid-morning start, and one that runs past its end", async () => {
     const station = await listed("sepa/363624");
-    const answer = (last: string, days: string[]) => (url: URL) => {
-      const [start, end] = ["from", "to"].map((name) => url.searchParams.get(name)!);
-      return withDays(
-        holding(quarters(start!, end!, (stamp) => (stamp <= last ? 1 : null))),
-        days,
-      ).map((r) => ({ ...r, station_no: "363624" }));
-    };
     const read = (start: string, end: string) =>
       sepa.source.observations!(station, new Date(start), new Date(end));
-    serve(SERIES, answer("9", ["2014-09-13"]));
-    assert.equal((await read("2014-01-01Z", "2014-09-15Z")).length, 53 + 2 * 96);
+    serve(SERIES, fixture("sepa-series-start.json"));
+    assert.equal((await read("2014-01-01Z", "2014-09-14Z")).length, 53 + 96);
     assert.deepEqual(asked("from"), ["2014-09-12T10:45:00Z"]);
-    serve(SERIES, answer("2020-05-06T23:30:00.000Z", ["2020-05-06"]));
-    assert.equal((await read("2020-05-06Z", "2020-05-09Z")).length, 95);
-    assert.deepEqual(asked("to"), ["2020-05-09T00:00:00Z"]);
+    serve(SERIES, fixture("sepa-series-end.json"));
+    const last = await read("2020-05-06Z", "2020-05-08Z");
+    assert.equal(last.length, 95);
+    assert.equal(last.at(-1)!.time, Date.parse("2020-05-06T23:30:00Z"));
+    assert.deepEqual(asked("to"), ["2020-05-08T00:00:00Z"]);
   });
 
   it("leaves out the mean of a day that runs past the span", async () => {
