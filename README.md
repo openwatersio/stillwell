@@ -40,6 +40,7 @@ The public store aims to hold any source that publishes water level data and all
 - [Queensland Government](src/sources/qld/README.md): 10-minute levels at Maritime Safety Queensland's port gauges and the Coastal Data System's storm-tide sites, with MSQ's yearly archives.
 - [REFMAR](src/sources/refmar/README.md): SHOM's and its partners' tide gauges in France and its overseas territories.
 - [Rijkswaterstaat](src/sources/rws/README.md): observed levels, high and low waters and astronomical tide in the Netherlands and the Caribbean Netherlands.
+- [SEPA](src/sources/sepa/README.md): 15-minute levels at the Scottish Environment Protection Agency's own tide gauges around Scotland.
 - [SFWMD](src/sources/sfwmd/README.md): stage at tidal structures, estuaries and bays in South Florida.
 - [SMHI](src/sources/smhi/README.md): hourly sea level at Swedish gauges.
 - [SMN, UNAM](src/sources/unam/README.md): one-minute sea levels from each sensor at 26 Mexican tide gauges, from the last 5 days SMN serves.
