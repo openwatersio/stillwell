@@ -347,7 +347,7 @@ test("a SOCIB file that holds another month's times is refused", async () => {
   const kept: (boolean | undefined)[] = [];
   setTransport(async (url, options) => {
     if (url.includes("/catalog/")) return catalogs[url]!;
-    kept.push(options.keep?.(file));
+    kept.push(await options.keep?.(file));
     return file;
   });
   const load = (from: string, to: string) =>
@@ -483,7 +483,8 @@ test("a SOCIB month cut short isn't cached", async () => {
   setTransport(async (url, options) => {
     if (url.includes("/catalog/")) return catalogs[url]!;
     const file = read("socib-sarapita-2025-12.nc");
-    kept.push(...[file, file.subarray(0, -56)].map((f) => options.keep?.(f.toString("base64"))));
+    for (const f of [file, file.subarray(0, -56)])
+      kept.push(await options.keep?.(f.toString("base64")));
     return file.toString("base64");
   });
   const station = { source_id: "Station_SaRapita", datum: "geoid" } as Parameters<
