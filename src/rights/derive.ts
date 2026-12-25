@@ -50,13 +50,13 @@ function narrower(a: Rule, b: Rule): boolean {
 }
 
 /**
- * Whether rule `a` names fewer of the levels both speak to than `b` does: some of its stations, or
- * some deployments or observations where `b` names none. Products and origin are left out, since
- * a rule that speaks to the supplied levels names the same levels with or without them.
+ * Whether rule `a`, which speaks to the levels asked about, names fewer levels than `b` does:
+ * some of `b`'s stations, or some deployments or observations where `b` names none, whatever
+ * stations each lists. Products and origin are left out, since a rule that speaks to the supplied
+ * levels names the same levels with or without them.
  */
 function fewerLevels(a: Rule, b: Rule): boolean {
-  const stations = listWithin(a.target.stations, b.target.stations);
-  return stations === "part" || (stations === "same" && !whole(a) && whole(b));
+  return listWithin(a.target.stations, b.target.stations) === "part" || (!whole(a) && whole(b));
 }
 
 /** A rule's action and target as one string, the same however its lists are ordered. */
@@ -71,6 +71,11 @@ function scope(rule: Rule): string {
     origin,
     observed,
   ]);
+}
+
+/** Whether a rule's authorized span has started. One that has not is no part of the terms yet. */
+function begun(rule: Rule, at: Date): boolean {
+  return rule.authorized.from === undefined || at >= rule.authorized.from;
 }
 
 /** Whether a time is in a rule's authorized span. */
@@ -114,7 +119,8 @@ function granted(rule: Rule, at: Date): readonly string[] {
 /**
  * The purposes the permissions let anyone do `action` for, with every level of a station or of
  * the source's default. Among the permissions that cover all of those levels the narrowest govern
- * (docs/rights.md), each for every purpose. Permissions for the same action and target are
+ * (docs/rights.md), each for every purpose. A lapsed permission still governs what it names, and
+ * one whose span has not started is left out. Permissions for the same action and target are
  * alternatives, so their purposes add up. Those that differ, and any that cover only some of the
  * levels, all apply, so only a purpose each of them allows is left.
  */
@@ -124,7 +130,7 @@ function permitted(
   at: Date,
   station: string | undefined,
 ): Set<string> {
-  const matching = permissions.filter((rule) => speaks(rule, action, station));
+  const matching = permissions.filter((rule) => speaks(rule, action, station) && begun(rule, at));
   const wholes = matching.filter(whole);
   const governing = wholes.filter((rule) => !wholes.some((other) => narrower(other, rule)));
   if (governing.length === 0) return new Set();
@@ -142,10 +148,11 @@ function permitted(
 /**
  * The purposes a source's records let anyone do `action` for. With `decisions`, a decision
  * permission adds a purpose the terms leave open: one that no terms permission speaking to the
- * same levels names, lapsed or owing a fee though it be. A decision permission is not read at all
- * where a terms permission names fewer of the levels than it does, such as one station of a
- * source-wide decision or some years of a station, since the terms have then spoken for that part. A prohibition in force, of either kind, removes
- * its purposes last.
+ * same levels names, lapsed or owing a fee though it be. A terms permission whose span has not
+ * started names nothing yet. A decision permission is not read at all where a terms permission
+ * names fewer of the levels than it does, such as one station of a source-wide decision or some
+ * years of a station, since the terms have then spoken for that part. A prohibition in force, of
+ * either kind, removes its purposes last, with or without `decisions`.
  */
 function purposes(
   records: Terms[],
@@ -158,18 +165,16 @@ function purposes(
     records.filter((record) => record.kind === kind).flatMap((record) => record[rules]);
   const terms = of("terms", "permissions");
   const allowed = new Set<string>(permitted(terms, action, at, station));
-  const prohibitions = of("terms", "prohibitions");
   if (decisions) {
-    const speaking = terms.filter((rule) => speaks(rule, action, station));
+    const speaking = terms.filter((rule) => speaks(rule, action, station) && begun(rule, at));
     const open = of("decision", "permissions").filter(
       (rule) => !speaking.some((other) => fewerLevels(other, rule)),
     );
     for (const purpose of permitted(open, action, at, station))
       if (!speaking.some((rule) => (rule.purposes ?? [...PURPOSES]).includes(purpose)))
         allowed.add(purpose);
-    prohibitions.push(...of("decision", "prohibitions"));
   }
-  for (const rule of prohibitions)
+  for (const rule of [...of("terms", "prohibitions"), ...of("decision", "prohibitions")])
     if (speaks(rule, action, station) && inForce(rule, at))
       for (const purpose of rule.purposes ?? PURPOSES) allowed.delete(purpose);
   return allowed;

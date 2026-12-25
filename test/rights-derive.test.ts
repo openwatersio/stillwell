@@ -416,6 +416,74 @@ describe("deriveLicense", () => {
     }
   });
 
+  it("applies a decision's prohibition to what the terms permit", () => {
+    const terms = record([rule("distribute")]);
+    const commercial = record(
+      [],
+      [rule("distribute", { constraint: [COMMERCIAL] }, "decision")],
+      "decision",
+    );
+    assert.deepEqual(deriveLicense([terms, commercial], AT), {
+      redistribution: yes,
+      commercial_use: no,
+    });
+    const all = record([], [rule("publish", {}, "decision")], "decision");
+    assert.deepEqual(deriveLicense([terms, all], AT), { redistribution: no, commercial_use: no });
+  });
+
+  it("does not read a station's decision over source-wide terms for some of its observations", () => {
+    const limited = { constraint: [NON_COMMERCIAL] };
+    const decision = record(
+      [rule("distribute", { target: { station: ["a"] } }, "decision")],
+      [],
+      "decision",
+    );
+    for (const station of [undefined, ["a", "b"]]) {
+      const target = { station, observationPeriod: { to: "2000-01-01T00:00:00Z" } };
+      const terms = record([
+        rule("distribute", limited),
+        rule("distribute", { ...limited, target }),
+      ]);
+      assert.deepEqual(deriveLicense([terms, decision], AT, "a").commercial_use, no);
+    }
+  });
+
+  it("leaves out a permission whose span has not started", () => {
+    const later = {
+      target: { station: ["a"] },
+      constraint: [
+        NON_COMMERCIAL,
+        { leftOperand: "dateTime", operator: "gteq", rightOperand: "2027-01-01T00:00:00Z" },
+      ],
+    };
+    const records = [record([rule("distribute"), rule("distribute", later)])];
+    assert.deepEqual(deriveLicense(records, AT, "a").commercial_use, yes);
+    assert.deepEqual(
+      deriveLicense(records, new Date("2027-01-01T00:00:00Z"), "a").commercial_use,
+      no,
+    );
+  });
+
+  it("lets a decision settle a purpose until the terms that name it start", () => {
+    const terms = record([
+      rule("distribute", { constraint: [NON_COMMERCIAL] }),
+      rule("distribute", {
+        constraint: [
+          COMMERCIAL,
+          { leftOperand: "dateTime", operator: "gteq", rightOperand: "2027-01-01T00:00:00Z" },
+        ],
+        duty: [{ action: "compensate" }],
+      }),
+    ]);
+    const decision = record([rule("distribute", {}, "decision")], [], "decision");
+    assert.deepEqual(deriveLicense([terms, decision], AT).commercial_use, {
+      value: true,
+      basis: "decision",
+    });
+    const started = new Date("2027-01-01T00:00:00Z");
+    assert.deepEqual(deriveLicense([terms, decision], started).commercial_use, no);
+  });
+
   it("reads the same target whatever order its lists are in", () => {
     const records = [
       record([
@@ -483,7 +551,36 @@ function recordsOf(id: string): Terms[] {
   });
 }
 
+/**
+ * The sources with a terms record. One that loses its record fails here, not by dropping out of
+ * the comparison below, and one that gains a record joins the list.
+ */
+const RECORDED = [
+  "bodc",
+  "cco",
+  "coops",
+  "crms",
+  "dmi",
+  "ea",
+  "imas-tasmania",
+  "jma",
+  "kartverket",
+  "linz",
+  "pegelonline",
+  "usgs",
+];
+
 describe("each source's records and its adapter's licence", () => {
+  it("has a terms record for each source listed as having one, and for no other", () => {
+    const found = readdirSync(dir, { withFileTypes: true })
+      .filter(
+        (entry) => entry.isDirectory() && existsSync(new URL(`${entry.name}/${FILES[0]}`, dir)),
+      )
+      .map((entry) => entry.name)
+      .sort();
+    assert.deepEqual(found, RECORDED);
+  });
+
   // The day the test runs, so a permission that lapses fails here on that day.
   const now = new Date();
   const checked = new Set<string>();
