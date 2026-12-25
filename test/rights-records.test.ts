@@ -35,10 +35,11 @@ const OUTWARD = new Set([
   "distributeDerivative",
 ]);
 /**
- * The sources whose adapter credits them in other words than the provider's own line, which the
- * record keeps. An adapter that takes up the provider's line comes off this list.
+ * The sources whose adapter's credit isn't one of the provider's own lines, which the record keeps:
+ * it's in other words, or, for IMGW, joins two of them. An adapter that takes up one line comes off
+ * this list.
  */
-const CREDIT_DIFFERS = new Set(["bodc", "crms", "ea", "imas-tasmania", "jma"]);
+const CREDIT_DIFFERS = new Set(["bodc", "crms", "ea", "imas-tasmania", "imgw", "jma"]);
 
 /** The record in `src/sources/<id>/<file>`, which must read. */
 function recordOf(id: string, file: string): Terms {

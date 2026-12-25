@@ -16,6 +16,7 @@ import { source as wateroffice } from "./eccc-wateroffice/index.ts";
 import { source as eccc } from "./eccc/index.ts";
 import { source as gesla } from "./gesla/index.ts";
 import { source as imasTasmania } from "./imas-tasmania/index.ts";
+import { source as imgw } from "./imgw/index.ts";
 import { source as ispra } from "./ispra/index.ts";
 import { source as iwls } from "./iwls/index.ts";
 import { source as jma } from "./jma/index.ts";
@@ -48,6 +49,7 @@ import dwrErrata from "./dwr/errata.ts";
 import eaErrata from "./ea/errata.ts";
 import geslaErrata from "./gesla/errata.ts";
 import imasTasmaniaErrata from "./imas-tasmania/errata.ts";
+import imgwErrata from "./imgw/errata.ts";
 import ispraErrata from "./ispra/errata.ts";
 import jmaErrata from "./jma/errata.ts";
 import jodcErrata from "./jodc/errata.ts";
@@ -84,6 +86,7 @@ const adapters: Record<string, Source> = {
   "eccc-wateroffice": wateroffice,
   gesla,
   "imas-tasmania": imasTasmania,
+  imgw,
   ispra,
   iwls,
   jma,
@@ -131,6 +134,7 @@ export const errataFiles: Record<string, ErrataFile> = {
   ea: eaErrata,
   gesla: geslaErrata,
   "imas-tasmania": imasTasmaniaErrata,
+  imgw: imgwErrata,
   ispra: ispraErrata,
   jma: jmaErrata,
   jodc: jodcErrata,
