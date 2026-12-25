@@ -563,10 +563,13 @@ const RECORDED = [
   "dmi",
   "ea",
   "imas-tasmania",
+  "imgw",
   "jma",
   "kartverket",
+  "keskkonnaagentuur",
   "linz",
   "pegelonline",
+  "socib",
   "usgs",
 ];
 
