@@ -1,0 +1,103 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:meds:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:meds",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "meds"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal"]
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/twl-mne/inventory-inventaire/data-donnees-eng.asp?user=isdm-gdsi&region=PAC&tst=1&no=7120",
+          "readOn": "2026-12-20",
+          "section": "Notice shown with the result of the date-range form, first sentence"
+        },
+        {
+          "url": "https://www.dfo-mpo.gc.ca/terms-avis/terms-conditions-avis-eng.htm",
+          "readOn": "2026-12-25",
+          "section": "Non-commercial reproduction, opening sentence",
+          "digest": "sha256:d445e3e0e520c88f02660b15c39a62810bf267a9d74e5488192dc659044bfc9b"
+        }
+      ]
+    },
+    {
+      "action": "derive",
+      "target": {
+        "source": "meds"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "eq",
+          "rightOperand": "navigation"
+        }
+      ],
+      "duty": [
+        {
+          "action": "obtainConsent",
+          "text": "A licence; contact CHSInfo@dfo-mpo.gc.ca."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/twl-mne/inventory-inventaire/data-donnees-eng.asp?user=isdm-gdsi&region=PAC&tst=1&no=7120",
+          "readOn": "2026-12-20",
+          "section": "Notice shown with the result of the date-range form, third sentence"
+        },
+        {
+          "url": "https://www.dfo-mpo.gc.ca/terms-avis/terms-conditions-avis-eng.htm",
+          "readOn": "2026-12-25",
+          "section": "Commercial reproduction, sentence on Canadian Hydrographic Service data",
+          "digest": "sha256:d445e3e0e520c88f02660b15c39a62810bf267a9d74e5488192dc659044bfc9b"
+        }
+      ]
+    },
+    {
+      "action": "distribute",
+      "target": {
+        "source": "meds"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "eq",
+          "rightOperand": "commercial"
+        }
+      ],
+      "duty": [
+        {
+          "action": "obtainConsent",
+          "text": "Prior written permission; contact CHSInfo@dfo-mpo.gc.ca."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/twl-mne/inventory-inventaire/data-donnees-eng.asp?user=isdm-gdsi&region=PAC&tst=1&no=7120",
+          "readOn": "2026-12-20",
+          "section": "Notice shown with the result of the date-range form, second sentence"
+        },
+        {
+          "url": "https://www.dfo-mpo.gc.ca/terms-avis/terms-conditions-avis-eng.htm",
+          "readOn": "2026-12-25",
+          "section": "Commercial reproduction",
+          "digest": "sha256:d445e3e0e520c88f02660b15c39a62810bf267a9d74e5488192dc659044bfc9b"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

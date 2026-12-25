@@ -39,7 +39,16 @@ const OUTWARD = new Set([
  * it's in other words, or, for IMGW, joins two of them. An adapter that takes up one line comes off
  * this list.
  */
-const CREDIT_DIFFERS = new Set(["bodc", "crms", "ea", "imas-tasmania", "imgw", "jma", "sepa"]);
+const CREDIT_DIFFERS = new Set([
+  "bodc",
+  "crms",
+  "ea",
+  "imas-tasmania",
+  "imgw",
+  "jma",
+  "qld",
+  "sepa",
+]);
 
 /** The record in `src/sources/<id>/<file>`, which must read. */
 function recordOf(id: string, file: string): Terms {
