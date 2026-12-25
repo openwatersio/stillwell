@@ -568,7 +568,9 @@ const RECORDED = [
   "kartverket",
   "keskkonnaagentuur",
   "linz",
+  "meds",
   "pegelonline",
+  "qld",
   "socib",
   "usgs",
 ];

@@ -1,0 +1,289 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:qld:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:qld",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "qld"
+      },
+      "evidence": [
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_show?id=coastal-data-system-near-real-time-storm-tide-data",
+          "readOn": "2026-12-25",
+          "section": "license_id of the live feed's dataset",
+          "digest": "sha256:2409650a4c20aad5dc4803a8a6f2a124046468c7ae532bc5029acfcf89eff85b"
+        },
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_search?q=%22archived+interval+recordings%22&rows=0&facet.field=%5B%22license_id%22%2C%22organization%22%5D",
+          "readOn": "2026-12-25",
+          "section": "license_id of the 64 archive datasets",
+          "digest": "sha256:3102f8e56a1bd48361c82e535ad21ce4579bfd7de825bdc29e4ad6d0142fd097"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "qld"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "© The State of Queensland"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_show?id=coastal-data-system-near-real-time-storm-tide-data",
+          "readOn": "2026-12-25",
+          "section": "license_id of the live feed's dataset",
+          "digest": "sha256:2409650a4c20aad5dc4803a8a6f2a124046468c7ae532bc5029acfcf89eff85b"
+        },
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_search?q=%22archived+interval+recordings%22&rows=0&facet.field=%5B%22license_id%22%2C%22organization%22%5D",
+          "readOn": "2026-12-25",
+          "section": "license_id of the 64 archive datasets",
+          "digest": "sha256:3102f8e56a1bd48361c82e535ad21ce4579bfd7de825bdc29e4ad6d0142fd097"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://www.qld.gov.au/legal/copyright",
+          "readOn": "2026-12-25",
+          "section": "Copyright",
+          "digest": "sha256:4240d81b4f4b6b04d886799fae7cdc9083cc719a01a5946f6478400cea8f8b73"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "qld"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "© The State of Queensland"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_show?id=coastal-data-system-near-real-time-storm-tide-data",
+          "readOn": "2026-12-25",
+          "section": "license_id of the live feed's dataset",
+          "digest": "sha256:2409650a4c20aad5dc4803a8a6f2a124046468c7ae532bc5029acfcf89eff85b"
+        },
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_search?q=%22archived+interval+recordings%22&rows=0&facet.field=%5B%22license_id%22%2C%22organization%22%5D",
+          "readOn": "2026-12-25",
+          "section": "license_id of the 64 archive datasets",
+          "digest": "sha256:3102f8e56a1bd48361c82e535ad21ce4579bfd7de825bdc29e4ad6d0142fd097"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://www.qld.gov.au/legal/copyright",
+          "readOn": "2026-12-25",
+          "section": "Copyright",
+          "digest": "sha256:4240d81b4f4b6b04d886799fae7cdc9083cc719a01a5946f6478400cea8f8b73"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "qld"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "© The State of Queensland"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_show?id=coastal-data-system-near-real-time-storm-tide-data",
+          "readOn": "2026-12-25",
+          "section": "license_id of the live feed's dataset",
+          "digest": "sha256:2409650a4c20aad5dc4803a8a6f2a124046468c7ae532bc5029acfcf89eff85b"
+        },
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_search?q=%22archived+interval+recordings%22&rows=0&facet.field=%5B%22license_id%22%2C%22organization%22%5D",
+          "readOn": "2026-12-25",
+          "section": "license_id of the 64 archive datasets",
+          "digest": "sha256:3102f8e56a1bd48361c82e535ad21ce4579bfd7de825bdc29e4ad6d0142fd097"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://www.qld.gov.au/legal/copyright",
+          "readOn": "2026-12-25",
+          "section": "Copyright",
+          "digest": "sha256:4240d81b4f4b6b04d886799fae7cdc9083cc719a01a5946f6478400cea8f8b73"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "qld"
+      },
+      "evidence": [
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_show?id=coastal-data-system-near-real-time-storm-tide-data",
+          "readOn": "2026-12-25",
+          "section": "license_id of the live feed's dataset",
+          "digest": "sha256:2409650a4c20aad5dc4803a8a6f2a124046468c7ae532bc5029acfcf89eff85b"
+        },
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_search?q=%22archived+interval+recordings%22&rows=0&facet.field=%5B%22license_id%22%2C%22organization%22%5D",
+          "readOn": "2026-12-25",
+          "section": "license_id of the 64 archive datasets",
+          "digest": "sha256:3102f8e56a1bd48361c82e535ad21ce4579bfd7de825bdc29e4ad6d0142fd097"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "qld"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "© The State of Queensland"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_show?id=coastal-data-system-near-real-time-storm-tide-data",
+          "readOn": "2026-12-25",
+          "section": "license_id of the live feed's dataset",
+          "digest": "sha256:2409650a4c20aad5dc4803a8a6f2a124046468c7ae532bc5029acfcf89eff85b"
+        },
+        {
+          "url": "https://www.data.qld.gov.au/api/3/action/package_search?q=%22archived+interval+recordings%22&rows=0&facet.field=%5B%22license_id%22%2C%22organization%22%5D",
+          "readOn": "2026-12-25",
+          "section": "license_id of the 64 archive datasets",
+          "digest": "sha256:3102f8e56a1bd48361c82e535ad21ce4579bfd7de825bdc29e4ad6d0142fd097"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-25",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://www.qld.gov.au/legal/copyright",
+          "readOn": "2026-12-25",
+          "section": "Copyright",
+          "digest": "sha256:4240d81b4f4b6b04d886799fae7cdc9083cc719a01a5946f6478400cea8f8b73"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}
