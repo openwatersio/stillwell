@@ -16,11 +16,13 @@ import { source as wateroffice } from "./eccc-wateroffice/index.ts";
 import { source as eccc } from "./eccc/index.ts";
 import { source as gesla } from "./gesla/index.ts";
 import { source as imasTasmania } from "./imas-tasmania/index.ts";
+import { source as imgw } from "./imgw/index.ts";
 import { source as ispra } from "./ispra/index.ts";
 import { source as iwls } from "./iwls/index.ts";
 import { source as jma } from "./jma/index.ts";
 import { source as jodc } from "./jodc/index.ts";
 import { source as kartverket } from "./kartverket/index.ts";
+import { source as keskkonnaagentuur } from "./keskkonnaagentuur/index.ts";
 import { source as linz } from "./linz/index.ts";
 import { source as marineInstitute } from "./marine-institute/index.ts";
 import { source as meds } from "./meds/index.ts";
@@ -30,6 +32,7 @@ import { source as refmar } from "./refmar/index.ts";
 import { source as rws } from "./rws/index.ts";
 import { source as sfwmd } from "./sfwmd/index.ts";
 import { source as smhi } from "./smhi/index.ts";
+import { source as socib } from "./socib/index.ts";
 import { source as uhslc } from "./uhslc/index.ts";
 import { source as unam } from "./unam/index.ts";
 import { source as usace } from "./usace/index.ts";
@@ -46,10 +49,12 @@ import dwrErrata from "./dwr/errata.ts";
 import eaErrata from "./ea/errata.ts";
 import geslaErrata from "./gesla/errata.ts";
 import imasTasmaniaErrata from "./imas-tasmania/errata.ts";
+import imgwErrata from "./imgw/errata.ts";
 import ispraErrata from "./ispra/errata.ts";
 import jmaErrata from "./jma/errata.ts";
 import jodcErrata from "./jodc/errata.ts";
 import kartverketErrata from "./kartverket/errata.ts";
+import keskkonnaagentuurErrata from "./keskkonnaagentuur/errata.ts";
 import linzErrata from "./linz/errata.ts";
 import marineInstituteErrata from "./marine-institute/errata.ts";
 import medsErrata from "./meds/errata.ts";
@@ -59,6 +64,7 @@ import refmarErrata from "./refmar/errata.ts";
 import rwsErrata from "./rws/errata.ts";
 import sfwmdErrata from "./sfwmd/errata.ts";
 import smhiErrata from "./smhi/errata.ts";
+import socibErrata from "./socib/errata.ts";
 import uhslcErrata from "./uhslc/errata.ts";
 import usaceErrata from "./usace/errata.ts";
 import usgsErrata from "./usgs/errata.ts";
@@ -80,11 +86,13 @@ const adapters: Record<string, Source> = {
   "eccc-wateroffice": wateroffice,
   gesla,
   "imas-tasmania": imasTasmania,
+  imgw,
   ispra,
   iwls,
   jma,
   jodc,
   kartverket,
+  keskkonnaagentuur,
   linz,
   "marine-institute": marineInstitute,
   meds,
@@ -94,6 +102,7 @@ const adapters: Record<string, Source> = {
   rws,
   sfwmd,
   smhi,
+  socib,
   uhslc,
   unam,
   usace,
@@ -125,10 +134,12 @@ export const errataFiles: Record<string, ErrataFile> = {
   ea: eaErrata,
   gesla: geslaErrata,
   "imas-tasmania": imasTasmaniaErrata,
+  imgw: imgwErrata,
   ispra: ispraErrata,
   jma: jmaErrata,
   jodc: jodcErrata,
   kartverket: kartverketErrata,
+  keskkonnaagentuur: keskkonnaagentuurErrata,
   linz: linzErrata,
   "marine-institute": marineInstituteErrata,
   meds: medsErrata,
@@ -138,6 +149,7 @@ export const errataFiles: Record<string, ErrataFile> = {
   rws: rwsErrata,
   sfwmd: sfwmdErrata,
   smhi: smhiErrata,
+  socib: socibErrata,
   uhslc: uhslcErrata,
   usace: usaceErrata,
   usgs: usgsErrata,

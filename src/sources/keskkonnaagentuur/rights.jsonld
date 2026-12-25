@@ -1,0 +1,253 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:keskkonnaagentuur:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:keskkonnaagentuur",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "keskkonnaagentuur"
+      },
+      "evidence": [
+        {
+          "url": "https://keskkonnaportaal.ee/et/avaandmed/hudroloogilise-seire-andmestik",
+          "readOn": "2026-12-24",
+          "section": "Levitused ja andmete allalaadimine: Hüdroloogiliste seireandmete aegread",
+          "digest": "sha256:c9fde6b45d7ca84343da88a14e8186fa5a3ca8382787fedb1e3d3bcdfee5f3a1"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "keskkonnaagentuur"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Keskkonnaagentuur"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://keskkonnaportaal.ee/et/avaandmed/hudroloogilise-seire-andmestik",
+          "readOn": "2026-12-24",
+          "section": "Levitused ja andmete allalaadimine: Hüdroloogiliste seireandmete aegread",
+          "digest": "sha256:c9fde6b45d7ca84343da88a14e8186fa5a3ca8382787fedb1e3d3bcdfee5f3a1"
+        },
+        {
+          "url": "https://keskkonnaagentuur.ee/asutus-uudised-ja-kontakt/organisatsioon/visuaalne-visiitkaart-viitamine",
+          "readOn": "2026-12-24",
+          "section": "Viitamine",
+          "digest": "sha256:ecb6f0aa8d657784d71945cb07610e4a2bb5d592658ca55699547c5431f662b2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "keskkonnaagentuur"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Keskkonnaagentuur"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://keskkonnaportaal.ee/et/avaandmed/hudroloogilise-seire-andmestik",
+          "readOn": "2026-12-24",
+          "section": "Levitused ja andmete allalaadimine: Hüdroloogiliste seireandmete aegread",
+          "digest": "sha256:c9fde6b45d7ca84343da88a14e8186fa5a3ca8382787fedb1e3d3bcdfee5f3a1"
+        },
+        {
+          "url": "https://keskkonnaagentuur.ee/asutus-uudised-ja-kontakt/organisatsioon/visuaalne-visiitkaart-viitamine",
+          "readOn": "2026-12-24",
+          "section": "Viitamine",
+          "digest": "sha256:ecb6f0aa8d657784d71945cb07610e4a2bb5d592658ca55699547c5431f662b2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "keskkonnaagentuur"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Keskkonnaagentuur"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://keskkonnaportaal.ee/et/avaandmed/hudroloogilise-seire-andmestik",
+          "readOn": "2026-12-24",
+          "section": "Levitused ja andmete allalaadimine: Hüdroloogiliste seireandmete aegread",
+          "digest": "sha256:c9fde6b45d7ca84343da88a14e8186fa5a3ca8382787fedb1e3d3bcdfee5f3a1"
+        },
+        {
+          "url": "https://keskkonnaagentuur.ee/asutus-uudised-ja-kontakt/organisatsioon/visuaalne-visiitkaart-viitamine",
+          "readOn": "2026-12-24",
+          "section": "Viitamine",
+          "digest": "sha256:ecb6f0aa8d657784d71945cb07610e4a2bb5d592658ca55699547c5431f662b2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "keskkonnaagentuur"
+      },
+      "evidence": [
+        {
+          "url": "https://keskkonnaportaal.ee/et/avaandmed/hudroloogilise-seire-andmestik",
+          "readOn": "2026-12-24",
+          "section": "Levitused ja andmete allalaadimine: Hüdroloogiliste seireandmete aegread",
+          "digest": "sha256:c9fde6b45d7ca84343da88a14e8186fa5a3ca8382787fedb1e3d3bcdfee5f3a1"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "keskkonnaagentuur"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Keskkonnaagentuur"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://keskkonnaportaal.ee/et/avaandmed/hudroloogilise-seire-andmestik",
+          "readOn": "2026-12-24",
+          "section": "Levitused ja andmete allalaadimine: Hüdroloogiliste seireandmete aegread",
+          "digest": "sha256:c9fde6b45d7ca84343da88a14e8186fa5a3ca8382787fedb1e3d3bcdfee5f3a1"
+        },
+        {
+          "url": "https://keskkonnaagentuur.ee/asutus-uudised-ja-kontakt/organisatsioon/visuaalne-visiitkaart-viitamine",
+          "readOn": "2026-12-24",
+          "section": "Viitamine",
+          "digest": "sha256:ecb6f0aa8d657784d71945cb07610e4a2bb5d592658ca55699547c5431f662b2"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-24",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

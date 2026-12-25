@@ -267,7 +267,7 @@ describe("marine-institute", () => {
       [good, "2019-02-27T14:00:00Z"],
     ] as const) {
       setTransport(async (_url, options) => {
-        keeps.push(options.keep!(text));
+        keeps.push(await options.keep!(text));
         return text;
       });
       await mi.levels("Dublin Port", new Date("2019-02-27T11:00:00Z"), new Date(end));

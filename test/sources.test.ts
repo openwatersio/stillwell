@@ -5,11 +5,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { crc32 } from "node:zlib";
 import {
   Blocked,
   fetchText,
   HttpError,
   setTransport as setHttpTransport,
+  type RequestOptions,
   type Transport,
 } from "../src/http.ts";
 import { describeReport, needsPerson, refreshSource } from "../src/refresh.ts";
@@ -75,6 +77,55 @@ function serve(routes: [RegExp, string | (() => string)][]): void {
 }
 
 afterEach(() => setHttpTransport(fetchText));
+
+describe("zipEntries", () => {
+  const name = "a.csv";
+  const text = "154180120;495.0";
+  const member = (data: string, { crc = crc32(data), length = data.length } = {}) => {
+    const sizes = Buffer.alloc(12);
+    sizes.writeUInt32LE(crc, 0);
+    sizes.writeUInt32LE(data.length, 4);
+    sizes.writeUInt32LE(length, 8);
+    return { data, sizes };
+  };
+  /** A zip of stored members, all under one name. */
+  const zip = (...members: ReturnType<typeof member>[]) => {
+    const local: Buffer[] = [];
+    const central: Buffer[] = [];
+    let offset = 0;
+    for (const { data, sizes } of members) {
+      const head = Buffer.alloc(30);
+      head.writeUInt32LE(0x04034b50, 0);
+      sizes.copy(head, 14);
+      head.writeUInt16LE(name.length, 26);
+      const entry = Buffer.alloc(46);
+      entry.writeUInt32LE(0x02014b50, 0);
+      sizes.copy(entry, 16);
+      entry.writeUInt16LE(name.length, 28);
+      entry.writeUInt32LE(offset, 42);
+      local.push(Buffer.concat([head, Buffer.from(name + data)]));
+      central.push(Buffer.concat([entry, Buffer.from(name)]));
+      offset += local.at(-1)!.length;
+    }
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(members.length, 10);
+    end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...local, ...central, end]).toString("base64");
+  };
+
+  it("reads a member whose length and checksum match", async () => {
+    assert.deepEqual([...(await pegelonline.unzip(zip(member(text))))], [[name, text]]);
+  });
+
+  it("refuses a member that isn't the one the zip describes, or two under one name", async () => {
+    const changed = zip(member("154180120;595.0", { crc: crc32(text) }));
+    await assert.rejects(pegelonline.unzip(changed), /a\.csv.*damaged/);
+    const short = zip(member(text, { length: text.length + 1 }));
+    await assert.rejects(pegelonline.unzip(short), /a\.csv.*damaged/);
+    await assert.rejects(pegelonline.unzip(zip(member(text), member(text))), /two .*a\.csv/);
+  });
+});
 
 describe("rws", () => {
   it("waits out an outage's 404, then stops the run as blocked for every later request", async () => {
@@ -3823,7 +3874,7 @@ describe("usace", () => {
   });
 
   it("fails on a reply with no values array, and doesn't cache it", async () => {
-    let keep: ((text: string) => boolean) | undefined;
+    let keep: RequestOptions["keep"];
     const noValues = JSON.stringify({ message: "Service unavailable", details: {} });
     setTransport(async (_, options) => {
       keep = options.keep;
@@ -5358,7 +5409,7 @@ describe("usgs", () => {
             ],
             "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items?cursor=abc&f=json",
           );
-      kept.push(options.keep!(text));
+      kept.push(await options.keep!(text));
       return text;
     });
     const levels = await usgs.levels(
@@ -6113,7 +6164,7 @@ describe("uhslc", () => {
       },
     });
     setTransport(async (url, options) => {
-      kept[/version/.test(decodeURIComponent(url)) ? "version" : "fd"] = options.keep!(text);
+      kept[/version/.test(decodeURIComponent(url)) ? "version" : "fd"] = await options.keep!(text);
       return text;
     });
     const year = [new Date("2020-01-01Z"), new Date("2021-01-01Z")] as const;
@@ -6123,7 +6174,7 @@ describe("uhslc", () => {
   });
 
   it("caches a version's last year, cut at its last day, once it's all RQ", async () => {
-    let keep: ((text: string) => boolean) | undefined;
+    let keep: RequestOptions["keep"];
     let asked = "";
     setTransport(async (url, options) => {
       asked = decodeURIComponent(url);

@@ -32,7 +32,7 @@ export async function cachedText(url: string, options: RequestOptions = {}): Pro
       const cached = await readFile(path, "utf8");
       // An error body an older build cached is fetched again, not replayed,
       // and so is an answer its request's `keep` now turns down.
-      if (!isError(cached) && options.keep?.(cached) !== false) return cached;
+      if (!isError(cached) && (await options.keep?.(cached)) !== false) return cached;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -41,7 +41,7 @@ export async function cachedText(url: string, options: RequestOptions = {}): Pro
   const text = await fetchText(url, options);
   // Some APIs, CO-OPS among them, answer a failure with 200 and an error body;
   // caching it would replay the failure on every later run.
-  if (options.fresh || isError(text) || options.keep?.(text) === false) return text;
+  if (options.fresh || isError(text) || (await options.keep?.(text)) === false) return text;
   await mkdir(join(CACHE_DIR, key.slice(0, 2)), { recursive: true });
   await writeFile(`${path}.tmp`, text);
   await rename(`${path}.tmp`, path);

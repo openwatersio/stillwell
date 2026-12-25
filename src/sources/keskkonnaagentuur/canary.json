@@ -1,0 +1,14 @@
+{
+  "/f_hydroseire": {
+    "$": "array",
+    "$[]": "object",
+    "$[].aegrida_nimi": "string",
+    "$[].jaam_kood": "number",
+    "$[].jaam_laiuskraad": "number",
+    "$[].jaam_nimi": "string",
+    "$[].jaam_pikkuskraad": "number",
+    "$[].timeline_ts_local": "string",
+    "$[].timeline_ts_utc": "string",
+    "$[].vaartus": "number"
+  }
+}
