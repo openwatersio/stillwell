@@ -35,6 +35,38 @@
       ]
     },
     {
+      "action": "derive",
+      "target": {
+        "source": "meds"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "eq",
+          "rightOperand": "navigation"
+        }
+      ],
+      "duty": [
+        {
+          "action": "obtainConsent",
+          "text": "A licence; contact CHSInfo@dfo-mpo.gc.ca."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/twl-mne/inventory-inventaire/data-donnees-eng.asp?user=isdm-gdsi&region=PAC&tst=1&no=7120",
+          "readOn": "2026-12-20",
+          "section": "Notice shown with the result of the date-range form, third sentence"
+        },
+        {
+          "url": "https://www.dfo-mpo.gc.ca/terms-avis/terms-conditions-avis-eng.htm",
+          "readOn": "2026-12-25",
+          "section": "Commercial reproduction, sentence on Canadian Hydrographic Service data",
+          "digest": "sha256:d445e3e0e520c88f02660b15c39a62810bf267a9d74e5488192dc659044bfc9b"
+        }
+      ]
+    },
+    {
       "action": "distribute",
       "target": {
         "source": "meds"

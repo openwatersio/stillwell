@@ -50,7 +50,11 @@
         },
         {
           "action": "notice",
-          "text": "Changes made to the data are indicated."
+          "text": "A link to the dataset the data came from is kept, where reasonably practicable."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated, and any indication of earlier changes is kept."
         },
         {
           "action": "notice",
@@ -106,7 +110,11 @@
         },
         {
           "action": "notice",
-          "text": "Changes made to the data are indicated."
+          "text": "A link to the dataset the data came from is kept, where reasonably practicable."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated, and any indication of earlier changes is kept."
         },
         {
           "action": "notice",
@@ -162,7 +170,11 @@
         },
         {
           "action": "notice",
-          "text": "Changes made to the data are indicated."
+          "text": "A link to the dataset the data came from is kept, where reasonably practicable."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated, and any indication of earlier changes is kept."
         },
         {
           "action": "notice",
@@ -244,7 +256,11 @@
         },
         {
           "action": "notice",
-          "text": "Changes made to the data are indicated."
+          "text": "A link to the dataset the data came from is kept, where reasonably practicable."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated, and any indication of earlier changes is kept."
         },
         {
           "action": "notice",

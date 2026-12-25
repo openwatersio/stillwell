@@ -36,6 +36,11 @@
         {
           "action": "notice",
           "text": "Creating products that may be used for navigation requires a licence; contact CHSInfo@dfo-mpo.gc.ca."
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "DFO (year). Marine Environmental Data Section Archive, https://meds-sdmm.dfo-mpo.gc.ca, Ecosystem and Oceans Science, Department of Fisheries and Oceans Canada. Data obtained on YYYY/MM/DD."
         }
       ],
       "evidence": [
@@ -54,6 +59,12 @@
           "readOn": "2026-12-25",
           "section": "Opening paragraphs",
           "digest": "sha256:ba6cbc378885e3cc1b7c778c22f90c512f5203d2320894465e5e79908719879f"
+        },
+        {
+          "url": "https://medsweb.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/index-eng.html",
+          "readOn": "2026-12-25",
+          "section": "To cite Marine environmental data section",
+          "digest": "sha256:57de4e18561e224edb56356431ff1aca3632f1d687073a8ef7220d6fd54bfd38"
         }
       ]
     },
@@ -85,6 +96,11 @@
         {
           "action": "notice",
           "text": "Creating products that may be used for navigation requires a licence; contact CHSInfo@dfo-mpo.gc.ca."
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "DFO (year). Marine Environmental Data Section Archive, https://meds-sdmm.dfo-mpo.gc.ca, Ecosystem and Oceans Science, Department of Fisheries and Oceans Canada. Data obtained on YYYY/MM/DD."
         }
       ],
       "evidence": [
@@ -103,6 +119,12 @@
           "readOn": "2026-12-25",
           "section": "Opening paragraphs",
           "digest": "sha256:ba6cbc378885e3cc1b7c778c22f90c512f5203d2320894465e5e79908719879f"
+        },
+        {
+          "url": "https://medsweb.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/index-eng.html",
+          "readOn": "2026-12-25",
+          "section": "To cite Marine environmental data section",
+          "digest": "sha256:57de4e18561e224edb56356431ff1aca3632f1d687073a8ef7220d6fd54bfd38"
         }
       ]
     },
@@ -134,6 +156,11 @@
         {
           "action": "notice",
           "text": "Creating products that may be used for navigation requires a licence; contact CHSInfo@dfo-mpo.gc.ca."
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "DFO (year). Marine Environmental Data Section Archive, https://meds-sdmm.dfo-mpo.gc.ca, Ecosystem and Oceans Science, Department of Fisheries and Oceans Canada. Data obtained on YYYY/MM/DD."
         }
       ],
       "evidence": [
@@ -152,6 +179,68 @@
           "readOn": "2026-12-25",
           "section": "Opening paragraphs",
           "digest": "sha256:ba6cbc378885e3cc1b7c778c22f90c512f5203d2320894465e5e79908719879f"
+        },
+        {
+          "url": "https://medsweb.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/index-eng.html",
+          "readOn": "2026-12-25",
+          "section": "To cite Marine environmental data section",
+          "digest": "sha256:57de4e18561e224edb56356431ff1aca3632f1d687073a8ef7220d6fd54bfd38"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "meds"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Canadian Hydrographic Service, Fisheries and Oceans Canada, Canadian Tides and Water Levels Data Archive. Crown copyright."
+        },
+        {
+          "action": "notice",
+          "text": "The data is for personal and public non-commercial use. Commercial redistribution needs prior written permission."
+        },
+        {
+          "action": "notice",
+          "text": "Creating products that may be used for navigation requires a licence; contact CHSInfo@dfo-mpo.gc.ca."
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "DFO (year). Marine Environmental Data Section Archive, https://meds-sdmm.dfo-mpo.gc.ca, Ecosystem and Oceans Science, Department of Fisheries and Oceans Canada. Data obtained on YYYY/MM/DD."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-25"
+        },
+        {
+          "url": "https://www.dfo-mpo.gc.ca/terms-avis/terms-conditions-avis-eng.htm",
+          "readOn": "2026-12-25",
+          "section": "Non-commercial reproduction",
+          "digest": "sha256:d445e3e0e520c88f02660b15c39a62810bf267a9d74e5488192dc659044bfc9b"
+        },
+        {
+          "url": "https://www.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/twl-mne/index-eng.htm",
+          "readOn": "2026-12-25",
+          "section": "Opening paragraphs",
+          "digest": "sha256:ba6cbc378885e3cc1b7c778c22f90c512f5203d2320894465e5e79908719879f"
+        },
+        {
+          "url": "https://medsweb.meds-sdmm.dfo-mpo.gc.ca/isdm-gdsi/index-eng.html",
+          "readOn": "2026-12-25",
+          "section": "To cite Marine environmental data section",
+          "digest": "sha256:57de4e18561e224edb56356431ff1aca3632f1d687073a8ef7220d6fd54bfd38"
         }
       ]
     }
