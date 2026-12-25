@@ -49,7 +49,7 @@ A source's `rights.jsonld`, beside its adapter, says what the provider's publish
 - **A station under another owner's terms** gets a rule narrowed by `station`, and the source-wide rule covers the rest ([Targets and dates](../rights.md#targets-and-dates)).
 - **A condition the profile has no term for** is left out of the record and named in the pull request, never bent into the nearest duty.
 
-Have a second reader check each rule against the pages it cites before the record is committed, then run `node --test test/rights-records.test.ts test/rights-jsonld.test.ts`.
+Have a second reader check each rule against the pages it cites before the record is committed, then run `node --test test/rights-records.test.ts test/rights-jsonld.test.ts test/rights-derive.test.ts`. The last derives the adapter's `redistribution` and `commercial_use` from the record and fails where they differ ([The two licence fields](../rights.md#the-two-licence-fields)). Where they differ, check the record against its pages again, then put the difference to a maintainer; only a maintainer adds to that test's `DIFFERS` or `STATION_OWN` table. A source's first record adds it to the test's `RECORDED` list.
 
 ## Source READMEs
 
