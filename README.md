@@ -25,7 +25,9 @@ The public store aims to hold any source that publishes water level data and all
 - [DMI](src/sources/dmi/README.md): 10-minute sea level at DMI's and the Danish Coastal Authority's gauges in Denmark, back to 1889.
 - [California DWR](src/sources/dwr/README.md): 15-minute stage at tidal gauges in the Sacramento–San Joaquin Delta.
 - [Environment Agency](src/sources/ea/README.md): real-time 15-minute tidal levels around England and the UK network.
+- [Estonian Environment Agency](src/sources/keskkonnaagentuur/README.md): hourly mean sea levels at Estonia's coastal stations, from 2012.
 - [GESLA](src/sources/gesla/README.md): GESLA 4.1's static release of sea level records from more than 40 agencies.
+- [IMGW-PIB](src/sources/imgw/README.md): 10-minute levels at Poland's gauges on the Baltic coast and the Szczecin and Vistula lagoons, from 2008.
 - [ISPRA](src/sources/ispra/README.md): 10-minute levels from Italy's national tide gauge network, 2010 to 2023, from the open monthly files.
 - [IWLS](src/sources/iwls/README.md): hourly levels from the Canadian Hydrographic Service's live water level service, for non-commercial research.
 - [JMA](src/sources/jma/README.md): hourly tide levels at Japanese gauges.
@@ -41,6 +43,7 @@ The public store aims to hold any source that publishes water level data and all
 - [SFWMD](src/sources/sfwmd/README.md): stage at tidal structures, estuaries and bays in South Florida.
 - [SMHI](src/sources/smhi/README.md): hourly sea level at Swedish gauges.
 - [SMN, UNAM](src/sources/unam/README.md): one-minute sea levels from each sensor at 26 Mexican tide gauges, from the last 5 days SMN serves.
+- [SOCIB](src/sources/socib/README.md): one-minute sea levels at six tide gauges in the Balearic Islands, from 2011.
 - [UHSLC](src/sources/uhslc/README.md): hourly sea level at tide gauges worldwide, research-quality and fast-delivery.
 - [USACE](src/sources/usace/README.md): stage at Corps gauges, pools and tailwaters on the Mississippi, Ohio, Missouri and their tributaries.
 - [USGS](src/sources/usgs/README.md): gage height and water-surface elevations at river, lake, estuary and coastal gauges across the US.
