@@ -2,14 +2,14 @@
 # One source's part of the Monthly workflow, which the workflow's jobs run.
 #
 #   scripts/monthly.sh lists <source> [--full] [--accept-epochs] [--accept-withheld]
-#   scripts/monthly.sh refresh|analyze|requalify-recent|list-backfills|fit <source> [...]
+#   scripts/monthly.sh refresh|analyze|requalify-recent|list-backfills|steps|fit <source> [...]
 #   scripts/monthly.sh refetch <source>
 #
 # `lists` runs the list job's steps in order, each even when one before it failed, as the workflow's
 # `!cancelled()` steps do, and fails if any did: `refresh` (the station list, without publishing, which
 # Monthly's or Compact daily's publish does), `analyze`, `requalify-recent` with `--full` (a full refresh,
-# not one of named sources), `list-backfills`, the source's own backfills after its list, and `fit`, with `--full`. STARTED, the job's start in epoch seconds,
-# bounds requalify-recent's and fit's budgets, now when unset. The store and its credentials come from the
+# not one of named sources), `list-backfills`, the source's own backfills after its list, and `steps` and `fit`, with `--full`. STARTED, the job's start in epoch seconds,
+# bounds requalify-recent's, steps' and fit's budgets, now when unset. The store and its credentials come from the
 # environment, as for scripts/ingest.ts. Dates are GNU date's, as on the runners.
 set -euo pipefail
 
@@ -72,6 +72,19 @@ backfills() {
   return "$status"
 }
 
+# The zero steps in the source's station epochs (src/store/days.ts), after the steps that rewrite year files, so
+# it reads the levels and flags they left: the days of each year file whose inventory version changed since the
+# last run, which in most months is the current year of each live station, then both rules over every station
+# whose days are all read. It reads files for at most 60 minutes, and none once the job has run 5 hours, leaving
+# the rest for the next run; a station with a file not yet read keeps the steps it had, marked as not scanned,
+# which a run that reads nothing still writes. Only a full refresh runs it.
+steps() {
+  local left budget
+  left=$(((STARTED + 300 * 60 - $(date +%s)) / 60))
+  budget=$((left < 60 ? left : 60))
+  ingest steps "$SOURCE" --budget "$((budget < 0 ? 0 : budget))"
+}
+
 # Harmonic constants for the source's stations whose fit is due (src/fit/store.ts), last in the list job, so
 # they read the levels and verdicts the steps before it left, and in the source's lane, since a fit reads year
 # files a backfill or compaction would rewrite. A fit is a minute or two of computation a station, and the
@@ -99,6 +112,7 @@ case "$step" in
     analyze || status=1
     if [[ " $* " == *" --full "* ]]; then requalify_recent || status=1; fi
     backfills lists || status=1
+    if [[ " $* " == *" --full "* ]]; then steps || status=1; fi
     if [[ " $* " == *" --full "* ]]; then fit || status=1; fi
     exit "$status"
     ;;
@@ -106,10 +120,11 @@ case "$step" in
   analyze) analyze ;;
   requalify-recent) requalify_recent ;;
   list-backfills) backfills lists ;;
+  steps) steps ;;
   fit) fit ;;
   refetch) backfills refetch ;;
   *)
-    echo "usage: monthly.sh lists|refresh|analyze|requalify-recent|list-backfills|fit|refetch <source> [options]" >&2
+    echo "usage: monthly.sh lists|refresh|analyze|requalify-recent|list-backfills|steps|fit|refetch <source> [options]" >&2
     exit 2
     ;;
 esac

@@ -15,6 +15,7 @@ import { checkFile, isMissing, readRows } from "../src/store/parquet.ts";
 import {
   analysisPath,
   constituentsPath,
+  daysPath,
   fitDatumsPath,
   fitsPath,
   recentDayPath,
@@ -22,6 +23,7 @@ import {
   referencesPath,
   seriesPath,
   stationListPath,
+  stepsPath,
   yearsPath,
 } from "../src/store/paths.ts";
 
@@ -69,6 +71,8 @@ for (const source of sources) {
   await check(constituentsPath("", source), FILES.constituents, true);
   await check(referencesPath("", source), FILES.references, true);
   await check(fitDatumsPath("", source), FILES["fit-datums"], true);
+  await check(daysPath("", source), FILES.days, true);
+  await check(stepsPath("", source), FILES.steps, true);
   // Yesterday's, which the poller has written whole.
   await check(recentDayPath("", source, recentDays(Date.now(), 2)[0]!), FILES.recent, true);
   const years = yearsPath("", source);
