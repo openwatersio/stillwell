@@ -1,0 +1,119 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:decision:unam:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:stillwell",
+  "permission": [
+    {
+      "action": "publish",
+      "target": {
+        "source": "unam",
+        "product": ["levels"]
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "SMN: Universidad Nacional Autónoma de México, Instituto de Geofísica, Servicio Mareográfico Nacional, México, http://www.mareografico.unam.mx"
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "SMN (año actual):Universidad Nacional Autónoma de México, Instituto de Geofísica, Servicio Mareografico Nacional, México. Dirección electrónica: http://www.mareografico.unam.mx"
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.mareografico.unam.mx/estaciones/?estacion=1",
+          "readOn": "2026-12-26",
+          "section": "Rights notice at the foot of the page"
+        },
+        {
+          "url": "https://www.mareografico.unam.mx",
+          "readOn": "2026-12-26",
+          "section": "Rights notice at the foot of the page",
+          "digest": "sha256:8dcf13a80a499b99ed06b8ebd8adf48849f1fa3bb8402edb4805ad61c90d9554"
+        },
+        {
+          "url": "https://www.mareografico.unam.mx/estaciones/?estacion=1",
+          "readOn": "2026-12-26",
+          "section": "Citation asked for in a publication, above the rights notice"
+        },
+        {
+          "url": "https://www.mareografico.unam.mx",
+          "readOn": "2026-12-26",
+          "section": "Citation asked for in a publication, above the rights notice",
+          "digest": "sha256:8dcf13a80a499b99ed06b8ebd8adf48849f1fa3bb8402edb4805ad61c90d9554"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "unam",
+        "product": ["levels"]
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "SMN: Universidad Nacional Autónoma de México, Instituto de Geofísica, Servicio Mareográfico Nacional, México, http://www.mareografico.unam.mx"
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "SMN (año actual):Universidad Nacional Autónoma de México, Instituto de Geofísica, Servicio Mareografico Nacional, México. Dirección electrónica: http://www.mareografico.unam.mx"
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.mareografico.unam.mx/estaciones/?estacion=1",
+          "readOn": "2026-12-26",
+          "section": "Rights notice at the foot of the page"
+        },
+        {
+          "url": "https://www.mareografico.unam.mx",
+          "readOn": "2026-12-26",
+          "section": "Rights notice at the foot of the page",
+          "digest": "sha256:8dcf13a80a499b99ed06b8ebd8adf48849f1fa3bb8402edb4805ad61c90d9554"
+        },
+        {
+          "url": "https://www.mareografico.unam.mx/estaciones/?estacion=1",
+          "readOn": "2026-12-26",
+          "section": "Citation asked for in a publication, above the rights notice"
+        },
+        {
+          "url": "https://www.mareografico.unam.mx",
+          "readOn": "2026-12-26",
+          "section": "Citation asked for in a publication, above the rights notice",
+          "digest": "sha256:8dcf13a80a499b99ed06b8ebd8adf48849f1fa3bb8402edb4805ad61c90d9554"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

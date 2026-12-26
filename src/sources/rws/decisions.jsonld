@@ -1,0 +1,229 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:decision:rws:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:stillwell",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "rws"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=44666-landelijk-zoet-en-zoutwatermeetnet---rijkswaterstaat",
+          "readOn": "2026-12-26",
+          "section": "license_id of the monitoring network's catalogue entry",
+          "digest": "sha256:e1d7c1355fda8d2c76e6a934876e20a628123d2f5b4cd2937113fa44b53bb1e5"
+        },
+        {
+          "url": "https://www.nationaalgeoregister.nl/geonetwork/srv/api/records/68ebd5c9-0ea1-4f22-9907-ec4c063cd3e2/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints of the monitoring network's record",
+          "digest": "sha256:efab162b4677b347d1a0db21e8b3593f2691357e264e03cbd9f97a77cda14f3d"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=22214-astronomische-waterstandsreeksen-rijkswateren",
+          "readOn": "2026-12-26",
+          "section": "license_id of the astronomical tide series' catalogue entry",
+          "digest": "sha256:4cc957956db81de3a0c851679865e4d5870de775f7e1b0f529e0d662c5ced6ef"
+        },
+        {
+          "url": "https://www.rijkswaterstaat.nl/zakelijk/open-data",
+          "readOn": "2026-12-26",
+          "section": "Introductory paragraphs",
+          "digest": "sha256:dab75f7a25d970b78db0b15bf5e23b06fda9ad07a6634c96fe34c791b18dacbe"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "rws"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=44666-landelijk-zoet-en-zoutwatermeetnet---rijkswaterstaat",
+          "readOn": "2026-12-26",
+          "section": "license_id of the monitoring network's catalogue entry",
+          "digest": "sha256:e1d7c1355fda8d2c76e6a934876e20a628123d2f5b4cd2937113fa44b53bb1e5"
+        },
+        {
+          "url": "https://www.nationaalgeoregister.nl/geonetwork/srv/api/records/68ebd5c9-0ea1-4f22-9907-ec4c063cd3e2/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints of the monitoring network's record",
+          "digest": "sha256:efab162b4677b347d1a0db21e8b3593f2691357e264e03cbd9f97a77cda14f3d"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=22214-astronomische-waterstandsreeksen-rijkswateren",
+          "readOn": "2026-12-26",
+          "section": "license_id of the astronomical tide series' catalogue entry",
+          "digest": "sha256:4cc957956db81de3a0c851679865e4d5870de775f7e1b0f529e0d662c5ced6ef"
+        },
+        {
+          "url": "https://www.rijkswaterstaat.nl/zakelijk/open-data",
+          "readOn": "2026-12-26",
+          "section": "Introductory paragraphs",
+          "digest": "sha256:dab75f7a25d970b78db0b15bf5e23b06fda9ad07a6634c96fe34c791b18dacbe"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "rws"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=44666-landelijk-zoet-en-zoutwatermeetnet---rijkswaterstaat",
+          "readOn": "2026-12-26",
+          "section": "license_id of the monitoring network's catalogue entry",
+          "digest": "sha256:e1d7c1355fda8d2c76e6a934876e20a628123d2f5b4cd2937113fa44b53bb1e5"
+        },
+        {
+          "url": "https://www.nationaalgeoregister.nl/geonetwork/srv/api/records/68ebd5c9-0ea1-4f22-9907-ec4c063cd3e2/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints of the monitoring network's record",
+          "digest": "sha256:efab162b4677b347d1a0db21e8b3593f2691357e264e03cbd9f97a77cda14f3d"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=22214-astronomische-waterstandsreeksen-rijkswateren",
+          "readOn": "2026-12-26",
+          "section": "license_id of the astronomical tide series' catalogue entry",
+          "digest": "sha256:4cc957956db81de3a0c851679865e4d5870de775f7e1b0f529e0d662c5ced6ef"
+        },
+        {
+          "url": "https://www.rijkswaterstaat.nl/zakelijk/open-data",
+          "readOn": "2026-12-26",
+          "section": "Introductory paragraphs",
+          "digest": "sha256:dab75f7a25d970b78db0b15bf5e23b06fda9ad07a6634c96fe34c791b18dacbe"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "rws"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=44666-landelijk-zoet-en-zoutwatermeetnet---rijkswaterstaat",
+          "readOn": "2026-12-26",
+          "section": "license_id of the monitoring network's catalogue entry",
+          "digest": "sha256:e1d7c1355fda8d2c76e6a934876e20a628123d2f5b4cd2937113fa44b53bb1e5"
+        },
+        {
+          "url": "https://www.nationaalgeoregister.nl/geonetwork/srv/api/records/68ebd5c9-0ea1-4f22-9907-ec4c063cd3e2/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints of the monitoring network's record",
+          "digest": "sha256:efab162b4677b347d1a0db21e8b3593f2691357e264e03cbd9f97a77cda14f3d"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=22214-astronomische-waterstandsreeksen-rijkswateren",
+          "readOn": "2026-12-26",
+          "section": "license_id of the astronomical tide series' catalogue entry",
+          "digest": "sha256:4cc957956db81de3a0c851679865e4d5870de775f7e1b0f529e0d662c5ced6ef"
+        },
+        {
+          "url": "https://www.rijkswaterstaat.nl/zakelijk/open-data",
+          "readOn": "2026-12-26",
+          "section": "Introductory paragraphs",
+          "digest": "sha256:dab75f7a25d970b78db0b15bf5e23b06fda9ad07a6634c96fe34c791b18dacbe"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "rws"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=44666-landelijk-zoet-en-zoutwatermeetnet---rijkswaterstaat",
+          "readOn": "2026-12-26",
+          "section": "license_id of the monitoring network's catalogue entry",
+          "digest": "sha256:e1d7c1355fda8d2c76e6a934876e20a628123d2f5b4cd2937113fa44b53bb1e5"
+        },
+        {
+          "url": "https://www.nationaalgeoregister.nl/geonetwork/srv/api/records/68ebd5c9-0ea1-4f22-9907-ec4c063cd3e2/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints of the monitoring network's record",
+          "digest": "sha256:efab162b4677b347d1a0db21e8b3593f2691357e264e03cbd9f97a77cda14f3d"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=22214-astronomische-waterstandsreeksen-rijkswateren",
+          "readOn": "2026-12-26",
+          "section": "license_id of the astronomical tide series' catalogue entry",
+          "digest": "sha256:4cc957956db81de3a0c851679865e4d5870de775f7e1b0f529e0d662c5ced6ef"
+        },
+        {
+          "url": "https://www.rijkswaterstaat.nl/zakelijk/open-data",
+          "readOn": "2026-12-26",
+          "section": "Introductory paragraphs",
+          "digest": "sha256:dab75f7a25d970b78db0b15bf5e23b06fda9ad07a6634c96fe34c791b18dacbe"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "rws"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=44666-landelijk-zoet-en-zoutwatermeetnet---rijkswaterstaat",
+          "readOn": "2026-12-26",
+          "section": "license_id of the monitoring network's catalogue entry",
+          "digest": "sha256:e1d7c1355fda8d2c76e6a934876e20a628123d2f5b4cd2937113fa44b53bb1e5"
+        },
+        {
+          "url": "https://www.nationaalgeoregister.nl/geonetwork/srv/api/records/68ebd5c9-0ea1-4f22-9907-ec4c063cd3e2/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints of the monitoring network's record",
+          "digest": "sha256:efab162b4677b347d1a0db21e8b3593f2691357e264e03cbd9f97a77cda14f3d"
+        },
+        {
+          "url": "https://data.overheid.nl/data/api/3/action/package_show?id=22214-astronomische-waterstandsreeksen-rijkswateren",
+          "readOn": "2026-12-26",
+          "section": "license_id of the astronomical tide series' catalogue entry",
+          "digest": "sha256:4cc957956db81de3a0c851679865e4d5870de775f7e1b0f529e0d662c5ced6ef"
+        },
+        {
+          "url": "https://www.rijkswaterstaat.nl/zakelijk/open-data",
+          "readOn": "2026-12-26",
+          "section": "Introductory paragraphs",
+          "digest": "sha256:dab75f7a25d970b78db0b15bf5e23b06fda9ad07a6634c96fe34c791b18dacbe"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

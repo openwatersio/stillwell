@@ -1,0 +1,897 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:decision:refmar:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:stillwell",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "refmar"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to adapt and transform",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "refmar"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "REFMAR. http://dx.doi.org/10.17183/REFMAR#PARTENAIRES"
+        },
+        {
+          "action": "notice",
+          "text": "The date the data was last updated."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to redistribute and publish",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, condition under « Sous réserve de »",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "refmar"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "REFMAR. http://dx.doi.org/10.17183/REFMAR#PARTENAIRES"
+        },
+        {
+          "action": "notice",
+          "text": "The date the data was last updated."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to transmit and exploit commercially",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, condition under « Sous réserve de »",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "refmar"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "REFMAR. http://dx.doi.org/10.17183/REFMAR#PARTENAIRES"
+        },
+        {
+          "action": "notice",
+          "text": "The date the data was last updated."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to redistribute and transmit",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, condition under « Sous réserve de »",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "refmar"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to reproduce and copy",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "refmar"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "REFMAR. http://dx.doi.org/10.17183/REFMAR#PARTENAIRES"
+        },
+        {
+          "action": "notice",
+          "text": "The date the data was last updated."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to create derived information and exploit it",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, condition under « Sous réserve de »",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "refmar",
+        "station": [
+          "2",
+          "3",
+          "4",
+          "13",
+          "15",
+          "22",
+          "24",
+          "30",
+          "34",
+          "37",
+          "54",
+          "55",
+          "62",
+          "68",
+          "71",
+          "75",
+          "94",
+          "95",
+          "110",
+          "111",
+          "115",
+          "125",
+          "126",
+          "152",
+          "160",
+          "185",
+          "189",
+          "190",
+          "198",
+          "250",
+          "300",
+          "311",
+          "339",
+          "410",
+          "506",
+          "524",
+          "628",
+          "659",
+          "710",
+          "719",
+          "720",
+          "749",
+          "802",
+          "803",
+          "807",
+          "832",
+          "846",
+          "847",
+          "6144",
+          "6263",
+          "6305"
+        ]
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "REFMAR. http://dx.doi.org/10.17183/REFMAR#RONIM"
+        },
+        {
+          "action": "notice",
+          "text": "The date the data was last updated."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to redistribute and publish",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, condition under « Sous réserve de »",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        },
+        {
+          "url": "https://services.data.shom.fr/maregraphie/service/tidegauges",
+          "readOn": "2026-12-26",
+          "section": "reseau of each gauge: the gauges listed as RONIM",
+          "digest": "sha256:bde8ebb2d801ece29e7a34247929716dc7c316851a2bf519c893d75e91708b03"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "refmar",
+        "station": [
+          "2",
+          "3",
+          "4",
+          "13",
+          "15",
+          "22",
+          "24",
+          "30",
+          "34",
+          "37",
+          "54",
+          "55",
+          "62",
+          "68",
+          "71",
+          "75",
+          "94",
+          "95",
+          "110",
+          "111",
+          "115",
+          "125",
+          "126",
+          "152",
+          "160",
+          "185",
+          "189",
+          "190",
+          "198",
+          "250",
+          "300",
+          "311",
+          "339",
+          "410",
+          "506",
+          "524",
+          "628",
+          "659",
+          "710",
+          "719",
+          "720",
+          "749",
+          "802",
+          "803",
+          "807",
+          "832",
+          "846",
+          "847",
+          "6144",
+          "6263",
+          "6305"
+        ]
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "REFMAR. http://dx.doi.org/10.17183/REFMAR#RONIM"
+        },
+        {
+          "action": "notice",
+          "text": "The date the data was last updated."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to transmit and exploit commercially",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, condition under « Sous réserve de »",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        },
+        {
+          "url": "https://services.data.shom.fr/maregraphie/service/tidegauges",
+          "readOn": "2026-12-26",
+          "section": "reseau of each gauge: the gauges listed as RONIM",
+          "digest": "sha256:bde8ebb2d801ece29e7a34247929716dc7c316851a2bf519c893d75e91708b03"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "refmar",
+        "station": [
+          "2",
+          "3",
+          "4",
+          "13",
+          "15",
+          "22",
+          "24",
+          "30",
+          "34",
+          "37",
+          "54",
+          "55",
+          "62",
+          "68",
+          "71",
+          "75",
+          "94",
+          "95",
+          "110",
+          "111",
+          "115",
+          "125",
+          "126",
+          "152",
+          "160",
+          "185",
+          "189",
+          "190",
+          "198",
+          "250",
+          "300",
+          "311",
+          "339",
+          "410",
+          "506",
+          "524",
+          "628",
+          "659",
+          "710",
+          "719",
+          "720",
+          "749",
+          "802",
+          "803",
+          "807",
+          "832",
+          "846",
+          "847",
+          "6144",
+          "6263",
+          "6305"
+        ]
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "REFMAR. http://dx.doi.org/10.17183/REFMAR#RONIM"
+        },
+        {
+          "action": "notice",
+          "text": "The date the data was last updated."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to redistribute and transmit",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, condition under « Sous réserve de »",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        },
+        {
+          "url": "https://services.data.shom.fr/maregraphie/service/tidegauges",
+          "readOn": "2026-12-26",
+          "section": "reseau of each gauge: the gauges listed as RONIM",
+          "digest": "sha256:bde8ebb2d801ece29e7a34247929716dc7c316851a2bf519c893d75e91708b03"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "refmar",
+        "station": [
+          "2",
+          "3",
+          "4",
+          "13",
+          "15",
+          "22",
+          "24",
+          "30",
+          "34",
+          "37",
+          "54",
+          "55",
+          "62",
+          "68",
+          "71",
+          "75",
+          "94",
+          "95",
+          "110",
+          "111",
+          "115",
+          "125",
+          "126",
+          "152",
+          "160",
+          "185",
+          "189",
+          "190",
+          "198",
+          "250",
+          "300",
+          "311",
+          "339",
+          "410",
+          "506",
+          "524",
+          "628",
+          "659",
+          "710",
+          "719",
+          "720",
+          "749",
+          "802",
+          "803",
+          "807",
+          "832",
+          "846",
+          "847",
+          "6144",
+          "6263",
+          "6305"
+        ]
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "REFMAR. http://dx.doi.org/10.17183/REFMAR#RONIM"
+        },
+        {
+          "action": "notice",
+          "text": "The date the data was last updated."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_RONIM.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:d93cea279752ed9f3f96f4532a890e30172e3c6b85738a5e2819e8eba5587edd"
+        },
+        {
+          "url": "https://services.data.shom.fr/geonetwork/srv/api/records/OBSERVATION_NIVEAU_MER_REFMAR_PARTENAIRES.xml/formatters/xml",
+          "readOn": "2026-12-26",
+          "section": "Resource constraints, use limitation",
+          "digest": "sha256:17dfad5fbf1d1cea6f279ceb001018456a4a11d70ba6f25513a3c937835af065"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-ronim",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://www.data.gouv.fr/datasets/reseaux-de-reference-des-observations-maregraphiques-refmar-maregraphes-partenaires",
+          "readOn": "2026-12-26",
+          "section": "Licence of the dataset"
+        },
+        {
+          "url": "https://refmar.shom.fr/mentions-legales",
+          "readOn": "2026-12-26",
+          "section": "Footer, licence of the site's content",
+          "digest": "sha256:27e7efe24020bf62e2d72e65d56ecbea0af1e9da684116a04b3d8faf41d31cb0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, freedom to create derived information and exploit it",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/etalab/licence-ouverte/master/LO.md",
+          "readOn": "2026-12-26",
+          "section": "Réutilisation, condition under « Sous réserve de »",
+          "digest": "sha256:a1deb9d7554ad10e041dbd7440b3dec0ac0d3679f9e1655ee9d850908b015995"
+        },
+        {
+          "url": "https://refmar.shom.fr/politique-d-acces-aux-donnees",
+          "readOn": "2026-12-26",
+          "section": "Sections 1 and 4; the conflicting statement, which this decision does not follow",
+          "digest": "sha256:11c8139b34e6cbfe6d8e5f52c1fa8854582dd14cc0d12c1b68c47a89666aab29"
+        },
+        {
+          "url": "https://services.data.shom.fr/maregraphie/service/tidegauges",
+          "readOn": "2026-12-26",
+          "section": "reseau of each gauge: the gauges listed as RONIM",
+          "digest": "sha256:bde8ebb2d801ece29e7a34247929716dc7c316851a2bf519c893d75e91708b03"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}
