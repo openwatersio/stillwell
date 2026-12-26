@@ -1,0 +1,214 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:bsh:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:bsh",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "bsh"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["commercial", "research", "education", "personal"]
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 4, second paragraph",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 2, Ziffer 5(3), Bearbeitung",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://gezeiten.bsh.de/",
+          "readOn": "2026-12-26",
+          "section": "Digitale Daten, sentence on the conditions for tide data",
+          "digest": "sha256:e6da527a1a553c66d1aff2563fbaf37457cfa4474f9aae80cdf6cddd1f5bad6a"
+        },
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 2, Ziffer 5(2), last sentence: no use for navigation",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "bsh"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["commercial", "research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Datenquelle: Gezeitenvorausberechnungen ©, Bundesamt für Seeschifffahrt und Hydrographie, Ort, Jahr"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 4, second and third paragraphs",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 2, Ziffer 5(10), Quellenhinweis",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://gezeiten.bsh.de/",
+          "readOn": "2026-12-26",
+          "section": "Digitale Daten, sentence on the conditions for tide data",
+          "digest": "sha256:e6da527a1a553c66d1aff2563fbaf37457cfa4474f9aae80cdf6cddd1f5bad6a"
+        },
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 2, Ziffer 5(2), last sentence: no use for navigation",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "bsh"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["commercial", "research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Datenquelle: Gezeitenvorausberechnungen ©, Bundesamt für Seeschifffahrt und Hydrographie, Ort, Jahr"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 4, second and third paragraphs",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 2, Ziffer 5(10), Quellenhinweis",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://gezeiten.bsh.de/",
+          "readOn": "2026-12-26",
+          "section": "Digitale Daten, sentence on the conditions for tide data",
+          "digest": "sha256:e6da527a1a553c66d1aff2563fbaf37457cfa4474f9aae80cdf6cddd1f5bad6a"
+        },
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 2, Ziffer 5(2), last sentence: no use for navigation",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "bsh"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["commercial", "research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Datenquelle: Gezeitenvorausberechnungen ©, Bundesamt für Seeschifffahrt und Hydrographie, Ort, Jahr"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 4, second and fourth paragraphs",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 2, Ziffer 5(10), Quellenhinweis",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://gezeiten.bsh.de/",
+          "readOn": "2026-12-26",
+          "section": "Digitale Daten, sentence on the conditions for tide data",
+          "digest": "sha256:e6da527a1a553c66d1aff2563fbaf37457cfa4474f9aae80cdf6cddd1f5bad6a"
+        },
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 2, Ziffer 5(2), last sentence: no use for navigation",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        }
+      ]
+    }
+  ],
+  "prohibition": [
+    {
+      "action": "grantUse",
+      "target": {
+        "source": "bsh"
+      },
+      "evidence": [
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 2, Ziffer 5(1)",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://www.bsh.de/DE/Das_BSH/Gebuehren_Preise/Gebuehren_und_Preise/_Anlagen/Downloads/Entgeltverzeichnis-digitale-Daten.pdf?__blob=publicationFile",
+          "readOn": "2026-12-26",
+          "section": "Anlage 4, first paragraph",
+          "digest": "sha256:c9c0f8573d1fd300f4ef7983deb41c2573e84dfed636550d8c010f43514411a0"
+        },
+        {
+          "url": "https://gezeiten.bsh.de/",
+          "readOn": "2026-12-26",
+          "section": "Digitale Daten, sentence on the conditions for tide data",
+          "digest": "sha256:e6da527a1a553c66d1aff2563fbaf37457cfa4474f9aae80cdf6cddd1f5bad6a"
+        }
+      ]
+    }
+  ]
+}
