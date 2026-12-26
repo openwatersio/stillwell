@@ -1,0 +1,202 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:iwls:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:iwls",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "iwls"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal"]
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.tides.gc.ca/en/web-services-offered-canadian-hydrographic-service",
+          "readOn": "2026-12-26",
+          "section": "IWLS API, Access and restrictions",
+          "digest": "sha256:9891904b710e8112c3362d0303276a444e9c8ed81bdc0050f05b1d0f2ba4380f"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 2",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 4",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 5",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "iwls"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "notice",
+          "text": "The notice set out in clause 10 of the Canadian Hydrographic Service licence agreement, https://tides.gc.ca/en/licence-agreement, naming the user, in a prominent location on the product."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.tides.gc.ca/en/web-services-offered-canadian-hydrographic-service",
+          "readOn": "2026-12-26",
+          "section": "IWLS API, Access and restrictions",
+          "digest": "sha256:9891904b710e8112c3362d0303276a444e9c8ed81bdc0050f05b1d0f2ba4380f"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 10",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 4",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 5",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        }
+      ]
+    }
+  ],
+  "prohibition": [
+    {
+      "action": "derive",
+      "target": {
+        "source": "iwls"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["commercial", "navigation"]
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.tides.gc.ca/en/web-services-offered-canadian-hydrographic-service",
+          "readOn": "2026-12-26",
+          "section": "IWLS API, Access and restrictions",
+          "digest": "sha256:9891904b710e8112c3362d0303276a444e9c8ed81bdc0050f05b1d0f2ba4380f"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Preamble, recitals on navigation and on derivative products",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 4",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 5",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "iwls"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["commercial", "navigation"]
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://www.tides.gc.ca/en/web-services-offered-canadian-hydrographic-service",
+          "readOn": "2026-12-26",
+          "section": "IWLS API, Access and restrictions",
+          "digest": "sha256:9891904b710e8112c3362d0303276a444e9c8ed81bdc0050f05b1d0f2ba4380f"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 10, words in brackets",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 4",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 5",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "target": {
+        "source": "iwls"
+      },
+      "evidence": [
+        {
+          "url": "https://www.tides.gc.ca/en/web-services-offered-canadian-hydrographic-service",
+          "readOn": "2026-12-26",
+          "section": "IWLS API, Access and restrictions",
+          "digest": "sha256:9891904b710e8112c3362d0303276a444e9c8ed81bdc0050f05b1d0f2ba4380f"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 3",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 10, third sentence of the notice",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        }
+      ]
+    }
+  ]
+}

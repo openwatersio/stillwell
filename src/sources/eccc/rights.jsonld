@@ -1,0 +1,249 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:eccc:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:eccc",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "eccc"
+      },
+      "evidence": [
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/msc-data/obs_hydrometric/readme_hydrometric/",
+          "readOn": "2026-12-26",
+          "section": "Licence",
+          "digest": "sha256:9b5ee29bee6c923bb47c47abe33f7f57d11a4a7506d323fbc903e0349e55dd7a"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "1. Using Information under this licence",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "2. You are free to",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "eccc"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Data Source: Environment and Climate Change Canada"
+        },
+        {
+          "action": "notice",
+          "text": "Where the data comes from a third-party contributor, the credit names the contributor, if possible."
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Environment and Climate Change Canada Data Services End-use Licence is given, where possible: https://eccc-msc.github.io/open-data/en/licence/"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/msc-data/obs_hydrometric/readme_hydrometric/",
+          "readOn": "2026-12-26",
+          "section": "Licence",
+          "digest": "sha256:9b5ee29bee6c923bb47c47abe33f7f57d11a4a7506d323fbc903e0349e55dd7a"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "1. Using Information under this licence",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "2. You are free to",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "3. You must, where you do any of the above",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "eccc"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Data Source: Environment and Climate Change Canada"
+        },
+        {
+          "action": "notice",
+          "text": "Where the data comes from a third-party contributor, the credit names the contributor, if possible."
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Environment and Climate Change Canada Data Services End-use Licence is given, where possible: https://eccc-msc.github.io/open-data/en/licence/"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/msc-data/obs_hydrometric/readme_hydrometric/",
+          "readOn": "2026-12-26",
+          "section": "Licence",
+          "digest": "sha256:9b5ee29bee6c923bb47c47abe33f7f57d11a4a7506d323fbc903e0349e55dd7a"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "1. Using Information under this licence",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "2. You are free to",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "3. You must, where you do any of the above",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "eccc"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Data Source: Environment and Climate Change Canada"
+        },
+        {
+          "action": "notice",
+          "text": "Where the data comes from a third-party contributor, the credit names the contributor, if possible."
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Environment and Climate Change Canada Data Services End-use Licence is given, where possible: https://eccc-msc.github.io/open-data/en/licence/"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/msc-data/obs_hydrometric/readme_hydrometric/",
+          "readOn": "2026-12-26",
+          "section": "Licence",
+          "digest": "sha256:9b5ee29bee6c923bb47c47abe33f7f57d11a4a7506d323fbc903e0349e55dd7a"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "1. Using Information under this licence",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "2. You are free to",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "3. You must, where you do any of the above",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "eccc"
+      },
+      "evidence": [
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/msc-data/obs_hydrometric/readme_hydrometric/",
+          "readOn": "2026-12-26",
+          "section": "Licence",
+          "digest": "sha256:9b5ee29bee6c923bb47c47abe33f7f57d11a4a7506d323fbc903e0349e55dd7a"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "1. Using Information under this licence",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "2. You are free to",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "eccc"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Data Source: Environment and Climate Change Canada"
+        },
+        {
+          "action": "notice",
+          "text": "Where the data comes from a third-party contributor, the credit names the contributor, if possible."
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Environment and Climate Change Canada Data Services End-use Licence is given, where possible: https://eccc-msc.github.io/open-data/en/licence/"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/msc-data/obs_hydrometric/readme_hydrometric/",
+          "readOn": "2026-12-26",
+          "section": "Licence",
+          "digest": "sha256:9b5ee29bee6c923bb47c47abe33f7f57d11a4a7506d323fbc903e0349e55dd7a"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "1. Using Information under this licence",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "2. You are free to",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        },
+        {
+          "url": "https://eccc-msc.github.io/open-data/en/licence/",
+          "readOn": "2026-12-26",
+          "section": "3. You must, where you do any of the above",
+          "digest": "sha256:2d3457930fe511be19120c0483009d02676992ed1d6ffef172c706e677c9a696"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

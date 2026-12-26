@@ -47,6 +47,7 @@ const CREDIT_DIFFERS = new Set([
   "imgw",
   "jma",
   "qld",
+  "refmar",
   "sepa",
 ]);
 

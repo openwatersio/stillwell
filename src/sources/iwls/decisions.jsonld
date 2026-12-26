@@ -1,0 +1,131 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:decision:iwls:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:stillwell",
+  "permission": [
+    {
+      "action": "publish",
+      "target": {
+        "source": "iwls"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Canadian Hydrographic Service, Fisheries and Oceans Canada, Integrated Water Level System. Crown copyright."
+        },
+        {
+          "action": "notice",
+          "text": "The notice set out in clause 10 of the Canadian Hydrographic Service licence agreement, https://tides.gc.ca/en/licence-agreement, naming the user, in a prominent location on the product."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 2",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 3: copyrights not licensed or given to a third party",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 4",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 10",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://www.tides.gc.ca/en/web-services-offered-canadian-hydrographic-service",
+          "readOn": "2026-12-26",
+          "section": "IWLS API, Access and restrictions",
+          "digest": "sha256:9891904b710e8112c3362d0303276a444e9c8ed81bdc0050f05b1d0f2ba4380f"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "iwls"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Canadian Hydrographic Service, Fisheries and Oceans Canada, Integrated Water Level System. Crown copyright."
+        },
+        {
+          "action": "notice",
+          "text": "The notice set out in clause 10 of the Canadian Hydrographic Service licence agreement, https://tides.gc.ca/en/licence-agreement, naming the user, in a prominent location on the product."
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 2",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 3: copyrights not licensed or given to a third party",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 4",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://tides.gc.ca/en/licence-agreement",
+          "readOn": "2026-12-26",
+          "section": "Clause 10",
+          "digest": "sha256:cc59595e4e33985fc16c06bfa5bcd5d7ec2f6d02456c374f88879f404614fd29"
+        },
+        {
+          "url": "https://www.tides.gc.ca/en/web-services-offered-canadian-hydrographic-service",
+          "readOn": "2026-12-26",
+          "section": "IWLS API, Access and restrictions",
+          "digest": "sha256:9891904b710e8112c3362d0303276a444e9c8ed81bdc0050f05b1d0f2ba4380f"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

@@ -562,18 +562,41 @@ const RECORDED = [
   "crms",
   "dmi",
   "ea",
+  "eccc",
+  "eccc-wateroffice",
   "imas-tasmania",
   "imgw",
+  "iwls",
   "jma",
   "kartverket",
   "keskkonnaagentuur",
   "linz",
+  "marine-institute",
   "meds",
   "pegelonline",
   "qld",
   "sepa",
+  "smhi",
   "socib",
+  "unam",
   "usgs",
+];
+
+/** The sources with a decision record, checked the same way. */
+const DECIDED = [
+  "cdec",
+  "dwr",
+  "eccc",
+  "eccc-wateroffice",
+  "ispra",
+  "iwls",
+  "meds",
+  "refmar",
+  "rws",
+  "sfwmd",
+  "smhi",
+  "unam",
+  "usace",
 ];
 
 describe("each source's records and its adapter's licence", () => {
@@ -585,6 +608,16 @@ describe("each source's records and its adapter's licence", () => {
       .map((entry) => entry.name)
       .sort();
     assert.deepEqual(found, RECORDED);
+  });
+
+  it("has a decision record for each source listed as having one, and for no other", () => {
+    const found = readdirSync(dir, { withFileTypes: true })
+      .filter(
+        (entry) => entry.isDirectory() && existsSync(new URL(`${entry.name}/${FILES[1]}`, dir)),
+      )
+      .map((entry) => entry.name)
+      .sort();
+    assert.deepEqual(found, DECIDED);
   });
 
   // The day the test runs, so a permission that lapses fails here on that day.
