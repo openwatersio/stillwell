@@ -557,6 +557,7 @@ function recordsOf(id: string): Terms[] {
  */
 const RECORDED = [
   "bodc",
+  "bsh",
   "cco",
   "coops",
   "crms",
@@ -584,6 +585,7 @@ const RECORDED = [
 
 /** The sources with a decision record, checked the same way. */
 const DECIDED = [
+  "bsh",
   "cdec",
   "dwr",
   "eccc",
