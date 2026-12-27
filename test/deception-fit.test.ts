@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { holdout, verifyExport } from "../scripts/deception-export.ts";
+import { currentSolver } from "../scripts/deception/engine.ts";
 import { vector, solve, screen, split } from "../scripts/deception-fit.ts";
+
+test("the offline current fit uses the Slackwater IHO revision", () => {
+  assert.deepEqual(currentSolver, {
+    package: "@slackwater/engine",
+    version: "2.0.0",
+    fitVersion: 5,
+  });
+});
 
 test("current bearings point toward true compass directions, including calm", () => {
   const knot = 185200 / 3600;
@@ -180,4 +189,18 @@ test("verification uses the physical directory through a symlink followed by a p
     verifyExport(root + "/alias/../models", new Map([["model", ""]])),
     /Changed comparison file/,
   );
+});
+
+test("a symlinked CLI never reports success without checking its arguments", async (t) => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtemp, rm, symlink } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "pilot-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const command = join(root, "verify.ts");
+  await symlink(new URL("../scripts/deception-export.ts", import.meta.url), command);
+  const result = spawnSync(process.execPath, [command, "--verify"], { encoding: "utf8" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Expected observation directory/);
 });

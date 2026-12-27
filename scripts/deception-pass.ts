@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
 import { hash } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdtemp, lstat, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -358,7 +358,18 @@ export async function run() {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Node 24.0 and 24.1 lack import.meta.main. Resolve aliases in the fallback.
+export function isPilotMain(meta: ImportMeta) {
+  const entry = process.argv[1];
+  return (
+    meta.main ??
+    Boolean(
+      entry && existsSync(entry) && meta.url === pathToFileURL(realpathSync.native(entry)).href,
+    )
+  );
+}
+
+if (isPilotMain(import.meta)) {
   // This process writes only local files. Avoid DuckDB's remote extension setup.
   delete process.env.S3_ENDPOINT;
   await run();

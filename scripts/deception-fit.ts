@@ -1,5 +1,5 @@
 // Experimental PUG1701 bin 33 comparison. Never a navigation product.
-import { createCurrentPredictor, fit } from "@slackwater/engine";
+import { createCurrentPredictor, fit } from "./deception/engine.ts";
 import { checkedMinute, inWindow } from "./deception-pass.ts";
 
 const rad = Math.PI / 180,

@@ -1,17 +1,17 @@
 // Build a local Deception Pass candidate. Nothing leaves the machine.
-import { pathToFileURL } from "node:url";
 import { hash } from "node:crypto";
-import { fitVersion } from "@slackwater/engine";
 import { mkdtemp, readFile, writeFile, rename, realpath, lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { metadata } from "../src/sources/coops/index.ts";
 import {
+  isPilotMain,
   readBack,
   checkDirectory,
   levelStores,
   temporaryRoot,
   writePilot,
 } from "./deception-pass.ts";
+import { currentSolver } from "./deception/engine.ts";
 import { screen, solve, split } from "./deception-fit.ts";
 
 // Keep the comparison consumer's v1 "c" payload unchanged. Scope and warning
@@ -67,9 +67,6 @@ async function prepare(directory: string) {
     digest !== "aee413f86dad0e020338f6396cda931330dbee2f95a32faf9bd08473ff8305df"
   )
     throw Error("Reconcile changed PUG1701 selection before fitting");
-  const engine = JSON.parse(
-    await readFile(new URL("../package.json", import.meta.resolve("@slackwater/engine")), "utf8"),
-  );
   const files = new Map<string, string>();
   const models = (["month", "sidebands"] as const).map((name) => {
     const { constants: c, rms, resolutionWarnings } = solve(selected, name);
@@ -110,9 +107,7 @@ async function prepare(directory: string) {
         ),
       },
       solver: {
-        package: "@slackwater/engine",
-        version: engine.version,
-        fitVersion,
+        ...currentSolver,
         nodal: "exact",
         nodeCorrections: "iho",
         speed: "knots",
@@ -210,7 +205,7 @@ async function stage(files: Map<string, string>) {
   );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isPilotMain(import.meta)) {
   // The offline reader must not install DuckDB's S3 extension.
   delete process.env.S3_ENDPOINT;
   const [input, command, directory] = process.argv.slice(2);
