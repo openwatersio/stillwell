@@ -63,5 +63,8 @@
     "prettier-plugin-astro": "^1.1.2",
     "typescript": "^7.1.2",
     "wrangler": "^4.176.1"
-  }
+  },
+  "workspaces": [
+    "scripts/deception"
+  ]
 }

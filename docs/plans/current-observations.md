@@ -43,6 +43,29 @@ Report missed and extra events, signed bias, median absolute and worst timing er
 
 Link the reproducible run, coverage, fit, comparison and app evidence in [the delivery issue](https://github.com/openwatersio/stillwell/issues/946). Recommend whether to proceed, revise the fit or stop. Require a working end-to-end comparison for milestone success. A negative accuracy result is useful evidence and must remain visible. Missing prerequisites or an app that still reads NOAA leave the milestone incomplete. Production use needs separate review.
 
+### Reproduce the offline experiment
+
+The private comparison candidate is a local experiment. It deliberately keeps the published clock labels on both sides of the five-minute transition and the unresolved S2/L2 pair so the curves can be compared. It fails the scientific eligibility rules above. The actual averaging support and clock correction across the change are unknown. No release or low-current guidance follows from these fits.
+
+Run with the locked dependencies. Set `INPUT` to the first command’s directory and `MODELS` to the second command’s directory. Only the first command calls NOAA. Keep both directories together outside the level stores if the temporary files need to survive cleanup.
+
+```sh
+node scripts/deception-pass.ts
+node scripts/deception-export.ts "$INPUT" --beta-candidate
+node scripts/deception-export.ts "$INPUT" --verify "$MODELS"
+node scripts/deception-export.ts "$INPUT" --holdout "$MODELS"
+```
+
+The candidate identifies Stillwell as producer and credits NOAA National Ocean Service, CO-OPS for the observations. This is an experimental Stillwell prediction, not official NOAA material. The [source terms](../../src/sources/coops/rights.jsonld) cover offline storage, fitting and derivatives. The product path identifies the comparison format. Use the printed manifest digest to identify a particular build. Verification checks exact bytes, including the engine version and the Parquet digest. A change to either requires reproducing the original environment or reviewing a new build. The archive pins both complete survey responses. The model’s geometry digest identifies just its deployment and bin entries. Retrieval times record the local clock, without independent authentication.
+
+#### Processing version 1
+
+[Selection and fitting](../../scripts/deception-fit.ts) use [NOAA current azimuth](https://tidesandcurrents.noaa.gov/glossary.html) toward the flow, clockwise from true north. Convert cm/s to knots with 185,200 cm per nautical mile and project onto east with sine and north with cosine. Exclude both interval boundaries, both neighbors of any step shorter than six minutes and rows with any echo or correlation count outside 1–255. These are local screens, not NOAA quality flags. On a regular six-minute triplet within one side of the holdout split, exclude the middle vector if both differences exceed 100 cm/s while its neighbors differ by less than 50 cm/s. Preserve gaps. The reader recomputes and verifies the digest of every selected UTC timestamp and both components.
+
+Use the [Slackwater IHO revision](https://github.com/openwatersio/slackwater/pull/654) matched to the app. The [comparison workspace](../../scripts/deception/package.json) uses a separate engine from the water-level solver. Reproduce the astronomy calculations with the shared almanac version in the root lockfile. Refit from observations when the correction changes. Fit the eastward principal axis and the perpendicular axis clockwise from it. The monthly fit uses `monthTerms` with exact IHO nodal corrections. The other fit also includes 2MN6 and 2MS6. Neither infers P1 or K2. Their effects can enter K1 and S2 during training. A two-day holdout cannot establish how well either curve transfers to other seasons.
+
+The export uses the full selection. The holdout refits before May 25, 2017 at 17:59 UTC and compares at 478 measured times in the last 480 scheduled slots. To reproduce the vector RMS error, pair each model’s `vectors` with `test` by index. Take the square root of the mean of the squared east differences plus the squared north differences. On December 27, 2026 the vector RMS errors were 0.848 and 0.854 knots respectively. NOAA’s bin 33 major mean above is −0.618 knots. Both fits round to −0.616 knots. M2 minor amplitudes are both 0.014 knots with UTC phases near 33°. This checks conventions against another analysis of the same deployment. No independent deployment establishes accuracy here.
+
 ## What comes later
 
 - **Race Passage** tests whether the reader supports an [IOS single-depth meter](https://github.com/openwatersio/stillwell/issues/952) without fabricated bins. Run it after the Deception Pass decision.

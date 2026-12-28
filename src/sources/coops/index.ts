@@ -792,7 +792,7 @@ let lastMetadata = 0;
  * request still fails and stops on its own after several in a row, so a 403
  * here fails only its request.
  */
-function metadataOf<T>(path: string, fresh = false): Promise<T> {
+export function metadataOf<T>(path: string, fresh = false): Promise<T> {
   return paced(() => getJson<T>(`${MDAPI}/${path}`, { fresh }));
 }
 
@@ -954,7 +954,7 @@ async function paceData(): Promise<void> {
  * CO-OPS refuses on its own costs one hold, and a block stops the run once
  * three requests in turn, each after the last one's hold, are refused.
  */
-async function dataOf<T>(url: string, fresh: boolean): Promise<T> {
+export async function dataOf<T>(url: string, fresh: boolean): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     if (blocked) throw blocked;
     let sent: number | undefined;
