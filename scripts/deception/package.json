@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@slackwater/engine": "2.0.0"
+    "@slackwater/engine": "2.0.0-beta.1"
   }
 }
