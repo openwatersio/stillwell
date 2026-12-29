@@ -1,6 +1,6 @@
 {
   "rules": "jumps-2",
-  "judge": "level-1",
+  "judge": "nodal-1",
   "options": {
     "coastal tidal true tide 0.09": "{\"flatline_m\":0.002,\"centimeter_flatline_s\":172800,\"jumps\":true}",
     "coastal tidal true tide 1": "{\"flatline_m\":0.002,\"jumps\":true}",
@@ -197,7 +197,7 @@
   "verdicts": {
     "river with a 0.5 m tide": {
       "tidal": true,
-      "tide_m": 0.5189,
+      "tide_m": 0.5191,
       "days": 90,
       "drains": 0,
       "step_s": 900,
@@ -205,7 +205,7 @@
     },
     "pooled river with a flood": {
       "tidal": false,
-      "tide_m": 0.0181,
+      "tide_m": 0.0182,
       "days": 90,
       "drains": 19,
       "step_s": 900,
@@ -221,7 +221,7 @@
     },
     "river 600 m up": {
       "tidal": false,
-      "tide_m": 0.4151,
+      "tide_m": 0.4153,
       "days": 90,
       "drains": 0,
       "step_s": 900,
@@ -229,7 +229,7 @@
     },
     "creek drained to a sill": {
       "tidal": false,
-      "tide_m": 0.5114,
+      "tide_m": 0.5117,
       "days": 90,
       "drains": 13,
       "step_s": 900,
@@ -237,7 +237,7 @@
     },
     "coast held dry weekly": {
       "tidal": true,
-      "tide_m": 0.5114,
+      "tide_m": 0.5117,
       "days": 90,
       "drains": 13,
       "step_s": 900,
@@ -245,7 +245,7 @@
     },
     "creek drained to a sill, dithering 1 mm": {
       "tidal": false,
-      "tide_m": 0.5114,
+      "tide_m": 0.5117,
       "days": 90,
       "drains": 13,
       "step_s": 900,
@@ -253,7 +253,7 @@
     },
     "whole-centimeter 12 cm tide held weekly": {
       "tidal": true,
-      "tide_m": 0.1227,
+      "tide_m": 0.1228,
       "days": 90,
       "drains": 0,
       "step_s": 900,
@@ -261,7 +261,7 @@
     },
     "unlabeled whole-centimeter 12 cm tide held weekly": {
       "tidal": false,
-      "tide_m": 0.1227,
+      "tide_m": 0.1228,
       "days": 90,
       "drains": 13,
       "step_s": 900,
@@ -269,7 +269,7 @@
     },
     "estuary surge on a 10 cm tide": {
       "tidal": true,
-      "tide_m": 0.1116,
+      "tide_m": 0.1117,
       "days": 90,
       "drains": 0,
       "step_s": 900,

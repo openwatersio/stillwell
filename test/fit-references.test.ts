@@ -250,8 +250,8 @@ describe("a fit's reference scores are due", () => {
 
 describe("a record's score", () => {
   it("is taken under the corrections its constants were fitted with", () => {
-    // O1's nodal factor differs between the families, so a curve made under one is missed by the other.
-    const constants = [M2, { name: "O1", amplitude: 0.5, phase: 200 }];
+    // Each family defines M1's correction its own way, so a curve made under one is missed by the other.
+    const constants = [M2, { name: "M1", amplitude: 0.5, phase: 200 }];
     const predictor = createTidePredictor(constants, { offset: false, nodeCorrections: "iho" });
     const observed = [];
     for (let t = Date.UTC(2024, 0, 1); t < Date.UTC(2024, 3, 1); t += HOUR)

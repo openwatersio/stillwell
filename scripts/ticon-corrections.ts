@@ -4,7 +4,7 @@
  * analyzed over, with the record's constituents, under each family the engine
  * fits with, and compares the constants with TICON's. A family TICON used
  * gives its amplitudes back with a ratio of 1 and no phase difference; the
- * families differ most in O1, Q1, J1, Mf and Mm. It also gives, for the two
+ * families differ most in Mf and M1. It also gives, for the two
  * families the engine predicts under, how far the curve TICON's diurnal and
  * faster constants predict is from the curve of the same family's refit, over
  * a year in the middle of the span, with and without M1 and OO1.
