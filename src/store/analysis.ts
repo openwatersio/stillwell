@@ -119,10 +119,11 @@ export function reaches(since: string, options: QcOptions, history = RULES_HISTO
 
 /**
  * The version of `judge`'s rules. Change it with any threshold or rule a
- * verdict depends on, so `analyze` judges every station again and requalifies
+ * verdict depends on, or an engine that moves the tide it measures
+ * (`tideOf`), so `analyze` judges every station again and requalifies
  * only those whose QC changes with their verdict.
  */
-export const JUDGE = "level-1";
+export const JUDGE = "nodal-1";
 
 /** Days of the last year with values that a verdict needs. */
 export const COVERED_DAYS = 30;

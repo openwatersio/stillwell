@@ -84,14 +84,14 @@ Fits of 125 gauges were scored on the five years after each record, which no fit
 - **The cut.** No cut and ratios of 2, 7.7 and 12 scored within 0.12 mm of each other from two years up, so the cut is the one that keeps the fewest lines: a median 186 of the catalog over 19 years at 12, against 262 at 2. Fitted at frequencies where no tide is expected, a line passed 2 in 43 to 58% of fits, 7.7 in 8 to 17% and 12 in 3 to 10%.
 - **The names.** At 18 gauges with a large shallow-water tide, 2MN2 for L2 was worth 1.2 to 2.4 mm at every length of record, 2MK2 beside 2N2 2.2 to 3.5 mm, and the two together 4.7 mm over 19 years. M1 for NO1 was equal or better at every gauge.
 - **Short records.** Choosing lines from 1, 2 or 5 years alone did as well as knowing the set the gauge's 19 years keep, to within 0.2 mm.
-- **In the store's own code.** On 121 of those gauges the fit as the store runs it gained 5.9 mm (1.1) over 19 years, 5.3 (1.1) over 5, 4.5 (0.9) over 2 and 4.3 (0.9) over 1, against the first three lists cut at 2. [The test](fit-rule-test.md) states what the rule had to meet before any stored fit was made under it, and its [results](results/fit-rule-test.md) have each gauge.
+- **In the store's own code.** On 121 of those gauges the fit as the store runs it gained 5.9 mm (1.1) over 19 years, 5.2 (1.0) over 5, 4.5 (0.9) over 2 and 4.2 (0.9) over 1, against the first three lists cut at 2. [The test](fit-rule-test.md) states what the rule had to meet before any stored fit was made under it, and its [results](results/fit-rule-test.md) have each gauge.
 
 What the rule doesn't do:
 
 - **Lines the catalog doesn't name.** At Anchorage several hundred stand in the residual. Fitted at their own frequencies they improved later years there and made 16 of 121 gauges worse.
 - **A tide that changes.** No list removes it. `held_out_ratio` shows it ([scores](#scores)).
-- **Harm at short records.** A gauge with little to gain can come out worse than under the first three lists cut at 2: by half a millimeter or more at 4 of 121 gauges over 5 years, 12 of 119 over 2 and 15 of 118 over 1, and by 2.8 mm at most. Bayonne, on the Adour, is worse by 2.6 mm over 5 years and 2.2 over 2. Over 19 years no gauge is worse by that much.
-- **Agencies' own constants.** NOAA's published constants, scored at 20 of its gauges on the same years, did worse than the rule's 19-year fit at 19 and better by 0.55 mm at Grand Isle, which isn't explained: the cut drops R2 and 2SM2 there, each 1 mm in NOAA's constants, which is about 0.02 mm of the difference, and the first three lists cut at 2 are 0.67 mm above NOAA's. At 6 of the 20 the cut drops a constituent NOAA holds at 5 mm or more: Mm, Mf or MSf at four, OO1 at Philadelphia and 2MS2K2 at Anchorage. The rule is untested against Rijkswaterstaat's and SHOM's constants, which no reference record holds.
+- **Harm at short records.** A gauge with little to gain can come out worse than under the first three lists cut at 2: by half a millimeter or more at 4 of 121 gauges over 5 years, 12 of 119 over 2 and 16 of 119 over 1, and by 2.8 mm at most. Bayonne, on the Adour, is worse by 2.5 mm over 5 years and 2.3 over 2. Over 19 years no gauge is worse by that much.
+- **Agencies' own constants.** NOAA's published constants, scored at 20 of its gauges on the same years, did worse than the rule's 19-year fit at 19 and better by 0.52 mm at Grand Isle, which isn't explained: the cut drops R2 and 2SM2 there, each 1 mm in NOAA's constants, which is about 0.02 mm of the difference, and the first three lists cut at 2 are 0.64 mm above NOAA's. At 6 of the 20 the cut drops a constituent NOAA holds at 5 mm or more: Mm, Mf or MSf at four, OO1 at Philadelphia and 2MS2K2 at Anchorage. The rule is untested against Rijkswaterstaat's and SHOM's constants, which no reference record holds.
 - **Hourly values.** A harmonic above twelve cycles a day folds back into the band, and a fit of one value an hour can't hold the three lines the catalog has there. This test scores predictions on the hour only. [The test of which values a fit reads](#what-the-reading-was-measured-on) scores predictions and the times and heights of turns at each record's own interval, at 54 gauges over 5 years. `mean_range_m` and the predicted datums aren't checked by either.
 - **Records under a year, and windows with long gaps.** The test's records are 1, 2, 5 and 19 years with two thirds of their hours or more. A fit takes any window that spans half a year with half those hours, and neither a record of 6 to 12 months nor a long window of a few scattered months is scored.
 
@@ -109,7 +109,7 @@ Three families are in use:
 
 ### What was measured
 
-Five gauges, each fitted on 19 years under each family and scored on a held-out year, with the engine's fit and predictor for all three:
+Five gauges, each fitted on 19 years under each family and scored on the year after, 2024 at Cuxhaven and 2025 at the others, with the engine's fit and predictor for all three ([`scripts/nodal-families.ts`](../scripts/nodal-families.ts), run with engine 2.0.0):
 
 | Gauge                            | Latitude | Tide                        |
 | -------------------------------- | -------- | --------------------------- |
@@ -125,11 +125,11 @@ Sa, Ssa and S1 were left out, since t_tide defines SA and S1 on lines that inclu
 
 | Gauge     | Schureman | IHO       | Foreman   |
 | --------- | --------- | --------- | --------- |
-| Kwajalein | 24.66 mm  | 24.57 mm  | 24.57 mm  |
-| Honolulu  | 23.28 mm  | 23.18 mm  | 23.05 mm  |
-| Pensacola | 30.68 mm  | 30.65 mm  | 30.36 mm  |
-| Cuxhaven  | 180.73 mm | 180.64 mm | 181.23 mm |
-| Kungsvik  | 59.03 mm  | 59.03 mm  | 58.97 mm  |
+| Kwajalein | 24.67 mm  | 24.58 mm  | 24.69 mm  |
+| Honolulu  | 23.64 mm  | 23.54 mm  | 23.46 mm  |
+| Pensacola | 30.31 mm  | 30.28 mm  | 30.19 mm  |
+| Cuxhaven  | 180.82 mm | 180.73 mm | 181.35 mm |
+| Kungsvik  | 59.03 mm  | 59.02 mm  | 58.96 mm  |
 
 Whether a difference is more than one year's noise was tested by the difference of the two residual variances against twice its standard error, taken from 30-day blocks:
 
@@ -137,39 +137,38 @@ Whether a difference is more than one year's noise was tested by the difference 
 | --------- | --------------------- | ------------------------- |
 | Kwajalein | within noise          | within noise              |
 | Honolulu  | IHO better            | Foreman better            |
-| Pensacola | within noise          | Foreman better            |
+| Pensacola | within noise          | within noise              |
 | Cuxhaven  | IHO better            | Schureman better          |
 | Kungsvik  | within noise          | within noise              |
 
-Foreman's corrections fit the two gauges with a large diurnal tide measurably better than Schureman's, and Schureman's fit Cuxhaven measurably better than Foreman's. IHO's are measurably better than Schureman's at two gauges and never worse. The largest of these differences is 0.5 mm of RMS, at Cuxhaven, on a residual of 181 mm. What weather, seiches and river flow leave in the residual is a hundred times any difference between the families, or more.
+Foreman's corrections fit Honolulu measurably better than Schureman's, and Schureman's fit Cuxhaven measurably better than Foreman's. IHO's are measurably better than Schureman's at two gauges and never worse. The largest of these differences is 0.5 mm of RMS, at Cuxhaven, on a residual of 181 mm. What weather, seiches and river flow leave in the residual is a hundred times any difference between the families, or more.
 
 **Using the constants under another family.** RMS difference between the curve predicted under the fit's family and the curve the same constants give under another, over the held-out year:
 
 | Fitted under | Predicted under | Kwajalein | Honolulu | Pensacola | Cuxhaven | Kungsvik |
 | ------------ | --------------- | --------- | -------- | --------- | -------- | -------- |
-| Schureman    | IHO             | 1.8 mm    | 1.3 mm   | 1.7 mm    | 1.6 mm   | 1.4 mm   |
-| Schureman    | Foreman         | 4.6 mm    | 3.1 mm   | 3.6 mm    | 7.7 mm   | 7.2 mm   |
-| IHO          | Foreman         | 4.8 mm    | 3.5 mm   | 4.2 mm    | 8.0 mm   | 8.1 mm   |
+| Schureman    | IHO             | 1.6 mm    | 1.2 mm   | 1.7 mm    | 1.4 mm   | 0.7 mm   |
+| Schureman    | Foreman         | 4.5 mm    | 3.0 mm   | 3.5 mm    | 7.8 mm   | 7.2 mm   |
+| IHO          | Foreman         | 4.4 mm    | 3.4 mm   | 4.1 mm    | 7.6 mm   | 7.2 mm   |
 
 At the two northern gauges most of the difference from Foreman is in Mf and Mm, which Foreman's set gives no nodal modulation. The held-out score above can't see that difference, since its filter removes everything slower than a day: Mf's modulation is about 40% of its amplitude over the nodal cycle ([Parker 2007](https://tidesandcurrents.noaa.gov/publications/Tidal_Analysis_and_Predictions.pdf), p. 41), which Schureman's and IHO's corrections follow and Foreman's don't.
 
-**The constants themselves.** Against Schureman's, IHO's O1 and Q1 are 0.8% smaller, Mf 3.5 to 5% smaller and J1 8% smaller at every gauge, and M2 agrees within 0.04%. Foreman's differ most in Mf, by 2 to 13%, and in the M1 line, which t_tide calls NO1. The same differences appear in a synthetic series fitted under each family.
+**The constants themselves.** Against Schureman's, IHO's M2, O1, Q1 and Mf agree within 0.13% and J1 within 0.6% at every gauge, and M1 is 5 to 7% smaller. That is with the engine's corrected IHO factors for M2, O1, Mf and J1 ([slackwater#654](https://github.com/openwatersio/slackwater/pull/654), [slackwater#655](https://github.com/openwatersio/slackwater/pull/655)): before 2.0.0, the same fits gave an O1 and Q1 0.8% smaller, an Mf 3.4 to 6% smaller and a J1 8 to 9% smaller. Foreman's differ most in Mf, by 1 to 13%, and in the M1 line, which t_tide calls NO1, by 18 to 55%.
 
 ### Why Schureman
 
-Prediction skill doesn't settle the choice: each family is measurably best somewhere, by about 1% of the residual at most. These do:
+Prediction skill doesn't settle the choice: no family is best at every gauge, and the differences are about 1% of the residual at most. These do:
 
 - **It is complete.** Schureman gives a closed form for every astronomical constituent in one public-domain manual. The IHO list gives series for eight, and treats the rest as unity or by rules for compound names.
 - **The IHO list isn't meant for this.** It says it "is not intended to be used to produce accurate tidal predictions" ([IHO TWCWG 2017](https://iho.int/uploads/user/Services%20and%20Standards/TWCWG/MISC/TWCWG_Constituent_list.pdf)).
-- **It sits between the other two.** Schureman's and IHO's constants give curves 1.3 to 1.8 mm apart, and at every gauge Schureman's are closer to Foreman's than IHO's are.
 - **It doesn't depend on the gauge.** Foreman's third-degree satellites scale with latitude, and the factor is singular at the equator, where t_tide applies "a crude limiting" ([Pawlowicz, Beardsley and Lentz 2002](<https://doi.org/10.1016/S0098-3004(02)00013-4>), p. 932). One family for every gauge keeps fits comparable.
 - **It is what the largest sets to compare with use.** NOAA's constants and predictions use Schureman's factors, as the FES tide models do, so a fit can be compared with either without a term for the family. [Parker (2007)](https://tidesandcurrents.noaa.gov/publications/Tidal_Analysis_and_Predictions.pdf) gives NOAA's reasons for node factors over satellite sums on p. 149.
 - **Fitting costs the same.** A 19-year fit of the first three lists takes 24 to 31 seconds under Schureman's or IHO's corrections and 29 to 40 under Foreman's, and the residuals agree within 0.1 mm.
 
 ### What it costs
 
-- **Comparison with TICON.** TICON's constants match no one family ([Reference scores](#reference-scores)): its O1, Q1 and Mf agree with a Schureman fit of the same levels, and its J1 reads 8% below one. Its M1 and OO1 agree with none. A comparison of constants across the two has to allow for that, constituent by constituent.
-- **Diurnal gauges.** At Honolulu and Pensacola, Foreman's corrections leave 0.2 to 0.3 mm less RMS in the held-out residual than Schureman's, about 1% of it.
+- **Comparison with TICON.** TICON's constants match no one family ([Reference scores](#reference-scores)): its O1, Q1 and Mf agree with a Schureman or IHO fit of the same levels, and its J1 reads 8% below one. Its M1 and OO1 agree with none. A comparison of constants across the two has to allow for that, constituent by constituent.
+- **Diurnal gauges.** At Honolulu, Foreman's corrections leave 0.2 mm less RMS in the held-out residual than Schureman's, about 1% of it. At Pensacola they leave 0.1 mm less, which is within noise.
 - **Use in t_tide or UTide.** Those predict under Foreman's set, and a Schureman fit used there differs by 3 to 8 mm RMS at these gauges. Direct reuse there would also need t_tide's own definitions of SA, S1 and M1, and only the constituents in its table. A user who needs exact agreement refits the series under Foreman's set, which the store's levels allow.
 - **A limit every family shares.** All three assume the nodal modulation the equilibrium tide has. Observed modulation departs from it in shallow water ([Amin 1985](https://doi.org/10.1111/j.1365-246X.1985.tb05138.x); [Feng, Tsimplis and Woodworth 2015](https://doi.org/10.1002/2014JC010312)). A 19-year window averages the modulation out of the fitted amplitude, but a prediction for one year carries the assumption.
 - **M1 and L2.** M1 is several lines, defined and corrected differently in each family ([Woodworth 2019](https://os.copernicus.org/articles/15/431/2019/)), and L2 shares its frequency with 2MN2, whose node factor differs ([Parker 2007](https://tidesandcurrents.noaa.gov/publications/Tidal_Analysis_and_Predictions.pdf), pp. 59–60). Their constants depend on the family more than any others. The [calibration](results/fit-calibration.md) shows both against NOAA's constants.
@@ -224,13 +223,13 @@ Refitted amplitude over TICON's, across the four:
 
 | Constituent | IHO            | Schureman      | Foreman        |
 | ----------- | -------------- | -------------- | -------------- |
-| O1          | 0.991 to 0.992 | 0.999 to 1.000 | 0.999 to 1.000 |
-| Q1          | 0.990 to 0.992 | 0.998 to 1.000 | 0.995 to 1.007 |
-| Mf          | 0.935 to 0.970 | 0.976 to 1.001 | 0.859 to 1.181 |
-| J1          | 0.999 to 1.001 | 1.085 to 1.092 | 1.054 to 1.105 |
-| M2          | 0.999          | 0.999 to 1.000 | 0.999 to 1.000 |
+| O1          | 1.000          | 0.999 to 1.000 | 0.999 to 1.000 |
+| Q1          | 0.998 to 1.000 | 0.998 to 1.000 | 0.995 to 1.007 |
+| Mf          | 0.975 to 1.001 | 0.976 to 1.001 | 0.859 to 1.181 |
+| J1          | 1.086 to 1.092 | 1.085 to 1.092 | 1.054 to 1.105 |
+| M2          | 0.999 to 1.000 | 0.999 to 1.000 | 0.999 to 1.000 |
 
-O1, Q1 and Mf come back under Schureman's corrections and J1 under the IHO's. M1's phase is 65° to 95° from TICON's under every family, though TICON's manual gives M1 the Doodson number the engine's has, and OO1's is up to 24° off. So no family the engine predicts under reproduces a TICON record, and the M1 line costs one the most: over a year, the curve of TICON's diurnal and faster constants is 16 to 44 mm RMS from the curve of the same family's refit at these gauges, and 3.5 to 7.8 mm without M1 and OO1. The choice between the two families moves that by under 1 mm. These four gauges have a diurnal tide of 0.45 to 0.88 m in K1 and O1; where the diurnal tide is small, as at Kungsvik and Cuxhaven, M1 is too.
+O1, Q1 and Mf come back under Schureman's corrections and the IHO's, and J1 under none. J1 comes back within 0.2% with the factor constant the IHO list prints, 1.1029, which the engine used before 2.0.0 and corrected to 1.0129 ([slackwater#654](https://github.com/openwatersio/slackwater/pull/654)). M1's phase is 65° to 95° from TICON's under every family, though TICON's manual gives M1 the Doodson number the engine's has, and OO1's is up to 24° off. So no family the engine predicts under reproduces a TICON record, and the M1 line costs one the most: over a year, the curve of TICON's diurnal and faster constants is 16 to 44 mm RMS from the curve of the same family's refit at these gauges, and 3.5 to 7.6 mm without M1 and OO1. The choice between the two families moves that by under 1 mm. These four gauges have a diurnal tide of 0.45 to 0.88 m in K1 and O1; where the diurnal tide is small, as at Kungsvik and Cuxhaven, M1 is too.
 
 **What a row carries.** The record's ID and source, the `@slackwater/database` release its constants were read from, a digest of those constants, how the record is linked, the corrections it was predicted under, and whether the span it says it was analyzed over includes the held-out year (`seen`), which then favors it over the fit. A score describes a record only while its constants have the row's digest. It holds none of the record's values, and is measured against them, so each row also carries the record's license, whether its terms allow commercial use, and its credit.
 
