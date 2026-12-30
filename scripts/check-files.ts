@@ -59,20 +59,22 @@ async function check(path: string, file: ParquetFile, optional = false): Promise
   }
 }
 
-/**
- * Check that a source's constituent rows are the ones its fits name. A run writes the two files
- * one after the other, so only what two reads some minutes apart both find is a problem.
- */
-async function checkInventory(source: string): Promise<void> {
+/** The sources whose constituent rows weren't the ones their fits name, and what differed. */
+const mismatched = new Map<string, string[]>();
+
+/** Compare a source's constituent rows with its fits, and report it unless a second read has to settle it. */
+async function checkInventory(source: string, first?: string[]): Promise<void> {
   const path = `${constituentsPath("", source)} against ${fitsPath("", source)}`;
   try {
-    let problems = await inventoryProblems(base, source);
-    if (problems.length) {
-      await sleep(5 * 60_000);
-      const again = new Set(await inventoryProblems(base, source));
-      problems = problems.filter((p) => again.has(p));
-    }
-    report(path, problems);
+    const problems = await inventoryProblems(base, source);
+    if (first) {
+      const before = new Set(first);
+      report(
+        path,
+        problems.filter((p) => before.has(p)),
+      );
+    } else if (problems.length) mismatched.set(source, problems);
+    else report(path, []);
   } catch (error) {
     report(path, [String(error)]);
   }
@@ -116,6 +118,15 @@ for (const source of sources) {
     );
     await check(path, FILES.levels);
   }
+}
+
+// A run writes the two files one after the other, so only what two reads some minutes apart both
+// find is a problem. One wait serves every source, so a fault in
+// many still ends within the bucket check's time limit.
+if (mismatched.size) {
+  console.log(`reading again in 5 minutes: ${[...mismatched.keys()].join(", ")}`);
+  await sleep(5 * 60_000);
+  for (const [source, first] of mismatched) await checkInventory(source, first);
 }
 
 process.exit(failed ? 1 : 0);
