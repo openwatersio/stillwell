@@ -6,14 +6,10 @@ import { describe, it } from "node:test";
 import { createTidePredictor, fit as engineFit } from "@slackwater/engine";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import { engineVersion, fitStation, type FitContext } from "../src/fit/fit.ts";
+import { LINES } from "../src/fit/names.ts";
 import { emptyInputs, readSeries, Unfit } from "../src/fit/series.ts";
 import { harmonicSamples } from "../src/fit/scores.ts";
-import {
-  checkBasisCorrelation,
-  FIT_OPTIONS,
-  MAX_PAIR_CORRELATION,
-  fitSamples,
-} from "../src/fit/window.ts";
+import { FIT_OPTIONS, fitSamples } from "../src/fit/window.ts";
 import { Flag, type Observation, type SourceMetadata, type StoredStation } from "../src/schema.ts";
 import { readYearStats, writeObservations } from "../src/store/parquet.ts";
 import { seriesPath } from "../src/store/paths.ts";
@@ -61,16 +57,6 @@ function yearOfValues(year: number): Observation[] {
 }
 
 describe("fitSamples", () => {
-  it("refuses a final basis above the coefficient-correlation limit", () => {
-    assert.doesNotThrow(() =>
-      checkBasisCorrelation({ correlation: MAX_PAIR_CORRELATION, constituents: ["Sa", "Ssa"] }),
-    );
-    assert.throws(
-      () => checkBasisCorrelation({ correlation: 0.81, constituents: ["Sa", "Ssa"] }),
-      Unfit,
-    );
-  });
-
   it("is the fit fitStation publishes: the same constants, intervals and verdicts in its rows", async () => {
     const root = mkdtempSync(join(tmpdir(), "stillwell-fit-window-"));
     const years = new Map<string, YearRow>();
@@ -101,18 +87,19 @@ describe("fitSamples", () => {
     const window = fitSamples(samples);
     const direct = engineFit(
       harmonicSamples(samples),
-      window.constituents.filter((c) => !window.inferred.includes(c.name)).map((c) => c.name),
+      window.fitted.filter((c) => !window.inferred.includes(c.name)).map((c) => c.name),
       { ...FIT_OPTIONS, confidence: true, dropDependent: true },
     );
     assert.equal(window.hours, fit.hours);
     assert.equal(window.z0, fit.z0_m);
     assert.equal(window.rms, fit.rms_m);
-    assert.equal(window.z0, direct.offset);
+    // Sa's or Ssa's average, where dropped, is in the mean level: next to nothing over whole years.
+    assert.ok(Math.abs(window.z0 - direct.offset) < 1e-4);
     assert.equal(window.rms, direct.rms);
     assert.equal(window.conditionNumber, direct.conditionNumber);
     assert.deepEqual(window.maxCoefficientCorrelation, direct.maxCoefficientCorrelation);
     assert.deepEqual(
-      window.constituents.filter((c) => !window.inferred.includes(c.name)),
+      window.fitted.filter((c) => !window.inferred.includes(c.name)),
       direct.constituents,
     );
     assert.deepEqual(
@@ -192,10 +179,63 @@ describe("fitSamples", () => {
       result.verdicts.find((v) => v.name === "MA2"),
       { name: "MA2", kept: false, reason: "correlation", conflict: "M2", snr: null },
     );
-    assert.ok(
-      result.maxCoefficientCorrelation === null ||
-        result.maxCoefficientCorrelation.correlation <= MAX_PAIR_CORRELATION,
+    // Januaries can't separate Sa from Ssa either, so M2 is fitted again without
+    // them, and what the fit reports is that solve's.
+    assert.deepEqual(
+      result.constituents.map((c) => c.name),
+      ["M2"],
     );
+    assert.equal(result.maxCoefficientCorrelation, null);
+    assert.equal(result.parameters, 3);
+    assert.ok(result.conditionNumber < 2);
+  });
+
+  it("gives the record's own mean level where it keeps neither Sa nor Ssa", () => {
+    const predictor = createTidePredictor([{ name: "M2", amplitude: 0.5, phase: 30 }], {
+      offset: false,
+      nodeCorrections: "schureman",
+    });
+    // Januaries 2 m up, each a few centimeters off by the weather: with no
+    // other month, Sa, Ssa and the mean level trade against each other.
+    const samples = Array.from({ length: 15 }, (_, i) => 2005 + i).flatMap((year, i) =>
+      Array.from({ length: 31 * 24 }, (_, hour) => {
+        const time = Date.UTC(year, 0, 1) + hour * HOUR;
+        const weather = 0.05 * Math.sin(i * 2.4) + 0.1 * Math.sin(hour / 90 + i * 1.7);
+        const tide = predictor.getWaterLevelAtTime({ time: new Date(time) }).level;
+        return { time, level: 2 + tide + weather };
+      }),
+    );
+    const list = CANDIDATES.filter((c) => c.name === "M2");
+    const result = fitSamples(samples, { list });
+    assert.deepEqual(
+      result.constituents.map((c) => c.name),
+      ["M2"],
+    );
+    const mean = samples.reduce((sum, s) => sum + s.level, 0) / samples.length;
+    assert.ok(Math.abs(result.z0 - mean) < 0.02, `z0 ${result.z0}, the record's mean ${mean}`);
+  });
+
+  it("fits a slow line at its own height where it drops the Sa and Ssa beside it", () => {
+    // Two months of each year, with 10 cm of Sta and a small wiggle that recurs
+    // each year. With Sa and Ssa in the fit, meters high and canceling, Sta
+    // comes out at a millimeter.
+    const samples = Array.from({ length: 15 }, (_, i) => 2005 + i).flatMap((year, i) =>
+      Array.from({ length: 59 * 24 }, (_, hour) => {
+        const time = Date.UTC(year, 0, 1) + hour * HOUR;
+        const sta = 0.1 * Math.cos((2 * Math.PI * 3 * (time - Date.UTC(2005, 0, 1))) / HOUR / 8766);
+        const wiggle = 0.02 * Math.cos((2 * Math.PI * 2 * hour) / (59 * 24));
+        const weather = 0.03 * Math.sin(hour / 90 + i * 1.7);
+        return { time, level: 2 + sta + wiggle + weather };
+      }),
+    );
+    const list = [
+      ...CANDIDATES.filter((c) => c.name === "M2"),
+      ...LINES.filter((c) => c.name === "Sta"),
+    ];
+    const result = fitSamples(samples, { list });
+    const kept = new Map(result.constituents.map((c) => [c.name, c.amplitude]));
+    assert.ok(!kept.has("Sa") && !kept.has("Ssa"));
+    assert.ok(Math.abs(kept.get("Sta")! - 0.1) < 0.02, `Sta ${kept.get("Sta")}`);
   });
 
   it("keeps a valid sparse, microtidal fit instead of rejecting it for coverage", () => {

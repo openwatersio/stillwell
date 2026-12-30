@@ -466,10 +466,7 @@ export async function fitStation(
       .update(JSON.stringify([start, end, NODE_CORRECTIONS, constants]))
       .digest("hex")
       .slice(0, 16);
-    // Keep diagnostics for candidates the seasonal test left out, but publish
-    // every kept coefficient from the final solve that produced the fit row's
-    // offset, RMS and conditioning evidence.
-    const byName = new Map([...fitted.fitted, ...fitted.constituents].map((c) => [c.name, c]));
+    const byName = new Map(fitted.fitted.map((c) => [c.name, c]));
     const inferred = new Set(fitted.inferred);
     const fittedAt = context.now.toISOString();
     const rows: FittedCandidate[] = LINES.map((candidate, index) => {
@@ -507,7 +504,6 @@ export async function fitStation(
       (held, c) => (!held || c.amplitude > held.amplitude ? c : held),
       null,
     );
-    const parameters = 1 + 2 * constants.filter((c) => !inferred.has(c.name)).length;
     const span = year(heldOut);
     const references = context.references ?? [];
     const { fit: score, others } = scoreHeldOut(
@@ -533,7 +529,7 @@ export async function fitStation(
         condition_number: finite(fitted.conditionNumber),
         max_pair_correlation: finite(fitted.maxCoefficientCorrelation?.correlation ?? null),
         max_pair_correlation_between: fitted.maxCoefficientCorrelation?.constituents ?? null,
-        observations_per_parameter: samples.length / parameters,
+        observations_per_parameter: samples.length / fitted.parameters,
         fitted_score_hours: fittedLevels.length,
         fitted_variance_explained: finite(varianceExplained(constants, samples)),
         observed_tidal_sd_m: finite(tidalSd),

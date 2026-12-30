@@ -1144,7 +1144,7 @@ export const FILES = {
         nullable: true,
         optional: true,
         description:
-          "The largest singular value over the smallest of the final robust fit's weighted design matrix, from `@slackwater/engine`, for every estimated constituent coefficient, including Sa and Ssa where kept. Inferred constants are fixed from other coefficients and add none. Null without a fit.",
+          "The largest singular value over the smallest of the weighted design matrix of the robust fit the constants come from, from `@slackwater/engine`. That fit holds no inferred constituent, and holds a dropped Sa or Ssa unless the record couldn't separate it. Null without a fit.",
       },
       {
         name: "max_pair_correlation",
@@ -1152,7 +1152,7 @@ export const FILES = {
         nullable: true,
         optional: true,
         description:
-          "The largest absolute correlation between estimated coefficients of two constituents in the final robust fit, from `@slackwater/engine`, including Sa and Ssa where kept. Inferred constants add no coefficients. Null with fewer than two fitted constituents.",
+          "The largest absolute correlation between the coefficients of two constituents in the robust fit the constants come from, from `@slackwater/engine`. That fit holds no inferred constituent, and holds a dropped Sa or Ssa unless the record couldn't separate it. Selection holds it to 0.8 before the robust weights, Sa and Ssa, so it can be higher. Null with fewer than two fitted constituents.",
       },
       {
         name: "max_pair_correlation_between",
@@ -1168,7 +1168,7 @@ export const FILES = {
         nullable: true,
         optional: true,
         description:
-          "`hours` divided by one offset plus two fitted parameters for each estimated constituent. Inferred constants add no parameters. It describes support for the solve and is not an acceptance limit.",
+          "`hours` over the parameters of the robust fit the constants come from: an offset and two for each constituent it holds, Sa and Ssa included, kept or not. Inferred constants add none. It describes support for the solve and is not an acceptance limit.",
       },
       {
         name: "fitted_score_hours",
@@ -1245,7 +1245,7 @@ export const FILES = {
         type: "DOUBLE",
         nullable: true,
         description:
-          "The mean level over the fit's window, in meters in the station's current datum: a prediction from the constants is added to it.",
+          "The mean level over the fit's window, in meters in the station's current datum: a prediction from the constants is added to it. A dropped Sa's or Ssa's average over the record is in it.",
       },
       {
         name: "rms_m",
