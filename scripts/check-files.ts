@@ -73,8 +73,11 @@ async function checkInventory(source: string, first?: string[]): Promise<void> {
         path,
         problems.filter((p) => before.has(p)),
       );
-    } else if (problems.length) mismatched.set(source, problems);
-    else report(path, []);
+    } else if (problems.length) {
+      mismatched.set(source, problems);
+      console.log(`? ${path}: differs at ${problems.length} stations, to be read again`);
+      for (const p of problems.slice(0, 5)) console.log(`    ${p}`);
+    } else report(path, []);
   } catch (error) {
     report(path, [String(error)]);
   }
