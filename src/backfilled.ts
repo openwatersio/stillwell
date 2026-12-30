@@ -3,7 +3,8 @@
  * `<source>/.state/backfilled.json`, a row per station and epoch with its
  * ranges of UTC years, `[from, to)`. Publish turns this and the inventory
  * into each station's `missing_years` and its source's `backfill` in
- * `sources.json`.
+ * `sources.json`. An optional `invalidated` list records disproved cache
+ * entries even when the epoch has no completed years.
  *
  * Backfill records the whole years of its run that each epoch's span reaches
  * into, values or empty, leaving out a year whose fetch failed; a run stopped
@@ -15,6 +16,7 @@
  * another's walk answered.
  */
 import { COMPACTED_SINCE, epochSpans } from "./backfill.ts";
+import { EMPTY_KEEP_DAYS } from "./empty-years.ts";
 import { splitStarts } from "./epochs.ts";
 import type { Epoch, Source, StoredStation } from "./schema.ts";
 import { readJsonArray, writeJsonArray } from "./store/parquet.ts";
@@ -23,17 +25,32 @@ import { readYears } from "./store/years.ts";
 
 export type Ranges = [number, number][];
 /** By station ID, then epoch ID. */
-export type Backfilled = Map<string, Map<number, Ranges>>;
+export type Backfilled = Map<string, Map<number, Ranges>> & {
+  // A cached answer can outlive a failed write to empty.json. Keep its
+  // invalidation with the retraction until the cache itself expires.
+  invalidated?: Map<string, { id: string; epoch: number; at: number; reopen?: true }>;
+};
+
+type Coverage = {
+  id: string;
+  epoch: number;
+  years: Ranges;
+  invalidated?: { key: string; at: number; reopen?: boolean }[];
+};
 
 /** A source's record; empty when it has none. */
 export async function readBackfilled(store: string, source: string): Promise<Backfilled> {
-  const rows = ((await readJsonArray(backfilledPath(store, source))) ?? []) as {
-    id: string;
-    epoch: number;
-    years: Ranges;
-  }[];
+  const rows = ((await readJsonArray(backfilledPath(store, source))) ?? []) as Coverage[];
   const record: Backfilled = new Map();
   for (const r of rows) {
+    for (const { key, at, reopen } of r.invalidated ?? [])
+      (record.invalidated ??= new Map()).set(key, {
+        id: r.id,
+        epoch: r.epoch,
+        at,
+        ...(reopen && { reopen }),
+      });
+    if (!r.years.length) continue;
     if (!record.has(r.id)) record.set(r.id, new Map());
     record.get(r.id)!.set(r.epoch, r.years);
   }
@@ -50,6 +67,25 @@ export async function writeBackfilled(
     .flatMap(([id, epochs]) =>
       [...epochs].sort(([a], [b]) => a - b).map(([epoch, years]) => ({ id, epoch, years })),
     );
+  if (record.invalidated?.size) {
+    const byEpoch = new Map<string, Coverage>(rows.map((r) => [`${r.id} ${r.epoch}`, r]));
+    const cutoff = Date.now() - EMPTY_KEEP_DAYS * 86_400_000;
+    for (const [key, { id, epoch, at, reopen }] of record.invalidated) {
+      // A missed campaign update remains due even after the empty answer expires.
+      if (!reopen && at < cutoff) continue;
+      const k = `${id} ${epoch}`;
+      const row: Coverage = byEpoch.get(k) ?? { id, epoch, years: [] };
+      // DuckDB unifies object keys across rows. Fixed fields keep a
+      // station's cache keys out of every other station's record.
+      (row.invalidated ??= []).push({ key, at, reopen: !!reopen });
+      byEpoch.set(k, row);
+    }
+    // Include the optional field in the first rows sampled by read_json.
+    const saved = [...byEpoch.values()].sort(
+      (a, b) => Number(!!b.invalidated) - Number(!!a.invalidated),
+    );
+    return writeJsonArray(backfilledPath(store, source), saved);
+  }
   await writeJsonArray(backfilledPath(store, source), rows);
 }
 
@@ -87,6 +123,24 @@ export function recordYear(record: Backfilled, id: string, epoch: number, year: 
   if (!record.has(id)) record.set(id, new Map());
   const epochs = record.get(id)!;
   epochs.set(epoch, addRange(epochs.get(epoch) ?? [], year, year + 1));
+}
+
+/** A rejected response without a file disproves a previous empty answer. */
+export function forgetYear(record: Backfilled, id: string, epoch: number, year: number): void {
+  const epochs = record.get(id);
+  const ranges = epochs?.get(epoch);
+  if (!epochs || !ranges) return;
+  const kept: Ranges = [];
+  for (const [a, b] of ranges) {
+    if (year < a || year >= b) kept.push([a, b]);
+    else {
+      if (a < year) kept.push([a, year]);
+      if (year + 1 < b) kept.push([year + 1, b]);
+    }
+  }
+  if (kept.length) epochs.set(epoch, kept);
+  else epochs.delete(epoch);
+  if (!epochs.size) record.delete(id);
 }
 
 /** `record` with every range of `added` merged in. */
@@ -182,7 +236,7 @@ export type StationYears = {
  * - no epoch's span reaches into it, so no backfill can ask for it, as before
  *   a current epoch whose source serves only its current reference, or it's
  *   outside the record the source states for the station (`recordSpan`);
- * - it has a file, at a source that isn't polled hourly, or before
+ * - it has a file and every other reachable epoch has a file or recorded walk, at a source that isn't polled hourly, or before
  *   `COMPACTED_SINCE`, when only backfill wrote them;
  * - it has a file, at an hourly source from then on, and a range covers it,
  *   since compaction began in November 2026 and writes a station's first
@@ -197,6 +251,8 @@ export type StationYears = {
  *   serves it only its last days (see `backfillStatus`). An outage that answers empty at either end of a record
  *   goes unnoticed.
  *
+ * Where one reachable epoch has a file, a recorded empty walk of another
+ * epoch in that year suffices even at a source whose empty answers are uncertain.
  * A file of a `thin` year doesn't count: it may hold only a neighbouring
  * local year's hours, so the year is judged as one with no file.
  */
@@ -302,6 +358,7 @@ export async function backfillStatus(
       .filter((span) => span.from < span.to);
     const ranges = record.get(s.id) ?? new Map<number, Ranges>();
     const files = new Set<number>();
+    const fileEpochs = new Set<string>();
     const stored = new Set<number>();
     const hours = new Map<number, number>();
     for (const { epoch, year, hours: h } of byFile.get(s.id) ?? []) {
@@ -309,9 +366,13 @@ export async function backfillStatus(
       // A file outside the span a walk of its epoch reaches, as after a split, isn't in the station's series.
       if (spans.some((span) => span.epoch === epoch && into(span.from, span.to, year))) {
         files.add(year);
+        fileEpochs.add(`${epoch} ${year}`);
         hours.set(year, (hours.get(year) ?? 0) + h);
       }
     }
+    // An unfinished split can still be the first or last file year inside the series.
+    const firstFile = Math.min(...hours.keys());
+    const lastFile = Math.max(...hours.keys());
     const pollOnly = source.pollOnly?.(s as StoredStation) ?? false;
     // The poller's files are all the record a backfill can't add to, so with any of them in its series it's whole,
     // and one the poller no longer polls, with none, has nothing it can gain.
@@ -319,11 +380,20 @@ export async function backfillStatus(
       missing.set(s.id, []);
       continue;
     }
+    // A file on one side of a datum change says nothing about the other.
+    const covers = (y: number, test: (epoch: number) => boolean) =>
+      spans.every((span) => !into(span.from, span.to, y) || test(span.epoch));
+    const walked = (epoch: number, y: number) =>
+      (ranges.get(epoch) ?? []).some(([a, b]) => a <= y && y < b);
+    for (const y of files)
+      if (!covers(y, (epoch) => fileEpochs.has(`${epoch} ${y}`) || walked(epoch, y)))
+        files.delete(y);
     const asked = (y: number) =>
-      spans.some(
-        (span) =>
-          into(span.from, span.to, y) &&
-          (ranges.get(span.epoch) ?? []).some(([a, b]) => y >= a && y < b),
+      covers(
+        y,
+        (epoch) =>
+          ((y < COMPACTED_SINCE || !source.metadata.hourly) && fileEpochs.has(`${epoch} ${y}`)) ||
+          walked(epoch, y),
       );
     if (!stored.size && lastYear !== -Infinity && lastYear < since) continue;
     let end = lastYear;
@@ -352,9 +422,7 @@ export async function backfillStatus(
             source.metadata.empty_means_none || offset === 0
               ? []
               : [...hours]
-                  .filter(
-                    ([y, h]) => h <= offset && y > Math.min(...files) && y < Math.max(...files),
-                  )
+                  .filter(([y, h]) => h <= offset && y > firstFile && y < lastFile)
                   .map(([y]) => y),
           ),
         },

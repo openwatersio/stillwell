@@ -1,6 +1,7 @@
 import type { Flag } from "../schema.ts";
 import type { StationObservation } from "../store/parquet.ts";
 import type { LiveCell, PollRow } from "../../workers/live/types.ts";
+import { STORE_TIMEOUT_MS } from "../../workers/live/types.ts";
 
 export type { LiveCell, PollRow };
 
@@ -56,6 +57,7 @@ export function liveStore(
   token = process.env.STILLWELL_LIVE_TOKEN ?? "",
 ): ObservationStore & {
   poll(row: PollRow): Promise<void>;
+  reserveHour(source: string, kind?: "refresh" | "start"): Promise<number>;
   lastPass(source: string): Promise<number | null>;
   lastCleanPass(source: string): Promise<number | null>;
   day(
@@ -64,7 +66,7 @@ export function liveStore(
     after: string,
     limit: number,
   ): Promise<{ rows: StationObservation[]; next: string | null }>;
-  put(key: string, body: Uint8Array): Promise<void>;
+  put(key: string, body: Uint8Array): Promise<number | void>;
 } {
   async function call<T>(path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
     const response = await fetch(`${base}${path}`, {
@@ -74,7 +76,7 @@ export function liveStore(
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
       ...init,
     });
     if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
@@ -113,6 +115,18 @@ export function liveStore(
     async poll(row) {
       await call("/polls", row);
     },
+    async reserveHour(source, kind) {
+      // Source IDs never contain a slash. Refresh attempts have a separate clock.
+      const key = kind === "refresh" ? `refresh/${source}` : source;
+      const started = Date.now();
+      const { wait } = await call<{ wait: number }>(
+        kind === "start" ? "/start-hour" : "/reserve-hour",
+        { source: key },
+      );
+      if (Date.now() - started >= STORE_TIMEOUT_MS)
+        throw new Error("reservation reply arrived late");
+      return wait;
+    },
     async lastPass(source) {
       return (
         await call<{ started: number | null }>(`/last-pass?source=${encodeURIComponent(source)}`)
@@ -145,6 +159,8 @@ export function liveStore(
         signal: AbortSignal.timeout(300_000),
       });
       if (!response.ok) throw new Error(`put ${key}: ${response.status} ${await response.text()}`);
+      const { uploaded } = (await response.json()) as { uploaded?: number };
+      return uploaded;
     },
   };
 }

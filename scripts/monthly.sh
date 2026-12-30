@@ -75,7 +75,7 @@ backfills() {
 # Harmonic constants for the source's stations whose fit is due (src/fit/store.ts), last in the list job, so
 # they read the levels and verdicts the steps before it left, and in the source's lane, since a fit reads year
 # files a backfill or compaction would rewrite. A fit is a minute or two of computation a station, and the
-# longest measured ran under 3 minutes (docs/contributing/ingest.md), so it starts stations for at most
+# longest measured ran under 5 minutes (docs/contributing/ingest.md), so it starts stations for at most
 # 2 hours, and none once the job has run 5 and a half, which leaves the ones started 30 minutes to end in,
 # the largest tides first. The steps before it may run past then, and the job then fits none. The rest
 # stay due, and the workflow's `chains` job starts the Ingest runs that fit them, and those set aside for a year file marked as being written (monthly.yml): in most months only

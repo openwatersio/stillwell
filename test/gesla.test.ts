@@ -12,8 +12,8 @@ import geslaErrata from "../src/sources/gesla/errata.ts";
 
 const fixtures = new URL("fixtures/", import.meta.url);
 /**
- * Twelve rows of GESLA 4.1's metadata CSV, as served: CR line endings and the
- * header's last two names run together. The zip holds three real records,
+ * Twelve rows of GESLA 4.1's metadata CSV, as served: CR line endings, and the
+ * download link the header's last column. The zip holds three real records,
  * trimmed: Cape d'Or every 6 hours in 1965 and early 1969, a day of
  * Cuxhaven's WSV record, and a morning of Hong Kong's.
  */
@@ -70,6 +70,29 @@ describe("gesla stations", () => {
       throw new Error(`GET ${url} ${String(options.method)} returned 404`);
     });
     await assert.rejects(gesla.stations(), /record date of "1965\/06\/31 05:00:00"/);
+  });
+
+  it("refuses a header that doesn't end with DOWNLOAD LINK, and a row short of it", async () => {
+    const serve = (csv: string) =>
+      setTransport(async (url) =>
+        url.includes("records/resolve")
+          ? resolved("https://cvws.example/B/meta/${f}?o=1", csv.length)
+          : csv,
+      );
+    // The header GESLA served before December 2026 ran the link into the name before it.
+    serve(metadata.replace("QUALITY,DOWNLOAD LINK", "QUALITYDOWNLOAD LINK"));
+    await assert.rejects(
+      gesla.stations(),
+      /header ends with "OVERALL RECORD QUALITYDOWNLOAD LINK"/,
+    );
+    // A column after the link would otherwise be read as it.
+    const appended = metadata
+      .replace("DOWNLOAD LINK\r", "DOWNLOAD LINK,NOTES\r")
+      .replace(/(\r[^\r]+)(?=\r)/g, "$1,");
+    serve(appended);
+    await assert.rejects(gesla.stations(), /header ends with "NOTES"/);
+    serve(metadata.replace(/,https:\/\/[^\r]*\r/, "\r"));
+    await assert.rejects(gesla.stations(), /metadata row 2 has \d+ fields/);
   });
 
   it("lists a station per record, with its contributor's terms and its originator", async () => {

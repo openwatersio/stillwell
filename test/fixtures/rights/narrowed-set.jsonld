@@ -1,0 +1,143 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:example-narrow-agency:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:example-narrow-agency",
+  "permission": [
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "example-narrow-agency",
+        "station": [
+          "example-1001",
+          "example-1002"
+        ],
+        "product": [
+          "levels",
+          "extremes",
+          "predictions"
+        ],
+        "origin": "supplied",
+        "observationPeriod": {
+          "from": "2000-01-01T00:00:00Z",
+          "to": "2021-01-01T00:00:00Z"
+        }
+      },
+      "constraint": [
+        {
+          "leftOperand": "dateTime",
+          "operator": "gteq",
+          "rightOperand": "2026-01-01T00:00:00Z"
+        },
+        {
+          "leftOperand": "dateTime",
+          "operator": "lt",
+          "rightOperand": "2027-01-01T00:00:00Z"
+        },
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": [
+            "research",
+            "education"
+          ]
+        },
+        {
+          "leftOperand": "spatial",
+          "operator": "eq",
+          "rightOperand": "CA"
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Narrow Agency"
+        },
+        {
+          "action": "report"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/narrow-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Research use"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "example-narrow-agency",
+        "station": [
+          "example-1001"
+        ],
+        "deployment": [
+          "example-1001.d2"
+        ],
+        "observationPeriod": {
+          "from": "2020-01-01T00:00:00Z"
+        }
+      },
+      "constraint": [
+        {
+          "leftOperand": "dateTime",
+          "operator": "gt",
+          "rightOperand": "2026-01-01T00:00:00Z"
+        },
+        {
+          "leftOperand": "dateTime",
+          "operator": "lteq",
+          "rightOperand": "2026-12-31T23:59:59Z"
+        },
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": [
+            "commercial",
+            "personal",
+            "navigation"
+          ]
+        }
+      ],
+      "duty": [
+        {
+          "action": "delete",
+          "within": "P30D"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/narrow-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Offline copies"
+        }
+      ]
+    }
+  ],
+  "prohibition": [
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "example-narrow-agency",
+        "product": [
+          "fits",
+          "constituents",
+          "datums"
+        ],
+        "origin": "computed"
+      },
+      "evidence": [
+        {
+          "url": "https://example.org/narrow-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Derived products"
+        }
+      ]
+    }
+  ]
+}

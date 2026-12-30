@@ -197,6 +197,10 @@ export function problems(migration: Migration): string[] {
     const args = argsOf(step);
     const timeout = step.timeout ?? 180;
     out.push(...commandProblems(args, timeout));
+    // Unlike the boolean flags, this decision takes a date in either
+    // --name value or --name=value form.
+    if (option(args, "accept-missing") !== undefined)
+      out.push(`${step.ingest}: a step can't pass --accept-missing`);
     for (const flag of REFUSED.filter((f) => args.includes(f)))
       out.push(`${step.ingest}: a step can't pass ${flag}`);
     // A requalify that stops at its budget leaves stations for a later run and still succeeds.

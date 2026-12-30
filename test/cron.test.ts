@@ -11,6 +11,10 @@ test("every Worker cron dispatches a workflow on main", async () => {
   const jsonc = readFileSync("workers/cron/wrangler.jsonc", "utf8");
   const config = parse(jsonc.replace(/^\s*\/\/.*$/gm, ""));
   assert.deepEqual(config.triggers.crons.toSorted(), Object.keys(DISPATCHES).toSorted());
+  assert.deepEqual(DISPATCHES["0 7 * * MON"], {
+    workflow: "canary.yml",
+    inputs: { weekly: "true" },
+  });
 
   const calls: { url: string; body: unknown; auth: string; type: string }[] = [];
   mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {

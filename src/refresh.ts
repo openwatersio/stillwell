@@ -35,8 +35,6 @@ import {
   stationDir,
   stationFiles,
   recentDayPath,
-  recentDayPaths,
-  RECENT_DAYS,
   historyDir,
   historyPath,
   stationListPath,
@@ -108,10 +106,11 @@ import {
 import type { SpanFile } from "./span.ts";
 import { unwrittenSplits } from "./store/splits.ts";
 import { spanWindow } from "./store/recent.ts";
-import { readAnalysis, withAnalysis } from "./store/analysis.ts";
+import { currentAnalysis, withAnalysis } from "./store/analysis.ts";
 import { mergeStationList, type EpochChange } from "./stations.ts";
 import {
   dropWithheldRows,
+  recentFiles,
   tooManyWithheld,
   withFiles,
   withheldReason,
@@ -126,6 +125,8 @@ export interface RefreshReport {
   retired: string[];
   /** Retired by the source itself, listed inactive, rather than dropped from its list. */
   withdrawn: string[];
+  /** Decisions the source asks for even if the station was already inactive. */
+  review?: string[];
   /** Withheld (`Source.withheld`): dropped from the list, with their rows in the bounds and daily files. */
   removed: string[];
   /** Removed stations whose series files are still in the store, for `ingest withhold` to delete. */
@@ -240,6 +241,8 @@ export async function refreshSource(
     positions: stale,
     kinds: kinds.stale,
   };
+  const review = fetched.flatMap((s) => (s.review ? [`${s.id}: ${s.review}`] : []));
+  if (review.length) report.review = review;
   // The list it read goes to history before it's replaced, without withheld
   // stations. A new source's snapshot, its empty list, goes after its first
   // list instead, so a run cut short between the two can't leave history with
@@ -267,7 +270,7 @@ export async function refreshSource(
 
 /**
  * A new epoch takes an `id` above any epoch directory already in the store, or
- * any epoch the daily files of the last `RECENT_DAYS` have rows for, so one restored from a
+ * any epoch the retained daily files have rows for, so one restored from a
  * snapshot never reuses another's files or rows.
  */
 async function renumberAboveFiles(
@@ -290,9 +293,7 @@ async function renumberAboveFiles(
       ? PRODUCTS.map((p) => sourceSeriesFiles(store, p, changed[0]!.source))
       : changed.flatMap((s) => PRODUCTS.map((p) => stationFiles(store, p, s.source, s.source_id)));
   const onDiskOf = await highestEpochs(patterns);
-  const inRecent = await recentEpochs(
-    recentDayPaths(store, changed[0]!.source, Date.now(), RECENT_DAYS),
-  );
+  const inRecent = await recentEpochs(await recentFiles(store, changed[0]!.source));
   for (const station of changed) {
     const known = before.get(station.id) ?? new Set<number>();
     const fresh = station.epochs.filter((e) => !known.has(e.id));
@@ -594,7 +595,7 @@ async function linkedStations(
     }
     listed.push(source);
     const bounds = await readStationBounds(boundsPath(store, source.metadata.id));
-    const analysis = await readAnalysis(store, source.metadata.id);
+    const analysis = await currentAnalysis(store, source.metadata.id, source.flaggedSpans, bounds);
     let kept = withoutWithheld(source, list).map((s) => ({
       ...s,
       ...bounds.get(s.id),
@@ -879,7 +880,7 @@ export async function listOf(store: string, source: Source): Promise<StoredStati
     throw new Error(
       `No station list for ${sourceId} in ${store}; run \`stations ${sourceId}\` to start it`,
     );
-  return withAnalysis(store, sourceId, withoutWithheld(source, list));
+  return withAnalysis(store, sourceId, withoutWithheld(source, list), source.flaggedSpans);
 }
 
 /** A list without withheld stations, which one not refreshed since they were withheld still has. */
@@ -891,7 +892,7 @@ export function withoutWithheld(source: Source, list: StoredStation[]): StoredSt
  * A source's list from the store, with each station's analysis, or null for a source whose list was never
  * started, such as one registered since the last Monthly refresh. A list that
  * existed and is gone, or series with no list, are still errors. Over HTTP, which can't list files, a list
- * counts as having existed when the published `stations.parquet` names the source, and series as a daily file of the last `RECENT_DAYS`.
+ * counts as having existed when the published `stations.parquet` names the source, and series as a retained daily file.
  */
 export async function startedListOf(
   store: string,
@@ -899,7 +900,8 @@ export async function startedListOf(
 ): Promise<StoredStation[] | null> {
   const sourceId = source.metadata.id;
   const list = await readStationList(stationListPath(store, sourceId));
-  if (list) return withAnalysis(store, sourceId, withoutWithheld(source, list));
+  if (list)
+    return withAnalysis(store, sourceId, withoutWithheld(source, list), source.flaggedSpans);
   // HTTP can't list the history or series files, so a reader there checks the published list and the daily
   // files; a list lost before its source was first published reads as never started.
   if (!listable(store)) {
@@ -907,7 +909,7 @@ export async function startedListOf(
     if (!(await exists(stationsPath(store)))) throw new Error(`no ${stationsPath(store)}`);
     if ((await publishedSources(stationsPath(store))).includes(sourceId))
       throw new Error(lostList(store, sourceId));
-    for (const path of recentDayPaths(store, sourceId, Date.now(), RECENT_DAYS))
+    for (const path of await recentFiles(store, sourceId))
       if (await exists(path))
         throw new Error(`the store has ${sourceId} series but no list for it`);
     return null;
@@ -960,17 +962,34 @@ export function epochOf(station: StoredStation): number {
 }
 
 /**
- * A list that suddenly lists fewer than half the active or live stations it
- * did is a truncated response, not half the network retiring; taken at its
- * word, it would end those stations' feeds and backfills.
+ * A truncated list can still name every gauge and lose the status that
+ * starts its feeds or backfills. Count the same IDs on both sides so a
+ * newly active gauge can't mask the loss of another.
  */
 export function shrankSharply(previous: Station[], fetched: ListedStation[]): string | null {
-  const active = previous.filter((s) => s.status === "active");
+  const active = new Set<string>();
+  const live = new Set<string>();
+  for (const s of previous) {
+    if (s.status !== "active") continue;
+    active.add(s.id);
+    if (s.live) live.add(s.id);
+  }
+  const seen = new Set<string>();
+  let stillActive = 0;
+  let stillLive = 0;
+  for (const s of fetched) {
+    if (seen.has(s.id)) return `duplicate station ${s.id}`;
+    seen.add(s.id);
+    if (s.status !== "active") continue;
+    if (active.has(s.id)) stillActive++;
+    if (s.live && live.has(s.id)) stillLive++;
+  }
   for (const [what, before, now] of [
-    ["stations", active.length, fetched.length],
-    ["live stations", active.filter((s) => s.live).length, fetched.filter((s) => s.live).length],
+    ["stations", active.size, stillActive],
+    ["live stations", live.size, stillLive],
   ] as const)
-    if (before >= 20 && now < before / 2) return `lists ${now} ${what}, down from ${before}`;
+    if (before >= 20 && now < before / 2)
+      return `lists ${now} ${what}, down from ${before} among the same IDs`;
   return null;
 }
 
@@ -1023,7 +1042,7 @@ function reportOf(
 
 /**
  * Whether a refresh's report needs a person, so the run fails: an epoch held
- * or waiting, a station the source retired itself, a moved `POSITIONS` entry,
+ * or waiting, a station the source retired or flags for review, a moved `POSITIONS` entry,
  * a `KINDS` entry the source now gives a kind of its own, or a removed
  * station whose series files `ingest withhold` hasn't deleted.
  */
@@ -1031,6 +1050,7 @@ export function needsPerson(report: RefreshReport): boolean {
   return (
     report.epochs.some((e) => e.event === "held" || e.event === "waiting") ||
     report.withdrawn.length > 0 ||
+    !!report.review?.length ||
     report.positions.length > 0 ||
     report.kinds.length > 0 ||
     report.unwithheld.length > 0
@@ -1052,6 +1072,7 @@ export function describeReport(report: RefreshReport): string[] {
     lines.push(
       `  retired ${id}${report.withdrawn.includes(id) ? ", by the source; see its log above" : ""}`,
     );
+  for (const reason of report.review ?? []) lines.push(`  ${reason}`);
   for (const c of report.changed.slice(0, 50)) lines.push(`  ${c.id}: ${c.fields.join(", ")}`);
   for (const e of report.epochs)
     lines.push(

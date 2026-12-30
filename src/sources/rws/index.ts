@@ -1,5 +1,5 @@
 import { DatumChanged } from "../../epochs.ts";
-import { Blocked, getJson, getText, HttpError } from "../../http.ts";
+import { Blocked, getJson, getText, HttpError, sleep } from "../../http.ts";
 import {
   Flag,
   stationDefaults,
@@ -545,7 +545,7 @@ async function throughOutage<T>(call: () => Promise<T>, patient = true): Promise
         throw (outage.blocked ??= new Blocked(
           `RWS answered 404 for every request across an outage: ${(error as Error).message}`,
         ));
-      await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+      await sleep(wait * 1000, "RWS's outage");
     }
   }
 }

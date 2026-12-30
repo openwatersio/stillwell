@@ -8,7 +8,8 @@
  *   node scripts/ingest.ts backfill <source> <station,...|all|preliminary|erratum:<id>> <start> <end>
  *       [--first <file>] [--shard <i>/<n>] [--refetch | --skip-written] [--skip-unscreened]
  *       [--with-inactive] [--existing-only] [--budget <minutes> [--resume]]
- *   node scripts/ingest.ts compact <source> [--days 1] [--rebuild-bounds]
+ *   node scripts/ingest.ts compact <source> [--days 1] [--rebuild-bounds] [--unattended | --recover-day YYYY-MM-DD --sha256 HASH | --keep-archive YYYY-MM-DD --sha256 HASH | --accept-missing YYYY-MM-DD]
+ *   node scripts/ingest.ts verify <source> [--budget <minutes>] [--concurrency 4] [--unattended]
  *   node scripts/ingest.ts requalify <source> <station,...|all> <start> <end> [--shard <i>/<n>]
  *       [--budget <minutes>]
  *   node scripts/ingest.ts withhold <source> [--accept-withheld]
@@ -55,7 +56,15 @@
  * last level to <source>/.state/bounds.parquet (`updateBounds` in
  * src/store/recent.ts); `--rebuild-bounds` reads every station's again rather
  * than keep the ones it knows. It prints a summary, and adds it to
- * the workflow run's page. `requalify` works the flags of stations' observed
+ * the workflow run's page. Compaction holds a day whose year files lack a
+ * reading the daily file has, or hold another value, and lists those rows in
+ * <source>/.state/held.json. `verify` asks the source about them, as a
+ * `backfill <source> <station> <year> <year + 1> --refetch` would,
+ * `--concurrency` stations at a time, and records in
+ * <source>/.state/explained.json whether its answer explains the year files
+ * (src/verify.ts); compaction then stops holding rows a record explains. It
+ * asks for `--budget` minutes and ends the run at a wait that would pass them,
+ * and `--unattended` lets a source with nothing to ask pass. `requalify` works the flags of stations' observed
  * levels out again over the years [start, end) from the store alone (src/store/requalify.ts),
  * so a QC rule change reaches stored values without fetching them again;
  * with `--budget` it starts stations only for that many minutes.
@@ -127,6 +136,7 @@ import {
 import { Dropped } from "../src/span.ts";
 import { emptyKey, keepsEmptyYears, readEmptyYears, writeEmptyYears } from "../src/empty-years.ts";
 import {
+  forgetYear,
   mergeBackfilled,
   readBackfilled,
   recordWalk,
@@ -137,14 +147,16 @@ import {
 import {
   backfillKey,
   readCampaigns,
+  reopenCampaigns,
   writeCampaign,
   type Campaign,
 } from "../src/jobs/backfill-left.ts";
 import { useDiskCache } from "../src/cache.ts";
-import { Blocked } from "../src/http.ts";
+import { compactDaily } from "../src/store/daily.ts";
+import { Blocked, fetchText, setTransport } from "../src/http.ts";
+import { verify } from "../src/verify.ts";
 import {
   chunks,
-  compactRecent,
   formatSummary,
   lastDays,
   pool,
@@ -157,7 +169,6 @@ import {
 import { appendFile, readFile } from "node:fs/promises";
 import { isHeld, splitStarts } from "../src/epochs.ts";
 import {
-  listYears,
   readStationBounds,
   setConnections,
   publishedSources,
@@ -191,7 +202,7 @@ import {
   requalifyCounts,
   type Counts,
 } from "../src/jobs/chain.ts";
-import { requalifyInWorker, WorkerDied } from "../src/store/requalify.ts";
+import { requalifyInWorker, UnreportedWrite } from "../src/store/requalify.ts";
 import {
   analyze,
   markRequalified,
@@ -253,7 +264,7 @@ import {
 import { linkedByLevels } from "../src/same-as.ts";
 import { FINDINGS, describeRefusals, refusalSummary } from "../src/checks.ts";
 import { describeComparison } from "../src/fit/datum-checks.ts";
-import { INGEST_OPTIONS } from "../src/ingest-options.ts";
+import { checkRecoveryOptions, INGEST_OPTIONS } from "../src/ingest-options.ts";
 
 useDiskCache();
 
@@ -310,6 +321,7 @@ const { positionals, values } = parseArgs({
   options: INGEST_OPTIONS,
 });
 const [command, ...args] = positionals;
+const recoveryRequested = checkRecoveryOptions(command, values);
 if (values.resume && command !== "backfill") throw new Error("--resume goes with backfill");
 
 switch (command) {
@@ -414,7 +426,7 @@ switch (command) {
     break;
   case "backfill": {
     const [source, ids, start, end] = args;
-    if (!source || !ids || !start || !end) usage();
+    if (!source || !ids || !start || !end || args.length !== 4) usage();
     if (values.budget !== undefined) {
       if (ids !== "all") throw new Error("--budget resumes `all`");
       if (!/^\d{1,3}$/.test(values.budget))
@@ -486,25 +498,32 @@ switch (command) {
   }
   case "compact": {
     const [source] = args;
-    if (!source) usage();
+    if (!source || args.length !== 1) usage();
     await compact(source, Number(values.days));
+    break;
+  }
+  case "verify": {
+    const [source] = args;
+    // Its records decide what compaction deletes, so it has no dry run.
+    if (!source || args.length !== 1 || values["dry-run"]) usage();
+    await verifySource(source);
     break;
   }
   case "withhold": {
     const [source] = args;
-    if (!source) usage();
+    if (!source || args.length !== 1 || values["dry-run"]) usage();
     await withholdStations(source);
     break;
   }
   case "drop": {
     const [source] = args;
-    if (!source) usage();
+    if (!source || args.length !== 1) usage();
     await dropStations(source);
     break;
   }
   case "misplaced": {
     const [source] = args;
-    if (!source || (values.unattended && values["dry-run"])) usage();
+    if (!source || args.length !== 1 || (values.unattended && values["dry-run"])) usage();
     await misplacedRows(source);
     break;
   }
@@ -744,6 +763,24 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   const bounds = await readStationBounds(boundsPath(store, sourceId));
   // Bounds an older build wrote have no `preliminary`, and backfill leaves them alone.
   const legacy = [...bounds.values()].some((b) => b.preliminary === undefined);
+  const failed: string[] = [];
+  // Each failure prints as it happens too, since a run killed by its time limit
+  // never reaches the summary.
+  const fail = (what: string, error: unknown) => {
+    const line = `${what}: ${error instanceof Error ? error.message : error}`;
+    failed.push(line);
+    console.error(`failed: ${line}`);
+  };
+  // Even a failed fetch can advance the preliminary bound on read-back.
+  // A migration may name its targets directly or through an erratum.
+  const targeted = ids !== "all" && ids !== "preliminary";
+  const available = (s: StoredStation) => {
+    const reason = source.backfillHold?.(s);
+    if (!reason) return true;
+    if (targeted) fail(s.id, `${reason}; refresh the station list`);
+    else console.error(`  ${s.id}: ${reason}; skipped`);
+    return false;
+  };
   if (ids === "preliminary") {
     if (legacy)
       throw new Error(
@@ -752,7 +789,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     const { runs, past, unscreened } = preliminaryRuns(
       // A held station is skipped, so it isn't listed either.
       (values.shard ? shard(list, ...parseShard(values.shard)) : list).filter(
-        (s) => !isHeld(s.epochs),
+        (s) => available(s) && !isHeld(s.epochs),
       ),
       bounds,
       start,
@@ -776,6 +813,18 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
         ? list.filter((s) => s.status === "active" || values["with-inactive"])
         : // A station named twice, by either form of its ID, is walked once.
           [...new Set(ids.split(",").map((id) => find(list, sourceId, id)))];
+  // Judge the selector before sharding and holds. An empty shard or a
+  // scheduled refetch with nothing due can be legitimate.
+  if (ids === "all" && !values["existing-only"] && named.length < list.length) {
+    const note = `${sourceId}: ${named.length} active, ${list.length - named.length} inactive. \`all\` skips inactive stations without \`--with-inactive\`.`;
+    console.log(
+      !named.length && process.env.GITHUB_ACTIONS
+        ? `::warning title=No active stations::${note}`
+        : note,
+    );
+    const page = process.env.GITHUB_STEP_SUMMARY;
+    if (page) await appendFile(page, `${note}\n`);
+  }
   if (values["existing-only"]) {
     const inventory = await readYears(store, sourceId);
     if (!inventory) throw new Error(sourceId + " has no observations inventory to refetch");
@@ -786,13 +835,19 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   }
   // A station whose new epoch is held for a decision gets nothing, in either datum.
   let wanted = named.filter((s) => {
-    if (isHeld(s.epochs)) console.error(`  ${s.id}: held for a datum change; skipped`);
+    // A datum hold mustn't hide a channel failure from a targeted request.
+    if (targeted && !available(s)) return false;
+    if (isHeld(s.epochs)) {
+      if (ids === "all") available(s);
+      console.error(`  ${s.id}: held for a datum change; skipped`);
+    }
     return !isHeld(s.epochs);
   });
   if (values.shard && ids !== "all" && ids !== "preliminary")
     throw new Error("--shard splits `all` or `preliminary`, not named stations");
   // `preliminary` took its shard before picking stations, so the cutoff list is the shard's too.
   if (values.shard && ids === "all") wanted = shard(wanted, ...parseShard(values.shard));
+  if (ids === "all") wanted = wanted.filter(available);
   if (values["with-inactive"] && ids !== "all") throw new Error("--with-inactive goes with `all`");
   if (values["skip-written"] && values.refetch)
     throw new Error("--skip-written and --refetch contradict each other");
@@ -817,6 +872,19 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   }
   const now = Date.now();
   const mode = values["skip-written"] ? "written" : values.refetch ? "none" : "complete";
+  const resumeYears =
+    values.budget !== undefined ? await readBackfilled(store, sourceId) : undefined;
+  // A retraction can reach backfilled.json while backfill.json is unwritable.
+  // Repair every affected campaign before trusting its finished stations.
+  if (resumeYears?.invalidated) {
+    const pending = new Set<string>();
+    for (const entry of resumeYears.invalidated.values()) if (entry.reopen) pending.add(entry.id);
+    if (pending.size) {
+      await reopenCampaigns(store, sourceId, pending);
+      for (const entry of resumeYears.invalidated.values()) delete entry.reopen;
+      await writeBackfilled(store, sourceId, resumeYears);
+    }
+  }
   // A budgeted run starts stations, and their years, only for that many minutes, and records the
   // ones it walked without a failure, which a run with --resume leaves out (src/jobs/backfill-left.ts).
   // 0 walks none.
@@ -849,33 +917,29 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   let unsaved = false;
   console.log(`${sourceId}: backfilling ${wanted.length} stations`);
 
-  const failed: string[] = [];
-  // Each failure prints as it happens too, since a run killed by its time limit
-  // never reaches the summary.
-  const fail = (what: string, error: unknown) => {
-    const line = `${what}: ${error instanceof Error ? error.message : error}`;
-    failed.push(line);
-    console.error(`failed: ${line}`);
-  };
   let skipped = 0;
   // Years a skip-written campaign found empty lately, skipped rather than asked again.
   // Only a source that says so keeps a record (`keepsEmptyYears`). One that
   // can't be read is neither used nor written over this run.
-  const empty =
-    mode === "written" && keepsEmptyYears(source.metadata)
-      ? await readEmptyYears(store, sourceId, now).catch((error: Error) => {
-          console.error(
-            `${sourceId}: asking for every year, recording none; the empty-years record: ${error.message}`,
-          );
-          return undefined;
-        })
-      : undefined;
+  // Any fetch can disprove an old answer. Only --skip-written trusts it.
+  const emptyRecord = keepsEmptyYears(source.metadata)
+    ? await readEmptyYears(store, sourceId, now).catch((error: Error) => {
+        console.error(
+          `${sourceId}: asking for every year, recording none; the empty-years record: ${error.message}`,
+        );
+        return undefined;
+      })
+    : undefined;
+  const empty = mode === "written" ? emptyRecord : undefined;
   // The whole years each station's levels came back for, for the source's completeness, merged
   // into the record at each write. One that can't be read now fails the run and isn't written over.
-  const backfilled: Backfilled | undefined = await readBackfilled(store, sourceId).then(
-    () => new Map(),
-    (error: Error) => void fail("backfilled years, recording none", error),
-  );
+  const previousYears =
+    resumeYears ??
+    (await readBackfilled(store, sourceId).catch((error: Error) => {
+      fail("backfilled years, recording none", error);
+      return undefined;
+    }));
+  const backfilled: Backfilled | undefined = previousYears && new Map();
   let emptyFound = false;
   // What the run's fetches and the stored years it rewrote left out as outside `SPAN_M`.
   const leftOut = new Dropped();
@@ -901,10 +965,10 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   // batch of 100 does; a run killed between saves loses only those minutes.
   let emptySaved = Date.now();
   const saveEmpty = (force = false) => {
-    if (!empty || !emptyFound) return saving;
+    if (!emptyRecord || !emptyFound) return saving;
     if (!force && Date.now() - emptySaved < 5 * 60_000) return saving;
     emptySaved = Date.now();
-    const record = new Map(empty);
+    const record = new Map(emptyRecord);
     emptyFound = false;
     saving = saving.then(() =>
       writeEmptyYears(store, sourceId, record, now).catch((error) => fail("empty years", error)),
@@ -944,14 +1008,20 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
   // A source that blocks this client fails every request after, so the run
   // stops rather than go on through its stations.
   let stopped: Blocked | undefined;
+  const rejected: [string, number, number][] = [];
+  const invalidated: NonNullable<Backfilled["invalidated"]> = new Map();
+  const reopen = new Set<string>();
   for (const batch of chunks(wanted, 100)) {
     if (stopped || Date.now() > deadline) break;
     // Their rows in the source's years say they're being written until the batch
     // ends. Before the bounds are lowered, so a batch skipped here leaves them alone.
     const ids = batch.filter((s) => s.products.includes("levels")).map((s) => s.id);
-    const written = new Map<string, YearStats>();
+    const written = new Map<string, YearStats | null>();
+    const uncertain = new Set<string>();
     // Each fetched year file's levels outside the span by month, which its row keeps.
     const counted = new Map<string, MonthCounts>();
+    const present = new Set<string>();
+    const absent = new Set<string>();
     let marked: string[];
     try {
       marked = await markYears(store, sourceId, ids);
@@ -999,6 +1069,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // stopping first, get their value back.
     const fetched = new Set<string>();
     const walked: string[] = [];
+
     await pool(batch, positive("concurrency"), async (station) => {
       if (stopped || Date.now() > deadline) return;
       const spans = spansOf(station);
@@ -1027,10 +1098,7 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               epoch.id,
             );
             plan = await yearsToFetch(dir, since, until, mode, now, station.source_qc_start);
-            if (plan.fetch.length) {
-              plan.listed ??= await listYears(dir);
-              files = seriesFiles(dir, plan.listed, readerOf(product));
-            }
+            if (plan.fetch.length) files = seriesFiles(dir, readerOf(product));
             // A station picked for its preliminary value is read again even with no year
             // left to fetch, so one the source finalized drops out.
             if (ownEpoch && (plan.fetch.length || ranges)) levels = dir;
@@ -1053,15 +1121,39 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               unfinished = cutShort = true;
               break;
             }
-            const key = emptyKey(station.id, product, epoch.id, from.getUTCFullYear());
-            if (empty?.has(key)) {
-              emptySkipped++;
-              continue;
-            }
-            const label = `${station.id} ${product} ${from.getUTCFullYear()}${epoch.id === current ? "" : ` (epoch ${epoch.id})`}`;
-            if (ownEpoch) fetched.add(station.id);
+            const year = from.getUTCFullYear();
+            const key = emptyKey(station.id, product, epoch.id, year);
+            const compacted = product === "levels" && year >= COMPACTED_SINCE;
+            const listed = plan.listed?.has(year);
+            const series = files!;
+            const stored = async () => listed || (await series.get(year)).rows.length > 0;
+            const label = `${station.id} ${product} ${year}${epoch.id === current ? "" : ` (epoch ${epoch.id})`}`;
+            const report: YearReport = { dropped: new Dropped(), allOutOfSpan: false };
+            const invalidate = () => {
+              if (emptyRecord?.delete(key)) emptyFound = true;
+              invalidated.set(key, { id: station.id, epoch: epoch.id, at: now });
+              if (product === "levels") rejected.push([station.id, epoch.id, year]);
+              reopen.add(station.id);
+              unfinished = true;
+              if (product === "levels") failedYears.add(`${epoch.id} ${year}`);
+            };
             try {
-              const report: YearReport = { dropped: new Dropped(), allOutOfSpan: false };
+              const seen = empty?.get(key);
+              if (
+                empty &&
+                seen &&
+                previousYears &&
+                Date.parse(seen) > (previousYears.invalidated?.get(key)?.at ?? -Infinity)
+              ) {
+                // Compaction can create a partial file after we cached an empty answer.
+                if (!compacted || !(await stored())) {
+                  emptySkipped++;
+                  continue;
+                }
+                empty.delete(key);
+                emptyFound = true;
+              }
+              if (ownEpoch) fetched.add(station.id);
               const rows = await backfillYear(
                 source,
                 station,
@@ -1069,11 +1161,20 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
                 from,
                 to,
                 epoch,
-                files!,
+                series,
                 written,
                 report,
               );
-              if (report.months) counted.set(files!.path(from.getUTCFullYear()), report.months);
+              if (
+                ((rows !== "empty" && rows !== undefined) ||
+                  report.dropped.count ||
+                  report.hadFile) &&
+                emptyRecord?.delete(key)
+              )
+                emptyFound = true;
+              if (report.months) counted.set(series.path(year), report.months);
+              if (product === "levels" && report.hadFile && !written.has(series.path(year)))
+                present.add(series.path(year));
               // Counted whatever came of the year, so a source whose values all turned to fill shows as that.
               if (report.dropped.count) {
                 leftOut.merge(report.dropped);
@@ -1089,24 +1190,33 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               }
               // An empty answer for a year from 2026 on that has a file, perhaps compaction's
               // last weeks, may be an outage, so it doesn't vouch for the rest of the year.
-              if (
-                rows === "empty" &&
-                product === "levels" &&
-                from.getUTCFullYear() >= COMPACTED_SINCE &&
-                plan.listed?.has(from.getUTCFullYear())
-              )
-                failedYears.add(`${epoch.id} ${from.getUTCFullYear()}`);
               if (rows === "empty") {
+                // Rejected readings are a response. Never cache them as an empty
+                // year or report a completed walk when there is no file.
+                if (report.dropped.count && !report.hadFile) {
+                  invalidate();
+                  if (product === "levels") absent.add(series.path(year));
+                  const [begin, endAt] = ranges?.get(station.id) ?? [start, end];
+                  if (
+                    campaign ||
+                    (begin.getTime() <= Date.UTC(year, 0, 1) &&
+                      Date.UTC(year + 1, 0, 1) <= Math.min(endAt.getTime(), now)) ||
+                    (keepsEmptyYears(source.metadata) && !emptyRecord)
+                  )
+                    fail(label, new Error(`no storable ${product} for the year`));
+                  continue;
+                }
                 // A year with a file keeps being asked for, so an outage never blocks its refill.
                 // One outside the station's stated record isn't recorded: publish never judges
                 // it, and a static release has centuries of them, most answered unread.
-                if (
+                const cacheable =
                   empty &&
-                  from.getUTCFullYear() >= firstStated &&
-                  from.getUTCFullYear() <= lastStated &&
-                  wholeEndedYear(from, to, now) &&
-                  !plan.listed?.has(from.getUTCFullYear())
-                ) {
+                  year >= firstStated &&
+                  year <= lastStated &&
+                  wholeEndedYear(from, to, now);
+                if ((compacted || cacheable) && (await stored())) {
+                  if (compacted) failedYears.add(`${epoch.id} ${year}`);
+                } else if (cacheable) {
                   empty.set(key, new Date(now).toISOString());
                   emptyFound = true;
                   emptyRecorded++;
@@ -1114,7 +1224,33 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
               } else if (rows !== undefined && !report.dropped.count)
                 console.log(`${label}: ${rows} rows`);
             } catch (error) {
-              // A failed year writes nothing, so its file keeps what it had.
+              // A failed neighbor read can stop QC after the target and its datum
+              // are known. Its fetch counts still belong to the target.
+              if (report.received) {
+                if (!report.hadFile) invalidate();
+                else if (emptyRecord?.delete(key)) emptyFound = true;
+              }
+              if (product === "levels" && (report.writeFailed || report.hadFile)) {
+                if (report.writeFailed) uncertain.add(station.id);
+                const file = series.path(year);
+                if (report.months) counted.set(file, report.months);
+                if (!written.has(file)) {
+                  // COPY may have landed without an acknowledgment. The failed
+                  // write invalidated the cache. An old file proves only presence.
+                  if (
+                    report.hadFile ||
+                    (await series.get(year).then(
+                      (r) => r.rows.length > 0,
+                      () => false,
+                    ))
+                  )
+                    present.add(file);
+                  else
+                    console.warn(
+                      `${label}: could not confirm a year file. Run backfill with --refetch to restore the fetch counts.`,
+                    );
+                }
+              }
               if (error instanceof Blocked) stopped ??= error;
               else fail(label, error);
               unfinished = true;
@@ -1150,18 +1286,40 @@ async function backfill(sourceId: string, ids: string, start: Date, end: Date): 
     // A batch whose record, inventory or bounds weren't written isn't done, so a budgeted run walks it again,
     // nor one whose record couldn't be read, so its years weren't recorded.
     let batchSaved = backfilled !== undefined;
+    if (reopen.size)
+      try {
+        const rows = await reopenCampaigns(store, sourceId, reopen);
+        if (campaign) campaign.rows = rows;
+        reopen.clear();
+      } catch (error) {
+        for (const entry of invalidated.values()) entry.reopen = true;
+        fail("reopening stations", error);
+        batchSaved = false;
+      }
     // Merged into the record as it is now, so a compaction's years since this run started stay.
-    if (backfilled?.size)
+    if (backfilled && (backfilled.size || rejected.length || invalidated.size))
       try {
         const record = mergeBackfilled(await readBackfilled(store, sourceId), backfilled);
+        for (const [id, epoch, year] of rejected) forgetYear(record, id, epoch, year);
+        for (const [key, value] of invalidated) (record.invalidated ??= new Map()).set(key, value);
         await writeBackfilled(store, sourceId, record);
+        invalidated.clear();
         backfilled.clear();
+        rejected.length = 0;
       } catch (error) {
         fail("backfilled years", error);
         batchSaved = false;
       }
     try {
-      await commitYears(store, sourceId, marked, written, counted);
+      await commitYears(
+        store,
+        sourceId,
+        marked.filter((id) => !uncertain.has(id)),
+        written,
+        counted,
+        present,
+        absent,
+      );
     } catch (error) {
       fail("inventory", error);
       batchSaved = false;
@@ -1312,13 +1470,12 @@ async function compact(sourceId: string, days: number): Promise<void> {
   let live = 0;
   const source = sourceOf(sourceId);
   const started = await startedListOf(storeOfSource(source.metadata), source);
+  if (!started && recoveryRequested)
+    throw new Error(`${sourceId}: recovery requires a station list`);
   if (!started) return await notStarted(sourceId);
   const summary = await reporting(`compact ${sourceId}`, async () => {
-    // The live Worker deletes a daily file after RECENT_DAYS.
     if (!Number.isInteger(days) || days < 1 || days > RECENT_DAYS)
-      throw new Error(
-        `--days must be a whole number from 1 to ${RECENT_DAYS}, the days the daily files are kept`,
-      );
+      throw new Error(`--days must be a whole number from 1 to ${RECENT_DAYS}`);
     const concurrency = positive("concurrency");
     setConnections(concurrency);
     const stations = started;
@@ -1326,20 +1483,48 @@ async function compact(sourceId: string, days: number): Promise<void> {
       (s) => s.live && s.status === "active" && s.products.includes("levels"),
     ).length;
     const [start, end] = lastDays(Date.now(), days);
-    return compactRecent({
+    return compactDaily({
       source,
       stations,
-      storeFor,
+      store: storeOfSource(source.metadata),
+      unattended: values.unattended,
+      recoverDay: values["recover-day"],
+      keepArchive: values["keep-archive"],
+      sha256: values.sha256,
+      acceptMissing: values["accept-missing"],
       concurrency,
       start,
       end,
       rebuildBounds: values["rebuild-bounds"],
     });
   });
-  // A failed fold left its year file as it was; a person should look.
+  // A failed fold can leave a changed file. Surface the error even if its reread succeeded.
   if (summary.failed.length) process.exitCode = 1;
   // Every live station silent means the daily files are missing, empty or not being written.
   else if (live && summary.stale.length >= live) await liveSilent(sourceId);
+}
+
+/**
+ * Ask the source about the rows compaction holds (src/verify.ts). Its answers
+ * must be the source's current ones, so the disk cache is set aside.
+ */
+async function verifySource(sourceId: string): Promise<void> {
+  const source = sourceOf(sourceId);
+  if (!source.observations) {
+    if (values.unattended) return note(`${sourceId}: no observations to ask, nothing to verify`);
+    throw new Error(`${sourceId} has no observations to ask`);
+  }
+  const budget = values.budget === undefined ? undefined : Math.round((budgetMs() + 1) / 60_000);
+  const store = storeOfSource(source.metadata);
+  const started = await startedListOf(store, source);
+  if (!started) return notStarted(sourceId);
+  setTransport(fetchText);
+  const concurrency = positive("concurrency");
+  setConnections(concurrency);
+  const summary = await reporting(`verify ${sourceId}`, () =>
+    verify({ source, stations: started, store, budget, concurrency }),
+  );
+  if (summary.failed.length) process.exitCode = 1;
 }
 
 /**
@@ -1486,7 +1671,7 @@ async function requalifyStations(
           );
         continue;
       }
-      const died = new Set<string>();
+      const uncertain = new Set<string>();
       const late = await poolUntil(batch, positive("concurrency"), until, async (station) => {
         try {
           const { files, changed, dropped, warnings } = await requalifyInWorker(
@@ -1507,19 +1692,18 @@ async function requalifyStations(
           for (const w of warnings) (s.warned ??= []).push(`${station.id}: ${w}`);
         } catch (error) {
           s.failed.push(`${station.id}: ${error instanceof Error ? error.message : error}`);
-          if (error instanceof WorkerDied) died.add(station.id);
+          if (error instanceof UnreportedWrite) uncertain.add(station.id);
           return;
         }
         await finished?.(station.id);
       });
       left.push(...late.map((station) => station.id));
       try {
-        // A station whose worker died stays marked, so the next reconcile reads
-        // its files: the worker may have written one it couldn't report.
+        // Both a worker that dies and a write that throws can leave an unreported file.
         await commitYears(
           store,
           sourceId,
-          marked.filter((id) => !died.has(id)),
+          marked.filter((id) => !uncertain.has(id)),
           written,
         );
       } catch (error) {
@@ -1575,6 +1759,8 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     all: values.all,
     ...(only ? { only } : {}),
     references: await loadReferences(store, sourceId, shown, values["accept-matches"]),
+    // Preserve progress if a later batch or the datums process runs out of memory.
+    checkpoint: (saved) => reportLeft(fitCounts(saved)),
     ...until,
     // Each station on a thread of its own, as many at once as the machine has cores for.
     concurrency: positive("concurrency"),
@@ -1590,7 +1776,11 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     if (file) await appendFile(file, ["```", ...out, "```", ""].join("\n"));
   };
   // The fit's report first, so a datums step that throws doesn't hide it.
-  await summary(lines);
+  await summary(lines).catch((error) => {
+    // A summary error shouldn't prevent counting or reducing outstanding datums.
+    console.error(error);
+    process.exitCode = 1;
+  });
   if (report.failed.length) process.exitCode = 1;
   // From the fits just written, so a station fitted in this run has its datums reduced in it too.
   const datums = await datumsSource(store, source, list, {
@@ -1600,15 +1790,16 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
     ...(only ? { only } : {}),
     ...until,
     fitted: report.fitted,
+    checkpoint: (saved) => reportLeft(fitCounts(report, saved)),
     concurrency: positive("concurrency"),
     log: (line) => console.log(line),
   });
+  await reportLeft(fitCounts(report, datums));
   await summary([
     `datums ${sourceId}: ${datums.reduced.length} reduced, ${datums.none.length} of them without observed datums, ${datums.current} current, ${datums.waiting.length} being written, ${datums.stale.length} waiting for a fit, ${datums.left} left for the next run, ${datums.failed.length} failed`,
     ...datums.failed.map((f) => `  failed ${f}`),
   ]);
   if (datums.failed.length) process.exitCode = 1;
-  await reportLeft(fitCounts(report, datums));
   // Not counted as left, and a source that finalizes waits whole for one station: a green run
   // that fitted nothing says why.
   if (report.waiting.length && process.env.GITHUB_ACTIONS)
@@ -1619,8 +1810,8 @@ async function fitStations(sourceId: string, ids?: string): Promise<void> {
 
 /**
  * Writes a budgeted run's counts as the step's `left`, `done` and `waiting` outputs, which the Ingest
- * workflow's `next` job and the Monthly workflow's fit read. A run that ends before its count
- * writes none, and queues nothing.
+ * workflow's `next` job and the Monthly workflow's fit read. The last values for
+ * each output win, so the datums report replaces the fit checkpoints.
  */
 async function reportLeft(counts: Counts): Promise<void> {
   const file = process.env.GITHUB_OUTPUT;
@@ -1863,14 +2054,16 @@ function parseYear(value: string): number {
 }
 
 function parseDate(value: string): Date {
-  const date = new Date(/^\d{4}$/.test(value) ? `${value}-01-01T00:00:00Z` : value);
-  if (Number.isNaN(date.getTime())) throw new Error(`Not a date: ${value}`);
+  const day = /^\d{4}$/.test(value) ? `${value}-01-01` : value;
+  const date = new Date(day);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day)
+    throw new Error(`Not a date: ${value}`);
   return date;
 }
 
 function usage(): never {
   console.error(
-    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--existing-only] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
+    "usage: ingest.ts stations [source...] [--accept-epochs] [--accept-withheld] [--no-publish] | publish | links [--concurrency N] [--prune] | matches [--concurrency N] [--accept-matches] [--prune] | backfill <source> <station,...|all|preliminary|erratum:ID> <start> <end> [--first FILE] [--shard I/N] [--refetch | --skip-written] [--skip-unscreened] [--with-inactive] [--existing-only] [--budget MINUTES [--resume]] | compact <source> [--days N] [--rebuild-bounds] [--unattended | --recover-day YYYY-MM-DD --sha256 HASH | --keep-archive YYYY-MM-DD --sha256 HASH | --accept-missing YYYY-MM-DD] | verify <source> [--budget MINUTES] [--concurrency N] [--unattended] | requalify <source> <station,...|all> <start> <end> [--shard I/N] [--budget MINUTES] | withhold <source> [--accept-withheld] | drop <source> [--dry-run] | misplaced <source> [--dry-run | --unattended] | delete-years <source> <station> <epoch> <year,...> | inventory <source> [--rebuild-inventory] | analyze <source> [--all] [--requalify [--budget MINUTES]] | fit <source> [station,...] [--all] [--shard I/N] [--concurrency N] [--budget MINUTES] [--only-fitted] [--accept-matches]",
   );
   process.exit(1);
 }

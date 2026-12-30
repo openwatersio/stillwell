@@ -1,0 +1,108 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:example-open:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:example-open-agency",
+  "permission": [
+    {
+      "action": "derive",
+      "target": {
+        "source": "example-open"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Open Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
+        }
+      ]
+    },
+    {
+      "action": "distribute",
+      "target": {
+        "source": "example-open"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Open Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
+        }
+      ]
+    },
+    {
+      "action": "reproduce",
+      "target": {
+        "source": "example-open"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Open Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
+        }
+      ]
+    },
+    {
+      "action": "display",
+      "target": {
+        "source": "example-open"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Open Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "target": {
+        "source": "example-open"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Example Open Agency"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://example.org/open-agency/licence",
+          "readOn": "2026-11-02",
+          "section": "Reuse"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

@@ -7,6 +7,5 @@ src/sources/uhslc/contributors.ts
 src/sources/uhslc/contributors.md
 src/sources/gesla/contributors.md
 .cla.json
-site/dist/
 site/.astro/
 site/.shots/

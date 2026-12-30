@@ -1,0 +1,181 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:decision:dwr:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:stillwell",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "dwr"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://data.cnra.ca.gov/api/3/action/package_show?id=fcba3a88-a359-4a71-a58c-6b0ff8fdc53f",
+          "readOn": "2026-12-26",
+          "section": "Portal record: licence not specified, open flag false, access public, credit and use constraints empty",
+          "digest": "sha256:ec0313caa3d98327907c9a283983989034715f358cc5d7f53b55071e087a82b4"
+        },
+        {
+          "url": "https://wdl.water.ca.gov/ContinuousData.aspx",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "dwr"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://data.cnra.ca.gov/api/3/action/package_show?id=fcba3a88-a359-4a71-a58c-6b0ff8fdc53f",
+          "readOn": "2026-12-26",
+          "section": "Portal record: licence not specified, open flag false, access public, credit and use constraints empty",
+          "digest": "sha256:ec0313caa3d98327907c9a283983989034715f358cc5d7f53b55071e087a82b4"
+        },
+        {
+          "url": "https://wdl.water.ca.gov/ContinuousData.aspx",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "dwr"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://data.cnra.ca.gov/api/3/action/package_show?id=fcba3a88-a359-4a71-a58c-6b0ff8fdc53f",
+          "readOn": "2026-12-26",
+          "section": "Portal record: licence not specified, open flag false, access public, credit and use constraints empty",
+          "digest": "sha256:ec0313caa3d98327907c9a283983989034715f358cc5d7f53b55071e087a82b4"
+        },
+        {
+          "url": "https://wdl.water.ca.gov/ContinuousData.aspx",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "dwr"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://data.cnra.ca.gov/api/3/action/package_show?id=fcba3a88-a359-4a71-a58c-6b0ff8fdc53f",
+          "readOn": "2026-12-26",
+          "section": "Portal record: licence not specified, open flag false, access public, credit and use constraints empty",
+          "digest": "sha256:ec0313caa3d98327907c9a283983989034715f358cc5d7f53b55071e087a82b4"
+        },
+        {
+          "url": "https://wdl.water.ca.gov/ContinuousData.aspx",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "dwr"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://data.cnra.ca.gov/api/3/action/package_show?id=fcba3a88-a359-4a71-a58c-6b0ff8fdc53f",
+          "readOn": "2026-12-26",
+          "section": "Portal record: licence not specified, open flag false, access public, credit and use constraints empty",
+          "digest": "sha256:ec0313caa3d98327907c9a283983989034715f358cc5d7f53b55071e087a82b4"
+        },
+        {
+          "url": "https://wdl.water.ca.gov/ContinuousData.aspx",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "dwr"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://data.cnra.ca.gov/api/3/action/package_show?id=fcba3a88-a359-4a71-a58c-6b0ff8fdc53f",
+          "readOn": "2026-12-26",
+          "section": "Portal record: licence not specified, open flag false, access public, credit and use constraints empty",
+          "digest": "sha256:ec0313caa3d98327907c9a283983989034715f358cc5d7f53b55071e087a82b4"
+        },
+        {
+          "url": "https://wdl.water.ca.gov/ContinuousData.aspx",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

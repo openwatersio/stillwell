@@ -1,0 +1,211 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:decision:cdec:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:stillwell",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "cdec"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/general.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant",
+          "digest": "sha256:123c68858fb1eda8f783066ec0a0c87824ddbc907ef7861888b64c685c5f5e97"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/CDECContact.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        },
+        {
+          "url": "https://cityofpetaluma.org/terms-of-use/",
+          "readOn": "2026-12-26",
+          "section": "Ownership: terms of the operator of station PTB"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "cdec"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/general.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant",
+          "digest": "sha256:123c68858fb1eda8f783066ec0a0c87824ddbc907ef7861888b64c685c5f5e97"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/CDECContact.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        },
+        {
+          "url": "https://cityofpetaluma.org/terms-of-use/",
+          "readOn": "2026-12-26",
+          "section": "Ownership: terms of the operator of station PTB"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "cdec"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/general.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant",
+          "digest": "sha256:123c68858fb1eda8f783066ec0a0c87824ddbc907ef7861888b64c685c5f5e97"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/CDECContact.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        },
+        {
+          "url": "https://cityofpetaluma.org/terms-of-use/",
+          "readOn": "2026-12-26",
+          "section": "Ownership: terms of the operator of station PTB"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "cdec"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/general.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant",
+          "digest": "sha256:123c68858fb1eda8f783066ec0a0c87824ddbc907ef7861888b64c685c5f5e97"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/CDECContact.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        },
+        {
+          "url": "https://cityofpetaluma.org/terms-of-use/",
+          "readOn": "2026-12-26",
+          "section": "Ownership: terms of the operator of station PTB"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "cdec"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/general.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant",
+          "digest": "sha256:123c68858fb1eda8f783066ec0a0c87824ddbc907ef7861888b64c685c5f5e97"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/CDECContact.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        },
+        {
+          "url": "https://cityofpetaluma.org/terms-of-use/",
+          "readOn": "2026-12-26",
+          "section": "Ownership: terms of the operator of station PTB"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "cdec"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://water.ca.gov/Conditions-of-Use",
+          "readOn": "2026-12-26",
+          "section": "Privacy notice, security notice calling the system for official use, and disclaimer; no licence stated"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/general.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant",
+          "digest": "sha256:123c68858fb1eda8f783066ec0a0c87824ddbc907ef7861888b64c685c5f5e97"
+        },
+        {
+          "url": "https://cdec.water.ca.gov/CDECContact.html",
+          "readOn": "2026-12-26",
+          "section": "Footer: State of California copyright line, no grant"
+        },
+        {
+          "url": "https://cityofpetaluma.org/terms-of-use/",
+          "readOn": "2026-12-26",
+          "section": "Ownership: terms of the operator of station PTB"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

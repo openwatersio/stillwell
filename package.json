@@ -34,6 +34,7 @@
     "cross-check": "node scripts/cross-check.ts",
     "uhslc:contributors": "node scripts/uhslc-contributors.ts",
     "gesla:contributors": "node scripts/gesla-contributors.ts",
+    "meds:catalog": "node scripts/meds-catalog.ts",
     "gesla:coverage": "node scripts/gesla-coverage.ts",
     "test": "node --test 'test/**/*.test.ts'",
     "typecheck": "tsc --noEmit && tsc --noEmit -p workers/live",
@@ -43,22 +44,27 @@
   },
   "dependencies": {
     "@duckdb/node-api": "^2.0.0-r.1",
-    "@openwaters/almanac": "^0.15.0",
+    "@openwaters/almanac": "^0.16.0",
     "@slackwater/database": "^1.0.1-beta.20261107",
-    "@slackwater/datums": "^0.1.0-beta.1",
-    "@slackwater/engine": "https://pkg.pr.new/openwatersio/slackwater/@slackwater/engine@629",
+    "@slackwater/datums": "^2.0.0",
+    "@slackwater/engine": "^2.0.0",
     "fzstd": "^0.1.1",
-    "hyparquet": "^1.34.1",
+    "hyparquet": "^1.35.3",
     "ml-matrix": "^6.15.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@cloudflare/containers": "^0.3.7",
-    "@cloudflare/workers-types": "^5.20261203.1",
-    "@types/node": "^26.6.11",
-    "prettier": "^3.10.2",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/jsonld": "^1.5.15",
+    "@types/node": "^26.6.12",
+    "jsonld": "^9.0.0",
+    "prettier": "^3.10.3",
     "prettier-plugin-astro": "^1.1.2",
-    "typescript": "^7.0.2",
-    "wrangler": "^4.171.0"
-  }
+    "typescript": "^7.1.2",
+    "wrangler": "^4.176.1"
+  },
+  "workspaces": [
+    "scripts/deception"
+  ]
 }

@@ -1,6 +1,18 @@
+import { recentUrls } from "../site/src/lib/paths.ts";
 import assert from "node:assert/strict";
+import { retainedDays } from "../src/store/folds.ts";
+import { compactDaily, dailyVersion } from "../src/store/daily.ts";
 import { readBackfilled } from "../src/backfilled.ts";
-import { chmodSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
+import {
+  existsSync,
+  unlinkSync,
+  readFileSync,
+  writeFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -14,12 +26,14 @@ import {
   readObservations,
   type StationObservation,
   readStationBounds,
+  readYearStats,
   setConnections,
   writeObservations,
   writeRecent,
   writeStationBounds,
 } from "../src/store/parquet.ts";
-import { boundsPath, recentDayPath, seriesPath } from "../src/store/paths.ts";
+import { boundsPath, foldsPath, recentDayPath, seriesPath } from "../src/store/paths.ts";
+import { readYears, reconcileYears } from "../src/store/years.ts";
 import {
   compactRecent,
   formatSummary,
@@ -39,6 +53,8 @@ import {
   type Source,
   type Station,
 } from "../src/schema.ts";
+import { errata, sourceOf } from "../src/sources/index.ts";
+import { withErrata } from "../src/errata.ts";
 import * as usgs from "../src/sources/usgs/index.ts";
 
 const HOUR = 3_600_000;
@@ -585,6 +601,953 @@ describe("compactRecent", () => {
       ["2026-11-04T00:00:00.000Z", "2026-11-05T00:00:00.000Z"],
     );
     assert.equal(new Date(lastDays(NOW, 6)[0]).toISOString(), "2026-10-30T00:00:00.000Z");
+  });
+
+  it("overlays only today and the six days still in the ordinary fold", () => {
+    const urls = recentUrls("test", undefined, Date.UTC(2027, 0, 7));
+    assert.equal(urls.length, 7);
+    assert.ok(urls[0]!.endsWith("/2027-01-01.parquet"));
+    assert.ok(urls.at(-1)!.endsWith("/2027-01-07.parquet"));
+  });
+
+  for (const existing of [true, false])
+    it(`requires review after six missed folds with ${existing ? "an existing" : "a missing"} December file`, async (t) => {
+      t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 7) });
+      const root = store();
+      const a = station("a");
+      const last = Date.UTC(2026, 11, 31, 23);
+      await writeDays(root, [[{ ...at(last, 3, last + 20), station: a.id, epoch: 1 }]]);
+      const file = seriesPath(root, "levels", "test", "a", 2026);
+      const prior = existing ? [at(last - DAY, 1)] : [];
+      if (existing) await writeObservations(file, prior, "NAP");
+      const [start, end] = lastDays(Date.UTC(2027, 0, 7), 6);
+      const summary = await compactDaily({
+        source: source({}),
+        stations: [a],
+        store: root,
+        start,
+        end,
+        unattended: true,
+      });
+      assert.deepEqual(summary.stale, [a.id]);
+      assert.match(summary.failed.join(" "), /gap/);
+      assert.deepEqual(await readObservations(file), prior);
+      const recoverDay = "2026-12-31";
+      const sha256 = (await dailyVersion(recentDayPath(root, "test", recoverDay)))!;
+      const reviewed = await compactDaily({
+        store: root,
+        stations: [a],
+        source: source({}),
+        start,
+        end,
+        recoverDay,
+        sha256,
+      });
+      assert.deepEqual(reviewed.failed, []);
+      assert.deepEqual(await readObservations(file), [...prior, at(last, 3, last + 20)]);
+    });
+
+  it("expires only a previously acknowledged version after 30 whole days", async () => {
+    const root = store();
+    const a = station("a");
+    const day = Date.UTC(2026, 0, 1);
+    const path = recentDayPath(root, "test", "2026-01-01");
+    const put = (level: number) =>
+      writeDays(root, [[{ ...at(day, level), epoch: 1, station: a.id }]]);
+    const run = (days: number) =>
+      compactDaily({
+        source: source({}),
+        stations: [a],
+        store: root,
+        unattended: true,
+        start: day + (days - 1) * DAY,
+        end: day + days * DAY,
+      });
+    await put(1);
+    const tag = await dailyVersion(path);
+    await run(1);
+    const ledger = foldsPath(root, "test");
+    assert.equal(JSON.parse(readFileSync(ledger, "utf8")).folded["2026-01-01"], tag);
+    await put(2);
+    // A replaced export's difference waits for `verify` until the day expires.
+    const early = await run(7);
+    assert.deepEqual(early.failed, []);
+    assert.match(early.warned?.join(" ") ?? "", /held until .*differs from the export/);
+    await run(30);
+    assert.ok(existsSync(path));
+    await put(2);
+    await run(31);
+    assert.ok(existsSync(path));
+    assert.deepEqual(await readObservations(seriesPath(root, "levels", "test", "a", 2026)), [
+      at(day, 1),
+    ]);
+    assert.match((await run(32)).failed.join(" "), /differs from the export/);
+    assert.ok(existsSync(path));
+    const reviewed = await compactDaily({
+      source: source({}),
+      stations: [a],
+      store: root,
+      start: day + 31 * DAY,
+      end: day + 32 * DAY,
+      recoverDay: "2026-01-01",
+      sha256: (await dailyVersion(path))!,
+    });
+    assert.deepEqual(reviewed.failed, []);
+    await run(33);
+    assert.ok(!existsSync(path));
+    assert.deepEqual(JSON.parse(readFileSync(ledger, "utf8")).folded, {});
+  });
+
+  it("keeps an ambiguous older gap for review and restores just the requested day without reversing a correction", async () => {
+    const root = store();
+    const a = station("a");
+    const day = Date.UTC(2026, 0, 1);
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    await writeObservations(file, [at(day, 4)], "NAP");
+    await writeDays(root, [
+      [day, day + HOUR, day + DAY].map((t) => ({ ...at(t, 1, t + 30), station: a.id, epoch: 1 })),
+    ]);
+    const options = {
+      source: source({}),
+      stations: [a],
+      store: root,
+      start: day + 40 * DAY,
+      end: day + 41 * DAY,
+    };
+    const run = () => compactDaily({ ...options, unattended: true });
+    const first = await run();
+    assert.equal(first.failed.length, 2);
+    assert.deepEqual(await readObservations(file), [at(day, 4)]);
+    await assert.rejects(
+      compactDaily({ ...options, unattended: true, recoverDay: "2026-01-01" }),
+      /manual/,
+    );
+    await assert.rejects(compactDaily({ ...options, recoverDay: "2026-02-30" }), /UTC day/);
+    const sha256 = (await dailyVersion(recentDayPath(root, "test", "2026-01-01")))!;
+    const restored = await compactDaily({ ...options, recoverDay: "2026-01-01", sha256 });
+    assert.deepEqual(restored.failed, []);
+    assert.deepEqual(await readObservations(file), [
+      at(day, 4),
+      at(day + HOUR, 1, day + HOUR + 30),
+    ]);
+    const next = await run();
+    assert.equal(next.failed.length, 1);
+    assert.ok(!existsSync(recentDayPath(root, "test", "2026-01-01")));
+    assert.ok(existsSync(recentDayPath(root, "test", "2026-01-02")));
+  });
+
+  it("keeps a failed, held or unknown station's day, even beside an empty export", async () => {
+    const root = store();
+    const a = station("a");
+    const day = Date.UTC(2026, 0, 1);
+    const old = recentDayPath(root, "test", "2026-01-01");
+    const empty = recentDayPath(root, "test", "2026-01-02");
+    await writeDays(root, [[{ ...at(day, 1), station: a.id, epoch: 1 }]]);
+    await writeRecent(empty, [[]]);
+    const run = (stations: StoredStation[]) =>
+      compactDaily({
+        source: source({}),
+        stations,
+        store: root,
+        start: day + 40 * DAY,
+        end: day + 41 * DAY,
+        unattended: true,
+      });
+    const wrong = station("a", { epochs: [epoch(2, "NAP")] });
+    assert.match((await run([wrong])).failed.join(" "), /no epoch/);
+    assert.deepEqual(
+      Object.keys(JSON.parse(readFileSync(foldsPath(root, "test"), "utf8")).folded),
+      ["2026-01-02"],
+    );
+    assert.match((await run([station("b")])).failed.join(" "), /unknown/);
+    const held = station("a", {
+      epochs: [
+        epoch(1, "NAP"),
+        epoch(2, "MSL", { state: "held", since: new Date(day).toISOString() }),
+      ],
+    });
+    assert.match((await run([held])).waiting.join(" "), /test\/a/);
+    assert.ok(existsSync(old));
+    assert.ok(!existsSync(empty));
+    assert.match((await run([a])).failed.join(" "), /gap/);
+    await writeObservations(seriesPath(root, "levels", "test", "a", 2026), [at(day, 1)], "NAP");
+    assert.deepEqual((await run([a])).failed, []);
+    assert.ok(existsSync(old));
+    await run([a]);
+    assert.ok(!existsSync(old));
+  });
+
+  it("checks a retained file again if the archive alone was restored", async () => {
+    const root = store();
+    const a = station("a");
+    const day = Date.UTC(2026, 0, 1);
+    const path = recentDayPath(root, "test", "2026-01-01");
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    await writeDays(root, [[{ ...at(day, 1), station: a.id, epoch: 1 }]]);
+    const options = { source: source({}), stations: [a], store: root };
+    await compactDaily({ ...options, start: day, end: day + DAY });
+    await writeObservations(file, [at(day + HOUR, 4)], "NAP");
+    const early = await compactDaily({
+      ...options,
+      start: day + DAY,
+      end: day + 7 * DAY,
+      unattended: true,
+    });
+    assert.deepEqual(early.failed, []);
+    assert.match(
+      early.warned?.join(" ") ?? "",
+      /held until .*test\/a .*gap at 2026-01-01T00:00:00Z/,
+    );
+    assert.ok(existsSync(path));
+    const old = { ...options, start: day + 31 * DAY, end: day + 32 * DAY };
+    assert.match((await compactDaily({ ...old, unattended: true })).failed.join(" "), /gap/);
+    assert.ok(existsSync(path));
+    assert.deepEqual(await readObservations(file), [at(day + HOUR, 4)]);
+    await assert.rejects(
+      compactDaily({ ...old, unattended: true, keepArchive: "2026-01-01" }),
+      /manual/,
+    );
+    const keepArchive = "2026-01-01";
+    await assert.rejects(compactDaily({ ...old, keepArchive }), /sha256/);
+    const stale = await compactDaily({ ...old, keepArchive, sha256: "0".repeat(64) });
+    assert.match(stale.failed.join(" "), /differs from the reviewed/);
+    assert.ok(existsSync(path));
+    assert.deepEqual(
+      (await compactDaily({ ...old, keepArchive, sha256: (await dailyVersion(path))! })).failed,
+      [],
+    );
+    assert.ok(!existsSync(path));
+    assert.deepEqual(await readObservations(file), [at(day + HOUR, 4)]);
+  });
+
+  it("a wider manual window keeps later corrections, withdrawals, and finalized values", async () => {
+    const root = store(),
+      a = station("a");
+    const day = Date.UTC(2026, 0, 1);
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    const verified = { ...at(day, 2), flag: Flag.good };
+    await writeObservations(file, [verified, at(day + HOUR, 4)], "NAP");
+    await writeDays(root, [
+      [0, 1, 2].map((h) => ({ ...at(day + h * HOUR, 1), station: a.id, epoch: 1 })),
+    ]);
+    const s = await compactDaily({
+      source: source({}),
+      stations: [a],
+      store: root,
+      start: day,
+      end: day + 25 * DAY,
+    });
+    assert.equal(s.failed.length, 1);
+    assert.match(s.failed[0]!, /01:00:00Z/);
+    assert.match(s.failed[0]!, /02:00:00Z/);
+    assert.doesNotMatch(s.failed[0]!, /T00:00/);
+    assert.deepEqual(await readObservations(file), [verified, at(day + HOUR, 4)]);
+  });
+
+  it("folds known stations beside a withheld station, but keeps the day pending", async () => {
+    const root = store(),
+      a = station("a"),
+      b = station("b");
+    const input = source({});
+    input.withheld = (id) => (id === "a" ? "owner" : null);
+    await writeDays(root, [[a, b].map((st) => ({ ...at(start, 1), station: st.id, epoch: 1 }))]);
+    const result = await compactDaily({ source: input, stations: [a, b], store: root, start, end });
+    assert.match(result.failed.join(" "), /withheld/);
+    assert.deepEqual(await readObservations(seriesPath(root, "levels", "test", "a", 2026)), []);
+    assert.deepEqual(await readObservations(seriesPath(root, "levels", "test", "b", 2026)), [
+      at(start, 1),
+    ]);
+    assert.deepEqual(JSON.parse(readFileSync(foldsPath(root, "test"), "utf8")).pending, [
+      "2026-11-04",
+    ]);
+  });
+
+  it("rotates past corrupt epochs and probes retained dates outside a short listing", async () => {
+    const root = store(),
+      a = station("a");
+    const day = Date.UTC(2026, 0, 1);
+    await writeDays(root, [
+      [0, 1, 2, 3].map((i) => ({
+        ...at(day + i * DAY, 2),
+        station: a.id,
+        epoch: i === 3 ? 1 : 99,
+      })),
+    ]);
+    const run = () =>
+      compactDaily({
+        source: source({}),
+        stations: [a],
+        store: root,
+        start: day + 45 * DAY,
+        end: day + 46 * DAY,
+        unattended: true,
+      });
+    await writeObservations(
+      seriesPath(root, "levels", "test", "a", 2026),
+      [at(day + 3 * DAY, 2)],
+      "NAP",
+    );
+    assert.equal((await run()).failed.length, 3);
+    // The fourth day rotates in. Keep errors visible for the other
+    // three, including whichever one this batch doesn't read again.
+    const next = await run();
+    assert.equal(next.failed.length, 3);
+    assert.match(next.failed.join(" "), /2026-01-03/);
+    assert.deepEqual(await readObservations(seriesPath(root, "levels", "test", "a", 2026)), [
+      at(day + 3 * DAY, 2),
+    ]);
+    const record = JSON.parse(readFileSync(foldsPath(root, "test"), "utf8"));
+    assert.ok(record.folded["2026-01-04"]);
+    assert.ok(record.pending.includes("2026-01-01"));
+    const retained = retainedDays(record, day + 47 * DAY);
+    for (const d of ["2026-01-01", "2026-01-04", "2026-02-16"]) assert.ok(retained.has(d));
+  });
+
+  it("verifies the day leaving the live window even with a full backlog", async () => {
+    const root = store(),
+      a = station("a");
+    const day = Date.UTC(2026, 0, 20);
+    const input = { source: source({}), stations: [a], store: root };
+    const row = (time: number, level: number) => ({ ...at(time, level), station: a.id, epoch: 1 });
+    await writeDays(root, [[row(day, 1)]]);
+    await compactDaily({ ...input, start: day, end: day + DAY });
+    await assert.rejects(
+      compactDaily({
+        ...input,
+        start: day + DAY,
+        end: day + 2 * DAY,
+        recoverDay: "2026-01-20",
+        sha256: (await dailyVersion(recentDayPath(root, "test", "2026-01-20")))!,
+      }),
+      /six/,
+    );
+    await writeDays(root, [[row(day, 2), ...[12, 13, 14, 15].map((i) => row(day - i * DAY, 1))]]);
+    const result = await compactDaily({
+      ...input,
+      start: day + DAY,
+      end: day + 7 * DAY,
+      unattended: true,
+    });
+    // Checked, and held for `verify` until the day expires.
+    assert.doesNotMatch(result.failed.join(" "), /2026-01-20/);
+    assert.match(result.warned?.join(" ") ?? "", /2026-01-20: held until .*differs/);
+  });
+
+  it("recognizes a stored time between epochs and can retire a reviewed export despite a later hold", async () => {
+    const root = store(),
+      a = station("a");
+    const day = Date.UTC(2026, 0, 1);
+    const name = "2026-01-01";
+    const file = recentDayPath(root, "test", name);
+    await writeDays(root, [[{ ...at(day, 1), epoch: 1, station: a.id }]]);
+    const input = { source: source({}), stations: [a], store: root };
+    await compactDaily({ ...input, start: day, end: day + DAY });
+    const split = station("a", {
+      epochs: [
+        epoch(1, "NAP", { state: "closed", until: "2026-01-01T00:00:00Z" }),
+        epoch(2, "NHN", { since: "2026-01-02T00:00:00Z" }),
+      ],
+    });
+    const after = await compactDaily({
+      ...input,
+      stations: [split],
+      start: day + DAY,
+      end: day + 7 * DAY,
+      unattended: true,
+    });
+    assert.deepEqual(after.failed, []);
+    assert.ok(existsSync(file));
+    const held = station("a", {
+      epochs: [epoch(1, "NAP"), epoch(2, "NHN", { state: "held", since: "2026-01-01T00:00:00Z" })],
+    });
+    const old = { ...input, stations: [held], start: day + 31 * DAY, end: day + 32 * DAY };
+    assert.equal((await compactDaily({ ...old, unattended: true })).waiting.length, 1);
+    const heldRecovery = await compactDaily({
+      ...old,
+      recoverDay: name,
+      sha256: (await dailyVersion(file))!,
+    });
+    assert.match(heldRecovery.failed.join(" "), /datum still held/);
+    assert.ok(existsSync(file));
+    const result = await compactDaily({
+      ...old,
+      keepArchive: name,
+      sha256: (await dailyVersion(file))!,
+    });
+    assert.deepEqual(result.failed, []);
+    assert.ok(!existsSync(file));
+  });
+
+  it("keeps a missing reading between epochs out of both files even with manual recovery", async () => {
+    const root = store();
+    const a = station("a", {
+      epochs: [
+        epoch(1, "NAP", { state: "closed", until: "2026-01-01T00:00:00Z" }),
+        epoch(2, "NHN", { since: "2026-01-02T00:00:00Z" }),
+      ],
+    });
+    const day = Date.UTC(2026, 0, 1);
+    const name = "2026-01-01";
+    await writeDays(root, [[{ ...at(day, 1), station: a.id, epoch: 1 }]]);
+    const input = {
+      source: source({}),
+      stations: [a],
+      store: root,
+      start: day + 31 * DAY,
+      end: day + 32 * DAY,
+    };
+    const file = recentDayPath(root, "test", name);
+    for (const options of [
+      { unattended: true },
+      { recoverDay: name, sha256: (await dailyVersion(file))! },
+    ]) {
+      const result = await compactDaily({ ...input, ...options });
+      assert.match(result.failed.join(" "), /outside epoch 1/);
+      for (const id of [1, 2])
+        assert.ok(!existsSync(seriesPath(root, "levels", "test", "a", 2026, id)));
+      assert.ok(existsSync(file));
+    }
+  });
+
+  it("keeps unexplained disappearances pending even when an earlier export was folded", async () => {
+    const root = store(),
+      a = station("a");
+    const day = Date.UTC(2026, 0, 1);
+    const input = { source: source({}), stations: [a], store: root };
+    await writeDays(root, [
+      [1, 99].map((epoch, i) => ({ ...at(day + i * DAY, 1), station: a.id, epoch })),
+    ]);
+    await compactDaily({ ...input, start: day, end: day + 2 * DAY });
+    const old = { ...input, start: day + 32 * DAY, end: day + 33 * DAY };
+    const acceptMissing = "2026-01-02";
+    await assert.rejects(compactDaily({ ...old, acceptMissing }), /no export/);
+    for (const date of ["2026-01-01", acceptMissing]) unlinkSync(recentDayPath(root, "test", date));
+    const scan = () => compactDaily({ ...old, unattended: true });
+    const first = await scan();
+    assert.equal(first.failed.length, 2);
+    assert.match(first.failed.join(" "), /01-01.*missing/);
+    assert.match(first.failed.join(" "), /01-02.*missing/);
+    assert.deepEqual((await compactDaily({ ...old, acceptMissing: "2026-01-01" })).failed, []);
+    await assert.rejects(compactDaily({ ...old, acceptMissing, unattended: true }), /manual/);
+    assert.deepEqual((await compactDaily({ ...old, acceptMissing })).failed, []);
+    assert.deepEqual((await scan()).failed, []);
+  });
+
+  it("reports missing hourly uploads after startup without treating an empty export as missing", async () => {
+    const root = store(),
+      a = station("a");
+    const input = source({});
+    input.metadata = {
+      ...input.metadata,
+      hourly: true,
+      license: { redistribution: true },
+    } as Source["metadata"];
+    await writeRecent(recentDayPath(root, "test", "2026-11-02"), [[]]);
+    await writeDays(root, [[{ ...at(start, 2), station: a.id, epoch: 1 }]]);
+    const result = await compactDaily({
+      source: input,
+      stations: [a],
+      store: root,
+      start: end - 6 * DAY,
+      end,
+      unattended: true,
+    });
+    assert.equal(result.failed.length, 1);
+    assert.match(result.failed[0]!, /2026-11-03.*missing/);
+    const pending = () => JSON.parse(readFileSync(foldsPath(root, "test"), "utf8")).pending;
+    assert.deepEqual(pending(), ["2026-11-03"]);
+    for (let i = 5; i <= 9; i++)
+      await writeRecent(recentDayPath(root, "test", "2026-11-0" + i), [[]]);
+    const later = {
+      source: input,
+      stations: [a],
+      store: root,
+      start: end - DAY,
+      end: end + 5 * DAY,
+      unattended: true,
+    };
+    assert.match((await compactDaily(later)).failed.join(" "), /2026-11-03.*missing/);
+    assert.deepEqual(pending(), ["2026-11-03"]);
+    await writeRecent(recentDayPath(root, "test", "2026-11-03"), [[]]);
+    assert.deepEqual((await compactDaily(later)).failed, []);
+    assert.deepEqual(pending(), []);
+  });
+
+  it("isolates an export missing a column the batch reader needs", async () => {
+    const root = store(),
+      a = station("a");
+    const file = recentDayPath(root, "test", "2026-11-03");
+    await writeDays(root, [[{ ...at(start, 2), station: a.id, epoch: 1 }]]);
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    await db.run(
+      `COPY (SELECT 'test/a' AS station, epoch_ms(${start - DAY}::BIGINT) AS time, 1::FLOAT AS level_m, 0 AS flag, 1 AS epoch) TO '${file}' (FORMAT parquet)`,
+    );
+    db.closeSync();
+    const result = await compactDaily({
+      source: source({}),
+      stations: [a],
+      store: root,
+      start: start - DAY,
+      end,
+      unattended: true,
+    });
+    assert.match(result.failed.join(" "), /2026-11-03.*received/);
+    assert.deepEqual(await readObservations(seriesPath(root, "levels", "test", "a", 2026)), [
+      at(start, 2),
+    ]);
+    const record = JSON.parse(readFileSync(foldsPath(root, "test"), "utf8"));
+    assert.ok(record.folded["2026-11-04"]);
+    assert.deepEqual(record.pending, ["2026-11-03"]);
+  });
+
+  it("does not move a historical value across a retroactive split without review", async () => {
+    const root = store(),
+      day = Date.UTC(2026, 0, 1);
+    const a = station("a", {
+      epochs: [
+        epoch(1, "NAP", { state: "closed", until: "2026-01-01T00:00:00Z" }),
+        epoch(2, "NHN", { since: "2026-01-01T00:00:00Z" }),
+      ],
+    });
+    const file = seriesPath(root, "levels", "test", "a", 2026, 1);
+    await writeObservations(file, [at(day, 1)], "NAP");
+    await writeDays(root, [[{ ...at(day, 1), station: a.id, epoch: 1 }]]);
+    const s = await compactDaily({
+      store: root,
+      source: source({}),
+      stations: [a],
+      unattended: true,
+      start: day + DAY,
+      end: day + 7 * DAY,
+    });
+    assert.match(s.failed.join(" "), /gap/);
+    assert.ok(!existsSync(seriesPath(root, "levels", "test", "a", 2026, 2)));
+    assert.deepEqual(await readObservations(file), [at(day, 1)]);
+    assert.ok(existsSync(recentDayPath(root, "test", "2026-01-01")));
+  });
+
+  it("keeps a malformed station pending but folds healthy stations from the same day", async () => {
+    const root = store(),
+      a = station("a"),
+      b = station("b");
+    const row = { ...at(start, 1), station: a.id, epoch: 1 };
+    await writeDays(root, [[row, row, { ...row, station: b.id }]]);
+    const summary = await compactDaily({
+      store: root,
+      stations: [a, b],
+      source: source({}),
+      start,
+      end,
+    });
+    assert.match(summary.failed.join(" "), /duplicate/);
+    assert.deepEqual(await readObservations(seriesPath(root, "levels", "test", "a", 2026)), []);
+    assert.deepEqual(await readObservations(seriesPath(root, "levels", "test", "b", 2026)), [
+      at(start, 1),
+    ]);
+  });
+
+  it("does not fold a former owner's export past its cutoff, even after manual approval", async () => {
+    const root = store(),
+      a = station("a"),
+      day = Date.UTC(2026, 0, 1),
+      input = source({});
+    input.exportUntil = () => day;
+    const date = "2026-01-01";
+    await writeDays(root, [[{ ...at(day, 1), station: a.id, epoch: 1 }]]);
+    const options = { store: root, source: input, stations: [a] };
+    const routine = await compactDaily({
+      ...options,
+      start: day,
+      end: day + DAY,
+      unattended: true,
+    });
+    assert.match(routine.failed.join(" "), /end of the record/);
+    const recovered = await compactDaily({
+      ...options,
+      start: day + 7 * DAY,
+      end: day + 8 * DAY,
+      recoverDay: date,
+      sha256: (await dailyVersion(recentDayPath(root, "test", date)))!,
+    });
+    assert.match(recovered.failed.join(" "), /end of the record/);
+    assert.ok(!existsSync(seriesPath(root, "levels", "test", "a", 2026)));
+  });
+
+  it("can retire a verified export on the first run without a ledger", async () => {
+    const root = store(),
+      a = station("a"),
+      day = Date.UTC(2026, 0, 1),
+      keepArchive = "2026-01-01";
+    const file = recentDayPath(root, "test", keepArchive);
+    await writeRecent(file, [[]]);
+    const summary = await compactDaily({
+      store: root,
+      stations: [a],
+      source: source({}),
+      start: day + 31 * DAY,
+      end: day + 32 * DAY,
+      keepArchive,
+      sha256: (await dailyVersion(file))!,
+    });
+    assert.deepEqual(summary.failed, []);
+    assert.ok(!existsSync(file));
+  });
+
+  it("leaves earlier nulls untouched when appending a later day", async () => {
+    const root = store(),
+      a = station("a");
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    mkdirSync(dirname(file), { recursive: true });
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    try {
+      await db.run(
+        `COPY (SELECT epoch_ms(${start - 10 * DAY}::BIGINT) AS time, NULL::FLOAT AS level_m, 2::UTINYINT AS flag,NULL::TIMESTAMP AS received,'NAP' AS datum) TO '${file}' (FORMAT parquet)`,
+      );
+      await writeDays(root, [[{ ...at(start, 1), station: a.id, epoch: 1 }]]);
+      const result = await compactDaily({
+        source: source({}),
+        stations: [a],
+        store: root,
+        start,
+        end,
+        unattended: true,
+      });
+      assert.deepEqual(result.failed, []);
+      const rows = (
+        await db.runAndReadAll(`SELECT level_m FROM read_parquet('${file}') ORDER BY time`)
+      ).getRowObjects();
+      assert.deepEqual(
+        rows.map((r) => r.level_m),
+        [null, 1],
+      );
+    } finally {
+      db.closeSync();
+    }
+  });
+
+  it("keeps the reviewed version when removal fails and the file later disappears", async () => {
+    const root = store(),
+      day = Date.UTC(2026, 0, 1),
+      keepArchive = "2026-01-01";
+    const file = recentDayPath(root, "test", keepArchive);
+    await writeRecent(file, [[]]);
+    const sha256 = (await dailyVersion(file))!;
+    const options = {
+      store: root,
+      stations: [station("a")],
+      source: source({}),
+      start: day + 31 * DAY,
+      end: day + 32 * DAY,
+    };
+    const record = () => JSON.parse(readFileSync(foldsPath(root, "test"), "utf8"));
+    chmodSync(dirname(file), 0o555);
+    try {
+      const failure = await compactDaily({ ...options, keepArchive, sha256 });
+      assert.match(failure.failed.join(" "), /unlink/);
+      assert.equal(record().retiring[keepArchive], sha256);
+    } finally {
+      chmodSync(dirname(file), 0o755);
+    }
+    // The delete took effect despite the error seen by the caller.
+    unlinkSync(file);
+    const retry = await compactDaily({ ...options, unattended: true });
+    assert.deepEqual(retry.failed, []);
+    assert.equal(record().retiring, undefined);
+    assert.deepEqual(record().pending, []);
+    assert.equal(record().failed, undefined);
+  });
+
+  it("resumes a recorded deletion and checks a replacement against the archive", async () => {
+    const root = store(),
+      a = station("a"),
+      day = Date.UTC(2026, 0, 1);
+    const first = "2026-01-01",
+      second = "2026-01-02";
+    await writeDays(root, [[{ ...at(day + DAY, 2), station: a.id, epoch: 1 }]]);
+    const ledger = foldsPath(root, "test");
+    mkdirSync(dirname(ledger), { recursive: true });
+    writeFileSync(
+      ledger,
+      JSON.stringify({
+        folded: { [first]: "old", [second]: "old" },
+        pending: [first, second],
+        retiring: { [first]: "old", [second]: "old" },
+      }),
+    );
+    const manual = await compactDaily({
+      source: source({}),
+      stations: [a],
+      store: root,
+      start: day + 40 * DAY,
+      end: day + 41 * DAY,
+      keepArchive: first,
+      sha256: "a".repeat(64),
+    });
+    assert.match(manual.failed.join(" "), /missing/);
+    assert.equal(JSON.parse(readFileSync(ledger, "utf8")).retiring[first], "old");
+    const result = await compactDaily({
+      source: source({}),
+      stations: [a],
+      store: root,
+      start: day + 40 * DAY,
+      end: day + 41 * DAY,
+      unattended: true,
+    });
+    assert.equal(result.failed.length, 1);
+    assert.match(result.failed.join(" "), /01-02.*gap/);
+    const state = JSON.parse(readFileSync(ledger, "utf8"));
+    assert.deepEqual(state.pending, [second]);
+    assert.equal(state.retiring, undefined);
+    assert.ok(existsSync(recentDayPath(root, "test", second)));
+  });
+
+  it("rejects a null archived level instead of using it as proof of a daily zero", async () => {
+    const root = store(),
+      a = station("a"),
+      day = Date.UTC(2026, 0, 1);
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    mkdirSync(dirname(file), { recursive: true });
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    await db.run(
+      `COPY (SELECT epoch_ms(${day}::BIGINT) AS time, NULL::FLOAT AS level_m, 2::UTINYINT AS flag,NULL::TIMESTAMP AS received,'NAP' AS datum) TO '${file}' (FORMAT parquet)`,
+    );
+    db.closeSync();
+    await writeDays(root, [[{ ...at(day, 0), station: a.id, epoch: 1 }]]);
+    const run = () =>
+      compactDaily({
+        store: root,
+        source: source({}),
+        stations: [a],
+        unattended: true,
+        start: day + 31 * DAY,
+        end: day + 32 * DAY,
+      });
+    assert.match((await run()).failed.join(" "), /null level/i);
+    await run();
+    assert.ok(existsSync(recentDayPath(root, "test", "2026-01-01")));
+  });
+
+  it("rejects a null daily level before conversion could turn it into zero", async () => {
+    const root = store(),
+      a = station("a");
+    const file = recentDayPath(root, "test", "2026-11-04");
+    mkdirSync(dirname(file), { recursive: true });
+    const db = await (await DuckDBInstance.create(":memory:")).connect();
+    await db.run(
+      `COPY (SELECT 'test/a' AS station, epoch_ms(${start}::BIGINT) AS time, NULL::FLOAT AS level_m, 0 AS flag, 1 AS epoch, NULL::TIMESTAMP AS received) TO '${file}' (FORMAT parquet)`,
+    );
+    db.closeSync();
+    const s = await compactDaily({ source: source({}), stations: [a], store: root, start, end });
+    assert.match(s.failed.join(" "), /invalid observation/);
+    assert.deepEqual(await readObservations(seriesPath(root, "levels", "test", "a", 2026)), []);
+  });
+
+  it("refuses a corrupt record and a misplaced timestamp without expiring the export", async () => {
+    const root = store();
+    const a = station("a");
+    const day = Date.UTC(2026, 0, 1);
+    const path = recentDayPath(root, "test", "2026-01-01");
+    const run = () =>
+      compactDaily({
+        source: source({}),
+        stations: [a],
+        store: root,
+        start: day + 40 * DAY,
+        end: day + 41 * DAY,
+        unattended: true,
+      });
+    await writeRecent(path, [[{ ...at(day + DAY, 3), station: a.id, epoch: 1 }]]);
+    assert.match((await run()).failed.join(" "), /misplaced/);
+    writeFileSync(
+      foldsPath(root, "test"),
+      JSON.stringify({ folded: { "../a": "tag" }, pending: [] }),
+    );
+    await assert.rejects(run(), /UTC day/);
+    writeFileSync(foldsPath(root, "test"), "null");
+    await assert.rejects(run(), /Invalid JSON/);
+    assert.equal(readFileSync(foldsPath(root, "test"), "utf8"), "null");
+    assert.ok(existsSync(path));
+  });
+
+  it("leaves a replacement unacknowledged when an export races the fold", async () => {
+    const root = store();
+    const a = station("a");
+    const original = recentDayPath(root, "test", "2026-11-04");
+    const replacement = join(root, "replacement.parquet");
+    await writeDays(root, [[{ ...at(start, 1), station: a.id, epoch: 1 }]]);
+    await writeRecent(replacement, [[{ ...at(start, 2), station: a.id, epoch: 1 }]]);
+    const changed = source({});
+    changed.flaggedSpans = () => {
+      writeFileSync(original, readFileSync(replacement));
+      return [];
+    };
+    const run = (s: Source) => compactDaily({ source: s, stations: [a], start, end, store: root });
+    assert.match((await run(changed)).warned?.join(" ") ?? "", /replacement awaits/);
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    assert.deepEqual(await readObservations(file), [at(start, 1)]);
+    assert.deepEqual(JSON.parse(readFileSync(foldsPath(root, "test"), "utf8")).folded, {});
+    assert.deepEqual((await run(source({}))).failed, []);
+    assert.deepEqual(await readObservations(file), [at(start, 2)]);
+    assert.equal(
+      JSON.parse(readFileSync(foldsPath(root, "test"), "utf8")).folded["2026-11-04"],
+      await dailyVersion(original),
+    );
+  });
+
+  it("binds a snapshot to the ETag returned with its body and fails closed on a failed HEAD", async (t) => {
+    const root = store();
+    const copy = join(root, "snapshot");
+    const path = "s3://store/test/recent/2026-01-01.parquet";
+    const endpoint = process.env.S3_ENDPOINT;
+    process.env.S3_ENDPOINT = "https://r2.example";
+    t.after(() => {
+      if (endpoint === undefined) delete process.env.S3_ENDPOINT;
+      else process.env.S3_ENDPOINT = endpoint;
+    });
+    const calls: string[] = [];
+    const replies = [
+      new Response("first", { headers: { etag: '"one"' } }),
+      new Response(null, { headers: { etag: '"two"' } }),
+      new Response(null, { status: 503 }),
+      new Response(null, { headers: { etag: '"three"' } }),
+      new Response(null, { status: 503 }),
+      new Response(null, { status: 503 }),
+      new Response(null, { status: 404 }),
+    ];
+    t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+      assert.equal(url, "https://r2.example/store/test/recent/2026-01-01.parquet");
+      calls.push(options.method!);
+      return replies.shift()!;
+    });
+    assert.equal(await dailyVersion(path, copy), '"one"');
+    assert.equal(readFileSync(copy, "utf8"), "first");
+    assert.equal(await dailyVersion(path), '"two"');
+    assert.equal(await dailyVersion(path), '"three"');
+    await assert.rejects(dailyVersion(path), /503/);
+    assert.equal(await dailyVersion(path), null);
+    assert.deepEqual(calls, ["GET", "HEAD", "HEAD", "HEAD", "HEAD", "HEAD", "HEAD"]);
+  });
+
+  it("reconciles a fold whose file was written before its stats failed", async () => {
+    const root = store();
+    const a = station("a");
+    const b = station("b");
+    const day = Date.UTC(2027, 0, 1);
+    const file = seriesPath(root, "levels", "test", "a", 2026);
+    await writeObservations(file, [at(day - 2 * DAY, 1)], "NAP");
+    await reconcileYears(root, "test", { start: true });
+    await writeDays(root, [
+      [
+        { ...at(day - HOUR, 2), station: a.id, epoch: 1 },
+        { ...at(day, 3), station: a.id, epoch: 1 },
+        { ...at(day, 4), station: b.id, epoch: 1 },
+      ],
+    ]);
+    const fold = () =>
+      compactRecent({
+        source: source({}),
+        stations: [a, b],
+        storeFor: () => root,
+        start: day - DAY,
+        end: day + DAY,
+        concurrency: 1,
+      });
+    await import("./fixtures/fail-year-stats.ts");
+    const first = await fold();
+    assert.deepEqual(first.failed, ["test/a 2026: failed after year COPY"]);
+    assert.equal(first.files, 2);
+    // Retrying the identical fold won't rewrite any files to fix the stale row.
+    const next = await fold();
+    assert.deepEqual(next.failed, []);
+    assert.equal(next.files, 0);
+    const actual = (await readYearStats([file])).get(file)!;
+    assert.equal(actual.hours, 2);
+    const rows = await readYears(root, "test");
+    assert.deepEqual(rows!.get("test/a 1 2026"), { id: a.id, epoch: 1, year: 2026, ...actual });
+    assert.deepEqual([...rows!.keys()], ["test/a 1 2026", "test/a 1 2027", "test/b 1 2027"]);
+  });
+
+  it("applies current errata when an older daily export would undo a correction", async () => {
+    const root = store();
+    const day = Date.UTC(2027, 0, 1);
+    const gauge = station("03291585", {
+      source: "usgs",
+      id: "usgs/03291585",
+      live: false,
+      status: "inactive",
+    });
+    const file = seriesPath(root, "levels", "usgs", gauge.source_id, 2027);
+    const old = { ...at(day, 1, day + HOUR), source_flag: Flag.preliminary };
+    await writeObservations(file, [{ ...old, flag: Flag.suspect }], "NAP");
+    const rows = [
+      old,
+      at(day + HOUR, 2),
+      { ...at(day + 2 * HOUR, 3), flag: Flag.bad, source_flag: Flag.good },
+    ];
+    await writeRecent(recentDayPath(root, "usgs", "2027-01-01"), [
+      rows.map((r) => ({ ...r, station: gauge.id, epoch: 1 })),
+    ]);
+    const fold = () =>
+      compactRecent({
+        source: sourceOf("usgs"),
+        stations: [gauge],
+        storeFor: () => root,
+        start: day,
+        end: day + DAY,
+      });
+    assert.deepEqual((await fold()).failed, []);
+    assert.deepEqual(
+      (await readObservations(file)).map((r) => [r.flag, r.source_flag]),
+      [
+        [Flag.suspect, Flag.preliminary],
+        [Flag.suspect, Flag.preliminary],
+        [Flag.bad, Flag.good],
+      ],
+    );
+    assert.equal((await fold()).files, 0);
+  });
+
+  it("limits folded flags to the named station and UTC span and keeps unknown source flags unknown", async () => {
+    const root = store();
+    const day = Date.UTC(2026, 10, 4);
+    const a = station("a");
+    const b = station("b");
+    const adapter = withErrata(source({}), [
+      {
+        ...errata.find((e) => e.id === "usgs-uncoded-point-series")!,
+        source: "test",
+        stations: [a.id],
+        since: "2026-11-04",
+        until: "2026-11-05",
+      },
+    ]);
+    for (const start of [day, day + DAY])
+      await writeRecent(recentDayPath(root, "test", new Date(start).toISOString().slice(0, 10)), [
+        [a, b].map((s) => ({ ...at(start, 1), station: s.id, epoch: 1 })),
+        [{ ...at(start + HOUR, 2), station: a.id, epoch: 1, flag: Flag.bad }],
+      ]);
+    const fold = () =>
+      compactRecent({
+        source: adapter,
+        stations: [a, b],
+        storeFor: () => root,
+        start: day,
+        end: day + 2 * DAY,
+      });
+    assert.deepEqual((await fold()).failed, []);
+    assert.equal((await fold()).files, 0);
+    const values = (s: StoredStation) =>
+      readObservations(seriesPath(root, "levels", "test", s.source_id, 2026));
+    const rows = await values(a);
+    assert.deepEqual(
+      rows.map((r) => r.flag),
+      [Flag.suspect, Flag.bad, Flag.preliminary, Flag.bad],
+    );
+    assert.equal(rows[1]!.source_flag, undefined);
+    assert.deepEqual(
+      (await values(b)).map((r) => r.flag),
+      [Flag.preliminary, Flag.preliminary],
+    );
   });
 
   it("records a year it folds a station's values from its first hour of, and no other", async () => {
@@ -1570,6 +2533,7 @@ describe("compactRecent", () => {
     ];
     const file = seriesPath(root, "levels", "test", "a", 2026);
     await writeObservations(file, [at(start - DAY, 0.5)], "MSL");
+    await reconcileYears(root, "test", { start: true });
     await writeDays(root, [[{ ...at(start + HOUR, 1, start + HOUR), station: a.id, epoch: 1 }]]);
     const summary = await compactRecent({
       source: source({}),
@@ -1579,6 +2543,8 @@ describe("compactRecent", () => {
       end,
     });
     assert.match(summary.failed[0]!, /^test\/a 2026: .* holds MSL, not NAP; resolve by hand$/);
+    // A datum refusal never starts a write or spends the nightly reread budget.
+    assert.equal(summary.seconds?.["reconcile: read files"], undefined);
     assert.deepEqual(summary.stale, ["test/quiet"]);
     assert.deepEqual(
       (await readObservations(file)).map((r) => r.level),

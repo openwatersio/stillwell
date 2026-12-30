@@ -5,6 +5,7 @@ import { Code } from "@astrojs/starlight/components";
 import LevelChart from "../../../components/LevelChart.astro";
 import HarmonicFit from "../../../components/HarmonicFit.astro";
 import FlagChart from "../../../components/FlagChart.astro";
+import { flagTotals } from "../../../lib/flag-years";
 import Erratum from "../../../components/Erratum.astro";
 import { station, stationsById, stationIds, years, json, harmonicFit } from "../../../lib/live";
 import { currentEpoch, shiftBetween } from "../../../lib/stations";
@@ -63,6 +64,7 @@ const number = (value: number | null | undefined) =>
 const calendarHours = (year: number) =>
   (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 3_600_000;
 const latest = yearRows.at(-1);
+const { totals, pending } = flagTotals([yearRows]);
 const example = latest
   ? `SET TimeZone = 'UTC';
 SELECT time, level_m, flag
@@ -215,7 +217,11 @@ ORDER BY time DESC LIMIT 10`
   <HarmonicFit result={fitResult} station={s} />
 
   <h2 id="coverage">Coverage</h2>
-  {yearRows.length ? <FlagChart years={yearRows} /> : <p>No year files yet.</p>}
+  {!yearRows.length && <p>No year files yet.</p>}
+  {pending.length > 0 && (
+    <p>Flag counts are pending for {pending.join(", ")}. Those years are omitted from the chart.</p>
+  )}
+  {totals.length > 0 && <FlagChart years={totals} />}
   {yearRows.length > 0 && (
     <p>
       {yearRows.length} year {yearRows.length === 1 ? "file" : "files"}

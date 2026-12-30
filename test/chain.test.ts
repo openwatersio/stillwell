@@ -45,6 +45,16 @@ describe("a budgeted run's counts", () => {
     );
   });
 
+  it("includes the new fits' pending reductions until the datums report replaces the checkpoint", () => {
+    const saved = { ...fit, left: 858, fitted: ["s/a", "s/b"], waiting: ["s/c"] };
+    assert.deepEqual(fitCounts(saved), { left: 860, done: 2, waiting: 1 });
+    assert.deepEqual(fitCounts(saved, { ...datums, reduced: saved.fitted }), {
+      left: 858,
+      done: 4,
+      waiting: 1,
+    });
+  });
+
   it("count a requalified station done only once it is marked", () => {
     assert.deepEqual(requalifyCounts(40, 60, 0), { left: 40, done: 60, waiting: 0 });
     assert.deepEqual(requalifyCounts(40, 60, 60), { left: 100, done: 0, waiting: 0 });

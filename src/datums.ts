@@ -3,9 +3,12 @@ import { MOVED_M, type StationFit } from "./fit/datums.ts";
 import { urlSafe } from "./store/paths.ts";
 import { ID_KM } from "./same-as.ts";
 import { isDropped } from "./sources/gesla/dropped.ts";
-import type { Epoch, StoredStation } from "./schema.ts";
+import type { StoredStation } from "./schema.ts";
+import { FIXED_CHARTS, isTidal, roundOffset as round } from "./offsets.ts";
 import { distanceKm as km, reportedKm } from "./stats.ts";
 import { sources } from "./sources/index.ts";
+
+export { FIXED_CHARTS, TIDAL_DATUMS, offsetRows, type OffsetRow } from "./offsets.ts";
 
 /**
  * Each station's `datums` as `stations.parquet` publishes them, worked out as
@@ -125,31 +128,6 @@ const GESLA_ZEROS: [RegExp, string][] = [
   [/^Admiralty Chart Datum\b/, "ACD"],
 ];
 
-/**
- * Tidal datums: the names a reduction of levels or a prediction gives, which
- * move with the years they are reduced over and make up a station's set.
- * Every other name is a height system or a fixed surface.
- */
-export const TIDAL_DATUMS = [
-  "HAT",
-  "HHWLT",
-  "MHWS",
-  "MHHW",
-  "MHW",
-  "DTL",
-  "MTL",
-  "MSL",
-  "MLW",
-  "MLLW",
-  "MLWS",
-  "NLLW",
-  "ALLW",
-  "TLT",
-  "LLWLT",
-  "LAT",
-];
-const isTidal = (key: string) => TIDAL_DATUMS.includes(key);
-
 /** The span a station's source says it reduced the station's tidal datums over, kept in its list as `datums_period`. */
 const periodOf = (s: StoredStation) => (s as { datums_period?: Period | null }).datums_period;
 
@@ -160,9 +138,6 @@ const periodOf = (s: StoredStation) => (s as { datums_period?: Period | null }).
  * the other lacks it.
  */
 export const CARRIED = ["MSL", "LAT", "SKN"];
-
-/** Chart datums fixed for a whole stretch of coast or river, which carry between series of a gauge however far apart. */
-export const FIXED_CHARTS = ["SKN", "CD"];
 
 /**
  * The most a chart datum fixed for a stretch of coast (`FIXED_CHARTS`) may
@@ -700,55 +675,6 @@ function frameOf(s: StoredStation, constants: boolean): Frame {
   return zero || s.datums_source?.[chart] === "fit" ? "gauge" : "source";
 }
 
-/** One row of `offsets.parquet`. */
-export interface OffsetRow {
-  station: string;
-  epoch: number;
-  datum: string;
-  offset_m: number;
-}
-
-/**
- * Meters to add to a level in each epoch to refer it to each named datum. An
- * epoch that converts to the current one reaches every current offset through
- * its `to_current`; one that doesn't has only its frozen offsets. A station's
- * own label (RWS's offshore `MSL`, `NAP`, `STND`) isn't the datum of that name,
- * so `datums` holds it only where it is the station's chart datum, as
- * Kartverket's `CD` is, and it gets a row only there or where it is a fixed
- * chart surface (`FIXED_CHARTS`), and only in an epoch that converts. A
- * reader takes a level in its own epoch's reference through `to_current`.
- * Every other row is a real conversion. Where the station's
- * set of tidal datums isn't its source's, an epoch that doesn't convert has no
- * row for a tidal datum: its frozen one is the source's, and under one name it
- * would sit beside the current epoch's from another reduction.
- */
-export function offsetRows(s: StoredStation): OffsetRow[] {
-  // A zero named for a fixed chart surface is that surface, whether or not it is named the chart datum.
-  const current = FIXED_CHARTS.includes(s.datum) ? { ...s.datums, [s.datum]: 0 } : s.datums;
-  const set = TIDAL_DATUMS.map((k) => s.datums_source?.[k]).find((from) => from !== undefined);
-  // A rejected epoch's levels read as the epoch before it, so frozen offsets are that one's too.
-  const frozen = (e: Epoch) => {
-    const datums =
-      e.state === "rejected"
-        ? (s.epochs
-            .filter((b) => b.id < e.id && b.state !== "held" && b.state !== "rejected")
-            .at(-1)?.datums ?? e.datums)
-        : e.datums;
-    return set === undefined || set === "source"
-      ? datums
-      : Object.fromEntries(Object.entries(datums).filter(([k]) => !isTidal(k)));
-  };
-  return s.epochs.flatMap((e: Epoch) =>
-    Object.entries(
-      e.to_current === null
-        ? frozen(e)
-        : Object.fromEntries(
-            Object.entries(current).map(([k, v]) => [k, round(e.to_current! + v)]),
-          ),
-    ).map(([datum, offset_m]) => ({ station: s.id, epoch: e.id, datum, offset_m })),
-  );
-}
-
 const DAY_MS = 86_400_000;
 
 /** Compares two lists of numbers, first difference first. */
@@ -757,8 +683,6 @@ const compare = (a: number[], b: number[]) => a.map((x, i) => x - b[i]!).find((d
 /** A TICON record of a GESLA file whose values are another gauge's. */
 export const dropped = (id: string | undefined) =>
   !!id?.startsWith("ticon/") && isDropped(id.slice(6));
-const round = (m: number) => Math.round(m * 1e4) / 1e4 + 0; // + 0 turns -0 into 0
-
 /**
  * Rejections that leave a record's datums sound: another record of the same
  * gauge was kept instead. Its datums are still in its own zero, the GESLA

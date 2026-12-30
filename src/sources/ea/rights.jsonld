@@ -1,0 +1,245 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:ea:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:ea",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "ea"
+      },
+      "evidence": [
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/reference",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:87b7156f3fea64b54b92473cc67f62227b9fb4bf678bd76761c4a907a5b07b92"
+        },
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/tidegauge",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:3b97023d504fa14e51d6f3dfdbfeb7a6b313bbfb320e5338ed48c4aa442febf7"
+        },
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "Using Information under this licence",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "ea"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "This uses Environment Agency tide gauge data from the real-time data API (Beta)"
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Open Government Licence v3.0 is given where possible."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/reference",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:87b7156f3fea64b54b92473cc67f62227b9fb4bf678bd76761c4a907a5b07b92"
+        },
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "Using Information under this licence",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        },
+        {
+          "url": "https://environment.data.gov.uk/support/faqs/275811163/275811177",
+          "readOn": "2026-12-21",
+          "section": "Licence for content and data",
+          "digest": "sha256:857f94a52e405359be00c78e263d0b7dd11028b1d742ba3d0684dcb6c0cd9730"
+        },
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/tidegauge",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:3b97023d504fa14e51d6f3dfdbfeb7a6b313bbfb320e5338ed48c4aa442febf7"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "ea"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "This uses Environment Agency tide gauge data from the real-time data API (Beta)"
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Open Government Licence v3.0 is given where possible."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/reference",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:87b7156f3fea64b54b92473cc67f62227b9fb4bf678bd76761c4a907a5b07b92"
+        },
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "Using Information under this licence",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        },
+        {
+          "url": "https://environment.data.gov.uk/support/faqs/275811163/275811177",
+          "readOn": "2026-12-21",
+          "section": "Licence for content and data",
+          "digest": "sha256:857f94a52e405359be00c78e263d0b7dd11028b1d742ba3d0684dcb6c0cd9730"
+        },
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/tidegauge",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:3b97023d504fa14e51d6f3dfdbfeb7a6b313bbfb320e5338ed48c4aa442febf7"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "ea"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "This uses Environment Agency tide gauge data from the real-time data API (Beta)"
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Open Government Licence v3.0 is given where possible."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/reference",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:87b7156f3fea64b54b92473cc67f62227b9fb4bf678bd76761c4a907a5b07b92"
+        },
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "Using Information under this licence",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        },
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/tidegauge",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:3b97023d504fa14e51d6f3dfdbfeb7a6b313bbfb320e5338ed48c4aa442febf7"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "ea"
+      },
+      "evidence": [
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "Using Information under this licence",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "ea"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "This uses Environment Agency tide gauge data from the real-time data API (Beta)"
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Open Government Licence v3.0 is given where possible."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/reference",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:87b7156f3fea64b54b92473cc67f62227b9fb4bf678bd76761c4a907a5b07b92"
+        },
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "Using Information under this licence",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        },
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/tidegauge",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:3b97023d504fa14e51d6f3dfdbfeb7a6b313bbfb320e5338ed48c4aa442febf7"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "target": {
+        "source": "ea"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "This uses Environment Agency tide gauge data from the real-time data API (Beta)"
+        },
+        {
+          "action": "notice",
+          "text": "A link to the Open Government Licence v3.0 is given where possible."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/reference",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:87b7156f3fea64b54b92473cc67f62227b9fb4bf678bd76761c4a907a5b07b92"
+        },
+        {
+          "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+          "readOn": "2026-12-21",
+          "section": "Using Information under this licence",
+          "digest": "sha256:f5b2b9f2af63647cde889fa6c3508f5705925295b74912c68caa28dd37e64aa5"
+        },
+        {
+          "url": "https://environment.data.gov.uk/flood-monitoring/doc/tidegauge",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:3b97023d504fa14e51d6f3dfdbfeb7a6b313bbfb320e5338ed48c4aa442febf7"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

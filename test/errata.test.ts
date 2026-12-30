@@ -27,7 +27,14 @@ import {
   utcDay,
 } from "../src/errata.ts";
 import { Flag, Unjudged, type Observation, type Source, type Station } from "../src/schema.ts";
-import { errata, errataFiles, errataProblems, sources, withinSpan } from "../src/sources/index.ts";
+import {
+  errata,
+  errataFiles,
+  errataProblems,
+  questions,
+  sources,
+  withinSpan,
+} from "../src/sources/index.ts";
 import { released } from "../src/migrations/20261203-narrow-errata-times.ts";
 import { verifyArchive } from "../src/sources/pegelonline/archive-corrections.ts";
 import { qcFlags } from "../src/sources/pegelonline/errata-checks.ts";
@@ -549,6 +556,81 @@ describe("readPublishedErrata", () => {
     );
     rmSync(dir, { recursive: true, force: true });
   });
+});
+
+it("drafts the question about when instantaneous USGS readings began", () => {
+  const { text } = draft("usgs", { name: "USGS", contact: {} }, errata, questions);
+  assert.match(text ?? "", /### usgs-uncoded-point-series/);
+  assert.match(
+    text ?? "",
+    /#### usgs-point-computation[\s\S]*when did those readings begin in UTC/,
+  );
+});
+
+it("keeps uncoded USGS history suspect until the end of each affected series is verified", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 2) });
+  const entry = errata.find((e) => e.id === "usgs-uncoded-point-series")!;
+  const ids = ["usgs/01411175", "usgs/03291585", "usgs/07380125", "usgs/09429070", "usgs/02492200"];
+  assert.deepEqual(entry.stations, ids);
+  for (const id of ids)
+    assert.deepEqual(spans({ id }, [entry]), [[Date.parse("1951-01-01"), Infinity]]);
+  const reader = (flag: Flag, omit?: "year" | "source") =>
+    ({
+      levels: async (id: string, from: string) => {
+        if (id === "usgs/02492200") return [];
+        if (!from.endsWith("-01-01") || from < "2008-01-01" || from > "2027-01-01") return [];
+        if (omit === "year" && id === ids[0] && from === "2008-01-01") return [];
+        return Array(40000).fill({
+          time: Date.parse(from),
+          flag,
+          source_flag: omit === "source" && from === "2027-01-01" ? undefined : Flag.good,
+        });
+      },
+    }) as unknown as StoreReader;
+  await entry.check!(reader(Flag.suspect), entry);
+  await entry.check!(reader(Flag.suspect), { ...entry, stations: ["copy/03291585"] });
+  await assert.rejects(
+    entry.check!(reader(Flag.good), { ...entry, stations: ["copy/03291585"] }),
+    /aren't suspect/,
+  );
+  const backfilled = reader(Flag.suspect);
+  const levels = backfilled.levels;
+  backfilled.levels = async (id, from, to) =>
+    id === "usgs/02492200" && from === "1951-01-01"
+      ? [
+          {
+            epoch: 1,
+            time: Date.parse("1951-04-21T06:00Z"),
+            level: 2.5024,
+            flag: Flag.good,
+            source_flag: Flag.good,
+          },
+        ]
+      : levels(id, from, to);
+  await assert.rejects(entry.check!(backfilled, entry), /02492200.*1951.*aren't suspect/);
+  const cut = reader(Flag.suspect);
+  const archived = cut.levels;
+  cut.levels = async (id, from, to) =>
+    from === "2026-12-12"
+      ? [
+          {
+            epoch: 1,
+            time: Date.parse("2026-12-12T12:00Z"),
+            level: 1,
+            flag: Flag.good,
+            source_flag: Flag.good,
+          },
+        ]
+      : archived(id, from, to);
+  await entry.check!(cut, {
+    ...entry,
+    stations: ["usgs/03291585"],
+    until: "2026-12-13",
+    to: "2026-12-12T12:00Z",
+  });
+  await assert.rejects(entry.check!(reader(Flag.good), entry), /aren't suspect/);
+  await assert.rejects(entry.check!(reader(Flag.suspect, "year"), entry), /01411175.*2008/);
+  await assert.rejects(entry.check!(reader(Flag.suspect, "source"), entry), /2027.*source flag/);
 });
 
 describe("the USGS altitude errata's check", () => {
@@ -1412,14 +1494,14 @@ describe("flaggedSpan", () => {
     }
   });
 
-  it("reads a span with no start from the station's first year", async () => {
+  it("reads a span with no start even before the first inventoried year", async () => {
     const read: string[] = [];
     const reader = {
       rows: async (path: string) => {
         assert.equal(path, "a/inventory.parquet");
         return [
           { id: "a/other", year: 1990 },
-          { id: "a/b", year: null },
+          { id: "a/other", year: null },
           { id: "a/b", year: 2017 },
           { id: "a/b", year: 2019 },
         ];
@@ -1432,12 +1514,40 @@ describe("flaggedSpan", () => {
       },
     } as unknown as StoreReader;
     await flaggedSpan(reader, { ...e, since: null, until: "2020-01-01" });
-    assert.deepEqual(read, [
+    assert.equal(read[0], "1700-01-01 1701-01-01");
+    assert.deepEqual(read.slice(-4), [
       "2017-01-01 2018-01-01",
       "2018-01-01 2019-01-01",
       "2019-01-01 2020-01-01",
       "2020-01-01 2020-01-02",
     ]);
+  });
+
+  it("defers an open-start check when a pending year can hide an earlier unflagged file", async () => {
+    const entry = errata.find((e) => e.id === "coops-brandywine-shoal-1998-datum")!;
+    const id = "coops/8555889";
+    const inventory = [
+      { id, year: null },
+      { id, year: 2000 },
+    ];
+    const reader = {
+      rows: async () => inventory,
+      levels: async (_station: string, since: string, until: string) =>
+        ["1999-02-01", "2000-02-01"]
+          .filter((d) => d >= since && d < until)
+          .map((d) => ({
+            time: DAY(d),
+            level: 1,
+            flag: d.startsWith("1999") ? Flag.good : Flag.suspect,
+            epoch: 1,
+          })),
+    } as unknown as StoreReader;
+    await assert.rejects(entry.check!(reader, entry), StoreReadError);
+    // Reconciliation can clear the mark without discovering the earlier file.
+    inventory.shift();
+    await assert.rejects(entry.check!(reader, entry), /1999-02-01, aren't suspect/);
+    inventory.length = 0;
+    await assert.rejects(entry.check!(reader, entry), /1999-02-01, aren't suspect/);
   });
 
   it("leaves the day before the span unjudged when asked", async () => {

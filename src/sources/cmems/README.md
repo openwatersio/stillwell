@@ -1,6 +1,6 @@
 # Copernicus Marine (`cmems`)
 
-Sea levels at tide gauges that Copernicus Marine's In Situ Thematic Assembly Centre (TAC) collects from about 65 national networks and institutes, read from the global near-real-time product [INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030](https://data.marine.copernicus.eu/product/INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030/description) (DOI [10.48670/moi-00036](https://doi.org/10.48670/moi-00036)). Most gauges are in Europe's seas, and SHOM's are worldwide. Many relay networks the store also reads directly, and the network's own series is preferred while it reports. The rest, in Spain, Italy outside ISPRA's network, Greece, Turkey, Estonia, Finland, the Black Sea and elsewhere, have no other open feed.
+Sea levels at tide gauges that Copernicus Marine's In Situ Thematic Assembly Centre (TAC) collects from about 65 national networks and institutes, read from the global near-real-time product [INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030](https://data.marine.copernicus.eu/product/INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030/description) (DOI [10.48670/moi-00036](https://doi.org/10.48670/moi-00036)). Most gauges are in Europe's seas, and SHOM's are worldwide. Many relay networks the store also reads directly, and the network's own series is preferred while it reports. The rest, in Spain, Italy outside ISPRA's network, Greece, Turkey, Finland, the Black Sea and elsewhere, have no other open feed.
 
 ## Data included
 

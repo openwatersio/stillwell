@@ -2,7 +2,13 @@ import { parentPort } from "node:worker_threads";
 import { sourceOf } from "../sources/index.ts";
 import type { StoredStation } from "../schema.ts";
 import { connected, limitDuckDb, setConnections, settled, type YearStats } from "./parquet.ts";
-import { DUCKDB_MB, requalify, type Reply, type RequalifyOptions } from "./requalify.ts";
+import {
+  DUCKDB_MB,
+  requalify,
+  UnreportedWrite,
+  type Reply,
+  type RequalifyOptions,
+} from "./requalify.ts";
 
 // A worker can hold a few stations at once, each reading three years together;
 // every worker's lanes share the process's libuv pool (scripts/threadpool.ts).
@@ -47,7 +53,11 @@ parentPort!.on(
       post({ id, result });
     } catch (error) {
       await settled();
-      post({ id, error: error instanceof Error ? error.message : String(error) });
+      post({
+        id,
+        error: error instanceof Error ? error.message : String(error),
+        writeFailed: error instanceof UnreportedWrite,
+      });
     }
   },
 );

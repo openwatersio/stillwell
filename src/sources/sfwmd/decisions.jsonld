@@ -1,0 +1,193 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:decision:sfwmd:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:stillwell",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "sfwmd"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.sfwmd.gov/disclaimer",
+          "readOn": "2026-12-26",
+          "section": "Disclaimer: warranty, liability and a recommendation to take data from the District directly; no licence stated",
+          "digest": "sha256:79475efc16283b011005cc97c8246f301a5b485ab634d02c752e72dd0ba151e1"
+        },
+        {
+          "url": "https://www.sfwmd.gov/science-data/dbhydro",
+          "readOn": "2026-12-26",
+          "section": "DBHYDRO page: no reuse terms stated",
+          "digest": "sha256:3d3766bfeeca5a765f7d8f6d761e61cd71a3f12568fc3bba0ad3b1afddc20879"
+        },
+        {
+          "url": "https://www.sfwmd.gov/sites/default/files/documents/hydrodataservicedocumentation.pdf",
+          "readOn": "2026-12-26",
+          "section": "External API Request Prioritization: who is given priority for credentials",
+          "digest": "sha256:26009478b1929a5b425473d6be11479c7f4def543c7f1e4937d92c81b69e5d2a"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "sfwmd"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.sfwmd.gov/disclaimer",
+          "readOn": "2026-12-26",
+          "section": "Disclaimer: warranty, liability and a recommendation to take data from the District directly; no licence stated",
+          "digest": "sha256:79475efc16283b011005cc97c8246f301a5b485ab634d02c752e72dd0ba151e1"
+        },
+        {
+          "url": "https://www.sfwmd.gov/science-data/dbhydro",
+          "readOn": "2026-12-26",
+          "section": "DBHYDRO page: no reuse terms stated",
+          "digest": "sha256:3d3766bfeeca5a765f7d8f6d761e61cd71a3f12568fc3bba0ad3b1afddc20879"
+        },
+        {
+          "url": "https://www.sfwmd.gov/sites/default/files/documents/hydrodataservicedocumentation.pdf",
+          "readOn": "2026-12-26",
+          "section": "External API Request Prioritization: who is given priority for credentials",
+          "digest": "sha256:26009478b1929a5b425473d6be11479c7f4def543c7f1e4937d92c81b69e5d2a"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "sfwmd"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.sfwmd.gov/disclaimer",
+          "readOn": "2026-12-26",
+          "section": "Disclaimer: warranty, liability and a recommendation to take data from the District directly; no licence stated",
+          "digest": "sha256:79475efc16283b011005cc97c8246f301a5b485ab634d02c752e72dd0ba151e1"
+        },
+        {
+          "url": "https://www.sfwmd.gov/science-data/dbhydro",
+          "readOn": "2026-12-26",
+          "section": "DBHYDRO page: no reuse terms stated",
+          "digest": "sha256:3d3766bfeeca5a765f7d8f6d761e61cd71a3f12568fc3bba0ad3b1afddc20879"
+        },
+        {
+          "url": "https://www.sfwmd.gov/sites/default/files/documents/hydrodataservicedocumentation.pdf",
+          "readOn": "2026-12-26",
+          "section": "External API Request Prioritization: who is given priority for credentials",
+          "digest": "sha256:26009478b1929a5b425473d6be11479c7f4def543c7f1e4937d92c81b69e5d2a"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "sfwmd"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.sfwmd.gov/disclaimer",
+          "readOn": "2026-12-26",
+          "section": "Disclaimer: warranty, liability and a recommendation to take data from the District directly; no licence stated",
+          "digest": "sha256:79475efc16283b011005cc97c8246f301a5b485ab634d02c752e72dd0ba151e1"
+        },
+        {
+          "url": "https://www.sfwmd.gov/science-data/dbhydro",
+          "readOn": "2026-12-26",
+          "section": "DBHYDRO page: no reuse terms stated",
+          "digest": "sha256:3d3766bfeeca5a765f7d8f6d761e61cd71a3f12568fc3bba0ad3b1afddc20879"
+        },
+        {
+          "url": "https://www.sfwmd.gov/sites/default/files/documents/hydrodataservicedocumentation.pdf",
+          "readOn": "2026-12-26",
+          "section": "External API Request Prioritization: who is given priority for credentials",
+          "digest": "sha256:26009478b1929a5b425473d6be11479c7f4def543c7f1e4937d92c81b69e5d2a"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "sfwmd"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.sfwmd.gov/disclaimer",
+          "readOn": "2026-12-26",
+          "section": "Disclaimer: warranty, liability and a recommendation to take data from the District directly; no licence stated",
+          "digest": "sha256:79475efc16283b011005cc97c8246f301a5b485ab634d02c752e72dd0ba151e1"
+        },
+        {
+          "url": "https://www.sfwmd.gov/science-data/dbhydro",
+          "readOn": "2026-12-26",
+          "section": "DBHYDRO page: no reuse terms stated",
+          "digest": "sha256:3d3766bfeeca5a765f7d8f6d761e61cd71a3f12568fc3bba0ad3b1afddc20879"
+        },
+        {
+          "url": "https://www.sfwmd.gov/sites/default/files/documents/hydrodataservicedocumentation.pdf",
+          "readOn": "2026-12-26",
+          "section": "External API Request Prioritization: who is given priority for credentials",
+          "digest": "sha256:26009478b1929a5b425473d6be11479c7f4def543c7f1e4937d92c81b69e5d2a"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "sfwmd"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.sfwmd.gov/disclaimer",
+          "readOn": "2026-12-26",
+          "section": "Disclaimer: warranty, liability and a recommendation to take data from the District directly; no licence stated",
+          "digest": "sha256:79475efc16283b011005cc97c8246f301a5b485ab634d02c752e72dd0ba151e1"
+        },
+        {
+          "url": "https://www.sfwmd.gov/science-data/dbhydro",
+          "readOn": "2026-12-26",
+          "section": "DBHYDRO page: no reuse terms stated",
+          "digest": "sha256:3d3766bfeeca5a765f7d8f6d761e61cd71a3f12568fc3bba0ad3b1afddc20879"
+        },
+        {
+          "url": "https://www.sfwmd.gov/sites/default/files/documents/hydrodataservicedocumentation.pdf",
+          "readOn": "2026-12-26",
+          "section": "External API Request Prioritization: who is given priority for credentials",
+          "digest": "sha256:26009478b1929a5b425473d6be11479c7f4def543c7f1e4937d92c81b69e5d2a"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

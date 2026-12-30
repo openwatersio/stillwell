@@ -73,6 +73,21 @@ export function withSourceFlag<T extends Observation>(rows: T[]): T[] {
   }));
 }
 
+/** Rows with the values in `spans` flagged at least `suspect`, keeping every other flag. */
+export function withSpans<T extends Observation>(rows: T[], spans: [number, number][]): T[] {
+  if (!spans.length) return rows;
+  return rows.map((r) =>
+    spans.some(([from, to]) => r.time >= from && r.time < to)
+      ? {
+          ...r,
+          flag: Math.max(r.flag, Flag.suspect) as Flag,
+          // A suspect or bad flag from before `source_flag` was kept may be QC's, as `fromSource` knows.
+          ...(r.source_flag === undefined && r.flag < Flag.suspect && { source_flag: r.flag }),
+        }
+      : r,
+  );
+}
+
 /**
  * Rows with `flag` worked out again from what the source said, `source_flag`,
  * and the spans the store's errata flag `suspect`, so QC starts over and a rule

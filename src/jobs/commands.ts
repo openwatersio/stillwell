@@ -1,8 +1,12 @@
 import { parseArgs } from "node:util";
-import { INGEST_OPTIONS } from "../ingest-options.ts";
+import { checkRecoveryOptions, INGEST_OPTIONS } from "../ingest-options.ts";
 import { sourceOf } from "../sources/index.ts";
 
-/** The commands a migration step runs, with the words each takes after the command: its source first where it has one. */
+/**
+ * The commands ingest runs in a source's group, with the words each takes after
+ * the command: its source first where it has one. Migration steps run these, but
+ * `verify` (`commandProblems`).
+ */
 const ARITY: Record<string, number> = {
   publish: 0,
   links: 0,
@@ -13,8 +17,9 @@ const ARITY: Record<string, number> = {
   withhold: 1,
   drop: 1,
   misplaced: 1,
+  verify: 1,
   "delete-years": 4,
-  years: 1,
+  inventory: 1,
   analyze: 1,
   stations: 1,
 };
@@ -56,7 +61,8 @@ export function isSource(id: string): boolean {
 export function laneOf(args: string[]): string {
   const [command, source] = words(args);
   if (command === "links" || command === "matches") return command;
-  return ARITY[command] > 0 && source ? `store-${source}` : "store";
+  // A fit runs in its source's group too, though migrations can't run one.
+  return (command === "fit" || ARITY[command] > 0) && source ? `store-${source}` : "store";
 }
 
 /** Why ingest arguments can't run as a migration step, or nothing when they can. */
@@ -67,7 +73,9 @@ export function commandProblems(args: string[], timeout: number): string[] {
   let positionals: string[] = [];
   try {
     // As scripts/ingest.ts parses them, so an unknown or misspelled option fails here, not in the job.
-    positionals = parseArgs({ args, options: INGEST_OPTIONS, allowPositionals: true }).positionals;
+    const parsed = parseArgs({ args, options: INGEST_OPTIONS, allowPositionals: true });
+    positionals = parsed.positionals;
+    checkRecoveryOptions(positionals[0], parsed.values);
   } catch (error) {
     out.push(`${text}: ${(error as Error).message}`);
   }
@@ -85,6 +93,9 @@ export function commandProblems(args: string[], timeout: number): string[] {
       (rest[1] !== "all" || !args.includes("--refetch"))
     )
       out.push(text + ": --existing-only requires an all-stations refetch");
+    // It succeeds with stations left unasked, so a step could never show it finished.
+    if (command === "verify")
+      out.push(`${text}: verify runs nightly in Compact daily or by hand, not as a step`);
     // Publishing writes stations.parquet and the offsets, which only the `store` group may write.
     if (command === "stations" && !args.includes("--no-publish"))
       out.push(`${text}: stations runs as a step only with --no-publish`);

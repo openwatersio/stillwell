@@ -1,0 +1,8 @@
+{
+  "name": "@stillwell/deception-comparison",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@slackwater/engine": "2.0.0"
+  }
+}

@@ -24,3 +24,7 @@ updates:
       site:
         update-types: ["minor", "patch"]
         patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /scripts/publisher
+    schedule:
+      interval: weekly

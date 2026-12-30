@@ -1,6 +1,6 @@
 import type { ConstituentDefinition } from "@slackwater/engine";
 import type { Period } from "../../datums.ts";
-import { Blocked, getJson, getText } from "../../http.ts";
+import { Blocked, getJson, getText, sleep as wait } from "../../http.ts";
 import { inSpan, possible } from "../../span.ts";
 import {
   Flag,
@@ -792,7 +792,7 @@ let lastMetadata = 0;
  * request still fails and stops on its own after several in a row, so a 403
  * here fails only its request.
  */
-function metadataOf<T>(path: string, fresh = false): Promise<T> {
+export function metadataOf<T>(path: string, fresh = false): Promise<T> {
   return paced(() => getJson<T>(`${MDAPI}/${path}`, { fresh }));
 }
 
@@ -954,7 +954,7 @@ async function paceData(): Promise<void> {
  * CO-OPS refuses on its own costs one hold, and a block stops the run once
  * three requests in turn, each after the last one's hold, are refused.
  */
-async function dataOf<T>(url: string, fresh: boolean): Promise<T> {
+export async function dataOf<T>(url: string, fresh: boolean): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     if (blocked) throw blocked;
     let sent: number | undefined;
@@ -999,8 +999,9 @@ export function resetPacing(): void {
   inventoryFailures = 0;
 }
 
+/** A wait for CO-OPS's pacing, which throws rather than run past a run's deadline (`setDeadline`). */
 function sleep(ms: number): Promise<void> {
-  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+  return ms > 0 ? wait(ms, "CO-OPS's pacing") : Promise.resolve();
 }
 
 /** Every request is in STND, so a station committed in any other datum is refused. */

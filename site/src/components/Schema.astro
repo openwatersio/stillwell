@@ -60,7 +60,13 @@ if (r.jsonSchema) {
     }
   };
   walk(r.schema.fields, "", 0);
-  const live = (await rows(`DESCRIBE SELECT * FROM '${url(r.path)}'`)).map((c) => c.column_name);
+  // A daily file is removed once it is older than the store's retention period, so the definition's dated
+  // example stops existing. Yesterday's file always does: a day with no values has an empty one.
+  const yesterday = new Date(Date.now() - 86400e3).toISOString().slice(0, 10);
+  const path = r.pattern?.includes("<YYYY-MM-DD>")
+    ? r.path.replace(/\d{4}-\d{2}-\d{2}/, yesterday)
+    : r.path;
+  const live = (await rows(`DESCRIBE SELECT * FROM '${url(path)}'`)).map((c) => c.column_name);
   const defined = r.schema.fields.map((f: any) => f.name);
   const missing = defined.filter((n: string) => !live.includes(n));
   const extra = live.filter((n: string) => !defined.includes(n));
@@ -69,7 +75,7 @@ if (r.jsonSchema) {
   const optional = new Set(r.schema.fields.filter((f: any) => f.optional).map((f: any) => f.name));
   if (extra.length || missing.some((n: string) => !optional.has(n)))
     throw new Error(
-      `${r.path}: live columns differ from datapackage.json (missing ${missing.join(", ") || "none"}; extra ${extra.join(", ") || "none"})`,
+      `${path}: live columns differ from datapackage.json (missing ${missing.join(", ") || "none"}; extra ${extra.join(", ") || "none"})`,
     );
 }
 

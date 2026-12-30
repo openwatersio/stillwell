@@ -317,6 +317,7 @@ const config = {
             epoch,
             url: seriesUrl("levels", c.id, year, epoch),
           }));
+        const liveFiles = recentUrls(c.source);
         const [stored, recent, predicted] = await Promise.all([
           Promise.all(
             files.map(async (f: any) =>
@@ -326,10 +327,10 @@ const config = {
               })),
             ),
           ).then((r) => r.flat()),
-          // The last 8 days' daily files hold the hours compaction hasn't folded into the year files yet.
-          c.live && +until > Date.now() - 8 * DAY
+          // Older exports can include withdrawals. Only overlay days the ordinary fold can still read.
+          c.live && +until > Date.now() - liveFiles.length * DAY
             ? Promise.all(
-                recentUrls(c.source).map((url) =>
+                liveFiles.map((url) =>
                   readStation(url, c.id, ["time", "level_m", "flag", "source_flag", "epoch"]),
                 ),
               ).then((r) => r.flat())
@@ -343,7 +344,7 @@ const config = {
         ]);
         // Each value is checked against its own epoch's span before any two are compared.
         const inRange = (d: any) => d.time >= start && d.time < until;
-        const usable = (d: any) => inRange(d) && inEpoch(d);
+        const usable = (d: any) => Number.isFinite(d.level_m) && inRange(d) && inEpoch(d);
         // Values in an epoch that doesn't convert to the current datum, or one newer than this page, can't be shown.
         const unconverted = new Set(
           [...stored, ...recent]

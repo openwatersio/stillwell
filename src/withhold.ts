@@ -1,3 +1,4 @@
+import { readFolds, retainedDays } from "./store/folds.ts";
 import { SOURCE_ID } from "./sources/ids.ts";
 import { deletesFiles } from "./sources/gesla/dropped.ts";
 /**
@@ -8,6 +9,7 @@ import { deletesFiles } from "./sources/gesla/dropped.ts";
  * their series files, and their rows, from a store that still holds them.
  */
 import { dropAnalysis, readAnalysis } from "./store/analysis.ts";
+import { dropHeld } from "./store/explain.ts";
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
 import {
@@ -32,8 +34,6 @@ import {
   historyPath,
   PRODUCTS,
   recentDayPath,
-  recentDayPaths,
-  RECENT_DAYS,
   requalifyLeftPath,
   backfillLeftPath,
   seriesFileOf,
@@ -55,7 +55,7 @@ export function withheldReason(source: Source, id: string): string | null {
 
 /**
  * Drop withheld stations' rows from the source's bounds, years, daily files,
- * empty-years record, backfilled years, budgeted backfills' records, requalify list, analysis, with its history, and fits, in `store`, rewriting only a file that holds one. Returns
+ * empty-years record, backfilled years, budgeted backfills' records, requalify list, held rows and their records, analysis, with its history, and fits, in `store`, rewriting only a file that holds one. Returns
  * the station IDs it dropped rows for.
  */
 export async function dropWithheldRows(store: string, source: Source): Promise<string[]> {
@@ -116,6 +116,8 @@ export async function dropWithheldRows(store: string, source: Source): Promise<s
       rows.filter((r) => !held(r.id)),
     );
   }
+  // The rows compaction holds and what the source said of them.
+  for (const station of await dropHeld(store, id, held)) dropped.add(station);
   for (const station of await dropAnalysis(store, id, held)) dropped.add(station);
   // Constants fitted to a station's values leave with them.
   for (const station of await dropFits(store, id, held)) dropped.add(station);
@@ -126,12 +128,13 @@ export async function dropWithheldRows(store: string, source: Source): Promise<s
 
 /**
  * A source's daily files: those a listing finds, where the store can be
- * listed, and the last `RECENT_DAYS` days', which a short listing may miss.
+ * listed, plus each retained date that a short listing may miss.
  * A day with no file reads as empty.
  */
-async function recentFiles(store: string, id: string): Promise<string[]> {
+export async function recentFiles(store: string, id: string): Promise<string[]> {
   const listed = listable(store) ? await listFiles(recentDayPath(store, id, "*")) : [];
-  return [...new Set([...listed, ...recentDayPaths(store, id, Date.now(), RECENT_DAYS)])].sort();
+  const days = retainedDays(await readFolds(store, id), Date.now());
+  return [...new Set([...listed, ...[...days].map((day) => recentDayPath(store, id, day))])].sort();
 }
 
 /**

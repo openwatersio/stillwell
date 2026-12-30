@@ -14,11 +14,16 @@ export type Counts = { left: number; done: number; waiting: number };
  * A fit run's counts. Left is the due work its time ended before. Not a failed station, which a
  * next run would only fail again, nor one whose year files are being written, which is set aside
  * before the run can tell whether its fit is due and counted as waiting: a next run would
- * only set it aside again unless it first reads those files.
+ * only set it aside again unless it first reads those files. Before the
+ * datums step reports, each new fit with constants owes one reduction.
  */
 export function fitCounts(
   fit: Pick<FitReport, "fitted" | "none" | "rescored" | "waiting" | "failed" | "left">,
-  datums: Pick<DatumsReport, "reduced" | "waiting" | "left">,
+  datums: Pick<DatumsReport, "reduced" | "waiting" | "left"> = {
+    reduced: [],
+    waiting: [],
+    left: fit.fitted.length,
+  },
 ): Counts {
   return {
     left: fit.left + datums.left,

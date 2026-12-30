@@ -111,6 +111,31 @@ const readRecord = async (source: string) => {
 };
 const writeRecord = (record: Applied) => writeJson(appliedPath(STORE, record.source), record);
 
+async function firstYears(source: string, work: SourcePlan["work"], planning = false) {
+  const open = work
+    .flatMap((w) => [...w.old, ...(w.new ? [w.new] : [])])
+    .filter((s) => s.since === null);
+  if (!open.length) return new Map<string, number>();
+  const years = await readYears(STORE, source).catch((error: unknown) => {
+    throw new StoreReadError(error);
+  });
+  // A short listing can hide an earlier file even after the mark clears.
+  const first = new Map<string, number>();
+  for (const row of years?.values() ?? []) {
+    // Planning can overlap a normal writer. Apply checks again under
+    // the source lock, and verification must not sign off a marked year.
+    if (
+      !planning &&
+      row.year === null &&
+      open.some((s) => !s.stations || s.stations.includes(row.id))
+    )
+      throw new StoreReadError(`${row.id}: reconcile the inventory before applying open spans`);
+    if (row.year !== null && row.year < (first.get(row.id) ?? FIRST_YEAR))
+      first.set(row.id, row.year);
+  }
+  return first;
+}
+
 function output(values: { [key: string]: string }): void {
   const lines = Object.entries(values).map(([k, v]) => `${k}=${v.replace(/\n/g, " ")}`);
   console.log(lines.join("\n"));
@@ -165,13 +190,19 @@ async function plan(): Promise<Plan> {
       const record = await readRecord(source);
       const found = planSource(source, record, errata, waits);
       if (!found) {
-        if (record && (record.held || record.pending.length)) {
+        if (record?.held) {
           await writeRecord(settled(record));
-          lines.push(`- ${source}: nothing left to do, so its hold or pending specs are cleared`);
+          lines.push(`- ${source}: nothing left to do, so its hold is cleared`);
         }
         checked.push(source);
         continue;
       }
+      // A migration's backfill can change flags while this job waits. Keep
+      // those spans for a rollback even before reading the list or dry run.
+      const track = !found.skipped || (record && waits.has(source));
+      const pending = track && found.work.length ? withPending(record, found) : null;
+      if (pending && record && toJson(pending.pending) !== toJson(record.pending))
+        await writeRecord(pending);
       // A new source has no list until a refresh starts it, and publish leaves its errata out until then.
       const list = found.skipped ? [] : await startedListOf(STORE, sourceOf(source));
       if (!list) {
@@ -184,12 +215,9 @@ async function plan(): Promise<Plan> {
             found.work,
             list.map((s) => s.id),
             thisYear,
+            await firstYears(source, found.work, true),
           );
-      // Before anything can write, since a write may reach the flags and fail before it's verified.
-      if (found.work.length) {
-        const pending = withPending(record, found);
-        if (toJson(pending.pending) !== toJson(record?.pending ?? [])) await writeRecord(pending);
-      }
+      if (pending && !record) await writeRecord(pending);
       checked.push(source);
       out.push({ ...found, reach: stations, unlisted });
       lines.push(
@@ -236,10 +264,24 @@ async function apply(p: Planned): Promise<Outcome> {
   let inside = 0;
   const errors: string[] = [];
   // Worked out again under the source's lock, since a refresh may have changed the list since the plan.
+  let first: Map<string, number>;
+  try {
+    first = await firstYears(p.source, p.work);
+  } catch (error) {
+    if (!(error instanceof StoreReadError)) throw error;
+    return {
+      ...base,
+      status: "unread",
+      reason: "inventory unavailable",
+      report: [clean(message(error))],
+      outside: [],
+    };
+  }
   const reach = reachOf(
     p.work,
     list.map((s) => s.id),
     new Date().getUTCFullYear(),
+    first,
   ).stations;
   const tasks = reach.flatMap((r) => r.ranges.map((range) => ({ r, range })));
   await pool(tasks, 4, async ({ r, range: [start, end] }) => {
@@ -407,16 +449,7 @@ async function verify(planned: Plan, outcomes: Map<string, Outcome>): Promise<nu
       continue;
     }
     try {
-      const years = await readYears(STORE, p.source).catch((error: unknown) => {
-        throw new StoreReadError(error);
-      });
-      const first = (id: string) =>
-        Math.min(
-          ...[...(years?.values() ?? [])]
-            .filter((r) => r.id === id && r.year !== null)
-            .map((r) => r.year!),
-          Infinity,
-        );
+      const first = await firstYears(p.source, p.work);
       let days = 0;
       const notes: string[] = [];
       for (const r of p.reach) {
@@ -425,15 +458,9 @@ async function verify(planned: Plan, outcomes: Map<string, Outcome>): Promise<nu
           continue;
         }
         const released = releasedSpans(p.work, r.id, errata, outcome.adapter[r.id] ?? []);
-        const from = first(r.id);
         if (!released.length) continue;
         try {
-          days += await checkReleased(
-            reader,
-            r.id,
-            released,
-            from === Infinity ? FIRST_YEAR : from,
-          );
+          days += await checkReleased(reader, r.id, released, first.get(r.id) ?? FIRST_YEAR);
         } catch (error) {
           if (error instanceof StoreReadError || p.accepted !== "release") throw error;
           notes.push(`release check accepted: ${message(error)}`);

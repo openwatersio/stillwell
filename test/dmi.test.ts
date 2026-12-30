@@ -447,6 +447,7 @@ describe("dmi owners and series", () => {
     );
     const station = (await dmi.stations()).find((s) => s.id === "dmi/20070")!;
     assert.equal(station.owner, "DMI");
+    assert.equal(dmi.source.exportUntil!(station), Date.parse("2018-04-16T00:00:00Z"));
     assert.equal(station.name, "Skagen Havn");
     assert.equal(station.parameter, "sealev_dvr");
     assert.deepEqual([station.status, station.live], ["inactive", false]);

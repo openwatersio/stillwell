@@ -1,0 +1,253 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:imas-tasmania:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:imas-tasmania",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "imas-tasmania"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal", "navigation"]
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://metadata.imas.utas.edu.au/geonetwork/srv/api/records/f41b5349-1251-4f89-aaf3-46e12d692f1e/formatters/xml",
+          "readOn": "2026-12-21",
+          "section": "Licence link and graphic",
+          "digest": "sha256:98729bab20d56595fba218dc8f0d24015d2f185f7f2e6b703781874e597fbffb"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 2(a)(1); NonCommercial definition",
+          "digest": "sha256:82f2eeac1128ce305c97ce0638c6ab5fd2a6c523ad9247abaf94c3fe52924b28"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "imas-tasmania"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal", "navigation"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Palmer, K. (2023). Tasmania Tide Monitoring Project [Dataset]. Institute for Marine and Antarctic Studies. https://doi.org/10.25959/GEFX-FV62"
+        },
+        {
+          "action": "notice",
+          "text": "The data is provided as is, without warranty, and the licence's disclaimer of warranties stays referenced."
+        },
+        {
+          "action": "notice",
+          "text": "Material that was modified is marked as modified."
+        },
+        {
+          "action": "notice",
+          "text": "A statement refers to the Creative Commons Attribution-NonCommercial 4.0 International licence, with a link to it where reasonably practicable."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Sections 2(a)(1), 2(a)(5), 3(a)",
+          "digest": "sha256:82f2eeac1128ce305c97ce0638c6ab5fd2a6c523ad9247abaf94c3fe52924b28"
+        },
+        {
+          "url": "https://metadata.imas.utas.edu.au/geonetwork/srv/api/records/f41b5349-1251-4f89-aaf3-46e12d692f1e/formatters/xml",
+          "readOn": "2026-12-21",
+          "section": "Cite data as",
+          "digest": "sha256:98729bab20d56595fba218dc8f0d24015d2f185f7f2e6b703781874e597fbffb"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "imas-tasmania"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal", "navigation"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Palmer, K. (2023). Tasmania Tide Monitoring Project [Dataset]. Institute for Marine and Antarctic Studies. https://doi.org/10.25959/GEFX-FV62"
+        },
+        {
+          "action": "notice",
+          "text": "The data is provided as is, without warranty, and the licence's disclaimer of warranties stays referenced."
+        },
+        {
+          "action": "notice",
+          "text": "Material that was modified is marked as modified."
+        },
+        {
+          "action": "notice",
+          "text": "A statement refers to the Creative Commons Attribution-NonCommercial 4.0 International licence, with a link to it where reasonably practicable."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Sections 2(a)(1), 2(a)(5), 3(a)",
+          "digest": "sha256:82f2eeac1128ce305c97ce0638c6ab5fd2a6c523ad9247abaf94c3fe52924b28"
+        },
+        {
+          "url": "https://metadata.imas.utas.edu.au/geonetwork/srv/api/records/f41b5349-1251-4f89-aaf3-46e12d692f1e/formatters/xml",
+          "readOn": "2026-12-21",
+          "section": "Cite data as",
+          "digest": "sha256:98729bab20d56595fba218dc8f0d24015d2f185f7f2e6b703781874e597fbffb"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "imas-tasmania"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal", "navigation"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Palmer, K. (2023). Tasmania Tide Monitoring Project [Dataset]. Institute for Marine and Antarctic Studies. https://doi.org/10.25959/GEFX-FV62"
+        },
+        {
+          "action": "notice",
+          "text": "The data is provided as is, without warranty, and the licence's disclaimer of warranties stays referenced."
+        },
+        {
+          "action": "notice",
+          "text": "Material that was modified is marked as modified."
+        },
+        {
+          "action": "notice",
+          "text": "A statement refers to the Creative Commons Attribution-NonCommercial 4.0 International licence, with a link to it where reasonably practicable."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 2(a)(1); Section 4",
+          "digest": "sha256:82f2eeac1128ce305c97ce0638c6ab5fd2a6c523ad9247abaf94c3fe52924b28"
+        },
+        {
+          "url": "https://metadata.imas.utas.edu.au/geonetwork/srv/api/records/f41b5349-1251-4f89-aaf3-46e12d692f1e/formatters/xml",
+          "readOn": "2026-12-21",
+          "section": "Use limitation",
+          "digest": "sha256:98729bab20d56595fba218dc8f0d24015d2f185f7f2e6b703781874e597fbffb"
+        },
+        {
+          "url": "https://metadata.imas.utas.edu.au/geonetwork/srv/api/records/f41b5349-1251-4f89-aaf3-46e12d692f1e/formatters/xml",
+          "readOn": "2026-12-21",
+          "section": "Cite data as",
+          "digest": "sha256:98729bab20d56595fba218dc8f0d24015d2f185f7f2e6b703781874e597fbffb"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:82f2eeac1128ce305c97ce0638c6ab5fd2a6c523ad9247abaf94c3fe52924b28"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "imas-tasmania"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal", "navigation"]
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 2(a)(1), 2(a)(4)",
+          "digest": "sha256:82f2eeac1128ce305c97ce0638c6ab5fd2a6c523ad9247abaf94c3fe52924b28"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "imas-tasmania"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal", "navigation"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Palmer, K. (2023). Tasmania Tide Monitoring Project [Dataset]. Institute for Marine and Antarctic Studies. https://doi.org/10.25959/GEFX-FV62"
+        },
+        {
+          "action": "notice",
+          "text": "Material that was modified is marked as modified."
+        },
+        {
+          "action": "notice",
+          "text": "The data is provided as is, without warranty, and the licence's disclaimer of warranties stays referenced."
+        },
+        {
+          "action": "notice",
+          "text": "A statement refers to the Creative Commons Attribution-NonCommercial 4.0 International licence, with a link to it where reasonably practicable."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Sections 2(a)(1)(B), 3(a)(1)(B)",
+          "digest": "sha256:82f2eeac1128ce305c97ce0638c6ab5fd2a6c523ad9247abaf94c3fe52924b28"
+        },
+        {
+          "url": "https://metadata.imas.utas.edu.au/geonetwork/srv/api/records/f41b5349-1251-4f89-aaf3-46e12d692f1e/formatters/xml",
+          "readOn": "2026-12-21",
+          "section": "Cite data as",
+          "digest": "sha256:98729bab20d56595fba218dc8f0d24015d2f185f7f2e6b703781874e597fbffb"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

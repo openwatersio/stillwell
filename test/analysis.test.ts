@@ -602,6 +602,35 @@ describe("analyze", () => {
     assert.equal(failed.failed.length, 1);
   });
 
+  it("withdraws a saved verdict when an erratum rules out its entire record", async () => {
+    const store = mkdtempSync(join(tmpdir(), "stillwell-analysis-"));
+    const stations = [river("1")];
+    await writeObservations(
+      seriesPath(store, "levels", "test", "1", 2026),
+      series(90, tide(0.5)),
+      "NAVD88",
+    );
+    await writeStationBounds(boundsPath(store, "test"), [
+      { id: "test/1", first: "2026-01-01T00:00:00Z", last: "2026-03-31T00:00:00Z" },
+    ]);
+    const now = new Date(Date.UTC(2026, 3, 1));
+    await analyze(store, source, stations, { now });
+    assert.equal((await withAnalysis(store, "test", stations))[0]!.tidal, true);
+    const flaggedSpans = (): [number, number][] => [[Date.UTC(2026, 0, 1), Infinity]];
+    assert.equal((await withAnalysis(store, "test", stations, flaggedSpans))[0]!.tidal, null);
+    const split = (gap: number): [number, number][] => [
+      [Date.UTC(2026, 1, 1) + gap, Infinity],
+      [Date.UTC(2026, 0, 1), Date.UTC(2026, 1, 1)],
+    ];
+    assert.equal((await withAnalysis(store, "test", stations, () => split(1)))[0]!.tidal, true);
+    assert.equal((await withAnalysis(store, "test", stations, () => split(0)))[0]!.tidal, null);
+    const corrected = { ...source, flaggedSpans, suspect: async () => flaggedSpans() };
+    const result = await analyze(store, corrected, stations, { now });
+    assert.equal(result.judged, 1);
+    const saved = (await readAnalysis(store, "test")).get("test/1")!;
+    assert.deepEqual([saved.tidal, saved.tide_m, saved.level_m], [null, null, null]);
+  });
+
   it("keeps a verdict its latest values can't give, and leaves out flags it can't start over", async () => {
     const store = mkdtempSync(join(tmpdir(), "stillwell-analysis-"));
     const stations = [river("1")];

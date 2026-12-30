@@ -1,0 +1,100 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:eccc-wateroffice:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:eccc-wateroffice",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "eccc-wateroffice"
+      },
+      "evidence": [
+        {
+          "url": "https://wateroffice.ec.gc.ca/disclaimer_info_e.html",
+          "readOn": "2026-12-26",
+          "section": "Final paragraph, sentence on adding value",
+          "digest": "sha256:95c9b555fdbe07716d69c3b236104c4b016b69f81630b6bbc2c92cd2c50575fa"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "eccc-wateroffice"
+      },
+      "constraint": [
+        {
+          "leftOperand": "purpose",
+          "operator": "isAnyOf",
+          "rightOperand": ["research", "education", "personal"]
+        }
+      ],
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Environment Canada (Wateroffice)"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://wateroffice.ec.gc.ca/disclaimer_info_e.html",
+          "readOn": "2026-12-26",
+          "section": "Final paragraph, first sentence",
+          "digest": "sha256:95c9b555fdbe07716d69c3b236104c4b016b69f81630b6bbc2c92cd2c50575fa"
+        },
+        {
+          "url": "https://wateroffice.ec.gc.ca/disclaimer_info_e.html",
+          "readOn": "2026-12-26",
+          "section": "Final paragraph, sentence on the byline",
+          "digest": "sha256:95c9b555fdbe07716d69c3b236104c4b016b69f81630b6bbc2c92cd2c50575fa"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "eccc-wateroffice"
+      },
+      "evidence": [
+        {
+          "url": "https://wateroffice.ec.gc.ca/disclaimer_info_e.html",
+          "readOn": "2026-12-26",
+          "section": "Final paragraph, first sentence",
+          "digest": "sha256:95c9b555fdbe07716d69c3b236104c4b016b69f81630b6bbc2c92cd2c50575fa"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "eccc-wateroffice"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Environment Canada (Wateroffice)"
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://wateroffice.ec.gc.ca/disclaimer_info_e.html",
+          "readOn": "2026-12-26",
+          "section": "Final paragraph, sentence on adding value",
+          "digest": "sha256:95c9b555fdbe07716d69c3b236104c4b016b69f81630b6bbc2c92cd2c50575fa"
+        },
+        {
+          "url": "https://wateroffice.ec.gc.ca/disclaimer_info_e.html",
+          "readOn": "2026-12-26",
+          "section": "Final paragraph, sentence on the byline",
+          "digest": "sha256:95c9b555fdbe07716d69c3b236104c4b016b69f81630b6bbc2c92cd2c50575fa"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

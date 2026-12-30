@@ -25,12 +25,26 @@ export function backfillKey(run: {
     run.shard ?? "",
     run.mode,
     run.withInactive ? "inactive" : "active",
+    "v3", // Earlier walks could trust an unversioned empty answer.
   ].join(" ");
 }
 
 /** A source's rows; empty when it has none. */
 export async function readCampaigns(store: string, source: string): Promise<Campaign[]> {
   return ((await readJsonArray(backfillLeftPath(store, source))) ?? []) as Campaign[];
+}
+
+/** A refetch can disprove a completed walk saved under different arguments. */
+export async function reopenCampaigns(
+  store: string,
+  source: string,
+  ids: ReadonlySet<string>,
+): Promise<Campaign[]> {
+  const rows = await readCampaigns(store, source);
+  const next = rows.map((r) => ({ ...r, done: r.done.filter((id) => !ids.has(id)) }));
+  if (next.some((r, i) => r.done.length !== rows[i]!.done.length))
+    await writeJsonArray(backfillLeftPath(store, source), next);
+  return next;
 }
 
 /** `rows` with `key`'s replaced by `done`, or dropped for null, as written. */

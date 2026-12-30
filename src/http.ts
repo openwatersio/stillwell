@@ -11,7 +11,7 @@ export interface RequestOptions extends RequestInit {
   /** Skip any cache, e.g. for real-time series that change every fetch. */
   fresh?: boolean;
   /** Whether a cache may keep this answer; a source whose values change after release says which ones can't. */
-  keep?: (text: string) => boolean;
+  keep?: (text: string) => boolean | Promise<boolean>;
   /** Waits for the source's rate limit before each request that goes out, retries included; cache hits skip it. */
   pace?: () => Promise<void>;
   /** Told how many seconds a throttled request will wait before its retry, so the source can hold its other requests as long. */
@@ -26,6 +26,12 @@ export interface RequestOptions extends RequestInit {
    * Azure answers an open-ended range (DWR's) with the whole file.
    */
   partial?: boolean;
+  /**
+   * Refuse an answer whose Content-Range doesn't say it holds everything the
+   * query matched, for a server that cuts one at a limit and calls it a
+   * success. PostgREST gives the total for `Prefer: count=exact`.
+   */
+  whole?: boolean;
 }
 
 /**
@@ -35,6 +41,37 @@ export interface RequestOptions extends RequestInit {
  * stations.
  */
 export class Blocked extends Error {}
+
+/**
+ * A wait that would end after the run's deadline (`setDeadline`), such as a
+ * rate limit's hold. Like `Blocked`, it stops the run, which then saves what
+ * it has rather than be killed by its job's timeout mid-wait.
+ */
+export class PastDeadline extends Blocked {}
+
+let deadline = Infinity;
+
+/** The time, in ms, this process's waits must end by; `Infinity` for none. */
+export function setDeadline(time: number): void {
+  deadline = time;
+}
+
+/** Wait `ms`, or throw `PastDeadline` when the wait would end after the deadline. */
+export async function sleep(ms: number, what = "a wait"): Promise<void> {
+  if (Date.now() + ms > deadline)
+    throw new PastDeadline(`${what} of ${Math.ceil(ms / 1000)} s would pass the run's deadline`);
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * A timeout of `seconds`, cut to the time left before the deadline, in whole
+ * milliseconds, as `AbortSignal.timeout` takes; throws `PastDeadline` when none is left.
+ */
+export function within(seconds: number): number {
+  const left = Math.floor(deadline - Date.now());
+  if (left <= 0) throw new PastDeadline("the run's deadline has passed");
+  return Math.min(Math.floor(seconds * 1000), left);
+}
 
 /** A request the source refused, with the body it answered, for a source that says why there. */
 export class HttpError extends Error {
@@ -67,7 +104,17 @@ export async function getJson<T>(url: string, options?: RequestOptions): Promise
  */
 export async function fetchText(
   url: string,
-  { fresh: _, keep: __, pace, throttled, base64, timeout, partial, ...init }: RequestOptions = {},
+  {
+    fresh: _,
+    keep: __,
+    pace,
+    throttled,
+    base64,
+    timeout,
+    partial,
+    whole,
+    ...init
+  }: RequestOptions = {},
 ): Promise<string> {
   if (url.startsWith("ftp://")) return fetchFtp(url, pace, base64, timeout);
   return fetchWithRetry(
@@ -79,6 +126,7 @@ export async function fetchText(
     timeout,
     4,
     partial,
+    whole,
   );
 }
 
@@ -97,13 +145,13 @@ async function fetchFtp(
   for (let attempt = 1; ; attempt++) {
     await pace?.();
     try {
-      const body = await ftpGet(url, timeout * 1000);
+      const body = await ftpGet(url, within(timeout));
       return body.toString(base64 ? "base64" : "latin1");
     } catch (error) {
       if (error instanceof FtpError && error.code >= 500) throw error;
       if (attempt >= attempts) throw error;
     }
-    await new Promise((resolve) => setTimeout(resolve, 2 ** attempt * 1000));
+    await sleep(2 ** attempt * 1000, `a retry of ${url}`);
   }
 }
 
@@ -112,6 +160,12 @@ function causeOf(error: TypeError): string {
   const cause = error.cause as { code?: string; message?: string } | undefined;
   const reason = cause?.code ?? cause?.message;
   return reason ? `: ${reason}` : "";
+}
+
+/** Whether a Content-Range, such as `0-8879/8880`, or `*\/0` for nothing, runs from the first item to the last. */
+function isWhole(range: string): boolean {
+  const [, last, total] = /^(?:\w+ )?(?:0-(\d+)|\*)\/(\d+)$/.exec(range) ?? [];
+  return total !== undefined && Number(total) === (last === undefined ? 0 : Number(last) + 1);
 }
 
 async function fetchWithRetry(
@@ -123,6 +177,7 @@ async function fetchWithRetry(
   timeout = 300,
   attempts = 4,
   partial = false,
+  whole = false,
 ): Promise<string> {
   for (let attempt = 1; ; attempt++) {
     let status: number | string;
@@ -131,10 +186,21 @@ async function fetchWithRetry(
     await pace?.();
     try {
       // A year of RWS data is about 15 MB and can take a minute.
-      const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeout * 1000) });
+      const response = await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(within(timeout)),
+      });
       if (partial && response.status === 200) {
         await response.body?.cancel();
         throw new HttpError(`${init.method ?? "GET"} ${url} ignored its Range header`, "");
+      }
+      const range = response.headers.get("content-range");
+      if (whole && response.ok && !isWhole(range ?? "")) {
+        await response.body?.cancel();
+        throw new HttpError(
+          `${init.method ?? "GET"} ${url} answered with a list that isn't whole: ${range ? `content-range ${range}` : "no content-range"}`,
+          "",
+        );
       }
       // Node's Buffer; Uint8Array.toBase64 arrives after Node 24.
       if (response.ok && base64)
@@ -165,6 +231,6 @@ async function fetchWithRetry(
       );
     const wait = Math.max(retryAfter, 2 ** attempt);
     if (status === 429) throttled?.(wait);
-    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+    await sleep(wait * 1000, `a retry of ${url}`);
   }
 }

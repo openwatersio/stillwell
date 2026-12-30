@@ -61,6 +61,14 @@ describe("cachedText", () => {
     );
   });
 
+  it("waits for a keep that has to read the answer", async () => {
+    const keep = async (text: string) => text === "whole";
+    answer("cut");
+    await cachedText("https://example.test/slow", { keep });
+    answer("whole");
+    assert.equal(await cachedText("https://example.test/slow", { keep }), "whole");
+  });
+
   it("fetches again rather than replay an answer an older build cached that keep turns down", async () => {
     const url = "https://example.test/old-provisional";
     const key = createHash("sha256")

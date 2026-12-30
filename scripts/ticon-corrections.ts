@@ -4,7 +4,7 @@
  * analyzed over, with the record's constituents, under each family the engine
  * fits with, and compares the constants with TICON's. A family TICON used
  * gives its amplitudes back with a ratio of 1 and no phase difference; the
- * families differ most in O1, Q1, J1, Mf and Mm. It also gives, for the two
+ * families differ most in Mf and M1. It also gives, for the two
  * families the engine predicts under, how far the curve TICON's diurnal and
  * faster constants predict is from the curve of the same family's refit, over
  * a year in the middle of the span, with and without M1 and OO1.
@@ -41,6 +41,10 @@ const years = await readYears(STORE, "gesla");
 if (!years) throw new Error(`${STORE} has no inventory for gesla`);
 
 for (const file of files) {
+  if (years.has(`gesla/${file} null null`))
+    throw new Error(
+      `gesla/${file} is still marked as being written. Retry after inventory reconciliation.`,
+    );
   const record = db.byId(`ticon/${file}`);
   if (!record?.epoch) throw new Error(`no TICON record ${file} with a span`);
   const [start, end] = [Date.parse(record.epoch.start), Date.parse(record.epoch.end) + DAY_MS];

@@ -1,0 +1,217 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:kartverket:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:kartverket",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "kartverket"
+      },
+      "evidence": [
+        {
+          "url": "https://kartverket.no/en/api-and-data/tides-and-water-level-data",
+          "readOn": "2026-12-21",
+          "section": "Terms of use",
+          "digest": "sha256:2456ce84108149e4ced2525d3e45c9ff7d19fb7cf1223073e0b7b50ad7e7b199"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "kartverket"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Norwegian Mapping Authority, Hydrographic Service"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://kartverket.no/en/api-and-data/tides-and-water-level-data",
+          "readOn": "2026-12-21",
+          "section": "Terms of use",
+          "digest": "sha256:2456ce84108149e4ced2525d3e45c9ff7d19fb7cf1223073e0b7b50ad7e7b199"
+        },
+        {
+          "url": "https://kartverket.no/en/api-and-data/terms-of-use",
+          "readOn": "2026-12-21",
+          "section": "License for our free products",
+          "digest": "sha256:11d978fcf6d9a900469b6f26f49d4f5cde74efca3d2dbae560a968f99124f5f7"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "kartverket"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Norwegian Mapping Authority, Hydrographic Service"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://kartverket.no/en/api-and-data/terms-of-use",
+          "readOn": "2026-12-21",
+          "section": "License for our free products",
+          "digest": "sha256:11d978fcf6d9a900469b6f26f49d4f5cde74efca3d2dbae560a968f99124f5f7"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "kartverket"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Norwegian Mapping Authority, Hydrographic Service"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://vannstand.kartverket.no/tideapi_en.html",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:ff4eca5aba666c88f94de71e137944c9ae808e632e71be4d35f0cafecdd25098"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "kartverket"
+      },
+      "evidence": [
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://vannstand.kartverket.no/tideapi_en.html",
+          "readOn": "2026-12-21",
+          "section": "Introduction",
+          "digest": "sha256:ff4eca5aba666c88f94de71e137944c9ae808e632e71be4d35f0cafecdd25098"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "kartverket"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "Norwegian Mapping Authority, Hydrographic Service"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-21",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://kartverket.no/en/api-and-data/tides-and-water-level-data",
+          "readOn": "2026-12-21",
+          "section": "Terms of use",
+          "digest": "sha256:2456ce84108149e4ced2525d3e45c9ff7d19fb7cf1223073e0b7b50ad7e7b199"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

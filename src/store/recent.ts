@@ -2,7 +2,7 @@ import { commitYears, markYears, reconcileYears } from "./years.ts";
 import { readBackfilled, recordYear, writeBackfilled } from "../backfilled.ts";
 import { withheldReason } from "../withhold.ts";
 import { Blocked } from "../http.ts";
-import { FLATLINE_S, fromSource, qc, withSourceFlag, type QcOptions } from "../qc.ts";
+import { FLATLINE_S, fromSource, qc, withSourceFlag, withSpans, type QcOptions } from "../qc.ts";
 import { Dropped, leaveOutInto, possible, tallying } from "../span.ts";
 import { currentEpoch, DatumChanged, isHeld, recentWindow } from "../epochs.ts";
 import {
@@ -13,9 +13,11 @@ import {
   type Source,
   type Station,
 } from "../schema.ts";
-import { mergeFetched, sameRows, upsert } from "./merge.ts";
+import { archiveWins, mergeFetched, sameRows, upsert } from "./merge.ts";
+import { sourceFlag, type HeldRow, type HeldStationDay } from "./explain.ts";
 import { chunks } from "../chunks.ts";
 import {
+  readYearStats,
   readDatums,
   listFiles,
   foldObservationFile,
@@ -30,6 +32,7 @@ import {
 } from "./parquet.ts";
 import {
   boundsPath,
+  FOLD_DAYS,
   recentDayPaths,
   seriesFileOf,
   seriesPath,
@@ -330,14 +333,13 @@ export async function refreshStation({
  * Fold the values in [start, end) from the daily files of the days that range
  * touches into each station's year
  * files, each row into its own datum epoch's, carrying `received`, as `upsert`
- * merges them. A year file is read, merged and written whole, so a failed run
- * leaves the file it had; one the fold doesn't change isn't written. Inactive
+ * merges them. A year file is read, merged and written whole. One the fold
+ * doesn't change isn't written. Inactive
  * stations are folded too, so the last values of a station retired since they
  * arrived still reach its files, as are those of a station whose list no
  * longer has `levels`. A live, active station with levels and no values in the
- * range is stale. Values at or after a held epoch's start wait in the window,
- * reported but not failed, and those older than the window when the hold
- * is decided need a backfill. Then it writes the source's bounds (`updateBounds`).
+ * range is stale. Values at or after a held epoch's start wait for a decision.
+ * With saved daily files, compactDaily keeps those days for another pass. Then it writes the source's bounds (`updateBounds`).
  */
 export async function compactRecent({
   source,
@@ -347,9 +349,24 @@ export async function compactRecent({
   start,
   end,
   rebuildBounds = false,
-}: RunOptions & { start: number; end: number; rebuildBounds?: boolean }): Promise<RunSummary> {
+  daily,
+}: RunOptions & {
+  start: number;
+  end: number;
+  rebuildBounds?: boolean;
+  daily?: {
+    paths: string[];
+    recoverDay?: string;
+    remaining: number;
+    known: Set<string>;
+    excluded: Map<string, Set<string>>;
+    hold(time: number, reason?: string): void;
+    settle(held: HeldStationDay): void;
+  };
+}): Promise<RunSummary> {
   const id = source.metadata.id;
   const summary = emptySummary(`compact ${id}`, 0);
+  const routine = Math.max(start, end - FOLD_DAYS * DAY_MS);
   const seconds: Record<string, number> = {};
   summary.seconds = seconds;
   const time = timer(summary.title, seconds);
@@ -378,7 +395,9 @@ export async function compactRecent({
   const carried = new Map<string, [string, number, number][]>();
 
   for (const store of new Set(storeOf.values())) {
-    const paths = days > 0 ? recentDayPaths(store, id, (firstDay + days - 1) * DAY_MS, days) : [];
+    const paths =
+      daily?.paths ??
+      (days > 0 ? recentDayPaths(store, id, (firstDay + days - 1) * DAY_MS, days) : []);
     for (const batch of chunks(
       stations.filter((s) => storeOf.get(s.id) === store),
       BATCH,
@@ -389,13 +408,16 @@ export async function compactRecent({
             readRecent(
               paths,
               batch.map((s) => s.id),
+              daily?.excluded,
             ),
           )
-        ).filter((r) => r.time >= start && r.time < end),
+        ).filter((r) => (daily || r.time >= start) && r.time < end),
         (r) => r.station,
       );
+      if (daily) for (const rows of window.values()) daily.remaining -= rows.length;
       const folding = [...window.keys()];
       const written = new Map<string, YearStats>();
+      const uncertain = new Set<string>();
       // A batch that can't be marked still folds, since its rows age out of
       // the window; the reconcile below reads its stations' files instead.
       let marked: string[] = [];
@@ -409,7 +431,7 @@ export async function compactRecent({
         pool(batch, concurrency, async (station) => {
           const rows = window.get(station.id);
           // A live station sends something every day; one that isn't live may not.
-          if (!rows?.length) {
+          if (!rows?.some((r) => r.time >= routine)) {
             // A held station isn't fetched, so it has nothing once its rows age out.
             if (
               station.live &&
@@ -418,8 +440,8 @@ export async function compactRecent({
               !isHeld(station.epochs)
             )
               summary.stale.push(station.id);
-            return;
           }
+          if (!rows?.length) return;
           let changed = false;
           // A row goes to the epoch its time falls in, as the poller
           // would move it: a refresh can open an epoch whose start is in the
@@ -431,15 +453,32 @@ export async function compactRecent({
               .map((e) => Date.parse(e.since!)),
           );
           const waiting = rows.filter((r) => r.time >= heldFrom);
+          for (const r of waiting) daily?.hold(r.time);
           if (waiting.length) summary.waiting.push(`${station.id}: ${waiting.length} values`);
+          const cutoff = source.exportUntil?.(station) ?? Infinity;
           const parts = Map.groupBy(
-            rows.filter((r) => r.time < heldFrom),
+            rows.filter((r) => {
+              if (r.time >= cutoff) {
+                daily?.hold(r.time, `${station.id} past the end of the record`);
+                return false;
+              }
+              if (r.time >= heldFrom) return false;
+              if (!daily) return true;
+              const epoch = epochAt(station.epochs, r);
+              const window = epochWindow(station.epochs, epoch);
+              if (!window) {
+                daily.hold(r.time, `${station.id}: no epoch ${epoch}`);
+                return false;
+              }
+              return true;
+            }),
             (r) => `${epochAt(station.epochs, r)} ${new Date(r.time).getUTCFullYear()}`,
           );
           for (const [key, values] of parts) {
             const [epochId, year] = key.split(" ").map(Number) as [number, number];
             const label =
               epochId === 1 ? `${station.id} ${year}` : `${station.id} epoch ${epochId} ${year}`;
+            let writing = false;
             try {
               // Rows of an epoch the list doesn't have, such as after a restore,
               // have no datum to be written in.
@@ -453,8 +492,14 @@ export async function compactRecent({
                 year,
                 epochId,
               );
-              const incoming = values.map(({ station: _, epoch: __, ...r }) => r as Observation);
+              // A daily export can predate a correction already applied to the year.
+              const incoming = withSpans(
+                values.map(({ station: _, epoch: __, ...r }) => r as Observation),
+                source.flaggedSpans?.(station) ?? [],
+              );
               const window = epochWindow(station.epochs, epochId);
+              let recovered = false;
+              const recovery = daily && incoming.some((r) => r.time < routine);
               // The fold changes rows from its earliest on; the file's earlier rows stay as they are.
               let from = Infinity;
               for (const r of incoming) if (r.time < from) from = r.time;
@@ -473,10 +518,70 @@ export async function compactRecent({
                   await refuseOtherDatum(file, { ...station, datum: epoch.datum }, datums);
                   // A level outside `SPAN_M` goes, among the stored rows the fold rewrites
                   // and the window's, which may hold some fetched before fetches dropped them.
-                  const merged = upsert(
-                    leaveOutInto(existing, fromFile),
-                    leaveOutInto(incoming, fromIncoming),
-                  );
+                  const stored = leaveOutInto(existing, fromFile);
+                  let values = leaveOutInto(incoming, fromIncoming);
+                  // An older export predates possible refetches and withdrawals.
+                  // Never replace a later correction. An absent year can also
+                  // be a withdrawal or a partial restore. Review gaps in either case.
+                  if (recovery) {
+                    const archive = new Map(stored.map((r) => [r.time, r]));
+                    const held: HeldRow[] = [];
+                    const considered = values;
+                    values = values.filter((r) => {
+                      if (r.time >= routine) return true;
+                      const before = archive.get(r.time);
+                      const day = new Date(r.time).toISOString().slice(0, 10);
+                      // Datum changes can leave stored readings between
+                      // epochs. Count them in the file without filling gaps
+                      // outside the epoch or including them in its bounds.
+                      if (!before && window && (r.time < window[0] || r.time >= window[1])) {
+                        daily.hold(r.time, `${label} outside epoch ${epochId}`);
+                        return false;
+                      }
+                      if (day === daily.recoverDay) return !before;
+                      // A prior receipt makes later edits authoritative. Missing
+                      // times still need review, even after an archive restore.
+                      if (
+                        before &&
+                        (daily.known.has(day) ||
+                          archiveWins(before, r) ||
+                          (before.level === r.level &&
+                            (before.source_flag ?? before.flag) === (r.source_flag ?? r.flag)))
+                      )
+                        return false;
+                      held.push({
+                        time: r.time,
+                        kind: before ? "difference" : "gap",
+                        export: { level: r.level, flag: sourceFlag(r) },
+                        ...(before && { year: { level: before.level, flag: sourceFlag(before) } }),
+                      });
+                      return false;
+                    });
+                    // A station-day's held rows are settled together, by what
+                    // `verify` found the source says about all of them.
+                    const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
+                    for (const [day, rows] of Map.groupBy(held, (r) => dayOf(r.time))) {
+                      const times = considered
+                        .filter((r) => dayOf(r.time) === day)
+                        .map((r) => r.time)
+                        .sort((a, b) => a - b);
+                      daily.settle({
+                        day,
+                        station: station.id,
+                        epoch: epochId,
+                        year,
+                        label,
+                        rows,
+                        times,
+                      });
+                    }
+                    recovered = values.some((r) => r.time < routine);
+                  }
+                  if (!values.length && !fromIncoming.count) {
+                    later = spanOf(existing, window);
+                    return null;
+                  }
+                  const merged = upsert(stored, values);
                   // Rows that would all go stay as they are, since a year file always has some.
                   if (!merged.length) {
                     later = spanOf(existing, window);
@@ -493,8 +598,10 @@ export async function compactRecent({
                     const before = had.get(r.time);
                     return !before || !sameRows([before], [r]);
                   }).length;
+                  writing = true;
                   return merged;
                 },
+                { rejectNullLevels: !!daily },
               );
               spans.set(spanKey(station, epochId, year), joinSpans(before, later));
               // From within its first step, or hour, so it was polled as the year began. A
@@ -508,7 +615,7 @@ export async function compactRecent({
                 : Number.isFinite(gap)
                   ? gap
                   : 0;
-              if (from <= Date.UTC(year, 0, 1) + Math.max(3_600_000, step)) {
+              if (!recovery && from <= Date.UTC(year, 0, 1) + Math.max(3_600_000, step)) {
                 const store = storeFor(station);
                 carried.set(store, [...(carried.get(store) ?? []), [station.id, epochId, year]]);
               }
@@ -516,19 +623,35 @@ export async function compactRecent({
               noteDropped(summary, replaced, station.id);
               if (!stats) continue;
               if (!kept) noteDropped(summary, fromFile, station.id);
+              if (recovered) {
+                const actual = (await readYearStats([file])).get(file);
+                if (actual?.version !== stats.version)
+                  throw new Error("archive failed read-back after recovery");
+              }
               written.set(file, stats);
               summary.files++;
               summary.values += added;
               changed = true;
             } catch (error) {
-              summary.failed.push(`${label}: ${message(error)}`);
+              // COPY may have completed before the fold failed to return its stats.
+              // Leave the station marked for the reconcile, even if another year succeeded.
+              if (writing) uncertain.add(station.id);
+              if (daily) for (const r of values) daily.hold(r.time, `${label}: ${message(error)}`);
+              else summary.failed.push(`${label}: ${message(error)}`);
             }
           }
           if (changed) summary.updated++;
         }),
       );
       try {
-        await time("commit years", () => commitYears(store, id, marked, written));
+        await time("commit years", () =>
+          commitYears(
+            store,
+            id,
+            marked.filter((station) => !uncertain.has(station)),
+            written,
+          ),
+        );
       } catch (error) {
         summary.failed.push(`years: ${message(error)}`);
         unmarked.push(...folding);
@@ -880,7 +1003,7 @@ function iso(time: number): string {
  * The epoch a recent row belongs to: its own, or a later open or closed one
  * whose known start is at or before the row's time.
  */
-function epochAt(epochs: Epoch[], row: { time: number; epoch: number }): number {
+export function epochAt(epochs: Epoch[], row: { time: number; epoch: number }): number {
   let id = row.epoch;
   for (const e of epochs)
     if (
@@ -1000,7 +1123,10 @@ export async function poolUntil<T>(
 }
 
 /** The summary as Markdown, for the log and `$GITHUB_STEP_SUMMARY`. */
-export function formatSummary(s: RunSummary, listed = 20): string {
+/** How many of each list `formatSummary` shows by default. */
+export const SUMMARY_LISTED = 20;
+
+export function formatSummary(s: RunSummary, listed = SUMMARY_LISTED): string {
   const lines = [
     `### ${s.title}`,
     "",

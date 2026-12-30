@@ -10,13 +10,17 @@ GitHub's `schedule` trigger runs this repo's workflows hours late, or skips them
 | `20 * * * *`      | Migrations ([`migrations.yml`](../../.github/workflows/migrations.yml)), `next`  | `25 * * * *`          |
 | `0 7 * * MON`     | Canary ([`canary.yml`](../../.github/workflows/canary.yml))                      | `5 7 * * MON`         |
 
-Each workflow keeps its `schedule` as a backup, five minutes after the Worker's. A scheduled run checks first whether a dispatched one on `main` already started (in the last 23 hours, or day, with Monthly's matching its title, Monthly or Refetch for every source) and if so runs nothing. A failed check runs the backup. Without that check, the second run would queue in each source's `store-<source>` group and run each source's jobs again. When the Worker fails, the schedule still runs, late as it may be.
+Each workflow keeps its `schedule` as a backup, five minutes after the Worker's. Compact daily and Monthly check first whether a dispatched one on `main` already started (in the last 23 hours, or day, with Monthly's matching its title, Monthly or Refetch for every source) and if so run nothing. A failed check runs the backup. Without that check, the second run would queue in each source's `store-<source>` group and run each source's jobs again. When the Worker fails, the schedule still runs, late as it may be.
+
+Canary's dispatch sets `weekly`. Both weekly triggers use the same queue on `main`, so a probe still running at 07:05 finishes before its backup checks the result. A successful or cancelled Weekly Canary since Monday 07:00 UTC stops the second trigger. A failure, a step timeout, or a failed lookup lets the backup run. This workflow skips the probe job off `main`. A branch can change its own workflow, and the source credentials are repository secrets. On `main`, a manual dispatch with the default inputs and an explicit rerun both run the probes. A Manual Canary doesn't count as the weekly probe.
 
 The Bucket check workflow stays on GitHub's schedule only: it writes nothing, and a late weekly run is fine.
 
 The crons are in [wrangler.jsonc](wrangler.jsonc) and the workflows they start in `DISPATCHES` in [index.ts](index.ts). [`test/cron.test.ts`](../../test/cron.test.ts) checks the two match, that each cron is five minutes before its workflow's schedule, and that the workflow takes the inputs sent. Cloudflare's free plan allows five Cron Triggers per account, counting every Worker on it, and this uses five, so `wrangler deploy` fails on the free plan if other Workers on the account have more than one cron.
 
 ## Setup
+
+For routine releases use [CI and the Worker recovery procedure](../../docs/contributing/operations.md#worker-deployments). The commands below are for initial setup.
 
 Deploy only once the workflows' checks for a dispatched run are on `main`. Without them, every scheduled run is a second run. These steps need a GitHub org owner for `openwatersio` and access to the Cloudflare account that holds the `stillwell` bucket.
 
@@ -66,7 +70,9 @@ Deploy only once the workflows' checks for a dispatched run are on `main`. Witho
 
 ## Changing it
 
-Redeploy with `npx wrangler@4 deploy` from this directory after changing the crons or `DISPATCHES`, keeping each Worker cron a few minutes before the workflow's own schedule. A cron that starts a workflow at the same minute as its schedule races it, and the two may both run.
+Land `canary.yml` with the `weekly` input on `main` before deploying a Worker that sends it. Until then the old Worker starts a Manual Canary, so the backup can probe too. To roll back, stop sending the input before removing it from the workflow or GitHub will reject the dispatch.
+
+CI redeploys the Worker after you change the crons or `DISPATCHES`. Keep each Worker cron a few minutes before the workflow's own schedule. A cron that starts a workflow at the same minute as its schedule races it, and the two may both run.
 
 ## Turning it off
 

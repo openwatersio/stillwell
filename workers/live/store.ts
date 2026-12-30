@@ -1,8 +1,8 @@
-// The live store's endpoint: D1's `live` and `polls` tables (schema.sql) and the daily files on R2, which the poller's
+// The live store's endpoint: D1 (schema.sql) and the daily files on R2, which the poller's
 // container reaches under /store/ on the live Worker (index.ts), so it holds no D1 token or R2 key. The client is
 // liveStore in src/realtime/live.ts.
 
-import type { LiveCell, PollRow } from "./types.ts";
+import { liveDay, STORE_TIMEOUT_MS, type LiveCell, type PollRow } from "./types.ts";
 
 /** What the store uses of a D1 statement, so tests can run it on SQLite. */
 export interface Statement {
@@ -20,22 +20,12 @@ export interface LiveDb {
 /** What the store uses of the R2 binding. */
 export interface Bucket {
   put(key: string, body: ReadableStream | null): Promise<unknown>;
-  list(options: { prefix?: string; delimiter?: string; cursor?: string }): Promise<{
-    objects: { key: string }[];
-    delimitedPrefixes: string[];
-    truncated: boolean;
-    cursor?: string;
-  }>;
-  delete(keys: string[]): Promise<void>;
 }
 
 export interface StoreEnv {
   LIVE: LiveDb;
   STORE: Bucket;
 }
-
-/** The days a daily file is kept: `RECENT_DAYS` in src/store/paths.ts. */
-export const DAILY_FILE_DAYS = 30;
 
 /** A source's daily file: `<source>/recent/<YYYY-MM-DD>.parquet` (`recentDayPath` in src/store/paths.ts). */
 export const DAILY_FILE = /^([a-z][a-z0-9-]*)\/recent\/(\d{4}-\d{2}-\d{2})\.parquet$/;
@@ -54,9 +44,11 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
     if (request.method === "PUT" && url.pathname.startsWith("/files/")) {
       const key = decodeURIComponent(url.pathname.slice("/files/".length));
       // The poller writes only the daily files.
-      if (!DAILY_FILE.test(key)) return json({ error: `not a daily file: ${key}` }, 400);
+      const date = DAILY_FILE.exec(key)?.[2];
+      if (!date || !liveDay(date, Date.now()))
+        return json({ error: `not a current daily file: ${key}` }, 400);
       await env.STORE.put(key, request.body);
-      return json({ ok: true });
+      return json({ ok: true, uploaded: Date.now() });
     }
     if (request.method === "GET" && url.pathname === "/last-pass")
       return json({ started: await lastPass(env.LIVE, url.searchParams.get("source") ?? "") });
@@ -83,6 +75,22 @@ export async function handleStore(request: Request, env: StoreEnv): Promise<Resp
       case "/polls":
         await insertPoll(env.LIVE, body as unknown as PollRow);
         return json({ ok: true });
+      case "/start-hour":
+      case "/reserve-hour":
+        if (
+          typeof body.source !== "string" ||
+          !body.source ||
+          (url.pathname === "/start-hour" && body.source.includes("/"))
+        )
+          return json({ error: "invalid source" }, 400);
+        return json({
+          wait: await reserveHour(
+            env.LIVE,
+            body.source as string,
+            Date.now(),
+            url.pathname === "/start-hour",
+          ),
+        });
       case "/day":
         return json(
           await day(
@@ -233,6 +241,86 @@ export async function stations(db: LiveDb, source: string): Promise<string[]> {
   return results.map((r) => r.station);
 }
 
+/**
+ * Zero if this caller reserved the hour, otherwise how many ms to wait.
+ * The conditional write also checks passes from before reservations and the
+ * rest from the end of a blocked pass. Only its RETURNING row permits a poll.
+ */
+export async function reserveHour(
+  db: LiveDb,
+  source: string,
+  now: number,
+  starting = false,
+): Promise<number> {
+  const hour = 3_600_000;
+  const history =
+    "SELECT max(CASE WHEN blocked = 1 THEN finished ELSE started END) AS last FROM polls WHERE source = ?1";
+  // The child and Worker clocks can differ. Even a recorded start
+  // cannot shorten the allowance for delivering the reservation.
+  const reserved = source.startsWith("refresh/")
+    ? "poll_reservations.started"
+    : `poll_reservations.started + ${STORE_TIMEOUT_MS}`;
+  const claim = async () => {
+    // An interrupted legacy pass can leave neither a recorded start nor
+    // any change to a reservation from before rollback.
+    if (starting) {
+      await db
+        .prepare(
+          `INSERT INTO poll_reservations (source, started) VALUES (?1, ?2)
+        ON CONFLICT(source) DO UPDATE SET started = max(started, excluded.started)`,
+        )
+        .bind(source, now)
+        .run();
+      return false;
+    }
+    const [, result] = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO poll_reservations (source, started)
+         SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM polls WHERE source = ?1)
+         ON CONFLICT(source) DO NOTHING`,
+        )
+        .bind(source, now),
+      db
+        .prepare(
+          `INSERT INTO poll_reservations (source, started)
+         SELECT ?1, ?2 WHERE coalesce((${history}), ?3) <= ?3
+         ON CONFLICT(source) DO UPDATE SET started = excluded.started
+         WHERE ${reserved} <= ?3 RETURNING started`,
+        )
+        .bind(source, now, now - hour),
+    ]);
+    return (result?.results[0] as { started: number } | undefined)?.started === now;
+  };
+  let result;
+  try {
+    result = await claim();
+  } catch (error) {
+    // Deploys update the Worker without applying schema.sql to existing databases.
+    if (!(error instanceof Error) || !/no such table: poll_reservations\b/.test(error.message))
+      throw error;
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS poll_reservations (
+          source TEXT PRIMARY KEY,
+          started INTEGER NOT NULL
+        ) WITHOUT ROWID`,
+      )
+      .run();
+    result = await claim();
+  }
+  if (result) return 0;
+  const { results } = await db
+    .prepare(
+      `SELECT max(last) AS last FROM (${history} UNION ALL SELECT ${reserved} FROM poll_reservations WHERE source = ?1)`,
+    )
+    .bind(source)
+    .all<{ last: number | null }>();
+  const last = results[0]?.last;
+  if (last == null || last <= now - hour) throw new Error(`No poll reservation for ${source}`);
+  return last + hour - now;
+}
+
 /** When the source's last recorded pass started, or null with none. */
 export async function lastPass(db: LiveDb, source: string): Promise<number | null> {
   const { results } = await db
@@ -293,55 +381,6 @@ export async function day(
     rows: results.map((r) => [r.station, JSON.parse(r.rows) as LiveCell[]]),
     next: results.length === limit ? results.at(-1)!.station : null,
   };
-}
-
-/** Every key under `prefix`, or with a delimiter, every folder in it. */
-async function listAll(
-  bucket: Bucket,
-  prefix: string,
-  delimiter?: string,
-): Promise<{ keys: string[]; folders: string[] }> {
-  const keys: string[] = [];
-  const folders: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await bucket.list({ prefix, delimiter, cursor });
-    keys.push(...page.objects.map((o) => o.key));
-    folders.push(...page.delimitedPrefixes);
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  return { keys, folders };
-}
-
-/**
- * Delete each source's daily files of days before `before` (`YYYY-MM-DD`). The sources are the store's
- * folders, so a source added or retired needs nothing here. Returns the keys deleted.
- */
-export async function expireDailyFiles(bucket: Bucket, before: string): Promise<string[]> {
-  const deleted: string[] = [];
-  const failed: string[] = [];
-  const { folders } = await listAll(bucket, "", "/");
-  for (const folder of folders) {
-    if (!/^[a-z][a-z0-9-]*\/$/.test(folder)) continue;
-    // One source's failure leaves the others' files to go, and fails the sweep at the end.
-    try {
-      const { keys } = await listAll(bucket, `${folder}recent/`);
-      const old = keys.filter((key) => {
-        const day = DAILY_FILE.exec(key)?.[2];
-        return day !== undefined && day < before;
-      });
-      // R2 deletes at most 1,000 keys a call.
-      for (let i = 0; i < old.length; i += 1000) {
-        await bucket.delete(old.slice(i, i + 1000));
-        deleted.push(...old.slice(i, i + 1000));
-      }
-    } catch (error) {
-      failed.push(`${folder}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  if (failed.length)
-    throw new Error(`deleted ${deleted.length} daily files, then failed on ${failed.join("; ")}`);
-  return deleted;
 }
 
 /** Delete station-days before `day`, and passes that finished before `finished`. */

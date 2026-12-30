@@ -1,0 +1,3 @@
+/ns/*
+  Access-Control-Allow-Origin: *
+  Content-Type: application/ld+json

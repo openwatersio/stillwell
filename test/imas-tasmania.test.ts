@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fetchText, setTransport } from "../src/http.ts";
 import { Flag } from "../src/schema.ts";
 import { errata, sourceOf } from "../src/sources/index.ts";
+import { readObservations } from "../src/store/parquet.ts";
+import { seriesPath } from "../src/store/paths.ts";
+import { readYears } from "../src/store/years.ts";
 
 const fixture = readFileSync(
   new URL("fixtures/imas-tasmania-old-beach.csv", import.meta.url),
@@ -48,6 +54,88 @@ test("IMAS archives observed AHD-TAS83 levels at a fixed UTC+10 offset", async (
       ),
     /timestamp/i,
   );
+});
+
+test("the first backfill and its retry cover the selected stations and UTC years", async (t) => {
+  const id = "imas-tasmania";
+  const expected = (station: string) => [
+    [
+      `${id}/${station}`,
+      2020,
+      [["2020-12-31T23:54:00.000Z", station === "SYNTHETIC" ? 0.309 : 0.209]],
+    ],
+    [
+      `${id}/${station}`,
+      2021,
+      [
+        ["2021-01-01T00:00:00.000Z", station === "SYNTHETIC" ? 0.3 : 0.2],
+        ["2021-01-01T00:06:00.000Z", station === "SYNTHETIC" ? 0.292 : 0.192],
+      ],
+    ],
+  ];
+  for (const mixed of [false, true]) {
+    const root = mkdtempSync(join(tmpdir(), "stillwell-imas-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = join(root, "store");
+    const summary = join(root, "summary.md");
+    const run = (...args: string[]) =>
+      execFileSync(
+        process.execPath,
+        ["--import", "./test/fixtures/imas-tasmania-archive.ts", "scripts/ingest.ts", ...args],
+        {
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH,
+            HOME: root,
+            TEST_MIXED: mixed ? "1" : "",
+            STILLWELL_STORE: store,
+            STILLWELL_CACHE: join(root, "cache"),
+            GITHUB_ACTIONS: "true",
+            GITHUB_STEP_SUMMARY: summary,
+          },
+        },
+      );
+    const load = (...flags: string[]) => run("backfill", id, "all", "2020", "2023", ...flags);
+    const readings = async () => {
+      const years = await readYears(store, id);
+      assert.ok(years);
+      const rows = [];
+      for (const { id: station, year, epoch } of years.values()) {
+        assert.ok(year !== null);
+        assert.equal(epoch, 1);
+        const path = seriesPath(store, "levels", id, station.split("/")[1]!, year);
+        const levels = await readObservations(path);
+        rows.push([
+          station,
+          year,
+          levels.map(({ time, level }) => [new Date(time).toISOString(), level]),
+        ]);
+      }
+      return rows.sort();
+    };
+
+    run("stations", id, "--no-publish");
+    const active = mixed ? expected("SYNTHETIC") : [];
+    const first = load();
+    assert.deepEqual(await readings(), active);
+    assert.match(first, mixed ? /1 active, 1 inactive/ : /0 active, 1 inactive/);
+    assert.equal(first.includes("::warning"), !mixed);
+    assert.match(readFileSync(summary, "utf8"), /--with-inactive/);
+    if (!mixed)
+      assert.doesNotMatch(load("--existing-only", "--refetch"), /::warning|--with-inactive/);
+
+    const beach = expected("DE_OLDBEACH");
+    const all = [...beach, ...active];
+    assert.doesNotMatch(load("--with-inactive", "--shard", "1/2"), /::warning/);
+    assert.deepEqual(await readings(), active);
+    // Old Beach belongs to the second shard. Resume with only its first year stored.
+    run("backfill", id, "all", "2020", "2021", "--with-inactive", "--shard", "2/2");
+    assert.deepEqual(await readings(), [beach[0], ...active]);
+    assert.doesNotMatch(load("--with-inactive", "--shard", "2/2"), /::warning/);
+    assert.deepEqual(await readings(), all);
+    load("--with-inactive");
+    assert.deepEqual(await readings(), all);
+  }
 });
 
 test("IMAS rejects whitespace and nondecimal observed levels", async () => {

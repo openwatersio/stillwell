@@ -66,6 +66,17 @@ function canonical(row: object): string {
   return JSON.stringify(Object.entries(row).sort(([x], [y]) => x.localeCompare(y)));
 }
 
+/** A preliminary export cannot supersede a finalized reading, even if QC changed its flag. */
+export function archiveWins(
+  before: { flag: number; source_flag?: number },
+  row: { flag: number; source_flag?: number },
+): boolean {
+  return (
+    (before.source_flag ?? before.flag) <= Flag.interpolated &&
+    (row.source_flag ?? row.flag) > Flag.interpolated
+  );
+}
+
 /**
  * Every row of both series, so folding the recent window into a year file
  * never drops a value the file had. Where both have a time, `incoming` wins on
@@ -90,9 +101,7 @@ export function upsert<
       byTime.set(row.time, row);
       continue;
     }
-    const finalized =
-      (before.source_flag ?? before.flag) <= Flag.interpolated &&
-      (row.source_flag ?? row.flag) > Flag.interpolated;
+    const finalized = archiveWins(before, row);
     const next = { ...(finalized ? before : row) };
     const received =
       before.received === undefined

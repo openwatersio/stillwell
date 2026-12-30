@@ -1,0 +1,161 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:terms:coops:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:coops",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "coops"
+      },
+      "evidence": [
+        {
+          "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
+          "readOn": "2026-12-20",
+          "section": "Use of Data and Products",
+          "digest": "sha256:4af265156e195fda2a8c4457af5bd2f73b74d70cd9219f3a4ae94d2d2543363c"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "coops"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
+          "readOn": "2026-12-20",
+          "section": "Use of Data and Products",
+          "digest": "sha256:4af265156e195fda2a8c4457af5bd2f73b74d70cd9219f3a4ae94d2d2543363c"
+        },
+        {
+          "url": "https://www.fisheries.noaa.gov/inport/item/64567",
+          "readOn": "2026-12-20",
+          "section": "Access Information",
+          "digest": "sha256:91a736795740c42c1771a342970274122cb9181f68ee8b7ed096c4b931dc3574"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "coops"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
+          "readOn": "2026-12-20",
+          "section": "Use of Data and Products",
+          "digest": "sha256:4af265156e195fda2a8c4457af5bd2f73b74d70cd9219f3a4ae94d2d2543363c"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "coops"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
+          "readOn": "2026-12-20",
+          "section": "Use of Data and Products",
+          "digest": "sha256:4af265156e195fda2a8c4457af5bd2f73b74d70cd9219f3a4ae94d2d2543363c"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "coops"
+      },
+      "evidence": [
+        {
+          "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
+          "readOn": "2026-12-20",
+          "section": "Use of Data and Products",
+          "digest": "sha256:4af265156e195fda2a8c4457af5bd2f73b74d70cd9219f3a4ae94d2d2543363c"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "coops"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "NOAA National Ocean Service, CO-OPS",
+          "requested": true
+        },
+        {
+          "action": "notice",
+          "text": "Material changed from NOAA's is not presented as official NOAA material."
+        }
+      ],
+      "evidence": [
+        {
+          "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
+          "readOn": "2026-12-20",
+          "section": "Use of Data and Products",
+          "digest": "sha256:4af265156e195fda2a8c4457af5bd2f73b74d70cd9219f3a4ae94d2d2543363c"
+        }
+      ]
+    },
+    {
+      "action": "grantUse",
+      "target": {
+        "source": "coops"
+      },
+      "evidence": [
+        {
+          "url": "https://tidesandcurrents.noaa.gov/disclaimers.html",
+          "readOn": "2026-12-20",
+          "section": "Use of Data and Products",
+          "digest": "sha256:4af265156e195fda2a8c4457af5bd2f73b74d70cd9219f3a4ae94d2d2543363c"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}

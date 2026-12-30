@@ -104,17 +104,22 @@ function listed(id: string, gauge: Gauge): ListedStation {
 
 const formDay = (time: number) => new Date(time).toISOString().slice(0, 10).replaceAll("-", "/");
 
-const repeats = errata.errata.find((e) => e.id === "meds-repeated-hours");
+/** The `meds-repeated-hours` errata, one for each gauge whose CSV gives some hours more than once. */
+const repeats = errata.errata.filter((e) => e.id.startsWith("meds-repeated-hours"));
 
-/** Whether erratum `meds-repeated-hours` lists the station on the day of the stamp `YYYY/MM/DD hh:mm`. */
+/** Whether a `meds-repeated-hours` erratum lists the station on the day of the stamp `YYYY/MM/DD hh:mm`. */
 function repeatsAt(id: string, stamp: string): boolean {
   const day = stamp.slice(0, 10).replaceAll("/", "-");
-  return (
-    !!repeats &&
-    (repeats.stations as string[]).includes(`meds/${id}`) &&
-    (repeats.days ?? []).some(([since, until]) => since <= day && day < until)
+  return repeats.some(
+    (e) =>
+      (e.stations as string[]).includes(`meds/${id}`) &&
+      (e.days ?? []).some(([since, until]) => since <= day && day < until),
   );
 }
+
+/** Whether a CSV level is a decimal number of metres that fits a float. */
+const isLevel = (value: string) =>
+  /^-?\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Math.fround(Number(value)));
 
 function parseLevels(csv: string, id: string, from: number, until: number): Observation[] {
   const lines = csv.trim().split(/\r?\n/);
@@ -132,22 +137,32 @@ function parseLevels(csv: string, id: string, from: number, until: number): Obse
 
   const rows: Observation[] = [];
   let previous = -Infinity;
-  let previousLine: string | null = null;
+  // Whether the hour's first row gave a level.
+  let measured = false;
   for (const line of lines.slice(header + 1)) {
-    // Erratum `meds-repeated-hours`: on its days, a row can repeat the one before it exactly.
-    if (line === previousLine && repeatsAt(id, line)) continue;
-    previousLine = line;
     const [stamp, value, ...rest] = csvFields(line);
     const time =
       stamp && /^\d{4}\/\d\d\/\d\d \d\d:\d\d$/.test(stamp)
         ? parseInstant(stamp.replaceAll("/", "-").replace(" ", "T") + ":00Z")
         : null;
+    if (value && !isLevel(value)) throw new Error(`Invalid MEDS archive level: ${line}`);
+    // The `meds-repeated-hours` errata: on their days, rows after an hour's first can give it again.
+    // A row that gives a level where the first gave none leaves the hour's level unknown, and fails.
+    if (
+      time !== null &&
+      time === previous &&
+      !rest.some(Boolean) &&
+      value !== undefined &&
+      (measured || value === "") &&
+      repeatsAt(id, stamp!)
+    )
+      continue;
     if (time === null || time <= previous || rest.some(Boolean))
       throw new Error(`Invalid MEDS archive row: ${line}`);
     previous = time;
+    measured = !!value;
     if (value === "") continue;
-    if (!value || !/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Math.fround(Number(value))))
-      throw new Error(`Invalid MEDS archive level: ${line}`);
+    if (!value) throw new Error(`Invalid MEDS archive level: ${line}`);
     if (time >= from && time < until) rows.push({ time, level: Number(value), flag: Flag.good });
   }
   return rows;
@@ -227,13 +242,15 @@ export const source: Source = {
 
     // MEDS generates the file on demand and may reuse its name for another date range.
     const download = new URL(link.replaceAll("&amp;", "&"), INVENTORY);
-    const csv = await getText(download.href, { fresh: true, pace, timeout: 30 });
+    const bytes = Buffer.from(
+      await getText(download.href, { fresh: true, pace, timeout: 30, base64: true }),
+      "base64",
+    );
     // The link gives the file's size in bytes, which a CSV cut short doesn't reach.
     const size = download.searchParams.get("Size");
-    if (!size || Buffer.byteLength(csv) !== Number(size))
-      throw new Error(
-        `MEDS archive CSV for ${station.id} is ${Buffer.byteLength(csv)} bytes, not ${size}`,
-      );
-    return parseLevels(csv, station.source_id, from, until);
+    if (!size || bytes.length !== Number(size))
+      throw new Error(`MEDS archive CSV for ${station.id} is ${bytes.length} bytes, not ${size}`);
+    // The CSV is Latin-1, as station names such as Verchères show.
+    return parseLevels(bytes.toString("latin1"), station.source_id, from, until);
   },
 };

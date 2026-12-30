@@ -702,6 +702,21 @@ describe("withhold", () => {
     assert.equal(KEEP_FILES.size, 10);
   });
 
+  it("refuses a dry run passed after the option terminator before touching the store", () => {
+    for (const command of ["drop", "misplaced", "withhold"]) {
+      const run = spawnSync(
+        process.execPath,
+        ["scripts/ingest.ts", command, "gesla", "--", "--dry-run"],
+        {
+          encoding: "utf8",
+          env: { ...process.env, STILLWELL_STORE: store },
+        },
+      );
+      assert.notEqual(run.status, 0);
+      assert.match(run.stderr, /usage: ingest.ts/);
+    }
+  });
+
   it("runs `ingest.ts drop gesla --dry-run` through to its report", async () => {
     const codes = ["crms0153-crms0153-usa-crms", "crms3800-crms3800-usa-crms"];
     await refreshSource(

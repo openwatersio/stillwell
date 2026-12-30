@@ -1,0 +1,399 @@
+{
+  "@context": [
+    "http://www.w3.org/ns/odrl.jsonld",
+    "https://stillwell.openwaters.io/ns/rights/v1.jsonld"
+  ],
+  "@type": "Set",
+  "uid": "urn:stillwell:decision:ispra:1",
+  "profile": "https://stillwell.openwaters.io/ns/rights/v1",
+  "assigner": "urn:stillwell:party:stillwell",
+  "permission": [
+    {
+      "action": "fit",
+      "target": {
+        "source": "ispra"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Second paragraph: numerical data released under CC BY 4.0"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "First paragraph: content published for information only"
+        },
+        {
+          "url": "https://www.mareografico.it/it/archivio-dati.html",
+          "readOn": "2026-12-26",
+          "section": "Footer"
+        },
+        {
+          "url": "https://dati.isprambiente.it/dataset/rmn/",
+          "readOn": "2026-12-26",
+          "section": "Header: licence of the site and its data",
+          "digest": "sha256:5e2e20721c18cc39307cab4c9bfaec418f41cf71d6d3d7c18df7b11e1029ba00"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "publish",
+      "target": {
+        "source": "ispra"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "ISPRA, Istituto Superiore per la Protezione e la Ricerca Ambientale, Rete Mareografica Nazionale (doi:10.83182/ispra-rmn, doi:10.83182/ispra-ron)"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "A link to the files the data came from is kept, where reasonably practicable."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated, and any indication of earlier changes is kept."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "Cite the networks' DOIs when using the data: https://doi.org/10.83182/ispra-rmn and https://doi.org/10.83182/ispra-ron"
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Second paragraph: numerical data released under CC BY 4.0"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "First paragraph: content published for information only"
+        },
+        {
+          "url": "https://www.mareografico.it/it/archivio-dati.html",
+          "readOn": "2026-12-26",
+          "section": "Footer"
+        },
+        {
+          "url": "https://dati.isprambiente.it/dataset/rmn/",
+          "readOn": "2026-12-26",
+          "section": "Header: licence of the site and its data",
+          "digest": "sha256:5e2e20721c18cc39307cab4c9bfaec418f41cf71d6d3d7c18df7b11e1029ba00"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Closing request to cite the networks' DOIs"
+        }
+      ]
+    },
+    {
+      "action": "deliverApi",
+      "target": {
+        "source": "ispra"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "ISPRA, Istituto Superiore per la Protezione e la Ricerca Ambientale, Rete Mareografica Nazionale (doi:10.83182/ispra-rmn, doi:10.83182/ispra-ron)"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "A link to the files the data came from is kept, where reasonably practicable."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated, and any indication of earlier changes is kept."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "Cite the networks' DOIs when using the data: https://doi.org/10.83182/ispra-rmn and https://doi.org/10.83182/ispra-ron"
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Second paragraph: numerical data released under CC BY 4.0"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "First paragraph: content published for information only"
+        },
+        {
+          "url": "https://www.mareografico.it/it/archivio-dati.html",
+          "readOn": "2026-12-26",
+          "section": "Footer"
+        },
+        {
+          "url": "https://dati.isprambiente.it/dataset/rmn/",
+          "readOn": "2026-12-26",
+          "section": "Header: licence of the site and its data",
+          "digest": "sha256:5e2e20721c18cc39307cab4c9bfaec418f41cf71d6d3d7c18df7b11e1029ba00"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Closing request to cite the networks' DOIs"
+        }
+      ]
+    },
+    {
+      "action": "bulkExport",
+      "target": {
+        "source": "ispra"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "ISPRA, Istituto Superiore per la Protezione e la Ricerca Ambientale, Rete Mareografica Nazionale (doi:10.83182/ispra-rmn, doi:10.83182/ispra-ron)"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "A link to the files the data came from is kept, where reasonably practicable."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated, and any indication of earlier changes is kept."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "Cite the networks' DOIs when using the data: https://doi.org/10.83182/ispra-rmn and https://doi.org/10.83182/ispra-ron"
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Second paragraph: numerical data released under CC BY 4.0"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "First paragraph: content published for information only"
+        },
+        {
+          "url": "https://www.mareografico.it/it/archivio-dati.html",
+          "readOn": "2026-12-26",
+          "section": "Footer"
+        },
+        {
+          "url": "https://dati.isprambiente.it/dataset/rmn/",
+          "readOn": "2026-12-26",
+          "section": "Header: licence of the site and its data",
+          "digest": "sha256:5e2e20721c18cc39307cab4c9bfaec418f41cf71d6d3d7c18df7b11e1029ba00"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Closing request to cite the networks' DOIs"
+        }
+      ]
+    },
+    {
+      "action": "storeOffline",
+      "target": {
+        "source": "ispra"
+      },
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Second paragraph: numerical data released under CC BY 4.0"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "First paragraph: content published for information only"
+        },
+        {
+          "url": "https://www.mareografico.it/it/archivio-dati.html",
+          "readOn": "2026-12-26",
+          "section": "Footer"
+        },
+        {
+          "url": "https://dati.isprambiente.it/dataset/rmn/",
+          "readOn": "2026-12-26",
+          "section": "Header: licence of the site and its data",
+          "digest": "sha256:5e2e20721c18cc39307cab4c9bfaec418f41cf71d6d3d7c18df7b11e1029ba00"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        }
+      ]
+    },
+    {
+      "action": "distributeDerivative",
+      "target": {
+        "source": "ispra"
+      },
+      "duty": [
+        {
+          "action": "attribute",
+          "text": "ISPRA, Istituto Superiore per la Protezione e la Ricerca Ambientale, Rete Mareografica Nazionale (doi:10.83182/ispra-rmn, doi:10.83182/ispra-ron)"
+        },
+        {
+          "action": "notice",
+          "text": "The data is licensed under Creative Commons Attribution 4.0 International, with a link to the licence."
+        },
+        {
+          "action": "notice",
+          "text": "A link to the files the data came from is kept, where reasonably practicable."
+        },
+        {
+          "action": "notice",
+          "text": "Changes made to the data are indicated, and any indication of earlier changes is kept."
+        },
+        {
+          "action": "notice",
+          "text": "A notice referring to the licence's disclaimer of warranties is kept."
+        },
+        {
+          "action": "notice",
+          "requested": true,
+          "text": "Cite the networks' DOIs when using the data: https://doi.org/10.83182/ispra-rmn and https://doi.org/10.83182/ispra-ron"
+        }
+      ],
+      "evidence": [
+        {
+          "private": "decision",
+          "readOn": "2026-12-26"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Second paragraph: numerical data released under CC BY 4.0"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "First paragraph: content published for information only"
+        },
+        {
+          "url": "https://www.mareografico.it/it/archivio-dati.html",
+          "readOn": "2026-12-26",
+          "section": "Footer"
+        },
+        {
+          "url": "https://dati.isprambiente.it/dataset/rmn/",
+          "readOn": "2026-12-26",
+          "section": "Header: licence of the site and its data",
+          "digest": "sha256:5e2e20721c18cc39307cab4c9bfaec418f41cf71d6d3d7c18df7b11e1029ba00"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 2(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/legalcode.en",
+          "readOn": "2026-12-26",
+          "section": "Section 3(a)(1)",
+          "digest": "sha256:d86513515c844d8ce02f00930137a703da585ca5062f6386701dd9fc2a4bdf7e"
+        },
+        {
+          "url": "https://www.mareografico.it/it/notelegali.html",
+          "readOn": "2026-12-26",
+          "section": "Closing request to cite the networks' DOIs"
+        }
+      ]
+    }
+  ],
+  "prohibition": []
+}
