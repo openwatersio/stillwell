@@ -266,7 +266,7 @@ export async function dropFits(
 export function due(
   previous: Fit | undefined,
   digest: string,
-  rows: readonly (Pick<FittedCandidate, "version"> & Partial<FittedCandidate>)[] = [],
+  rows: readonly FittedCandidate[] = [],
 ): boolean {
   if (!previous) return true;
   let stored: string | undefined;
@@ -276,19 +276,38 @@ export function due(
     // Inputs that can't be read can't show the fit is current.
   }
   if (stored !== digest) return true;
+  // An older release that rewrites the file keeps a row's digest and drops its evidence.
+  if (previous.evidence_version !== FIT_EVIDENCE_VERSION) return true;
   if (previous.version === null) return rows.length > 0;
-  if (!rows.length || rows.some((r) => r.version !== previous.version)) return true;
-  // Files written before the exact inventory fields came due through METHOD's
-  // digest change. Keep the legacy comparison useful to callers reading one
-  // before that refit; new rows are checked exactly.
-  if (
-    previous.constituents_count == null ||
-    previous.constituents_digest == null ||
-    previous.candidates_count == null ||
-    previous.candidates_digest == null
-  )
-    return false;
-  return !constituentInventoryMatches(previous, rows as FittedCandidate[]);
+  if (!rows.length) return true;
+  return !constituentInventoryMatches(previous, rows);
+}
+
+/**
+ * What a source's constituent rows and the counts and digests of its fits disagree on: the rows of
+ * a fit that aren't the ones it names, and rows no fit has. A fit from before the evidence isn't
+ * compared. The files are written one after the other, so a mismatch can be a run between the two.
+ */
+export async function inventoryProblems(store: string, source: string): Promise<string[]> {
+  const fits = await readFits(store, source);
+  const byStation = new Map<string, FittedCandidate[]>();
+  for (const row of await readConstituents(store, source)) {
+    const held = byStation.get(row.id);
+    if (held) held.push(row);
+    else byStation.set(row.id, [row]);
+  }
+  const problems: string[] = [];
+  for (const fit of fits.values()) {
+    if (fit.evidence_version == null) continue;
+    const rows = byStation.get(fit.id) ?? [];
+    if (fit.version === null) {
+      if (rows.length) problems.push(`${fit.id}: ${rows.length} rows of a fit without constants`);
+    } else if (!constituentInventoryMatches(fit, rows))
+      problems.push(`${fit.id}: rows that aren't the ones its fit names`);
+  }
+  for (const id of byStation.keys())
+    if (!fits.has(id)) problems.push(`${id}: rows of a station without a fit`);
+  return problems;
 }
 
 /**

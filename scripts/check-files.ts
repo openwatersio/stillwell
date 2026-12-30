@@ -4,11 +4,14 @@
  * Schemas; `stations.parquet`, the offsets and links; each source's list,
  * years, analysis and yesterday's daily file where it has them; one year file of
  * observed levels per source, the latest its inventory lists; and the
- * examples of the other series. Prints what differs and exits 1 if anything
+ * examples of the other series. It also compares each source's constituent rows
+ * with the counts and digests its fits name. Prints what differs and exits 1 if anything
  * does. The weekly bucket check runs it against the public store.
  *
  *   node scripts/check-files.ts [https://stillwell.openwaters.io]
  */
+import { setTimeout as sleep } from "node:timers/promises";
+import { inventoryProblems } from "../src/fit/store.ts";
 import { USER_AGENT } from "../src/http.ts";
 import { FILES, JSON_FILES, jsonProblems, type ParquetFile } from "../src/store/files.ts";
 import { checkFile, isMissing, readRows } from "../src/store/parquet.ts";
@@ -56,6 +59,25 @@ async function check(path: string, file: ParquetFile, optional = false): Promise
   }
 }
 
+/**
+ * Check that a source's constituent rows are the ones its fits name. A run writes the two files
+ * one after the other, so only what two reads some minutes apart both find is a problem.
+ */
+async function checkInventory(source: string): Promise<void> {
+  const path = `${constituentsPath("", source)} against ${fitsPath("", source)}`;
+  try {
+    let problems = await inventoryProblems(base, source);
+    if (problems.length) {
+      await sleep(5 * 60_000);
+      const again = new Set(await inventoryProblems(base, source));
+      problems = problems.filter((p) => again.has(p));
+    }
+    report(path, problems);
+  } catch (error) {
+    report(path, [String(error)]);
+  }
+}
+
 for (const f of [FILES.stations, FILES.offsets, FILES.links, FILES.checks]) await check(f.path, f);
 await check(FILES.matches.path, FILES.matches, true);
 // A store has none until a publish keeps it.
@@ -67,6 +89,7 @@ for (const source of sources) {
   await check(analysisPath("", source), FILES.analysis, true);
   await check(fitsPath("", source), FILES.fits, true);
   await check(constituentsPath("", source), FILES.constituents, true);
+  await checkInventory(source);
   await check(referencesPath("", source), FILES.references, true);
   await check(fitDatumsPath("", source), FILES["fit-datums"], true);
   // Yesterday's, which the poller has written whole.

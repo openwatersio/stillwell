@@ -44,7 +44,7 @@ export const MIN_SNR = 12;
  * the comparison of limits in docs/fits.md, and not a limit on quality: robust
  * weights and the seasonal lines join after selection, so a fit can end over it.
  * Its row publishes what it ends with and names the pair. A fit that ends over
- * it for a seasonal line it then drops is solved again without that line.
+ * it and drops a seasonal line is solved again without that line.
  */
 export const MAX_PAIR_CORRELATION = 0.8;
 /**
@@ -94,7 +94,7 @@ export interface WindowFit {
   yearly: YearlyScatter;
   /**
    * The engine's diagnostics of the solve the constants come from. It holds none of the inferred
-   * constituents, and a dropped Sa or Ssa unless the record couldn't separate it.
+   * constituents, and a dropped Sa or Ssa unless the rest were fitted again without it.
    */
   conditionNumber: number;
   maxCoefficientCorrelation: {
@@ -154,8 +154,9 @@ export interface FitChoices {
 /**
  * Fit `samples`, a station's levels sorted by time, one for each hour as `readSeries` reads them: every line of
  * the catalog the record separates, under the naming rules (`named`), the
- * Rayleigh and SNR selection in a plain fit, robust weights for the
- * constituents kept, and Sa and Ssa judged by their yearly spread. A record
+ * Rayleigh, correlation and SNR selection in a plain fit, robust weights for
+ * the constituents kept, and Sa and Ssa judged by their yearly spread, with a
+ * second fit where one is dropped that the record can't separate. A record
  * too short to tell 2N2 from 2MK2 has L2 and 2N2 taken from its M2 and N2 and
  * their levels removed before the rest is fitted.
  * It is the fit `fitStation` makes of the 19 years before its held-out year,
@@ -245,24 +246,27 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
     const spread = yearly.seasonal?.[name];
     return !!spread && amplitude >= SEASONAL_SIGNIFICANCE * spread.se;
   };
-  const dropped = fitted.constituents.filter(
-    (c) => seasonal.includes(c.name) && !seasonalKept(c.name, c.amplitude),
-  );
-  const staying = fitted.constituents.filter((c) => !dropped.includes(c));
   // Where the record samples too few months to separate Sa from Ssa, the two, the mean level and
   // the slow lines beside them can be meters high and cancel, so the rest make no sense once one
-  // is dropped: they are fitted again without it. Elsewhere the constants stand, and that isn't
-  // worth a second fit of a long record.
-  const pair = fitted.maxCoefficientCorrelation;
-  const entangled =
-    !!pair &&
-    pair.correlation > MAX_PAIR_CORRELATION &&
-    dropped.some((c) => pair.constituents.includes(c.name));
-  const solved = entangled && staying.length ? solve(staying.map((c) => c.name)) : fitted;
+  // is dropped: they are fitted again without it, and the other is judged again. Elsewhere the
+  // constants stand, and that isn't worth a second fit of a long record.
+  let solved = fitted;
+  const dropped: FittedConstituent[] = [];
+  let left: FittedConstituent[];
+  for (;;) {
+    left = solved.constituents.filter(
+      (c) => seasonal.includes(c.name) && !seasonalKept(c.name, c.amplitude),
+    );
+    dropped.push(...left);
+    const staying = solved.constituents.filter((c) => !left.includes(c)).map((c) => c.name);
+    const correlation = solved.maxCoefficientCorrelation?.correlation ?? 0;
+    if (!left.length || !staying.length || correlation <= MAX_PAIR_CORRELATION) break;
+    solved = solve(staying);
+  }
   let z0 = solved.offset;
-  // A term dropped after the solve leaves its average over the record in the mean level.
-  if (solved === fitted && dropped.length) {
-    const predictor = createTidePredictor(dropped, {
+  // A term dropped from the last solve leaves its average over the record in the mean level.
+  if (left.length) {
+    const predictor = createTidePredictor(left, {
       offset: false,
       nodeCorrections: NODE_CORRECTIONS,
     });
@@ -272,10 +276,7 @@ export function fitSamples(samples: readonly Sample[], choices: FitChoices = {})
     );
     z0 += sum / work.length;
   }
-  const kept = [
-    ...solved.constituents.filter((c) => !dropped.some((d) => d.name === c.name)),
-    ...held,
-  ];
+  const kept = [...solved.constituents.filter((c) => !left.includes(c)), ...held];
   // Constants that aren't numbers predict nothing, and would read as missing in a file.
   if (kept.some((c) => !Number.isFinite(c.amplitude) || !Number.isFinite(c.phase)))
     throw new Error("the fit gave a constant that isn't a number");

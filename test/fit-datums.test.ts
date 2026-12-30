@@ -603,6 +603,7 @@ describe("datumsSource", () => {
       const expected = candidate("test/a", "v1", "M2");
       const changed = { ...expected, amplitude_m: 2 };
       const versioned = fitOf("a", {
+        evidence_version: 1,
         constituents_count: 1,
         constituents_digest: constituentsDigest([expected]),
         candidates_count: 1,
@@ -623,6 +624,20 @@ describe("datumsSource", () => {
       assert.deepEqual(rejected.failed, [
         "test/a: its constituent inventory does not match its fit",
       ]);
+
+      // A row that says it has the evidence and lacks it is no legacy one.
+      await writeFits(dir, "test", [fitOf("a", { evidence_version: 1 })], [expected]);
+      const unnamed = await datumsSource(dir, source, [station("a")], {
+        now: NOW,
+        errata: [],
+        all: true,
+        reduce: async () => {
+          called = true;
+          return stored("test/a");
+        },
+      });
+      assert.equal(called, false);
+      assert.equal(unnamed.failed.length, 1);
 
       await writeFits(
         dir,
@@ -898,9 +913,22 @@ describe("datumsSource", () => {
         predicted: null,
         predicted_since: null,
         predicted_until: null,
+        has_predicted_datums: false,
       });
       await writeFitDatums(other, "test", [row]);
       assert.deepEqual([...(await readFitDatums(other, "test")).values()], [row]);
+
+      // A file an older release wrote has the datums and not the columns that sum them up.
+      const older = stored("test/a", {
+        predicted: { LAT: 0, MSL: 2 },
+        observed: { MSL: 1.25 },
+        has_predicted_datums: undefined,
+        predicted_msl_minus_observed_msl_m: undefined,
+      });
+      await writeFitDatums(other, "test", [older]);
+      const read = (await readFitDatums(other, "test")).get("test/a")!;
+      assert.equal(read.has_predicted_datums, true);
+      assert.equal(read.predicted_msl_minus_observed_msl_m, 0.75);
     } finally {
       rmSync(other, { recursive: true, force: true });
     }

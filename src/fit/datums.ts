@@ -377,10 +377,7 @@ export async function reduceDatums(
     observed_hours: observed.coverage.observedHours,
     inferred_hours: observed.coverage.inferredHours,
     observed: observed.datums,
-    predicted_msl_minus_observed_msl_m:
-      row.predicted?.MSL === undefined || observed.datums.MSL === undefined
-        ? null
-        : row.predicted.MSL - observed.datums.MSL,
+    predicted_msl_minus_observed_msl_m: mslDifference(row.predicted, observed.datums),
     ignored: [...new Set([...row.ignored, ...(observed.ignoredConstituents ?? [])])].sort(),
   };
 }
@@ -407,6 +404,13 @@ export function mapOf(value: unknown): Record<string, number> | null {
   );
 }
 
+/** Predicted MSL minus observed MSL; null without both. */
+const mslDifference = (
+  predicted: Record<string, number> | null,
+  observed: Record<string, number> | null,
+) =>
+  predicted?.MSL === undefined || observed?.MSL === undefined ? null : predicted.MSL - observed.MSL;
+
 /** A source's datum rows by station; none before its first run. */
 export async function readFitDatums(
   store: string,
@@ -416,6 +420,8 @@ export async function readFitDatums(
   if (!(await exists(path))) return new Map();
   return new Map(
     (await readRows(path)).map((r) => {
+      const observed = mapOf(r.observed);
+      const predicted = mapOf(r.predicted);
       const row: FitDatums = {
         id: String(r.id),
         version: String(r.version),
@@ -429,15 +435,13 @@ export async function readFitDatums(
         months: number(r.months),
         observed_hours: number(r.observed_hours),
         inferred_hours: number(r.inferred_hours),
-        observed: mapOf(r.observed),
+        observed,
         predicted_since: timestamp(r.predicted_since),
         predicted_until: timestamp(r.predicted_until),
-        predicted: mapOf(r.predicted),
-        has_predicted_datums:
-          r.has_predicted_datums === null || r.has_predicted_datums === undefined
-            ? r.predicted !== null && r.predicted !== undefined
-            : Boolean(r.has_predicted_datums),
-        predicted_msl_minus_observed_msl_m: number(r.predicted_msl_minus_observed_msl_m),
+        predicted,
+        has_predicted_datums: predicted !== null,
+        // From the maps, which a file without these columns has too.
+        predicted_msl_minus_observed_msl_m: mslDifference(predicted, observed),
         // DuckDB returns a list as a value holding its items.
         ignored: (r.ignored as { items: unknown[] }).items.map(String),
         package: String(r.package),

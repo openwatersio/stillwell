@@ -43,8 +43,9 @@ Every fit starts from the same catalog of 378 candidate lines. The ordering give
 Selection depends on:
 
 - **Sampling and separation.** A candidate must be resolvable at the sampling interval and pass the Rayleigh separation test: the record spans at least one cycle of its frequency difference from its comparison constituent. Candidates without a designated comparison are tested against those already retained.
+- **Correlation.** The Rayleigh test reads the record's span, so it can pass lines a record with long gaps can't tell apart. No two constituents' coefficients may correlate above 0.8 at the record's own sample times in the initial fit; the later one is left out. The published `max_pair_correlation` is from the robust fit that follows and can be higher.
 - **Signal to noise.** Selection in the initial fit without robust weights requires amplitude squared to be at least 12 times its estimated variance. The published SNR for a retained constituent comes from the subsequent robust fit, so applying the same threshold to published rows does not reproduce selection.
-- **Seasonal consistency.** Sa and Ssa are judged separately. Their whole-window amplitude must reach twice the standard error of the mean of yearly fits. They can reflect weather, steric change and river flow as well as astronomical forcing.
+- **Seasonal consistency.** Sa and Ssa are judged separately. Their whole-window amplitude must reach twice the standard error of the mean of yearly fits. They can reflect weather, steric change and river flow as well as astronomical forcing. Where a record can't separate one that is dropped, the rest are fitted again without it.
 - **Names and inference.** Lines sharing a frequency can require different nodal corrections. The fit applies explicit naming rules, including fitting NO1's line as M1 and representing L2's line with 2MN2. Records shorter than about 4.4 years can infer L2 and 2N2 from M2 and N2, when both are retained, while fitting the remaining signal. Inferred constants are marked and have no confidence interval.
 
 Read `kept` to obtain the published set. Rejected candidates retain a reason and, where relevant, a conflicting or replacement name. The [method document](https://github.com/openwatersio/stillwell/blob/main/docs/fits.md#constituents) gives the complete comparison and naming rules and the experiments supporting them.
@@ -67,7 +68,7 @@ Reference scores compare other constants for the same gauge on the same hours. C
 
 ## Using and retaining a fit
 
-Follow the [prediction recipe](/docs/reference/harmonics/#predicting-from-a-fit): join matching versions, use the kept constituents under the recorded corrections, and add the fitted mean `z0_m`. Compare levels only after establishing a common datum. Observed minus predicted is a residual that can include weather, river flow, changing mean level, measurement errors and model error.
+Follow the [prediction recipe](/docs/reference/harmonics/#predicting-from-a-fit): join matching versions and fitting times, check the row count and digest, use the kept constituents under the recorded corrections, and add the fitted mean `z0_m`. Compare levels only after establishing a common datum. Observed minus predicted is a residual that can include weather, river flow, changing mean level, measurement errors and model error.
 
 The fitted mean belongs to the analysis window, and the constants summarize that period. Extrapolating them does not account for later sea-level changes, altered channels or changes in river flow. A low held-out tidal-band RMS is not a guarantee about total water level at another time.
 

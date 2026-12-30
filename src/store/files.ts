@@ -1168,7 +1168,7 @@ export const FILES = {
         nullable: true,
         optional: true,
         description:
-          "`hours` over the parameters of the robust fit the constants come from: an offset and two for each constituent it holds, Sa and Ssa included, kept or not. Inferred constants add none. It describes support for the solve and is not an acceptance limit.",
+          "`hours` over the parameters of the robust fit the constants come from: an offset and two for each constituent it holds. It holds a dropped Sa or Ssa unless the record couldn't separate it. Inferred constants add none. It describes support for the solve and is not an acceptance limit.",
       },
       {
         name: "fitted_score_hours",

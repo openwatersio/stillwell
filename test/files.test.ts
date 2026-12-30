@@ -232,7 +232,7 @@ const DATUMS: FitDatums = {
   predicted_until: "2026-01-01T00:00:00.000Z",
   predicted: { HAT: 4.963, MSL: 2.762, LAT: 0.483 },
   has_predicted_datums: true,
-  predicted_msl_minus_observed_msl_m: -0.036,
+  predicted_msl_minus_observed_msl_m: 2.762 - 2.798,
   ignored: ["MA2"],
   package: "@slackwater/datums@0.1.0-beta.0",
   digest: "780821be9bbecc96",
@@ -659,6 +659,7 @@ describe("published file definitions", () => {
       observed_hours: null,
       inferred_hours: null,
       observed: null,
+      predicted_msl_minus_observed_msl_m: null,
       ignored: [],
     };
     await writeFitDatums(store, "test", [none, DATUMS]);

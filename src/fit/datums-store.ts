@@ -200,13 +200,7 @@ export async function datumsSource(
     await pool(batch, workers, async ({ station, fit }) => {
       try {
         const inventory = candidates.get(station.id) ?? [];
-        if (
-          (fit.constituents_count != null ||
-            fit.constituents_digest != null ||
-            fit.candidates_count != null ||
-            fit.candidates_digest != null) &&
-          !constituentInventoryMatches(fit, inventory)
-        )
+        if (fit.evidence_version != null && !constituentInventoryMatches(fit, inventory))
           throw new Error("its constituent inventory does not match its fit");
         const constants = constantsOf(inventory, fit.version!);
         const row = await reduce(station, fit, constants, context);
