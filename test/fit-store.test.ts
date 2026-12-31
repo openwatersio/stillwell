@@ -8,7 +8,13 @@ import { createTidePredictor, fitVersion } from "@slackwater/engine";
 import type { Erratum } from "../src/errata.ts";
 import { CANDIDATES } from "../src/fit/candidates.ts";
 import type { Fit, FittedCandidate } from "../src/fit/fit.ts";
-import { engineVersion, fitStation } from "../src/fit/fit.ts";
+import {
+  candidatesDigest,
+  constituentsDigest,
+  engineVersion,
+  FIT_EVIDENCE_VERSION,
+  fitStation,
+} from "../src/fit/fit.ts";
 import { emptyInputs, finalYear, inputsDigest, readSeries } from "../src/fit/series.ts";
 import { MAX_GAP_HOURS } from "../src/fit/scores.ts";
 import { fitCounts } from "../src/jobs/chain.ts";
@@ -16,6 +22,7 @@ import {
   dropFits,
   due,
   fitSource,
+  inventoryProblems,
   readConstituents,
   readFits,
   writeFits,
@@ -90,10 +97,40 @@ const fit = (fields: Partial<Fit> = {}): Fit =>
     version: "v",
     engine: ENGINE,
     held_out: 2024,
+    evidence_version: FIT_EVIDENCE_VERSION,
+    constituents_count: 2,
+    constituents_digest: constituentsDigest(rows("v")),
+    candidates_count: 2,
+    candidates_digest: candidatesDigest(rows("v")),
     inputs: JSON.stringify({ ...emptyInputs(), digest: "d" }),
     ...fields,
   }) as Fit;
-const rows = (version: string) => [{ version }, { version }];
+const line = (fields: Partial<FittedCandidate> = {}): FittedCandidate => ({
+  id: "test/a",
+  version: "v",
+  fitted: NOW.toISOString(),
+  name: "M2",
+  rank: 1,
+  doodson: [2, 0, 0, 0, 0, 0, 0],
+  speed: 28.9841042,
+  kept: true,
+  inferred: false,
+  reason: null,
+  conflict: null,
+  amplitude_m: 1,
+  phase_deg: 0,
+  amplitude_ci_m: null,
+  phase_ci_deg: null,
+  snr: 100,
+  yearly_amplitude_sd_m: null,
+  yearly_phase_sd_deg: null,
+  yearly_se_m: null,
+  ...fields,
+});
+const rows = (version: string) => [
+  line({ version }),
+  line({ version, name: "S2", rank: 2, speed: 30 }),
+];
 
 describe("a fit is due", () => {
   it("when the station has none", () => {
@@ -133,6 +170,90 @@ describe("a fit is due", () => {
     assert.equal(due(fit(), "d", []), true);
     assert.equal(due(fit(), "d", rows("older")), true);
     assert.equal(due(fit({ reason: "too short", version: null }), "d", rows("v")), true);
+  });
+
+  it("when the exact constituent inventory is partial or belongs to another fitted snapshot", () => {
+    const candidate = line();
+    const current = fit({
+      constituents_count: 1,
+      constituents_digest: constituentsDigest([candidate]),
+      candidates_count: 1,
+      candidates_digest: candidatesDigest([candidate]),
+    });
+    assert.equal(due(current, "d", [candidate]), false);
+    assert.equal(due(current, "d", []), true);
+    assert.equal(due(current, "d", [{ ...candidate, fitted: "2026-11-24T00:00:00Z" }]), true);
+    assert.equal(due(current, "d", [{ ...candidate, amplitude_m: 2 }]), true);
+  });
+
+  it("when an older release rewrote its row without the evidence", () => {
+    const stripped = {
+      evidence_version: undefined,
+      constituents_count: undefined,
+      constituents_digest: undefined,
+      candidates_count: undefined,
+      candidates_digest: undefined,
+    };
+    assert.equal(due(fit(stripped), "d", rows("v")), true);
+    assert.equal(due(fit({ ...stripped, evidence_version: 1 }), "d", rows("v")), true);
+    const none = { reason: "too short", version: null };
+    assert.equal(due(fit(none), "d", []), false);
+    assert.equal(due(fit({ ...stripped, ...none }), "d", []), true);
+  });
+
+  it("and the check of a published store finds rows its fits don't name", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stillwell-inventory-"));
+    try {
+      await writeFits(dir, "test", [fit()], rows("v"));
+      assert.deepEqual(await inventoryProblems(dir, "test"), []);
+      await writeFits(dir, "test", [fit()], rows("v").slice(0, 1));
+      assert.deepEqual(await inventoryProblems(dir, "test"), [
+        "test/a: rows that aren't the ones its fit names",
+      ]);
+      await writeFits(
+        dir,
+        "test",
+        [fit({ version: null, reason: "too short" })],
+        [...rows("v"), line({ id: "test/b" })],
+      );
+      assert.deepEqual(await inventoryProblems(dir, "test"), [
+        "test/a: 2 rows of a fit without constants",
+        "test/b: rows of a station without a fit",
+      ]);
+      const legacy = fit({ evidence_version: undefined, constituents_digest: undefined });
+      await writeFits(dir, "test", [legacy], rows("v").slice(0, 1));
+      assert.deepEqual(await inventoryProblems(dir, "test"), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("uses the documented cross-language kept-inventory digest", () => {
+    const candidate = {
+      id: "x/a",
+      version: "v",
+      fitted: "2026-01-01T00:00:00.000Z",
+      name: "M2",
+      rank: 1,
+      doodson: [2, 0, 0, 0, 0, 0, 0],
+      speed: 28.9841042,
+      kept: true,
+      inferred: false,
+      reason: null,
+      conflict: null,
+      amplitude_m: 1,
+      phase_deg: -0,
+      amplitude_ci_m: null,
+      phase_ci_deg: null,
+      snr: null,
+      yearly_amplitude_sd_m: null,
+      yearly_phase_sd_deg: null,
+      yearly_se_m: null,
+    } satisfies FittedCandidate;
+    assert.equal(
+      constituentsDigest([candidate]),
+      "976850ac48c80c4eb1d5b1aee82ef53a33897c532a15a6b33a2c5516463b9395",
+    );
   });
 
   it("when the inputs it recorded can't be read", () => {

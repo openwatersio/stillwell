@@ -83,8 +83,9 @@ describe("fittedFor", () => {
   const verdicts = [
     { name: "M2", kept: true, reason: null, conflict: null },
     { name: "NO1", kept: true, reason: null, conflict: null },
-    { name: "M1", kept: false, reason: "rayleigh", conflict: "NO1" },
+    { name: "M1", kept: false, reason: "correlation", conflict: "NO1" },
     { name: "S2", kept: false, reason: "rayleigh", conflict: "M2" },
+    { name: "K2", kept: false, reason: "correlation", conflict: "M2" },
     { name: "M4", kept: false, reason: "snr", conflict: null },
   ];
 
@@ -104,6 +105,7 @@ describe("fittedFor", () => {
 
   it("gives no constituent for one dropped for another line, and says why", () => {
     assert.deepEqual(fittedFor("S2", fitted, verdicts), { reason: "rayleigh (M2)" });
+    assert.deepEqual(fittedFor("K2", fitted, verdicts), { reason: "correlation (M2)" });
     assert.deepEqual(fittedFor("M4", fitted, verdicts), { reason: "snr" });
     assert.deepEqual(fittedFor("no such name", fitted, verdicts), { reason: "not a candidate" });
   });

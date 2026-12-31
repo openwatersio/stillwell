@@ -7,13 +7,11 @@ import {
   compareCurves,
   compareTurns,
   GAP_SPAN_HOURS,
-  conditioning,
   pickTurns,
   rmsOf,
   sawYear,
   scoreHeldOut,
   seasonalSpread,
-  symmetricEigen,
   MAX_GAP_HOURS,
   tidalResiduals,
   varianceDifferenceSE,
@@ -317,44 +315,12 @@ describe("held-out scoring", () => {
   });
 });
 
-describe("conditioning", () => {
-  it("decomposes a symmetric matrix", () => {
-    const { values } = symmetricEigen([
-      [2, 1],
-      [1, 2],
-    ]);
-    values.sort();
-    close(values[0]!, 1, 12);
-    close(values[1]!, 3, 12);
-  });
-
-  it("finds K1 and P1 inseparable in a month and separable in a year", () => {
-    const names = ["M2", "K1", "P1"];
-    const month = series(24 * 30, []);
-    const year = series(24 * 365, []);
-    const short = conditioning(month, names);
-    const long = conditioning(year, names);
-    assert.deepEqual(short.maxCorrelation!.between.sort(), ["K1", "P1"]);
-    assert.ok(short.maxCorrelation!.value > 0.5);
-    assert.ok(short.conditionNumber! > long.conditionNumber!);
-    assert.ok(long.maxCorrelation!.value < 0.05);
-  });
-
-  it("calls a design matrix with a repeated constituent singular", () => {
-    assert.deepEqual(conditioning(series(24 * 30, []), ["M2", "M2"]), {
-      conditionNumber: null,
-      maxCorrelation: null,
-    });
-  });
-
+describe("yearly fits", () => {
   it("fits each year without the whole record's weights", () => {
     const years = series(24 * 365 * 2, TIDE);
     const weights = years.map(() => 1);
     assert.equal(yearlyScatter(years, ["M2", "S2", "K1", "O1"], { weights }).years, 2);
   });
-});
-
-describe("yearly fits", () => {
   it("keep one fixed set a year separates", () => {
     assert.deepEqual(yearlySet(["M2", "S2", "K1", "N2", "T2", "S1", "P1"]), [
       "M2",

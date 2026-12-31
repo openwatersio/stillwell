@@ -22,7 +22,13 @@ import {
 import { FILES } from "../src/store/files.ts";
 import { fitLats, readSourceFits } from "../src/fit/datum-checks.ts";
 import { constantsOf, datumsSource } from "../src/fit/datums-store.ts";
-import { engineVersion, type Fit, type FittedCandidate } from "../src/fit/fit.ts";
+import {
+  candidatesDigest,
+  constituentsDigest,
+  engineVersion,
+  type Fit,
+  type FittedCandidate,
+} from "../src/fit/fit.ts";
 import { Busy, emptyInputs, readSeries } from "../src/fit/series.ts";
 import { dropFits, readFits, writeFits } from "../src/fit/store.ts";
 import { datumsInWorker } from "../src/fit/workers.ts";
@@ -515,6 +521,8 @@ describe("datumsSource", () => {
     predicted_since: "2007-01-01T00:00:00.000Z",
     predicted_until: "2026-01-01T00:00:00.000Z",
     predicted: { LAT: 0 },
+    has_predicted_datums: true,
+    predicted_msl_minus_observed_msl_m: null,
     ignored: [],
     package: datumsVersion(),
     digest: datumsDigest(datumsVersion()),
@@ -584,6 +592,81 @@ describe("datumsSource", () => {
     );
     // Rewritten for the next case, which reads these rows.
     await writeFitDatums(store, "test", [rows.get("test/a")!, rows.get("test/b")!]);
+  });
+
+  it("refuses a mismatched versioned constituent inventory and permits a legacy one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stillwell-datums-inventory-"));
+    try {
+      await writeYears(dir, "test", [
+        { id: "test/a", epoch: 1, year: 2024, hours: 1, flags: [1, 0, 0, 0, 0], version: "x" },
+      ]);
+      const expected = candidate("test/a", "v1", "M2");
+      const changed = { ...expected, amplitude_m: 2 };
+      const versioned = fitOf("a", {
+        evidence_version: 1,
+        constituents_count: 1,
+        constituents_digest: constituentsDigest([expected]),
+        candidates_count: 1,
+        candidates_digest: candidatesDigest([expected]),
+      });
+      let called = false;
+      await writeFits(dir, "test", [versioned], [changed]);
+      const rejected = await datumsSource(dir, source, [station("a")], {
+        now: NOW,
+        errata: [],
+        all: true,
+        reduce: async () => {
+          called = true;
+          return stored("test/a");
+        },
+      });
+      assert.equal(called, false);
+      assert.deepEqual(rejected.failed, [
+        "test/a: its constituent inventory does not match its fit",
+      ]);
+
+      // A row that says it has the evidence and lacks it is no legacy one.
+      await writeFits(dir, "test", [fitOf("a", { evidence_version: 1 })], [expected]);
+      const unnamed = await datumsSource(dir, source, [station("a")], {
+        now: NOW,
+        errata: [],
+        all: true,
+        reduce: async () => {
+          called = true;
+          return stored("test/a");
+        },
+      });
+      assert.equal(called, false);
+      assert.equal(unnamed.failed.length, 1);
+
+      await writeFits(
+        dir,
+        "test",
+        [
+          fitOf("a", {
+            evidence_version: undefined,
+            constituents_count: undefined,
+            constituents_digest: undefined,
+            candidates_count: undefined,
+            candidates_digest: undefined,
+          }),
+        ],
+        [{ ...changed, fitted: null }],
+      );
+      const accepted = await datumsSource(dir, source, [station("a")], {
+        now: NOW,
+        errata: [],
+        all: true,
+        reduce: async () => {
+          called = true;
+          return stored("test/a");
+        },
+      });
+      assert.equal(called, true);
+      assert.deepEqual(accepted.failed, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reduces with a rule's stations taken from the list", async () => {
@@ -830,9 +913,22 @@ describe("datumsSource", () => {
         predicted: null,
         predicted_since: null,
         predicted_until: null,
+        has_predicted_datums: false,
       });
       await writeFitDatums(other, "test", [row]);
       assert.deepEqual([...(await readFitDatums(other, "test")).values()], [row]);
+
+      // A file an older release wrote has the datums and not the columns that sum them up.
+      const older = stored("test/a", {
+        predicted: { LAT: 0, MSL: 2 },
+        observed: { MSL: 1.25 },
+        has_predicted_datums: undefined,
+        predicted_msl_minus_observed_msl_m: undefined,
+      });
+      await writeFitDatums(other, "test", [older]);
+      const read = (await readFitDatums(other, "test")).get("test/a")!;
+      assert.equal(read.has_predicted_datums, true);
+      assert.equal(read.predicted_msl_minus_observed_msl_m, 0.75);
     } finally {
       rmSync(other, { recursive: true, force: true });
     }
