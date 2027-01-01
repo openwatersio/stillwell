@@ -44,7 +44,7 @@
   },
   "dependencies": {
     "@duckdb/node-api": "^2.0.0-r.1",
-    "@openwaters/almanac": "^0.16.0",
+    "@openwaters/almanac": "^0.16.1",
     "@slackwater/database": "^1.0.1-beta.20261107",
     "@slackwater/datums": "^2.0.0",
     "@slackwater/engine": "^2.0.0",
@@ -55,14 +55,14 @@
   },
   "devDependencies": {
     "@cloudflare/containers": "^0.3.7",
-    "@cloudflare/workers-types": "^5.20261217.1",
+    "@cloudflare/workers-types": "^5.20261225.1",
     "@types/jsonld": "^1.5.15",
     "@types/node": "^26.6.12",
     "jsonld": "^9.0.0",
     "prettier": "^3.10.3",
     "prettier-plugin-astro": "^1.1.2",
     "typescript": "^7.1.2",
-    "wrangler": "^4.176.1"
+    "wrangler": "^4.177.0"
   },
   "workspaces": [
     "scripts/deception"
