@@ -170,7 +170,7 @@ jobs:
             exit 0
           fi
           # Older Bash can exit on the last command without running the ERR trap.
-          if ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"; then
+          if ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --assignee eddycoriolis --body "$body"; then
             echo "::warning::Could not create the issue"
             [ -n "$ID" ] || exit 1
           fi

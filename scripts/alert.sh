@@ -65,7 +65,7 @@ while read -r source conclusion; do
   last=$(grep -m1 -E "^$source (success|failure)$" <<<"$earlier" | cut -d' ' -f2 || true)
   echo "$source: $conclusion, before that ${last:-unknown}, open issue ${open:-none}"
   if [ "$conclusion" = failure ] && [ "$last" = failure ] && [ -z "$open" ]; then
-    gh issue create --repo "$repo" --title "$title" --body "The \`$job\` job for \`$source\` failed in [this run]($run_url) and in its last run before that. This issue closes on its own when the job next succeeds."
+    gh issue create --repo "$repo" --title "$title" --assignee eddycoriolis --body "The \`$job\` job for \`$source\` failed in [this run]($run_url) and in its last run before that. This issue closes on its own when the job next succeeds."
   elif [ "$conclusion" = success ] && [ -n "$open" ]; then
     gh issue close "$open" --repo "$repo" --comment "Succeeded again in [this run]($run_url)."
   fi
