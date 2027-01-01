@@ -394,6 +394,19 @@ describe("the live alert", () => {
     assert.deepEqual(calls.slice(1), ["POST issues", "PATCH issues/7"]);
   });
 
+  it("assigns the issue it opens", async () => {
+    const db = d1();
+    pass(db, "ea", T - STALE_MS - HOUR, 1);
+    pass(db, "ea", T - HOUR, 0);
+    const { fetcher } = github([]);
+    const opened: unknown[] = [];
+    await alert(db, "token", T, ((url, init) => {
+      if (init?.method === "POST") opened.push(JSON.parse(String(init.body)).assignees);
+      return fetcher(url, init);
+    }) as typeof fetch);
+    assert.deepEqual(opened, [["eddycoriolis"]]);
+  });
+
   it("handles every issue when a GitHub call for one fails, then throws the failure", async () => {
     const db = d1();
     for (const source of ["dmi", "ea", "rws"]) pass(db, source, T - HOUR, 1);

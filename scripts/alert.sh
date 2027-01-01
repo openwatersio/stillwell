@@ -36,7 +36,7 @@ stuck_open=$(gh issue list --repo "$repo" --state open --limit 200 --json number
   --jq "map(select(.title == \"$stuck\"))[0].number // empty")
 if [ -z "$current" ]; then
   echo "No \`$job (<source>)\` jobs in this run, so its gate couldn't pick the sources, or the matrix job was renamed" >&2
-  [ -n "$stuck_open" ] || gh issue create --repo "$repo" --title "$stuck" --body "[This run]($run_url) had no \`$job\` jobs, so nothing ran for any source. Its \`gate\` job picks the sources with \`scripts/sources.ts\`; its log says why that failed. This issue closes on its own when a run has the jobs again."
+  [ -n "$stuck_open" ] || gh issue create --repo "$repo" --title "$stuck" --assignee eddycoriolis --body "[This run]($run_url) had no \`$job\` jobs, so nothing ran for any source. Its \`gate\` job picks the sources with \`scripts/sources.ts\`; its log says why that failed. This issue closes on its own when a run has the jobs again."
   exit 1
 fi
 [ -z "$stuck_open" ] || gh issue close "$stuck_open" --repo "$repo" --comment "This run had its jobs again: [run]($run_url)."
@@ -65,7 +65,7 @@ while read -r source conclusion; do
   last=$(grep -m1 -E "^$source (success|failure)$" <<<"$earlier" | cut -d' ' -f2 || true)
   echo "$source: $conclusion, before that ${last:-unknown}, open issue ${open:-none}"
   if [ "$conclusion" = failure ] && [ "$last" = failure ] && [ -z "$open" ]; then
-    gh issue create --repo "$repo" --title "$title" --body "The \`$job\` job for \`$source\` failed in [this run]($run_url) and in its last run before that. This issue closes on its own when the job next succeeds."
+    gh issue create --repo "$repo" --title "$title" --assignee eddycoriolis --body "The \`$job\` job for \`$source\` failed in [this run]($run_url) and in its last run before that. This issue closes on its own when the job next succeeds."
   elif [ "$conclusion" = success ] && [ -n "$open" ]; then
     gh issue close "$open" --repo "$repo" --comment "Succeeded again in [this run]($run_url)."
   fi

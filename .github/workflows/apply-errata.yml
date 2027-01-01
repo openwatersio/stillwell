@@ -231,7 +231,7 @@ jobs:
             esac
             exit 0
           fi
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --assignee eddycoriolis --body "$body"
         env:
           HELD: ${{ steps.held.outputs.held }}
           HELP: "A held source's errata aren't applied until its specs change or it's dispatched again: fix the cause, merged to `main`, then run the Apply errata workflow with `retry` and the source, or, where it's held for changing flags outside the errata spans or by the release check and the store is right, with `accept` and the source (docs/contributing/operations.md#errata)."

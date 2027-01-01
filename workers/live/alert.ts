@@ -4,6 +4,8 @@
 import type { LiveDb } from "./store.ts";
 
 const REPO = "openwatersio/stillwell";
+/** Who looks at a failure first, as in scripts/alert.sh and the workflows that open issues. */
+const ASSIGNEE = "eddycoriolis";
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** A source with no clean pass for this long has an issue open. */
@@ -91,7 +93,10 @@ export async function alert(
     if (failing && !issues.length)
       await attempt(
         title,
-        github("issues", { method: "POST", body: JSON.stringify({ title, body }) }),
+        github("issues", {
+          method: "POST",
+          body: JSON.stringify({ title, body, assignees: [ASSIGNEE] }),
+        }),
       );
     if (!failing)
       for (const issue of issues)
