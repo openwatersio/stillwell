@@ -2931,6 +2931,61 @@ describe("usace", () => {
     extents: [{ "earliest-time": from, "latest-time": to }],
   });
 
+  it("spaces every request that goes out, for levels and catalogs alike", async (t) => {
+    const was = usace.pacing.requestMs;
+    const realFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = realFetch;
+      usace.pacing.requestMs = was;
+    });
+    // CDA's limit is 100 requests a minute for an address.
+    assert.ok(60_000 / was < 100, `${60_000 / was} requests a minute`);
+    const times: number[] = [];
+    globalThis.fetch = (async () => {
+      times.push(performance.now());
+      return new Response(JSON.stringify({ units: "m", values: [], entries: [] }));
+    }) as typeof fetch;
+    setTransport(fetchText);
+    usace.pacing.requestMs = 50;
+    const start = new Date("2026-11-03T00:00:00Z");
+    const end = new Date("2026-11-03T12:00:00Z");
+    await Promise.all([
+      ...["A", "B", "C"].map((name) =>
+        usace.levels("MVS", `${name}.Stage.Inst.1Hour.0.rev`, start, end),
+      ),
+      assert.rejects(usace.stations(), /no stage series or locations for MVS/),
+    ]);
+    assert.equal(times.length, 5);
+    // From the first, since a late timer narrows the gap to the next request but never brings one forward.
+    for (const [i, time] of times.entries())
+      assert.ok(time - times[0]! >= i * 50 - 10, `request ${i} after ${time - times[0]!} ms`);
+  });
+
+  it("gives a refused request's retry a turn of its own", async (t) => {
+    const was = usace.pacing.requestMs;
+    const realFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = realFetch;
+      usace.pacing.requestMs = was;
+    });
+    const times: number[] = [];
+    globalThis.fetch = (async () => {
+      times.push(performance.now());
+      return times.length === 1
+        ? new Response("Rate limit exceeded", { status: 429 })
+        : new Response(JSON.stringify({ units: "m", values: [] }));
+    }) as typeof fetch;
+    setTransport(fetchText);
+    // Slots far enough apart that the retry, two seconds after the refusal, comes before the next free one.
+    usace.pacing.requestMs = 1500;
+    const [start, end] = [new Date("2026-11-03T00:00:00Z"), new Date("2026-11-03T12:00:00Z")];
+    await Promise.all(
+      ["A", "B"].map((name) => usace.levels("MVS", `${name}.Stage.Inst.1Hour.0.rev`, start, end)),
+    );
+    assert.equal(times.length, 3);
+    assert.ok(times[2]! - times[0]! >= 2990, `the retry after ${times[2]! - times[0]!} ms`);
+  });
+
   it("lists one observed stage series per location, in GZ with the gauge zero's elevation", async () => {
     serve([
       [/catalog\/TIMESERIES\?office=MVN/, fixture("usace-catalog.json")],

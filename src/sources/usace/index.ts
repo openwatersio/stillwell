@@ -1,5 +1,5 @@
 import { firstOfMonth, REFETCH_YEARS, yearOf } from "../schedule.ts";
-import { getJson } from "../../http.ts";
+import { getJson, sleep } from "../../http.ts";
 import {
   Flag,
   type Kind,
@@ -62,7 +62,21 @@ export const metadata: SourceMetadata = {
 /** Levels are stage, the height above the gauge's own zero. */
 const DATUM = "GZ";
 
-const V2 = { headers: { accept: "application/json;version=2" } };
+/**
+ * CDA answers requests past 100 a minute with a 429 and no Retry-After (README.md, "Request limits"), so requests
+ * start far enough apart for 90 a minute, retries included.
+ */
+export const pacing = { requestMs: 667 };
+let nextSlot = 0;
+
+async function pace(): Promise<void> {
+  const now = Date.now();
+  const slot = Math.max(now, nextSlot);
+  nextSlot = slot + pacing.requestMs;
+  if (slot > now) await sleep(slot - now, "a CWMS request's turn");
+}
+
+const V2 = { headers: { accept: "application/json;version=2" }, pace };
 
 /** A series in CDA's time-series catalog. */
 export interface CatalogSeries {
