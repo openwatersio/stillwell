@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { epochSpans } from "../src/backfill.ts";
+import { firstEpochs, nextEpochs, splitStarts } from "../src/epochs.ts";
 import { fetchText, HttpError, setTransport } from "../src/http.ts";
-import { Flag, type Station } from "../src/schema.ts";
+import { type Epoch, Flag, type Station } from "../src/schema.ts";
+import type { Erratum, StoreReader } from "../src/errata.ts";
+import cmemsErrata from "../src/sources/cmems/errata.ts";
 import * as cmems from "../src/sources/cmems/index.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`fixtures/${name}`, import.meta.url));
@@ -282,8 +286,132 @@ describe("cmems", () => {
     assert.match(changed("UrtTG", "chart datum", "TGZ") ?? "", /changed from/);
     // A gauge nobody checked.
     assert.match(changed("AmbesTG", "chart datum", unknown) ?? "", /changed from/);
-    // Constanta, whose levels step between its two texts.
-    assert.match(changed("IOC-csta3", "unknown", "TGZ") ?? "", /changed from/);
+    // Constanta's latest files say one and its history file the other, whenever it stops or returns.
+    assert.equal(changed("IOC-csta3", "unknown", "TGZ"), null);
+    assert.equal(changed("IOC-csta3", "TGZ", "unknown"), null);
+    assert.match(changed("IOC-csta3", "TGZ", "MSL") ?? "", /changed from/);
+  });
+
+  it("starts Constanta's second epoch where its zero moved, in any store, and keeps it there", () => {
+    const id = "cmems/IOC-csta3";
+    const { epochs: decisions, splits } = cmems.source.overrides!;
+    const options = (now: string) => ({
+      station: id,
+      now,
+      offsets: [0, 0] as [number, number],
+      decisions: decisions!,
+      splits,
+    });
+    const zero = { datum: "ZERO", datums: {} };
+    const refresh = (previous: Epoch[], now: string) => nextEpochs(previous, zero, options(now));
+    const shown = (epochs: Epoch[]) =>
+      epochs.map((e) => [e.id, e.since, e.until, e.state, e.to_current]);
+    const moved = "2025-12-08T00:00:00Z";
+    // As the refresh of 2 January 2027 left them.
+    const none = { datum: "ZERO", reference: null, reference_since: null, datums: {} };
+    const stored: Epoch[] = [
+      {
+        ...none,
+        id: 1,
+        since: null,
+        until: "2026-12-08T17:42:35Z",
+        seen: "2026-12-08T17:42:35Z",
+        to_current: null,
+        state: "closed",
+      },
+      {
+        ...none,
+        id: 2,
+        reference: 'CMEMS\'s sea_level_datum changed from "unknown" to "TGZ"',
+        since: "2027-01-02T15:17:45Z",
+        until: null,
+        seen: "2027-01-02T15:17:45Z",
+        to_current: 0,
+        state: "open",
+      },
+    ];
+    const first = refresh(stored, "2027-01-03T00:00:00Z").epochs;
+    assert.deepEqual(shown(first), [
+      [1, null, moved, "closed", null],
+      [2, moved, null, "open", 0],
+    ]);
+    const again = refresh(first, "2027-02-02T00:00:00Z");
+    assert.equal(again.event, null);
+    assert.deepEqual(shown(again.epochs), shown(first));
+    // A new store, and a list from before that refresh.
+    const fresh = firstEpochs(zero, options("2027-01-03T00:00:00Z"));
+    const older = [{ ...stored[0]!, until: null, to_current: 0, state: "open" as const }];
+    for (const epochs of [fresh, refresh(older, "2027-01-03T00:00:00Z").epochs])
+      assert.deepEqual(shown(epochs), shown(first));
+    // A backfill of 2023 still reaches the first epoch.
+    const walked = epochSpans(
+      first,
+      new Date("2023-01-01"),
+      new Date("2024-01-01"),
+      cmems.metadata.archive,
+      splitStarts(splits![id], [0, 0]),
+    );
+    assert.deepEqual(
+      walked.map((w) => w.epoch.id),
+      [1],
+    );
+  });
+
+  it("fails Constanta's erratum when the gauge returns on another zero, or can't be compared", async () => {
+    const e = cmemsErrata.errata.find((x) => x.id === "cmems-constanta-2025-zero")!;
+    const hour = 3_600_000;
+    const day = (text: string) => Date.parse(text) / hour;
+    const AUTUMN = day("2026-10-24");
+    const END = day("2026-11-28");
+    // Hours from the day after autumn on, each with Constanta's level above Constanta2, which has none where `silent`.
+    const check = (gaps: number[], silent = (_: number) => false) => {
+      const own = (h: number) => (h < day("2023-05-25") ? 10 : gaps[h - END]);
+      return e.check!(
+        {
+          station: async () => ({
+            epochs: [
+              { since: null, to_current: null },
+              { since: "2025-12-08T00:00:00Z", to_current: 0 },
+            ],
+          }),
+          rows: async () =>
+            Array.from({ length: 400 }, (_, i) => ({
+              time: { micros: BigInt(AUTUMN + i) * 3_600_000_000n },
+              level_m: 10.28,
+            })),
+          levels: async (id: string, since: string, until: string) => {
+            const out = [];
+            for (let h = day(since); h < Math.min(day(until), END + gaps.length); h++) {
+              const level = id === "cmems/IOC-csta2" ? (silent(h) ? undefined : 0) : own(h);
+              if (level !== undefined) out.push({ time: h * hour, level, flag: 0 });
+            }
+            return out;
+          },
+        } as unknown as StoreReader,
+        { ...e, source: "cmems" } as Erratum,
+      );
+    };
+    const run = (hours: number, gap: number) => Array<number>(hours).fill(gap);
+    mock.timers.setTime(Date.parse("2028-01-01"));
+    await check([]);
+    await check(run(2000, 10.28));
+    await assert.rejects(check([...run(2000, 10.28), ...run(300, 10)]), /rises 0.000 m/);
+    await assert.rejects(
+      check([...run(2000, 10.28), ...run(300, 10), ...run(900, 10.28)]),
+      /rises/,
+    );
+    await assert.rejects(check([...run(150, 10), ...run(300, 10.28)]), /rises/);
+    // Constanta2 silent, for good or for a while: a gap of its usual length passes.
+    await check(run(2000, 10.28), (h) => h >= END + 1800);
+    await assert.rejects(
+      check(run(2000, 10.28), (h) => h >= END + 1000),
+      /share 0 of 300 hours/,
+    );
+    const moved = [...run(1000, 10.28), ...run(600, 10), ...run(1000, 10.28)];
+    await assert.rejects(
+      check(moved, (h) => h >= END + 1000 && h < END + 1600),
+      /share/,
+    );
   });
 
   it("places a gauge at the middle of its file's span of positions", () => {
