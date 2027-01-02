@@ -396,6 +396,31 @@ export interface SourceMetadata {
 }
 
 /**
+ * One station's rows from a file its source publishes, as the adapter reads
+ * them. `from` and `to` are the times of the first and last, in milliseconds:
+ * the file says nothing of a time outside them. `modified` is when the source
+ * last changed one of them, so the file is at least that recent.
+ */
+export interface BulkFile {
+  from: number;
+  to: number;
+  modified: number;
+  rows: unknown[];
+}
+
+/**
+ * Reads the rows of a Parquet file's bytes whose `where` columns hold the
+ * values given, in the file's order, with `times` columns as milliseconds.
+ * Throws when the bytes aren't a whole Parquet file or lack a column. Passed
+ * to adapters, which import no packages.
+ */
+export type ReadParquet = (
+  bytes: Uint8Array,
+  columns: { times: string[]; values: string[] },
+  where: Record<string, string>,
+) => Promise<Record<string, unknown>[]>;
+
+/**
  * One upstream source. Adapters use only `fetch` (through `src/http.ts`) so the
  * same code runs in Actions and on the Stillwell server.
  */
@@ -478,7 +503,16 @@ export interface Source {
    * Observed levels over [start, end). Every product comes in `station.datum`,
    * and throws rather than return values in another, so a file never mixes two.
    */
-  observations?(station: Station, start: Date, end: Date): Promise<Observation[]>;
+  observations?(station: Station, start: Date, end: Date, file?: BulkFile): Promise<Observation[]>;
+  /**
+   * The station's readings in a file the source publishes for reading in bulk,
+   * which `observations` reads in place of its requests when it's given one. For
+   * a source whose file holds the same readings as its API, and whose API limit
+   * is too low for the stations `verify` asks about in a night. Throws where
+   * there's no file, or it can't be read whole or is out of date; the caller
+   * then asks `observations` without one.
+   */
+  bulk?(station: Station, read: ReadParquet): Promise<BulkFile>;
   /**
    * Whether backfill keeps every level the store holds, replacing only those
    * at times it fetched, not each month it fetched: for a source that never

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { utcDay } from "../errata.ts";
 import { isHeld } from "../epochs.ts";
 import { withSourceFlag } from "../qc.ts";
-import type { Flag, Observation, Source, StoredStation } from "../schema.ts";
+import type { BulkFile, Flag, Observation, Source, StoredStation } from "../schema.ts";
 import { asWritten, readJson, writeJson } from "./parquet.ts";
 import { explainedPath, heldPath } from "./paths.ts";
 
@@ -146,6 +146,46 @@ export function accepts(
 
 /** How near a reading the source serves must be, on each side, to a gap it shows it withdrew. */
 export const GAP_REACH_MS = 86_400_000;
+
+/**
+ * Whether an answer read from a source's bulk file can stand for the source's
+ * own at these held rows. It can at a row it has a reading for. One it lacks
+ * must be at least `GAP_REACH_MS` inside the file's first and last reading,
+ * since a source can publish a late reading behind the newest the file has
+ * after writing it, and the answer must have every reading the year file
+ * (`stored`, its times in order) has that near it, the row's own included: a
+ * file missing one of those may be short, so it can't show that the source
+ * withdrew the reading. Nor can it that near New Year, where some of those
+ * readings are in another year file.
+ */
+export function holdsAround(
+  file: Pick<BulkFile, "from" | "to">,
+  rows: HeldRow[],
+  stored: Iterable<number>,
+  answer: Observation[],
+): boolean {
+  const served = new Set(answer.map((r) => r.time));
+  const lacking = rows
+    .map((r) => r.time)
+    .filter((t) => !served.has(t))
+    .sort((a, b) => a - b);
+  const year = (t: number) => new Date(t).getUTCFullYear();
+  if (
+    lacking.some(
+      (t) =>
+        t - GAP_REACH_MS < file.from ||
+        t + GAP_REACH_MS > file.to ||
+        year(t - GAP_REACH_MS) !== year(t + GAP_REACH_MS),
+    )
+  )
+    return false;
+  let i = 0;
+  for (const t of stored) {
+    while (i < lacking.length && lacking[i]! < t - GAP_REACH_MS) i++;
+    if (i < lacking.length && lacking[i]! <= t + GAP_REACH_MS && !served.has(t)) return false;
+  }
+  return true;
+}
 
 /** An answer as backfill writes it: levels to 0.1 mm, then through the file's FLOAT. */
 export function asStored(rows: Observation[]): Observation[] {

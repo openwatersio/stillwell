@@ -178,7 +178,8 @@ export function withinSpan(source: Source): Source {
   return {
     ...source,
     ...(observations && {
-      observations: async (station, start, end) => keep(await observations(station, start, end)),
+      observations: async (station, start, end, file) =>
+        keep(await observations(station, start, end, file)),
     }),
     ...(recent && {
       recent: async (stations, start, end) => {

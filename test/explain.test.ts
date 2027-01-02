@@ -12,8 +12,10 @@ import {
   setTransport,
   sleep,
   within,
+  HttpError,
 } from "../src/http.ts";
 import { compactDaily } from "../src/store/daily.ts";
+import { formatSummary } from "../src/store/recent.ts";
 import {
   accepts,
   asStored,
@@ -23,6 +25,7 @@ import {
   heldDigest,
   heldKey,
   heldTimes,
+  holdsAround,
   readExplained,
   readHeld,
   runsOf,
@@ -277,6 +280,70 @@ describe("decide", () => {
       "explained",
     );
     assert.equal(decide([qc], [stored!], {}), "third");
+  });
+});
+
+describe("holdsAround", () => {
+  const t = Date.UTC(2026, 10, 14);
+  const rows = [row(t, "gap", 1)];
+  const answer = [at(t - HOUR, 1), at(t + HOUR, 1)];
+  const file = { from: t - 30 * DAY, to: t + 30 * DAY };
+
+  it("takes a file that reaches past the held row and holds what the year file has around it", () => {
+    assert.ok(holdsAround(file, rows, [t - HOUR, t + HOUR], answer));
+    // A reading the file lacks more than a day from every held row says nothing about them.
+    assert.ok(holdsAround(file, rows, [t - DAY - 1, t - HOUR, t + HOUR, t + DAY + 1], answer));
+  });
+
+  it("refuses a file that starts or ends within a day of a held row it lacks", () => {
+    for (const reach of [
+      { from: t + 1 },
+      { from: t - DAY + 1 },
+      { to: t - 1 },
+      { to: t + DAY - 1 },
+    ])
+      assert.ok(!holdsAround({ ...file, ...reach }, rows, [], answer));
+    assert.ok(holdsAround({ from: t - DAY, to: t + DAY }, rows, [], answer));
+    // A reading it has needs no reach.
+    assert.ok(holdsAround({ from: t, to: t }, rows, [], [at(t, 1)]));
+  });
+
+  it("refuses a file that lacks a reading the year file has within a day of a held row", () => {
+    for (const lacking of [t - DAY, t - 2 * HOUR, t + 2 * HOUR, t + DAY])
+      assert.ok(!holdsAround(file, rows, [lacking, t - HOUR, t + HOUR].sort(), answer));
+  });
+
+  it("refuses a file that lacks the reading at a held difference", () => {
+    assert.ok(!holdsAround(file, [row(t, "difference", 1, 2)], [t - HOUR, t, t + HOUR], answer));
+  });
+
+  it("takes a file's word for a row it has a reading for, whatever it lacks nearby", () => {
+    const served = [...answer, at(t, 1)];
+    assert.ok(holdsAround(file, rows, [t - 2 * HOUR], served));
+    // But not for the row beside it that the file lacks.
+    const both = [...rows, row(t + 2 * HOUR, "gap", 1)];
+    assert.ok(!holdsAround(file, both, [t - 2 * HOUR], served));
+  });
+
+  it("refuses a file's word for a gap within a day of New Year, which another year file is beside", () => {
+    const newYear = Date.UTC(2027, 0, 1);
+    const reach = { from: newYear - 30 * DAY, to: newYear + 30 * DAY };
+    for (const [time, held] of [
+      [newYear - DAY - 1, true],
+      [newYear - DAY, false],
+      [newYear, false],
+      [newYear + DAY - 1, false],
+      [newYear + DAY, true],
+    ] as const)
+      assert.equal(holdsAround(reach, [row(time, "gap", 1)], [], []), held);
+    // One it has a reading for needs no other.
+    assert.ok(holdsAround(reach, [row(newYear, "gap", 1)], [], [at(newYear, 1)]));
+  });
+
+  it("checks around every row the file lacks, not only the first and last", () => {
+    const days = [0, 5, 10].map((d) => row(t + d * DAY, "gap", 1));
+    assert.ok(!holdsAround(file, days, [t + 5 * DAY + HOUR], answer));
+    assert.ok(holdsAround(file, days, [t + 3 * DAY], answer));
   });
 });
 
@@ -1197,6 +1264,344 @@ describe("verify", () => {
     );
     writeFileSync(heldPath(root, "test"), "[]");
     await assert.rejects(verify({ source: s, stations: [a], store: root }), /Invalid held/);
+  });
+
+  describe("with a bulk file", () => {
+    const around = [at(day - HOUR, 1), at(day + HOUR, 1)];
+    const serves = [...around, at(day, 1)];
+    /** A source whose `observations` reads `file` when it's given one, and records only the asks without. */
+    const withFile = (
+      file: Observation[] | Error,
+      answer: Observation[] | Error,
+      {
+        from = day - 30 * DAY,
+        to = day + 30 * DAY,
+        modified = Date.now() - HOUR,
+      }: { from?: number; to?: number; modified?: number } = {},
+    ) => {
+      const s = source({ "test/a": answer });
+      const api = s.observations!;
+      s.observations = async (st, start, end, bulk) =>
+        bulk
+          ? (bulk.rows as Observation[]).filter(
+              (r) => r.time >= start.getTime() && r.time < end.getTime(),
+            )
+          : api(st, start, end);
+      s.bulk = async () => {
+        if (file instanceof Error) throw file;
+        return { from, to, modified, rows: file };
+      };
+      return s;
+    };
+    const verified = async (s: Source, year = [at(day + HOUR, 1)]) => {
+      const root = store();
+      const a = station("a");
+      await gap(root, a);
+      await writeObservations(seriesPath(root, "levels", "test", "a", 2026), year, "NAP");
+      await compact(root, [a], day);
+      const summary = await verify({ source: s, stations: [a], store: root });
+      return { summary, record: (await readExplained(root, "test"))[name]?.[heldKey(a.id, 1)] };
+    };
+
+    it("explains a gap from the file, as of the file's last change, asking the source nothing", async () => {
+      const modified = Date.now() - 20 * HOUR;
+      const s = withFile(around, new Error("not asked"), { modified });
+      const { record, summary } = await verified(s);
+      assert.equal(record?.outcome, "explained");
+      assert.equal(record?.at, new Date(modified).toISOString());
+      assert.deepEqual(s.asked, []);
+      assert.equal(summary.stations, 1);
+      assert.match(summary.warned?.join(" ") ?? "", /bulk files explained 1 station-days/);
+    });
+
+    it("explains a difference whose year-file value the file has", async () => {
+      const s = withFile([...around, at(day, 2)], new Error("not asked"));
+      const { record } = await verified(s, [at(day, 2), at(day + HOUR, 1)]);
+      assert.equal(record?.outcome, "explained");
+      assert.deepEqual(s.asked, []);
+    });
+
+    it("asks the source before recording that it serves another reading", async () => {
+      // The file has the export's value, and the source has since revised it to the year file's.
+      const s = withFile(serves, [...around, at(day, 2)]);
+      const { record } = await verified(s, [at(day, 2), at(day + HOUR, 1)]);
+      assert.equal(record?.outcome, "explained");
+      assert.equal(s.asked.length, 1);
+      const still = withFile(serves, serves);
+      assert.equal((await verified(still)).record?.outcome, "export");
+      assert.equal(still.asked.length, 1);
+    });
+
+    it("asks the source where the file is older than the day's last export", async () => {
+      // The export can take a reading published after the file until six days after its day.
+      const last = day + 7 * DAY;
+      for (const [modified, outcome, asked] of [
+        [last - 1, "export", 1],
+        [last, "explained", 0],
+      ] as const) {
+        const s = withFile(around, serves, { modified });
+        assert.equal((await verified(s)).record?.outcome, outcome);
+        assert.equal(s.asked.length, asked);
+      }
+    });
+
+    it("asks the source where the file fails, ends too soon or starts too late", async () => {
+      // The source still serves the reading, so taking the file's word would explain a gap that isn't one.
+      for (const s of [
+        withFile(new Error("404"), serves),
+        withFile([at(day - HOUR, 1)], serves, { to: day - HOUR }),
+        withFile([at(day + HOUR, 1)], serves, { from: day + HOUR }),
+        // Published late, behind the newest reading the file was written with.
+        withFile(around, serves, { to: day + HOUR }),
+      ]) {
+        assert.equal((await verified(s)).record?.outcome, "export");
+        assert.equal(s.asked.length, 1);
+      }
+    });
+
+    it("asks the source where the file is short, lacking a reading the year file has", async () => {
+      // Readings on both sides of the gap, but not the one an hour after it that the year file holds.
+      const s = withFile([at(day - HOUR, 1), at(day + 2 * HOUR, 1)], serves);
+      assert.equal((await verified(s)).record?.outcome, "export");
+      assert.equal(s.asked.length, 1);
+    });
+
+    it("reads the file once for a station, and asks only about the epoch it doesn't explain", async () => {
+      const root = store();
+      const since = "2026-03-01T00:00:00Z";
+      const a = station("a", {
+        epochs: [epoch(1, { state: "closed", until: since }), epoch(2, { since })],
+      });
+      const early = Date.UTC(2026, 1, 10);
+      for (const [e, time] of [
+        [1, early],
+        [2, day],
+      ] as const) {
+        await writeObservations(
+          seriesPath(root, "levels", "test", "a", 2026, e),
+          [at(time + HOUR, 1)],
+          "NAP",
+        );
+        await writeDays(root, [
+          { ...at(time, 1), station: a.id, epoch: e },
+          { ...at(time + HOUR, 1), station: a.id, epoch: e },
+        ]);
+      }
+      await compact(root, [a], early, 60);
+      await compact(root, [a], day);
+      // The file serves the first epoch's reading, and not the second's.
+      const first = [at(early, 1), at(early + HOUR, 1)];
+      const s = withFile([...first, ...around], first, { from: early - DAY });
+      const read = s.bulk!;
+      let reads = 0;
+      s.bulk = (...args) => (reads++, read(...args));
+      s.metadata.archive = "previous";
+      const summary = await verify({ source: s, stations: [a], store: root });
+      const records = await readExplained(root, "test");
+      assert.equal(records["2026-02-10"]?.[heldKey(a.id, 1)]?.outcome, "export");
+      assert.equal(records[name]?.[heldKey(a.id, 2)]?.outcome, "explained");
+      assert.equal(reads, 1);
+      assert.equal(s.asked.length, 1);
+      assert.match(summary.warned?.[0] ?? "", /: 1 explained, 1 export$/);
+    });
+
+    it("explains nothing where the file and the source both fail", async () => {
+      const { summary, record } = await verified(withFile(new Error("404"), new Error("503")));
+      assert.equal(record?.outcome, "error");
+      assert.deepEqual(summary.failed, ["verify test: no station's request succeeded"]);
+    });
+
+    /** Two held stations, of which the file explains only `test/a`. */
+    const two = async (refusal: Error) => {
+      const root = store();
+      const stations = ["b", "a"].map((id) => station(id));
+      await gaps(root, stations);
+      await compact(root, stations, day);
+      const s = withFile(around, new Error("not asked"));
+      const read = s.bulk!;
+      s.bulk = async (st, parse) => {
+        if (st.id === "test/b") throw new Error("no readings");
+        return read(st, parse);
+      };
+      const levels = s.observations!;
+      s.observations = async (st, start, end, file) => {
+        if (!file) throw refusal;
+        return levels(st, start, end, file);
+      };
+      const summary = await verify({ source: s, stations, store: root });
+      const records = (await readExplained(root, "test"))[name]!;
+      return {
+        summary,
+        outcomes: ["a", "b"].map((id) => records[heldKey(`test/${id}`, 1)]?.outcome),
+      };
+    };
+
+    it("reads every file though the source refuses requests, and fails the run that refusal", async () => {
+      for (const refusal of [new Blocked("blocked"), new Error("403")]) {
+        const { summary, outcomes } = await two(refusal);
+        assert.deepEqual(outcomes, ["explained", "error"]);
+        assert.deepEqual(summary.failed, ["verify test: no station's request succeeded"]);
+      }
+      const late = await two(new PastDeadline("a wait would pass the run's deadline"));
+      assert.deepEqual(late.outcomes, ["explained", "error"]);
+      assert.deepEqual(late.summary.failed, []);
+    });
+
+    it("keeps what the source answered since the file's last change", async () => {
+      const root = store();
+      const a = station("a");
+      await gap(root, a);
+      await compact(root, [a], day);
+      const outcomeOf = async (s: Source) => {
+        await verify({ source: s, stations: [a], store: root });
+        return (await readExplained(root, "test"))[name]?.[heldKey(a.id, 1)]?.outcome;
+      };
+      assert.equal(await outcomeOf(withFile(new Error("503"), serves)), "export");
+      // The file now answers, but was last changed before the source served the reading.
+      const older = withFile(around, serves, { modified: Date.now() - 40 * HOUR });
+      assert.equal(await outcomeOf(older), "export");
+      assert.equal(older.asked.length, 1);
+      // One changed since shows that the source withdrew it.
+      const newer = withFile(around, new Error("not asked"), { modified: Date.now() + HOUR });
+      assert.equal(await outcomeOf(newer), "explained");
+      assert.deepEqual(newer.asked, []);
+      // Dated no later than the run, though the file's date is, so compaction can accept it.
+      const record = (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!;
+      assert.ok(Date.parse(record.at) <= Date.now());
+    });
+
+    it("keeps the source's finding of nothing through a failed request, from a file older than it", async () => {
+      const root = store();
+      const a = station("a");
+      await gap(root, a);
+      await compact(root, [a], day);
+      const older = Date.now() - 40 * HOUR;
+      for (const [file, answer] of [
+        [new Error("503"), []],
+        [around, new Error("503")],
+        [around, new Error("503")],
+      ] as [Observation[] | Error, Observation[] | Error][]) {
+        const s = withFile(file, answer, { modified: older });
+        await verify({ source: s, stations: [a], store: root });
+        assert.equal(s.asked.length, 1);
+        const record = (await readExplained(root, "test"))[name]![heldKey(a.id, 1)]!;
+        assert.equal(record.outcome, "none");
+      }
+      // An answer about other rows says nothing of these.
+      const records = await readExplained(root, "test");
+      records[name]![heldKey(a.id, 1)]!.digest = "0".repeat(64);
+      writeFileSync(explainedPath(root, "test"), JSON.stringify(records));
+      const s = withFile(around, new Error("not asked"), { modified: older });
+      await verify({ source: s, stations: [a], store: root });
+      assert.deepEqual(s.asked, []);
+    });
+
+    it("reads no file for a day whose exports aren't over, nor takes its date for later than now", async (t) => {
+      const today = Math.floor(Date.now() / DAY) * DAY;
+      const time = today - 7 * DAY;
+      const root = store();
+      const a = station("a");
+      await gap(root, a, time);
+      await compact(root, [a], time, 7);
+      assert.ok((await readHeld(root, "test"))[new Date(time).toISOString().slice(0, 10)]);
+      let reads = 0;
+      const run = async (now: number) => {
+        t.mock.timers.enable({ apis: ["Date"], now });
+        const s = withFile([at(time - HOUR, 1), at(time + HOUR, 1)], [], {
+          modified: today + 2 * DAY,
+        });
+        const read = s.bulk!;
+        s.bulk = (...args) => (reads++, read(...args));
+        await verify({ source: s, stations: [a], store: root });
+        t.mock.timers.reset();
+        return s.asked.length;
+      };
+      assert.ok((await run(today - 1)) > 0);
+      assert.equal(reads, 0);
+      await run(today);
+      assert.equal(reads, 1);
+    });
+
+    /** What a run over `n` stations does when reading a file does `file`. */
+    const many = async (n: number, file: (read: number) => Promise<never>, budget?: number) => {
+      const root = store();
+      const stations = Array.from({ length: n }, (_, i) => station(`s${i}`));
+      await gaps(root, stations);
+      await compact(root, stations, day);
+      const s = source(Object.fromEntries(stations.map((st) => [st.id, around])));
+      let reads = 0;
+      s.bulk = () => file(++reads);
+      const summary = await verify({ source: s, stations, store: root, budget });
+      return { reads, asked: s.asked.length, page: formatSummary(summary) };
+    };
+    const refusal = (status: string) => new HttpError(`GET file returned ${status}`, "");
+
+    it("reads no more files once eight requests in a row fail, and says so on the run's page", async () => {
+      const { reads, asked, page } = await many(10, async () => {
+        throw refusal("timeout");
+      });
+      assert.equal(reads, 8);
+      assert.equal(asked, 10);
+      assert.match(page, /read no more files, as 8 requests failed in a row/);
+    });
+
+    it("reads on past sites without a file, and past failures an answer comes between", async () => {
+      const missing = await many(10, async () => {
+        throw refusal("404");
+      });
+      assert.equal(missing.reads, 10);
+      const s = withFile(around, new Error("not asked"));
+      const good = await many(20, async (read) => {
+        if (read % 8 === 0) return s.bulk!(station("s0"), async () => []) as Promise<never>;
+        throw refusal("503");
+      });
+      assert.equal(good.reads, 20);
+      const between = await many(10, async (read) => {
+        throw read === 5 ? new Error("has no readings") : refusal("503");
+      });
+      assert.equal(between.reads, 10);
+    });
+
+    it("ends a file's wait at the files' share of the budget, and the source's at the run's end", async () => {
+      const root = store();
+      const a = station("a");
+      await gap(root, a);
+      await compact(root, [a], day);
+      const left: number[] = [];
+      const s = source({});
+      s.bulk = async () => {
+        left.push(within(3600));
+        throw new PastDeadline("a retry would pass the run's deadline");
+      };
+      s.observations = async () => {
+        left.push(within(3600));
+        return serves;
+      };
+      const summary = await verify({ source: s, stations: [a], store: root, budget: 60 });
+      // Forty of the sixty minutes for files, and all that's left for the source.
+      const [file, asked] = left.map((ms) => Math.round(ms / 60_000));
+      assert.deepEqual([file, asked], [40, 60]);
+      assert.match(
+        formatSummary(summary),
+        /read no more files, as their share of the budget passed/,
+      );
+    });
+
+    it("leaves a third of the budget to ask the source", async () => {
+      // A tenth of a minute, of which files have four seconds.
+      const { reads, asked, page } = await many(
+        3,
+        async () => {
+          // Without the run's deadline, as a download that ends past it.
+          await new Promise((resolve) => setTimeout(resolve, 4100));
+          throw new Error("slow");
+        },
+        0.1,
+      );
+      assert.equal(reads, 1);
+      assert.equal(asked, 3);
+      assert.match(page, /read no more files, as their share of the budget passed/);
+    });
   });
 
   it("says a source with nothing to ask has nothing to verify", async () => {
