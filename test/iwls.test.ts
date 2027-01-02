@@ -8,8 +8,14 @@ import { Flag } from "../src/schema.ts";
 import { sources } from "../src/sources/index.ts";
 import { sourcesFor } from "../src/sources/jobs.ts";
 import { FILES } from "../src/store/files.ts";
-import { dropTimes, readMetadata, writeObservations, writeTable } from "../src/store/parquet.ts";
-import { fitsPath, seriesPath } from "../src/store/paths.ts";
+import {
+  dropTimes,
+  readMetadata,
+  StationRows,
+  writeObservations,
+  writeTable,
+} from "../src/store/parquet.ts";
+import { constituentsPath, fitsPath, seriesPath } from "../src/store/paths.ts";
 import { mergeFetched } from "../src/store/merge.ts";
 
 test("IWLS ingests only CHS observed series under public research terms", async (t) => {
@@ -233,4 +239,10 @@ test("IWLS downloads retain the CHS licence and notice when rewritten", async ()
   const fits = fitsPath(root, "iwls");
   await writeTable(fits, [], FILES.fits);
   assert.deepEqual(await readMetadata(fits), expected);
+  const constituents = constituentsPath(root, "iwls");
+  await using rows = await StationRows.open(constituents, FILES.constituents, ["iwls/a"]);
+  const m2 = { version: "v", name: "M2", rank: 1, doodson: [2, 0, 0, 0, 0, 0, 0], speed: 28.98 };
+  await rows.put(new Map([["iwls/a", [{ id: "iwls/a", ...m2, kept: true, inferred: false }]]]));
+  await rows.write();
+  assert.deepEqual(await readMetadata(constituents), expected);
 });

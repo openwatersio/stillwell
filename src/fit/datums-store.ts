@@ -15,7 +15,7 @@ import {
 } from "./datums.ts";
 import { constituentInventoryMatches, type Fit, type FittedCandidate } from "./fit.ts";
 import { Busy } from "./series.ts";
-import { readConstituents, readFits } from "./store.ts";
+import { openConstituents, readFits } from "./store.ts";
 import { datumsInWorker, workerCount } from "./workers.ts";
 
 /**
@@ -175,10 +175,19 @@ export async function datumsSource(
   // last saved fit batch before the first reduction can fail.
   await options.checkpoint?.({ ...report, left: todo.length });
 
-  const candidates = new Map<string, FittedCandidate[]>();
-  for (const row of await readConstituents(store, metadata.id)) {
-    if (!candidates.has(row.id)) candidates.set(row.id, []);
-    candidates.get(row.id)!.push(row);
+  // Each due station's constants, and whether its candidate rows are the ones its fit names. The
+  // rows of a large source are more than the heap holds, so they aren't kept.
+  const inventory = (fit: Fit, rows: readonly FittedCandidate[]) => ({
+    matches: fit.evidence_version == null || constituentInventoryMatches(fit, rows),
+    constants: constantsOf(rows, fit.version!),
+  });
+  const fitOf = new Map(todo.map(({ station, fit }) => [station.id, fit]));
+  const inventories = new Map<string, ReturnType<typeof inventory>>();
+  {
+    await using _ = await openConstituents(store, metadata.id, [], (id, rows) => {
+      const fit = fitOf.get(id);
+      if (fit) inventories.set(id, inventory(fit, rows));
+    });
   }
   const reduce = options.reduce ?? datumsInWorker;
   const workers = workerCount(options.concurrency ?? 1);
@@ -199,10 +208,8 @@ export async function datumsSource(
     i += batch.length;
     await pool(batch, workers, async ({ station, fit }) => {
       try {
-        const inventory = candidates.get(station.id) ?? [];
-        if (fit.evidence_version != null && !constituentInventoryMatches(fit, inventory))
-          throw new Error("its constituent inventory does not match its fit");
-        const constants = constantsOf(inventory, fit.version!);
+        const { matches, constants } = inventories.get(station.id) ?? inventory(fit, []);
+        if (!matches) throw new Error("its constituent inventory does not match its fit");
         const row = await reduce(station, fit, constants, context);
         rows.set(station.id, row);
         report.reduced.push(station.id);

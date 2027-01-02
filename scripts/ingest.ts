@@ -169,6 +169,7 @@ import {
 import { appendFile, readFile } from "node:fs/promises";
 import { isHeld, splitStarts } from "../src/epochs.ts";
 import {
+  limitDuckDb,
   readStationBounds,
   setConnections,
   publishedSources,
@@ -189,6 +190,7 @@ import {
 import { loadReferences } from "../src/fit/reference-links.ts";
 import { datumsSource } from "../src/fit/datums-store.ts";
 import { fitSource, readFits } from "../src/fit/store.ts";
+import { DUCKDB_MB } from "../src/fit/workers.ts";
 import {
   loadMigrations,
   unfinished,
@@ -1721,6 +1723,9 @@ async function requalifyStations(
 }
 
 async function fitStations(sourceId: string, ids?: string): Promise<void> {
+  // This thread writes the files beside workers that may take most of the machine's memory
+  // (src/fit/workers.ts), and DuckDB would otherwise take up to 80% of it for itself.
+  limitDuckDb({ memory_limit: `${DUCKDB_MB}MB` });
   const source = sourceOf(sourceId);
   const store = storeOfSource(source.metadata);
   if (ids && values.shard) throw new Error("--shard splits every station, not named ones");
