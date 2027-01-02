@@ -489,6 +489,81 @@ export default {
       },
     },
     {
+      id: "cmems-constanta2-early-zeros",
+      stations: ["cmems/IOC-csta2", "gesla/ioc_csta2-ioc-rou-cmems"],
+      until: "2022-11-09",
+      handling: "flagged",
+      error:
+        "CMEMS's Constanta2 levels from January 2016 to November 2020 move between several zeros, about 0.15 to 0.65 m below the one its levels from 9 November 2022 are on, in one record with no change marked. From December 2019 they switch between two levels about 0.23 m apart, on many days from April to September 2020 and now and then before. CMEMS flags all of them good. GESLA's copy of the record carries the same values.",
+      response:
+        "Every value before 9 November 2022 is flagged `suspect`, keeping each record's own flag as `source_flag`, and stays as served. Three spans that each keep one zero are flagged with the rest: 1 January to 11 October 2016, 28 June 2017 to 14 May 2019 and 7 June to 3 December 2019. They don't get datum epochs, since the neighbors give their offsets only to 0.05 to 0.1 m, about the size of the gauge's whole tide. An epoch with no offset would stay out of the fits, as flagged values do, and out of the combined series too, where flagged values are still served, marked.",
+      evidence:
+        "Found in January 2027, from daily medians of the record less its neighbors'.\n\n| Days | Below the zero from November 2022 | Found against |\n| --- | --- | --- |\n| 1 January to 11 October 2016 | about 0.3 m, to 0.1 m | Pomorie and Balchik, through the 2017 to 2019 span |\n| 12 October 2016 to 27 June 2017 | about 0.6 m, moving by about 0.1 m; 0.57 m in May and June | Mangalia to January, through the span before; then Sinop |\n| 28 June 2017 to 14 May 2019 | 0.41 to 0.45 m | Sinop; Balchik through `cmems/PTM3066` |\n| 7 June to 3 December 2019 | 0.16 to 0.19 m | the same |\n| 4 December 2019 to 11 November 2020 | 0.16 to 0.19 m or about 0.4 m, switching | the same, and Igneada |\n\nThe neighbors have faults of their own. Balchik (`gesla/balchik-bal-bgr-cmems`) moves 0.1 to 0.2 m against Sinop and Pomorie between late 2017 and April 2018, which is why the first row is so uncertain. Mangalia (`cmems/IOC-mang`) has steps of 0.3 to 0.5 m, so it is used only across spans where it holds steady against Balchik.\n\nIn the minute values of IOC's Sea Level Station Monitoring the first fall, of about 0.3 m, starts at 09:43 UTC on 12 October 2016. The level is back up from 13 to 15 October, then falls again. On 10, 14 and 18 April 2017 it reads up to 1 m high for two or three hours. From 05:45 UTC on 25 November to 07:45 on 27 November 2017 IOC's values for Constanta2 are Mangalia's, to the millimeter. The rise of 0.25 m in 2019 is in a gap from 14 May to 7 June.\n\nAgainst Sinop, the record moves by more than 0.15 m from one hour to the next 35 times in April 2020 and 34 times in July 2020, and never in July 2019 or July 2023. It is mostly high by day and low by night in those two months, and mostly low from August. IOC has one radar sensor there, whose readings move by about 0.23 m within a minute, so it isn't two sensors in one record. The cause isn't known.\n\nThe last rise, of 0.40 to 0.44 m against Igneada, Sinop and `cmems/PTM3066`, is in the gap from 11 November 2020 to 9 November 2022. Mangalia rises about 0.3 m in a gap that ends the same day, and IOC says both gauges changed to another data service on 25 October 2022. Constanta2's monthly median is then 9.54 to 9.58 m below Igneada's from November 2022 to September 2023 and again in October and November 2026, with no values between.\n\nThe clock doesn't change: M2's Greenwich phase is 35° to 40° in each span of the table that has enough values to fit and in 2022 to 2023, where an hour is 29°. It is 33° to 35° at Mangalia and 21° to 23° at Igneada. GESLA's copy (`gesla/ioc_csta2-ioc-rou-cmems`) holds the same values at all 33,233 times before 9 November 2022, on 1,478 days, once CMEMS's times are rounded to the minute, since it stamps a third of them a second early.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e);
+        for (const id of e.stations!) {
+          // Each steady span, or the fall of October 2016, against another span.
+          for (const [neighbor, span, ref, low, high] of [
+            ["cmems/Pomorie", ["2016-05-01", "2016-08-01"], ["2018-05-01", "2018-07-24"], 0, 0.16],
+            [
+              "cmems/IOC-mang",
+              ["2016-11-01", "2017-01-01"],
+              ["2016-08-01", "2016-10-01"],
+              -0.36,
+              -0.2,
+            ],
+            [
+              "cmems/IOC-sino",
+              ["2017-05-01", "2017-07-01"],
+              ["2023-05-01", "2023-07-01"],
+              -0.65,
+              -0.48,
+            ],
+            [
+              "cmems/IOC-sino",
+              ["2018-07-01", "2018-10-01"],
+              ["2023-07-01", "2023-10-01"],
+              -0.5,
+              -0.35,
+            ],
+            [
+              "cmems/IOC-sino",
+              ["2019-07-01", "2019-10-01"],
+              ["2023-07-01", "2023-10-01"],
+              -0.24,
+              -0.08,
+            ],
+          ] as const) {
+            const shift = await shiftAgainst(store, id, neighbor, [...span], [...ref]);
+            if (shift < low || shift > high)
+              throw new Error(
+                `${id} against ${neighbor} shifts ${shift.toFixed(2)} m from ${ref[0]} to ${span[0]}, not ${low} to ${high}`,
+              );
+          }
+          // The switching: moves of over 0.15 m in an hour that Sinop doesn't share.
+          const hourly = async (station: string) =>
+            new Map(
+              (await store.levels(station, "2020-04-01", "2020-05-01")).map((o) => [
+                Math.round(o.time / 3_600_000),
+                o.level,
+              ]),
+            );
+          const [own, sinop] = [await hourly(id), await hourly("cmems/IOC-sino")];
+          const shared = [...own.keys()].filter((h) => sinop.has(h));
+          if (shared.length < 300)
+            throw new Error(`${id} and cmems/IOC-sino share ${shared.length} hours in April 2020`);
+          const gap = (hour: number) => own.get(hour)! - sinop.get(hour)!;
+          const moves = shared.filter((h) => Math.abs(gap(h) - gap(h - 1)) > 0.15).length;
+          if (moves < 20)
+            throw new Error(
+              `${id} moves over 0.15 m in an hour ${moves} times in April 2020, not over 20`,
+            );
+        }
+      },
+    },
+    {
       id: "cmems-cco-repeated-hour",
       stations: [
         "cmems/BrightonTG",
