@@ -487,6 +487,23 @@ describe("readingLag", () => {
     assert.equal(months[0]!.share, 0.75);
   });
 
+  it("passes over every lag that shares too few readings", () => {
+    const gauge = only(series(31, 1, river), (t) => ((t - t0) / MIN) % 7 === 0);
+    // Three runs of 150 readings, one, two and three minutes early, all equal. The rest are three minutes late, a
+    // quarter of them wrong. The gauge reads every seventh minute, so no run has a counterpart at another's lag.
+    const rows = Array.from(gauge.times, (t, i) => {
+      const early = Math.floor(i / 150) + 1;
+      const level = gauge.levels[i]!;
+      return early <= 3 ? [t - early * MIN, level] : [t + 3 * MIN, level + (i % 4 ? 0 : 0.5)];
+    });
+    const relay: Readings = {
+      times: Float64Array.from(rows, (r) => r[0]!),
+      levels: Float64Array.from(rows, (r) => r[1]!),
+    };
+    const [x] = readingLag(gauge, relay).months;
+    assert.deepEqual(slots(x!), lags([0, -3]));
+  });
+
   it("chooses a 1-minute record's lag on a sample, and measures it on every reading", () => {
     const gauge = series(31, 1, river);
     const relay = series(31, 1, (t) => river(t - 7 * MIN));

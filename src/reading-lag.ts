@@ -221,8 +221,10 @@ function equalOf(d: ArrayLike<number>): { equal: number; n: number } {
 /**
  * The lag among `lags` at which the most of `a`'s readings at `at` that `b`
  * holds a counterpart for are equal, of the `COMPARED` best on at most
- * `SAMPLE` of them, or null where no lag gives `MIN_READINGS` counterparts. A
+ * `SAMPLE` of them, or null where none gives `MIN_READINGS` counterparts. A
  * tie goes to the one better on the sample, then to the one first in `lags`.
+ * Where `b` holds few counterparts, the sample holds too few to judge by, so
+ * it can miss a lag with little over `MIN_READINGS` or choose a worse one.
  */
 function bestLag(a: Readings, at: ArrayLike<number>, b: Readings, lags: number[]): number | null {
   const stride = Math.max(1, Math.ceil(at.length / SAMPLE));
