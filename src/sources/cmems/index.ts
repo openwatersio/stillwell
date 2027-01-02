@@ -466,6 +466,12 @@ const ONE_ZERO = [
   "chart datum (provisional)",
   "instrument zero (unknown reference)",
 ];
+/**
+ * What CMEMS's latest and history files call Constanta's zero. The text goes by the file, not the zero: on one day
+ * they also named Constanta2's, 2 km away, differently. So it changes whenever the gauge stops or returns, and a zero
+ * that moves meanwhile shows only in the levels, which erratum `cmems-constanta-2025-zero`'s check compares.
+ */
+const CONSTANTA = ["unknown", "tgz"];
 
 export const source: Source = {
   metadata,
@@ -493,6 +499,13 @@ export const source: Source = {
           note: "The sensor on the raised zero fails, and the record returns on the earlier zero (erratum `cmems-ullapool-2017-zero`).",
         },
       ],
+      // The first epoch has no `to_current`, since no one offset fits it.
+      "cmems/IOC-csta3": [
+        {
+          since: "2025-12-08",
+          note: "The gauge returns after a gap since August 2023, reading about 0.28 m higher against its neighbors (erratum `cmems-constanta-2025-zero`).",
+        },
+      ],
     },
     epochs: {
       "cmems/Ullapool start": {
@@ -503,18 +516,32 @@ export const source: Source = {
         to_current: -0.14,
         note: "Ullapool against four neighbors reads 0.11 to 0.16 m high from April 2017 to April 2022.",
       },
+      // A refresh that saw a new datum text opened this epoch before the split above was listed, and a split
+      // earlier than an epoch does nothing.
+      "cmems/IOC-csta3 2027-01-02T15:17:45Z": {
+        since: "2025-12-08T00:00:00Z",
+        note: "The day the split gives.",
+      },
     },
-    // Left the latest window before the history copy reached them (erratum `cmems-ullapool-2017-zero`).
-    withdrawn: { "cmems/Ullapool": [["2026-10-15", "2026-10-31"]] },
+    // Left the latest window before the history copy reached them (errata `cmems-ullapool-2017-zero` and
+    // `cmems-constanta-2025-zero`).
+    withdrawn: {
+      "cmems/Ullapool": [["2026-10-15", "2026-10-31"]],
+      "cmems/IOC-csta3": [["2026-10-24", "2026-11-28"]],
+    },
   },
   // A file's datum text names its gauge's zero; a new one is a new reference,
-  // but for the `RELABELLED` gauges', though every series is stored as ZERO.
+  // but for the `RELABELLED` gauges' and Constanta's, though every series is stored as ZERO.
   seriesChanged: (committed, listed) => {
     const text = (s: unknown) =>
       (s as Partial<CmemsStation>).datum_information?.toLowerCase().replace(/\s+/g, " ") ?? null;
     const [was, now] = [text(committed), text(listed)];
-    if (RELABELLED.has(listed.source_id) && ONE_ZERO.includes(was!) && ONE_ZERO.includes(now!))
-      return null;
+    const same = RELABELLED.has(listed.source_id)
+      ? ONE_ZERO
+      : listed.source_id === "IOC-csta3"
+        ? CONSTANTA
+        : [];
+    if (same.includes(was!) && same.includes(now!)) return null;
     return was && now && was !== now
       ? `CMEMS's sea_level_datum changed from "${(committed as CmemsStation).datum_information}" to "${(listed as CmemsStation).datum_information}"`
       : null;

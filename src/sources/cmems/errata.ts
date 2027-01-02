@@ -719,6 +719,98 @@ export default {
       },
     },
     {
+      id: "cmems-constanta-2025-zero",
+      stations: ["cmems/IOC-csta3"],
+      until: "2025-12-08",
+      handling: "kept",
+      error:
+        'CMEMS\'s Constanta levels from November 2022 to August 2023 are on a zero about 0.28 m from the one in its levels of 2026, in one record with no change marked. From June 2023 they also wander by up to 0.1 m. The files\' `sea_level_datum` doesn\'t show it: it is "unknown" in the latest files and "TGZ" in the history file, for Constanta2 too.',
+      response:
+        "The record splits into a datum epoch on 8 December 2025, when the gauge resumes, and the epoch before has no offset to today's zero. The values stay as served. CMEMS no longer serves those of 24 October to 27 November 2026, as asked on 2 January 2027, so they stay in the first epoch's files, outside the series.",
+      evidence:
+        "Found in January 2027. In the store, the daily median of Constanta less Constanta2 (`cmems/IOC-csta2`), 2 km away, is 9.98 to 10.01 m from 9 November 2022 to 24 May 2023, 9.99 to 10.09 m from 6 June to 10 August 2023, and 10.27 to 10.30 m from 24 October to 27 November 2026. Against Igneada, Sile and Sinop, Constanta rises 0.22 to 0.31 m between the first and last of these and Constanta2 changes by -0.08 to 0.02 m. IOC's Sea Level Station Monitoring, which has the two as `csta3` and `csta2`, holds days CMEMS doesn't. Sampled there, Constanta has nothing from 23 August 2023 to 8 December 2025, and is 10.26 to 10.32 m above Constanta2 from that day to 19 December 2026.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        const [id, beside] = [e.stations![0]!, "cmems/IOC-csta2"];
+        await splitInto(store, id, [`${e.until}T00:00:00Z`], [null, 0]);
+        const before = await medianGap(store, beside, id, "2022-11-09", "2023-05-25");
+        // Throws unless levels on the new zero stand about 0.28 m higher against Constanta2 in every run of 300 hours
+        // Constanta has, counted back from its last, and the first. Each shares 50 or more hours with Constanta2,
+        // which has gaps of its own, so no long stretch goes uncompared.
+        const hourOf = (o: { time: number }) => Math.floor(o.time / 3_600_000);
+        const risen = async (
+          rows: { time: number; level: number }[],
+          since: string,
+          until: string,
+        ) => {
+          const other = new Map(
+            (await store.levels(beside, since, until)).map((o) => [o.time, o.level]),
+          );
+          const hours = [...new Set(rows.map(hourOf))].sort((x, y) => x - y);
+          for (let end = hours.length; end > 0; end -= 300) {
+            const own = hours.slice(Math.max(0, end - 300), Math.max(end, 300));
+            const shared = rows.filter(
+              (o) => hourOf(o) >= own[0]! && hourOf(o) <= own.at(-1)! && other.has(o.time),
+            );
+            const from = iso(own[0]! * 3_600_000);
+            const count = new Set(shared.map(hourOf)).size;
+            if (count < 50)
+              throw new Error(`${id} and ${beside} share ${count} of 300 hours from ${from}`);
+            const step = median(shared.map((o) => o.level - other.get(o.time)!)) - before;
+            if (!(step > 0.25 && step < 0.33))
+              throw new Error(
+                `${id} rises ${step.toFixed(3)} m against ${beside} from ${from}, not about 0.28 m`,
+              );
+          }
+        };
+        const autumn = ["2026-10-24", "2026-11-28"] as const;
+        // Once CMEMS serves them again, the entry and its `withdrawn` days need looking at.
+        const served = await store.levels(id, ...autumn);
+        if (served.length)
+          throw new Error(`${id}'s series holds ${served.length} levels of autumn 2026`);
+        // No reader takes these from the first epoch's file, so it's read by its path.
+        const kept = (await store.rows(`${id}/levels/1/2026.parquet`)).map((r) => ({
+          time: Number((r.time as { micros: bigint }).micros) / 1000,
+          level: r.level_m as number,
+        }));
+        if (!kept.length) throw new Error(`the store holds no ${id} levels of autumn 2026`);
+        await risen(kept, ...autumn);
+        // Levels since, once the gauge returns: its datum text wouldn't show another move.
+        const today = new Date().toISOString().slice(0, 10);
+        const later = await store.levels(id, autumn[1], today);
+        if (new Set(later.map(hourOf)).size >= 300) await risen(later, autumn[1], today);
+      },
+    },
+    {
+      id: "cmems-constanta-2023-08-failing",
+      stations: ["cmems/IOC-csta3", "gesla/ioc_csta3-ioc-rou-cmems"],
+      since: "2023-08-22",
+      until: "2023-08-24",
+      handling: "flagged",
+      error:
+        "Constanta's last levels before it stopped, on 22 and 23 August 2023, read about 0.17 m high. CMEMS flags them good. From June to 21 August they wander by up to 0.1 m, which isn't flagged here (erratum `cmems-constanta-2025-zero`).",
+      response:
+        "The span is flagged `suspect`, keeping the source flag as `source_flag`. The values stay as served.",
+      evidence:
+        "Found in January 2027. In the store, Constanta less Constanta2 (`cmems/IOC-csta2`) is 10.17 to 10.19 m on 22 and 23 August 2023, against 9.98 to 10.01 m to May. CMEMS has nothing of Constanta2 from 11 to 21 August. IOC's Sea Level Station Monitoring has: there the difference is 10.00 to 10.03 m on 19 and 20 August, and Constanta's readings are stuck for hours on 21 and 23 August. GESLA's copy of the CMEMS record (`gesla/ioc_csta3-ioc-rou-cmems`) holds the same 14 values, stamped within a second of CMEMS's, on the span's 2 days.",
+      reported: null,
+      report: null,
+      check: async (store, e) => {
+        await flaggedSpan(store, e, e.stations!, { requireSourceFlag: true });
+        const held = await Promise.all(
+          e.stations!.map(async (id) =>
+            (await store.levels(id, e.since!, e.until!)).map((o) => [o.level, o.source_flag]),
+          ),
+        );
+        // No level from 19 August to the gap reaches 2.8 m.
+        if (held[0]!.length !== 14 || held[0]!.some(([level, flag]) => level! < 2.8 || flag !== 0))
+          throw new Error(`${e.stations![0]} doesn't hold 14 raised levels CMEMS flags good`);
+        if (JSON.stringify(held[1]) !== JSON.stringify(held[0]))
+          throw new Error(`${e.stations![1]}'s levels aren't ${e.stations![0]}'s`);
+      },
+    },
+    {
       id: "cmems-ullapool-2017-zero",
       stations: ["cmems/Ullapool"],
       since: "2017-04-07",
