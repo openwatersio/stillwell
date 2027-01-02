@@ -1,7 +1,7 @@
 import type { Erratum } from "../errata.ts";
 import type { Source, StoredStation } from "../schema.ts";
 import { FILES } from "../store/files.ts";
-import { exists, readRows, resolvedWith, writeTable } from "../store/parquet.ts";
+import { exists, readRows, resolvedWith, StationRows, writeTable } from "../store/parquet.ts";
 import {
   constituentsPath,
   fitsPath,
@@ -114,33 +114,53 @@ export async function readFits(store: string, source: string): Promise<Map<strin
   );
 }
 
-/** A source's candidate rows, in the file's order; none before its first run. */
+const candidate = (r: Record<string, unknown>): FittedCandidate => ({
+  id: String(r.id),
+  version: String(r.version),
+  fitted: iso(r.fitted),
+  name: String(r.name),
+  rank: Number(r.rank),
+  // DuckDB returns a list as a value holding its items.
+  doodson: (r.doodson as { items: unknown[] }).items.map(Number),
+  speed: Number(r.speed),
+  kept: Boolean(r.kept),
+  // A file written before the column has no inferred constants.
+  inferred: Boolean(r.inferred),
+  reason: text(r.reason),
+  conflict: text(r.conflict),
+  amplitude_m: number(r.amplitude_m),
+  phase_deg: number(r.phase_deg),
+  amplitude_ci_m: number(r.amplitude_ci_m),
+  phase_ci_deg: number(r.phase_ci_deg),
+  snr: number(r.snr),
+  yearly_amplitude_sd_m: number(r.yearly_amplitude_sd_m),
+  yearly_phase_sd_deg: number(r.yearly_phase_sd_deg),
+  yearly_se_m: number(r.yearly_se_m),
+});
+
+/**
+ * A source's candidate rows; none before its first run. A large source's are more than the default
+ * heap holds: `openConstituents` reads them some stations at a time.
+ */
 export async function readConstituents(store: string, source: string): Promise<FittedCandidate[]> {
   const path = constituentsPath(store, source);
   if (!(await exists(path))) return [];
-  return (await readRows(path)).map((r) => ({
-    id: String(r.id),
-    version: String(r.version),
-    fitted: iso(r.fitted),
-    name: String(r.name),
-    rank: Number(r.rank),
-    // DuckDB returns a list as a value holding its items.
-    doodson: (r.doodson as { items: unknown[] }).items.map(Number),
-    speed: Number(r.speed),
-    kept: Boolean(r.kept),
-    // A file written before the column has no inferred constants.
-    inferred: Boolean(r.inferred),
-    reason: text(r.reason),
-    conflict: text(r.conflict),
-    amplitude_m: number(r.amplitude_m),
-    phase_deg: number(r.phase_deg),
-    amplitude_ci_m: number(r.amplitude_ci_m),
-    phase_ci_deg: number(r.phase_ci_deg),
-    snr: number(r.snr),
-    yearly_amplitude_sd_m: number(r.yearly_amplitude_sd_m),
-    yearly_phase_sd_deg: number(r.yearly_phase_sd_deg),
-    yearly_se_m: number(r.yearly_se_m),
-  }));
+  return (await readRows(path)).map(candidate);
+}
+
+/**
+ * A source's candidate rows, for changing those of `stations` without holding the rest. Each
+ * station's go to `visit` in turn, in the order `readConstituents` gives them.
+ */
+export function openConstituents(
+  store: string,
+  source: string,
+  stations: Iterable<string>,
+  visit: (id: string, rows: FittedCandidate[]) => void,
+): Promise<StationRows> {
+  return StationRows.open(constituentsPath(store, source), FILES.constituents, stations, (rows) => {
+    for (const [id, own] of Map.groupBy(rows, (r) => String(r.id))) visit(id, own.map(candidate));
+  });
 }
 
 const REFERENCE_NUMBERS = [
@@ -201,10 +221,12 @@ export async function writeFits(
   store: string,
   source: string,
   fits: Fit[],
-  constituents: FittedCandidate[],
+  constituents: FittedCandidate[] | StationRows,
   references: ReferenceScore[] = [],
 ): Promise<void> {
-  await writeTable(constituentsPath(store, source), constituents, FILES.constituents);
+  if (Array.isArray(constituents))
+    await writeTable(constituentsPath(store, source), constituents, FILES.constituents);
+  else await constituents.write();
   // A source that has never had a scored record has no file.
   if (references.length || (await exists(referencesPath(store, source))))
     await writeTable(referencesPath(store, source), references, FILES.references);
@@ -424,16 +446,9 @@ export async function fitSource(
     left: 0,
     current: 0,
   };
-  const listed = new Set(stations.map((s) => s.id));
+  const listed = new Map(stations.map((s) => [s.id, s]));
   const before = await readFits(store, metadata.id);
   const fits = new Map([...before].filter(([id]) => listed.has(id)));
-  const constituents = new Map<string, FittedCandidate[]>();
-  const candidates = await readConstituents(store, metadata.id);
-  for (const row of candidates) {
-    if (!listed.has(row.id)) continue;
-    if (!constituents.has(row.id)) constituents.set(row.id, []);
-    constituents.get(row.id)!.push(row);
-  }
   const scores = new Map<string, ReferenceScore[]>();
   const scored = await readReferences(store, metadata.id);
   for (const row of scored) {
@@ -442,21 +457,20 @@ export async function fitSource(
     scores.get(row.id)!.push(row);
   }
   const referencesOf = options.references ?? (() => null);
-  // Rows a save takes out whatever is fitted: those of stations that left the list, and scores
-  // with no fit to join.
-  const dropped =
-    before.size !== fits.size ||
-    candidates.some((row) => !listed.has(row.id)) ||
-    scored.some((row) => !fits.get(row.id)?.version);
-  const save = () =>
-    writeFits(
+  /** The candidate rows of stations changed since the last save, none for one that loses them. */
+  const changed = new Map<string, FittedCandidate[]>();
+  const save = async () => {
+    await constituents.put(changed);
+    changed.clear();
+    await writeFits(
       store,
       metadata.id,
       [...fits.values()],
-      [...constituents.values()].flat(),
+      constituents,
       // Scores with no fit to join, as a build that doesn't keep this file leaves them, go.
       [...scores].flatMap(([id, rows]) => (fits.get(id)?.version ? rows : [])),
     );
+  };
   const chosen = stations.filter((s) => !options.only || options.only.includes(s.id));
 
   const writing = new Set(
@@ -499,6 +513,30 @@ export async function fitSource(
     });
   const until = options.until ?? Infinity;
   const clock = options.clock ?? Date.now;
+  // What the run needs of the candidate rows, and not the rows: a large source has millions, more
+  // than the heap holds, so each station's are read, judged and left on disk.
+  const selected = new Set(chosen.map((s) => s.id));
+  /** Whether each chosen station with candidate rows is due a fit. */
+  const isDue = new Map<string, boolean>();
+  const constants = new Map<string, ReturnType<typeof constantsOf>>();
+  await using constituents = await openConstituents(
+    store,
+    metadata.id,
+    listed.keys(),
+    (id, rows) => {
+      const s = listed.get(id);
+      if (!s) return void changed.set(id, []);
+      if (!selected.has(id) || writing.has(id)) return;
+      isDue.set(id, due(fits.get(id), digestOf(s), rows));
+      constants.set(id, constantsOf(rows));
+    },
+  );
+  // Rows a save takes out whatever is fitted: those of stations that left the list, and scores
+  // with no fit to join.
+  const dropped =
+    before.size !== fits.size ||
+    changed.size > 0 ||
+    scored.some((row) => !fits.get(row.id)?.version);
   const todo: StoredStation[] = [];
   /** Stations due a fit that the inventory can't be trusted for. */
   const refused = new Set<string>();
@@ -507,7 +545,7 @@ export async function fitSource(
       report.waiting.push(s.id);
       continue;
     }
-    if (!options.all && !due(fits.get(s.id), digestOf(s), constituents.get(s.id))) continue;
+    if (!options.all && !(isDue.get(s.id) ?? due(fits.get(s.id), digestOf(s)))) continue;
     // An inventory built from a short listing lacks rows for files the store still holds, and a
     // fit from it would replace constants with ones from less of the record. A file that is
     // really gone, as after `delete-years` or a new epoch, is a change to fit again for.
@@ -563,7 +601,7 @@ export async function fitSource(
         ...blank(station.id, options.now, engine, digestOf(station)),
         reason: unfit,
       });
-      constituents.delete(station.id);
+      changed.set(station.id, []);
       scores.delete(station.id);
       report.none.push({ id: station.id, reason: unfit });
     }
@@ -592,8 +630,7 @@ export async function fitSource(
             references: referencesOf(station) ?? [],
           });
           fits.set(station.id, result.fit);
-          if (result.constituents.length) constituents.set(station.id, result.constituents);
-          else constituents.delete(station.id);
+          changed.set(station.id, result.constituents);
           if (result.references.length) scores.set(station.id, result.references);
           else scores.delete(station.id);
           if (result.fit.reason === null) report.fitted.push(station.id);
@@ -638,7 +675,7 @@ export async function fitSource(
           const rows =
             stored.version === null || !references.length
               ? []
-              : await score(station, stored, constantsOf(constituents.get(station.id) ?? []), {
+              : await score(station, stored, constants.get(station.id) ?? [], {
                   ...context,
                   references,
                 });

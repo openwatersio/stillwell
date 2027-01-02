@@ -1273,7 +1273,7 @@ export async function writeRows(
     path,
     rows,
     `SELECT ${Object.keys(columns).join(", ")} FROM read_json(?, format = 'newline_delimited', columns = ${struct(columns)}) ORDER BY ${order}`,
-    `FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048${metadataClause(metadata)}`,
+    `${GROUPS}${metadataClause(metadata)}`,
   );
 }
 
@@ -1284,12 +1284,141 @@ export async function writeTable(
   file: ParquetFile,
   metadata?: Record<string, string>,
 ): Promise<void> {
+  await writeRows(path, rows, columnTypes(file), file.sort.join(", "), {
+    ...metadata,
+    ...(await fitFileTerms(path)),
+  });
+}
+
+async function fitFileTerms(path: string): Promise<Record<string, string>> {
   const source = /(?:^|\/)([^/]+)\/(?:fits|constituents|references|datums)\.parquet$/.exec(
     path,
   )?.[1];
-  const terms = source ? await sourceFileTerms(source) : {};
-  await writeRows(path, rows, columnTypes(file), file.sort.join(", "), { ...metadata, ...terms });
+  return source ? sourceFileTerms(source) : {};
 }
+
+/** How many stations each of `StationRows`'s files holds: about 40,000 rows of a source's constituents. */
+const PART_STATIONS = 100;
+
+/**
+ * A published file with many rows a station, rewritten a few stations at a time where all its rows
+ * are more than the heap holds. `open` copies it to files on local disk, each the rows of some
+ * stations, in the order of their IDs. `put` changes stations' rows in the files that hold them, and
+ * `write` publishes the files end to end. So no step sorts or holds more than one file's rows:
+ * DuckDB's sort of a whole file of 4 million fails when it has too little memory to sort them in.
+ */
+export class StationRows {
+  private readonly path: string;
+  private readonly file: ParquetFile;
+  private readonly dir: string;
+  /** The stations of each local file, in the order of their IDs, and whether it has been written. */
+  private readonly parts: { ids: Set<string>; path: string; written: boolean }[] = [];
+
+  private constructor(path: string, file: ParquetFile, dir: string) {
+    this.path = path;
+    this.file = file;
+    this.dir = dir;
+  }
+
+  /**
+   * Copy the file at `path`, if there is one, handing each part's rows to `visit` as `readRows` gives
+   * them. `stations` are the IDs `put` may be given besides the file's own.
+   */
+  static async open(
+    path: string,
+    file: ParquetFile,
+    stations: Iterable<string>,
+    visit: (rows: Record<string, unknown>[]) => void = () => undefined,
+  ): Promise<StationRows> {
+    const held = new Set((await exists(path)) ? await listedIds([path]) : []);
+    // DuckDB sorts strings by their bytes, which JavaScript's order isn't for every ID.
+    const ids = [...new Set([...held, ...stations])].sort((a, b) =>
+      Buffer.compare(Buffer.from(a), Buffer.from(b)),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "stillwell-rows-"));
+    const rows = new StationRows(path, file, dir);
+    try {
+      for (let i = 0; i < ids.length; i += PART_STATIONS) {
+        const own = ids.slice(i, i + PART_STATIONS);
+        const part = { ids: new Set(own), path: join(dir, `${i}.parquet`), written: false };
+        rows.parts.push(part);
+        if (!own.some((id) => held.has(id))) continue;
+        // A range, which skips the groups of rows outside it, where a list of IDs reads them all.
+        const from = `SELECT * FROM read_parquet(${quote(path)}) WHERE id BETWEEN ${quote(own[0]!)} AND ${quote(own.at(-1)!)}`;
+        await serial(async () =>
+          (await connection()).run(
+            `COPY (${rows.sorted(from)}) TO ${quote(part.path)} (${GROUPS})`,
+          ),
+        );
+        part.written = true;
+        visit(await readRows(part.path));
+      }
+    } catch (error) {
+      await rows[Symbol.asyncDispose]();
+      throw error;
+    }
+    return rows;
+  }
+
+  /** `from`'s rows with the file's columns and types, sorted as it is. */
+  private sorted(from: string): string {
+    const { columns, sort } = this.file;
+    const none = columns.map((c) => `NULL::${c.type} AS ${c.name}`).join(", ");
+    // A column the published file is older than is null, or false where it can't be.
+    const own = columns.map((c) =>
+      c.type === "BOOLEAN" && !c.nullable
+        ? `coalesce(${c.name}, false) AS ${c.name}`
+        : `${c.name}::${c.type} AS ${c.name}`,
+    );
+    return `SELECT ${own.join(", ")} FROM (SELECT ${none} WHERE false UNION ALL BY NAME ${from}) ORDER BY ${sort.join(", ")}`;
+  }
+
+  /** Give each station in `changed` these rows in place of its own, or none to take it out. */
+  async put(changed: ReadonlyMap<string, object[]>): Promise<void> {
+    const unknown = [...changed.keys()].filter((id) => !this.parts.some((p) => p.ids.has(id)));
+    if (unknown.length) throw new Error(`${this.path} was opened without ${unknown.join(", ")}`);
+    for (const part of this.parts) {
+      const ids = [...changed.keys()].filter((id) => part.ids.has(id));
+      if (!ids.length) continue;
+      const rest = part.written
+        ? ` UNION ALL BY NAME SELECT * FROM read_parquet(${quote(part.path)}) WHERE id NOT IN (${ids.map(quote).join(", ")})`
+        : "";
+      await viaJson(
+        part.path,
+        ids.flatMap((id) => changed.get(id)!),
+        this.sorted(
+          `SELECT * FROM read_json(?, format = 'newline_delimited', columns = ${struct(columnTypes(this.file))})${rest}`,
+        ),
+        GROUPS,
+      );
+      part.written = true;
+    }
+  }
+
+  /** Publish every station's rows, in place of the file at `path`. */
+  async write(): Promise<void> {
+    const parts = this.parts.filter((p) => p.written).map((p) => quote(p.path));
+    if (!parts.length) return writeTable(this.path, [], this.file);
+    const terms = metadataClause(await fitFileTerms(this.path));
+    await serial(async () => {
+      await prepare(this.path);
+      // In order without a sort: DuckDB keeps the order of a list of files and of the rows in each.
+      await (
+        await connection()
+      ).run(
+        `COPY (SELECT * FROM read_parquet([${parts.join(", ")}])) TO ${quote(this.path)} (${GROUPS}${terms})`,
+      );
+    });
+  }
+
+  /** Remove the local files, as `await using` does. */
+  async [Symbol.asyncDispose](): Promise<void> {
+    await rm(this.dir, { recursive: true, force: true });
+  }
+}
+
+/** Groups of rows a filter on a file's first column can skip (`writeRows`). */
+const GROUPS = "FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 2048";
 
 /** A Parquet file's key-value metadata, as `writeRows` writes it. */
 export function readMetadata(path: string): Promise<Record<string, string>> {
