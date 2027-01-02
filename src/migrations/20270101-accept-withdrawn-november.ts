@@ -1,4 +1,5 @@
 import { exists } from "../store/parquet.ts";
+import { readFolds } from "../store/folds.ts";
 import { recentDayPath } from "../store/paths.ts";
 import type { Migration } from "../jobs/migrations.ts";
 
@@ -6,9 +7,14 @@ import type { Migration } from "../jobs/migrations.ts";
 // longer serves, so `verify` can't tell a withdrawal from a loss. On 2027-01-02 (UTC) they were the only held rows at
 // these sources nothing explained. Each was reviewed and is accepted as a withdrawal, which deletes the export:
 // - sfwmd/S46_T, 2,151 readings from 16 to 24 November 2026. They swing between -1.60 and 2.07 m on the 16th and 17th,
-//   and look sound from the 18th.
+//   and look sound from the 18th. The District had approved the gauge's November only up to the gap, so it may serve
+//   them again. The monthly refetch should then bring them back, since it reads from the gauge's earliest provisional value.
 // - usace/MVM.TY111, 63 readings from 27 to 29 November, all 2.743 m, a stuck value, against 2.23 to 2.26 m around them.
 // - smhi/35183, two readings on 26 November that look sound.
+// The SFWMD exports also hold 3,019 readings at seven other gauges that `verify` has explained as withdrawn.
+//
+// A step that deletes its export and then fails mustn't be retried: the retry makes the day pending again, which only
+// `compact <source> --accept-missing <day>` clears (workers/live/README.md).
 // The source, the day and the SHA-256 digest of the export reviewed; a step refuses an export with another digest.
 const WITHDRAWN: [source: string, day: string, sha256: string][] = [
   ["sfwmd", "2026-11-16", "45d500797810779b13bbd795a6ff5aa7683f6f3e527dac43fdcbeec70609691e"],
@@ -34,11 +40,16 @@ export default {
       ingest: `compact ${source} --keep-archive ${day} --sha256 ${sha256}`,
     })),
     {
-      check: "the store has none of the exports these steps retire",
+      check:
+        "the store has none of the exports these steps retire, and compaction waits for none of them",
       async verify(store) {
-        for (const [source, day] of WITHDRAWN)
+        for (const [source, day] of WITHDRAWN) {
           if (await exists(recentDayPath(store, source, day)))
             throw new Error(`${source} still has its export of ${day}`);
+          const { pending, failed } = await readFolds(store, source);
+          if (pending.includes(day) || failed?.includes(day))
+            throw new Error(`${source}'s compaction still waits for ${day}`);
+        }
       },
     },
   ],
