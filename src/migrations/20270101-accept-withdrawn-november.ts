@@ -8,13 +8,15 @@ import type { Migration } from "../jobs/migrations.ts";
 // these sources nothing explained. Each was reviewed and is accepted as a withdrawal, which deletes the export:
 // - sfwmd/S46_T, 2,151 readings from 16 to 24 November 2026. They swing between -1.60 and 2.07 m on the 16th and 17th,
 //   and look sound from the 18th. The District had approved the gauge's November only up to the gap, so it may serve
-//   them again. The monthly refetch should then bring them back, since it reads from the gauge's earliest provisional value.
+//   them again. The monthly refetch brings them back if it does so while the store still holds a provisional November
+//   value of the gauge, and otherwise that takes a backfill of the month.
 // - usace/MVM.TY111, 63 readings from 27 to 29 November, all 2.743 m, a stuck value, against 2.23 to 2.26 m around them.
 // - smhi/35183, two readings on 26 November that look sound.
 // The SFWMD exports also hold 3,019 readings at seven other gauges that `verify` has explained as withdrawn.
 //
-// A step that deletes its export and then fails mustn't be retried: the retry makes the day pending again, which only
-// `compact <source> --accept-missing <day>` clears (workers/live/README.md).
+// A step can't be run again once its export is gone: it fails, and makes the day pending again. Either put the kept copy
+// of the export back and retry, or skip the migration and run `compact <source> --accept-missing <day>`, then the steps
+// left by hand.
 // The source, the day and the SHA-256 digest of the export reviewed; a step refuses an export with another digest.
 const WITHDRAWN: [source: string, day: string, sha256: string][] = [
   ["sfwmd", "2026-11-16", "45d500797810779b13bbd795a6ff5aa7683f6f3e527dac43fdcbeec70609691e"],
