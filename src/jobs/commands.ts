@@ -21,6 +21,7 @@ const ARITY: Record<string, number> = {
   "delete-years": 4,
   inventory: 1,
   analyze: 1,
+  steps: 1,
   stations: 1,
 };
 
