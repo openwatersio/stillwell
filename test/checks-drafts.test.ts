@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, utimes, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,10 +17,18 @@ import {
 } from "../src/checks-drafts.ts";
 import type { DatumReport } from "../src/datums.ts";
 import { AGAINST_HOURS, againstHours, type DataMatch } from "../src/matches.ts";
+import publishIdMigration from "../src/migrations/20270102-publish-id.ts";
 import type { LinkReport } from "../src/same-as.ts";
 import type { Station, StoredStation } from "../src/schema.ts";
 import { sources } from "../src/sources/index.ts";
-import { readChecks, writeChecks, writeStationList, writeStations } from "../src/store/parquet.ts";
+import {
+  PUBLISH_ID,
+  readChecks,
+  readOnePublish,
+  writeChecks,
+  writeStationList,
+  writeStations,
+} from "../src/store/parquet.ts";
 import { checksPath, stationListPath, stationsPath } from "../src/store/paths.ts";
 
 type Fields = Partial<Station> & { contributor?: string; originator?: string };
@@ -645,6 +654,90 @@ describe("readChecks", () => {
   });
 });
 
+/** The footer of a file the publish `id` wrote; one before publishes had an ID, for null. */
+const from = (id: string | null): Record<string, string> =>
+  id === null ? {} : { [PUBLISH_ID]: id };
+
+describe("readOnePublish", () => {
+  let dir: string;
+  let paths: string[];
+  const checks = (id: string | null) => writeChecks(paths[0]!, ROWS, from(id));
+  const stations = (id: string | null) =>
+    writeStations(paths[1]!, [...PUBLISHED.values()] as StoredStation[], from(id));
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "one-publish-"));
+    paths = [checksPath(dir), stationsPath(dir)];
+    await checks("one");
+    await stations("one");
+  });
+  afterEach(() => rm(dir, { recursive: true, force: true }));
+
+  it("gives what was read from files of one publish", async () => {
+    assert.equal(await readOnePublish(paths, async () => "read"), "read");
+  });
+
+  it("reads nothing from files without one ID", async () => {
+    const read = () => assert.fail("read");
+    await stations("two");
+    await assert.rejects(readOnePublish(paths, read), /their publish IDs differ/);
+    await stations(null);
+    await assert.rejects(readOnePublish(paths, read), /: stations\.parquet has no publish ID/);
+    await checks(null);
+    await assert.rejects(
+      readOnePublish(paths, read),
+      /: checks\.parquet and stations\.parquet have no publish ID/,
+    );
+  });
+
+  it("refuses what it read while another publish wrote either file, or both", async () => {
+    await assert.rejects(
+      readOnePublish(paths, () => checks("two")),
+      /another publish wrote checks\.parquet while this was reading\. Run this again once that publish is done/,
+    );
+    await checks("one");
+    await assert.rejects(
+      readOnePublish(paths, () => stations("two")),
+      /another publish wrote stations\.parquet while/,
+    );
+    await stations("one");
+    // The two are a pair again by the end, but the rows read before the second write aren't of it.
+    await assert.rejects(
+      readOnePublish(paths, async () => {
+        await checks("two");
+        await stations("two");
+      }),
+      /another publish wrote checks\.parquet and stations\.parquet while/,
+    );
+  });
+});
+
+describe("the publish ID's migration", () => {
+  it("passes files of one publish only", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "publish-id-"));
+    try {
+      const step = publishIdMigration.steps.at(-1)!;
+      assert.ok(step.verify);
+      const { verify } = step;
+      const write = async (checks: string | null, stations: string | null) => {
+        await writeChecks(checksPath(dir), ROWS, from(checks));
+        await writeStations(
+          stationsPath(dir),
+          [...PUBLISHED.values()] as StoredStation[],
+          from(stations),
+        );
+      };
+      await write("one", "one");
+      await verify(dir);
+      await write("one", "two");
+      await assert.rejects(async () => verify(dir), /publish ID one and stations\.parquet two/);
+      await write(null, null);
+      await assert.rejects(async () => verify(dir), /ID none and stations\.parquet none/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("scripts/checks-drafts.ts", () => {
   let store: string;
   let out: string;
@@ -658,12 +751,21 @@ describe("scripts/checks-drafts.ts", () => {
         stationListPath(store, source),
         list.map((s) => ({ ...s, epochs: [] })) as unknown as StoredStation[],
       );
-    await writeStations(stationsPath(store), [...PUBLISHED.values()] as StoredStation[]);
-    const later = new Date(Date.now() + 60_000);
-    await utimes(stationsPath(store), later, later);
-    await writeChecks(checksPath(store), ROWS);
+    later = new Date(Date.now() + 60_000);
+    await published("one");
+    await found("one");
   });
   afterEach(() => rm(store, { recursive: true, force: true }));
+  // Both with one time, later than the lists', so nothing but the IDs tells two publishes apart.
+  let later: Date;
+  const published = async (id: string | null) => {
+    await writeStations(stationsPath(store), [...PUBLISHED.values()] as StoredStation[], from(id));
+    await utimes(stationsPath(store), later, later);
+  };
+  const found = async (id: string | null, rows = ROWS) => {
+    await writeChecks(checksPath(store), rows, from(id));
+    await utimes(checksPath(store), later, later);
+  };
   const run = () =>
     spawnSync(process.execPath, ["scripts/checks-drafts.ts", out], {
       env: { ...process.env, STILLWELL_STORE: store },
@@ -679,6 +781,23 @@ describe("scripts/checks-drafts.ts", () => {
     assert.match(done.stdout, /5 written as bullets in 3 drafts/);
   });
 
+  for (const [what, checks, stations, why] of [
+    ["from two publishes", "two", "one", /their publish IDs differ/],
+    ["written before publishes had an ID", null, null, /parquet have no publish ID/],
+    ["whose stations.parquet has no ID", "two", null, /: stations\.parquet has no publish ID/],
+    ["whose checks.parquet has no ID", null, "two", /: checks\.parquet has no publish ID/],
+  ] as const)
+    it(`refuses files ${what}, says to run again, and makes no directory`, async () => {
+      await found(checks);
+      await published(stations);
+      const done = run();
+      assert.notEqual(done.status, 0);
+      assert.match(done.stderr, why);
+      assert.match(done.stderr, /Run this again after the next publish/);
+      assert.equal(done.stdout, "");
+      assert.equal(existsSync(out), false);
+    });
+
   it("refuses a directory that isn't empty", async () => {
     await mkdir(out, { recursive: true });
     await writeFile(join(out, "old.md"), "");
@@ -688,8 +807,8 @@ describe("scripts/checks-drafts.ts", () => {
   });
 
   it("fails on a list written after stations.parquet", async () => {
-    const later = new Date(Date.now() + 120_000);
-    await utimes(stationListPath(store, "jodc"), later, later);
+    const after = new Date(later.getTime() + 60_000);
+    await utimes(stationListPath(store, "jodc"), after, after);
     const done = run();
     assert.notEqual(done.status, 0);
     assert.match(done.stderr, /jodc's list was written after stations\.parquet/);
@@ -709,7 +828,7 @@ describe("scripts/checks-drafts.ts", () => {
   });
 
   it("fails on a finding naming a station stations.parquet lacks", async () => {
-    await writeChecks(checksPath(store), [
+    await found("one", [
       ...ROWS,
       { ...find("link_skipped", "coops/1", "usgs/3"), other: "usgs/9" },
     ]);
@@ -724,10 +843,10 @@ describe("scripts/checks-drafts.ts", () => {
       station: "coops/gone",
       other: "coops/1",
     };
-    await writeChecks(checksPath(store), [...ROWS, dropped]);
+    await found("one", [...ROWS, dropped]);
     assert.equal(run().status, 0);
     await rm(out, { recursive: true });
-    await writeChecks(checksPath(store), [...ROWS, { ...dropped, km: 12 }]);
+    await found("one", [...ROWS, { ...dropped, km: 12 }]);
     const done = run();
     assert.notEqual(done.status, 0);
     assert.match(done.stderr, /such as coops\/gone/);
