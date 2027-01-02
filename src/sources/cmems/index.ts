@@ -431,6 +431,42 @@ export async function levels(
   return [...out.values()].sort((x, y) => x.time - y.time);
 }
 
+/**
+ * SHOM's copies of other operators' gauges, which CMEMS called chart datum and
+ * then an unknown instrument zero. Their levels equal REFMAR's, on its `ZI`,
+ * before and after, so a change between `ONE_ZERO`'s texts opens no epoch. It
+ * can go back, as their history files keep the older text.
+ */
+const RELABELLED = new Set([
+  "AntiferHaropaLHTG",
+  "BayonnePontBlancTG",
+  "BayonneQuaiDeLessepsTG",
+  "BenodetVigicruesTG",
+  "BordeauxVigicruesTG",
+  "CabourgVigicruesTG",
+  "CiboureTG",
+  "CotyHaropaLHTG",
+  "EXSH0160",
+  "EtaplesVigicruesTG",
+  "HivaOaTG",
+  "KerguelenTG",
+  "LaCotiniereTG",
+  "MorlaixVigicruesTG",
+  "NiceVigicruesTG",
+  "PaimboeufTG",
+  "PortLaunayVigicruesTG",
+  "RochefortTG",
+  "RoyanTG",
+  "StLaurentMaroniVigicruesTG",
+  "UrtTG",
+  "VillefranqueTG",
+]);
+const ONE_ZERO = [
+  "chart datum",
+  "chart datum (provisional)",
+  "instrument zero (unknown reference)",
+];
+
 export const source: Source = {
   metadata,
   // The latest window holds about the last month and the history copy reaches about two months back, so every
@@ -472,11 +508,13 @@ export const source: Source = {
     withdrawn: { "cmems/Ullapool": [["2026-10-15", "2026-10-31"]] },
   },
   // A file's datum text names its gauge's zero; a new one is a new reference,
-  // though every series is stored as ZERO.
+  // but for the `RELABELLED` gauges', though every series is stored as ZERO.
   seriesChanged: (committed, listed) => {
     const text = (s: unknown) =>
       (s as Partial<CmemsStation>).datum_information?.toLowerCase().replace(/\s+/g, " ") ?? null;
     const [was, now] = [text(committed), text(listed)];
+    if (RELABELLED.has(listed.source_id) && ONE_ZERO.includes(was!) && ONE_ZERO.includes(now!))
+      return null;
     return was && now && was !== now
       ? `CMEMS's sea_level_datum changed from "${(committed as CmemsStation).datum_information}" to "${(listed as CmemsStation).datum_information}"`
       : null;

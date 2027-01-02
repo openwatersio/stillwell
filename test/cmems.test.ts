@@ -269,6 +269,23 @@ describe("cmems", () => {
     assert.equal(changed(at("MSL"), at(null)), null);
   });
 
+  it("opens no epoch when CMEMS renames the zero of a gauge checked to have kept it", () => {
+    const at = (source_id: string, datum_information: string) =>
+      ({ source_id, datum_information }) as unknown as Station;
+    const changed = (code: string, was: string, now: string) =>
+      cmems.source.seriesChanged!(at(code, was), at(code, now));
+    const unknown = "instrument zero (unknown reference)";
+    assert.equal(changed("UrtTG", "chart datum (provisional)", unknown), null);
+    // Back to the text its history file keeps, once the gauge stops.
+    assert.equal(changed("UrtTG", unknown, "chart datum"), null);
+    assert.match(changed("UrtTG", unknown, "IGN69") ?? "", /changed from/);
+    assert.match(changed("UrtTG", "chart datum", "TGZ") ?? "", /changed from/);
+    // A gauge nobody checked.
+    assert.match(changed("AmbesTG", "chart datum", unknown) ?? "", /changed from/);
+    // Constanta, whose levels step between its two texts.
+    assert.match(changed("IOC-csta3", "unknown", "TGZ") ?? "", /changed from/);
+  });
+
   it("places a gauge at the middle of its file's span of positions", () => {
     const index = cmems.parseIndex(
       "COP-MO-01,X/history/TG/MO_TS_TG_ANDRATX.nc,39.5442,39.5462,2.37846,2.38539,2010-01-01T00:00:00Z,2026-11-01T00:00:00Z,SOCIB,2026-11-01T00:00:00Z,R,SLEV",
