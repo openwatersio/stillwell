@@ -3,8 +3,8 @@ import { recentDayPath } from "../store/paths.ts";
 import type { Migration } from "../jobs/migrations.ts";
 
 // Compact daily keeps these exports, and fails, because each holds readings its year file lacks and the agency no
-// longer serves, so `verify` can't tell a withdrawal from a loss. On 2027-01-02 they were the only held rows at these
-// sources nothing explained. Each was reviewed and is accepted as a withdrawal, which deletes the export:
+// longer serves, so `verify` can't tell a withdrawal from a loss. On 2027-01-02 (UTC) they were the only held rows at
+// these sources nothing explained. Each was reviewed and is accepted as a withdrawal, which deletes the export:
 // - sfwmd/S46_T, 2,151 readings from 16 to 24 November 2026. They swing between -1.60 and 2.07 m on the 16th and 17th,
 //   and look sound from the 18th.
 // - usace/MVM.TY111, 63 readings from 27 to 29 November, all 2.743 m, a stuck value, against 2.23 to 2.26 m around them.
