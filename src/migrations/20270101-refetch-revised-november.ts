@@ -68,7 +68,7 @@ export default {
     { ingest: `backfill pegelonline ${of("pegelonline")} 2026-11-01 2026-12-01 --refetch` },
     {
       check:
-        "each gauge holds its November readings without the stale one, and Rechtenfleth's corrected day stands",
+        "each gauge holds its November readings without the stale one, and the errata on them still hold",
       async verify(store) {
         const reader = errataReader(() => store, store);
         for (const [id, [readings, time, stale]] of Object.entries(GAUGES)) {
@@ -80,10 +80,15 @@ export default {
           if (stale && now.level === stale[0] && (now.source_flag ?? now.flag) === stale[1])
             throw new Error(`${id} still holds ${stale[0]} m at ${time}, which its source revised`);
         }
-        // The refetch reads this day from the download again, whose values the erratum's check knows.
-        const corrected = errata.find((e) => e.id === "pegelonline-rechtenfleth-2026-11-11");
-        if (!corrected?.check) throw new Error("no erratum for Rechtenfleth's day with a check");
-        await corrected.check(reader, corrected);
+        // The refetch reads the days these two errata's checks read from the download again.
+        for (const id of [
+          "pegelonline-rechtenfleth-2026-11-11",
+          "pegelonline-download-api-differ",
+        ]) {
+          const erratum = errata.find((e) => e.id === id);
+          if (!erratum?.check) throw new Error(`no erratum ${id} with a check`);
+          await erratum.check(reader, erratum);
+        }
       },
     },
     { ingest: "publish" },
