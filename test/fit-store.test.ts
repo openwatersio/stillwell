@@ -5,7 +5,7 @@ import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { DuckDBInstance } from "@duckdb/node-api";
+import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import { createTidePredictor, fitVersion } from "@slackwater/engine";
 import type { Erratum } from "../src/errata.ts";
 import { CANDIDATES } from "../src/fit/candidates.ts";
@@ -38,6 +38,7 @@ import {
   writeRows,
   writeStationBounds,
   writeStationList,
+  writeTable,
 } from "../src/store/parquet.ts";
 import {
   JUDGE,
@@ -51,6 +52,7 @@ import {
 import {
   boundsPath,
   constituentsPath,
+  fitsPath,
   seriesPath,
   stationListPath,
   stationsPath,
@@ -141,6 +143,32 @@ const rows = (version: string) => [
   line({ version }),
   line({ version, name: "S2", rank: 2, speed: 30 }),
 ];
+
+/** 1,200 stations of 378 candidate rows, as many as a fit has: about 400 MB as objects. */
+async function writeMany(dir: string): Promise<DuckDBConnection> {
+  const types = columnTypes(FILES.constituents);
+  const own: Record<string, string> = {
+    id: "'test/' || s",
+    version: "repeat('v', 64)",
+    fitted: `'${NOW.toISOString()}'`,
+    name: "'N' || r",
+    rank: "r",
+    doodson: "[2, 0, 0, 0, 0, 0, 0]",
+    speed: "28.9841042",
+    kept: "false",
+    inferred: "false",
+  };
+  const db = await (await DuckDBInstance.create(":memory:")).connect();
+  await mkdir(join(dir, "test"), { recursive: true });
+  await db.run(
+    `COPY (SELECT ${Object.entries(types)
+      .map(([name, type]) => `(${own[name] ?? "NULL"})::${type} AS ${name}`)
+      .join(
+        ", ",
+      )} FROM range(1200) a(s), range(1, 379) b(r) ORDER BY id, rank) TO '${constituentsPath(dir, "test")}' (FORMAT parquet)`,
+  );
+  return db;
+}
 
 describe("a fit is due", () => {
   it("when the station has none", () => {
@@ -233,6 +261,21 @@ describe("a fit is due", () => {
       const legacy = fit({ evidence_version: undefined, constituents_digest: undefined });
       await writeFits(dir, "test", [legacy], rows("v").slice(0, 1));
       assert.deepEqual(await inventoryProblems(dir, "test"), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("and the check refuses a file that doesn't keep each station's rows together", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stillwell-inventory-"));
+    try {
+      await writeFits(dir, "test", [fit()], []);
+      const both = [...rows("v"), ...rows("v").map((r) => ({ ...r, id: "test/b" }))];
+      const types = columnTypes(FILES.constituents);
+      await writeRows(constituentsPath(dir, "test"), both, types, "rank, id");
+      await assert.rejects(inventoryProblems(dir, "test"), /the rows of test\/a aren't together/);
+      // The store's connection still reads the sources after it.
+      assert.equal((await readConstituents(dir, "test")).length, 4);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -715,27 +758,7 @@ describe("fitSource", () => {
     const dir = mkdtempSync(join(tmpdir(), "stillwell-fit-heap-"));
     try {
       await writeYears(dir, "test", [row(2024, "b")]);
-      // 1,200 stations of 378 rows, as many as a fit has candidates: about 400 MB as objects.
-      const types = columnTypes(FILES.constituents);
-      const own: Record<string, string> = {
-        id: "'test/' || s",
-        version: "repeat('v', 64)",
-        name: "'N' || r",
-        rank: "r",
-        doodson: "[2, 0, 0, 0, 0, 0, 0]",
-        speed: "28.9841042",
-        kept: "false",
-        inferred: "false",
-      };
-      const db = await (await DuckDBInstance.create(":memory:")).connect();
-      await mkdir(join(dir, "test"), { recursive: true });
-      await db.run(
-        `COPY (SELECT ${Object.entries(types)
-          .map(([name, type]) => `(${own[name] ?? "NULL"})::${type} AS ${name}`)
-          .join(
-            ", ",
-          )} FROM range(1200) a(s), range(1, 379) b(r) ORDER BY id, rank) TO '${constituentsPath(dir, "test")}' (FORMAT parquet)`,
-      );
+      const db = await writeMany(dir);
       const path = constituentsPath(dir, "test");
       const before = join(dir, "before.parquet");
       copyFileSync(path, before);
@@ -1093,6 +1116,84 @@ describe("fitSource", () => {
       ["test/b"],
     );
     assert.deepEqual(await dropFits(store, "test", (id) => id === "test/a"), []);
+  });
+
+  it("checks and drops the rows of a source that has more than the heap holds", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stillwell-drop-heap-"));
+    try {
+      const db = await writeMany(dir);
+      const path = constituentsPath(dir, "test");
+      const before = join(dir, "before.parquet");
+      copyFileSync(path, before);
+      const many = (id: string) =>
+        Array.from({ length: 378 }, (_, i) => ({
+          ...line({ id, version: "v".repeat(64), name: `N${i + 1}`, rank: i + 1 }),
+          ...{ kept: false, amplitude_m: null, phase_deg: null, snr: null },
+        }));
+      const named = (id: string) =>
+        fit({
+          id,
+          version: "v".repeat(64),
+          constituents_count: 0,
+          constituents_digest: constituentsDigest(many(id)),
+          candidates_count: 378,
+          candidates_digest: candidatesDigest(many(id)),
+        });
+      // The fits of the first 20 stations in the file's order name their rows, and DuckDB gives
+      // rows 2,048 at a time, so some of these stations' come in two parts.
+      const ids = Array.from({ length: 1200 }, (_, i) => `test/${i}`).sort();
+      const matching = ids.slice(0, 20);
+      const fits = [
+        fit({ id: "test/none" }),
+        { ...named("test/7"), candidates_digest: "x" },
+        fit({ id: "test/500", version: null, reason: "x" }),
+        ...matching.map(named),
+      ];
+      const fitted = new Set(fits.map((f) => f.id));
+      // `writeFits` would replace the candidate rows too.
+      await writeTable(fitsPath(dir, "test"), fits, FILES.fits);
+      const gone = ["test/0", "test/500", "test/999", "test/none"];
+      const script = `
+        import { dropFits, inventoryProblems } from "./src/fit/store.ts";
+        const dir = ${JSON.stringify(dir)};
+        const gone = ${JSON.stringify(gone)};
+        const problems = await inventoryProblems(dir, "test");
+        const dropped = await dropFits(dir, "test", (id) => gone.includes(id));
+        console.log(JSON.stringify({ problems, dropped }));
+      `;
+      const run = spawnSync(
+        process.execPath,
+        ["--max-old-space-size=200", "--input-type=module-typescript", "-e", script],
+        { encoding: "utf8" },
+      );
+      assert.equal(run.status, 0, run.stderr.slice(-2000));
+      const { problems, dropped } = JSON.parse(run.stdout);
+      assert.deepEqual(problems, [
+        "test/500: 378 rows of a fit without constants",
+        "test/7: rows that aren't the ones its fit names",
+        "test/none: rows that aren't the ones its fit names",
+        ...ids
+          .filter((id) => !fitted.has(id))
+          .map((id) => `${id}: rows of a station without a fit`),
+      ]);
+      assert.deepEqual(dropped, gone);
+      assert.deepEqual(
+        [...(await readFits(dir, "test")).keys()],
+        [...fitted].filter((id) => !gone.includes(id)).sort(),
+      );
+      // In order, and every other station's rows as they were.
+      assert.deepEqual(await checkFile(path, FILES.constituents), []);
+      const kept = `SELECT * FROM '${before}' WHERE id NOT IN (${gone.map((id) => `'${id}'`).join(", ")})`;
+      const [found] = (
+        await db.runAndReadAll(
+          `SELECT (SELECT count(*)::INTEGER FROM '${path}') AS rows, (SELECT count(*)::INTEGER FROM (${kept} EXCEPT ALL SELECT * FROM '${path}')) AS lost`,
+        )
+      ).getRowObjects();
+      assert.deepEqual(found, { rows: 1197 * 378, lost: 0 });
+      db.closeSync();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -1256,6 +1256,44 @@ export function readRows(path: string): Promise<Record<string, unknown>[]> {
 }
 
 /**
+ * Hand each station's rows in the Parquet file at `path` to `visit`, in the file's order, holding
+ * one station's at a time: a large source's are more than the heap holds. Throws where a station's
+ * rows aren't together, as they are in every file sorted by `id`, and, unlike the other reads, where
+ * the store replaces the file meanwhile: `visit` has had rows by then, so the caller starts over
+ * (`retryRewrite`).
+ */
+export function eachStation(
+  path: string,
+  visit: (id: string, rows: Record<string, unknown>[]) => void,
+): Promise<void> {
+  return serial(async () => {
+    const db = await connection();
+    if (/^https?:/.test(path)) await db.run("INSTALL httpfs; LOAD httpfs;");
+    const result = await db.stream(`SELECT * FROM read_parquet(${quote(path)})`);
+    try {
+      const seen = new Set<string>();
+      let id: string | undefined;
+      let own: Record<string, unknown>[] = [];
+      for await (const rows of result.yieldRowObjects())
+        for (const row of rows) {
+          if (row.id !== id) {
+            if (id !== undefined) visit(id, own);
+            id = String(row.id);
+            own = [];
+            if (seen.has(id)) throw new Error(`${path}: the rows of ${id} aren't together`);
+            seen.add(id);
+          }
+          own.push(row);
+        }
+      if (id !== undefined) visit(id, own);
+    } finally {
+      // One not read to its end keeps the connection from running anything else.
+      result.closeSync();
+    }
+  });
+}
+
+/**
  * Rows as Parquet with the given columns and types, sorted by `order`, in row
  * groups a filter on its first column can skip: a reader after one station
  * fetches the footer and one group. 2,048 rows is DuckDB's smallest group (its

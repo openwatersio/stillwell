@@ -1,7 +1,15 @@
 import type { Erratum } from "../errata.ts";
 import type { Source, StoredStation } from "../schema.ts";
 import { FILES } from "../store/files.ts";
-import { exists, readRows, resolvedWith, StationRows, writeTable } from "../store/parquet.ts";
+import {
+  eachStation,
+  exists,
+  listedIds,
+  readRows,
+  resolvedWith,
+  StationRows,
+  writeTable,
+} from "../store/parquet.ts";
 import {
   constituentsPath,
   fitsPath,
@@ -10,6 +18,7 @@ import {
   stationsPath,
 } from "../store/paths.ts";
 import { poolUntil } from "../store/recent.ts";
+import { retryRewrite } from "../store/rewrite.ts";
 import { readYears, type YearRow } from "../store/years.ts";
 import {
   constituentInventoryMatches,
@@ -245,18 +254,16 @@ export async function dropFits(
   gone: (id: string) => boolean,
 ): Promise<string[]> {
   const fits = await readFits(store, source);
-  const constituents = await readConstituents(store, source);
+  const path = constituentsPath(store, source);
+  const fitted = (await exists(path)) ? await listedIds([path]) : [];
   const references = await readReferences(store, source);
   const datums = await readFitDatums(store, source);
   const found = new Set(
-    [
-      ...fits.keys(),
-      ...constituents.map((c) => c.id),
-      ...references.map((r) => r.id),
-      ...datums.keys(),
-    ].filter(gone),
+    [...fits.keys(), ...fitted, ...references.map((r) => r.id), ...datums.keys()].filter(gone),
   );
   if (!found.size) return [];
+  await using constituents = await openConstituents(store, source, [], () => undefined);
+  await constituents.put(new Map(fitted.filter(gone).map((id) => [id, []])));
   // Datums first, so none outlasts the fit it was reduced from.
   if ([...datums.keys()].some(gone))
     await writeFitDatums(
@@ -269,7 +276,7 @@ export async function dropFits(
     store,
     source,
     [...fits.values()].filter((f) => !gone(f.id)),
-    constituents.filter((c) => !gone(c.id)),
+    constituents,
     references.filter((r) => !gone(r.id)),
   );
   return [...found].sort();
@@ -312,24 +319,32 @@ export function due(
  */
 export async function inventoryProblems(store: string, source: string): Promise<string[]> {
   const fits = await readFits(store, source);
-  const byStation = new Map<string, FittedCandidate[]>();
-  for (const row of await readConstituents(store, source)) {
-    const held = byStation.get(row.id);
-    if (held) held.push(row);
-    else byStation.set(row.id, [row]);
-  }
-  const problems: string[] = [];
-  for (const fit of fits.values()) {
-    if (fit.evidence_version == null) continue;
-    const rows = byStation.get(fit.id) ?? [];
-    if (fit.version === null) {
-      if (rows.length) problems.push(`${fit.id}: ${rows.length} rows of a fit without constants`);
-    } else if (!constituentInventoryMatches(fit, rows))
-      problems.push(`${fit.id}: rows that aren't the ones its fit names`);
-  }
-  for (const id of byStation.keys())
-    if (!fits.has(id)) problems.push(`${id}: rows of a station without a fit`);
-  return problems;
+  const problem = (fit: Fit, rows: readonly FittedCandidate[]): string[] => {
+    if (fit.evidence_version == null) return [];
+    if (fit.version === null)
+      return rows.length ? [`${fit.id}: ${rows.length} rows of a fit without constants`] : [];
+    return constituentInventoryMatches(fit, rows)
+      ? []
+      : [`${fit.id}: rows that aren't the ones its fit names`];
+  };
+  const path = constituentsPath(store, source);
+  const held = await exists(path);
+  // A fit's run can replace the file during the read, which then starts over with nothing found.
+  const { byStation, unfitted } = await retryRewrite(async () => {
+    const byStation = new Map<string, string[]>();
+    const unfitted: string[] = [];
+    if (held)
+      await eachStation(path, (id, rows) => {
+        const fit = fits.get(id);
+        if (fit) byStation.set(id, problem(fit, rows.map(candidate)));
+        else unfitted.push(`${id}: rows of a station without a fit`);
+      });
+    return { byStation, unfitted };
+  });
+  return [
+    ...[...fits.values()].flatMap((fit) => byStation.get(fit.id) ?? problem(fit, [])),
+    ...unfitted,
+  ];
 }
 
 /**
