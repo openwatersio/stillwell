@@ -11,6 +11,7 @@ import {
   type StoredStation,
   type Observation,
   type PublishedExtreme,
+  type ReadParquet,
   type Station,
 } from "../schema.ts";
 import { resolved, type Erratum } from "../errata.ts";
@@ -1254,6 +1255,28 @@ export function dropTimes(path: string, times: number[]): Promise<number> {
 export function readRows(path: string): Promise<Record<string, unknown>[]> {
   return read(path, "SELECT *", "ALL");
 }
+
+/** `ReadParquet` through DuckDB, which reads files, so from a copy on disk. */
+export const readParquetBytes: ReadParquet = async (bytes, { times, values }, where) => {
+  const dir = await mkdtemp(join(tmpdir(), "stillwell-"));
+  try {
+    const file = join(dir, "bytes.parquet");
+    await writeFile(file, bytes);
+    return await serial(async () => {
+      const columns = [...times.map((c) => `epoch_ms(${c})::DOUBLE AS ${c}`), ...values];
+      const matches = Object.entries(where).map(([c, value]) => `${c} = ${quote(value)}`);
+      const reader = await (
+        await connection()
+      ).runAndReadAll(
+        `SELECT ${columns.join(", ")} FROM read_parquet(${quote(file)}) WHERE ${matches.join(" AND ")}`,
+      );
+      // As JSON, which gives a list column as an array.
+      return reader.getRowObjectsJson() as Record<string, unknown>[];
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
 
 /**
  * Rows as Parquet with the given columns and types, sorted by `order`, in row

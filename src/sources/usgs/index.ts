@@ -1,14 +1,16 @@
 import { parseInstant } from "../../api/levels.ts";
 import { firstOfMonth, REFETCH_YEARS, yearOf } from "../schedule.ts";
-import { getJson, sleep as wait, type RequestOptions } from "../../http.ts";
+import { getJson, getText, sleep as wait, type RequestOptions } from "../../http.ts";
 import { overrides } from "./overrides.ts";
 import { uncodedHistory } from "./errata.ts";
 import {
   Flag,
   stationDefaults,
+  type BulkFile,
   type Kind,
   type ListedStation,
   type Observation,
+  type ReadParquet,
   type Source,
   type SourceMetadata,
   type Station,
@@ -1032,15 +1034,28 @@ interface Value {
 /**
  * Observed levels in meters over [start, end) from one series, a calendar year
  * per request (the API allows 1,100 days), following each page's `next` link.
- * `station`'s epochs say which marked moves of the zero it's split at.
+ * `station`'s epochs say which marked moves of the zero it's split at. With
+ * `file`, the values are read from it (`bulk`) and nothing is requested.
  */
 export async function levels(
   timeSeriesId: string,
   start: Date,
   end: Date,
   station?: Station,
+  file?: BulkFile,
 ): Promise<Observation[]> {
   const out: Observation[] = [];
+  const take = (v: Value) => {
+    refuseOtherDatum(v, timeSeriesId, station);
+    const o = toObservation(v);
+    if (o) out.push(o);
+  };
+  if (file) {
+    for (const v of file.rows as BulkRow[])
+      if (v.time >= start.getTime() && v.time < end.getTime())
+        take({ ...v, time: new Date(v.time).toISOString() });
+    return tidy(out, start, end);
+  }
   for (const [from, to] of years(start, end)) {
     const params = new URLSearchParams({
       time_series_id: timeSeriesId,
@@ -1049,13 +1064,92 @@ export async function levels(
       properties: "time,value,approval_status,qualifier",
     });
     for await (const page of pages<Value>("continuous", params, { keep: approved }))
-      for (const v of page) {
-        refuseOtherDatum(v, timeSeriesId, station);
-        const o = toObservation(v);
-        if (o) out.push(o);
-      }
+      page.forEach(take);
   }
   return tidy(out, start, end);
+}
+
+/**
+ * USGS's bulk files of `continuous`, listed in its STAC catalog
+ * (https://api.waterdata.usgs.gov/docs/stac/). Each site has a `-hot` file of
+ * every series' last 150 days or so, and one of everything before.
+ */
+const FILES = "https://api.waterdata.usgs.gov/stac-files/continuous";
+
+/**
+ * How old a series' newest `last_modified` may be in a file. USGS writes the
+ * files once a day, so an older one means the file isn't being rewritten, or
+ * the series is quiet and the file can't show that it is current.
+ */
+const FILE_DAYS = 3;
+
+type BulkRow = Omit<Value, "time"> & {
+  time: number;
+  last_modified: number;
+  monitoring_location_id: string;
+  parameter_code: string;
+  statistic_id: string;
+  unit_of_measure: string;
+};
+
+/**
+ * The station's series from its site's recent file, as `levels` reads it in
+ * place of the API: chosen by its ID alone, as there, so a row of it under
+ * another site, parameter, statistic or unit refuses the file rather than go
+ * missing from it. Two rows at one time do too, since the API may order them otherwise.
+ */
+export async function bulk(station: Station, read: ReadParquet): Promise<BulkFile> {
+  const id = checked(station);
+  const site = `USGS-${station.source_id}`;
+  const url = `${FILES}/${site}/${site}-hot.parquet`;
+  const body = await getText(url, {
+    fresh: true,
+    base64: true,
+    timeout: 60,
+    pace: paceFiles,
+  });
+  const rows = (await read(
+    Buffer.from(body, "base64"),
+    {
+      times: ["time", "last_modified"],
+      values: [
+        "value",
+        "approval_status",
+        "qualifier",
+        "monitoring_location_id",
+        "parameter_code",
+        "statistic_id",
+        "unit_of_measure",
+      ],
+    },
+    { time_series_id: id },
+  )) as BulkRow[];
+  const { parameter_code } = station as Station & UsgsStation;
+  let [from, to, modified] = [Infinity, -Infinity, -Infinity];
+  const times = new Set<number>();
+  for (const r of rows) {
+    if (
+      r.monitoring_location_id !== site ||
+      r.parameter_code !== parameter_code ||
+      r.statistic_id !== "00011" ||
+      r.unit_of_measure !== "ft"
+    )
+      throw new Error(
+        `${url} has series ${id} as ${r.monitoring_location_id}, ${r.parameter_code}, ${r.statistic_id}, ${r.unit_of_measure}`,
+      );
+    if (r.time === null || times.has(r.time))
+      throw new Error(`${url} has two readings of series ${id} at one time, or one at none`);
+    times.add(r.time);
+    from = Math.min(from, r.time);
+    to = Math.max(to, r.time);
+    modified = Math.max(modified, r.last_modified);
+  }
+  if (!rows.length) throw new Error(`${url} has no readings of series ${id}`);
+  // Nor later than now, but for a clock's difference: a wrong date would keep an old file current.
+  const age = Date.now() - modified;
+  if (!(age < FILE_DAYS * DAY_MS && age > -DAY_MS / 24))
+    throw new Error(`${url} last changed series ${id} at ${new Date(modified).toISOString()}`);
+  return { from, to, modified, rows };
 }
 
 /** A value in meters, or null when it's missing. */
@@ -1384,9 +1478,22 @@ const PAGE = 50_000;
  * header, never the URL, so it stays out of logs and cache keys. Tests shrink
  * the waits.
  */
-export const pacing = { requestMs: 4800, blockedMs: 15 * 60_000 };
+export const pacing = { requestMs: 4800, blockedMs: 15 * 60_000, fileMs: 400 };
 let nextSlot = 0;
 let blockedUntil = 0;
+let nextFile = 0;
+
+/**
+ * Holds each bulk file to its slot, `fileMs` after the last. Files go without
+ * the key: one count covers a key's API requests and files, so a night of files
+ * on it would have the API refuse the poller (README, "Files and the key").
+ */
+async function paceFiles(): Promise<void> {
+  const now = Date.now();
+  const slot = Math.max(now, nextFile);
+  nextFile = slot + pacing.fileMs;
+  if (slot > now) await wait(slot - now, "USGS's limit on files");
+}
 
 /**
  * Holds each request that goes out to its slot, `requestMs` after the last
@@ -1487,10 +1594,11 @@ export const source: Source = {
   stations,
   seriesChanged,
   backfillHold,
-  observations: async (s: Station, start, end) => {
+  observations: async (s: Station, start, end, file) => {
     const id = checked(s);
     const range = within(s, start, end);
-    return range ? levels(id, ...range, s) : [];
+    return range ? levels(id, ...range, s, file) : [];
   },
+  bulk,
   recent,
 };

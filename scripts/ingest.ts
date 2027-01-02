@@ -59,8 +59,9 @@
  * the workflow run's page. Compaction holds a day whose year files lack a
  * reading the daily file has, or hold another value, and lists those rows in
  * <source>/.state/held.json. `verify` asks the source about them, as a
- * `backfill <source> <station> <year> <year + 1> --refetch` would,
- * `--concurrency` stations at a time, and records in
+ * `backfill <source> <station> <year> <year + 1> --refetch` would, or reads
+ * the source's bulk file where it has one, `--concurrency` stations at a
+ * time, and records in
  * <source>/.state/explained.json whether its answer explains the year files
  * (src/verify.ts); compaction then stops holding rows a record explains. It
  * asks for `--budget` minutes and ends the run at a wait that would pass them,
@@ -1506,7 +1507,8 @@ async function compact(sourceId: string, days: number): Promise<void> {
 
 /**
  * Ask the source about the rows compaction holds (src/verify.ts). Its answers
- * must be the source's current ones, so the disk cache is set aside.
+ * must be the source's current ones, or its bulk files' latest, so the disk
+ * cache is set aside.
  */
 async function verifySource(sourceId: string): Promise<void> {
   const source = sourceOf(sourceId);

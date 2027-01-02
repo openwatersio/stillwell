@@ -21,6 +21,7 @@
 import {
   Flag,
   Unjudged,
+  type BulkFile,
   type Observation,
   type Source,
   type Station,
@@ -1004,8 +1005,8 @@ export function withErrata(source: Source, errata: Erratum[]): Source {
       return [...adapter, ...spans(station, own)];
     },
     ...(observations && {
-      observations: async (station: Station, start: Date, end: Date) =>
-        mark(station, await observations(station, start, end)),
+      observations: async (station: Station, start: Date, end: Date, file?: BulkFile) =>
+        mark(station, await observations(station, start, end, file)),
     }),
     ...(recent && {
       recent: async (stations: Station[], start: Date, end: Date) => {
