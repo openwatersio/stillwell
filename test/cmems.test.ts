@@ -269,7 +269,7 @@ describe("cmems", () => {
     assert.equal(changed(at("MSL"), at(null)), null);
   });
 
-  it("opens no epoch between datum texts that name one zero at a checked gauge", () => {
+  it("opens no epoch when CMEMS renames the zero of a gauge checked to have kept it", () => {
     const at = (source_id: string, datum_information: string) =>
       ({ source_id, datum_information }) as unknown as Station;
     const changed = (code: string, was: string, now: string) =>
@@ -278,12 +278,12 @@ describe("cmems", () => {
     assert.equal(changed("UrtTG", "chart datum (provisional)", unknown), null);
     // Back to the text its history file keeps, once the gauge stops.
     assert.equal(changed("UrtTG", unknown, "chart datum"), null);
-    assert.equal(changed("IOC-csta3", "unknown", "TGZ"), null);
     assert.match(changed("UrtTG", unknown, "IGN69") ?? "", /changed from/);
     assert.match(changed("UrtTG", "chart datum", "TGZ") ?? "", /changed from/);
     // A gauge nobody checked.
     assert.match(changed("AmbesTG", "chart datum", unknown) ?? "", /changed from/);
-    assert.match(changed("AmbesTG", "unknown", "TGZ") ?? "", /changed from/);
+    // Constanta, whose levels step between its two texts.
+    assert.match(changed("IOC-csta3", "unknown", "TGZ") ?? "", /changed from/);
   });
 
   it("places a gauge at the middle of its file's span of positions", () => {
