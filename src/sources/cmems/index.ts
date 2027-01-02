@@ -477,6 +477,15 @@ export const source: Source = {
     const text = (s: unknown) =>
       (s as Partial<CmemsStation>).datum_information?.toLowerCase().replace(/\s+/g, " ") ?? null;
     const [was, now] = [text(committed), text(listed)];
+    // Naming a zero that was unknown doesn't say it moved, as with one that had no text.
+    if (was === "unknown") return null;
+    // Nor does taking back a claim to chart datum. CMEMS had done so at 22 French gauges by January 2027, when it
+    // corrected who runs them, and their levels stayed on the same zero.
+    if (
+      now === "instrument zero (unknown reference)" &&
+      (was === "chart datum" || was === "chart datum (provisional)")
+    )
+      return null;
     return was && now && was !== now
       ? `CMEMS's sea_level_datum changed from "${(committed as CmemsStation).datum_information}" to "${(listed as CmemsStation).datum_information}"`
       : null;

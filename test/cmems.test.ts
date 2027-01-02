@@ -269,6 +269,20 @@ describe("cmems", () => {
     assert.equal(changed(at("MSL"), at(null)), null);
   });
 
+  it("opens no epoch when the datum text doesn't say the zero moved", () => {
+    const at = (datum_information: string) => ({ datum_information }) as unknown as Station;
+    const changed = cmems.source.seriesChanged!;
+    const unknown = at("instrument zero (unknown reference)");
+    assert.equal(changed(at("chart datum"), unknown), null);
+    assert.equal(changed(at("chart datum (provisional)"), unknown), null);
+    assert.equal(changed(at("Unknown"), at("TGZ")), null);
+    // Any other change can mean another zero.
+    assert.match(changed(at("TGZ"), at("unknown")) ?? "", /changed from/);
+    assert.match(changed(at("DHHN2016"), unknown) ?? "", /changed from/);
+    assert.match(changed(at("chart datum 2025"), unknown) ?? "", /changed from/);
+    assert.match(changed(unknown, at("chart datum")) ?? "", /changed from/);
+  });
+
   it("places a gauge at the middle of its file's span of positions", () => {
     const index = cmems.parseIndex(
       "COP-MO-01,X/history/TG/MO_TS_TG_ANDRATX.nc,39.5442,39.5462,2.37846,2.38539,2010-01-01T00:00:00Z,2026-11-01T00:00:00Z,SOCIB,2026-11-01T00:00:00Z,R,SLEV",
