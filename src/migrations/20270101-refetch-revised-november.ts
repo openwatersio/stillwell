@@ -5,8 +5,9 @@ import type { Migration } from "../jobs/migrations.ts";
 // Compact daily keeps its exports of 14 to 30 November 2026, and fails, for station-days whose year file holds neither
 // what the export has nor what the source serves now. `verify` found the source serving another reading at these
 // gauges, so a refetch of November settles them. It covers November alone: over the whole year it would also replace
-// readings no export disputes. pegelonline/3101012 is left out, since its download holds 31 days, and refmar/23 and
-// refmar/803, where the source serves nothing that settles the disputed days.
+// readings no export disputes. pegelonline/3101012 is left out, since its download returned 2 of its 2,435 November
+// readings on 2027-01-01, and so are refmar/23 and refmar/803, where the source serves nothing that settles the
+// disputed days.
 //
 // For each gauge: its readings in November after the refetch was run on a copy of the store on 2027-01-01, and one
 // the store held that day that the source has replaced or, where it's null, lacked, as its time, its level and the
