@@ -269,18 +269,21 @@ describe("cmems", () => {
     assert.equal(changed(at("MSL"), at(null)), null);
   });
 
-  it("opens no epoch when the datum text doesn't say the zero moved", () => {
-    const at = (datum_information: string) => ({ datum_information }) as unknown as Station;
-    const changed = cmems.source.seriesChanged!;
-    const unknown = at("instrument zero (unknown reference)");
-    assert.equal(changed(at("chart datum"), unknown), null);
-    assert.equal(changed(at("chart datum (provisional)"), unknown), null);
-    assert.equal(changed(at("Unknown"), at("TGZ")), null);
-    // Any other change can mean another zero.
-    assert.match(changed(at("TGZ"), at("unknown")) ?? "", /changed from/);
-    assert.match(changed(at("DHHN2016"), unknown) ?? "", /changed from/);
-    assert.match(changed(at("chart datum 2025"), unknown) ?? "", /changed from/);
-    assert.match(changed(unknown, at("chart datum")) ?? "", /changed from/);
+  it("opens no epoch between datum texts that name one zero at a checked gauge", () => {
+    const at = (source_id: string, datum_information: string) =>
+      ({ source_id, datum_information }) as unknown as Station;
+    const changed = (code: string, was: string, now: string) =>
+      cmems.source.seriesChanged!(at(code, was), at(code, now));
+    const unknown = "instrument zero (unknown reference)";
+    assert.equal(changed("UrtTG", "chart datum (provisional)", unknown), null);
+    // Back to the text its history file keeps, once the gauge stops.
+    assert.equal(changed("UrtTG", unknown, "chart datum"), null);
+    assert.equal(changed("IOC-csta3", "unknown", "TGZ"), null);
+    assert.match(changed("UrtTG", unknown, "IGN69") ?? "", /changed from/);
+    assert.match(changed("UrtTG", "chart datum", "TGZ") ?? "", /changed from/);
+    // A gauge nobody checked.
+    assert.match(changed("AmbesTG", "chart datum", unknown) ?? "", /changed from/);
+    assert.match(changed("AmbesTG", "unknown", "TGZ") ?? "", /changed from/);
   });
 
   it("places a gauge at the middle of its file's span of positions", () => {

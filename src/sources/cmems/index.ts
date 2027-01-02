@@ -431,6 +431,50 @@ export async function levels(
   return [...out.values()].sort((x, y) => x.time - y.time);
 }
 
+/**
+ * Gauges whose datum texts all name one zero, found from their levels, so a
+ * change between them opens no epoch. A gauge's history file can keep an older
+ * text than its latest one, so it can go back to one when the gauge stops.
+ */
+const ONE_ZERO: { gauges: Set<string>; texts: Set<string> }[] = [
+  {
+    // SHOM's copies of other operators' gauges. Their levels equal REFMAR's, on its unknown instrument zero (`ZI`),
+    // before and after CMEMS stopped calling that chart datum, but for Saint-Laurent's, which REFMAR has few of after
+    // and which show no step of their own.
+    gauges: new Set([
+      "AntiferHaropaLHTG",
+      "BayonnePontBlancTG",
+      "BayonneQuaiDeLessepsTG",
+      "BenodetVigicruesTG",
+      "BordeauxVigicruesTG",
+      "CabourgVigicruesTG",
+      "CiboureTG",
+      "CotyHaropaLHTG",
+      "EXSH0160",
+      "EtaplesVigicruesTG",
+      "HivaOaTG",
+      "KerguelenTG",
+      "LaCotiniereTG",
+      "MorlaixVigicruesTG",
+      "NiceVigicruesTG",
+      "PaimboeufTG",
+      "PortLaunayVigicruesTG",
+      "RochefortTG",
+      "RoyanTG",
+      "StLaurentMaroniVigicruesTG",
+      "UrtTG",
+      "VillefranqueTG",
+    ]),
+    texts: new Set([
+      "chart datum",
+      "chart datum (provisional)",
+      "instrument zero (unknown reference)",
+    ]),
+  },
+  // Constanta's latest and history files. It stopped in 2023, and its levels haven't changed.
+  { gauges: new Set(["IOC-csta3"]), texts: new Set(["unknown", "tgz"]) },
+];
+
 export const source: Source = {
   metadata,
   // The latest window holds about the last month and the history copy reaches about two months back, so every
@@ -472,19 +516,13 @@ export const source: Source = {
     withdrawn: { "cmems/Ullapool": [["2026-10-15", "2026-10-31"]] },
   },
   // A file's datum text names its gauge's zero; a new one is a new reference,
-  // though every series is stored as ZERO.
+  // though every series is stored as ZERO, but for the texts of `ONE_ZERO`.
   seriesChanged: (committed, listed) => {
     const text = (s: unknown) =>
       (s as Partial<CmemsStation>).datum_information?.toLowerCase().replace(/\s+/g, " ") ?? null;
     const [was, now] = [text(committed), text(listed)];
-    // Naming a zero that was unknown doesn't say it moved, as with one that had no text.
-    if (was === "unknown") return null;
-    // Nor does taking back a claim to chart datum. CMEMS had done so at 22 French gauges by January 2027, when it
-    // corrected who runs them, and their levels stayed on the same zero.
-    if (
-      now === "instrument zero (unknown reference)" &&
-      (was === "chart datum" || was === "chart datum (provisional)")
-    )
+    const code = (listed as Partial<CmemsStation>).source_id ?? "";
+    if (ONE_ZERO.some((z) => z.gauges.has(code) && z.texts.has(was!) && z.texts.has(now!)))
       return null;
     return was && now && was !== now
       ? `CMEMS's sea_level_datum changed from "${(committed as CmemsStation).datum_information}" to "${(listed as CmemsStation).datum_information}"`
