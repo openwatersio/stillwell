@@ -13,6 +13,7 @@ import {
   exists,
   publishedSources,
   readChecksHistory,
+  PUBLISH_ID,
   readMetadata,
   readRows,
   readStationList,
@@ -1238,9 +1239,18 @@ describe("publishStations", () => {
       (await readChecksHistory(checksHistoryPath(store))).map((r) => r.station);
     await writeYears(store, "test", [year("test/a", 5), year("test/b", 2)]);
     assert.ok("count" in (await publishStations(store, [sourceOf([])], ["test"], [])));
-    assert.deepEqual(await readMetadata(checksPath(store)), { [HISTORY_KEPT]: "kept" });
+    // Both files carry one ID, which the next publish replaces in both.
+    const ids = async () => {
+      const { [PUBLISH_ID]: checks, ...rest } = await readMetadata(checksPath(store));
+      assert.deepEqual(rest, { [HISTORY_KEPT]: "kept" });
+      assert.match(checks!, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+      assert.equal((await readMetadata(stationsPath(store)))[PUBLISH_ID], checks);
+      return checks;
+    };
+    const first = await ids();
     await writeYears(store, "test", [year("test/a", 0), year("test/b", 0)]);
     assert.ok("count" in (await publishStations(store, [sourceOf([])], ["test"], [])));
+    assert.notEqual(await ids(), first);
     assert.deepEqual(await past(), ["test/a", "test/b"]);
     const holding: Source = { ...sourceOf([]), withheld: (id) => (id === "b" ? "asked" : null) };
     assert.ok("count" in (await publishStations(store, [holding], ["test"], [])));
@@ -2141,6 +2151,7 @@ describe("publishStations", () => {
       // stations.parquet names the pairs its publish read, for a check to tell them from a later file's.
       assert.deepEqual(await readMetadata(stationsPath(store)), {
         [MATCHES_DIGEST]: matchesDigest(await readMatches(store)),
+        [PUBLISH_ID]: (await readMetadata(checksPath(store)))[PUBLISH_ID],
       });
       // Rows a build before `reading_on_time` wrote decide nothing, so every station keeps what was published.
       await writeMatches(store, [

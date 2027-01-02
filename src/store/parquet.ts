@@ -1045,6 +1045,47 @@ export async function readTogether(
   }
 }
 
+/** The footer key of the random ID a publish writes to both `checks.parquet` and `stations.parquet`, so `readOnePublish` can tell a pair from two publishes. */
+export const PUBLISH_ID = "publish_id";
+
+/**
+ * What `read` gives from `paths`, files that carry their publish's ID
+ * (`PUBLISH_ID`), once they're known to be from one publish. Throws before
+ * reading where a file has no ID or the IDs differ, as when a publish stopped
+ * between two writes, and after it where either changed meanwhile.
+ */
+export async function readOnePublish<T>(paths: string[], read: () => Promise<T>): Promise<T> {
+  const names = paths.map((path) => path.slice(path.lastIndexOf("/") + 1));
+  const refuse = (
+    why: string,
+    again = "after the next publish. Compact daily normally publishes the public store each night",
+  ) =>
+    new Error(
+      `${names.join(" and ")} aren't known to be from one publish: ${why}. Run this again ${again}.`,
+    );
+  const ids = async () => {
+    const found: (string | undefined)[] = [];
+    for (const path of paths) found.push((await readMetadata(path))[PUBLISH_ID]);
+    return found;
+  };
+  const before = await ids();
+  const without = names.filter((_, i) => !before[i]);
+  if (without.length)
+    throw refuse(
+      `${without.join(" and ")} ${without.length > 1 ? "have" : "has"} no publish ID, as a file written before publishes had one`,
+    );
+  if (new Set(before).size > 1) throw refuse("their publish IDs differ");
+  const result = await read();
+  const after = await ids();
+  const changed = names.filter((_, i) => after[i] !== before[i]);
+  if (changed.length)
+    throw refuse(
+      `another publish wrote ${changed.join(" and ")} while this was reading`,
+      "once that publish is done, or after the next publish if it stopped",
+    );
+  return result;
+}
+
 /**
  * Each station's epochs as a published `stations.parquet` gives them, and when
  * that file was last written; null when there's no file.

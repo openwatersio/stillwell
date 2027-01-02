@@ -2,10 +2,11 @@
  * Writes a draft to each agency of the findings in the store's
  * `checks.parquet` about its own records (src/checks-drafts.ts), one file per
  * source, `<dir>/<source>.md`, and prints what it drafted and left out as
- * Markdown. It sends nothing. Exits nonzero when `checks.parquet`,
- * `stations.parquet` or a source's list can't be read, or when a finding
- * names a station `stations.parquet` lacks, which says the two files aren't
- * from one publish.
+ * Markdown. It sends nothing. Exits nonzero, with no draft written, when
+ * `checks.parquet`, `stations.parquet` or a source's list can't be read, when
+ * the first two aren't from one publish by the ID in their footers
+ * (`readOnePublish` in src/store/parquet.ts), or when a finding names a
+ * station `stations.parquet` lacks.
  *
  *   STILLWELL_STORE=https://stillwell.openwaters.io npm run checks:drafts -- drafts
  *
@@ -19,6 +20,7 @@ import { sources } from "../src/sources/index.ts";
 import {
   lastWritten,
   readChecks,
+  readOnePublish,
   readPublishedStations,
   readStationList,
 } from "../src/store/parquet.ts";
@@ -30,10 +32,17 @@ if (!dir) throw new Error("usage: npm run checks:drafts -- <empty directory for 
 // A draft left from another run would read as this one's.
 if (existsSync(dir) && readdirSync(dir).length) throw new Error(`${dir} isn't empty`);
 
-const path = checksPath(STORE);
-const rows = await readChecks(path);
-const month = monthOf(await lastWritten(path));
-const published = new Map((await readPublishedStations(stationsPath(STORE))).map((s) => [s.id, s]));
+// A finding beside another publish's stations could quote an agency a name or position since corrected.
+const [checks, stations] = [checksPath(STORE), stationsPath(STORE)];
+const { rows, month, published, publishedAt } = await readOnePublish(
+  [checks, stations],
+  async () => ({
+    rows: await readChecks(checks),
+    month: monthOf(await lastWritten(checks)),
+    published: new Map((await readPublishedStations(stations)).map((s) => [s.id, s])),
+    publishedAt: await lastWritten(stations),
+  }),
+);
 // Every station a finding names is in stations.parquet, but those of a dropped link with no
 // distance: a decision or an ID that names a station no list has, at either end.
 const missing = [
@@ -50,7 +59,7 @@ const missing = [
 ];
 if (missing.length)
   throw new Error(
-    `checks.parquet names ${missing.length} stations stations.parquet lacks, such as ${missing.slice(0, 5).join(", ")}: the two aren't from one publish`,
+    `checks.parquet names ${missing.length} stations stations.parquet lacks, such as ${missing.slice(0, 5).join(", ")}, though one publish wrote both`,
   );
 // A source's list holds what its record says, which `stations.parquet` doesn't: the adapter's own
 // `same_as`, and fields such as UHSLC's contributor. Only the lists `recipient` reads are read:
@@ -70,7 +79,6 @@ const needed = new Set(
 );
 // Publish read each list before it wrote stations.parquet. A list written since isn't the one
 // the findings came from, and could send a finding to the wrong agency.
-const publishedAt = await lastWritten(stationsPath(STORE));
 const listed = new Map<string, StoredStation>();
 for (const source of [...needed].sort()) {
   const listPath = stationListPath(STORE, source);

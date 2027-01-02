@@ -2,6 +2,7 @@
  * Station lists in the store: refreshing a source's list, and publishing
  * stations.parquet from every list. docs/stations.md has the design.
  */
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { currentEpoch } from "./epochs.ts";
 import { correctPositions } from "./positions.ts";
@@ -27,6 +28,7 @@ import {
   readChecks,
   lastWritten,
   readChecksHistory,
+  PUBLISH_ID,
   readMetadata,
 } from "./store/parquet.ts";
 import {
@@ -426,7 +428,10 @@ export async function publishStations(
     }));
   for (const station of linked) station.errata = errataOf(station, shown);
   // Files written one after the other: if a later write fails, they're from
-  // different publishes until the next one.
+  // different publishes until the next one. This ID, in the footers of
+  // checks.parquet and stations.parquet, lets `readOnePublish` tell. It gives
+  // stations.parquet a new ETag even where a publish changes no row.
+  const publishId = { [PUBLISH_ID]: randomUUID() };
   await writeOffsets(offsetsPath(store), linked.flatMap(offsetRows));
   // What linking and datums found, naming only this store's stations, as `shown` does, and none withheld.
   const withheld = (id: string) => listed.some((s) => withheldReason(s, id) !== null);
@@ -493,7 +498,7 @@ export async function publishStations(
   });
   // The history before and after `checks.parquet`, so a publish that stops between leaves every finding in a file.
   await writeChecksHistory(checksHistoryPath(store), tracked.interim);
-  await writeChecks(checksPath(store), tracked.rows, { [HISTORY_KEPT]: "kept" });
+  await writeChecks(checksPath(store), tracked.rows, { [HISTORY_KEPT]: "kept", ...publishId });
   await writeChecksHistory(checksHistoryPath(store), tracked.past);
   // The measured step stands in for an interval the source doesn't give in the published file
   // only, after ranking and pairing, which read the source's own, as ingest does. The digest of
@@ -503,7 +508,7 @@ export async function publishStations(
     linked.map((s) =>
       s.interval_s === null && steps.has(s.id) ? { ...s, interval_s: steps.get(s.id)! } : s,
     ),
-    { [MATCHES_DIGEST]: matchesDigest(matches) },
+    { [MATCHES_DIGEST]: matchesDigest(matches), ...publishId },
   );
   await writeJsonArray(
     sourcesPath(store),
