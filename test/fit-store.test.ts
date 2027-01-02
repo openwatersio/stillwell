@@ -1111,6 +1111,27 @@ describe("ingest fit", () => {
     assert.match(bsh.stdout, /fit bsh: its adapter reads no levels/);
   });
 
+  it("gives the thread that writes the files as much DuckDB memory as a worker", async () => {
+    await writeFits(store, "smhi", [fit({ id: "smhi/1" }) as Fit], []);
+    const smhi = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "./test/fixtures/duckdb-options.ts",
+        "scripts/ingest.ts",
+        "fit",
+        "smhi",
+        "--only-fitted",
+        "--budget",
+        "0",
+      ],
+      { encoding: "utf8", env: { ...process.env, STILLWELL_STORE: store } },
+    );
+    assert.deepEqual(smhi.stderr.match(/duckdb memory_limit .*/g), [
+      `duckdb memory_limit ${DUCKDB_MB}MB`,
+    ]);
+  });
+
   it("starts no fits with --only-fitted where the source's file holds no constants", async () => {
     // Rows that say why each station has none, as a source with no revision window gets.
     await writeFits(
