@@ -360,7 +360,8 @@ export async function levels(
           if (asked === datum) listed.add(time);
           // RWS marks missing values with large sentinels (e.g. 999999999).
           if (value === undefined || Math.abs(value) > 10_000) continue;
-          const sample = { time, level: onRevisedNap(value, time, cm), flag: flagOf(m, process) };
+          const flag = measuresLevel(channel) ? flagOf(m, process) : Flag.suspect;
+          const sample = { time, level: onRevisedNap(value, time, cm), flag };
           if (asked === datum) samples.push(sample);
           else if (time < LOCAL_PLANE_UNTIL) plane.push(sample);
         }
@@ -619,6 +620,18 @@ export const HOURLY_MEANS = new Set(
   ),
 );
 
+/**
+ * `MeetApparaat` codes of instruments that don't measure a water level: a flow meter (10086),
+ * turbidity meters (10068, 10165) and a status contact (10246). RWS serves their values as levels
+ * at a few locations (errata `rws-eemdijk-flow-meter`, `rws-nieuwegein-doorslag-flow-meter` and
+ * `rws-2009-not-water-levels`; 10165's at Moerdijk brug are all missing-value sentinels). The
+ * `suspect` flag the adapter gives a fetched value is its `source_flag` too, since requalify can't tell
+ * a stored value's instrument.
+ */
+const NOT_LEVEL_GAUGES = new Set(["10086", "10068", "10165", "10246"]);
+
+const measuresLevel = (s: Series) => !NOT_LEVEL_GAUGES.has(s.AquoMetadata.MeetApparaat?.Code ?? "");
+
 /** Whether a measurement holds a value: a label, or a number that isn't a missing-value sentinel. */
 function isValue(m: Measurement): boolean {
   const v = m.Meetwaarde.Waarde_Numeriek;
@@ -641,7 +654,8 @@ const byValues = (series: Series[]) =>
 
 /**
  * Every series of readings as measured, the one to keep first where two share a
- * time. RWS answers a request with a series per instrument and per way of deriving
+ * time. A series from an instrument that doesn't measure a level (`NOT_LEVEL_GAUGES`)
+ * ranks after every other. RWS answers a request with a series per instrument and per way of deriving
  * values, all of one height: at Katsbinnen in 1999 a float gauge's year and 7
  * values from the next year's pressure sensor, at Maastricht Borgharen in 1988 a
  * daily mean (`GEM24H`) beside the 10-minute readings, and at Goeree Lichteiland in
@@ -687,10 +701,13 @@ function readings(location: string, series: Series[], hourly = false): Series[] 
       const t = valueTimes(s);
       const long = t.length > 1 && t.at(-1)! - t[0]! >= 86_400_000;
       const mean = s.AquoMetadata.WaardeBewerkingsMethode?.Code === "GEMH";
-      return { s, mean, long, step: long ? step(t) : Infinity, n: t.length, code: instrument(s) };
+      const other = !measuresLevel(s);
+      const code = instrument(s);
+      return { s, other, mean, long, step: long ? step(t) : Infinity, n: t.length, code };
     })
     .sort(
       (a, b) =>
+        Number(a.other) - Number(b.other) ||
         Number(a.mean) - Number(b.mean) ||
         Number(b.long) - Number(a.long) ||
         a.step - b.step ||
