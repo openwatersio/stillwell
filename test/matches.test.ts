@@ -462,7 +462,7 @@ describe("readingLag", () => {
   it("takes the next lag where the sample's best shares too few readings", () => {
     const at = (i: number) => t0 + i * 5 * MIN;
     const level = (i: number) => Math.round(river(at(i)) * 1000) / 1000;
-    // A gauge that reads for two hours in every four, so its lag is chosen on every second reading.
+    // A gauge that reads for two hours in every four, so its lag is chosen on a sample.
     const held = Array.from({ length: (31 * 1440) / 5 }, (_, i) => i).filter(
       (i) => Math.floor(i / 24) % 2 === 0,
     );
@@ -471,10 +471,10 @@ describe("readingLag", () => {
       levels: Float64Array.from(held, level),
     };
     const rows: [number, number][] = [];
-    // 150 readings an hour early, each on the sample: all equal there, too few over the month.
+    // 150 readings an hour early: all equal on the sample, too few over the month.
     for (const i of held.filter((i) => i % 2 === 0).slice(0, 150))
       rows.push([at(i - 12), level(i) - 1]);
-    // The rest an hour late, a quarter of them wrong, and half of those on the sample.
+    // The rest an hour late, a quarter of them wrong.
     for (const i of held.filter((i) => i >= 2000))
       rows.push([at(i + 12), level(i) - 1 + (i % 4 ? 0 : 0.5)]);
     const relay: Readings = {
@@ -487,12 +487,80 @@ describe("readingLag", () => {
     assert.equal(months[0]!.share, 0.75);
   });
 
+  it("passes over every lag that shares too few readings", () => {
+    const gauge = only(series(31, 1, river), (t) => ((t - t0) / MIN) % 7 === 0);
+    // Three runs of 150 readings, one, two and three minutes early, all equal. The rest are three minutes late, a
+    // quarter of them wrong. The gauge reads every seventh minute, so no run has a counterpart at another's lag.
+    const rows = Array.from(gauge.times, (t, i) => {
+      const early = Math.floor(i / 150) + 1;
+      const level = gauge.levels[i]!;
+      return early <= 3 ? [t - early * MIN, level] : [t + 3 * MIN, level + (i % 4 ? 0 : 0.5)];
+    });
+    const relay: Readings = {
+      times: Float64Array.from(rows, (r) => r[0]!),
+      levels: Float64Array.from(rows, (r) => r[1]!),
+    };
+    const [x] = readingLag(gauge, relay).months;
+    assert.deepEqual(slots(x!), lags([0, -3]));
+  });
+
   it("chooses a 1-minute record's lag on a sample, and measures it on every reading", () => {
     const gauge = series(31, 1, river);
     const relay = series(31, 1, (t) => river(t - 7 * MIN));
     const [x] = readingLag(relay, gauge).months;
     assert.deepEqual(slots(x!), lags([0, 7]));
     assert.equal(x!.share, 1);
+  });
+
+  /** Two sines of whole steps, for readings that are equal only at their own lag. */
+  const wave = (i: number) => Math.sin(i / 31) + 0.4 * Math.sin(i / 117);
+  const at = (t: number, step = 1) => (t - t0) / (step * MIN);
+
+  it("finds a 1-minute relay's lag where the gauge's gaps recur at the sample's step", () => {
+    const gauge = series(31, 1, (t) => wave(at(t)));
+    const relay = series(31, 1, (t) => wave(at(t) - 7));
+    // The sample takes one of each 23 readings. At seven minutes, the relay's readings with no counterpart
+    // are none, the first of each 23, the first and the twelfth, or the first 12. The counts are of the
+    // minutes from the eighth on whose own reading and the one seven before the gauge both holds.
+    const gaps: [number, number[]][] = [
+      [44_633, []],
+      [40_752, [0]],
+      [36_871, [0, 11]],
+      [7_764, Array.from({ length: 12 }, (_, i) => i)],
+    ];
+    for (const [n, missing] of gaps) {
+      const held = only(gauge, (t) => !missing.includes((at(t) + 7) % 23));
+      const [x] = readingLag(relay, held).months;
+      assert.deepEqual(slots(x!), lags([0, 7]), `missing ${missing}`);
+      assert.equal(x!.share, 1);
+      assert.equal(x!.lags[0]!.paired!.n, n);
+      assert.equal(confirmsMonth(x!), true);
+    }
+  });
+
+  it("keeps a lag whose readings the sample counts short", () => {
+    const relay = series(31, 1, (t) => wave(at(t) - 7));
+    // 207 readings, of which the sample takes 8 and so counts 184.
+    const gauge = only(
+      series(31, 1, (t) => wave(at(t))),
+      (t) => at(t) >= 31 && at(t) < 238,
+    );
+    const [x] = readingLag(relay, gauge).months;
+    assert.deepEqual(slots(x!), lags([0, 7]));
+    assert.equal(x!.lags[0]!.paired!.n, 200);
+    assert.equal(confirmsMonth(x!), true);
+  });
+
+  it("compares the sample's best lags on every reading", () => {
+    const gauge = series(31, 5, (t) => wave(at(t, 5)));
+    // Just over half of each day's readings an hour late and the rest two, which the sample finds more of.
+    const relay = series(31, 5, (t) => {
+      const i = at(t, 5);
+      return wave(i - ((i + 12) % 288 < 145 ? 12 : 24));
+    });
+    const [x] = readingLag(relay, gauge).months;
+    assert.deepEqual(slots(x!), lags([0, 60]));
+    assert.equal(confirmsMonth(x!), true);
   });
 
   // A relay every half hour that keeps the gauge's :30 and :45 readings and stamps them :30 and :00,

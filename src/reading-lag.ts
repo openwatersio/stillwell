@@ -26,11 +26,22 @@ export const EQUAL_M = 0.002;
 /** Readings both records hold at a lag, in a month's slot, for it to count, and in a month for its shares. */
 export const MIN_READINGS = 200;
 /**
- * At most this many of a slot's readings in a month choose its lag, spread evenly over it, so a
- * 1-minute record isn't compared whole at every lag. The shares at the lag chosen and at
- * the same times are taken from every reading.
+ * At most this many of a slot's readings in a month, one from each equal stretch of them, choose
+ * the lags compared whole, so a 1-minute record isn't compared whole at every lag. The shares at
+ * the lag chosen and at the same times are taken from every reading.
  */
 export const SAMPLE = 2000;
+/** How many of the lags with the highest shares on the sample are compared on every reading. */
+const COMPARED = 3;
+const GOLDEN = (1 + Math.sqrt(5)) / 2;
+/**
+ * The place in its stride of the sample's `o`th reading, as a share of the stride: the fraction of
+ * `o`² times the golden ratio, which spreads like random draws but is the same on every run.
+ */
+const placeOf = (o: number) => {
+  const turns = o * o * GOLDEN;
+  return turns - Math.floor(turns);
+};
 /**
  * Minutes: the finest step of the coarser record whose hour is split in slots, each with a lag of
  * its own. A finer record's hour is one slot.
@@ -166,9 +177,11 @@ function lowerBound(times: Float64Array, t: number): number {
 }
 
 /**
- * For every `stride`th of `a`'s readings at `at`, indexes in time order, the
- * difference from `b`'s reading at its time less `lag` minutes, NaN where `b`
- * has none there.
+ * For one in each `stride` of `a`'s readings at `at`, indexes in time order,
+ * the difference from `b`'s reading at its time less `lag` minutes, NaN where
+ * `b` has none there. Its place in the stride varies (`placeOf`), since one
+ * taken every `stride`th finds none of a lag's counterparts where `b`'s gaps
+ * recur at the same step.
  */
 function diffsAt(
   a: Readings,
@@ -181,7 +194,10 @@ function diffsAt(
   if (!at.length) return out;
   // Both in time order, so one pass finds every match.
   let j = lowerBound(b.times, a.times[at[0]!]! - lag * MINUTE_MS);
-  for (let k = 0, o = 0; k < at.length; k += stride, o++) {
+  for (let o = 0; o < out.length; o++) {
+    const k = o * stride + Math.floor(placeOf(o) * stride);
+    // The last stride can end before its place.
+    if (k >= at.length) break;
     const i = at[k]!;
     const t = a.times[i]! - lag * MINUTE_MS;
     while (j < b.times.length && b.times[j]! < t) j++;
@@ -204,23 +220,32 @@ function equalOf(d: ArrayLike<number>): { equal: number; n: number } {
 
 /**
  * The lag among `lags` at which the most of `a`'s readings at `at` that `b`
- * holds a counterpart for are equal, chosen on at most `SAMPLE` of them, or
- * null where no lag gives `MIN_READINGS` counterparts. A tie goes to the lag
- * first in `lags`.
+ * holds a counterpart for are equal, of the `COMPARED` best on at most
+ * `SAMPLE` of them, or null where none gives `MIN_READINGS` counterparts. A
+ * tie goes to the one better on the sample, then to the one first in `lags`.
+ * Where `b` holds few counterparts, the sample holds too few to judge by, so
+ * it can miss a lag with little over `MIN_READINGS` or choose a worse one.
  */
 function bestLag(a: Readings, at: ArrayLike<number>, b: Readings, lags: number[]): number | null {
   const stride = Math.max(1, Math.ceil(at.length / SAMPLE));
   const sampled: { lag: number; share: number }[] = [];
   for (const lag of lags) {
     const { equal, n } = equalOf(diffsAt(a, at, b, lag, stride));
-    if (n && n * stride >= MIN_READINGS) sampled.push({ lag, share: equal / n });
+    if (n && n * stride >= MIN_READINGS / 2) sampled.push({ lag, share: equal / n });
   }
-  // The sample only estimates how many readings a lag shares, so the best lag on it can fall
-  // short on every reading, as where a record's gaps keep step with the sample. The next best is
-  // tried then. The sort keeps the order of equal shares.
+  // The sample only estimates a lag's readings and its share, so a lag it gives half the readings
+  // a lag needs stays in, and the best few with enough are compared on every reading. The sort
+  // keeps the order of equal shares.
   sampled.sort((x, y) => y.share - x.share);
-  for (const { lag } of sampled) if (equalOf(diffsAt(a, at, b, lag)).n >= MIN_READINGS) return lag;
-  return null;
+  let best: { lag: number; share: number } | null = null;
+  let compared = 0;
+  for (const { lag } of sampled) {
+    const { equal, n } = equalOf(diffsAt(a, at, b, lag));
+    if (n < MIN_READINGS) continue;
+    if (!best || equal / n > best.share) best = { lag, share: equal / n };
+    if (++compared === COMPARED) break;
+  }
+  return best && best.lag;
 }
 
 /**
